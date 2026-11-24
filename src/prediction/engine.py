@@ -83,7 +83,10 @@ class History:
                 self.matches[a].append((day,y,surf,level)); self.matches[b].append((day,1-y,surf,level))
                 pair=tuple(sorted((a,b))); h=self.h2h[pair]; h[0]+=1; h[1 if y else 2]+=1
                 for pid,rank,pts in ((a,r.get("a_rank_pre"),r.get("a_rank_points_pre")),(b,r.get("b_rank_pre"),r.get("b_rank_points_pre"))):
-                    if rank not in (None,""): self.ranks[pid]=(rank,pts)
+                    old_rank,old_pts=self.ranks.get(pid,(None,None))
+                    if rank not in (None,""): old_rank=rank
+                    if pts not in (None,""): old_pts=pts
+                    if old_rank is not None or old_pts is not None: self.ranks[pid]=(old_rank,old_pts)
 
     def features(self,a,b,surface,level,day,round_name="",best_of=3,indoor=""):
         x={}; pair=self.h2h[tuple(sorted((a,b)))]
@@ -135,6 +138,7 @@ def predict_match(*,tour,player_a_id,player_b_id,player_a,player_b,surface,level
             "history_matches_a":features["a_matches_prior"],"history_matches_b":features["b_matches_prior"]}
     if odds_a is not None and odds_b is not None:
         market_a,market_b=market_probabilities(odds_a,odds_b)
+        result["odds_a"]=float(odds_a); result["odds_b"]=float(odds_b)
         result["market_probability_a"]=market_a; result["market_probability_b"]=market_b
         result["edge_a"]=p_a-market_a; result["edge_b"]=(1-p_a)-market_b
         result["market_analysis"]=interpret_match(player_a=player_a,player_b=player_b,

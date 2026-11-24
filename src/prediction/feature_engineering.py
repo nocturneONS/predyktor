@@ -82,6 +82,7 @@ def build(tour):
             surface=str(m.get("surface") or "").strip(); level=m["competition_level"]
             pair=h2h[(a,b)]
             x={"player_a_id":a,"player_b_id":b,"target_a_win":y,
+               "h2h_matches_prior":pair[0],"a_h2h_wins_prior":pair[1],"b_h2h_wins_prior":pair[2],
                "tourney_date":m["_day"].strftime("%Y%m%d"),"match_date":m.get("match_date") or "",
                "competition_level":level,"surface":surface or None,"indoor":m.get("indoor") or None,
                "round":m.get("round") or None,"best_of":m.get("best_of") or None,
