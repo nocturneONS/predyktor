@@ -237,7 +237,9 @@ def ensure_schema(conn) -> None:
     if not schema.exists():
         raise RuntimeError("db/schema.sql is missing")
     with conn.cursor() as cur:
-        cur.execute(schema.read_text(encoding="utf-8"))
+        for statement in schema.read_text(encoding="utf-8").split(";"):
+            if statement.strip():
+                cur.execute(statement)
 
 
 def get_existing_ids(conn) -> set[str]:
@@ -508,11 +510,13 @@ def main() -> int:
     database_url = env_required("NEON_DATABASE_URL")
     run_id = None
     with psycopg.connect(database_url, row_factory=dict_row, connect_timeout=30) as conn:
+        lock_acquired = False
         try:
             ensure_schema(conn)
             with conn.cursor() as cur:
-                cur.execute("SELECT pg_try_advisory_xact_lock(hashtext('predyktor-production-pipeline')) AS locked")
-                if not cur.fetchone()["locked"]:
+                cur.execute("SELECT pg_try_advisory_lock(hashtext('predyktor-production-pipeline')) AS locked")
+                lock_acquired = bool(cur.fetchone()["locked"])
+                if not lock_acquired:
                     LOG.info("Another pipeline instance is active; exit without overlapping")
                     return 0
                 cur.execute("INSERT INTO prediction_runs(status) VALUES ('running') RETURNING id")
@@ -550,6 +554,14 @@ def main() -> int:
                 conn.commit()
             LOG.exception("Pipeline failed: %s", exc)
             return 1
+        finally:
+            if lock_acquired:
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT pg_advisory_unlock(hashtext('predyktor-production-pipeline'))")
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
 
 
 if __name__ == "__main__":
