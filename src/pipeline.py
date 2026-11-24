@@ -51,12 +51,10 @@ def env_required(name: str) -> str:
 
 
 def http_json(path: str, params: dict[str, str] | None = None) -> dict:
-    key = env_required("MOVIODDS_API_KEY")
     url = MOVIODDS_BASE + path
     if params:
         url += "?" + urlencode(params)
     request = Request(url, headers={
-        "X-API-Key": key,
         "Accept": "application/json",
         "Accept-Encoding": "gzip",
         "User-Agent": "PREDYKTOR/1.0",
