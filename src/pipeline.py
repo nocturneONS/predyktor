@@ -293,8 +293,10 @@ def create_predictions(conn, board: dict, indexes: dict[str, dict[str, set[str]]
             counts["missing_or_past_kickoff"] += 1
             continue
         home, away = str(match.get("home") or "").strip(), str(match.get("away") or "").strip()
-        player_a_id = resolve_player(indexes[tour], home)
-        player_b_id = resolve_player(indexes[tour], away)
+        # Challenger uses the ATP player universe and the ATP model.
+        player_index_tour = "ATP" if tour == "CHALLENGER" else tour
+        player_a_id = resolve_player(indexes[player_index_tour], home)
+        player_b_id = resolve_player(indexes[player_index_tour], away)
         if not player_a_id or not player_b_id or player_a_id == player_b_id:
             counts["unmatched_or_ambiguous_player"] += 1
             continue
