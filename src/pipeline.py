@@ -384,6 +384,18 @@ def settle_from_moviodds(conn) -> dict:
             continue
         score_raw = result.get("final_score") or result.get("score") or ""
         parsed = parse_tennis_score(score_raw)
+        if not parsed and isinstance(result.get("periods"), list):
+            period_scores = []
+            for period in result["periods"]:
+                if not isinstance(period, dict):
+                    continue
+                left = period.get("home_score", period.get("home"))
+                right = period.get("away_score", period.get("away"))
+                if left is not None and right is not None:
+                    period_scores.append(f"{left}-{right}")
+            if period_scores:
+                score_raw = ", ".join(period_scores)
+                parsed = parse_tennis_score(score_raw)
         home = normalize_name(result.get("home"))
         away = normalize_name(result.get("away"))
         pa = normalize_name(prediction["player_a"])
@@ -526,7 +538,13 @@ def main() -> int:
             warnings = refresh_current_archives()
             build_training_tables()
             indexes = {tour: build_player_index(tour) for tour in ("ATP", "WTA")}
-            settled = settle_from_moviodds(conn)
+            try:
+                settled = settle_from_moviodds(conn)
+                settlement_error = None
+            except Exception as exc:
+                settled = {"settled": 0, "error": str(exc)}
+                settlement_error = str(exc)
+                LOG.warning("MoviOdds results unavailable; settlement deferred: %s", exc)
             try:
                 board = http_json("/odds", {"sport": "tennis"})
             except Exception as exc:
@@ -540,7 +558,7 @@ def main() -> int:
                 return 0
             prediction = create_predictions(conn, board, indexes)
             website = export_website_data(conn)
-            metrics = {"settlement": settled, "prediction": prediction, "website": website, "archive_warnings": warnings}
+            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "website": website, "archive_warnings": warnings}
             with conn.cursor() as cur:
                 cur.execute("UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s", (Jsonb(metrics),run_id))
             conn.commit()
