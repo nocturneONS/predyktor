@@ -4,16 +4,20 @@
 
 - NeonDB project: PREDYKTOR, account czhmajesty, region Frankfurt, PostgreSQL 18.
 - Produkcyjna baza: neondb, jedyna gałąź production.
-- Jeden GitHub Actions workflow: co 12 godzin, o 00:00 i 12:00 UTC, plus ręczny dispatch.
-- Statyczny dashboard GitHub Pages. Frontend nie łączy się bezpośrednio z Neon ani MoviOdds.
+- GitHub Actions uruchamia pipeline co 12 godzin (00:00 i 12:00 UTC) oraz ręcznie.
+- To repozytorium jest prywatne: zawiera modele ATP/WTA, archiwa CSV, feature engineering i kod pipeline'u.
+- Publiczny dashboard znajduje się w osobnym repozytorium: https://github.com/nocturneONS/predyktor-www
+- Pipeline publikuje do publicznego repozytorium wyłącznie cztery wygenerowane pliki JSON w katalogu data/. Nie kopiuje modeli, archiwów, kodu Pythona ani sekretów.
+- Frontend jest utrzymywany bezpośrednio w publicznym repozytorium. Nie łączy się z Neon ani MoviOdds.
 - Modele ATP/WTA są zamrożonymi artefaktami z katalogu models/. Pipeline nie trenuje i nie nadpisuje modeli.
 
 ## Sekrety GitHub Actions
 
-Dodaj w Settings → Secrets and variables → Actions:
+W prywatnym repozytorium nocturneONS/predyktor, Settings → Secrets and variables → Actions:
 - NEON_DATABASE_URL — connection string Neon dla gałęzi production i bazy neondb, z sslmode=require.
+- PREDYKTOR_WWW_TOKEN — fine-grained personal access token ograniczony wyłącznie do publicznego repozytorium nocturneONS/predyktor-www, z uprawnieniem Repository permissions → Contents: Read and write.
 
-Nie zapisuj tych wartości w repozytorium. GitHub Pages nie otrzymuje tych sekretów.
+Token nie może być umieszczony w kodzie ani w publicznym repozytorium. Nie dodawaj żadnego sekretu do repozytorium predyktor-www.
 
 ## Przepływ
 
@@ -23,11 +27,12 @@ Nie zapisuj tych wartości w repozytorium. GitHub Pages nie otrzymuje tych sekre
 4. Filtracja tylko prematch ATP, WTA i Challenger; ITF/UTR, deble, spotkania live oraz ligi nierozpoznane są odrzucane.
 5. Rynek To Win Match (group_id=83). Wymagane są dwa aktualne kursy odpowiadające dokładnie nazwom home/away.
 6. Nazwy zawodników są mapowane do archiwalnych ID wyłącznie przy jednoznacznym dopasowaniu po normalizacji. Nie stosuje się fuzzy matchingu. Brak lub niejednoznaczność ID oznacza pominięcie meczu.
-7. ATP -> model ATP; WTA -> model WTA; Challenger -> model ATP z poziomem ATP_CHALLENGER.
+7. ATP → model ATP; WTA → model WTA; Challenger → model ATP z poziomem ATP_CHALLENGER.
 8. Unikalność provider + provider_match_id gwarantuje brak ponownej analizy tego samego fixture ID.
 9. Predykcje i pełny payload wejściowy zapisują się w NeonDB.
 10. Wyniki są rozliczane tylko po zgodnym MoviOdds fixture_id z /results?sport=tennis. Niejednoznaczny lub nieczytelny wynik pozostaje nierozliczony.
-11. JSON statystyk i danych strony jest eksportowany do web/data i wdrażany przez Pages.
+11. Pipeline eksportuje cztery pliki JSON do katalogu tymczasowego runnera GitHub Actions.
+12. Workflow kopiuje wyłącznie te pliki JSON do predyktor-www/data/ i aktualizuje publiczny dashboard. Modele, archiwa, kod silnika i sekrety nie opuszczają prywatnego repozytorium.
 
 ## Statystyki
 
@@ -42,4 +47,4 @@ Dashboard publikuje skuteczność modelu i rynku, wyniki setowe A:B, relację tr
 
 ## GitHub Pages
 
-W repozytorium ustaw Settings → Pages → Build and deployment → Source: GitHub Actions.
+W publicznym repozytorium nocturneONS/predyktor-www ustaw Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: main → Folder: /(root).
