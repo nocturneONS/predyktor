@@ -1,0 +1,4 @@
+# Generated feature tables are reproducible from archiwum/ and are not source data
+training/*.csv
+__pycache__/
+*.py[cod]
