@@ -11,7 +11,6 @@
 ## Sekrety GitHub Actions
 
 Dodaj w Settings → Secrets and variables → Actions:
-- MOVIODDS_API_KEY — klucz MoviOdds.
 - NEON_DATABASE_URL — connection string Neon dla gałęzi production i bazy neondb, z sslmode=require.
 
 Nie zapisuj tych wartości w repozytorium. GitHub Pages nie otrzymuje tych sekretów.
@@ -20,7 +19,7 @@ Nie zapisuj tych wartości w repozytorium. GitHub Pages nie otrzymuje tych sekre
 
 1. Bezpieczne odświeżenie bieżących CSV TennisMyLife (ATP, WTA, Challenger, ATP Quali). Niepoprawny plik nie zastępuje poprzedniej kopii.
 2. Budowa tabel cech z całego archiwum (training/*.csv, ignorowane przez Git); nie uruchamia treningu modeli.
-3. Pobranie /odds?sport=tennis z MoviOdds (X-API-Key, gzip).
+3. Pobranie /odds?sport=tennis z MoviOdds (API publiczne, bez klucza; gzip).
 4. Filtracja tylko prematch ATP, WTA i Challenger; ITF/UTR, deble, spotkania live oraz ligi nierozpoznane są odrzucane.
 5. Rynek To Win Match (group_id=83). Wymagane są dwa aktualne kursy odpowiadające dokładnie nazwom home/away.
 6. Nazwy zawodników są mapowane do archiwalnych ID wyłącznie przy jednoznacznym dopasowaniu po normalizacji. Nie stosuje się fuzzy matchingu. Brak lub niejednoznaczność ID oznacza pominięcie meczu.
