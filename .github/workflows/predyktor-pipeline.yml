@@ -11,15 +11,13 @@ concurrency:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 jobs:
   pipeline:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout
+      - name: Checkout private prediction engine
         uses: actions/checkout@v4
         with:
           ref: main
@@ -34,7 +32,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Refresh current-season archives
         run: python scripts/update_archives.py
-      - name: Commit refreshed archives
+      - name: Commit refreshed private archives
         run: |
           if [ -n "$(git status --porcelain -- archiwum)" ]; then
             git config user.name "github-actions[bot]"
@@ -43,16 +41,33 @@ jobs:
             git commit -m "Refresh current-season tennis archives"
             git push origin HEAD:main
           fi
-      - name: Predict, settle and export
+      - name: Predict, settle and export public dashboard data
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
         run: python scripts/run_pipeline.py
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: web
-      - name: Deploy Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publish dashboard data to public repository
+        env:
+          PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PREDYKTOR_WWW_TOKEN" ]; then
+            echo "::error::Missing PREDYKTOR_WWW_TOKEN secret"
+            exit 1
+          fi
+          SITE_DIR="$RUNNER_TEMP/predyktor-www"
+          AUTH="$(printf 'x-access-token:%s' "$PREDYKTOR_WWW_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone --depth 1 https://github.com/nocturneONS/predyktor-www.git "$SITE_DIR"
+          test -f "$SITE_DIR/index.html"
+          mkdir -p "$SITE_DIR/data"
+          cp "$RUNNER_TEMP"/predyktor-export/data/*.json "$SITE_DIR/data/"
+          cd "$SITE_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/*.json
+          if git diff --cached --quiet; then
+            echo "Dashboard data unchanged; no public commit needed."
+          else
+            git commit -m "Update PREDYKTOR dashboard data"
+            git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:main
+          fi
