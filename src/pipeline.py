@@ -1,0 +1,556 @@
+"""Production prediction pipeline: MoviOdds -> frozen model -> NeonDB -> GitHub Pages."""
+from __future__ import annotations
+
+import csv
+import gzip
+import json
+import logging
+import os
+import re
+import sys
+import time
+import unicodedata
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB_DATA = ROOT / "web" / "data"
+ARCHIVE = ROOT / "archiwum"
+MOVIODDS_BASE = "https://moviodds.com"
+PROVIDER = "moviodds"
+MATCH_WIN_GROUP = "83"
+LOG = logging.getLogger("predyktor")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%SZ")
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def normalize_name(value: object) -> str:
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = text.casefold().replace("’", "'")
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return " ".join(text.split())
+
+
+def env_required(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise RuntimeError(f"Missing required environment variable: {name}")
+    return value
+
+
+def http_json(path: str, params: dict[str, str] | None = None) -> dict:
+    key = env_required("MOVIODDS_API_KEY")
+    url = MOVIODDS_BASE + path
+    if params:
+        url += "?" + urlencode(params)
+    request = Request(url, headers={
+        "X-API-Key": key,
+        "Accept": "application/json",
+        "Accept-Encoding": "gzip",
+        "User-Agent": "PREDYKTOR/1.0",
+    })
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=120) as response:
+                body = response.read()
+                if response.headers.get("Content-Encoding", "").lower() == "gzip":
+                    body = gzip.decompress(body)
+            payload = json.loads(body.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise RuntimeError(f"MoviOdds {path} returned a non-object JSON payload")
+            if payload.get("warming"):
+                if attempt < 2:
+                    LOG.warning("MoviOdds board is warming; retry in 30 seconds")
+                    time.sleep(30)
+                    continue
+                raise RuntimeError("MoviOdds board remained in warming state")
+            return payload
+        except HTTPError as exc:
+            detail = exc.read(1000).decode("utf-8", "replace")
+            raise RuntimeError(f"MoviOdds HTTP {exc.code} for {path}: {detail}") from exc
+        except URLError as exc:
+            if attempt < 2:
+                LOG.warning("MoviOdds connection failed (%s); retry in 15 seconds", exc)
+                time.sleep(15)
+                continue
+            raise RuntimeError(f"MoviOdds connection failed: {exc}") from exc
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"MoviOdds returned invalid JSON for {path}") from exc
+    raise RuntimeError(f"Unable to retrieve MoviOdds {path}")
+
+
+def refresh_current_archives() -> list[str]:
+    """Refresh only this season; retain the last known-good file on source errors."""
+    import subprocess
+    script = ROOT / "scripts" / "update_archives.py"
+    if not script.exists():
+        LOG.warning("No archive updater present; using committed archives")
+        return []
+    result = subprocess.run([sys.executable, str(script)], cwd=ROOT, text=True, capture_output=True)
+    if result.stdout:
+        LOG.info("%s", result.stdout.strip())
+    if result.stderr:
+        LOG.warning("%s", result.stderr.strip())
+    if result.returncode:
+        raise RuntimeError("Current-season archive refresh failed without a safe fallback")
+    return [line for line in result.stderr.splitlines() if "[WARN]" in line]
+
+
+def build_training_tables() -> None:
+    from src.prediction.feature_engineering import main as build_features
+    build_features()
+    for tour in ("ATP", "WTA"):
+        path = ROOT / "training" / f"{tour.lower()}_training.csv"
+        if not path.exists() or path.stat().st_size < 100:
+            raise RuntimeError(f"Training feature table is missing or empty: {path}")
+
+
+def build_player_index(tour: str) -> dict[str, set[str]]:
+    """Build conservative exact-name -> archive player ID mapping."""
+    folders = ("ATP", "Challanger", "Qualify") if tour == "ATP" else ("WTA",)
+    index: dict[str, set[str]] = defaultdict(set)
+    for folder in folders:
+        directory = ARCHIVE / folder
+        if not directory.exists():
+            continue
+        for path in sorted(directory.glob("*.csv")):
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    for id_key, name_key in (("winner_id", "winner_name"), ("loser_id", "loser_name")):
+                        player_id = str(row.get(id_key) or "").strip()
+                        player_name = normalize_name(row.get(name_key))
+                        if player_id and player_name:
+                            index[player_name].add(player_id)
+    return index
+
+
+def classify_match(match: dict) -> tuple[str, str] | None:
+    league = str(match.get("league") or "").strip()
+    value = league.casefold()
+    if not value or re.search(r"\bitf\b|\butr\b|\bjunior(s)?\b|\bexhibition\b|\bvirtual\b", value):
+        return None
+    if re.search(r"\b(doubles?|women's doubles|men's doubles|mixed doubles)\b", value):
+        return None
+    home, away = str(match.get("home") or "").strip(), str(match.get("away") or "").strip()
+    if not home or not away or "/" in home or "/" in away:
+        return None
+    if re.search(r"\bchallenger\b|\bchallengers\b", value):
+        return "CHALLENGER", "ATP_CHALLENGER"
+    if re.search(r"\bwta\b|\bwta\s*125\b", value):
+        return "WTA", "WTA_TOUR"
+    if re.search(r"\batp\b", value):
+        return "ATP", "ATP_TOUR"
+    return None
+
+
+def quote_is_suspended(quote: dict) -> bool:
+    value = quote.get("suspended")
+    return value is True or str(value).casefold() in ("1", "true", "yes")
+
+
+def match_odds(match: dict) -> tuple[float, float] | None:
+    group_status = match.get("group_status") or {}
+    status = group_status.get(MATCH_WIN_GROUP) or group_status.get(83) or {}
+    if status.get("stale") is True:
+        return None
+    home, away = normalize_name(match.get("home")), normalize_name(match.get("away"))
+    prices: dict[str, tuple[datetime, float]] = {}
+    for quote in match.get("quotes") or []:
+        if str(quote.get("group_id")) != MATCH_WIN_GROUP or quote_is_suspended(quote):
+            continue
+        label = normalize_name(quote.get("label"))
+        if label not in (home, away):
+            continue
+        try:
+            odds = float(quote.get("odds_dec"))
+        except (TypeError, ValueError):
+            continue
+        if odds <= 1.0:
+            continue
+        stamp = quote.get("ts")
+        try:
+            ts = datetime.fromisoformat(str(stamp).replace("Z", "+00:00")) if stamp else datetime.min.replace(tzinfo=timezone.utc)
+        except ValueError:
+            ts = datetime.min.replace(tzinfo=timezone.utc)
+        if label not in prices or ts > prices[label][0]:
+            prices[label] = (ts, odds)
+    if home not in prices or away not in prices:
+        return None
+    return prices[home][1], prices[away][1]
+
+
+def parse_kickoff(value: object) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def resolve_player(index: dict[str, set[str]], name: str) -> str | None:
+    candidates = index.get(normalize_name(name), set())
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def resolve_surface(match: dict, tour: str, league: str) -> str | None:
+    value = str(match.get("surface") or "").strip().casefold()
+    for surface in ("hard", "clay", "grass", "carpet"):
+        if value == surface or value.startswith(surface):
+            return surface.title()
+    target = normalize_name(league)
+    found: set[str] = set()
+    folders = ("ATP", "Challanger", "Qualify") if tour in ("ATP", "CHALLENGER") else ("WTA",)
+    for folder in folders:
+        for path in sorted((ARCHIVE / folder).glob("*.csv")) if (ARCHIVE / folder).exists() else []:
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    if normalize_name(row.get("tourney_name")) == target:
+                        s = str(row.get("surface") or "").strip().title()
+                        if s in ("Hard", "Clay", "Grass", "Carpet"):
+                            found.add(s)
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def connect_db():
+    dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not dsn:
+        raise RuntimeError("Missing NEON_DATABASE_URL GitHub Actions secret")
+    return psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30)
+
+
+def ensure_schema(conn) -> None:
+    schema = ROOT / "db" / "schema.sql"
+    if not schema.exists():
+        raise RuntimeError("db/schema.sql is missing")
+    with conn.cursor() as cur:
+        cur.execute(schema.read_text(encoding="utf-8"))
+
+
+def get_existing_ids(conn) -> set[str]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT provider_match_id FROM predictions WHERE provider=%s", (PROVIDER,))
+        return {str(row["provider_match_id"]) for row in cur.fetchall()}
+
+
+def create_predictions(conn, board: dict, indexes: dict[str, dict[str, set[str]]]) -> dict:
+    matches = board.get("matches")
+    if not isinstance(matches, list):
+        raise RuntimeError("MoviOdds /odds response has no matches[] array")
+    existing = get_existing_ids(conn)
+    counts = Counter()
+    inserted = 0
+    from src.prediction.engine import predict_match
+
+    for match in matches:
+        if str(match.get("sport") or "tennis").casefold() != "tennis":
+            counts["other_sport"] += 1
+            continue
+        if match.get("in_play") is True:
+            counts["in_play"] += 1
+            continue
+        fixture_id = str(match.get("id") or "").strip()
+        if not fixture_id:
+            counts["missing_id"] += 1
+            continue
+        if fixture_id in existing:
+            counts["already_analyzed"] += 1
+            continue
+        classified = classify_match(match)
+        if not classified:
+            counts["excluded_competition_or_doubles"] += 1
+            continue
+        tour, level = classified
+        odds = match_odds(match)
+        if not odds:
+            counts["missing_or_stale_two_way_odds"] += 1
+            continue
+        kickoff = parse_kickoff(match.get("kickoff_utc"))
+        if not kickoff or kickoff <= utc_now():
+            counts["missing_or_past_kickoff"] += 1
+            continue
+        home, away = str(match.get("home") or "").strip(), str(match.get("away") or "").strip()
+        player_a_id = resolve_player(indexes[tour], home)
+        player_b_id = resolve_player(indexes[tour], away)
+        if not player_a_id or not player_b_id or player_a_id == player_b_id:
+            counts["unmatched_or_ambiguous_player"] += 1
+            continue
+        league = str(match.get("league") or "")
+        surface = resolve_surface(match, tour, league)
+        best_of = 5 if tour == "ATP" and any(x in league.casefold() for x in ("australian open", "roland garros", "wimbledon", "us open")) else 3
+        try:
+            result = predict_match(
+                tour="ATP" if tour == "CHALLENGER" else tour,
+                player_a_id=player_a_id, player_b_id=player_b_id,
+                player_a=home, player_b=away, surface=surface,
+                level=level, match_date=kickoff.date().isoformat(),
+                odds_a=odds[0], odds_b=odds[1], best_of=best_of,
+                round_name=str(match.get("round") or ""),
+                indoor=str(match.get("indoor") or ""),
+            )
+        except Exception as exc:
+            counts["prediction_error"] += 1
+            LOG.exception("Prediction failed for fixture %s: %s", fixture_id, exc)
+            continue
+
+        analysis = result.get("market_analysis") or {}
+        model_fav = "A" if result["model_probability_a"] >= result["model_probability_b"] else "B"
+        market_fav = analysis.get("market_favorite_side") or ("A" if result["market_probability_a"] >= result["market_probability_b"] else "B")
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO predictions (
+                    provider,provider_match_id,tour,competition_level,league,tourney_name,kickoff_utc,
+                    player_a,player_b,player_a_id,player_b_id,surface,round,best_of,odds_a,odds_b,
+                    model_probability_a,model_probability_b,market_probability_a,market_probability_b,
+                    edge_a,edge_b,model_favorite_side,market_favorite_side,market_analysis,features,source_payload
+                ) VALUES (
+                    %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+                ) ON CONFLICT(provider,provider_match_id) DO NOTHING RETURNING id""",
+                (
+                    PROVIDER, fixture_id, tour, level, league, league, kickoff,
+                    result["player_a"], result["player_b"], result["player_a_id"], result["player_b_id"],
+                    surface, result.get("round"), best_of, result["odds_a"], result["odds_b"],
+                    result["model_probability_a"], result["model_probability_b"],
+                    result["market_probability_a"], result["market_probability_b"],
+                    result["edge_a"], result["edge_b"], model_fav, market_fav,
+                    Jsonb(result.get("market_analysis") or {}), Jsonb(result.get("features") or {}),
+                    Jsonb({"id": fixture_id, "league": league, "kickoff_utc": match.get("kickoff_utc"),
+                           "home": home, "away": away, "sport": match.get("sport"), "quotes": match.get("quotes") or []}),
+                ),
+            )
+            if cur.fetchone():
+                inserted += 1
+                existing.add(fixture_id)
+                counts["analyzed"] += 1
+            else:
+                counts["duplicate_race"] += 1
+        conn.commit()
+    return {"board_matches": len(matches), "inserted": inserted, "counts": dict(counts)}
+
+
+def parse_tennis_score(score: object) -> tuple[int, int] | None:
+    """Return set wins A:B from common tennis score strings; reject incomplete/retired."""
+    raw = str(score or "").strip()
+    if not raw or re.search(r"\b(ret|retired|walkover|w\.o\.|abandoned|cancelled|canceled)\b", raw, re.I):
+        return None
+    sets = re.findall(r"(\d{1,2})\s*[-:]\s*(\d{1,2})", raw)
+    if not sets:
+        return None
+    a = b = 0
+    for left, right in sets:
+        x, y = int(left), int(right)
+        if x == y or max(x, y) < 6:
+            continue
+        if x >= 6 and x - y >= 2 or x == 7 and y in (5, 6):
+            a += 1
+        elif y >= 6 and y - x >= 2 or y == 7 and x in (5, 6):
+            b += 1
+    return (a, b) if a != b else None
+
+
+def settle_from_moviodds(conn) -> dict:
+    """Settle only by the same stable MoviOdds fixture ID."""
+    results = http_json("/results", {"sport": "tennis"})
+    rows = results.get("results") or []
+    if not isinstance(rows, list):
+        raise RuntimeError("MoviOdds /results response has no results[] array")
+    by_id = {str(row.get("fixture_id")): row for row in rows if row.get("fixture_id")}
+    settled = 0
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT * FROM predictions WHERE provider=%s AND status='pending'
+               AND kickoff_utc < now() - interval '4 hours' ORDER BY kickoff_utc""",
+            (PROVIDER,),
+        )
+        pending = cur.fetchall()
+    for prediction in pending:
+        result = by_id.get(str(prediction["provider_match_id"]))
+        if not result:
+            continue
+        score_raw = result.get("final_score") or result.get("score") or ""
+        parsed = parse_tennis_score(score_raw)
+        home = normalize_name(result.get("home"))
+        away = normalize_name(result.get("away"))
+        pa = normalize_name(prediction["player_a"])
+        pb = normalize_name(prediction["player_b"])
+        if {home, away} != {pa, pb}:
+            continue
+        if not parsed:
+            reason = "nonstandard_or_incomplete_result"
+            with conn.cursor() as cur:
+                cur.execute("UPDATE predictions SET settlement_attempts=settlement_attempts+1,last_checked_at=now(),settlement_reason=%s,updated_at=now() WHERE id=%s", (reason,prediction["id"]))
+                cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,%s,1,%s)", (prediction["id"],reason,Jsonb([result])))
+            conn.commit()
+            continue
+        if home != pa:
+            parsed = (parsed[1], parsed[0])
+        if parsed[0] > parsed[1]:
+            winner_side = "A"
+        else:
+            winner_side = "B"
+        winner_name = prediction["player_a"] if winner_side == "A" else prediction["player_b"]
+        model_side = prediction["model_favorite_side"]
+        market_side = prediction["market_favorite_side"]
+        model_correct = model_side == winner_side
+        market_correct = market_side == winner_side
+        relation = "both_correct" if model_correct and market_correct else "model_only_correct" if model_correct else "market_only_correct" if market_correct else "both_wrong"
+        with conn.cursor() as cur:
+            cur.execute(
+                """UPDATE predictions SET status='settled',match_date=kickoff_utc::date,winner_name=%s,winner_side=%s,
+                   score_raw=%s,set_score_a=%s,set_score_b=%s,result_type='regular',
+                   model_correct=%s,market_correct=%s,model_market_relation=%s,settlement_reason=NULL,
+                   last_checked_at=now(),settled_at=now(),updated_at=now() WHERE id=%s""",
+                (winner_name,winner_side,str(score_raw),parsed[0],parsed[1],model_correct,market_correct,relation,prediction["id"]),
+            )
+            cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,'settled_moviodds_fixture_id',1,%s)", (prediction["id"],Jsonb([result])))
+        conn.commit()
+        settled += 1
+    return {"moviodds_results": len(rows), "settled": settled, "pending_checked": len(pending)}
+
+
+def brier(rows: list[dict], probability_key: str, outcome_key: str) -> float | None:
+    if not rows:
+        return None
+    return sum((float(r[probability_key]) - float(r[outcome_key])) ** 2 for r in rows) / len(rows)
+
+
+def summarize(rows: list[dict]) -> dict:
+    regular = [r for r in rows if r.get("result_type") == "regular" and r.get("winner_side") in ("A", "B")]
+    result: dict = {}
+    for name, tour_rows in [("overall", regular)] + [(tour, [r for r in regular if r["tour"] == tour]) for tour in ("ATP", "WTA", "CHALLENGER")]:
+        n = len(tour_rows)
+        model_correct = sum(bool(r["model_correct"]) for r in tour_rows)
+        market_correct = sum(bool(r["market_correct"]) for r in tour_rows)
+        disagreements = [r for r in tour_rows if r["model_favorite_side"] != r["market_favorite_side"]]
+        score_dist = Counter(f'{r["set_score_a"]}:{r["set_score_b"]}' for r in tour_rows if r.get("set_score_a") is not None and r.get("set_score_b") is not None)
+        sets_dist = Counter(int(r["set_score_a"]) + int(r["set_score_b"]) for r in tour_rows if r.get("set_score_a") is not None and r.get("set_score_b") is not None)
+        set_relation = {}
+        for relation in ("both_correct", "model_only_correct", "market_only_correct", "both_wrong"):
+            set_relation[relation] = dict(Counter(f'{r["set_score_a"]}:{r["set_score_b"]}' for r in tour_rows if r.get("model_market_relation") == relation and r.get("set_score_a") is not None and r.get("set_score_b") is not None))
+        item = {
+            "settled": n, "model_correct": model_correct, "market_correct": market_correct,
+            "model_accuracy": model_correct / n if n else None,
+            "market_accuracy": market_correct / n if n else None,
+            "disagreements": len(disagreements),
+            "model_accuracy_when_disagree": sum(bool(r["model_correct"]) for r in disagreements) / len(disagreements) if disagreements else None,
+            "market_accuracy_when_disagree": sum(bool(r["market_correct"]) for r in disagreements) / len(disagreements) if disagreements else None,
+            "model_brier_score": brier(tour_rows, "model_probability_a", "outcome_a"),
+            "market_brier_score": brier(tour_rows, "market_probability_a", "outcome_a"),
+            "set_score_distribution": dict(score_dist), "sets_played_distribution": dict(sets_dist),
+            "set_score_by_relation": set_relation,
+            "model_market_outcomes": dict(Counter(r["model_market_relation"] for r in tour_rows)),
+        }
+        result[name] = item
+    return result
+
+
+def export_website_data(conn) -> dict:
+    WEB_DATA.mkdir(parents=True, exist_ok=True)
+    with conn.cursor() as cur:
+        cur.execute("SELECT * FROM predictions ORDER BY kickoff_utc DESC")
+        rows = cur.fetchall()
+    settled = [r for r in rows if r["status"] == "settled"]
+    pending = [r for r in rows if r["status"] == "pending"]
+    unresolved = [r for r in rows if r["status"] == "unresolved" or (r["status"] == "pending" and r["kickoff_utc"] < utc_now() - timedelta(hours=4))]
+    for row in rows:
+        if row.get("set_score_a") is not None and row.get("set_score_b") is not None:
+            row["outcome_a"] = 1.0 if row.get("winner_side") == "A" else 0.0
+    stats = summarize(settled)
+    reason_counts = Counter(r.get("settlement_reason") or "awaiting_result" for r in unresolved)
+    def iso(value):
+        return value.isoformat() if hasattr(value, "isoformat") else value
+    def clean(row):
+        return {key: iso(value) for key, value in row.items() if key not in ("source_payload", "features")}
+    unsettled_rows = []
+    for row in unresolved:
+        item = clean(row)
+        item["hours_since_kickoff"] = round((utc_now() - row["kickoff_utc"]).total_seconds() / 3600, 1)
+        unsettled_rows.append(item)
+    pending_rows = []
+    for row in pending:
+        item = clean(row)
+        pending_rows.append(item)
+    settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)[:200]]
+    generated = utc_now().isoformat()
+    total = len(rows)
+    stats_payload = {
+        "generated_at": generated, "total_predictions": total, "pending_count": len(pending),
+        "overall": stats["overall"], "by_tour": {k: stats[k] for k in ("ATP", "WTA", "CHALLENGER")},
+        "unsettled": {"count": len(unresolved), "by_reason": dict(reason_counts)},
+    }
+    payloads = {
+        "predictions.json": {"generated_at": generated, "predictions": pending_rows},
+        "stats.json": stats_payload,
+        "unsettled.json": {"generated_at": generated, "count": len(unresolved), "by_reason": dict(reason_counts), "predictions": unsettled_rows},
+        "settled.json": {"generated_at": generated, "count": len(settled), "matches": settled_rows},
+    }
+    for filename, payload in payloads.items():
+        temp = WEB_DATA / (filename + ".tmp")
+        temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False, default=str), encoding="utf-8")
+        temp.replace(WEB_DATA / filename)
+    return {"total": total, "pending": len(pending), "settled": len(settled), "unsettled": len(unresolved)}
+
+
+def main() -> int:
+    database_url = env_required("NEON_DATABASE_URL")
+    run_id = None
+    with psycopg.connect(database_url, row_factory=dict_row, connect_timeout=30) as conn:
+        try:
+            ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute("SELECT pg_try_advisory_xact_lock(hashtext('predyktor-production-pipeline')) AS locked")
+                if not cur.fetchone()["locked"]:
+                    LOG.info("Another pipeline instance is active; exit without overlapping")
+                    return 0
+                cur.execute("INSERT INTO prediction_runs(status) VALUES ('running') RETURNING id")
+                run_id = cur.fetchone()["id"]
+            conn.commit()
+
+            warnings = refresh_current_archives()
+            build_training_tables()
+            indexes = {tour: build_player_index(tour) for tour in ("ATP", "WTA")}
+            settled = settle_from_moviodds(conn)
+            try:
+                board = http_json("/odds", {"sport": "tennis"})
+            except Exception as exc:
+                website = export_website_data(conn)
+                metrics = {"settlement": settled, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
+                with conn.cursor() as cur:
+                    cur.execute("UPDATE prediction_runs SET status='partial',finished_at=now(),metrics=%s,error=%s WHERE id=%s",
+                                (Jsonb(metrics), str(exc)[:4000], run_id))
+                conn.commit()
+                LOG.error("MoviOdds unavailable; existing data exported: %s", exc)
+                return 0
+            prediction = create_predictions(conn, board, indexes)
+            website = export_website_data(conn)
+            metrics = {"settlement": settled, "prediction": prediction, "website": website, "archive_warnings": warnings}
+            with conn.cursor() as cur:
+                cur.execute("UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s", (Jsonb(metrics),run_id))
+            conn.commit()
+            LOG.info("Pipeline succeeded: %s", json.dumps(metrics, ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            conn.rollback()
+            if run_id is not None:
+                with conn.cursor() as cur:
+                    cur.execute("UPDATE prediction_runs SET status='failed',finished_at=now(),error=%s WHERE id=%s", (str(exc)[:4000],run_id))
+                conn.commit()
+            LOG.exception("Pipeline failed: %s", exc)
+            return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,59 @@
+name: PREDYKTOR production pipeline
+
+on:
+  schedule:
+    - cron: "0 0,12 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: predyktor-production
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Refresh current-season archives
+        run: python scripts/update_archives.py
+      - name: Commit refreshed archives
+        run: |
+          if [ -n "$(git status --porcelain -- archiwum)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add archiwum
+            git commit -m "Refresh current-season tennis archives"
+            git push origin HEAD:main
+          fi
+      - name: Predict, settle and export
+        env:
+          MOVIODDS_API_KEY: \${{ secrets.MOVIODDS_API_KEY }}
+          NEON_DATABASE_URL: \${{ secrets.NEON_DATABASE_URL }}
+        run: python scripts/run_pipeline.py
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - name: Deploy Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
