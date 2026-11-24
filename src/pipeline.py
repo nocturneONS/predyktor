@@ -22,7 +22,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB_DATA = ROOT / "web" / "data"
+WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")) )
 ARCHIVE = ROOT / "archiwum"
 MOVIODDS_BASE = "https://moviodds.com"
 PROVIDER = "moviodds"
