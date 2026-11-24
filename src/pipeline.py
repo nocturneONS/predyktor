@@ -481,6 +481,93 @@ def summarize(rows: list[dict]) -> dict:
     return result
 
 
+
+def build_match_intelligence(rows: list[dict]) -> dict:
+    """Outcome analytics split by model/market favorite configuration and value signal."""
+    regular = [
+        r for r in rows
+        if r.get("result_type") == "regular"
+        and r.get("winner_side") in ("A", "B")
+        and r.get("set_score_a") is not None
+        and r.get("set_score_b") is not None
+    ]
+
+    def bucket(items: list[dict]) -> dict:
+        total = len(items)
+        three = [r for r in items if int(r["set_score_a"]) + int(r["set_score_b"]) == 3]
+        value_rows = [r for r in items if bool((r.get("market_analysis") or {}).get("is_value"))]
+        disagree = [r for r in items if r.get("model_favorite_side") != r.get("market_favorite_side")]
+        both_wrong = [r for r in items if not r.get("model_correct") and not r.get("market_correct")]
+        model_only = [r for r in items if r.get("model_correct") and not r.get("market_correct")]
+        market_only = [r for r in items if not r.get("model_correct") and r.get("market_correct")]
+        both_right = [r for r in items if r.get("model_correct") and r.get("market_correct")]
+
+        def score_counts(subset: list[dict], favorite_side: str | None = None) -> dict:
+            counts = Counter()
+            for row in subset:
+                a, b = int(row["set_score_a"]), int(row["set_score_b"])
+                if favorite_side in ("A", "B"):
+                    won = row.get("winner_side") == favorite_side
+                    winner_sets = max(a, b) if won else min(a, b)
+                    loser_sets = min(a, b) if won else max(a, b)
+                    key = f"{winner_sets}:{loser_sets}" if won else f"upset_{loser_sets}:{winner_sets}"
+                else:
+                    key = f"{a}:{b}"
+                counts[key] += 1
+            return dict(counts)
+
+        def relation_stats(subset: list[dict]) -> dict:
+            n = len(subset)
+            return {
+                "count": n,
+                "three_set_count": sum(int(r["set_score_a"]) + int(r["set_score_b"]) == 3 for r in subset),
+                "three_set_rate": sum(int(r["set_score_a"]) + int(r["set_score_b"]) == 3 for r in subset) / n if n else None,
+                "scores": score_counts(subset),
+            }
+
+        configs = {}
+        for model_side in ("A", "B"):
+            for market_side in ("A", "B"):
+                subset = [r for r in items if r.get("model_favorite_side") == model_side and r.get("market_favorite_side") == market_side]
+                key = f"{model_side}/{market_side}"
+                configs[key] = {
+                    **relation_stats(subset),
+                    "value_count": sum(bool((r.get("market_analysis") or {}).get("is_value")) for r in subset),
+                    "model_correct": sum(bool(r.get("model_correct")) for r in subset),
+                    "market_correct": sum(bool(r.get("market_correct")) for r in subset),
+                    "both_wrong_count": sum(not r.get("model_correct") and not r.get("market_correct") for r in subset),
+                    "model_favorite_scores": score_counts(subset, "A" if model_side == "A" else "B"),
+                }
+
+        return {
+            "sample_size": total,
+            "three_set_count": len(three),
+            "three_set_rate": len(three) / total if total else None,
+            "two_set_count": total - len(three),
+            "value_count": len(value_rows),
+            "value_rate": len(value_rows) / total if total else None,
+            "value_three_set_count": sum(int(r["set_score_a"]) + int(r["set_score_b"]) == 3 for r in value_rows),
+            "value_three_set_rate": sum(int(r["set_score_a"]) + int(r["set_score_b"]) == 3 for r in value_rows) / len(value_rows) if value_rows else None,
+            "disagreement_count": len(disagree),
+            "agreement_count": total - len(disagree),
+            "outcomes": {
+                "both_correct": relation_stats(both_right),
+                "model_only_correct": relation_stats(model_only),
+                "market_only_correct": relation_stats(market_only),
+                "both_wrong": relation_stats(both_wrong),
+            },
+            "score_distribution": score_counts(items),
+            "winner_score_distribution": score_counts(items, "A"),
+            "model_favorite_score_distribution": score_counts(items, "A"),
+            "configurations": configs,
+        }
+
+    return {
+        "overall": bucket(regular),
+        "by_tour": {tour: bucket([r for r in regular if r.get("tour") == tour]) for tour in ("ATP", "WTA", "CHALLENGER")},
+    }
+
+
 def export_website_data(conn) -> dict:
     WEB_DATA.mkdir(parents=True, exist_ok=True)
     with conn.cursor() as cur:
@@ -493,6 +580,7 @@ def export_website_data(conn) -> dict:
         if row.get("set_score_a") is not None and row.get("set_score_b") is not None:
             row["outcome_a"] = 1.0 if row.get("winner_side") == "A" else 0.0
     stats = summarize(settled)
+    match_intelligence = build_match_intelligence(settled)
     reason_counts = Counter(r.get("settlement_reason") or "awaiting_result" for r in unresolved)
     def iso(value):
         return value.isoformat() if hasattr(value, "isoformat") else value
@@ -513,6 +601,7 @@ def export_website_data(conn) -> dict:
     stats_payload = {
         "generated_at": generated, "total_predictions": total, "pending_count": len(pending),
         "overall": stats["overall"], "by_tour": {k: stats[k] for k in ("ATP", "WTA", "CHALLENGER")},
+        "match_intelligence": match_intelligence,
         "unsettled": {"count": len(unresolved), "by_reason": dict(reason_counts)},
     }
     payloads = {
