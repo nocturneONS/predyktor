@@ -528,15 +528,9 @@ def main() -> int:
     database_url = env_required("NEON_DATABASE_URL")
     run_id = None
     with psycopg.connect(database_url, row_factory=dict_row, connect_timeout=30) as conn:
-        lock_acquired = False
         try:
             ensure_schema(conn)
             with conn.cursor() as cur:
-                cur.execute("SELECT pg_try_advisory_lock(hashtext('predyktor-production-pipeline')) AS locked")
-                lock_acquired = bool(cur.fetchone()["locked"])
-                if not lock_acquired:
-                    LOG.info("Another pipeline instance is active; exit without overlapping")
-                    return 0
                 cur.execute("INSERT INTO prediction_runs(status) VALUES ('running') RETURNING id")
                 run_id = cur.fetchone()["id"]
             conn.commit()
@@ -579,14 +573,6 @@ def main() -> int:
                 conn.commit()
             LOG.exception("Pipeline failed: %s", exc)
             return 1
-        finally:
-            if lock_acquired:
-                try:
-                    with conn.cursor() as cur:
-                        cur.execute("SELECT pg_advisory_unlock(hashtext('predyktor-production-pipeline'))")
-                    conn.commit()
-                except Exception:
-                    conn.rollback()
 
 
 if __name__ == "__main__":
