@@ -206,24 +206,30 @@ def resolve_player(index: dict[str, set[str]], name: str) -> str | None:
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
+_SURFACE_INDEX: dict[str, dict[str, set[str]]] = {}
+
 def resolve_surface(match: dict, tour: str, league: str) -> str | None:
     value = str(match.get("surface") or "").strip().casefold()
     for surface in ("hard", "clay", "grass", "carpet"):
         if value == surface or value.startswith(surface):
             return surface.title()
-    target = normalize_name(league)
-    found: set[str] = set()
-    folders = ("ATP", "Challanger", "Qualify") if tour in ("ATP", "CHALLENGER") else ("WTA",)
-    for folder in folders:
-        for path in sorted((ARCHIVE / folder).glob("*.csv")) if (ARCHIVE / folder).exists() else []:
-            with path.open(encoding="utf-8-sig", newline="") as handle:
-                for row in csv.DictReader(handle):
-                    if normalize_name(row.get("tourney_name")) == target:
-                        s = str(row.get("surface") or "").strip().title()
-                        if s in ("Hard", "Clay", "Grass", "Carpet"):
-                            found.add(s)
+    if tour not in _SURFACE_INDEX:
+        folders = ("ATP", "Challanger", "Qualify") if tour in ("ATP", "CHALLENGER") else ("WTA",)
+        index: dict[str, set[str]] = defaultdict(set)
+        for folder in folders:
+            directory = ARCHIVE / folder
+            if not directory.exists():
+                continue
+            for path in sorted(directory.glob("*.csv")):
+                with path.open(encoding="utf-8-sig", newline="") as handle:
+                    for row in csv.DictReader(handle):
+                        name = normalize_name(row.get("tourney_name"))
+                        surface_name = str(row.get("surface") or "").strip().title()
+                        if name and surface_name in ("Hard", "Clay", "Grass", "Carpet"):
+                            index[name].add(surface_name)
+        _SURFACE_INDEX[tour] = index
+    found = _SURFACE_INDEX[tour].get(normalize_name(league), set())
     return next(iter(found)) if len(found) == 1 else None
-
 
 def connect_db():
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
