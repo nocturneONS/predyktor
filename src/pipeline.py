@@ -506,7 +506,10 @@ def build_match_intelligence(rows: list[dict]) -> dict:
             counts = Counter()
             for row in subset:
                 a, b = int(row["set_score_a"]), int(row["set_score_b"])
-                if favorite_side in ("A", "B"):
+                if favorite_side == "WINNER":
+                    winner_sets, loser_sets = max(a, b), min(a, b)
+                    key = f"{winner_sets}:{loser_sets}"
+                elif favorite_side in ("A", "B"):
                     won = row.get("winner_side") == favorite_side
                     winner_sets = max(a, b) if won else min(a, b)
                     loser_sets = min(a, b) if won else max(a, b)
@@ -557,8 +560,8 @@ def build_match_intelligence(rows: list[dict]) -> dict:
                 "both_wrong": relation_stats(both_wrong),
             },
             "score_distribution": score_counts(items),
-            "winner_score_distribution": score_counts(items, "A"),
-            "model_favorite_score_distribution": score_counts(items, "A"),
+            "winner_score_distribution": score_counts(items, "WINNER"),
+            "model_favorite_score_distribution": score_counts(items, None),
             "configurations": configs,
         }
 
