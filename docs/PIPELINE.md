@@ -23,7 +23,7 @@ Token nie może być umieszczony w kodzie ani w publicznym repozytorium. Nie dod
 
 1. Bezpieczne odświeżenie bieżących CSV TennisMyLife (ATP, WTA, Challenger, ATP Quali). Niepoprawny plik nie zastępuje poprzedniej kopii.
 2. Budowa tabel cech z całego archiwum (training/*.csv, ignorowane przez Git); nie uruchamia treningu modeli.
-3. Pobranie /odds?sport=tennis z MoviOdds (API publiczne, bez klucza; gzip).
+3. Pobranie /odds?sport=tennis z MoviOdds z darmowym kluczem API w nagłówku X-API-Key (gzip).
 4. Filtracja tylko prematch ATP, WTA i Challenger; ITF/UTR, deble, spotkania live oraz ligi nierozpoznane są odrzucane.
 5. Rynek To Win Match (group_id=83). Wymagane są dwa aktualne kursy odpowiadające dokładnie nazwom home/away.
 6. Nazwy zawodników są mapowane do archiwalnych ID wyłącznie przy jednoznacznym dopasowaniu po normalizacji. Nie stosuje się fuzzy matchingu. Brak lub niejednoznaczność ID oznacza pominięcie meczu.
