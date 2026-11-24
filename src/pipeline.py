@@ -509,8 +509,8 @@ def build_match_intelligence(rows: list[dict]) -> dict:
                 if favorite_side == "WINNER":
                     winner_sets, loser_sets = max(a, b), min(a, b)
                     key = f"{winner_sets}:{loser_sets}"
-                elif favorite_side == "MODEL":
-                    fav = row.get("model_favorite_side")
+                elif favorite_side in ("MODEL", "MARKET"):
+                    fav = row.get("model_favorite_side" if favorite_side == "MODEL" else "market_favorite_side")
                     won = row.get("winner_side") == fav
                     fav_sets = a if fav == "A" else b
                     dog_sets = b if fav == "A" else a
@@ -545,7 +545,8 @@ def build_match_intelligence(rows: list[dict]) -> dict:
                     "model_correct": sum(bool(r.get("model_correct")) for r in subset),
                     "market_correct": sum(bool(r.get("market_correct")) for r in subset),
                     "both_wrong_count": sum(not r.get("model_correct") and not r.get("market_correct") for r in subset),
-                    "model_favorite_scores": score_counts(subset, "A" if model_side == "A" else "B"),
+                    "model_favorite_scores": score_counts(subset, "MODEL"),
+                    "market_favorite_scores": score_counts(subset, "MARKET"),
                 }
 
         return {
@@ -568,6 +569,7 @@ def build_match_intelligence(rows: list[dict]) -> dict:
             "score_distribution": score_counts(items),
             "winner_score_distribution": score_counts(items, "WINNER"),
             "model_favorite_score_distribution": score_counts(items, "MODEL"),
+            "market_favorite_score_distribution": score_counts(items, "MARKET"),
             "configurations": configs,
         }
 
