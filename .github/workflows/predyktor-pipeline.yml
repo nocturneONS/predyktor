@@ -45,8 +45,8 @@ jobs:
           fi
       - name: Predict, settle and export
         env:
-          MOVIODDS_API_KEY: \${{ secrets.MOVIODDS_API_KEY }}
-          NEON_DATABASE_URL: \${{ secrets.NEON_DATABASE_URL }}
+          MOVIODDS_API_KEY: ${{ secrets.MOVIODDS_API_KEY }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python scripts/run_pipeline.py
       - name: Configure Pages
         uses: actions/configure-pages@v5
