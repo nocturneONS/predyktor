@@ -54,11 +54,15 @@ def http_json(path: str, params: dict[str, str] | None = None) -> dict:
     url = MOVIODDS_BASE + path
     if params:
         url += "?" + urlencode(params)
-    request = Request(url, headers={
+    headers = {
         "Accept": "application/json",
         "Accept-Encoding": "gzip",
         "User-Agent": "PREDYKTOR/1.0",
-    })
+    }
+    api_key = os.environ.get("MOVIODDS_API_KEY", "").strip()
+    if api_key:
+        headers["X-API-Key"] = api_key
+    request = Request(url, headers=headers)
     for attempt in range(3):
         try:
             with urlopen(request, timeout=120) as response:
@@ -553,8 +557,8 @@ def main() -> int:
                     cur.execute("UPDATE prediction_runs SET status='partial',finished_at=now(),metrics=%s,error=%s WHERE id=%s",
                                 (Jsonb(metrics), str(exc)[:4000], run_id))
                 conn.commit()
-                LOG.error("MoviOdds unavailable; existing data exported: %s", exc)
-                return 0
+                LOG.error("MoviOdds unavailable; existing data exported but pipeline cannot succeed: %s", exc)
+                return 1
             prediction = create_predictions(conn, board, indexes)
             website = export_website_data(conn)
             metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "website": website, "archive_warnings": warnings}
