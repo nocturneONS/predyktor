@@ -535,7 +535,8 @@ def main() -> int:
                 run_id = cur.fetchone()["id"]
             conn.commit()
 
-            warnings = refresh_current_archives()
+            # The workflow refreshes and commits source archives before this job.
+            warnings = []
             build_training_tables()
             indexes = {tour: build_player_index(tour) for tour in ("ATP", "WTA")}
             try:
