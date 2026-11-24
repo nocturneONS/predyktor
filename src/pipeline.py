@@ -509,6 +509,12 @@ def build_match_intelligence(rows: list[dict]) -> dict:
                 if favorite_side == "WINNER":
                     winner_sets, loser_sets = max(a, b), min(a, b)
                     key = f"{winner_sets}:{loser_sets}"
+                elif favorite_side == "MODEL":
+                    fav = row.get("model_favorite_side")
+                    won = row.get("winner_side") == fav
+                    fav_sets = a if fav == "A" else b
+                    dog_sets = b if fav == "A" else a
+                    key = f"{fav_sets}:{dog_sets}" if won else f"upset_{fav_sets}:{dog_sets}"
                 elif favorite_side in ("A", "B"):
                     won = row.get("winner_side") == favorite_side
                     winner_sets = max(a, b) if won else min(a, b)
@@ -561,7 +567,7 @@ def build_match_intelligence(rows: list[dict]) -> dict:
             },
             "score_distribution": score_counts(items),
             "winner_score_distribution": score_counts(items, "WINNER"),
-            "model_favorite_score_distribution": score_counts(items, None),
+            "model_favorite_score_distribution": score_counts(items, "MODEL"),
             "configurations": configs,
         }
 
