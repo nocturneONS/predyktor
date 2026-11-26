@@ -373,6 +373,18 @@ def parse_tennis_score(score: object) -> tuple[int, int] | None:
     return (a, b) if a != b else None
 
 
+
+def is_void_result(result: dict, score_raw: object = "") -> bool:
+    """Recognize walkovers, retirements and non-played matches."""
+    values = [score_raw] + [result.get(k) for k in (
+        "status", "status_name", "result", "result_status", "event_status", "match_status"
+    )]
+    text = " ".join(str(v or "") for v in values).casefold()
+    markers = ("walkover", "w.o.", "wo", "retired", "retirement", "ret.", "abandoned",
+               "cancelled", "canceled", "defaulted", "forfeit", "disqualified", "not played")
+    return any(marker in text for marker in markers)
+
+
 def settle_from_moviodds(conn) -> dict:
     """Settle only by the same stable MoviOdds fixture ID."""
     results = http_json("/results", {"sport": "tennis"})
@@ -394,6 +406,20 @@ def settle_from_moviodds(conn) -> dict:
             continue
         score_raw = result.get("final_score") or result.get("score") or ""
         parsed = parse_tennis_score(score_raw)
+        if is_void_result(result, score_raw):
+            reason = "non_regular_result"
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE predictions SET status='void',result_type='void',score_raw=%s,settlement_reason=%s,settlement_attempts=settlement_attempts+1,last_checked_at=now(),settled_at=now(),updated_at=now() WHERE id=%s",
+                    (str(score_raw or reason), reason, prediction["id"]),
+                )
+                cur.execute(
+                    "INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,%s,1,%s)",
+                    (prediction["id"], reason, Jsonb([result])),
+                )
+            conn.commit()
+            settled += 1
+            continue
         if not parsed and isinstance(result.get("periods"), list):
             period_scores = []
             for period in result["periods"]:
@@ -442,7 +468,11 @@ def settle_from_moviodds(conn) -> dict:
             cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,'settled_moviodds_fixture_id',1,%s)", (prediction["id"],Jsonb([result])))
         conn.commit()
         settled += 1
-    return {"moviodds_results": len(rows), "settled": settled, "pending_checked": len(pending)}
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM predictions WHERE status IN ('pending','unresolved') AND kickoff_utc < now() - interval '72 hours'")
+        expired = cur.rowcount
+    conn.commit()
+    return {"moviodds_results": len(rows), "settled": settled, "pending_checked": len(pending), "expired_deleted": expired}
 
 
 def brier(rows: list[dict], probability_key: str, outcome_key: str) -> float | None:
