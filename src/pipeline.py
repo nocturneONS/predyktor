@@ -380,9 +380,7 @@ def is_void_result(result: dict, score_raw: object = "") -> bool:
         "status", "status_name", "result", "result_status", "event_status", "match_status"
     )]
     text = " ".join(str(v or "") for v in values).casefold()
-    markers = ("walkover", "w.o.", "wo", "retired", "retirement", "ret.", "abandoned",
-               "cancelled", "canceled", "defaulted", "forfeit", "disqualified", "not played")
-    return any(marker in text for marker in markers)
+    return bool(re.search(r"\b(w\.?o\.?|walkover|wo|retired|retirement|ret\.?|abandoned|cancelled|canceled|defaulted|forfeit(?:ed)?|disqualified|not played)\b", text))
 
 
 def settle_from_moviodds(conn) -> dict:
