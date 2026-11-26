@@ -495,7 +495,7 @@ def build_match_intelligence(rows: list[dict]) -> dict:
     def bucket(items: list[dict]) -> dict:
         total = len(items)
         three = [r for r in items if int(r["set_score_a"]) + int(r["set_score_b"]) == 3]
-        value_rows = [r for r in items if bool((r.get("market_analysis") or {}).get("is_value"))]
+        value_rows = disagree
         disagree = [r for r in items if r.get("model_favorite_side") != r.get("market_favorite_side")]
         both_wrong = [r for r in items if not r.get("model_correct") and not r.get("market_correct")]
         model_only = [r for r in items if r.get("model_correct") and not r.get("market_correct")]
@@ -555,9 +555,17 @@ def build_match_intelligence(rows: list[dict]) -> dict:
             "three_set_rate": len(three) / total if total else None,
             "two_set_count": total - len(three),
             "value_count": len(value_rows),
+            "value_model_correct": sum(bool(r.get("model_correct")) for r in value_rows),
+            "value_market_correct": sum(bool(r.get("market_correct")) for r in value_rows),
+            "value_model_accuracy": sum(bool(r.get("model_correct")) for r in value_rows) / len(value_rows) if value_rows else None,
+            "value_market_accuracy": sum(bool(r.get("market_correct")) for r in value_rows) / len(value_rows) if value_rows else None,
+            "value_model_only": sum(bool(r.get("model_correct")) and not bool(r.get("market_correct")) for r in value_rows),
+            "value_market_only": sum(not bool(r.get("model_correct")) and bool(r.get("market_correct")) for r in value_rows),
+            "value_both_wrong": sum(not bool(r.get("model_correct")) and not bool(r.get("market_correct")) for r in value_rows),
             "value_rate": len(value_rows) / total if total else None,
             "value_three_set_count": sum(int(r["set_score_a"]) + int(r["set_score_b"]) == 3 for r in value_rows),
             "value_three_set_rate": sum(int(r["set_score_a"]) + int(r["set_score_b"]) == 3 for r in value_rows) / len(value_rows) if value_rows else None,
+            "value_score_distribution": score_counts(value_rows),
             "disagreement_count": len(disagree),
             "agreement_count": total - len(disagree),
             "outcomes": {
