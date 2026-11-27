@@ -384,6 +384,15 @@ def is_void_result(result: dict, score_raw: object = "") -> bool:
     return bool(re.search(r"\b(w\.?o\.?|walkover|wo|retired|retirement|ret\.?|abandoned|cancelled|canceled|defaulted|forfeit(?:ed)?|disqualified|not played)\b", text))
 
 
+def is_completed_bo3_score(score_a: object, score_b: object) -> bool:
+    """True only for a completed best-of-three result: 2:0, 0:2, 2:1 or 1:2."""
+    try:
+        a, b = int(score_a), int(score_b)
+    except (TypeError, ValueError):
+        return False
+    return (a, b) in {(2, 0), (0, 2), (2, 1), (1, 2)}
+
+
 def settle_from_moviodds(conn) -> dict:
     """Settle only by the same stable MoviOdds fixture ID."""
     results = http_json("/results", {"sport": "tennis"})
@@ -446,6 +455,13 @@ def settle_from_moviodds(conn) -> dict:
             continue
         if home != pa:
             parsed = (parsed[1], parsed[0])
+        if not is_completed_bo3_score(parsed[0], parsed[1]):
+            reason = "nonstandard_or_incomplete_result"
+            with conn.cursor() as cur:
+                cur.execute("UPDATE predictions SET settlement_attempts=settlement_attempts+1,last_checked_at=now(),settlement_reason=%s,updated_at=now() WHERE id=%s", (reason,prediction["id"]))
+                cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,%s,1,%s)", (prediction["id"],reason,Jsonb([result])))
+            conn.commit()
+            continue
         if parsed[0] > parsed[1]:
             winner_side = "A"
         else:
@@ -481,7 +497,7 @@ def brier(rows: list[dict], probability_key: str, outcome_key: str) -> float | N
 
 
 def summarize(rows: list[dict]) -> dict:
-    regular = [r for r in rows if r.get("result_type") == "regular" and r.get("winner_side") in ("A", "B")]
+    regular = [r for r in rows if r.get("result_type") == "regular" and r.get("winner_side") in ("A", "B") and is_completed_bo3_score(r.get("set_score_a"), r.get("set_score_b"))]
     result: dict = {}
     for name, tour_rows in [("overall", regular)] + [(tour, [r for r in regular if r["tour"] == tour]) for tour in ("ATP", "WTA", "CHALLENGER")]:
         n = len(tour_rows)
@@ -519,6 +535,7 @@ def build_match_intelligence(rows: list[dict]) -> dict:
         and r.get("winner_side") in ("A", "B")
         and r.get("set_score_a") is not None
         and r.get("set_score_b") is not None
+        and is_completed_bo3_score(r.get("set_score_a"), r.get("set_score_b"))
     ]
 
     def bucket(items: list[dict]) -> dict:
@@ -749,7 +766,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         item["mto_a_days_ago"] = mto_by_name.get(normalize_name(row.get("player_a")))
         item["mto_b_days_ago"] = mto_by_name.get(normalize_name(row.get("player_b")))
         pending_rows.append(item)
-    settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)[:200]]
+    settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)]
     generated = utc_now().isoformat()
     total = len(rows)
     stats_payload = {
