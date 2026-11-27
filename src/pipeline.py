@@ -662,9 +662,23 @@ def refresh_mto_alerts(conn) -> dict[str, int]:
         pairs = cur.fetchall()
     active_names = sorted({str(row[key]).strip() for row in pairs for key in ("player_a", "player_b") if row.get(key)})
     if not active_names: return {}
-    request = Request(MTO_SOURCE_URL, headers={"User-Agent": "Mozilla/5.0 (compatible; PREDYKTOR/1.0)", "Accept": "text/html"})
-    with urlopen(request, timeout=25) as response:
-        html = response.read().decode(response.headers.get_content_charset() or "utf-8", "replace")
+    # GitHub-hosted Ubuntu runners include curl. Fetch the complete page with redirects and retries.
+    import subprocess
+    curl = subprocess.run(
+        [
+            "curl", "--location", "--fail", "--silent", "--show-error",
+            "--compressed", "--max-time", "35",
+            "--retry", "2", "--retry-all-errors", "--retry-delay", "2",
+            "--user-agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
+            "--header", "Accept: text/html,application/xhtml+xml",
+            MTO_SOURCE_URL,
+        ],
+        check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    html = curl.stdout
+    if len(html) < 1000:
+        raise RuntimeError(f"MTO source returned suspiciously short HTML ({len(html)} chars)")
+    LOG.info("MTO source HTML downloaded: %d characters", len(html))
     parser = _MtoTableParser(); parser.feed(html)
     if not parser.rows: raise RuntimeError("MTO source returned no HTML table rows")
     today = utc_now().date(); cutoff = today - timedelta(days=7)
