@@ -619,24 +619,45 @@ def build_match_intelligence(rows: list[dict]) -> dict:
 MTO_SOURCE_URL = "https://thetennistrader.com/tennis-medical-timeouts.html"
 
 class _MtoTableParser(HTMLParser):
+    """Parse The Tennis Trader MTO page: its log is a sequence of .flagrow divs, not a table."""
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.rows = []
-        self.row = None
-        self.cell = None
+        self.depth = 0
+        self.player_depth = 0
+        self.meta_depth = 0
+        self.player_parts = []
+        self.meta_parts = []
     def handle_starttag(self, tag, attrs):
-        if tag.lower() == "tr": self.row = []
-        elif tag.lower() in ("td", "th") and self.row is not None: self.cell = []
+        attrs = dict(attrs)
+        classes = set((attrs.get("class") or "").split())
+        if tag == "div" and self.depth == 0 and "flagrow" in classes:
+            self.depth = 1
+            self.player_depth = 0
+            self.meta_depth = 0
+            self.player_parts = []
+            self.meta_parts = []
+            return
+        if self.depth:
+            if tag == "div":
+                self.depth += 1
+                if "meta" in classes: self.meta_depth = self.depth
+            elif tag == "b":
+                self.player_depth = self.depth
     def handle_data(self, data):
-        if self.cell is not None: self.cell.append(data)
+        if self.depth:
+            if self.player_depth: self.player_parts.append(data)
+            if self.meta_depth: self.meta_parts.append(data)
     def handle_endtag(self, tag):
-        tag = tag.lower()
-        if tag in ("td", "th") and self.cell is not None and self.row is not None:
-            self.row.append(" ".join("".join(self.cell).split())); self.cell = None
-        elif tag == "tr" and self.row is not None:
-            if self.row: self.rows.append(self.row)
-            self.row = None; self.cell = None
-
+        if not self.depth: return
+        if tag == "b": self.player_depth = 0
+        elif tag == "div":
+            if self.depth == self.meta_depth: self.meta_depth = 0
+            self.depth -= 1
+            if self.depth == 0:
+                player = " ".join("".join(self.player_parts).split())
+                meta = " ".join("".join(self.meta_parts).split())
+                if player and meta: self.rows.append((player, meta))
 def parse_mto_date(value: str):
     for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y", "%d.%m.%y", "%d-%b-%Y", "%d %b %Y", "%b %d, %Y"):
         try: return datetime.strptime(str(value).strip(), fmt).date()
@@ -680,24 +701,21 @@ def refresh_mto_alerts(conn) -> dict[str, int]:
         raise RuntimeError(f"MTO source returned suspiciously short HTML ({len(html)} chars)")
     LOG.info("MTO source HTML downloaded: %d characters", len(html))
     parser = _MtoTableParser(); parser.feed(html)
-    if not parser.rows: raise RuntimeError("MTO source returned no HTML table rows")
+    if not parser.rows: raise RuntimeError("MTO source returned no .flagrow entries")
     today = utc_now().date(); cutoff = today - timedelta(days=7)
-    headers = [cell.casefold() for cell in parser.rows[0]]
-    has_header = any("date" in h or "data" in h or "player" in h or "name" in h for h in headers)
-    date_idx = next((i for i, h in enumerate(headers) if "date" in h or "data" in h), None) if has_header else None
-    player_indices = ([i for i, h in enumerate(headers) if "player" in h or "name" in h] or list(range(len(headers)))) if has_header else list(range(len(headers)))
     alerts = {}
-    for row in parser.rows[1:] if has_header else parser.rows:
-        event_date = parse_mto_date(row[date_idx]) if date_idx is not None and date_idx < len(row) else next((parse_mto_date(cell) for cell in row if parse_mto_date(cell)), None)
+    for source_name, meta in parser.rows:
+        # .meta begins with an ISO date, followed by tournament information.
+        match = re.match(r"\s*(\d{4}-\d{2}-\d{2})\b", meta)
+        if not match: continue
+        event_date = parse_mto_date(match.group(1))
         if not event_date or event_date < cutoff or event_date > today: continue
-        for idx in player_indices:
-            if idx >= len(row) or idx == date_idx: continue
-            source_name = row[idx].strip()
-            if not source_name or source_name.casefold() in {"y", "n", "yes", "no", "mto", "medical timeout"}: continue
-            matched = match_mto_player(source_name, active_names)
-            if matched and (matched not in alerts or event_date > alerts[matched]): alerts[matched] = event_date
+        # Ignore non-player promotional rows (e.g. bookmaker names).
+        if source_name.casefold() in {"pre", "the last 7 days in full"}: continue
+        matched = match_mto_player(source_name, active_names)
+        if matched and (matched not in alerts or event_date > alerts[matched]): alerts[matched] = event_date
     result = {name: (today - event_date).days for name, event_date in alerts.items()}
-    LOG.info("MTO check complete: source_rows=%d active_players=%d matched_players=%d", len(parser.rows)-1, len(active_names), len(result))
+    LOG.info("MTO check complete: flagrows=%d active_players=%d dated_rows=%d matched_players=%d", len(parser.rows), len(active_names), sum(1 for _, meta in parser.rows if re.match(r"\s*\d{4}-\d{2}-\d{2}\b", meta)), len(result))
     return result
 
 def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
