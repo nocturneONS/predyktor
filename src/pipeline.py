@@ -523,8 +523,8 @@ def build_match_intelligence(rows: list[dict]) -> dict:
     def bucket(items: list[dict]) -> dict:
         total = len(items)
         three = [r for r in items if int(r["set_score_a"]) + int(r["set_score_b"]) == 3]
-        value_rows = disagree
         disagree = [r for r in items if r.get("model_favorite_side") != r.get("market_favorite_side")]
+        value_rows = disagree
         both_wrong = [r for r in items if not r.get("model_correct") and not r.get("market_correct")]
         model_only = [r for r in items if r.get("model_correct") and not r.get("market_correct")]
         market_only = [r for r in items if not r.get("model_correct") and r.get("market_correct")]
