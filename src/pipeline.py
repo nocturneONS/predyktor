@@ -12,6 +12,7 @@ import time
 import unicodedata
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -615,7 +616,78 @@ def build_match_intelligence(rows: list[dict]) -> dict:
     }
 
 
-def export_website_data(conn) -> dict:
+MTO_SOURCE_URL = "https://thetennistrader.com/tennis-medical-timeouts.html"
+
+class _MtoTableParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows = []
+        self.row = None
+        self.cell = None
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "tr": self.row = []
+        elif tag.lower() in ("td", "th") and self.row is not None: self.cell = []
+    def handle_data(self, data):
+        if self.cell is not None: self.cell.append(data)
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if tag in ("td", "th") and self.cell is not None and self.row is not None:
+            self.row.append(" ".join("".join(self.cell).split())); self.cell = None
+        elif tag == "tr" and self.row is not None:
+            if self.row: self.rows.append(self.row)
+            self.row = None; self.cell = None
+
+def parse_mto_date(value: str):
+    for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y", "%d.%m.%y"):
+        try: return datetime.strptime(str(value).strip(), fmt).date()
+        except ValueError: pass
+    return None
+
+def match_mto_player(abbreviated: str, active_names: list[str]) -> str | None:
+    query = normalize_name(str(abbreviated or "").replace(".", " "))
+    if not query: return None
+    exact = [name for name in active_names if normalize_name(name) == query]
+    if len(exact) == 1: return exact[0]
+    tokens = query.split()
+    if len(tokens) < 2 or len(tokens[0]) != 1: return None
+    candidates = []
+    for name in active_names:
+        parts = normalize_name(name).split()
+        if len(parts) >= 2 and parts[0].startswith(tokens[0]) and parts[-1] == tokens[-1]: candidates.append(name)
+    return candidates[0] if len(candidates) == 1 else None
+
+def refresh_mto_alerts(conn) -> dict[str, int]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT player_a, player_b FROM predictions WHERE status='pending'")
+        pairs = cur.fetchall()
+    active_names = sorted({str(row[key]).strip() for row in pairs for key in ("player_a", "player_b") if row.get(key)})
+    if not active_names: return {}
+    request = Request(MTO_SOURCE_URL, headers={"User-Agent": "Mozilla/5.0 (compatible; PREDYKTOR/1.0)", "Accept": "text/html"})
+    with urlopen(request, timeout=25) as response:
+        html = response.read().decode(response.headers.get_content_charset() or "utf-8", "replace")
+    parser = _MtoTableParser(); parser.feed(html)
+    if not parser.rows: raise RuntimeError("MTO source returned no HTML table rows")
+    today = utc_now().date(); cutoff = today - timedelta(days=7)
+    headers = [cell.casefold() for cell in parser.rows[0]]
+    date_idx = next((i for i, h in enumerate(headers) if "date" in h or "data" in h), None)
+    player_indices = [i for i, h in enumerate(headers) if "player" in h or "name" in h] or list(range(len(headers)))
+    alerts = {}
+    for row in parser.rows[1:]:
+        event_date = parse_mto_date(row[date_idx]) if date_idx is not None and date_idx < len(row) else next((parse_mto_date(cell) for cell in row if parse_mto_date(cell)), None)
+        if not event_date or event_date < cutoff or event_date > today: continue
+        for idx in player_indices:
+            if idx >= len(row) or idx == date_idx: continue
+            source_name = row[idx].strip()
+            if not source_name or source_name.casefold() in {"y", "n", "yes", "no", "mto", "medical timeout"}: continue
+            matched = match_mto_player(source_name, active_names)
+            if matched and (matched not in alerts or event_date > alerts[matched]): alerts[matched] = event_date
+    result = {name: (today - event_date).days for name, event_date in alerts.items()}
+    LOG.info("MTO check complete: source_rows=%d active_players=%d matched_players=%d", len(parser.rows)-1, len(active_names), len(result))
+    return result
+
+def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
+    mto_alerts = mto_alerts or {}
+    mto_by_name = {normalize_name(name): days for name, days in mto_alerts.items()}
     WEB_DATA.mkdir(parents=True, exist_ok=True)
     with conn.cursor() as cur:
         cur.execute("SELECT * FROM predictions ORDER BY kickoff_utc DESC")
@@ -641,6 +713,8 @@ def export_website_data(conn) -> dict:
     pending_rows = []
     for row in pending:
         item = clean(row)
+        item["mto_a_days_ago"] = mto_by_name.get(normalize_name(row.get("player_a")))
+        item["mto_b_days_ago"] = mto_by_name.get(normalize_name(row.get("player_b")))
         pending_rows.append(item)
     settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)[:200]]
     generated = utc_now().isoformat()
@@ -661,7 +735,7 @@ def export_website_data(conn) -> dict:
         temp = WEB_DATA / (filename + ".tmp")
         temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False, default=str), encoding="utf-8")
         temp.replace(WEB_DATA / filename)
-    return {"total": total, "pending": len(pending), "settled": len(settled), "unsettled": len(unresolved)}
+    return {"total": total, "pending": len(pending), "settled": len(settled), "unsettled": len(unresolved), "mto_alerts": len(mto_alerts)}
 
 
 def main() -> int:
@@ -698,8 +772,13 @@ def main() -> int:
                 LOG.error("MoviOdds unavailable; existing data exported but pipeline cannot succeed: %s", exc)
                 return 1
             prediction = create_predictions(conn, board, indexes)
-            website = export_website_data(conn)
-            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "website": website, "archive_warnings": warnings}
+            try:
+                mto_alerts = refresh_mto_alerts(conn)
+            except Exception as exc:
+                mto_alerts = {}
+                LOG.warning("MTO source unavailable; predictions exported without medical flags: %s", exc)
+            website = export_website_data(conn, mto_alerts)
+            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
             with conn.cursor() as cur:
                 cur.execute("UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s", (Jsonb(metrics),run_id))
             conn.commit()
