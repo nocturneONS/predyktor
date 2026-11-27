@@ -638,7 +638,7 @@ class _MtoTableParser(HTMLParser):
             self.row = None; self.cell = None
 
 def parse_mto_date(value: str):
-    for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y", "%d.%m.%y"):
+    for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y", "%d.%m.%y", "%d-%b-%Y", "%d %b %Y", "%b %d, %Y"):
         try: return datetime.strptime(str(value).strip(), fmt).date()
         except ValueError: pass
     return None
@@ -669,10 +669,11 @@ def refresh_mto_alerts(conn) -> dict[str, int]:
     if not parser.rows: raise RuntimeError("MTO source returned no HTML table rows")
     today = utc_now().date(); cutoff = today - timedelta(days=7)
     headers = [cell.casefold() for cell in parser.rows[0]]
-    date_idx = next((i for i, h in enumerate(headers) if "date" in h or "data" in h), None)
-    player_indices = [i for i, h in enumerate(headers) if "player" in h or "name" in h] or list(range(len(headers)))
+    has_header = any("date" in h or "data" in h or "player" in h or "name" in h for h in headers)
+    date_idx = next((i for i, h in enumerate(headers) if "date" in h or "data" in h), None) if has_header else None
+    player_indices = ([i for i, h in enumerate(headers) if "player" in h or "name" in h] or list(range(len(headers)))) if has_header else list(range(len(headers)))
     alerts = {}
-    for row in parser.rows[1:]:
+    for row in parser.rows[1:] if has_header else parser.rows:
         event_date = parse_mto_date(row[date_idx]) if date_idx is not None and date_idx < len(row) else next((parse_mto_date(cell) for cell in row if parse_mto_date(cell)), None)
         if not event_date or event_date < cutoff or event_date > today: continue
         for idx in player_indices:
