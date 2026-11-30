@@ -2,8 +2,8 @@ from decimal import Decimal
 import unittest
 
 from src.strategy_ledger import (
-    BANKROLL_LIMIT,
-    _can_reserve,
+    STARTING_BANKROLL,
+    STRATEGY_EFFECTIVE_FROM,
     _candidate,
     _insert_bet,
     _stake_for,
@@ -45,18 +45,18 @@ class FakeCursor:
 
 
 class StrategyLedgerRulesTest(unittest.TestCase):
-    def test_bankroll_is_fixed_shared_exposure_ceiling(self):
-        self.assertEqual(BANKROLL_LIMIT, Decimal("1000.00"))
-        self.assertTrue(_can_reserve(Decimal("900"), Decimal("100")))
-        self.assertFalse(_can_reserve(Decimal("901"), Decimal("100")))
-        self.assertTrue(_can_reserve(Decimal("0"), Decimal("1000")))
-        self.assertFalse(_can_reserve(Decimal("0"), Decimal("1000.01")))
+    def test_each_strategy_starts_with_independent_bankroll_and_reset_cutoff(self):
+        self.assertEqual(STARTING_BANKROLL, Decimal("1000.00"))
+        self.assertEqual(STRATEGY_EFFECTIVE_FROM.isoformat(), "2026-11-30T23:00:00+00:00")
 
     def test_progression_does_not_capitalize_profit(self):
         self.assertEqual(_stake_for("hades", 0), Decimal("100"))
         self.assertEqual(_stake_for("hades", 1), Decimal("200"))
         self.assertEqual(_stake_for("hades", 2), Decimal("400"))
+        self.assertEqual(_stake_for("hera", 0), Decimal("100"))
+        self.assertEqual(_stake_for("hera", 1), Decimal("200"))
         self.assertEqual(_stake_for("hera", 3), Decimal("800"))
+        self.assertEqual(_stake_for("hades", 10), Decimal("102400"))
         self.assertEqual(_stake_for("zeus", 8), Decimal("50"))
 
     def test_hades_qualification_and_historical_value_gate(self):
