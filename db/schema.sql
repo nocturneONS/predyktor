@@ -114,12 +114,12 @@ CREATE TABLE IF NOT EXISTS strategy_bets (
     model_probability_a DOUBLE PRECISION NOT NULL,
     market_probability_a DOUBLE PRECISION NOT NULL,
     odds NUMERIC(12,4) NOT NULL,
-    stake NUMERIC(14,4) NOT NULL CHECK (stake > 0),
+    stake NUMERIC NOT NULL CHECK (stake > 0),
     progression_path_id BIGINT REFERENCES strategy_paths(id),
     losses_before INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','settled','void')),
     won BOOLEAN,
-    profit_delta NUMERIC(14,4),
+    profit_delta NUMERIC,
     set_score_a SMALLINT,
     set_score_b SMALLINT,
     winner_side TEXT,
@@ -130,6 +130,10 @@ CREATE TABLE IF NOT EXISTS strategy_bets (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(provider, provider_match_id, strategy)
 );
+-- Keep stake and P/L precision unconstrained: progression has no bankroll cap.
+ALTER TABLE strategy_bets ALTER COLUMN stake TYPE NUMERIC;
+ALTER TABLE strategy_bets ALTER COLUMN profit_delta TYPE NUMERIC;
+
 CREATE INDEX IF NOT EXISTS strategy_bets_status_idx ON strategy_bets(status);
 CREATE INDEX IF NOT EXISTS strategy_bets_history_idx ON strategy_bets(strategy, settled_at, kickoff_utc);
 CREATE INDEX IF NOT EXISTS strategy_bets_prediction_idx ON strategy_bets(prediction_id);
