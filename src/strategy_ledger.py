@@ -1,8 +1,8 @@
 """Persistent Hades / Zeus / Hera betting ledger.
 
-The 1,000 J bankroll is a hard shared exposure ceiling, not a cash balance:
-settled profit never increases it and losses never shrink it. A stake stops
-occupying capacity as soon as its bet is settled or voided.
+Each strategy has an independent 1,000 J starting bankroll. Bankroll is a
+reported balance, never a stake or exposure cap. Hades and Hera keep separate
+loss-progression paths; Zeus always uses a flat stake.
 """
 from __future__ import annotations
 
@@ -18,7 +18,8 @@ from psycopg.types.json import Jsonb
 STRATEGIES = ("hades", "zeus", "hera")
 BASE_STAKES = {"hades": Decimal("100"), "zeus": Decimal("50"), "hera": Decimal("100")}
 FIXED_ODDS = {"hades": Decimal("2.3"), "zeus": Decimal("4.0")}
-BANKROLL_LIMIT = Decimal("1000.00")
+STARTING_BANKROLL = Decimal("1000.00")
+STRATEGY_EFFECTIVE_FROM = datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)
 PROVIDER = "moviodds"
 
 
@@ -43,16 +44,13 @@ def _gap(row: dict) -> Decimal | None:
 
 
 def _stake_for(strategy: str, losses: int = 0) -> Decimal:
-    """Progression stake; profit/loss never changes the 1,000 J ceiling."""
+    """Progression stake; bankroll never caps stake size."""
     if strategy not in BASE_STAKES:
         raise ValueError(f"Unknown strategy: {strategy}")
     if strategy == "zeus":
         return BASE_STAKES[strategy]
     return BASE_STAKES[strategy] * (Decimal(2) ** max(0, int(losses)))
 
-
-def _can_reserve(exposure: Decimal, stake: Decimal, limit: Decimal = BANKROLL_LIMIT) -> bool:
-    return exposure + stake <= limit
 
 
 def _normalize_player_name(value: Any) -> str:
@@ -127,10 +125,13 @@ def _candidate_sort(item: dict) -> tuple:
     )
 
 
-def _load_paths(cur) -> dict[str, list[dict]]:
+def _load_paths(cur, effective_from: datetime) -> dict[str, list[dict]]:
     paths = {key: [] for key in ("hades", "hera")}
     cur.execute(
-        "SELECT id, strategy, losses FROM strategy_paths WHERE status='active' ORDER BY losses DESC, id"
+        """SELECT id, strategy, losses FROM strategy_paths
+           WHERE status='active' AND created_at >= %s
+           ORDER BY losses DESC, id""",
+        (effective_from,),
     )
     for row in cur.fetchall():
         paths[row["strategy"]].append({"id": int(row["id"]), "losses": int(row["losses"])})
@@ -197,15 +198,11 @@ def _existing_bets(cur) -> set[tuple[int, str]]:
     return {(int(row["prediction_id"]), row["strategy"]) for row in cur.fetchall()}
 
 
-def _active_exposure(cur) -> Decimal:
-    cur.execute("SELECT COALESCE(sum(stake),0) AS reserved FROM strategy_bets WHERE status='pending'")
-    return _decimal(cur.fetchone()["reserved"]) or Decimal("0")
-
-
-def _locked_paths(cur) -> set[int]:
+ def _locked_paths(cur, effective_from: datetime) -> set[int]:
     cur.execute(
         "SELECT DISTINCT progression_path_id FROM strategy_bets "
-        "WHERE status='pending' AND progression_path_id IS NOT NULL"
+        "WHERE status='pending' AND kickoff_utc >= %s AND progression_path_id IS NOT NULL",
+        (effective_from,),
     )
     return {int(row["progression_path_id"]) for row in cur.fetchall()}
 
