@@ -7,7 +7,7 @@
 - GitHub Actions uruchamia pipeline co 12 godzin (00:00 i 12:00 UTC) oraz ręcznie.
 - To repozytorium jest prywatne: zawiera modele ATP/WTA, archiwa CSV, feature engineering i kod pipeline'u.
 - Publiczny dashboard znajduje się w osobnym repozytorium: https://github.com/nocturneONS/predyktor-www
-- Pipeline publikuje do publicznego repozytorium wyłącznie cztery wygenerowane pliki JSON w katalogu data/. Nie kopiuje modeli, archiwów, kodu Pythona ani sekretów.
+- Pipeline publikuje do publicznego repozytorium wyłącznie pięć wygenerowanych plików JSON w katalogu data/. Nie kopiuje modeli, archiwów, kodu Pythona ani sekretów.
 - Frontend jest utrzymywany bezpośrednio w publicznym repozytorium. Nie łączy się z Neon ani MoviOdds.
 - Modele ATP/WTA są zamrożonymi artefaktami z katalogu models/. Pipeline nie trenuje i nie nadpisuje modeli.
 
@@ -31,7 +31,7 @@ Token nie może być umieszczony w kodzie ani w publicznym repozytorium. Nie dod
 8. Unikalność provider + provider_match_id gwarantuje brak ponownej analizy tego samego fixture ID.
 9. Predykcje i pełny payload wejściowy zapisują się w NeonDB.
 10. Wyniki są rozliczane tylko po zgodnym MoviOdds fixture_id z /results?sport=tennis. Niejednoznaczny lub nieczytelny wynik pozostaje nierozliczony.
-11. Pipeline eksportuje cztery pliki JSON do katalogu tymczasowego runnera GitHub Actions.
+11. Pipeline eksportuje pięć plików JSON (`predictions.json`, `stats.json`, `unsettled.json`, `settled.json`, `strategies.json`) do katalogu tymczasowego runnera GitHub Actions.
 12. Workflow kopiuje wyłącznie te pliki JSON do predyktor-www/data/ i aktualizuje publiczny dashboard. Modele, archiwa, kod silnika i sekrety nie opuszczają prywatnego repozytorium.
 
 ## Statystyki
