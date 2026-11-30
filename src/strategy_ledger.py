@@ -203,7 +203,7 @@ def _existing_bets(cur, effective_from: datetime) -> set[tuple[int, str]]:
     return {(int(row["prediction_id"]), row["strategy"]) for row in cur.fetchall()}
 
 
- def _locked_paths(cur, effective_from: datetime) -> set[int]:
+def _locked_paths(cur, effective_from: datetime) -> set[int]:
     cur.execute(
         "SELECT DISTINCT progression_path_id FROM strategy_bets "
         "WHERE status='pending' AND kickoff_utc >= %s AND progression_path_id IS NOT NULL",
