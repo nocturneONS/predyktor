@@ -248,6 +248,10 @@ def _process_rows(cur, rows: list[dict], existing: set[tuple[int, str]],
         exposure = _allocate_group(
             cur, groups[hour], existing, paths, locked_paths, exposure, limit, settled=settled
         )
+        # Refresh path ordering/state after each kickoff hour. A loss increments
+        # its path; a win closes it. Pending paths remain locked by their bet.
+        paths.update(_load_paths(cur))
+        locked_paths.update(_locked_paths(cur))
     return exposure
 
 
