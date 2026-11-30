@@ -797,9 +797,22 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         temp = WEB_DATA / (filename + ".tmp")
         temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False, default=str), encoding="utf-8")
         temp.replace(WEB_DATA / filename)
-    return {"total": total, "pending": len(pending), "settled": len(settled), "unsettled": len(unresolved), "mto_alerts": len(mto_alerts),
-            "strategy_reserved_exposure": strategy_payload["reserved_exposure"],
-            "strategy_available_exposure": strategy_payload["available_exposure"]}
+    strategy_stats = strategy_payload.get("stats", {})
+    return {
+        "total": total,
+        "pending": len(pending),
+        "settled": len(settled),
+        "unsettled": len(unresolved),
+        "mto_alerts": len(mto_alerts),
+        "strategy_bankrolls": {
+            key: value.get("bankroll", 1000)
+            for key, value in strategy_stats.items()
+        },
+        "strategy_pending_bets": sum(
+            int(value.get("pending", 0)) for value in strategy_stats.values()
+        ),
+        "strategy_unlimited_stakes": bool(strategy_payload.get("unlimited_stakes", True)),
+    }
 
 
 def main() -> int:
