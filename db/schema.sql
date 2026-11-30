@@ -70,15 +70,6 @@ CREATE INDEX IF NOT EXISTS settlement_checks_prediction_idx ON settlement_checks
 
 -- Durable strategy ledger. It intentionally has NO foreign key to predictions:
 -- operational prediction rows may expire, while settled betting history must remain.
-CREATE TABLE IF NOT EXISTS strategy_config (
-    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
-    bankroll_limit NUMERIC(12,2) NOT NULL DEFAULT 1000.00 CHECK (bankroll_limit = 1000.00),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-INSERT INTO strategy_config(singleton, bankroll_limit)
-VALUES (TRUE, 1000.00)
-ON CONFLICT (singleton) DO NOTHING;
-
 -- Independent simulated bankrolls and a durable cutoff for the strategy reset.
 CREATE TABLE IF NOT EXISTS strategy_accounts (
     strategy TEXT PRIMARY KEY CHECK (strategy IN ('hades','zeus','hera')),
