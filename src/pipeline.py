@@ -827,8 +827,13 @@ def main() -> int:
             try:
                 board = http_json("/odds", {"sport": "tennis"})
             except Exception as exc:
-                strategy = run_strategy_cycle(conn)
-                website = export_website_data(conn)
+                try:
+                    mto_alerts = refresh_mto_alerts(conn)
+                except Exception as mto_exc:
+                    mto_alerts = {}
+                    LOG.warning("MTO source unavailable; strategy backfill will not apply MTO exclusions: %s", mto_exc)
+                strategy = run_strategy_cycle(conn, mto_alerts)
+                website = export_website_data(conn, mto_alerts)
                 metrics = {"settlement": settled, "strategy": strategy, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
                 with conn.cursor() as cur:
                     cur.execute("UPDATE prediction_runs SET status='partial',finished_at=now(),metrics=%s,error=%s WHERE id=%s",
@@ -837,12 +842,12 @@ def main() -> int:
                 LOG.error("MoviOdds unavailable; existing data exported but pipeline cannot succeed: %s", exc)
                 return 1
             prediction = create_predictions(conn, board, indexes)
-            strategy = run_strategy_cycle(conn)
             try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
                 mto_alerts = {}
                 LOG.warning("MTO source unavailable; predictions exported without medical flags: %s", exc)
+            strategy = run_strategy_cycle(conn, mto_alerts)
             website = export_website_data(conn, mto_alerts)
             metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "strategy": strategy, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
             with conn.cursor() as cur:
