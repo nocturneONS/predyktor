@@ -5,6 +5,7 @@ from src.strategy_ledger import (
     BANKROLL_LIMIT,
     _can_reserve,
     _candidate,
+    _insert_bet,
     _stake_for,
     _won,
 )
@@ -30,6 +31,17 @@ def row(**overrides):
     }
     value.update(overrides)
     return value
+
+
+class FakeCursor:
+    def execute(self, query, params):
+        if query.count("%s") != len(params):
+            raise AssertionError(f"SQL placeholders {query.count('%s')} != parameters {len(params)}")
+        self.query = query
+        self.params = params
+
+    def fetchone(self):
+        return {"id": 1}
 
 
 class StrategyLedgerRulesTest(unittest.TestCase):
@@ -58,6 +70,14 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         self.assertIsNone(_candidate("hades", zeus))
         hera = row(model_favorite_side="A", odds_a=2.15)
         self.assertEqual(_candidate("hera", hera)["odds"], Decimal("2.15"))
+
+    def test_bet_insert_sql_parameter_count(self):
+        candidate = _candidate("hades", row())
+        candidate["stake"] = Decimal("100")
+        self.assertTrue(_insert_bet(
+            FakeCursor(), candidate, status="pending",
+            path={"id": 7, "losses": 0}, losses_before=0,
+        ))
 
     def test_strategy_outcomes(self):
         self.assertTrue(_won("hades", row(set_score_a=2, set_score_b=1)))
