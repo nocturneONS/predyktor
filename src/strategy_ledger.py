@@ -193,8 +193,12 @@ def _insert_bet(cur, candidate: dict, *, status: str, path: dict | None, losses_
     return cur.fetchone() is not None
 
 
-def _existing_bets(cur) -> set[tuple[int, str]]:
-    cur.execute("SELECT prediction_id, strategy FROM strategy_bets WHERE prediction_id IS NOT NULL")
+def _existing_bets(cur, effective_from: datetime) -> set[tuple[int, str]]:
+    cur.execute(
+        "SELECT prediction_id, strategy FROM strategy_bets "
+        "WHERE prediction_id IS NOT NULL AND kickoff_utc >= %s",
+        (effective_from,),
+    )
     return {(int(row["prediction_id"]), row["strategy"]) for row in cur.fetchall()}
 
 
@@ -209,7 +213,7 @@ def _existing_bets(cur) -> set[tuple[int, str]]:
 
 def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
                     paths: dict[str, list[dict]], locked_paths: set[int],
-                    exposure: Decimal, limit: Decimal, *, settled: bool) -> Decimal:
+                    *, settled: bool) -> None:
     candidates = []
     for row in rows:
         prediction_id = int(row["id"])
@@ -221,7 +225,6 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
                 candidates.append(item)
     candidates.sort(key=_candidate_sort)
     used_paths: set[int] = set()
-    group_reserved = Decimal("0")
     for item in candidates:
         strategy = item["strategy"]
         path = None
@@ -234,9 +237,7 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
             path = available[0] if available else _new_path(cur, strategy)
             losses_before = int(path["losses"])
         stake = _stake_for(strategy, losses_before)
-        if not _can_reserve(exposure + group_reserved, stake, limit):
-            continue
-        item["stake"] = stake
+         item["stake"] = stake
         won = _won(strategy, item["row"]) if settled else None
         delta = (stake * (item["odds"] - 1)) if won else -stake if settled else None
         if not _insert_bet(
@@ -244,7 +245,6 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
             path=path, losses_before=losses_before, won=won, profit_delta=delta,
         ):
             continue
-        group_reserved += stake
         existing.add((int(item["row"]["id"]), strategy))
         if path:
             used_paths.add(path["id"])
@@ -252,37 +252,39 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
             _update_path_after_result(cur, strategy, path, bool(won))
         elif path:
             locked_paths.add(path["id"])
-    return exposure if settled else exposure + group_reserved
+    return None
 
 
 def _process_rows(cur, rows: list[dict], existing: set[tuple[int, str]],
                   paths: dict[str, list[dict]], locked_paths: set[int],
-                  exposure: Decimal, limit: Decimal, *, settled: bool) -> Decimal:
+                  effective_from: datetime, *, settled: bool) -> None:
     rows = sorted(rows, key=lambda row: (row["kickoff_utc"], int(row["id"])))
     groups: dict[int, list[dict]] = defaultdict(list)
     for row in rows:
         groups[_kickoff_hour(row)].append(row)
     for hour in sorted(groups):
-        exposure = _allocate_group(
-            cur, groups[hour], existing, paths, locked_paths, exposure, limit, settled=settled
+        _allocate_group(
+            cur, groups[hour], existing, paths, locked_paths, settled=settled
         )
         # Refresh path ordering/state after each kickoff hour. A loss increments
         # its path; a win closes it. Pending paths remain locked by their bet.
-        paths.update(_load_paths(cur))
-        locked_paths.update(_locked_paths(cur))
-    return exposure
+        paths.update(_load_paths(cur, effective_from))
+        locked_paths.update(_locked_paths(cur, effective_from))
+    return None
 
 
-def _sync_settlements(cur) -> int:
+def _sync_settlements(cur, effective_from: datetime) -> int:
     cur.execute(
         """SELECT b.id AS bet_id, b.strategy, b.stake, b.odds, b.progression_path_id,
                   p.status AS prediction_status, p.result_type, p.set_score_a, p.set_score_b,
                   p.winner_side, p.score_raw, p.settled_at, p.model_favorite_side
            FROM strategy_bets b
            JOIN predictions p ON p.id=b.prediction_id
-           WHERE b.status='pending' AND p.status IN ('settled','void')
+           WHERE b.status='pending' AND b.kickoff_utc >= %s
+             AND p.status IN ('settled','void')
            ORDER BY p.kickoff_utc, b.id
-           FOR UPDATE OF b"""
+           FOR UPDATE OF b""",
+        (effective_from,),
     )
     rows = cur.fetchall()
     changed = 0
