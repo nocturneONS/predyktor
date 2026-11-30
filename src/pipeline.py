@@ -22,6 +22,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from src.strategy_ledger import export_strategy_data, run_strategy_cycle
+
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
 ARCHIVE = ROOT / "archiwum"
@@ -486,7 +488,13 @@ def settle_from_moviodds(conn, *, cleanup_expired: bool = True) -> dict:
     expired = 0
     if cleanup_expired:
         with conn.cursor() as cur:
-            cur.execute("DELETE FROM predictions WHERE status IN ('pending','unresolved') AND kickoff_utc < now() - interval '72 hours'")
+            cur.execute("""DELETE FROM predictions p
+                WHERE p.status IN ('pending','unresolved')
+                  AND p.kickoff_utc < now() - interval '72 hours'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM strategy_bets b
+                      WHERE b.prediction_id=p.id AND b.status='pending'
+                  )""")
             expired = cur.rowcount
         conn.commit()
     return {"moviodds_results": len(rows), "settled": settled, "pending_checked": len(pending), "expired_deleted": expired}
@@ -769,6 +777,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         item["mto_b_days_ago"] = mto_by_name.get(normalize_name(row.get("player_b")))
         pending_rows.append(item)
     settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)]
+    strategy_payload = export_strategy_data(conn)
     generated = utc_now().isoformat()
     total = len(rows)
     stats_payload = {
@@ -782,12 +791,15 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "stats.json": stats_payload,
         "unsettled.json": {"generated_at": generated, "count": len(unresolved), "by_reason": dict(reason_counts), "predictions": unsettled_rows},
         "settled.json": {"generated_at": generated, "count": len(settled), "matches": settled_rows},
+        "strategies.json": strategy_payload,
     }
     for filename, payload in payloads.items():
         temp = WEB_DATA / (filename + ".tmp")
         temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False, default=str), encoding="utf-8")
         temp.replace(WEB_DATA / filename)
-    return {"total": total, "pending": len(pending), "settled": len(settled), "unsettled": len(unresolved), "mto_alerts": len(mto_alerts)}
+    return {"total": total, "pending": len(pending), "settled": len(settled), "unsettled": len(unresolved), "mto_alerts": len(mto_alerts),
+            "strategy_reserved_exposure": strategy_payload["reserved_exposure"],
+            "strategy_available_exposure": strategy_payload["available_exposure"]}
 
 
 def main() -> int:
@@ -815,8 +827,9 @@ def main() -> int:
             try:
                 board = http_json("/odds", {"sport": "tennis"})
             except Exception as exc:
+                strategy = run_strategy_cycle(conn)
                 website = export_website_data(conn)
-                metrics = {"settlement": settled, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
+                metrics = {"settlement": settled, "strategy": strategy, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
                 with conn.cursor() as cur:
                     cur.execute("UPDATE prediction_runs SET status='partial',finished_at=now(),metrics=%s,error=%s WHERE id=%s",
                                 (Jsonb(metrics), str(exc)[:4000], run_id))
@@ -824,13 +837,14 @@ def main() -> int:
                 LOG.error("MoviOdds unavailable; existing data exported but pipeline cannot succeed: %s", exc)
                 return 1
             prediction = create_predictions(conn, board, indexes)
+            strategy = run_strategy_cycle(conn)
             try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
                 mto_alerts = {}
                 LOG.warning("MTO source unavailable; predictions exported without medical flags: %s", exc)
             website = export_website_data(conn, mto_alerts)
-            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
+            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "strategy": strategy, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
             with conn.cursor() as cur:
                 cur.execute("UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s", (Jsonb(metrics),run_id))
             conn.commit()
