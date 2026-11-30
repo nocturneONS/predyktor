@@ -238,7 +238,7 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
             path = available[0] if available else _new_path(cur, strategy, effective_from)
             losses_before = int(path["losses"])
         stake = _stake_for(strategy, losses_before)
-         item["stake"] = stake
+        item["stake"] = stake
         won = _won(strategy, item["row"]) if settled else None
         delta = (stake * (item["odds"] - 1)) if won else -stake if settled else None
         if not _insert_bet(
