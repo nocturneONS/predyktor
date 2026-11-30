@@ -4,6 +4,7 @@ import unittest
 from src.strategy_ledger import (
     STARTING_BANKROLL,
     STRATEGY_EFFECTIVE_FROM,
+    _allocate_group,
     _candidate,
     _insert_bet,
     _stake_for,
@@ -34,14 +35,22 @@ def row(**overrides):
 
 
 class FakeCursor:
-    def execute(self, query, params):
+    def __init__(self):
+        self.statements = []
+        self.next_id = 1
+
+    def execute(self, query, params=()):
         if query.count("%s") != len(params):
             raise AssertionError(f"SQL placeholders {query.count('%s')} != parameters {len(params)}")
-        self.query = query
-        self.params = params
+        self.statements.append((query, params))
 
     def fetchone(self):
-        return {"id": 1}
+        value = {"id": self.next_id}
+        self.next_id += 1
+        return value
+
+    def fetchall(self):
+        return []
 
 
 class StrategyLedgerRulesTest(unittest.TestCase):
@@ -78,6 +87,33 @@ class StrategyLedgerRulesTest(unittest.TestCase):
             FakeCursor(), candidate, status="pending",
             path={"id": 7, "losses": 0}, losses_before=0,
         ))
+
+    def test_hades_and_hera_progress_independently_without_stake_cap(self):
+        cursor = FakeCursor()
+        paths = {
+            "hades": [{"id": 101, "losses": 10}],
+            "hera": [{"id": 202, "losses": 8}],
+        }
+        _allocate_group(
+            cursor,
+            [row(id=77, kickoff_utc="2026-12-01T10:00:00+00:00")],
+            set(),
+            paths,
+            set(),
+            STRATEGY_EFFECTIVE_FROM,
+            settled=False,
+        )
+
+        bets = [
+            params for query, params in cursor.statements
+            if "INSERT INTO strategy_bets" in query
+        ]
+        self.assertEqual(len(bets), 2)
+        by_strategy = {params[3]: params for params in bets}
+        self.assertEqual(by_strategy["hades"][13], Decimal("102400"))
+        self.assertEqual(by_strategy["hades"][14], 101)
+        self.assertEqual(by_strategy["hera"][13], Decimal("25600"))
+        self.assertEqual(by_strategy["hera"][14], 202)
 
     def test_strategy_outcomes(self):
         self.assertTrue(_won("hades", row(set_score_a=2, set_score_b=1)))
