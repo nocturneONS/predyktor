@@ -6,6 +6,6 @@ The public dashboard is hosted separately in [nocturneONS/predyktor-www](https:/
 
 See [docs/PIPELINE.md](docs/PIPELINE.md) for setup, secrets, matching rules and metrics.
 
-See [docs/STRATEGY_LEDGER.md](docs/STRATEGY_LEDGER.md) for the permanent Hades / Zeus / Hera bet ledger, progression paths and the fixed shared 1,000 J exposure ceiling.
+See [docs/STRATEGY_LEDGER.md](docs/STRATEGY_LEDGER.md) for the permanent Hades / Zeus / Hera bet ledger, independent 1,000 J starting bankrolls, uncapped stakes and progression paths.
 
 Models in models/ are frozen artifacts; automated jobs do not retrain them.
