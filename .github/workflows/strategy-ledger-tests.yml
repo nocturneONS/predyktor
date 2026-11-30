@@ -1,0 +1,38 @@
+name: Strategy ledger tests
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "db/schema.sql"
+      - ".github/workflows/strategy-ledger-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "db/schema.sql"
+      - ".github/workflows/strategy-ledger-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Compile Python
+        run: python -m compileall -q src scripts tests
+      - name: Test strategy ledger rules
+        run: python -m unittest discover -s tests -v
