@@ -21,7 +21,7 @@ Reset produkcyjny jest osobną, destrukcyjną operacją i **nie jest wykonywany 
 python scripts/reset_strategy_ledger.py --apply --confirm-reset STRATEGY-LEDGER-2026-12-01
 ```
 
-Skrypt usuwa wyłącznie rekordy `strategy_bets` i `strategy_paths`, a następnie ustawia trzy konta na 1 000 J z cutoffem 1 grudnia. Nie usuwa tabeli `predictions`, wyników meczów, archiwów CSV ani danych treningowych ML.
+Skrypt usuwa wyłącznie rekordy `strategy_bets` i `strategy_paths` sprzed cutoffu, a następnie ustawia trzy konta na 1 000 J z datą 1 grudnia. Jeśli po cutoffie istnieją już zakłady lub ścieżki, reset odmawia działania, żeby nie skasować nowego okresu. Nie usuwa tabeli `predictions`, wyników meczów, archiwów CSV ani danych treningowych ML.
 
 ## Trwałość danych
 
@@ -45,7 +45,7 @@ Nie należy dodawać retencji ani kaskadowego usuwania do tych tabel. Usunięcie
 
 - `strategy_accounts`: oddzielne bankrolli początkowe i cutoff Hadesa, Zeusa i Hery.
 - `strategy_paths`: stan progresji Hadesa i Hery.
-- `strategy_bets`: trwały ledger zakładów, bez FK do `predictions`.
+- `strategy_bets`: trwały ledger zakładów, bez FK do `predictions`; stawka i profit delta używają nieograniczonego typu `NUMERIC`, bez limitu precyzji kolumny.
 - `strategy_config`: stara tabela wspólnego limitu pozostawiona dla kompatybilności; nie jest używana przez nowy silnik.
 
 ## Operacje
