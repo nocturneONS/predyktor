@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Explicitly reset only the simulated strategy ledger for the 2026-12-01 restart.
+"""Reset only pre-December strategy history for the 2026-12-01 restart.
 
 Dry-run is the default. Production data is changed only when both --apply and
---confirm-reset STRATEGY-LEDGER-2026-12-01 are supplied.
+--confirm-reset STRATEGY-LEDGER-2026-12-01 are supplied. The script refuses
+to reset after any post-cutoff strategy activity has already been created.
 """
 from __future__ import annotations
 
 import argparse
-import logging
-import os
 import sys
 from pathlib import Path
 
@@ -19,7 +18,6 @@ from src.pipeline import connect_db, ensure_schema, env_required
 from src.strategy_ledger import STARTING_BANKROLL, STRATEGIES, STRATEGY_EFFECTIVE_FROM
 
 CONFIRMATION = "STRATEGY-LEDGER-2026-12-01"
-LOG = logging.getLogger("predyktor.strategy_reset")
 
 
 def main() -> int:
@@ -32,28 +30,41 @@ def main() -> int:
         parser.error(f"--apply requires --confirm-reset {CONFIRMATION}")
 
     env_required("NEON_DATABASE_URL")
+    cutoff = STRATEGY_EFFECTIVE_FROM
     with connect_db() as conn:
         ensure_schema(conn)
         with conn.cursor() as cur:
-            cur.execute("SELECT count(*) AS count FROM strategy_bets")
-            bets_before = int(cur.fetchone()["count"])
-            cur.execute("SELECT count(*) AS count FROM strategy_paths")
-            paths_before = int(cur.fetchone()["count"])
+            cur.execute("SELECT count(*) AS count FROM strategy_bets WHERE kickoff_utc < %s", (cutoff,))
+            old_bets = int(cur.fetchone()["count"])
+            cur.execute("SELECT count(*) AS count FROM strategy_paths WHERE created_at < %s", (cutoff,))
+            old_paths = int(cur.fetchone()["count"])
+            cur.execute("SELECT count(*) AS count FROM strategy_bets WHERE kickoff_utc >= %s", (cutoff,))
+            new_bets = int(cur.fetchone()["count"])
+            cur.execute("SELECT count(*) AS count FROM strategy_paths WHERE created_at >= %s", (cutoff,))
+            new_paths = int(cur.fetchone()["count"])
             cur.execute("SELECT count(*) AS count FROM predictions")
             predictions_before = int(cur.fetchone()["count"])
 
             if not args.apply:
                 print("DRY RUN — no rows changed")
-                print(f"Would delete strategy_bets: {bets_before}")
-                print(f"Would delete strategy_paths: {paths_before}")
+                print(f"Would delete pre-cutoff strategy_bets: {old_bets}")
+                print(f"Would delete pre-cutoff strategy_paths: {old_paths}")
+                print(f"Post-cutoff strategy_bets to preserve: {new_bets}")
+                print(f"Post-cutoff strategy_paths to preserve: {new_paths}")
                 print("Would preserve predictions and all match/training archives.")
                 print(f"Would initialize Hades, Zeus and Hera at {STARTING_BANKROLL} J each.")
-                print(f"Effective start: {STRATEGY_EFFECTIVE_FROM.isoformat()} (2026-12-01 00:00 Europe/Warsaw)")
+                print(f"Effective start: {cutoff.isoformat()} (2026-12-01 00:00 Europe/Warsaw)")
                 print("Re-run with --apply --confirm-reset " + CONFIRMATION)
                 return 0
 
-            cur.execute("DELETE FROM strategy_bets")
-            cur.execute("DELETE FROM strategy_paths")
+            if new_bets or new_paths:
+                raise RuntimeError(
+                    "Reset refused: post-cutoff strategy activity already exists "
+                    f"(bets={new_bets}, paths={new_paths}). Do not erase the new period."
+                )
+
+            cur.execute("DELETE FROM strategy_bets WHERE kickoff_utc < %s", (cutoff,))
+            cur.execute("DELETE FROM strategy_paths WHERE created_at < %s", (cutoff,))
             for strategy in STRATEGIES:
                 cur.execute(
                     """INSERT INTO strategy_accounts(strategy, starting_bankroll, effective_from, updated_at)
@@ -62,17 +73,17 @@ def main() -> int:
                        SET starting_bankroll=EXCLUDED.starting_bankroll,
                            effective_from=EXCLUDED.effective_from,
                            updated_at=now()""",
-                    (strategy, STARTING_BANKROLL, STRATEGY_EFFECTIVE_FROM),
+                    (strategy, STARTING_BANKROLL, cutoff),
                 )
 
         conn.commit()
 
     print("Strategy ledger reset completed.")
-    print("Deleted: strategy_bets and strategy_paths.")
+    print(f"Deleted: {old_bets} pre-cutoff bets and {old_paths} pre-cutoff progression paths.")
     print(f"Preserved: {predictions_before} prediction rows and all match/training archives.")
     print("Initialized: Hades 1000 J, Zeus 1000 J, Hera 1000 J.")
     print("Stakes are uncapped; Hades and Hera retain independent ×2 loss progressions.")
-    print(f"Effective start: {STRATEGY_EFFECTIVE_FROM.isoformat()}")
+    print(f"Effective start: {cutoff.isoformat()}")
     return 0
 
 
