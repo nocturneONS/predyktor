@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import re
+import unicodedata
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -38,6 +40,25 @@ def _gap(row: dict) -> Decimal | None:
     model = _decimal(row.get("model_probability_a"))
     market = _decimal(row.get("market_probability_a"))
     return abs(model - market) if model is not None and market is not None else None
+
+
+def _stake_for(strategy: str, losses: int = 0) -> Decimal:
+    """Progression stake; profit/loss never changes the 1,000 J ceiling."""
+    if strategy not in BASE_STAKES:
+        raise ValueError(f"Unknown strategy: {strategy}")
+    if strategy == "zeus":
+        return BASE_STAKES[strategy]
+    return BASE_STAKES[strategy] * (Decimal(2) ** max(0, int(losses)))
+
+
+def _can_reserve(exposure: Decimal, stake: Decimal, limit: Decimal = BANKROLL_LIMIT) -> bool:
+    return exposure + stake <= limit
+
+
+def _normalize_player_name(value: Any) -> str:
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
 
 
 def _candidate(strategy: str, row: dict, *, historical: bool = False) -> dict | None:
@@ -215,8 +236,8 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
             ]
             path = available[0] if available else _new_path(cur, strategy)
             losses_before = int(path["losses"])
-        stake = BASE_STAKES[strategy] * (Decimal(2) ** losses_before if strategy in ("hades", "hera") else 1)
-        if exposure + group_reserved + stake > limit:
+        stake = _stake_for(strategy, losses_before)
+        if not _can_reserve(exposure + group_reserved, stake, limit):
             continue
         item["stake"] = stake
         won = _won(strategy, item["row"]) if settled else None
@@ -297,8 +318,13 @@ def _sync_settlements(cur) -> int:
     return changed
 
 
-def run_strategy_cycle(conn) -> dict:
-    """Idempotently settle existing strategy bets, backfill history and allocate new ones."""
+def run_strategy_cycle(conn, mto_alerts: dict[str, int] | None = None) -> dict:
+    """Idempotently settle existing strategy bets, backfill history and allocate new ones.
+
+    Historical rows involving players with a current MTO alert are excluded from
+    the one-time strategy backfill, matching the dashboard's previous history filter.
+    Pending fixtures retain the existing qualification rules.
+    """
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO strategy_config(singleton, bankroll_limit) VALUES (TRUE, 1000.00) "
@@ -312,6 +338,13 @@ def run_strategy_cycle(conn) -> dict:
             "SELECT * FROM predictions WHERE status='settled' ORDER BY kickoff_utc, id"
         )
         historical_rows = cur.fetchall()
+        excluded_players = {_normalize_player_name(name) for name in (mto_alerts or {})}
+        if excluded_players:
+            historical_rows = [
+                row for row in historical_rows
+                if _normalize_player_name(row.get("player_a")) not in excluded_players
+                and _normalize_player_name(row.get("player_b")) not in excluded_players
+            ]
         existing = _existing_bets(cur)
         paths = _load_paths(cur)
         locked = _locked_paths(cur)
