@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 import re
 import unicodedata
 from typing import Any
@@ -49,7 +49,12 @@ def _stake_for(strategy: str, losses: int = 0) -> Decimal:
         raise ValueError(f"Unknown strategy: {strategy}")
     if strategy == "zeus":
         return BASE_STAKES[strategy]
-    return BASE_STAKES[strategy] * (Decimal(2) ** max(0, int(losses)))
+    loss_count = max(0, int(losses))
+    # Decimal's default precision (28) would silently round very long paths.
+    # Size the local context to retain the exact integer power of two.
+    with localcontext() as context:
+        context.prec = max(28, int(loss_count * 0.302) + 12)
+        return BASE_STAKES[strategy] * (Decimal(2) ** loss_count)
 
 
 
