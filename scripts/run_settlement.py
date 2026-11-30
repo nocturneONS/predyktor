@@ -20,6 +20,7 @@ from src.pipeline import (
     refresh_mto_alerts,
     settle_from_moviodds,
 )
+from src.strategy_ledger import run_strategy_cycle
 
 LOG = logging.getLogger("predyktor.settlement")
 logging.basicConfig(
@@ -47,6 +48,7 @@ def main() -> int:
 
             # Keep old pending/unresolved records intact; this job only settles matches.
             settlement = settle_from_moviodds(conn, cleanup_expired=False)
+            strategy = run_strategy_cycle(conn)
             try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
@@ -56,6 +58,7 @@ def main() -> int:
             metrics = {
                 "job": "standalone_settlement",
                 "settlement": settlement,
+                "strategy": strategy,
                 "website": website,
                 "mto_matched_players": len(mto_alerts),
             }
