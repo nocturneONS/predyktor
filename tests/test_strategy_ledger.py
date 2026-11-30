@@ -66,6 +66,7 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         self.assertEqual(_stake_for("hera", 1), Decimal("200"))
         self.assertEqual(_stake_for("hera", 3), Decimal("800"))
         self.assertEqual(_stake_for("hades", 10), Decimal("102400"))
+        self.assertEqual(_stake_for("hera", 100), Decimal("126765060022822940149670320537600"))
         self.assertEqual(_stake_for("zeus", 8), Decimal("50"))
 
     def test_hades_qualification_and_historical_value_gate(self):
