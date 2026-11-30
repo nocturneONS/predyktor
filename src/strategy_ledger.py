@@ -318,23 +318,29 @@ def _sync_settlements(cur, effective_from: datetime) -> int:
 
 
 def run_strategy_cycle(conn, mto_alerts: dict[str, int] | None = None) -> dict:
-    """Idempotently settle existing strategy bets, backfill history and allocate new ones.
+    """Settle and allocate bets from the persistent per-strategy start date.
 
-    Historical rows involving players with a current MTO alert are excluded from
-    the one-time strategy backfill, matching the dashboard's previous history filter.
-    Pending fixtures retain the existing qualification rules.
+    Historical rows involving players with a current MTO alert remain excluded
+    from backfill. Predictions and match history are never deleted by this module.
     """
     with conn.cursor() as cur:
+        for strategy in STRATEGIES:
+            cur.execute(
+                """INSERT INTO strategy_accounts(strategy, starting_bankroll, effective_from)
+                   VALUES (%s, %s, %s)
+                   ON CONFLICT (strategy) DO NOTHING""",
+                (strategy, STARTING_BANKROLL, STRATEGY_EFFECTIVE_FROM),
+            )
         cur.execute(
-            "INSERT INTO strategy_config(singleton, bankroll_limit) VALUES (TRUE, 1000.00) "
-            "ON CONFLICT (singleton) DO NOTHING"
+            "SELECT strategy, starting_bankroll, effective_from FROM strategy_accounts FOR UPDATE"
         )
-        cur.execute("SELECT bankroll_limit FROM strategy_config WHERE singleton=TRUE FOR UPDATE")
-        limit = _decimal(cur.fetchone()["bankroll_limit"]) or BANKROLL_LIMIT
+        accounts = {row["strategy"]: row for row in cur.fetchall()}
+        effective_from = min(row["effective_from"] for row in accounts.values())
 
-        settled_bets = _sync_settlements(cur)
+        settled_bets = _sync_settlements(cur, effective_from)
         cur.execute(
-            "SELECT * FROM predictions WHERE status='settled' ORDER BY kickoff_utc, id"
+            "SELECT * FROM predictions WHERE status='settled' AND kickoff_utc >= %s ORDER BY kickoff_utc, id",
+            (effective_from,),
         )
         historical_rows = cur.fetchall()
         excluded_players = {_normalize_player_name(name) for name in (mto_alerts or {})}
@@ -344,48 +350,53 @@ def run_strategy_cycle(conn, mto_alerts: dict[str, int] | None = None) -> dict:
                 if _normalize_player_name(row.get("player_a")) not in excluded_players
                 and _normalize_player_name(row.get("player_b")) not in excluded_players
             ]
-        existing = _existing_bets(cur)
-        paths = _load_paths(cur)
-        locked = _locked_paths(cur)
-        exposure = _active_exposure(cur)
+        existing = _existing_bets(cur, effective_from)
+        paths = _load_paths(cur, effective_from)
+        locked = _locked_paths(cur, effective_from)
         before = len(existing)
-        exposure = _process_rows(
-            cur, historical_rows, existing, paths, locked, exposure, limit, settled=True
+        _process_rows(
+            cur, historical_rows, existing, paths, locked, effective_from, settled=True
         )
         history_inserted = len(existing) - before
 
-        cur.execute("SELECT * FROM predictions WHERE status='pending' ORDER BY kickoff_utc, id")
+        cur.execute(
+            "SELECT * FROM predictions WHERE status='pending' AND kickoff_utc >= %s ORDER BY kickoff_utc, id",
+            (effective_from,),
+        )
         pending_rows = cur.fetchall()
-        exposure_before = exposure
-        exposure = _process_rows(
-            cur, pending_rows, existing, paths, locked, exposure, limit, settled=False
+        _process_rows(
+            cur, pending_rows, existing, paths, locked, effective_from, settled=False
         )
         pending_inserted = len(existing) - (before + history_inserted)
-        reserved = _active_exposure(cur)
         conn.commit()
     return {
         "settled_bets_synced": settled_bets,
         "historical_bets_added": history_inserted,
         "pending_bets_added": pending_inserted,
-        "bankroll_limit": float(limit),
-        "reserved_exposure": float(reserved),
-        "available_exposure": float(max(Decimal("0"), limit - reserved)),
+        "effective_from": effective_from.isoformat(),
+        "starting_bankroll": float(STARTING_BANKROLL),
+        "unlimited_stakes": True,
     }
 
 
 def export_strategy_data(conn) -> dict:
     """Build durable strategy statistics and the active allocation map from the ledger."""
     with conn.cursor() as cur:
-        cur.execute("SELECT bankroll_limit FROM strategy_config WHERE singleton=TRUE")
-        config = cur.fetchone()
-        limit = _decimal(config["bankroll_limit"]) if config else BANKROLL_LIMIT
+        cur.execute(
+            "SELECT strategy, starting_bankroll, effective_from FROM strategy_accounts"
+        )
+        accounts = {row["strategy"]: row for row in cur.fetchall()}
         cur.execute(
             """SELECT * FROM strategy_bets
+               WHERE kickoff_utc >= (SELECT min(effective_from) FROM strategy_accounts)
                ORDER BY kickoff_utc, id"""
         )
         rows = cur.fetchall()
         cur.execute(
-            "SELECT id, strategy, losses FROM strategy_paths WHERE status='active' ORDER BY strategy, losses DESC, id"
+            """SELECT id, strategy, losses FROM strategy_paths
+               WHERE status='active'
+                 AND created_at >= (SELECT min(effective_from) FROM strategy_accounts)
+               ORDER BY strategy, losses DESC, id"""
         )
         active_paths = cur.fetchall()
 
@@ -435,7 +446,11 @@ def export_strategy_data(conn) -> dict:
             history.append(float(profit))
         path_rows = [p for p in active_paths if p["strategy"] == key]
         reserved = sum((_decimal(row["stake"]) or Decimal("0")) for row in pending)
+        account = accounts.get(key, {})
+        starting_bankroll = _decimal(account.get("starting_bankroll")) or STARTING_BANKROLL
         stats[key] = {
+            "starting_bankroll": float(starting_bankroll),
+            "bankroll": float(starting_bankroll + profit),
             "profit": float(profit),
             "turnover": float(turnover),
             "wins": wins,
@@ -458,14 +473,10 @@ def export_strategy_data(conn) -> dict:
                 "losses": row["losses_before"],
             }
 
-    reserved_total = sum(
-        (_decimal(row["stake"]) or Decimal("0")) for row in rows if row["status"] == "pending"
-    )
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "bankroll_limit": float(limit or BANKROLL_LIMIT),
-        "reserved_exposure": float(reserved_total),
-        "available_exposure": float(max(Decimal("0"), (limit or BANKROLL_LIMIT) - reserved_total)),
+        "effective_from": min((row["effective_from"] for row in accounts.values()), default=STRATEGY_EFFECTIVE_FROM).isoformat(),
+        "unlimited_stakes": True,
         "allocations": allocations,
         "stats": stats,
         "bets": [item for key in STRATEGIES for item in stats[key]["items"]],
