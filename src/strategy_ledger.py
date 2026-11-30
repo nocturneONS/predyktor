@@ -138,10 +138,11 @@ def _load_paths(cur, effective_from: datetime) -> dict[str, list[dict]]:
     return paths
 
 
-def _new_path(cur, strategy: str) -> dict:
+def _new_path(cur, strategy: str, effective_from: datetime) -> dict:
     cur.execute(
-        "INSERT INTO strategy_paths(strategy) VALUES (%s) RETURNING id, losses",
-        (strategy,),
+        """INSERT INTO strategy_paths(strategy, created_at, updated_at)
+           VALUES (%s, %s, now()) RETURNING id, losses""",
+        (strategy, effective_from),
     )
     row = cur.fetchone()
     return {"id": int(row["id"]), "losses": int(row["losses"])}
@@ -213,7 +214,7 @@ def _existing_bets(cur, effective_from: datetime) -> set[tuple[int, str]]:
 
 def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
                     paths: dict[str, list[dict]], locked_paths: set[int],
-                    *, settled: bool) -> None:
+                    effective_from: datetime, *, settled: bool) -> None:
     candidates = []
     for row in rows:
         prediction_id = int(row["id"])
@@ -234,7 +235,7 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
                 p for p in paths[strategy]
                 if p["id"] not in used_paths and p["id"] not in locked_paths
             ]
-            path = available[0] if available else _new_path(cur, strategy)
+            path = available[0] if available else _new_path(cur, strategy, effective_from)
             losses_before = int(path["losses"])
         stake = _stake_for(strategy, losses_before)
          item["stake"] = stake
@@ -264,7 +265,7 @@ def _process_rows(cur, rows: list[dict], existing: set[tuple[int, str]],
         groups[_kickoff_hour(row)].append(row)
     for hour in sorted(groups):
         _allocate_group(
-            cur, groups[hour], existing, paths, locked_paths, settled=settled
+            cur, groups[hour], existing, paths, locked_paths, effective_from, settled=settled
         )
         # Refresh path ordering/state after each kickoff hour. A loss increments
         # its path; a win closes it. Pending paths remain locked by their bet.
