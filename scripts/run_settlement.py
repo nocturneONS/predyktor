@@ -20,6 +20,7 @@ from src.pipeline import (
     refresh_mto_alerts,
     settle_from_moviodds,
 )
+from src.strategy_ledger import run_strategy_cycle
 
 LOG = logging.getLogger("predyktor.settlement")
 logging.basicConfig(
@@ -51,11 +52,13 @@ def main() -> int:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
                 mto_alerts = {}
-                LOG.warning("MTO source unavailable; exporting without medical flags: %s", exc)
+                LOG.warning("MTO source unavailable; strategy history backfill will not apply MTO exclusions: %s", exc)
+            strategy = run_strategy_cycle(conn, mto_alerts)
             website = export_website_data(conn, mto_alerts)
             metrics = {
                 "job": "standalone_settlement",
                 "settlement": settlement,
+                "strategy": strategy,
                 "website": website,
                 "mto_matched_players": len(mto_alerts),
             }
