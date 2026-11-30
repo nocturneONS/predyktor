@@ -17,6 +17,7 @@ from src.pipeline import (
     ensure_schema,
     env_required,
     export_website_data,
+    refresh_mto_alerts,
     settle_from_moviodds,
 )
 
@@ -46,11 +47,17 @@ def main() -> int:
 
             # Keep old pending/unresolved records intact; this job only settles matches.
             settlement = settle_from_moviodds(conn, cleanup_expired=False)
-            website = export_website_data(conn)
+            try:
+                mto_alerts = refresh_mto_alerts(conn)
+            except Exception as exc:
+                mto_alerts = {}
+                LOG.warning("MTO source unavailable; exporting without medical flags: %s", exc)
+            website = export_website_data(conn, mto_alerts)
             metrics = {
                 "job": "standalone_settlement",
                 "settlement": settlement,
                 "website": website,
+                "mto_matched_players": len(mto_alerts),
             }
             with conn.cursor() as cur:
                 cur.execute(
