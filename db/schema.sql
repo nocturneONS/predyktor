@@ -79,6 +79,15 @@ INSERT INTO strategy_config(singleton, bankroll_limit)
 VALUES (TRUE, 1000.00)
 ON CONFLICT (singleton) DO NOTHING;
 
+-- Independent simulated bankrolls and a durable cutoff for the strategy reset.
+CREATE TABLE IF NOT EXISTS strategy_accounts (
+    strategy TEXT PRIMARY KEY CHECK (strategy IN ('hades','zeus','hera')),
+    starting_bankroll NUMERIC(14,2) NOT NULL DEFAULT 1000.00 CHECK (starting_bankroll = 1000.00),
+    effective_from TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS strategy_paths (
     id BIGSERIAL PRIMARY KEY,
     strategy TEXT NOT NULL CHECK (strategy IN ('hades','hera')),
