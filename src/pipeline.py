@@ -393,7 +393,7 @@ def is_completed_bo3_score(score_a: object, score_b: object) -> bool:
     return (a, b) in {(2, 0), (0, 2), (2, 1), (1, 2)}
 
 
-def settle_from_moviodds(conn) -> dict:
+def settle_from_moviodds(conn, *, cleanup_expired: bool = True) -> dict:
     """Settle only by the same stable MoviOdds fixture ID."""
     results = http_json("/results", {"sport": "tennis"})
     rows = results.get("results") or []
@@ -483,10 +483,12 @@ def settle_from_moviodds(conn) -> dict:
             cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,'settled_moviodds_fixture_id',1,%s)", (prediction["id"],Jsonb([result])))
         conn.commit()
         settled += 1
-    with conn.cursor() as cur:
-        cur.execute("DELETE FROM predictions WHERE status IN ('pending','unresolved') AND kickoff_utc < now() - interval '72 hours'")
-        expired = cur.rowcount
-    conn.commit()
+    expired = 0
+    if cleanup_expired:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM predictions WHERE status IN ('pending','unresolved') AND kickoff_utc < now() - interval '72 hours'")
+            expired = cur.rowcount
+        conn.commit()
     return {"moviodds_results": len(rows), "settled": settled, "pending_checked": len(pending), "expired_deleted": expired}
 
 
