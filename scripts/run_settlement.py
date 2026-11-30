@@ -48,12 +48,12 @@ def main() -> int:
 
             # Keep old pending/unresolved records intact; this job only settles matches.
             settlement = settle_from_moviodds(conn, cleanup_expired=False)
-            strategy = run_strategy_cycle(conn)
             try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
                 mto_alerts = {}
-                LOG.warning("MTO source unavailable; exporting without medical flags: %s", exc)
+                LOG.warning("MTO source unavailable; strategy history backfill will not apply MTO exclusions: %s", exc)
+            strategy = run_strategy_cycle(conn, mto_alerts)
             website = export_website_data(conn, mto_alerts)
             metrics = {
                 "job": "standalone_settlement",
