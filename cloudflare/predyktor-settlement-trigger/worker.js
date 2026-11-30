@@ -26,12 +26,17 @@ export default {
       },
       body: JSON.stringify({ ref: "main" })
     });
-    if (response.status !== 204) {
-      const detail = (await response.text()).slice(0, 1200);
-      throw new Error(`GitHub workflow_dispatch failed: HTTP ${response.status} ${detail}`);
+    const responseBody = await response.text();
+    if (response.status !== 200 && response.status !== 204) {
+      throw new Error(`GitHub workflow_dispatch failed: HTTP ${response.status} ${responseBody.slice(0, 1200)}`);
+    }
+    let dispatch = {};
+    if (responseBody) {
+      try { dispatch = JSON.parse(responseBody); } catch { dispatch = {}; }
     }
     console.log(JSON.stringify({
       event: "settlement_workflow_dispatched",
+      workflowRunId: dispatch.workflow_run_id ?? null,
       repository: `${OWNER}/${REPOSITORY}`,
       workflow: WORKFLOW,
       ref: "main",
