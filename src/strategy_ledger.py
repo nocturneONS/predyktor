@@ -382,7 +382,7 @@ def export_strategy_data(conn) -> dict:
         limit = _decimal(config["bankroll_limit"]) if config else BANKROLL_LIMIT
         cur.execute(
             """SELECT * FROM strategy_bets
-               ORDER BY COALESCE(settled_at, kickoff_utc), kickoff_utc, id"""
+               ORDER BY kickoff_utc, id"""
         )
         rows = cur.fetchall()
         cur.execute(
