@@ -556,7 +556,16 @@ def export_strategy_data(conn) -> dict:
         for row in pending:
             prediction_id = str(row["prediction_id"])
             allocations.setdefault(prediction_id, {})[key] = {
-                "stake": float(_decimal(row["stake"]) or 0),
                 "odds": float(_decimal(row["odds"]) or 0),
                 "pathId": row["progression_path_id"],
                 "losses": row["losses_before"],
+            }
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "effective_from": min((row["effective_from"] for row in accounts.values()), default=STRATEGY_EFFECTIVE_FROM).isoformat(),
+        "unlimited_stakes": True,
+        "allocations": allocations,
+        "stats": stats,
+        "bets": [item for key in STRATEGIES for item in stats[key]["items"]],
+    }
