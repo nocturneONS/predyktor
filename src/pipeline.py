@@ -406,7 +406,7 @@ def settle_from_moviodds(conn, *, cleanup_expired: bool = True) -> dict:
     with conn.cursor() as cur:
         cur.execute(
             """SELECT * FROM predictions WHERE provider=%s AND status='pending'
-               AND kickoff_utc < now() - interval '4 hours' ORDER BY kickoff_utc""",
+               AND kickoff_utc < now() ORDER BY kickoff_utc""",
             (PROVIDER,),
         )
         pending = cur.fetchall()
