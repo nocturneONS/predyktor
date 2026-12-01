@@ -150,6 +150,8 @@ class StrategyLedgerRulesTest(unittest.TestCase):
                 self.calls = []
                 self.responses = [
                     [{"strategy": "hera", "id": 202, "losses": 0}],
+                    [],
+                    [],
                     [{"won": False}, {"won": False}],
                 ]
                 self.rowcount = 3
