@@ -243,7 +243,11 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
             # Pending bets are provisional reservations on the same live
             # progression. A result can change their stakes before kickoff.
             available = paths[strategy]
-            path = available[0] if available else _new_path(cur, strategy, effective_from)
+            if available:
+                path = available[0]
+            else:
+                path = _new_path(cur, strategy, effective_from)
+                paths[strategy].append(path)
             losses_before = int(path["losses"])
         stake = _stake_for(strategy, losses_before)
         item["stake"] = stake
@@ -556,13 +560,3 @@ def export_strategy_data(conn) -> dict:
                 "odds": float(_decimal(row["odds"]) or 0),
                 "pathId": row["progression_path_id"],
                 "losses": row["losses_before"],
-            }
-
-    return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "effective_from": min((row["effective_from"] for row in accounts.values()), default=STRATEGY_EFFECTIVE_FROM).isoformat(),
-        "unlimited_stakes": True,
-        "allocations": allocations,
-        "stats": stats,
-        "bets": [item for key in STRATEGIES for item in stats[key]["items"]],
-    }
