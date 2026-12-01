@@ -175,7 +175,7 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         self.assertEqual(path_update, (2, 202))
         pending_update = next(
             params for query, params in cursor.calls
-            if "UPDATE strategy_bets" in query and "SET stake=" in query
+            if "UPDATE strategy_bets" in query and "SET stake=" in query and params[3] == "hera"
         )
         self.assertEqual(pending_update, (Decimal("400"), 202, 2, "hera", STRATEGY_EFFECTIVE_FROM))
 
