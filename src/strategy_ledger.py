@@ -230,16 +230,14 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
             if item:
                 candidates.append(item)
     candidates.sort(key=_candidate_sort)
-    used_paths: set[int] = set()
     for item in candidates:
         strategy = item["strategy"]
         path = None
         losses_before = 0
         if strategy in ("hades", "hera"):
-            available = [
-                p for p in paths[strategy]
-                if p["id"] not in used_paths and p["id"] not in locked_paths
-            ]
+            # Pending bets are provisional reservations on the same live
+            # progression. A result can change their stakes before kickoff.
+            available = paths[strategy]
             path = available[0] if available else _new_path(cur, strategy, effective_from)
             losses_before = int(path["losses"])
         stake = _stake_for(strategy, losses_before)
@@ -252,12 +250,8 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
         ):
             continue
         existing.add((int(item["row"]["id"]), strategy))
-        if path:
-            used_paths.add(path["id"])
         if settled:
             _update_path_after_result(cur, strategy, path, bool(won))
-        elif path:
-            locked_paths.add(path["id"])
     return None
 
 
@@ -323,6 +317,79 @@ def _sync_settlements(cur, effective_from: datetime) -> int:
     return changed
 
 
+def _refresh_pending_allocations(cur, effective_from: datetime) -> dict[str, int]:
+    """Reprice every not-yet-started pending bet from the latest settled streak.
+
+    All future pending matches are provisional: they share the strategy's
+    current progression state. When an earlier result arrives, this function
+    updates their stake and path in-place before the next export.
+    """
+    now_rows = {}
+    cur.execute(
+        """SELECT strategy, id, losses FROM strategy_paths
+           WHERE status='active' AND created_at >= %s
+           ORDER BY strategy, id""",
+        (effective_from,),
+    )
+    active_rows = cur.fetchall()
+    changed = {}
+
+    for strategy in STRATEGIES:
+        cur.execute(
+            """SELECT won FROM strategy_bets
+               WHERE strategy=%s AND status='settled' AND kickoff_utc >= %s
+               ORDER BY kickoff_utc, id""",
+            (strategy, effective_from),
+        )
+        outcomes = cur.fetchall()
+        losses = 0
+        for outcome in outcomes:
+            if bool(outcome["won"]):
+                losses = 0
+            else:
+                losses += 1
+
+        path_id = None
+        if strategy in ("hades", "hera"):
+            strategy_paths = [p for p in active_rows if p["strategy"] == strategy]
+            if strategy_paths:
+                path_id = int(strategy_paths[0]["id"])
+                cur.execute(
+                    """UPDATE strategy_paths SET losses=%s, updated_at=now()
+                       WHERE id=%s""",
+                    (losses, path_id),
+                )
+                extra_ids = [int(p["id"]) for p in strategy_paths[1:]]
+                if extra_ids:
+                    cur.execute(
+                        """UPDATE strategy_paths SET status='closed', updated_at=now()
+                           WHERE id = ANY(%s)""",
+                        (extra_ids,),
+                    )
+            else:
+                cur.execute(
+                    """INSERT INTO strategy_paths(strategy, losses, status, created_at, updated_at)
+                       VALUES (%s, %s, 'active', %s, now()) RETURNING id""",
+                    (strategy, losses, effective_from),
+                )
+                path_id = int(cur.fetchone()["id"])
+            stake = _stake_for(strategy, losses)
+            losses_before = losses
+        else:
+            stake = BASE_STAKES[strategy]
+            losses_before = 0
+
+        cur.execute(
+            """UPDATE strategy_bets
+               SET stake=%s, progression_path_id=%s, losses_before=%s, updated_at=now()
+               WHERE strategy=%s AND status='pending' AND kickoff_utc > now()
+                 AND kickoff_utc >= %s""",
+            (stake, path_id, losses_before, strategy, effective_from),
+        )
+        changed[strategy] = max(0, cur.rowcount)
+    return changed
+
+
 def run_strategy_cycle(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     """Settle and allocate bets from the persistent per-strategy start date.
 
@@ -374,11 +441,13 @@ def run_strategy_cycle(conn, mto_alerts: dict[str, int] | None = None) -> dict:
             cur, pending_rows, existing, paths, locked, effective_from, settled=False
         )
         pending_inserted = len(existing) - (before + history_inserted)
+        repriced_pending = _refresh_pending_allocations(cur, effective_from)
         conn.commit()
     return {
         "settled_bets_synced": settled_bets,
         "historical_bets_added": history_inserted,
         "pending_bets_added": pending_inserted,
+        "pending_bets_repriced": repriced_pending,
         "effective_from": effective_from.isoformat(),
         "starting_bankroll": float(STARTING_BANKROLL),
         "unlimited_stakes": True,
