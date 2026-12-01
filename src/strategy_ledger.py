@@ -229,7 +229,12 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
             item = _candidate(strategy, row, historical=settled)
             if item:
                 candidates.append(item)
-    candidates.sort(key=_candidate_sort)
+    if settled:
+        candidates.sort(key=lambda item: (
+            item["row"]["kickoff_utc"], int(item["row"]["id"])
+        ))
+    else:
+        candidates.sort(key=_candidate_sort)
     for item in candidates:
         strategy = item["strategy"]
         path = None
@@ -252,6 +257,12 @@ def _allocate_group(cur, rows: list[dict], existing: set[tuple[int, str]],
         existing.add((int(item["row"]["id"]), strategy))
         if settled:
             _update_path_after_result(cur, strategy, path, bool(won))
+            if won and path:
+                # A win closes this progression. A later settled match starts
+                # a fresh path, even when both matches share the same kickoff hour.
+                paths[strategy] = [
+                    p for p in paths[strategy] if p["id"] != path["id"]
+                ]
     return None
 
 
@@ -266,8 +277,8 @@ def _process_rows(cur, rows: list[dict], existing: set[tuple[int, str]],
         _allocate_group(
             cur, groups[hour], existing, paths, locked_paths, effective_from, settled=settled
         )
-        # Refresh path ordering/state after each kickoff hour. A loss increments
-        # its path; a win closes it. Pending paths remain locked by their bet.
+        # Refresh path state after each kickoff hour. Pending reservations share
+        # the active path and are repriced after settlement synchronization.
         paths.update(_load_paths(cur, effective_from))
         locked_paths.update(_locked_paths(cur, effective_from))
     return None
@@ -324,7 +335,6 @@ def _refresh_pending_allocations(cur, effective_from: datetime) -> dict[str, int
     current progression state. When an earlier result arrives, this function
     updates their stake and path in-place before the next export.
     """
-    now_rows = {}
     cur.execute(
         """SELECT strategy, id, losses FROM strategy_paths
            WHERE status='active' AND created_at >= %s
