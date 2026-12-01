@@ -1,6 +1,10 @@
 import unittest
+from datetime import datetime, timedelta, timezone
 
-from src.pipeline import is_completed_bo3_score, is_completed_match_score, is_void_result, parse_tennis_score
+from src.pipeline import (
+    is_completed_bo3_score, is_completed_match_score, is_void_result,
+    parse_tennis_score, should_delete_prediction,
+)
 
 
 class SettlementScoreTests(unittest.TestCase):
@@ -28,6 +32,57 @@ class SettlementScoreTests(unittest.TestCase):
 
     def test_walkover_is_void(self):
         self.assertTrue(is_void_result({"status": "Walkover"}, ""))
+
+    def test_void_status_variants_are_recognized(self):
+        for status in ("W/O", "Walk-over", "Ret.", "Retirement", "Abandoned", "Defaulted"):
+            with self.subTest(status=status):
+                self.assertTrue(is_void_result({"status": status}, ""))
+
+    def test_void_prediction_is_deleted_immediately(self):
+        now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+        row = {
+            "status": "void", "result_type": "void", "best_of": 3,
+            "kickoff_utc": now - timedelta(hours=1),
+        }
+        self.assertTrue(should_delete_prediction(row, now))
+
+    def test_pending_and_unresolved_expire_after_72_hours(self):
+        now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+        for status in ("pending", "unresolved"):
+            with self.subTest(status=status):
+                row = {
+                    "status": status, "result_type": None, "best_of": 3,
+                    "kickoff_utc": now - timedelta(hours=73),
+                }
+                self.assertTrue(should_delete_prediction(row, now))
+
+    def test_incomplete_settled_result_expires_after_72_hours(self):
+        now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+        row = {
+            "status": "settled", "result_type": "regular", "best_of": 3,
+            "set_score_a": 1, "set_score_b": 1,
+            "kickoff_utc": now - timedelta(hours=73),
+        }
+        self.assertTrue(should_delete_prediction(row, now))
+
+    def test_completed_regular_results_are_retained(self):
+        now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+        for best_of, score in ((3, (2, 1)), (5, (3, 2))):
+            with self.subTest(best_of=best_of):
+                row = {
+                    "status": "settled", "result_type": "regular", "best_of": best_of,
+                    "set_score_a": score[0], "set_score_b": score[1],
+                    "kickoff_utc": now - timedelta(days=30),
+                }
+                self.assertFalse(should_delete_prediction(row, now))
+
+    def test_non_expired_incomplete_result_is_kept_temporarily(self):
+        now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+        row = {
+            "status": "pending", "result_type": None, "best_of": 3,
+            "kickoff_utc": now - timedelta(hours=71),
+        }
+        self.assertFalse(should_delete_prediction(row, now))
 
 
 if __name__ == "__main__":
