@@ -46,7 +46,7 @@ class FakeCursor:
         self.statements.append((query, params))
 
     def fetchone(self):
-        value = {"id": self.next_id}
+        value = {"id": self.next_id, "losses": 0}
         self.next_id += 1
         return value
 
