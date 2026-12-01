@@ -2,7 +2,7 @@ name: PREDYKTOR 72-hour cleanup
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "37 6 * * *"
   workflow_dispatch:
 
 concurrency:
