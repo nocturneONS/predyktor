@@ -8,6 +8,7 @@ from src.strategy_ledger import (
     _candidate,
     _insert_bet,
     _stake_for,
+    _refresh_pending_allocations,
     _won,
 )
 
@@ -45,7 +46,7 @@ class FakeCursor:
         self.statements.append((query, params))
 
     def fetchone(self):
-        value = {"id": self.next_id}
+        value = {"id": self.next_id, "losses": 0}
         self.next_id += 1
         return value
 
@@ -123,6 +124,60 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         self.assertFalse(_won("zeus", row(set_score_a=1, set_score_b=2)))
         self.assertTrue(_won("hera", row(model_favorite_side="A", set_score_a=2, set_score_b=1)))
         self.assertFalse(_won("hera", row(model_favorite_side="A", set_score_a=0, set_score_b=2)))
+
+
+    def test_pending_bets_share_one_live_progression_path(self):
+        cursor = FakeCursor()
+        paths = {"hades": [], "hera": [{"id": 202, "losses": 0}]}
+        rows = [
+            row(id=77, provider_match_id="fixture-77", kickoff_utc="2026-12-01T13:00:00+00:00"),
+            row(id=78, provider_match_id="fixture-78", kickoff_utc="2026-12-01T14:00:00+00:00"),
+        ]
+        _allocate_group(
+            cursor, rows, set(), paths, set(), STRATEGY_EFFECTIVE_FROM, settled=False
+        )
+        hera_bets = [
+            params for query, params in cursor.statements
+            if "INSERT INTO strategy_bets" in query and params[3] == "hera"
+        ]
+        self.assertEqual(len(hera_bets), 2)
+        self.assertEqual([params[13] for params in hera_bets], [Decimal("100"), Decimal("100")])
+        self.assertEqual([params[14] for params in hera_bets], [202, 202])
+
+    def test_refresh_reprices_future_pending_after_two_losses(self):
+        class RepriceCursor:
+            def __init__(self):
+                self.calls = []
+                self.responses = [
+                    [{"strategy": "hera", "id": 202, "losses": 0}],
+                    [],
+                    [],
+                    [{"won": False}, {"won": False}],
+                ]
+                self.rowcount = 3
+
+            def execute(self, query, params=()):
+                self.calls.append((query, params))
+
+            def fetchall(self):
+                return self.responses.pop(0)
+
+            def fetchone(self):
+                return {"id": 303}
+
+        cursor = RepriceCursor()
+        changed = _refresh_pending_allocations(cursor, STRATEGY_EFFECTIVE_FROM)
+        self.assertEqual(changed["hera"], 3)
+        path_update = next(
+            params for query, params in cursor.calls
+            if "UPDATE strategy_paths SET losses" in query
+        )
+        self.assertEqual(path_update, (2, 202))
+        pending_update = next(
+            params for query, params in cursor.calls
+            if "UPDATE strategy_bets" in query and "SET stake=" in query and params[3] == "hera"
+        )
+        self.assertEqual(pending_update, (Decimal("400"), 202, 2, "hera", STRATEGY_EFFECTIVE_FROM))
 
 
 if __name__ == "__main__":
