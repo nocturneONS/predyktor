@@ -1,6 +1,6 @@
 import unittest
 
-from src.pipeline import is_completed_bo3_score, is_void_result, parse_tennis_score
+from src.pipeline import is_completed_bo3_score, is_completed_match_score, is_void_result, parse_tennis_score
 
 
 class SettlementScoreTests(unittest.TestCase):
@@ -15,6 +15,13 @@ class SettlementScoreTests(unittest.TestCase):
     def test_incomplete_retirement_score_is_not_regular(self):
         self.assertIsNone(parse_tennis_score("7-5, 6-7, 0-2"))
         self.assertFalse(is_completed_bo3_score(1, 1))
+
+    def test_completed_best_of_five_score(self):
+        parsed = parse_tennis_score("6-4, 4-6, 6-3, 3-6, 6-2")
+        self.assertEqual(parsed, (3, 2))
+        self.assertTrue(is_completed_match_score(*parsed, best_of=5))
+        self.assertFalse(is_completed_match_score(2, 2, best_of=5))
+        self.assertFalse(is_completed_match_score(2, 0, best_of=5))
 
     def test_retirement_is_void(self):
         self.assertTrue(is_void_result({"status": "Retired"}, "6-4, 2-1"))

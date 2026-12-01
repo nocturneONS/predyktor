@@ -395,6 +395,20 @@ def is_completed_bo3_score(score_a: object, score_b: object) -> bool:
     return (a, b) in {(2, 0), (0, 2), (2, 1), (1, 2)}
 
 
+def is_completed_match_score(score_a: object, score_b: object, best_of: object = 3) -> bool:
+    """Validate a completed BO3 or BO5 result against the match format."""
+    try:
+        a, b, format_sets = int(score_a), int(score_b), int(best_of)
+    except (TypeError, ValueError):
+        return False
+    if format_sets not in (3, 5) or a < 0 or b < 0:
+        return False
+    required = format_sets // 2 + 1
+    return (a == required and b < required and a + b <= format_sets) or (
+        b == required and a < required and a + b <= format_sets
+    )
+
+
 def settle_from_moviodds(conn, *, cleanup_expired: bool = True) -> dict:
     """Settle only by the same stable MoviOdds fixture ID."""
     results = http_json("/results", {"sport": "tennis"})
@@ -457,7 +471,7 @@ def settle_from_moviodds(conn, *, cleanup_expired: bool = True) -> dict:
             continue
         if home != pa:
             parsed = (parsed[1], parsed[0])
-        if not is_completed_bo3_score(parsed[0], parsed[1]):
+        if not is_completed_match_score(parsed[0], parsed[1], prediction.get("best_of", 3)):
             reason = "nonstandard_or_incomplete_result"
             with conn.cursor() as cur:
                 cur.execute("UPDATE predictions SET settlement_attempts=settlement_attempts+1,last_checked_at=now(),settlement_reason=%s,updated_at=now() WHERE id=%s", (reason,prediction["id"]))
