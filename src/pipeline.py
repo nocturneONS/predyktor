@@ -565,7 +565,8 @@ def cleanup_expired_predictions(conn) -> dict[str, int]:
                       )
                     )
                   )
-               ORDER BY p.id"""
+               ORDER BY p.id
+               FOR UPDATE"""
         )
         expired_ids = [int(row["id"]) for row in cur.fetchall()]
         if not expired_ids:
