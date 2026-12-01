@@ -936,8 +936,8 @@ def main() -> int:
                 except Exception as mto_exc:
                     mto_alerts = {}
                     LOG.warning("MTO source unavailable; strategy backfill will not apply MTO exclusions: %s", mto_exc)
-                strategy = run_strategy_cycle(conn, mto_alerts)
                 cleanup = cleanup_expired_predictions(conn)
+                strategy = run_strategy_cycle(conn, mto_alerts)
                 website = export_website_data(conn, mto_alerts)
                 metrics = {"settlement": settled, "strategy": strategy, "cleanup": cleanup, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
                 with conn.cursor() as cur:
@@ -952,8 +952,8 @@ def main() -> int:
             except Exception as exc:
                 mto_alerts = {}
                 LOG.warning("MTO source unavailable; predictions exported without medical flags: %s", exc)
-            strategy = run_strategy_cycle(conn, mto_alerts)
             cleanup = cleanup_expired_predictions(conn)
+            strategy = run_strategy_cycle(conn, mto_alerts)
             website = export_website_data(conn, mto_alerts)
             metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "strategy": strategy, "cleanup": cleanup, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
             with conn.cursor() as cur:
