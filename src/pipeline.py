@@ -440,8 +440,8 @@ def is_completed_match_score(score_a: object, score_b: object, best_of: object =
     )
 
 
-def settle_from_moviodds(conn, *, cleanup_expired: bool = True) -> dict:
-    """Settle only by the same stable MoviOdds fixture ID."""
+def settle_from_moviodds(conn) -> dict:
+    """Settle only by the same stable MoviOdds fixture ID; cleanup runs after ledger sync."""
     results = http_json("/results", {"sport": "tennis"})
     rows = results.get("results") or []
     if not isinstance(rows, list):
