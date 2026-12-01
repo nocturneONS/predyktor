@@ -530,8 +530,8 @@ def settle_from_moviodds(conn) -> dict:
             cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,'settled_moviodds_fixture_id',1,%s)", (prediction["id"],Jsonb([result])))
         conn.commit()
         settled += 1
-    # Expiry cleanup runs after run_strategy_cycle() has synchronized void settlements.
-    # It is deliberately separate so a MoviOdds outage cannot prevent database cleanup.
+    # The main pipeline runs cleanup immediately after settlement and before strategy processing.
+    # Cleanup is also scheduled independently so MoviOdds outages cannot block expiry enforcement.
     return {"moviodds_results": len(rows), "settled": settled, "pending_checked": len(pending)}
 
 
