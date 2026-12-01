@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: predyktor-72h-cleanup
+  group: predyktor-production
   cancel-in-progress: false
 
 permissions:
