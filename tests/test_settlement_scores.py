@@ -84,6 +84,16 @@ class SettlementScoreTests(unittest.TestCase):
         }
         self.assertFalse(should_delete_prediction(row, now))
 
+    def test_exactly_72_hours_is_not_expired_but_anything_older_is(self):
+        now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+        row = {
+            "status": "unresolved", "result_type": None, "best_of": 3,
+            "kickoff_utc": now - timedelta(hours=72),
+        }
+        self.assertFalse(should_delete_prediction(row, now))
+        row["kickoff_utc"] -= timedelta(seconds=1)
+        self.assertTrue(should_delete_prediction(row, now))
+
 
 if __name__ == "__main__":
     unittest.main()
