@@ -377,13 +377,44 @@ def parse_tennis_score(score: object) -> tuple[int, int] | None:
 
 
 
+def is_regular_completed_prediction(row: dict) -> bool:
+    """Only a settled, regular and format-valid score is retained as match history."""
+    return (
+        row.get("status") == "settled"
+        and row.get("result_type") == "regular"
+        and is_completed_match_score(
+            row.get("set_score_a"), row.get("set_score_b"), row.get("best_of", 3)
+        )
+    )
+
+
+def should_delete_prediction(row: dict, now: datetime | None = None) -> bool:
+    """Void records are disposable immediately; every other non-regular row expires at 72h."""
+    if row.get("status") == "void":
+        return True
+    kickoff = parse_kickoff(row.get("kickoff_utc"))
+    if kickoff is None:
+        return False
+    current = now or utc_now()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return kickoff < current.astimezone(timezone.utc) - timedelta(hours=72) and not is_regular_completed_prediction(row)
+
+
 def is_void_result(result: dict, score_raw: object = "") -> bool:
-    """Recognize walkovers, retirements and non-played matches."""
+    """Recognize walkovers, retirements and matches that were not completed normally."""
     values = [score_raw] + [result.get(k) for k in (
-        "status", "status_name", "result", "result_status", "event_status", "match_status"
+        "status", "status_name", "status_text", "status_description", "status_code",
+        "result", "result_status", "event_status", "event_status_code",
+        "match_status", "match_state", "state",
     )]
     text = " ".join(str(v or "") for v in values).casefold()
-    return bool(re.search(r"\b(w\.?o\.?|walkover|wo|retired|retirement|ret\.?|abandoned|cancelled|canceled|defaulted|forfeit(?:ed)?|disqualified|not played)\b", text))
+    pattern = (
+        r"\b(w\.?\s*/?\s*o\.?|walk[\s-]?over|wo|retired|retirement|ret\.?|"
+        r"abandoned|cancelled|canceled|default(?:ed)?|forfeit(?:ed)?|disqualified|"
+        r"not\s+played|suspended|interrupted|aborted)\b"
+    )
+    return bool(re.search(pattern, text))
 
 
 def is_completed_bo3_score(score_a: object, score_b: object) -> bool:
@@ -499,19 +530,65 @@ def settle_from_moviodds(conn, *, cleanup_expired: bool = True) -> dict:
             cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,'settled_moviodds_fixture_id',1,%s)", (prediction["id"],Jsonb([result])))
         conn.commit()
         settled += 1
-    expired = 0
-    if cleanup_expired:
-        with conn.cursor() as cur:
-            cur.execute("""DELETE FROM predictions p
-                WHERE p.status IN ('pending','unresolved')
-                  AND p.kickoff_utc < now() - interval '72 hours'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM strategy_bets b
-                      WHERE b.prediction_id=p.id AND b.status='pending'
-                  )""")
-            expired = cur.rowcount
-        conn.commit()
-    return {"moviodds_results": len(rows), "settled": settled, "pending_checked": len(pending), "expired_deleted": expired}
+    # Expiry cleanup runs after run_strategy_cycle() has synchronized void settlements.
+    # It is deliberately separate so a MoviOdds outage cannot prevent database cleanup.
+    return {"moviodds_results": len(rows), "settled": settled, "pending_checked": len(pending)}
+
+
+def cleanup_expired_predictions(conn) -> dict[str, int]:
+    """Delete void fixtures immediately and all non-regular fixtures after 72h.
+
+    Strategy bets are detached operationally, not deleted: pending bets linked to
+    expiring fixtures are voided first, preserving the independent strategy ledger.
+    Settled regular results with a complete score valid for their match format remain.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT p.id
+               FROM predictions p
+               WHERE p.status='void'
+                  OR (
+                    p.kickoff_utc < now() - interval '72 hours'
+                    AND NOT (
+                      p.status='settled'
+                      AND p.result_type='regular'
+                      AND (
+                        (p.best_of=3 AND (
+                          (p.set_score_a=2 AND p.set_score_b IN (0,1))
+                          OR (p.set_score_b=2 AND p.set_score_a IN (0,1))
+                        ))
+                        OR
+                        (p.best_of=5 AND (
+                          (p.set_score_a=3 AND p.set_score_b IN (0,1,2))
+                          OR (p.set_score_b=3 AND p.set_score_a IN (0,1,2))
+                        ))
+                      )
+                    )
+                  )
+               ORDER BY p.id"""
+        )
+        expired_ids = [int(row["id"]) for row in cur.fetchall()]
+        if not expired_ids:
+            conn.commit()
+            return {"expired_deleted": 0, "strategy_bets_voided": 0}
+
+        cur.execute(
+            """UPDATE strategy_bets
+               SET status='void', won=NULL, profit_delta=0,
+                   result_type=COALESCE(result_type, 'expired_unresolved'),
+                   settled_at=COALESCE(settled_at, now()), updated_at=now()
+               WHERE prediction_id = ANY(%s) AND status='pending'""",
+            (expired_ids,),
+        )
+        bets_voided = max(0, cur.rowcount)
+        cur.execute("DELETE FROM predictions WHERE id = ANY(%s)", (expired_ids,))
+        deleted = max(0, cur.rowcount)
+    conn.commit()
+    LOG.info(
+        "Prediction cleanup: deleted=%d strategy_bets_voided=%d (void immediately; other invalid rows after 72h)",
+        deleted, bets_voided,
+    )
+    return {"expired_deleted": deleted, "strategy_bets_voided": bets_voided}
 
 
 def brier(rows: list[dict], probability_key: str, outcome_key: str) -> float | None:
@@ -860,8 +937,9 @@ def main() -> int:
                     mto_alerts = {}
                     LOG.warning("MTO source unavailable; strategy backfill will not apply MTO exclusions: %s", mto_exc)
                 strategy = run_strategy_cycle(conn, mto_alerts)
+                cleanup = cleanup_expired_predictions(conn)
                 website = export_website_data(conn, mto_alerts)
-                metrics = {"settlement": settled, "strategy": strategy, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
+                metrics = {"settlement": settled, "strategy": strategy, "cleanup": cleanup, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
                 with conn.cursor() as cur:
                     cur.execute("UPDATE prediction_runs SET status='partial',finished_at=now(),metrics=%s,error=%s WHERE id=%s",
                                 (Jsonb(metrics), str(exc)[:4000], run_id))
@@ -875,8 +953,9 @@ def main() -> int:
                 mto_alerts = {}
                 LOG.warning("MTO source unavailable; predictions exported without medical flags: %s", exc)
             strategy = run_strategy_cycle(conn, mto_alerts)
+            cleanup = cleanup_expired_predictions(conn)
             website = export_website_data(conn, mto_alerts)
-            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "strategy": strategy, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
+            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "strategy": strategy, "cleanup": cleanup, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
             with conn.cursor() as cur:
                 cur.execute("UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s", (Jsonb(metrics),run_id))
             conn.commit()
