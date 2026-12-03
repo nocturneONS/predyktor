@@ -23,7 +23,7 @@ async function providerJson(path: string): Promise<any> {
   const response = await fetch(API + path, {
     headers: {
       Accept: "application/json",
-      "User-Agent": "Mozilla/5.0 (compatible; PREDYKTOR/1.0)",
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
       Origin: "https://www.efortuna.pl",
       Referer: "https://www.efortuna.pl/",
     },
