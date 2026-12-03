@@ -43,16 +43,6 @@ jobs:
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
 
-      - name: Randomized start delay
-        run: |
-          python - <<'PY'
-          import secrets
-          import time
-          delay = secrets.randbelow(2101)
-          print(f"eFortuna randomized delay: {delay} seconds")
-          time.sleep(delay)
-          PY
-
       - name: Validate code
         run: python -m compileall -q src scripts
 
