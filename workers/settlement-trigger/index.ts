@@ -1,4 +1,4 @@
-// Preserve the exact legacy minute-15 and minute-30 dispatch behavior with one combined Cron Trigger.
+// Deployment verification branch: preserve both legacy dispatch minutes under one Cron Trigger.
 const API_VERSION = "2022-11-28";
 
 const TARGETS = {
