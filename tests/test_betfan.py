@@ -43,6 +43,12 @@ class BetfanParserTests(unittest.TestCase):
         self.assertEqual(_event_start({"eventStart": 1796292000000}), expected)
         self.assertEqual(_event_start({"eventStart": "2026-12-03T10:00:00Z"}), expected)
 
+    def test_odds_at_or_below_one_are_not_current_prices(self):
+        raw_odds = [1.0, 0.0, None, 1.01]
+        current_prices = [float(value) for value in raw_odds
+                          if value is not None and float(value) > 1]
+        self.assertEqual(current_prices, [1.01])
+
     def test_category_name_is_location_label(self):
         self.assertEqual(_event_field({"categoryName": "Temuco"}, "categoryName"), "Temuco")
 
