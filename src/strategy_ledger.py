@@ -524,6 +524,10 @@ def _pending_allocation_payload(row: dict) -> dict:
     return {
         "stake": float(_decimal(row["stake"]) or Decimal("0")),
         "odds": float(_decimal(row["odds"]) or Decimal("0")),
+        "oddsSource": row.get("odds_source") or "legacy",
+        "oddsUpdatedAt": row["odds_snapshot_at"].isoformat() if row.get("odds_snapshot_at") else None,
+        "market": row.get("market_key"),
+        "selection": row.get("selection_key"),
         "pathId": row["progression_path_id"],
         "losses": int(row["losses_before"] or 0),
     }
@@ -585,6 +589,10 @@ def export_strategy_data(conn) -> dict:
                 "score_raw": row["score_raw"],
                 "stake": float(stake),
                 "odds": float(_decimal(row["odds"]) or 0),
+                "odds_source": row.get("odds_source") or "legacy",
+                "odds_snapshot_at": row["odds_snapshot_at"].isoformat() if row.get("odds_snapshot_at") else None,
+                "market_key": row.get("market_key"),
+                "selection_key": row.get("selection_key"),
                 "delta": float(delta),
                 "won": bool(row["won"]),
                 "pathId": row["progression_path_id"],
