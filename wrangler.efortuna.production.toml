@@ -1,0 +1,19 @@
+name = "predyktor-efortuna-ingest"
+main = "workers/efortuna/index.ts"
+compatibility_date = "2026-12-03"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "16702b5fd9fa453693895cdb3b3e0a29"
+
+[vars]
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
+
+[triggers]
+crons = ["0 */4 * * *"]
