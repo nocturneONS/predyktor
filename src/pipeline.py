@@ -896,7 +896,14 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
                        'outcomes', COALESCE((
                          SELECT jsonb_agg(jsonb_build_object(
                            'outcome_id', o.outcome_id, 'name', o.outcome_name,
-                           'status', o.outcome_status, 'odds', cc.odds
+                           'status', o.outcome_status, 'odds', cc.odds,
+                           'history', COALESCE((
+                             SELECT jsonb_agg(jsonb_build_object(
+                               'odds', h.odds, 'observed_at', h.observed_at
+                             ) ORDER BY h.observed_at DESC)
+                             FROM betfan_catalog_odds_history h
+                             WHERE h.outcome_id=o.outcome_id
+                           ), '[]'::jsonb)
                          ) ORDER BY o.outcome_id)
                          FROM betfan_catalog_outcomes o
                          LEFT JOIN betfan_catalog_odds_current cc ON cc.outcome_id=o.outcome_id
