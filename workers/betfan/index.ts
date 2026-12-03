@@ -1,11 +1,8 @@
-import { WorkflowEntrypoint } from "cloudflare:workers";
-import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
-import { NonRetryableError } from "cloudflare:workflows";
 import { Client } from "pg";
 import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
 
-interface Env {
+export interface Env {
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
@@ -400,29 +397,3 @@ export default {
 };
 
 
-/**
- * Durable scheduled ingestion. Database writes are guarded by advisory locks and
- * odds-history inserts are change-detected, so retrying a failed step is safe.
- */
-export class BetfanIngestWorkflow extends WorkflowEntrypoint<Env> {
-  async run(_event: WorkflowEvent<unknown>, step: WorkflowStep): Promise<void> {
-    const result = await step.do(
-      "discover-map-and-persist-betfan-markets",
-      {
-        retries: { limit: 3, delay: "1 minute", backoff: "exponential" },
-        timeout: "30 minutes",
-      },
-      async () => {
-        try {
-          return await run(this.env, true);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          // Keep the provider's explicit no-retry policy for blocks/rate limits.
-          if (/HTTP (403|429)/i.test(message)) throw new NonRetryableError(message);
-          throw error;
-        }
-      },
-    );
-    console.log(JSON.stringify({ event: "betfan_workflow_completed", result }));
-  }
-}
