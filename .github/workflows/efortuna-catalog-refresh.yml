@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: predyktor-efortuna-catalog
+  group: predyktor-production
   cancel-in-progress: false
 
 jobs:
