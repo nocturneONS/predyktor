@@ -219,7 +219,7 @@ def sync_prediction_players(cur) -> int:
     count = 0
     for row in rows:
         if upsert_player(
-            cur, row["name"], provider="predyktor_legacy",
+            cur, row["name"], provider="predyktor_archive",
             provider_player_id=str(row["player_id"]),
             provider_name=row["name"],
             metadata={"origin": "predictions"},
