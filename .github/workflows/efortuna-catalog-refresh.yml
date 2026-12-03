@@ -1,6 +1,7 @@
 name: PREDYKTOR eFortuna catalogue refresh
 
-on:  workflow_dispatch:
+on:
+  workflow_dispatch:
     inputs:
       time_filters:
         description: "eFortuna match windows"
