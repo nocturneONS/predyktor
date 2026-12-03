@@ -41,8 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           BASE_URL="https://predyktor-efortuna-ingest-staging.psz3ola4.workers.dev"
-          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE_URL/health" | tee /tmp/health.json
+          curl --retry 3 --retry-delay 3 --retry-all-errors -fsS "$BASE_URL/health" | tee /tmp/health.json
           jq -e '.database.connected == true and .mode == "dry-run"' /tmp/health.json
-          curl -sS "https://predyktor-eu-provider-probe.psz3ola4.workers.dev/probe?provider=efortuna" | tee /tmp/provider-probe.json
-          curl -sS "$BASE_URL/dry-run?time_filters=today%2Ctomorrow" | tee /tmp/dry-run.json
-          jq -e '.dry_run == true and .database_access == "read_only" and .write_enabled == false' /tmp/dry-run.json
+          # Provider discovery/markets are deliberately excluded from deployment smoke tests.
+          # They are run manually and sequentially to avoid unnecessary upstream traffic.
