@@ -43,4 +43,8 @@ jobs:
       - name: Run unit tests
         run: npm test
       - name: Cloudflare bundle validation
-        run: npx wrangler deploy --dry-run --config wrangler.betfan.toml
+        run: |
+          npx wrangler deploy --dry-run --config wrangler.betfan.toml
+          npx wrangler deploy --dry-run --config wrangler.provider-ingest.toml
+          npx wrangler deploy --dry-run --config wrangler.provider-ingest.production.toml
+          npx wrangler deploy --dry-run --config wrangler.settlement-trigger.toml
