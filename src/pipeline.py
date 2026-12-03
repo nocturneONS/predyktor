@@ -897,6 +897,9 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
             LEFT JOIN betfan_catalog_markets m ON m.event_id=e.event_id
             WHERE e.event_date >= (now() AT TIME ZONE 'Europe/Warsaw')::date
               AND e.event_date <= (now() AT TIME ZONE 'Europe/Warsaw')::date + 1
+              AND e.event_start IS NOT NULL
+              AND e.event_start > now()
+              AND COALESCE(e.raw_payload->>'isLive', 'false') NOT IN ('true', '1')
             GROUP BY e.event_id
             ORDER BY e.event_start NULLS LAST, e.category_id, e.event_name
         """)
