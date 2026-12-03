@@ -468,6 +468,16 @@ def run_strategy_cycle(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     }
 
 
+def _pending_allocation_payload(row: dict) -> dict:
+    """Serialize a pending ledger bet using the public dashboard contract."""
+    return {
+        "stake": float(_decimal(row["stake"]) or Decimal("0")),
+        "odds": float(_decimal(row["odds"]) or Decimal("0")),
+        "pathId": row["progression_path_id"],
+        "losses": int(row["losses_before"] or 0),
+    }
+
+
 def export_strategy_data(conn) -> dict:
     """Build durable strategy statistics and the active allocation map from the ledger."""
     with conn.cursor() as cur:
@@ -555,11 +565,7 @@ def export_strategy_data(conn) -> dict:
         }
         for row in pending:
             prediction_id = str(row["prediction_id"])
-            allocations.setdefault(prediction_id, {})[key] = {
-                "odds": float(_decimal(row["odds"]) or 0),
-                "pathId": row["progression_path_id"],
-                "losses": row["losses_before"],
-            }
+            allocations.setdefault(prediction_id, {})[key] = _pending_allocation_payload(row)
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
