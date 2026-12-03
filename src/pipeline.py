@@ -351,11 +351,11 @@ def create_predictions(conn, board: dict, indexes: dict[str, dict[str, set[str]]
             if cur.fetchone():
                 # Keep the canonical tennis identity registry current as soon as
                 # a new MoviOdds fixture is converted into a prediction.
-                upsert_player(cur, result["player_a"], provider="predyktor_legacy",
+                upsert_player(cur, result["player_a"], provider="predyktor_archive",
                               provider_player_id=str(result["player_a_id"]),
                               provider_name=result["player_a"],
                               metadata={"origin": "moviodds_prediction"})
-                upsert_player(cur, result["player_b"], provider="predyktor_legacy",
+                upsert_player(cur, result["player_b"], provider="predyktor_archive",
                               provider_player_id=str(result["player_b_id"]),
                               provider_name=result["player_b"],
                               metadata={"origin": "moviodds_prediction"})
