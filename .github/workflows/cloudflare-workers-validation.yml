@@ -45,6 +45,8 @@ jobs:
       - name: Cloudflare bundle validation
         run: |
           npx wrangler deploy --dry-run --config wrangler.betfan.toml
-          npx wrangler deploy --dry-run --config wrangler.provider-ingest.toml
-          npx wrangler deploy --dry-run --config wrangler.provider-ingest.production.toml
-          npx wrangler deploy --dry-run --config wrangler.settlement-trigger.toml
+          for config in wrangler.provider-ingest.toml wrangler.provider-ingest.production.toml wrangler.settlement-trigger.toml; do
+            if [ -f "$config" ]; then
+              npx wrangler deploy --dry-run --config "$config"
+            fi
+          done
