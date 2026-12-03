@@ -192,7 +192,7 @@ CREATE INDEX IF NOT EXISTS betfan_odds_history_prediction_idx
 CREATE TABLE IF NOT EXISTS betfan_catalog_events (
  event_id BIGINT PRIMARY KEY, category_id INTEGER NOT NULL, event_name TEXT,
  event_start TIMESTAMPTZ, event_date DATE NOT NULL, participants JSONB NOT NULL DEFAULT '[]'::jsonb,
- team1 TEXT, team2 TEXT, tournament_name TEXT, country TEXT,
+ team1 TEXT, team2 TEXT, tournament_name TEXT, country TEXT, location TEXT,
  raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb, first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -201,6 +201,7 @@ ALTER TABLE betfan_catalog_events ADD COLUMN IF NOT EXISTS team1 TEXT;
 ALTER TABLE betfan_catalog_events ADD COLUMN IF NOT EXISTS team2 TEXT;
 ALTER TABLE betfan_catalog_events ADD COLUMN IF NOT EXISTS tournament_name TEXT;
 ALTER TABLE betfan_catalog_events ADD COLUMN IF NOT EXISTS country TEXT;
+ALTER TABLE betfan_catalog_events ADD COLUMN IF NOT EXISTS location TEXT;
 CREATE TABLE IF NOT EXISTS betfan_catalog_markets (
  game_id BIGINT PRIMARY KEY, event_id BIGINT NOT NULL REFERENCES betfan_catalog_events(event_id) ON DELETE CASCADE,
  game_name TEXT, game_type TEXT, argument TEXT, market_status TEXT,
