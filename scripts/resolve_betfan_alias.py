@@ -8,8 +8,6 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-from src.betfan import normalize_name
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Confirm or reject a pending BETFAN player alias.")
