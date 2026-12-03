@@ -1,0 +1,70 @@
+import unittest
+
+from src.betfan import _events_from_payload, _select_markets, normalize_name
+
+
+class BetfanParserTests(unittest.TestCase):
+    def setUp(self):
+        self.event = {
+            "eventId": 43851096,
+            "eventName": "Federico Agustin Gomez - Javier Barranco Cosano",
+            "participants": [
+                {"participantName": "Federico Agustin Gomez"},
+                {"participantName": "Javier Barranco Cosano"},
+            ],
+            "games": [
+                {"gameId": 1, "gameName": "Zwycięzca", "gameType": 6, "argument": None,
+                 "outcomes": [
+                     {"outcomeId": 10, "outcomeName": "Federico Agustin Gomez", "outcomeOdds": 1.38, "status": 100},
+                     {"outcomeId": 11, "outcomeName": "Javier Barranco Cosano", "outcomeOdds": 2.85, "status": 100},
+                 ]},
+                {"gameId": 2, "gameName": "Liczba setów", "gameType": 174, "argument": 2.5,
+                 "outcomes": [
+                     {"outcomeId": 12, "outcomeName": "Poniżej 2.5", "outcomeOdds": 1.47, "status": 100},
+                     {"outcomeId": 13, "outcomeName": "Powyżej 2.5", "outcomeOdds": 2.45, "status": 100},
+                 ]},
+                {"gameId": 3, "gameName": "Dokładny wynik", "gameType": 42, "argument": None,
+                 "outcomes": [
+                     {"outcomeId": 14, "outcomeName": "2:0", "outcomeOdds": 1.95, "status": 100},
+                     {"outcomeId": 15, "outcomeName": "0:2", "outcomeOdds": 5.0, "status": 100},
+                 ]},
+            ],
+        }
+        self.prediction = {
+            "player_a": "Federico Agustin Gomez", "player_b": "Javier Barranco Cosano",
+            "player_a_id": "109061", "player_b_id": "9394",
+            "model_favorite_side": "B", "best_of": 3,
+        }
+
+    def test_normalization_removes_accents_and_punctuation(self):
+        self.assertEqual(normalize_name("C.Gauff"), "c gauff")
+        self.assertEqual(normalize_name("García-López"), "garcia lopez")
+
+    def test_market_selection_respects_prediction_side_not_event_order(self):
+        markets = _select_markets(
+            self.event,
+            ["Federico Agustin Gomez", "Javier Barranco Cosano"],
+            ["109061", "9394"],
+            self.prediction,
+        )
+        self.assertEqual(markets["hera"][1]["outcomeId"], 11)
+        self.assertEqual(markets["hades"][1]["outcomeId"], 13)
+        self.assertEqual(markets["zeus"][1]["outcomeId"], 15)
+
+    def test_zeus_is_not_selected_for_best_of_five(self):
+        prediction = dict(self.prediction, best_of=5)
+        markets = _select_markets(
+            self.event,
+            ["Federico Agustin Gomez", "Javier Barranco Cosano"],
+            ["109061", "9394"],
+            prediction,
+        )
+        self.assertNotIn("zeus", markets)
+
+    def test_category_event_envelope(self):
+        rows = _events_from_payload({"data": {"events": [{"eventId": 1}, {"eventId": 2}]}})
+        self.assertEqual([x["eventId"] for x in rows], [1, 2])
+
+
+if __name__ == "__main__":
+    unittest.main()
