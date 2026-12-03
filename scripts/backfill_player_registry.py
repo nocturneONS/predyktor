@@ -4,14 +4,18 @@ import argparse
 import csv
 import logging
 import os
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import psycopg
 from psycopg.rows import dict_row
 
 from src.player_registry import upsert_player
 
-ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_DIRS = ("ATP", "WTA", "Challanger", "Qualify")
 LOG = logging.getLogger("predyktor.player_registry.backfill")
 
