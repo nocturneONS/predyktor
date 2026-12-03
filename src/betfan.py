@@ -318,7 +318,7 @@ def sync_selected_predictions(conn) -> dict:
         alias_index, canonical = _build_alias_index(cur, predictions)
         category_events = {}
         def category_for(row: dict) -> int | None:
-            if row.get("tour") == "WTA" and re.search(r"\\bwta\\s*[- ]?125\\b", str(row.get("league") or ""), re.I):
+            if row.get("tour") == "WTA" and re.search(r"\bwta\s*[- ]?125\b", str(row.get("league") or ""), re.I):
                 return CATEGORIES["WTA_125"]
             return CATEGORIES.get(str(row.get("tour") or ""))
 
