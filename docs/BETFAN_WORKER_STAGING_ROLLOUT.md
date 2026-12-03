@@ -28,7 +28,7 @@ This branch ports the BETFAN Worker implementation onto the current `main` commi
 
 The validation workflow runs TypeScript, unit tests and Wrangler dry-run. The staging deployment workflow runs on this branch and deploys only the dry-run Worker, then checks `/health`.
 
-The Worker secret `INGEST_TOKEN` must be created in Cloudflare after the script exists. The deployment workflow intentionally does not need the token value in GitHub; redeploying a Worker preserves its configured secret.
+The Worker secret `INGEST_TOKEN` is optional during the initial health-only deployment. To unlock `/discover` and `/dry-run`, add a repository Actions secret named `BETFAN_INGEST_TOKEN` and rerun the staging deployment workflow; the workflow provisions it as a Cloudflare Worker secret. Do not put the token in source control or `wrangler.betfan.toml`.
 
 ## Not yet migrated
 
