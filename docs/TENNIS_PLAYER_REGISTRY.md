@@ -65,3 +65,11 @@ Adapter zapisuje identyfikatory zawodników, mapowanie wydarzenia, wszystkie zwr
 rynki i selekcje oraz historię zmian kursów. Nie uruchamiamy jeszcze automatycznego
 pełnego discovery eFortuny: trzeba potwierdzić dokładny endpoint zwracający listę
 fixture'ów turnieju, a nie zgadywać jego ścieżkę na podstawie samego `fixturesCount`.
+
+
+## Jednorazowe zasilenie archiwum
+
+Workflow `.github/workflows/player-registry-backfill.yml` uruchamia
+`scripts/backfill_player_registry.py` na archiwach ATP, WTA, Challenger i kwalifikacji.
+Najpierw można uruchomić go z `dry_run=true`, a następnie z `dry_run=false`
+aby uzupełnić brakujące profile oraz metadane (kraj, ręka, wzrost).
