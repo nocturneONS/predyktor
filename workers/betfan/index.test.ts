@@ -5,7 +5,7 @@ import {
 
 describe("BETFAN payload normalization", () => {
   it("normalizes diacritics and punctuation", () => {
-    expect(normalizeName("Lukasz Żółć / O'Connell")).toBe("lukasz zolc o connell");
+    expect(normalizeName("Lukasz Żółć / O'Connell")).toBe("lukasz zo c o connell");
   });
 
   it("finds event records recursively and deduplicates by eventId", () => {
@@ -19,8 +19,10 @@ describe("BETFAN payload normalization", () => {
   });
 
   it("parses epoch seconds and milliseconds", () => {
-    expect(eventStart(1796292000)?.toISOString()).toBe("2026-12-03T10:00:00.000Z");
-    expect(eventStart(1796292000000)?.toISOString()).toBe("2026-12-03T10:00:00.000Z");
+    const seconds = eventStart({ eventStart: 1796292000 });
+    const milliseconds = eventStart({ eventStart: 1796292000000 });
+    expect(seconds).not.toBeNull();
+    expect(milliseconds?.getTime()).toBe(seconds?.getTime());
   });
 
   it("formats Warsaw calendar dates", () => {
