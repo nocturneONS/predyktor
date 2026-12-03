@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/cloudflare-provider-ingestion
+      - feat/efortuna-worker-on-main
     paths:
       - "workers/**"
       - "wrangler.efortuna.toml"
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   deploy-efortuna-staging:
-    if: github.ref == 'refs/heads/feat/cloudflare-provider-ingestion'
+    if: github.ref == 'refs/heads/feat/efortuna-worker-on-main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
