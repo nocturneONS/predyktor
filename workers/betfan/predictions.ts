@@ -11,10 +11,10 @@ const strategies = ["hades", "zeus", "hera", "winner_a", "winner_b"];
 
 export async function syncSelectedPredictions(client: Client, events: ProviderEvent[], write: boolean) {
   const selected = await client.query<Prediction>(
-    \`SELECT p.id,p.tour,p.kickoff_utc,p.player_a,p.player_b,p.player_a_id,p.player_b_id,p.best_of,p.model_favorite_side
+    `SELECT p.id,p.tour,p.kickoff_utc,p.player_a,p.player_b,p.player_a_id,p.player_b_id,p.best_of,p.model_favorite_side
      FROM predictions p WHERE p.status='pending' AND p.kickoff_utc>now()
        AND NOT EXISTS (SELECT 1 FROM betfan_events e WHERE e.prediction_id=p.id)
-     ORDER BY p.kickoff_utc\`,
+     ORDER BY p.kickoff_utc`,
   );
   const predictions = selected.rows;
   const aliases = new Map<string, Set<string>>();
@@ -54,10 +54,10 @@ export async function syncSelectedPredictions(client: Client, events: ProviderEv
       await client.query("BEGIN");
       try {
         await client.query(
-          \`INSERT INTO betfan_events(prediction_id,event_id,category_id,event_name,event_start,matched_at)
+          `INSERT INTO betfan_events(prediction_id,event_id,category_id,event_name,event_start,matched_at)
            VALUES($1,$2,$3,$4,$5,now())
            ON CONFLICT(prediction_id) DO UPDATE SET event_id=EXCLUDED.event_id,category_id=EXCLUDED.category_id,
-             event_name=EXCLUDED.event_name,event_start=EXCLUDED.event_start,matched_at=now()\`,
+             event_name=EXCLUDED.event_name,event_start=EXCLUDED.event_start,matched_at=now()`,
           [p.id,eventId,best.row.categoryId,best.row.event?.eventName ?? null,best.row.start],
         );
         const payload: Record<string, unknown> = {};
@@ -67,19 +67,19 @@ export async function syncSelectedPredictions(client: Client, events: ProviderEv
           if (!Number.isSafeInteger(gameId) || !Number.isSafeInteger(outcomeId) || odds <= 1 ||
               !Number.isFinite(odds) || !["100","100.0"].includes(String(item.outcome?.status))) continue;
           await client.query(
-            \`INSERT INTO betfan_market_outcomes(prediction_id,strategy,market_key,event_id,game_id,outcome_id,selection_key,updated_at)
+            `INSERT INTO betfan_market_outcomes(prediction_id,strategy,market_key,event_id,game_id,outcome_id,selection_key,updated_at)
              VALUES($1,$2,$3,$4,$5,$6,$7,now())
              ON CONFLICT(prediction_id,strategy) DO UPDATE SET market_key=EXCLUDED.market_key,event_id=EXCLUDED.event_id,
-               game_id=EXCLUDED.game_id,outcome_id=EXCLUDED.outcome_id,selection_key=EXCLUDED.selection_key,updated_at=now()\`,
+               game_id=EXCLUDED.game_id,outcome_id=EXCLUDED.outcome_id,selection_key=EXCLUDED.selection_key,updated_at=now()`,
             [p.id,strategy,item.market,eventId,gameId,outcomeId,String(item.outcome.outcomeName ?? item.selection)],
           );
           const previous = await client.query("SELECT odds FROM betfan_odds_current WHERE prediction_id=$1 AND strategy=$2",[p.id,strategy]);
           const changed = !previous.rowCount || Number(previous.rows[0].odds) !== odds;
           await client.query(
-            \`INSERT INTO betfan_odds_current(prediction_id,strategy,event_id,game_id,outcome_id,odds,observed_at,last_seen_at)
+            `INSERT INTO betfan_odds_current(prediction_id,strategy,event_id,game_id,outcome_id,odds,observed_at,last_seen_at)
              VALUES($1,$2,$3,$4,$5,$6,now(),now())
              ON CONFLICT(prediction_id,strategy) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
-               outcome_id=EXCLUDED.outcome_id,odds=EXCLUDED.odds,observed_at=now(),last_seen_at=now()\`,
+               outcome_id=EXCLUDED.outcome_id,odds=EXCLUDED.odds,observed_at=now(),last_seen_at=now()`,
             [p.id,strategy,eventId,gameId,outcomeId,odds],
           );
           if (changed) {
