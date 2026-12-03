@@ -2,6 +2,12 @@ name: Deploy eFortuna Worker (production)
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: "Confirm production deployment with writes and 4-hour cron"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,12 +18,11 @@ concurrency:
 
 jobs:
   deploy-efortuna-production:
+    if: inputs.confirm_production == true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
