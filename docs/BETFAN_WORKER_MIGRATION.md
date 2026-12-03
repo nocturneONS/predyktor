@@ -11,6 +11,8 @@ The Worker lives in `workers/betfan/index.ts` and is intentionally deployed only
 - Restricts the daily catalogue to today and tomorrow in `Europe/Warsaw`.
 - Fetches event details sequentially with a minimum 250 ms spacing, logs stage/status/latency/Cloudflare ray, and stops immediately on HTTP 403/429.
 - Persists the complete event/game/outcome catalogue and current/history odds into the existing `betfan_catalog_*` tables.
+- Includes an initial `predictions.ts` mapping/persistence path for pending, currently unmapped predictions: canonical/confirmed aliases, participant-order-independent player-ID matching, a 48-hour kickoff window, active strategy market selection, and writes to `betfan_events`, `betfan_market_outcomes`, `betfan_odds_current`, `betfan_odds_history` and `predictions.betfan_odds`.
+- Serializes prediction mapping writes with the shared PostgreSQL advisory lock `(20261203, 1)`. Dry-run mapping reads prediction and alias data but does not write.
 - Uses PostgreSQL advisory lock `(20261203, 1)`, shared with the eFortuna Worker, to serialize Cloudflare Worker writes to Neon.
 - All operational HTTP endpoints require `Authorization: Bearer <INGEST_TOKEN>`. `/health` is read-only.
 
@@ -30,11 +32,11 @@ It requires repository secrets `CLOUDFLARE_API_TOKEN` and `BETFAN_INGEST_TOKEN`.
 
 ## Not yet migrated
 
-The staging Worker currently covers the independent full BETFAN catalogue only. It does not yet replace the rest of `scripts/refresh_betfan.py`:
+The Worker now has the first prediction-mapping persistence path, but it is not yet a parity replacement for `scripts/refresh_betfan.py`. Remaining gaps:
 
 1. Refreshing existing mapped strategy outcome IDs via `game-outcomes-data`.
-2. Mapping BETFAN events to PREDYKTOR predictions using the canonical player identity/alias review flow.
-3. Updating `betfan_odds_current`, `betfan_odds_history`, `betfan_market_outcomes` and `predictions.betfan_odds`.
+2. Full canonical player universe parity: the current Worker alias index uses prediction names and confirmed `betfan_player_aliases`; it does not yet ingest the complete historical CSV archive universe or write ambiguous candidates into `betfan_alias_review`.
+3. Refreshing existing mapped predictions and outcome IDs on subsequent runs; current Worker mapping is initial/unmapped discovery only.
 4. Running MTO alerts, Hades/Zeus/Hera strategy ledger and settlement coordination.
 5. Publishing the dashboard JSON to `predyktor-www`.
 
