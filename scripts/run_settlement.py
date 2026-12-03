@@ -47,7 +47,7 @@ def main() -> int:
             conn.commit()
 
             # Keep old pending/unresolved records intact; this job only settles matches.
-            settlement = settle_from_moviodds(conn, cleanup_expired=False)
+            settlement = settle_from_moviodds(conn)
             try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
