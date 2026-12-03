@@ -226,6 +226,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     try {
+      const protectedPaths = new Set(["/probe-tournament", "/probe-markets", "/discover", "/preview", "/dry-run", "/sync"]);
+      if (protectedPaths.has(url.pathname)) {
+        if (!env.INGEST_TOKEN) return json({ error: "endpoint_locked", detail: "INGEST_TOKEN is not configured" }, 503);
+        if (request.headers.get("authorization") !== "Bearer " + env.INGEST_TOKEN) return json({ error: "unauthorized" }, 401);
+      }
       if (url.pathname === "/health") {
         const db = await databaseHealth(env);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, database: db });
