@@ -1,3 +1,4 @@
+# Keep the original :15 and :30 UTC dispatch times under one account-level Cron Trigger.
 name: Deploy consolidated settlement scheduler
 
 on:
