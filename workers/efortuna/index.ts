@@ -206,6 +206,38 @@ export default {
         };
         return json(result, upstream.ok ? 200 : 502);
       }
+      if (url.pathname === "/probe-markets") {
+        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+        const fixtureId = url.searchParams.get("fixture_id") ?? "";
+        if (!/^ufo:mtch:[A-Za-z0-9-]+$/.test(fixtureId)) {
+          return json({ error: "invalid_fixture_id", expected_prefix: "ufo:mtch:" }, 400);
+        }
+        const path = `/offer/markets/api/v1_0/fixture/${encodeURIComponent(fixtureId).replaceAll("%3A", ":")}/markets`;
+        const startedAt = Date.now();
+        const upstream = await fetch(API + path, {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+            Origin: "https://www.efortuna.pl",
+            Referer: "https://www.efortuna.pl/",
+          },
+          signal: AbortSignal.timeout(15000),
+        });
+        const rawBody = await upstream.text();
+        let body: unknown = rawBody;
+        try { body = JSON.parse(rawBody); } catch { /* retain provider text response */ }
+        return json({
+          service: "predyktor-efortuna-ingest",
+          probe: "single_fixture_markets",
+          fixture_id: fixtureId,
+          upstream_status: upstream.status,
+          upstream_ok: upstream.ok,
+          elapsed_ms: Date.now() - startedAt,
+          cf_ray: upstream.headers.get("cf-ray"),
+          content_type: upstream.headers.get("content-type"),
+          body,
+        }, upstream.ok ? 200 : 502);
+      }
       if (url.pathname === "/discover") {
         const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
         const filters = [...new Set(raw.split(",").map((v) => v.trim()).filter(Boolean))];
