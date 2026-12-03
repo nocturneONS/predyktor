@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import json
+import logging
+import os
+
+import psycopg
+from psycopg.rows import dict_row
+
+from src.betfan import refresh_stored_outcomes, sync_selected_predictions
+from src.pipeline import ensure_schema, export_website_data, refresh_mto_alerts
+from src.strategy_ledger import run_strategy_cycle
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+
+def main() -> int:
+    dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not dsn:
+        raise RuntimeError("Missing NEON_DATABASE_URL")
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
+        ensure_schema(conn)
+        try:
+            refresh = refresh_stored_outcomes(conn)
+            discovery = sync_selected_predictions(conn, only_unmapped=True)
+        except Exception as exc:
+            conn.rollback()
+            logging.warning("BETFAN refresh/discovery failed; retaining last committed prices: %s", exc)
+            refresh = {"error": str(exc)}
+            discovery = {"error": str(exc)}
+        try:
+            mto_alerts = refresh_mto_alerts(conn)
+        except Exception as exc:
+            conn.rollback()
+            logging.warning("MTO refresh failed: %s", exc)
+            mto_alerts = {}
+        strategy = run_strategy_cycle(conn, mto_alerts)
+        website = export_website_data(conn, mto_alerts)
+        conn.commit()
+    print(json.dumps({"betfan": refresh, "discovery": discovery, "strategy": strategy, "website": website}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

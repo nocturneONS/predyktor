@@ -23,6 +23,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from src.strategy_ledger import export_strategy_data, run_strategy_cycle
+from src.betfan import sync_selected_predictions
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
@@ -153,7 +154,7 @@ def classify_match(match: dict) -> tuple[str, str] | None:
         return None
     if re.search(r"\bchallenger\b|\bchallengers\b", value):
         return "CHALLENGER", "ATP_CHALLENGER"
-    if re.search(r"\bwta\b|\bwta\s*125\b", value):
+    if re.search(r"\bwta(?:\s*[- ]?125)?\b", value):
         return "WTA", "WTA_TOUR"
     if re.search(r"\batp\b", value):
         return "ATP", "ATP_TOUR"
@@ -937,10 +938,16 @@ def main() -> int:
                 except Exception as mto_exc:
                     mto_alerts = {}
                     LOG.warning("MTO source unavailable; strategy backfill will not apply MTO exclusions: %s", mto_exc)
+                try:
+                    betfan = sync_selected_predictions(conn, only_unmapped=True)
+                except Exception as betfan_exc:
+                    conn.rollback()
+                    betfan = {"error": str(betfan_exc)}
+                    LOG.warning("BETFAN discovery failed; existing snapshots remain available: %s", betfan_exc)
                 cleanup = cleanup_expired_predictions(conn)
                 strategy = run_strategy_cycle(conn, mto_alerts)
                 website = export_website_data(conn, mto_alerts)
-                metrics = {"settlement": settled, "strategy": strategy, "cleanup": cleanup, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
+                metrics = {"settlement": settled, "strategy": strategy, "cleanup": cleanup, "betfan": betfan, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
                 with conn.cursor() as cur:
                     cur.execute("UPDATE prediction_runs SET status='partial',finished_at=now(),metrics=%s,error=%s WHERE id=%s",
                                 (Jsonb(metrics), str(exc)[:4000], run_id))
@@ -949,6 +956,12 @@ def main() -> int:
                 return 1
             prediction = create_predictions(conn, board, indexes)
             try:
+                betfan = sync_selected_predictions(conn)
+            except Exception as betfan_exc:
+                conn.rollback()
+                betfan = {"error": str(betfan_exc)}
+                LOG.warning("BETFAN discovery failed; strategy bets requiring new quotes will be skipped: %s", betfan_exc)
+            try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
                 mto_alerts = {}
@@ -956,7 +969,7 @@ def main() -> int:
             cleanup = cleanup_expired_predictions(conn)
             strategy = run_strategy_cycle(conn, mto_alerts)
             website = export_website_data(conn, mto_alerts)
-            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "strategy": strategy, "cleanup": cleanup, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
+            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "betfan": betfan, "strategy": strategy, "cleanup": cleanup, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
             with conn.cursor() as cur:
                 cur.execute("UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s", (Jsonb(metrics),run_id))
             conn.commit()

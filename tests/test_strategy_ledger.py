@@ -19,6 +19,12 @@ def row(**overrides):
         "provider_match_id": "fixture-1",
         "provider": "moviodds",
         "tour": "ATP",
+        "best_of": 3,
+        "betfan_odds": {
+            "hades": {"odds": 2.45, "market": "sets_over_2_5", "selection": "Powyżej 2.5", "updated_at": "2026-12-03T08:00:00+00:00"},
+            "zeus": {"odds": 1.95, "market": "exact_score_2_0", "selection": "2:0", "updated_at": "2026-12-03T08:00:00+00:00"},
+            "hera": {"odds": 1.38, "market": "match_winner", "selection": "Player A", "updated_at": "2026-12-03T08:00:00+00:00"},
+        },
         "kickoff_utc": "2026-11-30T12:00:00+00:00",
         "player_a": "Player A",
         "player_b": "Player B",
@@ -76,11 +82,18 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         self.assertIsNone(_candidate("hades", row(market_analysis={"is_value": False}), historical=True))
         self.assertIsNone(_candidate("hades", row(model_favorite_side="B", market_favorite_side="B")))
 
+    def test_strategy_candidates_never_fall_back_without_betfan_quotes(self):
+        self.assertIsNone(_candidate("hades", row(betfan_odds={})))
+        self.assertIsNone(_candidate("zeus", row(betfan_odds={})))
+        self.assertIsNone(_candidate("hera", row(betfan_odds={})))
+
     def test_zeus_and_hera_use_existing_edge_bands(self):
         zeus = row(model_probability_a=0.70, market_probability_a=0.50)
         self.assertIsNotNone(_candidate("zeus", zeus))
         self.assertIsNone(_candidate("hades", zeus))
-        hera = row(model_favorite_side="A", odds_a=2.15)
+        hera = row(model_favorite_side="A", odds_a=2.15, betfan_odds={
+            "hera": {"odds": 2.15, "market": "match_winner", "selection": "Player A"}
+        })
         self.assertEqual(_candidate("hera", hera)["odds"], Decimal("2.15"))
 
     def test_bet_insert_sql_parameter_count(self):
@@ -113,10 +126,10 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         ]
         self.assertEqual(len(bets), 2)
         by_strategy = {params[3]: params for params in bets}
-        self.assertEqual(by_strategy["hades"][13], Decimal("102400"))
-        self.assertEqual(by_strategy["hades"][14], 101)
-        self.assertEqual(by_strategy["hera"][13], Decimal("25600"))
-        self.assertEqual(by_strategy["hera"][14], 202)
+        self.assertEqual(by_strategy["hades"][17], Decimal("102400"))
+        self.assertEqual(by_strategy["hades"][18], 101)
+        self.assertEqual(by_strategy["hera"][17], Decimal("25600"))
+        self.assertEqual(by_strategy["hera"][18], 202)
 
     def test_pending_allocation_export_includes_frontend_stake_contract(self):
         payload = _pending_allocation_payload({
@@ -128,16 +141,23 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         self.assertEqual(payload, {
             "stake": 400.0,
             "odds": 2.3,
+            "oddsSource": "legacy",
+            "oddsUpdatedAt": None,
+            "market": None,
+            "selection": None,
             "pathId": 17,
             "losses": 2,
         })
 
     def test_strategy_outcomes(self):
         self.assertTrue(_won("hades", row(set_score_a=2, set_score_b=1)))
+        self.assertTrue(_won("hades", row(best_of=5, set_score_a=3, set_score_b=1)))
         self.assertFalse(_won("hades", row(set_score_a=2, set_score_b=0)))
         self.assertTrue(_won("zeus", row(set_score_a=2, set_score_b=0)))
         self.assertFalse(_won("zeus", row(set_score_a=1, set_score_b=2)))
+        self.assertFalse(_won("zeus", row(best_of=5, set_score_a=2, set_score_b=0)))
         self.assertTrue(_won("hera", row(model_favorite_side="A", set_score_a=2, set_score_b=1)))
+        self.assertTrue(_won("hera", row(model_favorite_side="A", best_of=5, set_score_a=3, set_score_b=2, winner_side="A")))
         self.assertFalse(_won("hera", row(model_favorite_side="A", set_score_a=0, set_score_b=2)))
 
 
@@ -156,8 +176,8 @@ class StrategyLedgerRulesTest(unittest.TestCase):
             if "INSERT INTO strategy_bets" in query and params[3] == "hera"
         ]
         self.assertEqual(len(hera_bets), 2)
-        self.assertEqual([params[13] for params in hera_bets], [Decimal("100"), Decimal("100")])
-        self.assertEqual([params[14] for params in hera_bets], [202, 202])
+        self.assertEqual([params[17] for params in hera_bets], [Decimal("100"), Decimal("100")])
+        self.assertEqual([params[18] for params in hera_bets], [202, 202])
 
     def test_refresh_reprices_future_pending_after_two_losses(self):
         class RepriceCursor:

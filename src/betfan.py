@@ -1,0 +1,551 @@
+"""BETFAN prematch odds integration for PREDYKTOR.
+
+MoviOdds remains the fixture/results and model-market source. BETFAN is queried
+only for already-selected pending predictions and only for three strategy markets.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import logging
+import re
+import time
+import unicodedata
+from pathlib import Path
+from datetime import datetime, timezone
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from psycopg.types.json import Jsonb
+
+LOG = logging.getLogger("predyktor.betfan")
+BASE = "https://betfan.pl"
+CATEGORIES = {"ATP": 396, "WTA": 399, "WTA_125": 1238, "CHALLENGER": 210}
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36"
+
+
+def normalize_name(value: object) -> str:
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+
+
+def _request_json(path: str) -> dict:
+    request = Request(BASE + path, headers={
+        "Accept": "application/json",
+        "Accept-Encoding": "gzip",
+        "User-Agent": USER_AGENT,
+        "Referer": "https://betfan.pl/",
+    })
+    import gzip
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=30) as response:
+                body = response.read()
+                if response.headers.get("Content-Encoding", "").lower() == "gzip":
+                    body = gzip.decompress(body)
+            payload = json.loads(body.decode("utf-8"))
+            if not isinstance(payload, dict) or payload.get("isError"):
+                raise RuntimeError(f"BETFAN returned an invalid response for {path}")
+            return payload
+        except HTTPError as exc:
+            detail = exc.read(500).decode("utf-8", "replace")
+            raise RuntimeError(f"BETFAN HTTP {exc.code} for {path}: {detail}") from exc
+        except URLError:
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+    raise RuntimeError(f"BETFAN request failed: {path}")
+
+
+def _events_from_payload(payload: dict) -> list[dict]:
+    """Accept the observed API envelope variants without assuming a single wrapper."""
+    candidates = [payload.get("data"), payload]
+    for value in candidates:
+        if isinstance(value, list):
+            return [x for x in value if isinstance(x, dict) and x.get("eventId")]
+        if isinstance(value, dict):
+            for key in ("events", "items", "results", "eventList", "event"):
+                rows = value.get(key)
+                if isinstance(rows, list):
+                    return [x for x in rows if isinstance(x, dict) and x.get("eventId")]
+                if isinstance(rows, dict):
+                    nested = rows.get("events") or rows.get("items") or rows.get("results")
+                    if isinstance(nested, list):
+                        return [x for x in nested if isinstance(x, dict) and x.get("eventId")]
+    return []
+
+
+def _participants(event: dict) -> list[str]:
+    rows = event.get("participants") or []
+    names = [str(x.get("participantName") or "").strip() for x in rows if isinstance(x, dict)]
+    if len(names) >= 2:
+        return names[:2]
+    event_name = str(event.get("eventName") or "")
+    parts = re.split(r"\s+-\s+", event_name, maxsplit=1)
+    return [x.strip() for x in parts] if len(parts) == 2 else []
+
+
+def _initial_surname_key(value: str) -> tuple[str, str] | None:
+    parts = normalize_name(value).split()
+    if len(parts) < 2:
+        return None
+    first, surname = parts[0], parts[-1]
+    if len(first) == 1:
+        return first, surname
+    return None
+
+
+def _build_alias_index(cur, predictions: list[dict]) -> tuple[dict[str, set[str]], dict[str, str]]:
+    by_alias: dict[str, set[str]] = {}
+    canonical: dict[str, str] = {}
+    # Build the canonical universe from the committed ATP/WTA/Challenger/Qualifying
+    # archives, not just players who happened to appear in recent predictions.
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("ATP", "Challanger", "Qualify", "WTA"):
+        directory = root / "archiwum" / folder
+        if not directory.exists():
+            continue
+        for path in sorted(directory.glob("*.csv")):
+            try:
+                with path.open(encoding="utf-8-sig", newline="") as handle:
+                    for record in csv.DictReader(handle):
+                        for id_key, name_key in (("winner_id", "winner_name"), ("loser_id", "loser_name")):
+                            player_id = str(record.get(id_key) or "").strip()
+                            name = str(record.get(name_key) or "").strip()
+                            alias = normalize_name(name)
+                            if player_id and alias:
+                                by_alias.setdefault(alias, set()).add(player_id)
+                                canonical.setdefault(player_id, name)
+            except (OSError, UnicodeError, csv.Error) as exc:
+                LOG.warning("Skipping player alias archive %s: %s", path, exc)
+    cur.execute(
+        """SELECT player_a_id AS player_id, player_a AS canonical_name FROM predictions
+           WHERE player_a_id IS NOT NULL
+           UNION
+           SELECT player_b_id AS player_id, player_b AS canonical_name FROM predictions
+           WHERE player_b_id IS NOT NULL"""
+    )
+    for row in cur.fetchall():
+        player_id = str(row["player_id"] or "").strip()
+        name = str(row["canonical_name"] or "").strip()
+        alias = normalize_name(name)
+        if player_id and alias:
+            by_alias.setdefault(alias, set()).add(player_id)
+            canonical.setdefault(player_id, name)
+    cur.execute("SELECT alias_norm, player_id, canonical_name FROM betfan_player_aliases WHERE status='confirmed'")
+    for row in cur.fetchall():
+        by_alias.setdefault(row["alias_norm"], set()).add(str(row["player_id"]))
+        canonical.setdefault(str(row["player_id"]), row["canonical_name"])
+    return by_alias, canonical
+
+
+def _resolve_player(cur, name: str, alias_index: dict[str, set[str]],
+                    canonical: dict[str, str], context: dict) -> str | None:
+    key = normalize_name(name)
+    if not key:
+        return None
+    exact = alias_index.get(key, set())
+    if len(exact) == 1:
+        return next(iter(exact))
+    if len(exact) > 1:
+        _queue_alias_review(cur, name, sorted(exact), context)
+        return None
+
+    wanted = _initial_surname_key(name)
+    if wanted:
+        candidates = []
+        for player_id, canonical_name in canonical.items():
+            parts = normalize_name(canonical_name).split()
+            if len(parts) >= 2 and (parts[0][:1], parts[-1]) == wanted:
+                candidates.append(player_id)
+        candidates = sorted(set(candidates))
+        if len(candidates) == 1:
+            player_id = candidates[0]
+            cur.execute(
+                """INSERT INTO betfan_player_aliases(alias_norm, alias_display, player_id,
+                       canonical_name, source, status, confidence)
+                   VALUES (%s,%s,%s,%s,'unique_initial_surname','confirmed',0.98)
+                   ON CONFLICT(alias_norm) DO UPDATE SET updated_at=now()
+                     WHERE betfan_player_aliases.player_id=EXCLUDED.player_id
+                       AND betfan_player_aliases.status='confirmed'
+                   RETURNING player_id""",
+                (key, name, player_id, canonical[player_id]),
+            )
+            if cur.fetchone():
+                alias_index.setdefault(key, set()).add(player_id)
+                return player_id
+            return None
+        if candidates:
+            _queue_alias_review(cur, name, candidates, context)
+    return None
+
+
+def _queue_alias_review(cur, alias: str, candidates: list[str], context: dict) -> None:
+    cur.execute(
+        """INSERT INTO betfan_alias_review(alias_display, alias_norm, candidate_player_ids,
+               source_context, status)
+           VALUES (%s,%s,%s,%s,'pending')
+           ON CONFLICT(alias_norm, source_context) DO UPDATE
+             SET candidate_player_ids=EXCLUDED.candidate_player_ids, updated_at=now()
+           WHERE betfan_alias_review.status='pending'""",
+        (alias, normalize_name(alias), Jsonb(candidates), Jsonb(context)),
+    )
+
+
+def _event_start(event: dict) -> datetime | None:
+    try:
+        raw = event.get("eventStart")
+        if raw is None:
+            return None
+        return datetime.fromtimestamp(float(raw) / 1000, tz=timezone.utc)
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+def _match_event(cur, prediction: dict, events: list[dict],
+                 alias_index: dict[str, set[str]], canonical: dict[str, str]) -> dict | None:
+    target_ids = {str(prediction.get("player_a_id") or ""), str(prediction.get("player_b_id") or "")}
+    if "" in target_ids:
+        return None
+    kickoff = prediction["kickoff_utc"]
+    if isinstance(kickoff, str):
+        kickoff = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
+    matches = []
+    for event in events:
+        names = _participants(event)
+        if len(names) != 2:
+            continue
+        ids = []
+        for name in names:
+            ids.append(_resolve_player(cur, name, alias_index, canonical, {
+                "event_id": event.get("eventId"), "event_name": event.get("eventName"),
+                "category_id": event.get("parentId") or event.get("categoryId"),
+            }))
+        if None in ids or set(ids) != target_ids:
+            continue
+        start = _event_start(event)
+        if start and abs((start - kickoff).total_seconds()) > 48 * 3600:
+            continue
+        matches.append((abs((start - kickoff).total_seconds()) if start else 10**12, event, names, ids))
+    if not matches:
+        return None
+    matches.sort(key=lambda x: x[0])
+    if len(matches) > 1 and matches[0][0] == matches[1][0]:
+        return None
+    _, event, names, ids = matches[0]
+    return {"event": event, "names": names, "ids": ids}
+
+
+def _find_game(event: dict, *, name: str, game_type: int, argument=None) -> dict | None:
+    wanted = normalize_name(name)
+    found = []
+    for game in event.get("games") or []:
+        try:
+            actual_type = int(game.get("gameType", -999999))
+        except (TypeError, ValueError):
+            continue
+        if normalize_name(game.get("gameName")) != wanted or actual_type != game_type:
+            continue
+        if argument is not None:
+            try:
+                if float(game.get("argument")) != float(argument):
+                    continue
+            except (TypeError, ValueError):
+                continue
+        found.append(game)
+    return found[0] if len(found) == 1 else None
+
+
+def _outcome_by_name(game: dict, expected: str) -> dict | None:
+    key = normalize_name(expected)
+    found = [o for o in game.get("outcomes") or [] if normalize_name(o.get("outcomeName")) == key]
+    return found[0] if len(found) == 1 else None
+
+
+def _select_markets(event: dict, participant_names: list[str], participant_player_ids: list[str], prediction: dict) -> dict:
+    result = {}
+    event_side_to_prediction = {}
+    for idx, player_id in enumerate(participant_player_ids):
+        if str(player_id) == str(prediction.get("player_a_id")):
+            event_side_to_prediction[idx] = "A"
+        elif str(player_id) == str(prediction.get("player_b_id")):
+            event_side_to_prediction[idx] = "B"
+
+    winner = _find_game(event, name="Zwycięzca", game_type=6)
+    if winner:
+        # Keep both match-winner prices for the public odds column.
+        for event_index, side in event_side_to_prediction.items():
+            outcome = _outcome_by_name(winner, participant_names[event_index])
+            if outcome:
+                result["winner_" + side.lower()] = (winner, outcome, "match_winner", side)
+        favorite_side = prediction.get("model_favorite_side")
+        event_index = next((idx for idx, side in event_side_to_prediction.items() if side == favorite_side), None)
+        desired_name = participant_names[event_index] if event_index is not None else None
+        outcome = _outcome_by_name(winner, desired_name) if desired_name else None
+        if outcome:
+            result["hera"] = (winner, outcome, "match_winner", favorite_side)
+
+    total_sets = _find_game(event, name="Liczba setów", game_type=174, argument=2.5)
+    if total_sets:
+        outcome = _outcome_by_name(total_sets, "Powyżej 2.5")
+        if outcome:
+            result["hades"] = (total_sets, outcome, "sets_over_2_5", "over_2_5")
+
+    if int(prediction.get("best_of") or 3) == 3:
+        exact = _find_game(event, name="Dokładny wynik", game_type=42)
+        if exact:
+            favorite_side = prediction.get("model_favorite_side")
+            event_index = next((idx for idx, side in event_side_to_prediction.items() if side == favorite_side), None)
+            selection = "2:0" if event_index == 0 else "0:2" if event_index == 1 else None
+            outcome = _outcome_by_name(exact, selection) if selection else None
+            if outcome:
+                result["zeus"] = (exact, outcome, "exact_score_2_0", selection)
+    return result
+
+
+def _persist_quote(cur, prediction: dict, event_id: int, strategy: str,
+                   market_key: str, game: dict, outcome: dict) -> bool:
+    odds = float(outcome.get("outcomeOdds") or 0)
+    if odds <= 1 or str(outcome.get("status")) not in ("100", "100.0"):
+        return False
+    now = datetime.now(timezone.utc)
+    cur.execute(
+        """INSERT INTO betfan_market_outcomes(prediction_id,strategy,market_key,event_id,
+               game_id,outcome_id,selection_key,updated_at)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,now())
+           ON CONFLICT(prediction_id,strategy) DO UPDATE SET
+             market_key=EXCLUDED.market_key,event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
+             outcome_id=EXCLUDED.outcome_id,selection_key=EXCLUDED.selection_key,updated_at=now()""",
+        (prediction["id"], strategy, market_key, event_id, game["gameId"],
+         outcome["outcomeId"], str(outcome.get("outcomeName") or "")),
+    )
+    cur.execute(
+        """SELECT odds FROM betfan_odds_current WHERE prediction_id=%s AND strategy=%s""",
+        (prediction["id"], strategy),
+    )
+    previous = cur.fetchone()
+    changed = previous is None or float(previous["odds"]) != odds
+    cur.execute(
+        """INSERT INTO betfan_odds_current(prediction_id,strategy,event_id,game_id,outcome_id,
+               odds,observed_at,last_seen_at)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+           ON CONFLICT(prediction_id,strategy) DO UPDATE SET
+             event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,outcome_id=EXCLUDED.outcome_id,
+             odds=EXCLUDED.odds,observed_at=EXCLUDED.observed_at,last_seen_at=EXCLUDED.last_seen_at""",
+        (prediction["id"], strategy, event_id, game["gameId"], outcome["outcomeId"], odds, now, now),
+    )
+    if changed:
+        cur.execute(
+            """INSERT INTO betfan_odds_history(prediction_id,strategy,event_id,game_id,outcome_id,
+                   odds,observed_at) VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+            (prediction["id"], strategy, event_id, game["gameId"], outcome["outcomeId"], odds, now),
+        )
+    return changed
+
+
+def sync_selected_predictions(conn, *, only_unmapped: bool = False) -> dict:
+    """Discover selected fixtures, map exact BETFAN markets and append quote changes."""
+    with conn.cursor() as cur:
+        query = """SELECT p.* FROM predictions p
+                   WHERE p.status='pending' AND p.kickoff_utc > now()"""
+        if only_unmapped:
+            query += """ AND NOT EXISTS (
+                SELECT 1 FROM betfan_events e WHERE e.prediction_id=p.id
+            )"""
+        query += " ORDER BY p.kickoff_utc"
+        cur.execute(query)
+        predictions = cur.fetchall()
+        if not predictions:
+            return {"selected": 0, "matched": 0, "quotes_changed": 0, "unmatched": 0}
+        alias_index, canonical = _build_alias_index(cur, predictions)
+        category_events = {}
+        def category_for(row: dict) -> int | None:
+            category_label = " ".join(str(row.get(key) or "") for key in ("league", "tourney_name"))
+            if row.get("tour") == "WTA" and re.search(r"\bwta\s*[- ]?125\b", category_label, re.I):
+                return CATEGORIES["WTA_125"]
+            return CATEGORIES.get(str(row.get("tour") or ""))
+
+        for category_id in sorted(set(
+            category_for(row) for row in predictions if category_for(row) is not None
+        )):
+            payload = _request_json(f"/api/v1/market/categories/{category_id}/events")
+            category_events[category_id] = _events_from_payload(payload)
+
+        matched = changed = unmatched = 0
+        for prediction in predictions:
+            category_id = category_for(prediction)
+            if not category_id:
+                unmatched += 1
+                continue
+            match = _match_event(cur, prediction, category_events.get(category_id, []),
+                                 alias_index, canonical)
+            if not match:
+                unmatched += 1
+                continue
+            event_id = int(match["event"]["eventId"])
+            details = _request_json(f"/api/v1/market/events/{event_id}")
+            event = ((details.get("data") or {}).get("event") or {})
+            if not event:
+                unmatched += 1
+                continue
+            detail_names = _participants(event)
+            detail_ids = [
+                _resolve_player(cur, name, alias_index, canonical, {
+                    "event_id": event_id, "event_name": event.get("eventName"),
+                    "category_id": event.get("parentId") or event.get("categoryId"),
+                })
+                for name in detail_names
+            ]
+            if len(detail_names) != 2 or None in detail_ids or set(detail_ids) != set(match["ids"]):
+                detail_names, detail_ids = match["names"], match["ids"]
+            markets = _select_markets(event, detail_names, detail_ids, prediction)
+            if not markets:
+                cur.execute("DELETE FROM betfan_market_outcomes WHERE prediction_id=%s", (prediction["id"],))
+                cur.execute("DELETE FROM betfan_odds_current WHERE prediction_id=%s", (prediction["id"],))
+                cur.execute(
+                    "UPDATE predictions SET betfan_odds='{}'::jsonb,betfan_event_id=%s,betfan_updated_at=now() WHERE id=%s",
+                    (event_id, prediction["id"]),
+                )
+                unmatched += 1
+                continue
+            cur.execute(
+                """INSERT INTO betfan_events(prediction_id,event_id,category_id,event_name,
+                       event_start,matched_at) VALUES (%s,%s,%s,%s,%s,now())
+                   ON CONFLICT(prediction_id) DO UPDATE SET event_id=EXCLUDED.event_id,
+                       category_id=EXCLUDED.category_id,event_name=EXCLUDED.event_name,
+                       event_start=EXCLUDED.event_start,matched_at=now()""",
+                (prediction["id"], event_id, category_id, event.get("eventName"),
+                 _event_start(event)),
+            )
+            odds_payload = {}
+            for strategy, (game, outcome, market_key, selection) in markets.items():
+                if str(outcome.get("status")) not in ("100", "100.0") or float(outcome.get("outcomeOdds") or 0) <= 1:
+                    continue
+                was_changed = _persist_quote(cur, prediction, event_id, strategy,
+                                             market_key, game, outcome)
+                changed += int(was_changed)
+                odds_payload[strategy] = {
+                    "odds": float(outcome["outcomeOdds"]),
+                    "event_id": event_id,
+                    "game_id": int(game["gameId"]),
+                    "outcome_id": int(outcome["outcomeId"]),
+                    "market": market_key,
+                    "selection": str(outcome.get("outcomeName") or selection),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+            # Remove unavailable/suspended selections so stale prices are never reused.
+            for strategy in ("hades", "zeus", "hera", "winner_a", "winner_b"):
+                if strategy not in odds_payload:
+                    cur.execute(
+                        "DELETE FROM betfan_market_outcomes WHERE prediction_id=%s AND strategy=%s",
+                        (prediction["id"], strategy),
+                    )
+                    cur.execute(
+                        "DELETE FROM betfan_odds_current WHERE prediction_id=%s AND strategy=%s",
+                        (prediction["id"], strategy),
+                    )
+            cur.execute(
+                """UPDATE predictions SET betfan_odds=%s,betfan_event_id=%s,
+                       betfan_updated_at=now(),updated_at=now() WHERE id=%s""",
+                (Jsonb(odds_payload), event_id, prediction["id"]),
+            )
+            matched += 1
+        conn.commit()
+    return {"selected": len(predictions), "matched": matched,
+            "quotes_changed": changed, "unmatched": unmatched}
+
+
+def refresh_stored_outcomes(conn) -> dict:
+    """Refresh only previously mapped outcome IDs; full event discovery is a separate step."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT o.*, p.status AS prediction_status, p.best_of
+               FROM betfan_market_outcomes o JOIN predictions p ON p.id=o.prediction_id
+               WHERE p.status='pending' AND p.kickoff_utc > now()
+               ORDER BY p.kickoff_utc"""
+        )
+        rows = cur.fetchall()
+        if not rows:
+            return {"outcomes": 0, "changed": 0}
+        by_ids = {}
+        for row in rows:
+            by_ids.setdefault(int(row["outcome_id"]), []).append(row)
+        ids = list(by_ids)
+        changed = 0
+        for offset in range(0, len(ids), 100):
+            batch = ids[offset:offset + 100]
+            payload = _request_json(
+                "/api/v1/market/game-outcomes-data/" + ",".join(str(x) for x in batch)
+            )
+            data = payload.get("data")
+            outcomes = data if isinstance(data, list) else (
+                data.get("outcomes", data.get("items", [])) if isinstance(data, dict) else []
+            )
+            if isinstance(data, dict) and not outcomes:
+                outcomes = [value for value in data.values()
+                            if isinstance(value, dict) and value.get("outcomeId")]
+            seen_ids = set()
+            for outcome in outcomes or []:
+                outcome_id = int(outcome.get("outcomeId") or 0)
+                seen_ids.add(outcome_id)
+                for row in by_ids.get(outcome_id, []):
+                    if str(outcome.get("status")) not in ("100", "100.0") or float(outcome.get("outcomeOdds") or 0) <= 1:
+                        cur.execute(
+                            "DELETE FROM betfan_odds_current WHERE prediction_id=%s AND strategy=%s",
+                            (row["prediction_id"], row["strategy"]),
+                        )
+                        cur.execute(
+                            "UPDATE predictions SET betfan_odds=COALESCE(betfan_odds,'{}'::jsonb)-%s,betfan_updated_at=now() WHERE id=%s",
+                            (row["strategy"], row["prediction_id"]),
+                        )
+                        continue
+                    odds = float(outcome.get("outcomeOdds") or 0)
+                    now = datetime.now(timezone.utc)
+                    cur.execute(
+                        "SELECT odds FROM betfan_odds_current WHERE prediction_id=%s AND strategy=%s",
+                        (row["prediction_id"], row["strategy"]),
+                    )
+                    previous = cur.fetchone()
+                    if previous is None or float(previous["odds"]) != odds:
+                        changed += 1
+                        cur.execute(
+                            """INSERT INTO betfan_odds_history(prediction_id,strategy,event_id,
+                                   game_id,outcome_id,odds,observed_at)
+                               VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                            (row["prediction_id"], row["strategy"], row["event_id"],
+                             row["game_id"], outcome_id, odds, now),
+                        )
+                    cur.execute(
+                        """UPDATE betfan_odds_current SET odds=%s,observed_at=%s,last_seen_at=%s
+                           WHERE prediction_id=%s AND strategy=%s""",
+                        (odds, now, now, row["prediction_id"], row["strategy"]),
+                    )
+                    cur.execute(
+                        """UPDATE predictions SET betfan_odds=jsonb_set(
+                             COALESCE(betfan_odds,'{}'::jsonb), ARRAY[%s],
+                             COALESCE(betfan_odds->%s,'{}'::jsonb) || %s::jsonb, true),
+                             betfan_updated_at=%s,updated_at=now() WHERE id=%s""",
+                        (row["strategy"], row["strategy"],
+                         json.dumps({"odds": odds, "updated_at": now.isoformat()}),
+                         now, row["prediction_id"]),
+                    )
+            # Missing IDs in a successful response are unavailable, not valid old prices.
+            for missing_id in set(batch) - seen_ids:
+                for row in by_ids.get(missing_id, []):
+                    cur.execute(
+                        "DELETE FROM betfan_odds_current WHERE prediction_id=%s AND strategy=%s",
+                        (row["prediction_id"], row["strategy"]),
+                    )
+                    cur.execute(
+                        "UPDATE predictions SET betfan_odds=COALESCE(betfan_odds,'{}'::jsonb)-%s,betfan_updated_at=now() WHERE id=%s",
+                        (row["strategy"], row["prediction_id"]),
+                    )
+        conn.commit()
+    return {"outcomes": len(rows), "changed": changed}
+
+
+def refresh_betfan_odds(conn, *, discover: bool = False) -> dict:
+    if discover:
+        return sync_selected_predictions(conn)
+    return refresh_stored_outcomes(conn)
