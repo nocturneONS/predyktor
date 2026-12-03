@@ -2,7 +2,7 @@ import { Client } from "pg";
 import { planSyncFixtures, syncFixtures } from "./sync";
 
 export interface Env {
-  EFORTUNA_SYNC: { create(options: { id: string; params: Record<string, unknown> }): Promise<{ id: string }> };
+  EFORTUNA_SYNC?: { create(options: { id: string; params: Record<string, unknown> }): Promise<{ id: string }> };
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
@@ -233,6 +233,7 @@ export default {
       return;
     }
     const id = `efortuna-${controller.scheduledTime}`;
+    if (!env.EFORTUNA_SYNC) throw new Error("EFORTUNA_SYNC Workflow binding is not configured");
     ctx.waitUntil(env.EFORTUNA_SYNC.create({
       id,
       params: { trigger: "cron", scheduled_time: controller.scheduledTime },
