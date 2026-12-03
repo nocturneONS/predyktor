@@ -2,6 +2,7 @@ import { Client } from "pg";
 import { planSyncFixtures, syncFixtures } from "./sync";
 
 export interface Env {
+  EFORTUNA_SYNC: { create(options: { id: string; params: Record<string, unknown> }): Promise<{ id: string }> };
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
@@ -226,8 +227,17 @@ export async function runScheduledSync(env: Env): Promise<void> {
 }
 
 export default {
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(runScheduledSync(env));
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
+      console.log(JSON.stringify({ event: "efortuna_scheduled_workflow_skipped", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true" }));
+      return;
+    }
+    const id = `efortuna-${controller.scheduledTime}`;
+    ctx.waitUntil(env.EFORTUNA_SYNC.create({
+      id,
+      params: { trigger: "cron", scheduled_time: controller.scheduledTime },
+    }).then((instance) => console.log(JSON.stringify({ event: "efortuna_workflow_started", instance_id: instance.id })))
+      .catch((error) => console.error(JSON.stringify({ event: "efortuna_workflow_start_failed", error: error instanceof Error ? error.message : String(error) }))));
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
