@@ -1,3 +1,4 @@
+# Production deployment is intentionally gated by a code-reviewed merge to main.
 name: Deploy BETFAN Worker (production)
 
 on:
