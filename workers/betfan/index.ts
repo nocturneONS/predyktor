@@ -3,6 +3,7 @@ import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
 
 export interface Env {
+  BETFAN_SYNC: { create(options: { id: string; params: Record<string, unknown> }): Promise<{ id: string }> };
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
@@ -367,13 +368,17 @@ export async function run(env: Env, write: boolean) {
 }
 
 export default {
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
-      console.log(JSON.stringify({ event: "betfan_scheduled_sync_skipped", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true" }));
+      console.log(JSON.stringify({ event: "betfan_scheduled_workflow_skipped", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true" }));
       return;
     }
-    ctx.waitUntil(run(env, true).then((result) => console.log(JSON.stringify({ event: "betfan_scheduled_sync_completed", result })))
-      .catch((error) => console.error(JSON.stringify({ event: "betfan_scheduled_sync_failed", error: error instanceof Error ? error.message : String(error) }))));
+    const id = `betfan-${controller.scheduledTime}`;
+    ctx.waitUntil(env.BETFAN_SYNC.create({
+      id,
+      params: { trigger: "cron", scheduled_time: controller.scheduledTime },
+    }).then((instance) => console.log(JSON.stringify({ event: "betfan_workflow_started", instance_id: instance.id })))
+      .catch((error) => console.error(JSON.stringify({ event: "betfan_workflow_start_failed", error: error instanceof Error ? error.message : String(error) }))));
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
