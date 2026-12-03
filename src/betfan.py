@@ -78,11 +78,23 @@ def _events_from_payload(payload: dict) -> list[dict]:
 
 def _participants(event: dict) -> list[str]:
     rows = event.get("participants") or []
-    names = [str(x.get("participantName") or "").strip() for x in rows if isinstance(x, dict)]
+    names = []
+    for item in rows:
+        if isinstance(item, str):
+            name = item.strip()
+        elif isinstance(item, dict):
+            name = str(
+                item.get("participantName") or item.get("name")
+                or item.get("competitorName") or item.get("title") or ""
+            ).strip()
+        else:
+            name = ""
+        if name:
+            names.append(name)
     if len(names) >= 2:
         return names[:2]
-    event_name = str(event.get("eventName") or "")
-    parts = re.split(r"\s+-\s+", event_name, maxsplit=1)
+    event_name = str(event.get("eventName") or event.get("name") or "")
+    parts = re.split(r"\s+(?:-|–|—|vs\.?|v\.?|:|/)\s+", event_name, maxsplit=1, flags=re.I)
     return [x.strip() for x in parts] if len(parts) == 2 else []
 
 
@@ -360,30 +372,55 @@ def sync_selected_predictions(conn, *, only_unmapped: bool = False) -> dict:
             return {"selected": 0, "matched": 0, "quotes_changed": 0, "unmatched": 0}
         alias_index, canonical = _build_alias_index(cur, predictions)
         category_events = {}
-        def category_for(row: dict) -> int | None:
-            category_label = " ".join(str(row.get(key) or "") for key in ("league", "tourney_name"))
-            if row.get("tour") == "WTA" and re.search(r"\bwta\s*[- ]?125\b", category_label, re.I):
-                return CATEGORIES["WTA_125"]
-            return CATEGORIES.get(str(row.get("tour") or ""))
+        def categories_for(row: dict) -> list[int]:
+            tour = str(row.get("tour") or "").upper()
+            # BETFAN separates WTA-125 from the main WTA category, but upstream
+            # prediction labels often say only "WTA <city>". Query both rather
+            # than guessing the circuit from a tournament display name.
+            if tour == "WTA":
+                return [CATEGORIES["WTA"], CATEGORIES["WTA_125"]]
+            category_id = CATEGORIES.get(tour)
+            return [category_id] if category_id else []
 
-        for category_id in sorted(set(
-            category_for(row) for row in predictions if category_for(row) is not None
-        )):
+        requested_categories = sorted({
+            category_id for row in predictions for category_id in categories_for(row)
+        })
+        all_events = []
+        for category_id in requested_categories:
             payload = _request_json(f"/api/v1/market/categories/{category_id}/events")
-            category_events[category_id] = _events_from_payload(payload)
+            events = _events_from_payload(payload)
+            LOG.info(
+                "BETFAN category %s: parsed_events=%d top_keys=%s data_type=%s sample_event_keys=%s",
+                category_id, len(events), sorted(payload.keys()),
+                type(payload.get("data")).__name__,
+                sorted(events[0].keys()) if events else [],
+            )
+            for event_row in events:
+                tagged = dict(event_row)
+                tagged["_predyktor_category_id"] = category_id
+                all_events.append(tagged)
 
         matched = changed = unmatched = 0
         for prediction in predictions:
-            category_id = category_for(prediction)
-            if not category_id:
+            category_ids = categories_for(prediction)
+            if not category_ids:
                 unmatched += 1
+                LOG.warning("BETFAN prediction %s has unsupported tour=%r",
+                            prediction.get("id"), prediction.get("tour"))
                 continue
-            match = _match_event(cur, prediction, category_events.get(category_id, []),
+            match = _match_event(cur, prediction, all_events,
                                  alias_index, canonical)
             if not match:
                 unmatched += 1
+                LOG.info(
+                    "BETFAN no fixture match prediction_id=%s tour=%s league=%s players=%s vs %s categories=%s parsed_events=%d",
+                    prediction.get("id"), prediction.get("tour"), prediction.get("league"),
+                    prediction.get("player_a"), prediction.get("player_b"), category_ids,
+                    len(all_events),
+                )
                 continue
             event_id = int(match["event"]["eventId"])
+            category_id = int(match["event"].get("_predyktor_category_id") or category_ids[0])
             details = _request_json(f"/api/v1/market/events/{event_id}")
             event = ((details.get("data") or {}).get("event") or {})
             if not event:
