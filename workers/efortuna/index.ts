@@ -309,7 +309,7 @@ export default {
           await client.end();
         }
       }
-      return json({ error: "not_found", endpoints: ["/health", "/discover", "/preview", "/dry-run", "/sync"] }, 404);
+      return json({ error: "not_found", endpoints: ["/health", "/probe-tournament", "/discover", "/preview", "/dry-run", "/sync"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : String(error) }, 502);
     }
