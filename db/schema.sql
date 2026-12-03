@@ -197,6 +197,10 @@ CREATE TABLE IF NOT EXISTS betfan_catalog_events (
  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS betfan_catalog_events_date_idx ON betfan_catalog_events(event_date,category_id);
+ALTER TABLE betfan_catalog_events ADD COLUMN IF NOT EXISTS team1 TEXT;
+ALTER TABLE betfan_catalog_events ADD COLUMN IF NOT EXISTS team2 TEXT;
+ALTER TABLE betfan_catalog_events ADD COLUMN IF NOT EXISTS tournament_name TEXT;
+ALTER TABLE betfan_catalog_events ADD COLUMN IF NOT EXISTS country TEXT;
 CREATE TABLE IF NOT EXISTS betfan_catalog_markets (
  game_id BIGINT PRIMARY KEY, event_id BIGINT NOT NULL REFERENCES betfan_catalog_events(event_id) ON DELETE CASCADE,
  game_name TEXT, game_type TEXT, argument TEXT, market_status TEXT,
