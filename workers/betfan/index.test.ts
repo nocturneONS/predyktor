@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   collectEvents, eventStart, isDoubles, isLive, normalizeName, participants, warsawDate,
 } from "./index";
+import { matchEvent, selectMarkets } from "./mapping";
 
 describe("BETFAN payload normalization", () => {
   it("normalizes diacritics and punctuation", () => {
