@@ -455,6 +455,47 @@ def _refresh_pending_allocations(cur, effective_from: datetime) -> dict[str, int
     return changed
 
 
+def _refresh_pending_bet_odds(cur, effective_from: datetime) -> dict[str, int]:
+    """Apply the last captured prematch BETFAN quote before any settlement sync.
+
+    This includes matches whose kickoff has passed: the stored quote was captured
+    while the fixture was prematch and must be frozen before result settlement.
+    """
+    cur.execute(
+        """UPDATE strategy_bets b
+           SET odds=(p.betfan_odds->b.strategy->>'odds')::numeric,
+               odds_source='betfan',
+               odds_snapshot_at=NULLIF(p.betfan_odds->b.strategy->>'updated_at','')::timestamptz,
+               market_key=p.betfan_odds->b.strategy->>'market',
+               selection_key=p.betfan_odds->b.strategy->>'selection',
+               updated_at=now()
+           FROM predictions p
+           WHERE b.prediction_id=p.id AND b.status='pending' AND b.kickoff_utc >= %s
+             AND p.betfan_odds ? b.strategy
+             AND NULLIF(p.betfan_odds->b.strategy->>'odds','') IS NOT NULL
+             AND (p.betfan_odds->b.strategy->>'odds')::numeric > 1""",
+        (effective_from,),
+    )
+    repriced = max(0, cur.rowcount)
+    cur.execute(
+        """UPDATE strategy_bets b
+           SET status='void', won=NULL, profit_delta=0, updated_at=now()
+           WHERE b.status='pending' AND b.kickoff_utc >= %s
+             AND (
+               b.odds_source='legacy'
+               OR NOT EXISTS (
+                 SELECT 1 FROM predictions p
+                 WHERE p.id=b.prediction_id AND p.betfan_odds ? b.strategy
+                   AND NULLIF(p.betfan_odds->b.strategy->>'odds','') IS NOT NULL
+                   AND (p.betfan_odds->b.strategy->>'odds')::numeric > 1
+               )
+             )""",
+        (effective_from,),
+    )
+    voided = max(0, cur.rowcount)
+    return {"repriced": repriced, "voided_without_betfan": voided}
+
+
 def run_strategy_cycle(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     """Settle and allocate bets from the persistent per-strategy start date.
 
@@ -475,6 +516,7 @@ def run_strategy_cycle(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         accounts = {row["strategy"]: row for row in cur.fetchall()}
         effective_from = min(row["effective_from"] for row in accounts.values())
 
+        betfan_odds_sync = _refresh_pending_bet_odds(cur, effective_from)
         settled_bets = _sync_settlements(cur, effective_from)
         cur.execute(
             "SELECT * FROM predictions WHERE status='settled' AND kickoff_utc >= %s ORDER BY kickoff_utc, id",
@@ -509,6 +551,7 @@ def run_strategy_cycle(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         repriced_pending = _refresh_pending_allocations(cur, effective_from)
         conn.commit()
     return {
+        "betfan_pending_odds": betfan_odds_sync,
         "settled_bets_synced": settled_bets,
         "historical_bets_added": history_inserted,
         "pending_bets_added": pending_inserted,
