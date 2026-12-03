@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS predictions (
     market_analysis JSONB NOT NULL DEFAULT '{}'::jsonb,
     features JSONB NOT NULL DEFAULT '{}'::jsonb,
     source_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    betfan_event_id BIGINT,
+    betfan_odds JSONB NOT NULL DEFAULT '{}'::jsonb,
+    betfan_updated_at TIMESTAMPTZ,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','settled','void','unresolved')),
     match_date DATE,
     winner_name TEXT,
@@ -128,3 +131,80 @@ ALTER TABLE strategy_bets ALTER COLUMN profit_delta TYPE NUMERIC;
 CREATE INDEX IF NOT EXISTS strategy_bets_status_idx ON strategy_bets(status);
 CREATE INDEX IF NOT EXISTS strategy_bets_history_idx ON strategy_bets(strategy, settled_at, kickoff_utc);
 CREATE INDEX IF NOT EXISTS strategy_bets_prediction_idx ON strategy_bets(prediction_id);
+
+
+-- BETFAN event and market mapping. MoviOdds remains the prediction/results provider.
+CREATE TABLE IF NOT EXISTS betfan_events (
+    prediction_id BIGINT PRIMARY KEY REFERENCES predictions(id) ON DELETE CASCADE,
+    event_id BIGINT NOT NULL,
+    category_id INTEGER NOT NULL,
+    event_name TEXT,
+    event_start TIMESTAMPTZ,
+    matched_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS betfan_events_event_idx ON betfan_events(event_id);
+
+CREATE TABLE IF NOT EXISTS betfan_market_outcomes (
+    prediction_id BIGINT NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
+    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera')),
+    market_key TEXT NOT NULL,
+    event_id BIGINT NOT NULL,
+    game_id BIGINT NOT NULL,
+    outcome_id BIGINT NOT NULL,
+    selection_key TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY(prediction_id,strategy)
+);
+CREATE INDEX IF NOT EXISTS betfan_market_outcomes_outcome_idx
+    ON betfan_market_outcomes(outcome_id);
+
+CREATE TABLE IF NOT EXISTS betfan_odds_current (
+    prediction_id BIGINT NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
+    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera')),
+    event_id BIGINT NOT NULL,
+    game_id BIGINT NOT NULL,
+    outcome_id BIGINT NOT NULL,
+    odds NUMERIC(12,4) NOT NULL CHECK (odds > 1),
+    observed_at TIMESTAMPTZ NOT NULL,
+    last_seen_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY(prediction_id,strategy)
+);
+
+CREATE TABLE IF NOT EXISTS betfan_odds_history (
+    id BIGSERIAL PRIMARY KEY,
+    prediction_id BIGINT NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
+    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera')),
+    event_id BIGINT NOT NULL,
+    game_id BIGINT NOT NULL,
+    outcome_id BIGINT NOT NULL,
+    odds NUMERIC(12,4) NOT NULL CHECK (odds > 1),
+    observed_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS betfan_odds_history_prediction_idx
+    ON betfan_odds_history(prediction_id,strategy,observed_at DESC);
+
+CREATE TABLE IF NOT EXISTS betfan_player_aliases (
+    alias_norm TEXT PRIMARY KEY,
+    alias_display TEXT NOT NULL,
+    player_id TEXT NOT NULL,
+    canonical_name TEXT NOT NULL,
+    source TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('confirmed','rejected')) DEFAULT 'confirmed',
+    confidence NUMERIC(4,3) NOT NULL DEFAULT 1.0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS betfan_player_aliases_player_idx
+    ON betfan_player_aliases(player_id);
+
+CREATE TABLE IF NOT EXISTS betfan_alias_review (
+    id BIGSERIAL PRIMARY KEY,
+    alias_display TEXT NOT NULL,
+    alias_norm TEXT NOT NULL,
+    candidate_player_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    source_context JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status TEXT NOT NULL CHECK (status IN ('pending','confirmed','rejected')) DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE(alias_norm,source_context)
+);
