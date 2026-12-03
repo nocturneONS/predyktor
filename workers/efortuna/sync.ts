@@ -5,7 +5,7 @@ type Participant = string | Row;
 type Fixture = Row & { id: string; participants: Participant[] };
 type Market = Row & { id: string; outcomes?: Row[] };
 
-function normalizeName(value: unknown): string {
+export function normalizeName(value: unknown): string {
   return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
@@ -15,7 +15,7 @@ function participantFields(value: Participant): { name: string; providerId: stri
   const rawId = value.participantId ?? value.playerId ?? value.competitorId ?? value.id;
   return { name, providerId: rawId == null || String(rawId).trim() === "" ? null : String(rawId), slug: value.slug ?? value.seoName ?? value.urlSlug ?? null };
 }
-function startDate(value: unknown): Date {
+export function startDate(value: unknown): Date {
   const numeric = Number(value);
   const date = Number.isFinite(numeric)
     ? new Date(Math.abs(numeric) > 10_000_000_000 ? numeric : numeric * 1000)
@@ -23,7 +23,7 @@ function startDate(value: unknown): Date {
   if (!Number.isFinite(date.getTime())) throw new Error("Fixture has invalid startDatetime");
   return date;
 }
-function numericOdds(value: unknown): number | null {
+export function numericOdds(value: unknown): number | null {
   if (value == null || value === "") return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
@@ -104,7 +104,7 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
     throw new Error("Only two-participant singles fixtures are supported");
   }
   const scheduledAt = startDate(fixture.startDatetime);
-  const resolved = await Promise.all(fixture.participants.map((p) => resolvePlayer(client, p)));
+  const resolved: string[] = [];\n  for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
   if (resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
   const [playerA, playerB] = [...resolved].sort();
 
