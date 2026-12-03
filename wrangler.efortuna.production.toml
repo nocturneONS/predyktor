@@ -19,7 +19,9 @@ WRITE_ENABLED = "true"
 name = "predyktor-efortuna-sync"
 binding = "EFORTUNA_SYNC"
 class_name = "EFortunaIngestWorkflow"
-schedules = ["10 */4 * * *"]
+
+[triggers]
+crons = ["10 */4 * * *"]
 
 [observability]
 enabled = true
