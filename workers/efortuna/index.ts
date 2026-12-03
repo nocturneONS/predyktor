@@ -82,6 +82,40 @@ async function discover(timeFilters: string[]) {
   return { fixtures: [...fixtures.values()], stats };
 }
 
+
+async function fetchMarkets(fixtureId: string): Promise<any[]> {
+  const payload = await providerJson(
+    `/offer/markets/api/v1_0/fixture/${encodeURIComponent(fixtureId).replaceAll("%3A", ":")}/markets`,
+  );
+  if (Array.isArray(payload)) return payload.filter((row) => row && typeof row === "object");
+  if (payload && typeof payload === "object") {
+    for (const key of ["markets", "items", "data"]) {
+      if (Array.isArray(payload[key])) return payload[key].filter((row: any) => row && typeof row === "object");
+    }
+  }
+  throw new Error(`Unexpected eFortuna markets response for ${fixtureId}`);
+}
+
+async function previewMarkets(fixtures: any[]) {
+  const rows = [];
+  const stats = { fixtures_requested: fixtures.length, fixtures_with_markets: 0, markets_total: 0, outcomes_total: 0, fixtures_failed: 0 };
+  // Keep provider load bounded; preview remains read-only and intentionally sequential.
+  for (const fixture of fixtures.slice(0, 40)) {
+    try {
+      const markets = await fetchMarkets(String(fixture.id));
+      const outcomes = markets.reduce((sum, market) => sum + (Array.isArray(market.outcomes) ? market.outcomes.length : 0), 0);
+      if (markets.length) stats.fixtures_with_markets++;
+      stats.markets_total += markets.length;
+      stats.outcomes_total += outcomes;
+      rows.push({ fixture_id: String(fixture.id), fixture_name: fixture.name ?? null, markets_count: markets.length, outcomes_count: outcomes, markets });
+    } catch (error) {
+      stats.fixtures_failed++;
+      rows.push({ fixture_id: String(fixture.id), fixture_name: fixture.name ?? null, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return { stats, fixtures: rows, truncated: fixtures.length > 40 };
+}
+
 async function databaseHealth(env: Env) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
@@ -117,7 +151,17 @@ export default {
           fixtures: result.fixtures,
         });
       }
-      return json({ error: "not_found", endpoints: ["/health", "/discover"] }, 404);
+      if (url.pathname === "/preview") {
+        const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
+        const filters = [...new Set(raw.split(",").map((v) => v.trim()).filter(Boolean))];
+        if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
+          return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
+        }
+        const discovered = await discover(filters);
+        const preview = await previewMarkets(discovered.fixtures);
+        return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, discovery: discovered.stats, ...preview });
+      }
+      return json({ error: "not_found", endpoints: ["/health", "/discover", "/preview"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : String(error) }, 502);
     }
