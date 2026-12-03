@@ -263,7 +263,7 @@ export async function planSyncFixtures(client: Client, fixtures: Fixture[], mark
         eventId = String(candidates.rows[0].id);
         eventAction = "reuse_matching_event";
       } else {
-        eventAction = candidates.rowCount > 1 ? "create_event_ambiguous_match" : "create_event";
+        eventAction = candidates.rows.length > 1 ? "create_event_ambiguous_match" : "create_event";
       }
     }
     const providerEventId = providerEvent.rowCount ? String(providerEvent.rows[0].id) : null;
