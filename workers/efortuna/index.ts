@@ -161,8 +161,12 @@ async function previewMarkets(fixtures: any[]) {
       stats.outcomes_total += outcomes;
       rows.push({ fixture_id: String(fixture.id), fixture_name: fixture.name ?? null, markets_count: markets.length, outcomes_count: outcomes, markets });
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       stats.fixtures_failed++;
-      rows.push({ fixture_id: String(fixture.id), fixture_name: fixture.name ?? null, error: error instanceof Error ? error.message : String(error) });
+      console.error(JSON.stringify({ event: "efortuna_markets_failed", stage: "markets", fixture_id: String(fixture.id), error: message }));
+      // A provider block/rate limit is a hard stop: do not continue generating requests.
+      if (/HTTP (403|429)/.test(message)) throw error;
+      rows.push({ fixture_id: String(fixture.id), fixture_name: fixture.name ?? null, error: message });
     }
   }
   return { stats, fixtures: rows, truncated: false };
