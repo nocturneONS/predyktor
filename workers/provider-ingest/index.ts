@@ -108,6 +108,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") {
+        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         return json({
           service: "predyktor-provider-ingest",
           mode: env.PROVIDER_MODE,
@@ -116,6 +117,7 @@ export default {
         });
       }
       if (url.pathname === "/probe") {
+        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         const provider = url.searchParams.get("provider") ?? "efortuna";
         if (provider !== "efortuna" && provider !== "betfan") {
           return json({ error: "provider must be efortuna or betfan" }, 400);
