@@ -1,6 +1,6 @@
 import unittest
 
-from src.betfan import _event_field, _event_start, _events_from_payload, _is_doubles_event, _select_markets, normalize_name
+from src.betfan import _event_field, _event_is_live, _event_start, _events_from_payload, _is_doubles_event, _select_markets, normalize_name
 
 
 class BetfanParserTests(unittest.TestCase):
@@ -35,6 +35,16 @@ class BetfanParserTests(unittest.TestCase):
             "player_a_id": "109061", "player_b_id": "9394",
             "model_favorite_side": "B", "best_of": 3,
         }
+
+    def test_explicit_live_flag_is_detected(self):
+        self.assertTrue(_event_is_live({"isLive": True}))
+        self.assertTrue(_event_is_live({"isLive": "true"}))
+
+    def test_scheduled_fixture_is_not_marked_live(self):
+        self.assertFalse(_event_is_live({"isLive": False, "eventType": "1"}))
+
+    def test_text_live_status_is_detected(self):
+        self.assertTrue(_event_is_live({"eventStatus": "in-play"}))
 
     def test_event_start_supports_seconds_milliseconds_and_iso(self):
         from datetime import datetime, timezone
