@@ -361,6 +361,8 @@ def sync_selected_predictions(conn) -> dict:
             )
             odds_payload = {}
             for strategy, (game, outcome, market_key, selection) in markets.items():
+                if str(outcome.get("status")) not in ("100", "100.0") or float(outcome.get("outcomeOdds") or 0) <= 1:
+                    continue
                 was_changed = _persist_quote(cur, prediction, event_id, strategy,
                                              market_key, game, outcome)
                 changed += int(was_changed)
@@ -373,6 +375,17 @@ def sync_selected_predictions(conn) -> dict:
                     "selection": str(outcome.get("outcomeName") or selection),
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 }
+            # Remove unavailable/suspended selections so stale prices are never reused.
+            for strategy in ("hades", "zeus", "hera", "winner_a", "winner_b"):
+                if strategy not in odds_payload:
+                    cur.execute(
+                        "DELETE FROM betfan_market_outcomes WHERE prediction_id=%s AND strategy=%s",
+                        (prediction["id"], strategy),
+                    )
+                    cur.execute(
+                        "DELETE FROM betfan_odds_current WHERE prediction_id=%s AND strategy=%s",
+                        (prediction["id"], strategy),
+                    )
             cur.execute(
                 """UPDATE predictions SET betfan_odds=%s,betfan_event_id=%s,
                        betfan_updated_at=now(),updated_at=now() WHERE id=%s""",
