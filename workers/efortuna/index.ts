@@ -326,7 +326,7 @@ export default {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
         const discovered = await discover(filters);
-        const fixtures = discovered.fixtures.slice(0, 40);
+        const fixtures = discovered.fixtures;
         const marketsByFixture = new Map<string, any[]>();
         for (const [index, fixture] of fixtures.entries()) {
           console.log(JSON.stringify({ event: "efortuna_markets_progress", index: index + 1, total: fixtures.length, fixture_id: String(fixture.id) }));
@@ -370,7 +370,7 @@ export default {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
         const discovered = await discover(filters);
-        const fixtures = discovered.fixtures.slice(0, 40);
+        const fixtures = discovered.fixtures;
         const marketsByFixture = new Map<string, any[]>();
         for (const fixture of fixtures) {
           marketsByFixture.set(String(fixture.id), await fetchMarkets(String(fixture.id)));
