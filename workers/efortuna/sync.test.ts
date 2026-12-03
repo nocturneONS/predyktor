@@ -21,3 +21,10 @@ describe("eFortuna sync normalization", () => {
     expect(() => startDate("not-a-date")).toThrow("invalid startDatetime");
   });
 });
+
+
+describe("eFortuna provider payload normalization", () => {
+  it("normalizes provider slugs as aliases", () => {
+    expect(normalizeName("coco-gauff")).toBe("coco gauff");
+  });
+});
