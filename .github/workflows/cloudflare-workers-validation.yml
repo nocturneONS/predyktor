@@ -11,7 +11,7 @@ on:
       - ".github/workflows/cloudflare-workers-validation.yml"
   push:
     branches:
-      - "feat/cloudflare-provider-ingestion"
+      - "feat/efortuna-worker-on-main"
     paths:
       - "workers/**"
       - "wrangler*.toml"
