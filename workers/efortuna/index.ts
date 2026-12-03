@@ -1,8 +1,11 @@
 import { Client } from "pg";
+import { syncFixtures } from "./sync";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
+  WRITE_ENABLED?: string;
+  INGEST_TOKEN?: string;
 }
 
 const API = "https://api.efortuna.pl";
@@ -161,7 +164,47 @@ export default {
         const preview = await previewMarkets(discovered.fixtures);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, discovery: discovered.stats, ...preview });
       }
-      return json({ error: "not_found", endpoints: ["/health", "/discover", "/preview"] }, 404);
+      if (url.pathname === "/sync") {
+        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true" || !env.INGEST_TOKEN) {
+          return json({ error: "writes_disabled", mode: env.PROVIDER_MODE, write_enabled: false }, 403);
+        }
+        if (request.headers.get("authorization") !== `Bearer ${env.INGEST_TOKEN}`) {
+          return json({ error: "unauthorized" }, 401);
+        }
+        const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
+        const filters = [...new Set(raw.split(",").map((v) => v.trim()).filter(Boolean))];
+        if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
+          return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
+        }
+        const discovered = await discover(filters);
+        const fixtures = discovered.fixtures.slice(0, 40);
+        const marketsByFixture = new Map<string, any[]>();
+        for (const fixture of fixtures) {
+          marketsByFixture.set(String(fixture.id), await fetchMarkets(String(fixture.id)));
+        }
+        const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+        try {
+          await client.connect();
+          const saved = await syncFixtures(client, fixtures, marketsByFixture);
+          return json({
+            service: "predyktor-efortuna-ingest",
+            mode: env.PROVIDER_MODE,
+            write_enabled: true,
+            discovery: discovered.stats,
+            fixtures_processed: saved.length,
+            totals: saved.reduce((acc, row) => ({
+              markets_saved: acc.markets_saved + row.markets_saved,
+              outcomes_saved: acc.outcomes_saved + row.outcomes_saved,
+              odds_changed: acc.odds_changed + row.odds_changed,
+            }), { markets_saved: 0, outcomes_saved: 0, odds_changed: 0 }),
+            results: saved,
+          });
+        } finally {
+          await client.end();
+        }
+      }
+      return json({ error: "not_found", endpoints: ["/health", "/discover", "/preview", "/sync"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : String(error) }, 502);
     }
