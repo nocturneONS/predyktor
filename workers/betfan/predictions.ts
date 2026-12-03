@@ -43,7 +43,7 @@ export async function syncSelectedPredictions(client: Client, events: ProviderEv
       const match = matchEvent({ ...row.event, participants: row.names }, p, aliases, canonical);
       if (!match) continue;
       const distance = row.start ? Math.abs(row.start.getTime() - new Date(p.kickoff_utc).getTime()) : Number.MAX_SAFE_INTEGER;
-      if (distance > 48 * 60 * 60 * 1000) continue;
+      if (row.start && distance > 48 * 60 * 60 * 1000) continue;
       if (!best || distance < best.distance) { best = { row, names: match.names, ids: match.ids, distance }; tied = false; }
       else if (distance === best.distance) tied = true;
     }
