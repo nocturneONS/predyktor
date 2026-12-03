@@ -389,7 +389,17 @@ def sync_selected_predictions(conn, *, only_unmapped: bool = False) -> dict:
             if not event:
                 unmatched += 1
                 continue
-            markets = _select_markets(event, match["names"], match["ids"], prediction)
+            detail_names = _participants(event)
+            detail_ids = [
+                _resolve_player(cur, name, alias_index, canonical, {
+                    "event_id": event_id, "event_name": event.get("eventName"),
+                    "category_id": event.get("parentId") or event.get("categoryId"),
+                })
+                for name in detail_names
+            ]
+            if len(detail_names) != 2 or None in detail_ids or set(detail_ids) != set(match["ids"]):
+                detail_names, detail_ids = match["names"], match["ids"]
+            markets = _select_markets(event, detail_names, detail_ids, prediction)
             if not markets:
                 cur.execute("DELETE FROM betfan_market_outcomes WHERE prediction_id=%s", (prediction["id"],))
                 cur.execute("DELETE FROM betfan_odds_current WHERE prediction_id=%s", (prediction["id"],))
