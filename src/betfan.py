@@ -317,21 +317,20 @@ def sync_selected_predictions(conn) -> dict:
             return {"selected": 0, "matched": 0, "quotes_changed": 0, "unmatched": 0}
         alias_index, canonical = _build_alias_index(cur, predictions)
         category_events = {}
+        def category_for(row: dict) -> int | None:
+            if row.get("tour") == "WTA" and re.search(r"\\bwta\\s*[- ]?125\\b", str(row.get("league") or ""), re.I):
+                return CATEGORIES["WTA_125"]
+            return CATEGORIES.get(str(row.get("tour") or ""))
+
         for category_id in sorted(set(
-            CATEGORIES.get("WTA_125" if row.get("competition_level") == "WTA_125"
-                           else row.get("tour"), 399 if row.get("tour") == "WTA" else 396)
-            for row in predictions
+            category_for(row) for row in predictions if category_for(row) is not None
         )):
             payload = _request_json(f"/api/v1/market/categories/{category_id}/events")
             category_events[category_id] = _events_from_payload(payload)
 
         matched = changed = unmatched = 0
         for prediction in predictions:
-            level = prediction.get("competition_level")
-            category_id = CATEGORIES.get(
-                "WTA_125" if level == "WTA_125" else prediction.get("tour"),
-                CATEGORIES.get(prediction.get("tour")),
-            )
+            category_id = category_for(prediction)
             if not category_id:
                 unmatched += 1
                 continue
