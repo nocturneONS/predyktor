@@ -43,5 +43,6 @@ jobs:
           BASE_URL="https://predyktor-efortuna-ingest-staging.psz3ola4.workers.dev"
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE_URL/health" | tee /tmp/health.json
           jq -e '.database.connected == true and .mode == "dry-run"' /tmp/health.json
+          curl -sS "https://predyktor-eu-provider-probe.psz3ola4.workers.dev/probe?provider=efortuna" | tee /tmp/provider-probe.json
           curl --retry 2 --retry-delay 2 --retry-all-errors -sS "$BASE_URL/dry-run?time_filters=today%2Ctomorrow" | tee /tmp/dry-run.json
           jq -e '.dry_run == true and .database_access == "read_only" and .write_enabled == false' /tmp/dry-run.json
