@@ -39,7 +39,7 @@ JOIN tennis_event_markets m ON m.event_provider_id = ep.id
 JOIN tennis_event_outcomes o ON o.market_id = m.id
 WHERE ep.provider = 'efortuna'
   AND e.scheduled_at >= now()
-  AND m.market_type_name = 'Zwycięzca meczu (krecz=zwrot)'
+  AND replace(m.market_type_name, chr(160), ' ') = 'Zwycięzca meczu (krecz=zwrot)'
   AND o.outcome_name IN ('1', '2')
   AND o.odds > 1
 GROUP BY e.id, e.scheduled_at, ep.raw_payload, e.tournament_name
