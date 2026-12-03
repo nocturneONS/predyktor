@@ -1,4 +1,4 @@
-// One Cron Trigger covers both legacy minute slots; dispatch target is selected from scheduledTime.
+// Preserve the exact legacy minute-15 and minute-30 dispatch behavior with one combined Cron Trigger.
 const API_VERSION = "2022-11-28";
 
 const TARGETS = {
