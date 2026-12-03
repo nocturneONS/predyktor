@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   deploy-settlement-trigger:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.ref == 'feat/settlement-cron-deploy'
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref == 'feat/settlement-cron-deploy' || github.event.pull_request.head.ref == 'feat/settlement-postprocess-dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
