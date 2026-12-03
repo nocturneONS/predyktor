@@ -548,7 +548,7 @@ def _event_is_live(event: dict | None) -> bool:
         return False
     if event.get("isLive") is True or str(event.get("isLive")).strip().lower() in ("1", "true", "yes"):
         return True
-    live_tokens = ("live", "inplay", "in-play", "started", "trwa", "na zywo", "na żywo")
+    live_tokens = ("live", "inplay", "in play", "started", "trwa", "na zywo", "na żywo")
     for key in ("status", "eventStatus", "event_status", "state", "eventState", "event_state"):
         value = event.get(key)
         if isinstance(value, str):
