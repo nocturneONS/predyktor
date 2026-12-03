@@ -571,6 +571,7 @@ def sync_daily_catalog(conn) -> dict:
              "doubles_skipped": 0, "events_saved": 0, "markets_saved": 0,
              "outcomes_saved": 0, "odds_changed": 0, "details_failed": 0}
     summaries: list[tuple[int, int, dict, list[str], datetime | None, object]] = []
+    started_or_live_event_ids: list[int] = []
 
     # Phase 1: retain the event roster even when event details are slow or unavailable.
     with conn.cursor() as cur:
@@ -606,6 +607,7 @@ def sync_daily_catalog(conn) -> dict:
                 if (event_start and event_start <= datetime.now(timezone.utc)) or _event_is_live(listed):
                     stats.setdefault("started_or_live_skipped", 0)
                     stats["started_or_live_skipped"] += 1
+                    started_or_live_event_ids.append(event_id)
                     continue
                 if len(names) == 2 and any("/" in name for name in names):
                     stats["doubles_skipped"] += 1
@@ -638,6 +640,11 @@ def sync_daily_catalog(conn) -> dict:
                          names[0],names[1],tournament,location,Jsonb(listed)),
                     )
                     stats["events_saved"] += 1
+        for offset in range(0, len(started_or_live_event_ids), 50):
+            cur.executemany(
+                "DELETE FROM betfan_catalog_odds_current WHERE event_id=%s",
+                [(event_id,) for event_id in started_or_live_event_ids[offset:offset + 50]],
+            )
         conn.commit()
 
     # Phase 2: fetch details concurrently. Serial requests made Challenger wait
