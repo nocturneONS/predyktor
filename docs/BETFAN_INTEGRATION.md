@@ -74,3 +74,7 @@ NEON_DATABASE_URL='...' python scripts/resolve_betfan_alias.py --review-id 123 -
 - `.github/workflows/predyktor-betfan-refresh.yml` odświeża zapisane outcome IDs co 4 godziny UTC, uruchamia ledger i publikuje aktualny eksport.
 - Oba workflowy używają grupy concurrency `predyktor-production`, aby nie wykonywać równoległych zapisów do Neon.
 - Wymagane sekrety workflowu: `NEON_DATABASE_URL` i `PREDYKTOR_WWW_TOKEN`. BETFAN nie wymaga klucza API w tej integracji.
+
+## Walidacja zmian
+
+Workflow `.github/workflows/betfan-tests.yml` uruchamia compileall i pełny zestaw unittest na push do gałęzi integracyjnej oraz przy pull requeście do main.
