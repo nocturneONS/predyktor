@@ -90,7 +90,7 @@ def _initial_surname_key(value: str) -> tuple[str, str] | None:
     parts = normalize_name(value).split()
     if len(parts) < 2:
         return None
-    first, surname = parts[0], " ".join(parts[1:])
+    first, surname = parts[0], parts[-1]
     if len(first) == 1:
         return first, surname
     return None
@@ -157,7 +157,7 @@ def _resolve_player(cur, name: str, alias_index: dict[str, set[str]],
         candidates = []
         for player_id, canonical_name in canonical.items():
             parts = normalize_name(canonical_name).split()
-            if len(parts) >= 2 and (parts[0][:1], " ".join(parts[1:])) == wanted:
+            if len(parts) >= 2 and (parts[0][:1], parts[-1]) == wanted:
                 candidates.append(player_id)
         candidates = sorted(set(candidates))
         if len(candidates) == 1:
