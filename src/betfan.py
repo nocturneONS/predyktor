@@ -65,10 +65,14 @@ def _events_from_payload(payload: dict) -> list[dict]:
         if isinstance(value, list):
             return [x for x in value if isinstance(x, dict) and x.get("eventId")]
         if isinstance(value, dict):
-            for key in ("events", "items", "results", "eventList"):
+            for key in ("events", "items", "results", "eventList", "event"):
                 rows = value.get(key)
                 if isinstance(rows, list):
                     return [x for x in rows if isinstance(x, dict) and x.get("eventId")]
+                if isinstance(rows, dict):
+                    nested = rows.get("events") or rows.get("items") or rows.get("results")
+                    if isinstance(nested, list):
+                        return [x for x in nested if isinstance(x, dict) and x.get("eventId")]
     return []
 
 
@@ -237,10 +241,18 @@ def _find_game(event: dict, *, name: str, game_type: int, argument=None) -> dict
     wanted = normalize_name(name)
     found = []
     for game in event.get("games") or []:
-        if normalize_name(game.get("gameName")) != wanted or int(game.get("gameType", -999999)) != game_type:
+        try:
+            actual_type = int(game.get("gameType", -999999))
+        except (TypeError, ValueError):
             continue
-        if argument is not None and float(game.get("argument") or 0) != float(argument):
+        if normalize_name(game.get("gameName")) != wanted or actual_type != game_type:
             continue
+        if argument is not None:
+            try:
+                if float(game.get("argument")) != float(argument):
+                    continue
+            except (TypeError, ValueError):
+                continue
         found.append(game)
     return found[0] if len(found) == 1 else None
 
