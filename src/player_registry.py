@@ -113,27 +113,27 @@ def upsert_player(
         candidates = sorted({str(row["player_id"]) for row in cur.fetchall()})
         if len(candidates) == 1:
             player_id = candidates[0]
-        elif not candidates:
-            initial_candidates = _initial_surname_candidates(cur, display_name)
-            if len(initial_candidates) == 1:
-                player_id = initial_candidates[0]
+        else:
+            if not candidates:
+                candidates = _initial_surname_candidates(cur, display_name)
+            if len(candidates) == 1:
+                player_id = candidates[0]
             else:
-                candidates = initial_candidates
                 cur.execute(
-                """INSERT INTO tennis_players(display_name, normalized_name, metadata)
-                   VALUES (%s,%s,%s) RETURNING id""",
-                (display_name, normalized, Jsonb({})),
-            )
+                    """INSERT INTO tennis_players(display_name, normalized_name, metadata)
+                       VALUES (%s,%s,%s) RETURNING id""",
+                    (display_name, normalized, Jsonb({})),
+                )
                 player_id = str(cur.fetchone()["id"])
                 if len(candidates) > 1:
-                cur.execute(
-                    """INSERT INTO tennis_player_identity_review
-                       (observed_name, normalized_name, provider, provider_player_id,
-                        candidate_player_ids, source_context)
-                       VALUES (%s,%s,%s,%s,%s,%s)""",
-                    (display_name, normalized, provider, provider_player_id,
-                     Jsonb(candidates), Jsonb(metadata or {})),
-                )
+                    cur.execute(
+                        """INSERT INTO tennis_player_identity_review
+                           (observed_name, normalized_name, provider, provider_player_id,
+                            candidate_player_ids, source_context)
+                           VALUES (%s,%s,%s,%s,%s,%s)""",
+                        (display_name, normalized, provider, provider_player_id,
+                         Jsonb(candidates), Jsonb(metadata or {})),
+                    )
 
     if provider_player_id:
         cur.execute(
