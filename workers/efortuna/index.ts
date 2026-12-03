@@ -19,56 +19,100 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
-async function providerJson(path: string): Promise<any> {
-  const response = await fetch(API + path, {
-    headers: {
-      Accept: "application/json",
-      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
-      Origin: "https://www.efortuna.pl",
-      Referer: "https://www.efortuna.pl/",
-    },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error(`eFortuna HTTP ${response.status} for ${path}`);
-  return response.json();
+let lastProviderRequestAt = 0;
+const PROVIDER_MIN_INTERVAL_MS = 250;
+
+async function providerJson(path: string, stage: string): Promise<any> {
+  const waitMs = Math.max(0, PROVIDER_MIN_INTERVAL_MS - (Date.now() - lastProviderRequestAt));
+  if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  const startedAt = Date.now();
+  try {
+    const response = await fetch(API + path, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+        Origin: "https://www.efortuna.pl",
+        Referer: "https://www.efortuna.pl/",
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    lastProviderRequestAt = Date.now();
+    const raw = await response.text();
+    console.log(JSON.stringify({
+      event: "efortuna_upstream_request", stage, path, status: response.status,
+      ok: response.ok, elapsed_ms: Date.now() - startedAt,
+      cf_ray: response.headers.get("cf-ray"),
+      content_type: response.headers.get("content-type"),
+      body_preview: response.ok ? undefined : raw.slice(0, 500),
+    }));
+    if (!response.ok) {
+      throw new Error(`eFortuna HTTP ${response.status} at stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 300)}`);
+    }
+    try { return JSON.parse(raw); }
+    catch { throw new Error(`eFortuna returned invalid JSON at stage=${stage} path=${path}`); }
+  } catch (error) {
+    lastProviderRequestAt = Date.now();
+    console.error(JSON.stringify({ event: "efortuna_upstream_exception", stage, path,
+      elapsed_ms: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) }));
+    throw error;
+  }
 }
 
 async function discover(timeFilters: string[]) {
   const fixtures = new Map<string, any>();
   const stats = {
     catalogues: 0, tournamentsSeen: 0, tournamentsQueried: 0,
-    tournamentsWithoutMatchFeature: 0, doublesTournamentsSkipped: 0,
+    tournamentsWithoutMatchFeature: 0, tournamentsWithoutFilter: 0,
+    tournamentsMissingId: 0, doublesTournamentsSkipped: 0,
     fixturesSeen: 0, fixturesSkipped: 0,
+    categories: Object.fromEntries([...CATEGORIES].map((category) => [category, {
+      tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0,
+    }])),
+    by_filter: {} as Record<string, { tournaments_seen: number; tournaments_queried: number; fixtures_seen: number; fixtures_eligible: number }>,
   };
 
   for (const filter of timeFilters) {
+    const filterStats = { tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0 };
     const catalogue = await providerJson(
       `/offer/structure/api/v1_0/sport/${SPORT_ID}` +
       `/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
+      `catalogue:${filter}`,
     );
     stats.catalogues++;
     for (const tournament of catalogue.tournaments ?? []) {
       stats.tournamentsSeen++;
-      if (!CATEGORIES.has(tournament.categorySeoName)) continue;
+      filterStats.tournaments_seen++;
+      const category = String(tournament.categorySeoName ?? "").toLowerCase();
+      if (!CATEGORIES.has(category)) continue;
+      stats.categories[category].tournaments_seen++;
       if (!(tournament.features ?? []).includes("MATCHES")) {
         stats.tournamentsWithoutMatchFeature++;
         continue;
       }
-      if (!(tournament.filters ?? []).includes(filter)) continue;
+      if (!Array.isArray(tournament.filters) || !tournament.filters.includes(filter)) {
+        stats.tournamentsWithoutFilter++;
+        continue;
+      }
       const slug = String(tournament.seoName ?? "").toLowerCase();
       const name = String(tournament.name ?? "").toLowerCase();
       if ([slug, name].some((v) => v.includes("debel") || v.includes("doubles"))) {
         stats.doublesTournamentsSkipped++;
         continue;
       }
-      if (!tournament.id) continue;
+      if (!tournament.id) { stats.tournamentsMissingId++; continue; }
       stats.tournamentsQueried++;
+      filterStats.tournaments_queried++;
+      stats.categories[category].tournaments_queried++;
+      console.log(JSON.stringify({ event: "efortuna_tournament_discovered", filter, category, tournament_id: String(tournament.id), tournament_name: tournament.name ?? null }));
       const matches = await providerJson(
         `/offer/structure/api/v1_0/tournament/${encodeURIComponent(String(tournament.id)).replaceAll("%3A", ":")}` +
         `/matches?timeFilter=${encodeURIComponent(filter)}`,
+        `matches:${filter}:${category}:${String(tournament.id)}`,
       );
       for (const fixture of matches.fixtures ?? []) {
         stats.fixturesSeen++;
+        filterStats.fixtures_seen++;
+        stats.categories[category].fixtures_seen++;
         const participants = fixture.participants ?? [];
         const fixtureName = String(fixture.name ?? "");
         if (
@@ -79,9 +123,14 @@ async function discover(timeFilters: string[]) {
           continue;
         }
         fixtures.set(String(fixture.id), fixture);
+        filterStats.fixtures_eligible++;
+        stats.categories[category].fixtures_eligible++;
       }
     }
+    stats.by_filter[filter] = filterStats;
+    console.log(JSON.stringify({ event: "efortuna_discovery_filter_completed", filter, ...filterStats }));
   }
+  console.log(JSON.stringify({ event: "efortuna_discovery_completed", ...stats, unique_fixtures: fixtures.size }));
   return { fixtures: [...fixtures.values()], stats };
 }
 
@@ -102,8 +151,8 @@ async function fetchMarkets(fixtureId: string): Promise<any[]> {
 async function previewMarkets(fixtures: any[]) {
   const rows = [];
   const stats = { fixtures_requested: fixtures.length, fixtures_with_markets: 0, markets_total: 0, outcomes_total: 0, fixtures_failed: 0 };
-  // Keep provider load bounded; preview remains read-only and intentionally sequential.
-  for (const fixture of fixtures.slice(0, 40)) {
+  // Requests are deliberately sequential and paced; do not silently truncate the audit.
+  for (const fixture of fixtures) {
     try {
       const markets = await fetchMarkets(String(fixture.id));
       const outcomes = markets.reduce((sum, market) => sum + (Array.isArray(market.outcomes) ? market.outcomes.length : 0), 0);
@@ -116,7 +165,7 @@ async function previewMarkets(fixtures: any[]) {
       rows.push({ fixture_id: String(fixture.id), fixture_name: fixture.name ?? null, error: error instanceof Error ? error.message : String(error) });
     }
   }
-  return { stats, fixtures: rows, truncated: fixtures.length > 40 };
+  return { stats, fixtures: rows, truncated: false };
 }
 
 async function databaseHealth(env: Env) {
@@ -136,9 +185,10 @@ async function runScheduledSync(env: Env): Promise<void> {
     return;
   }
   const discovered = await discover(["today", "tomorrow"]);
-  const fixtures = discovered.fixtures.slice(0, 40);
+  const fixtures = discovered.fixtures;
   const marketsByFixture = new Map<string, any[]>();
-  for (const fixture of fixtures) {
+  for (const [index, fixture] of fixtures.entries()) {
+    console.log(JSON.stringify({ event: "efortuna_markets_progress", index: index + 1, total: fixtures.length, fixture_id: String(fixture.id) }));
     marketsByFixture.set(String(fixture.id), await fetchMarkets(String(fixture.id)));
   }
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
@@ -274,7 +324,8 @@ export default {
         const discovered = await discover(filters);
         const fixtures = discovered.fixtures.slice(0, 40);
         const marketsByFixture = new Map<string, any[]>();
-        for (const fixture of fixtures) {
+        for (const [index, fixture] of fixtures.entries()) {
+          console.log(JSON.stringify({ event: "efortuna_markets_progress", index: index + 1, total: fixtures.length, fixture_id: String(fixture.id) }));
           marketsByFixture.set(String(fixture.id), await fetchMarkets(String(fixture.id)));
         }
         const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
@@ -292,7 +343,7 @@ export default {
               outcomes_update: acc.outcomes_update + row.outcomes.update,
               odds_history_insert: acc.odds_history_insert + row.odds_history_rows_to_insert,
             }), { fixtures: 0, markets_insert: 0, markets_update: 0, outcomes_insert: 0, outcomes_update: 0, odds_history_insert: 0 });
-            return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, dry_run: true, database_access: "read_only", discovery: discovered.stats, totals, plans, truncated: discovered.fixtures.length > 40 });
+            return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, dry_run: true, database_access: "read_only", discovery: discovered.stats, totals, plans, truncated: false });
           } catch (error) {
             await client.query("ROLLBACK");
             throw error;
