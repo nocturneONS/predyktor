@@ -20,6 +20,12 @@ from urllib.request import Request, urlopen
 
 from psycopg.types.json import Jsonb
 
+from src.player_registry import (
+    register_event_players,
+    sync_existing_betfan_catalog_players,
+    sync_prediction_players,
+)
+
 LOG = logging.getLogger("predyktor.betfan")
 BASE = "https://betfan.pl"
 CATEGORIES = {"ATP": 396, "WTA": 399, "WTA_125": 1238, "CHALLENGER": 210}
@@ -469,6 +475,7 @@ def sync_selected_predictions(conn, *, only_unmapped: bool = False) -> dict:
                 unmatched += 1
                 continue
             detail_names = _participants(event)
+            register_event_players(cur, event, provider="betfan")
             detail_ids = [
                 _resolve_player(cur, name, alias_index, canonical, {
                     "event_id": event_id, "event_name": event.get("eventName"),
@@ -575,6 +582,8 @@ def sync_daily_catalog(conn) -> dict:
 
     # Phase 1: retain the event roster even when event details are slow or unavailable.
     with conn.cursor() as cur:
+        sync_prediction_players(cur)
+        sync_existing_betfan_catalog_players(cur)
         for category_name, category_id in CATEGORIES.items():
             try:
                 payload = _request_json(
@@ -705,6 +714,7 @@ def sync_daily_catalog(conn) -> dict:
             tournament = tournament or location
             event_name = event.get("eventName") or listed.get("eventName") or " - ".join(names)
             with conn.cursor() as cur:
+                register_event_players(cur, event, provider="betfan")
                 cur.execute(
                     """INSERT INTO betfan_catalog_events
                        (event_id,category_id,event_name,event_start,event_date,participants,
