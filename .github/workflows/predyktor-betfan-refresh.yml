@@ -1,10 +1,6 @@
 name: PREDYKTOR BETFAN odds refresh
 
-on:
-  schedule:
-    # Shared four-hour UTC cadence; BETFAN runs first at :50.
-    - cron: "50 */4 * * *"
-  workflow_dispatch:
+on:  workflow_dispatch:
 
 concurrency:
   group: predyktor-production
