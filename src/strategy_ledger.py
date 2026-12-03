@@ -306,7 +306,7 @@ def _sync_settlements(cur, effective_from: datetime) -> int:
     cur.execute(
         """SELECT b.id AS bet_id, b.strategy, b.stake, b.odds, b.progression_path_id,
                   p.status AS prediction_status, p.result_type, p.set_score_a, p.set_score_b,
-                  p.winner_side, p.score_raw, p.settled_at, p.model_favorite_side
+                  p.best_of, p.winner_side, p.score_raw, p.settled_at, p.model_favorite_side
            FROM strategy_bets b
            JOIN predictions p ON p.id=b.prediction_id
            WHERE b.status='pending' AND b.kickoff_utc >= %s
