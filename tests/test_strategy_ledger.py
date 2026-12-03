@@ -126,10 +126,10 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         ]
         self.assertEqual(len(bets), 2)
         by_strategy = {params[3]: params for params in bets}
-        self.assertEqual(by_strategy["hades"][13], Decimal("102400"))
-        self.assertEqual(by_strategy["hades"][14], 101)
-        self.assertEqual(by_strategy["hera"][13], Decimal("25600"))
-        self.assertEqual(by_strategy["hera"][14], 202)
+        self.assertEqual(by_strategy["hades"][17], Decimal("102400"))
+        self.assertEqual(by_strategy["hades"][18], 101)
+        self.assertEqual(by_strategy["hera"][17], Decimal("25600"))
+        self.assertEqual(by_strategy["hera"][18], 202)
 
     def test_pending_allocation_export_includes_frontend_stake_contract(self):
         payload = _pending_allocation_payload({
@@ -176,7 +176,7 @@ class StrategyLedgerRulesTest(unittest.TestCase):
             if "INSERT INTO strategy_bets" in query and params[3] == "hera"
         ]
         self.assertEqual(len(hera_bets), 2)
-        self.assertEqual([params[13] for params in hera_bets], [Decimal("100"), Decimal("100")])
+        self.assertEqual([params[17] for params in hera_bets], [Decimal("100"), Decimal("100")])
         self.assertEqual([params[14] for params in hera_bets], [202, 202])
 
     def test_refresh_reprices_future_pending_after_two_losses(self):
