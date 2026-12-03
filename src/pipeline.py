@@ -871,6 +871,76 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         pending_rows.append(item)
     settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)]
     strategy_payload = export_strategy_data(conn)
+    # Independent BETFAN fixtures feed the public upcoming board; this does not
+    # depend on whether PREDYKTOR generated a prediction for the match.
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT e.event_id, e.category_id, e.event_name, e.event_start, e.event_date,
+                   e.participants,
+                   COALESCE(jsonb_agg(
+                     jsonb_build_object(
+                       'game_id', m.game_id, 'game_name', m.game_name,
+                       'game_type', m.game_type, 'argument', m.argument,
+                       'status', m.market_status,
+                       'outcomes', COALESCE((
+                         SELECT jsonb_agg(jsonb_build_object(
+                           'outcome_id', o.outcome_id, 'name', o.outcome_name,
+                           'status', o.outcome_status, 'odds', cc.odds
+                         ) ORDER BY o.outcome_id)
+                         FROM betfan_catalog_outcomes o
+                         LEFT JOIN betfan_catalog_odds_current cc ON cc.outcome_id=o.outcome_id
+                         WHERE o.game_id=m.game_id
+                       ), '[]'::jsonb)
+                     ) ORDER BY m.game_id
+                   ) FILTER (WHERE m.game_id IS NOT NULL), '[]'::jsonb) AS markets
+            FROM betfan_catalog_events e
+            LEFT JOIN betfan_catalog_markets m ON m.event_id=e.event_id
+            WHERE e.event_date >= (now() AT TIME ZONE 'Europe/Warsaw')::date
+              AND e.event_date <= (now() AT TIME ZONE 'Europe/Warsaw')::date + 1
+            GROUP BY e.event_id
+            ORDER BY e.event_start NULLS LAST, e.category_id, e.event_name
+        """)
+        catalog_rows = cur.fetchall()
+    category_labels = {396: "ATP", 399: "WTA", 1238: "WTA 125", 210: "Challenger"}
+    upcoming_events = []
+    for event in catalog_rows:
+        participants = event.get("participants") or []
+        if not isinstance(participants, list) or len(participants) != 2:
+            continue
+        if any("/" in str(name) for name in participants):
+            continue
+        markets = event.get("markets") or []
+        main_odds = {"winner_a": None, "winner_b": None}
+        for market in markets:
+            market_name = str(market.get("game_name") or "").casefold()
+            if not any(token in market_name for token in ("zwyci", "winner", "match result", "wynik meczu")):
+                continue
+            for outcome in market.get("outcomes") or []:
+                outcome_name = normalize_name(outcome.get("name"))
+                odds_value = outcome.get("odds")
+                if odds_value is None:
+                    continue
+                if outcome_name == normalize_name(participants[0]):
+                    main_odds["winner_a"] = float(odds_value)
+                elif outcome_name == normalize_name(participants[1]):
+                    main_odds["winner_b"] = float(odds_value)
+            if all(main_odds.values()):
+                break
+        event_start = event.get("event_start")
+        event_date = event.get("event_date")
+        upcoming_events.append({
+            "event_id": event["event_id"],
+            "category_id": event["category_id"],
+            "category_name": category_labels.get(event["category_id"], "Tenis"),
+            "tour": category_labels.get(event["category_id"], "Tenis"),
+            "event_name": event.get("event_name"),
+            "tournament_name": event.get("event_name"),
+            "event_start": event_start.isoformat() if hasattr(event_start, "isoformat") else event_start,
+            "event_date": event_date.isoformat() if hasattr(event_date, "isoformat") else event_date,
+            "participants": participants,
+            "main_odds": main_odds,
+            "markets": markets,
+        })
     generated = utc_now().isoformat()
     total = len(rows)
     stats_payload = {
@@ -885,6 +955,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "unsettled.json": {"generated_at": generated, "count": len(unresolved), "by_reason": dict(reason_counts), "predictions": unsettled_rows},
         "settled.json": {"generated_at": generated, "count": len(settled), "matches": settled_rows},
         "strategies.json": strategy_payload,
+        "betfan-upcoming.json": {"generated_at": generated, "count": len(upcoming_events), "events": upcoming_events},
     }
     for filename, payload in payloads.items():
         temp = WEB_DATA / (filename + ".tmp")
@@ -896,6 +967,8 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "pending": len(pending),
         "settled": len(settled),
         "unsettled": len(unresolved),
+        "betfan_upcoming_events": len(upcoming_events),
+        "betfan_upcoming_markets": sum(len(e.get("markets") or []) for e in upcoming_events),
         "mto_alerts": len(mto_alerts),
         "strategy_bankrolls": {
             key: value.get("bankroll", 1000)
