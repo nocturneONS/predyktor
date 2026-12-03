@@ -325,7 +325,13 @@ async function run(env: Env, write: boolean) {
   const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await db.connect();
-    const predictionMapping = await syncSelectedPredictions(db, providerEvents, write);
+    if (write) await db.query("SELECT pg_advisory_lock(20261203, 1)");
+    let predictionMapping;
+    try {
+      predictionMapping = await syncSelectedPredictions(db, providerEvents, write);
+    } finally {
+      if (write) await db.query("SELECT pg_advisory_unlock(20261203, 1)");
+    }
     const totals = {
       ...detailed.stats,
       events_discovered: discovered.events.length,
