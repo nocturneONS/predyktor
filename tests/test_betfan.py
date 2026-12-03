@@ -1,6 +1,6 @@
 import unittest
 
-from src.betfan import _event_start, _events_from_payload, _is_doubles_event, _select_markets, normalize_name
+from src.betfan import _event_field, _event_start, _events_from_payload, _is_doubles_event, _select_markets, normalize_name
 
 
 class BetfanParserTests(unittest.TestCase):
@@ -42,6 +42,9 @@ class BetfanParserTests(unittest.TestCase):
         self.assertEqual(_event_start({"eventStart": 1796292000}), expected)
         self.assertEqual(_event_start({"eventStart": 1796292000000}), expected)
         self.assertEqual(_event_start({"eventStart": "2026-12-03T10:00:00Z"}), expected)
+
+    def test_category_name_is_location_label(self):
+        self.assertEqual(_event_field({"categoryName": "Temuco"}, "categoryName"), "Temuco")
 
     def test_normalization_removes_accents_and_punctuation(self):
         self.assertEqual(normalize_name("C.Gauff"), "c gauff")
