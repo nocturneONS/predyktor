@@ -168,6 +168,44 @@ export default {
         const db = await databaseHealth(env);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, database: db });
       }
+      if (url.pathname === "/probe-tournament") {
+        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+        const tournamentId = url.searchParams.get("tournament_id") ?? "";
+        const filter = url.searchParams.get("time_filter") ?? "today";
+        if (!/^ufo:tour:[A-Za-z0-9-]+$/.test(tournamentId)) {
+          return json({ error: "invalid_tournament_id", expected_prefix: "ufo:tour:" }, 400);
+        }
+        if (!["today", "tomorrow", "all"].includes(filter)) {
+          return json({ error: "invalid_time_filter", allowed: ["today", "tomorrow", "all"] }, 400);
+        }
+        const path = `/offer/structure/api/v1_0/tournament/${encodeURIComponent(tournamentId).replaceAll("%3A", ":")}/matches?timeFilter=${encodeURIComponent(filter)}`;
+        const startedAt = Date.now();
+        const upstream = await fetch(API + path, {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+            Origin: "https://www.efortuna.pl",
+            Referer: "https://www.efortuna.pl/",
+          },
+          signal: AbortSignal.timeout(15000),
+        });
+        const rawBody = await upstream.text();
+        let body: unknown = rawBody;
+        try { body = JSON.parse(rawBody); } catch { /* retain provider text response */ }
+        const result = {
+          service: "predyktor-efortuna-ingest",
+          probe: "single_tournament_matches",
+          tournament_id: tournamentId,
+          time_filter: filter,
+          upstream_status: upstream.status,
+          upstream_ok: upstream.ok,
+          elapsed_ms: Date.now() - startedAt,
+          cf_ray: upstream.headers.get("cf-ray"),
+          content_type: upstream.headers.get("content-type"),
+          body,
+        };
+        return json(result, upstream.ok ? 200 : 502);
+      }
       if (url.pathname === "/discover") {
         const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
         const filters = [...new Set(raw.split(",").map((v) => v.trim()).filter(Boolean))];
