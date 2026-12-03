@@ -542,6 +542,22 @@ def _is_doubles_event(event: dict) -> bool:
     return any("/" in name for name in names) or "/" in event_name
 
 
+def _event_is_live(event: dict | None) -> bool:
+    """Return True only for explicit BETFAN live/in-play indicators."""
+    if not isinstance(event, dict):
+        return False
+    if event.get("isLive") is True or str(event.get("isLive")).strip().lower() in ("1", "true", "yes"):
+        return True
+    live_tokens = ("live", "inplay", "in-play", "started", "trwa", "na zywo", "na żywo")
+    for key in ("status", "eventStatus", "event_status", "state", "eventState", "event_state"):
+        value = event.get(key)
+        if isinstance(value, str):
+            normalized = value.strip().casefold().replace("_", " ").replace("-", " ")
+            if any(token in normalized for token in live_tokens):
+                return True
+    return False
+
+
 def _catalog_event_date(event: dict):
     start = _event_start(event)
     return start.astimezone(ZoneInfo("Europe/Warsaw")).date() if start else None
@@ -584,6 +600,12 @@ def sync_daily_catalog(conn) -> dict:
                 event_date = (event_start.astimezone(ZoneInfo("Europe/Warsaw")).date()
                               if event_start else None)
                 if event_date and event_date not in target_dates:
+                    continue
+                # Keep the fixture roster, but never request/store markets once
+                # scheduled start has passed or BETFAN explicitly marks it live.
+                if (event_start and event_start <= datetime.now(timezone.utc)) or _event_is_live(listed):
+                    stats.setdefault("started_or_live_skipped", 0)
+                    stats["started_or_live_skipped"] += 1
                     continue
                 if len(names) == 2 and any("/" in name for name in names):
                     stats["doubles_skipped"] += 1
@@ -651,6 +673,18 @@ def sync_daily_catalog(conn) -> dict:
             event_date = (event_start.astimezone(ZoneInfo("Europe/Warsaw")).date()
                           if event_start else summary_date)
             if event_date and event_date not in target_dates:
+                continue
+            if ((event_start and event_start <= datetime.now(timezone.utc))
+                    or _event_is_live(event) or _event_is_live(listed)):
+                stats.setdefault("started_or_live_skipped", 0)
+                stats["started_or_live_skipped"] += 1
+                LOG.info("BETFAN catalog skip started/live event_id=%s start=%s isLive=%s",
+                         event_id, event_start, event.get("isLive", listed.get("isLive")))
+                # Remove current prices so a fixture that crossed kickoff cannot
+                # leak stale pre-match prices into any public/current-price view.
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM betfan_catalog_odds_current WHERE event_id=%s", (event_id,))
+                conn.commit()
                 continue
             if event_date is None:
                 LOG.warning("BETFAN event %s has no kickoff date; keep discovery summary",event_id)
