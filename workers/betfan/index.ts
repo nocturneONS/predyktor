@@ -320,7 +320,7 @@ async function persistCatalog(env: Env, rows: any[]) {
   } finally { await client.end(); }
 }
 
-async function run(env: Env, write: boolean) {
+export async function run(env: Env, write: boolean) {
   const discovered = await discoverCatalog();
   const detailed = await fetchDetails(discovered.events);
   const providerEvents = detailed.details.map((row) => ({
