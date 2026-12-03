@@ -10,6 +10,7 @@ from src.strategy_ledger import (
     _stake_for,
     _refresh_pending_allocations,
     _won,
+    _pending_allocation_payload,
 )
 
 
@@ -116,6 +117,20 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         self.assertEqual(by_strategy["hades"][14], 101)
         self.assertEqual(by_strategy["hera"][13], Decimal("25600"))
         self.assertEqual(by_strategy["hera"][14], 202)
+
+    def test_pending_allocation_export_includes_frontend_stake_contract(self):
+        payload = _pending_allocation_payload({
+            "stake": Decimal("400"),
+            "odds": Decimal("2.3"),
+            "progression_path_id": 17,
+            "losses_before": 2,
+        })
+        self.assertEqual(payload, {
+            "stake": 400.0,
+            "odds": 2.3,
+            "pathId": 17,
+            "losses": 2,
+        })
 
     def test_strategy_outcomes(self):
         self.assertTrue(_won("hades", row(set_score_a=2, set_score_b=1)))
