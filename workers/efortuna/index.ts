@@ -20,9 +20,14 @@ function json(data: unknown, status = 200): Response {
 }
 
 let lastProviderRequestAt = 0;
+let providerRequestQueue: Promise<void> = Promise.resolve();
 const PROVIDER_MIN_INTERVAL_MS = 250;
 
 async function providerJson(path: string, stage: string): Promise<any> {
+  const previous = providerRequestQueue;
+  let release!: () => void;
+  providerRequestQueue = new Promise<void>((resolve) => { release = resolve; });
+  await previous;
   const waitMs = Math.max(0, PROVIDER_MIN_INTERVAL_MS - (Date.now() - lastProviderRequestAt));
   if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
   const startedAt = Date.now();
@@ -55,6 +60,8 @@ async function providerJson(path: string, stage: string): Promise<any> {
     console.error(JSON.stringify({ event: "efortuna_upstream_exception", stage, path,
       elapsed_ms: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) }));
     throw error;
+  } finally {
+    release();
   }
 }
 
@@ -373,7 +380,8 @@ export default {
         const discovered = await discover(filters);
         const fixtures = discovered.fixtures;
         const marketsByFixture = new Map<string, any[]>();
-        for (const fixture of fixtures) {
+        for (const [index, fixture] of fixtures.entries()) {
+          console.log(JSON.stringify({ event: "efortuna_markets_progress", index: index + 1, total: fixtures.length, fixture_id: String(fixture.id) }));
           marketsByFixture.set(String(fixture.id), await fetchMarkets(String(fixture.id)));
         }
         const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
