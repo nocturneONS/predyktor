@@ -432,6 +432,16 @@ def _refresh_pending_allocations(cur, effective_from: datetime) -> dict[str, int
                  AND (p.betfan_odds->b.strategy->>'odds')::numeric > 1""",
             (strategy, effective_from),
         )
+        # Legacy fixed/MoviOdds-priced pending simulations are not valid BETFAN bets.
+        # If no corresponding BETFAN snapshot exists, void them rather than retaining
+        # a fabricated price or silently falling back to MoviOdds.
+        cur.execute(
+            """UPDATE strategy_bets b
+               SET status='void', won=NULL, profit_delta=0, updated_at=now()
+               WHERE b.strategy=%s AND b.status='pending' AND b.odds_source='legacy'
+                 AND b.kickoff_utc > now() AND b.kickoff_utc >= %s""",
+            (strategy, effective_from),
+        )
     return changed
 
 
