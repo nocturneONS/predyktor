@@ -20,7 +20,7 @@ function json(data: unknown, status = 200): Response {
 
 let lastProviderRequestAt = 0;
 let providerRequestQueue: Promise<void> = Promise.resolve();
-// Provider requests are strictly sequential and paced; no automatic retries on 403/429.
+// Provider requests are strictly sequential, 250ms minimum apart, and never retried on 403/429.
 const PROVIDER_MIN_INTERVAL_MS = 250;
 
 async function providerJson(path: string, stage: string): Promise<any> {
