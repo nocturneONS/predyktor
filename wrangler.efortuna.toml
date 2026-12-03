@@ -1,4 +1,4 @@
-name = "predyktor-efortuna-ingest"
+name = "predyktor-efortuna-ingest-staging"
 main = "workers/efortuna/index.ts"
 compatibility_date = "2026-12-03"
 compatibility_flags = ["nodejs_compat"]
