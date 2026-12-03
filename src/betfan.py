@@ -819,25 +819,25 @@ def sync_daily_catalog(conn) -> dict:
                            VALUES (%s,%s,%s,%s,now(),now())
                            ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,
                            game_id=EXCLUDED.game_id,odds=EXCLUDED.odds,
-                           observed_at=CASE WHEN betfan_catalog_odds_current.odds IS DISTINCT FROM EXCLUDED.odds
-                           THEN now() ELSE betfan_catalog_odds_current.observed_at END,
+                           observed_at=now(),
                            last_seen_at=now()""",
                         chunk,
                     )
-                    changed_rows = [
-                        (oid, eid, gid, price)
-                        for oid, eid, gid, price in chunk
-                        if oid not in previous_odds or previous_odds[oid] != price
-                    ]
-                    for history_offset in range(0, len(changed_rows), batch_size):
-                        history_chunk = changed_rows[history_offset:history_offset + batch_size]
+                    # Store every successful observation, even when the price is
+                    # unchanged. This makes the history a true polling log with the
+                    # exact timestamp at which each quote was fetched.
+                    for history_offset in range(0, len(chunk), batch_size):
+                        history_chunk = chunk[history_offset:history_offset + batch_size]
                         cur.executemany(
                             """INSERT INTO betfan_catalog_odds_history
                                (outcome_id,event_id,game_id,odds,observed_at)
                                VALUES (%s,%s,%s,%s,now())""",
                             history_chunk,
                         )
-                        stats["odds_changed"] += len(history_chunk)
+                    stats["odds_changed"] += sum(
+                        1 for oid, _eid, _gid, price in chunk
+                        if oid not in previous_odds or previous_odds[oid] != price
+                    )
                 conn.commit()
         except Exception as exc:
             conn.rollback()
