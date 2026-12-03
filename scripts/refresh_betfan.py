@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import os
@@ -23,21 +24,35 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Refresh BETFAN data and downstream PREDYKTOR outputs.")
+    parser.add_argument(
+        "--postprocess-only",
+        action="store_true",
+        help="Skip provider ingestion; run MTO alerts, strategy ledger and dashboard export only.",
+    )
+    args = parser.parse_args()
+
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not dsn:
         raise RuntimeError("Missing NEON_DATABASE_URL")
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
         ensure_schema(conn)
-        try:
-            catalog = sync_daily_catalog(conn)
-            refresh = refresh_stored_outcomes(conn)
-            discovery = sync_selected_predictions(conn, only_unmapped=True)
-        except Exception as exc:
-            conn.rollback()
-            logging.warning("BETFAN refresh/discovery failed; retaining last committed prices: %s", exc)
-            catalog = {"error": str(exc)}
-            refresh = {"error": str(exc)}
-            discovery = {"error": str(exc)}
+        if args.postprocess_only:
+            catalog = {"skipped": "provider ingestion is handled by the Cloudflare Worker"}
+            refresh = {"skipped": "mapped outcomes are refreshed by the Cloudflare Worker"}
+            discovery = {"skipped": "prediction mapping is handled by the Cloudflare Worker"}
+            logging.info("Postprocess-only mode: no BETFAN provider requests will be made.")
+        else:
+            try:
+                catalog = sync_daily_catalog(conn)
+                refresh = refresh_stored_outcomes(conn)
+                discovery = sync_selected_predictions(conn, only_unmapped=True)
+            except Exception as exc:
+                conn.rollback()
+                logging.warning("BETFAN refresh/discovery failed; retaining last committed prices: %s", exc)
+                catalog = {"error": str(exc)}
+                refresh = {"error": str(exc)}
+                discovery = {"error": str(exc)}
         try:
             mto_alerts = refresh_mto_alerts(conn)
         except Exception as exc:
