@@ -1,6 +1,7 @@
 name: PREDYKTOR BETFAN odds refresh
 
-on:  workflow_dispatch:
+on:
+  workflow_dispatch:
 
 concurrency:
   group: predyktor-production
