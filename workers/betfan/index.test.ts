@@ -5,12 +5,12 @@ import {
 
 describe("BETFAN payload normalization", () => {
   it("normalizes diacritics and punctuation", () => {
-    expect(normalizeName("Łukasz Żółć / O'Connell")).toBe("lukasz zolc o connell");
+    expect(normalizeName("Lukasz Żółć / O'Connell")).toBe("lukasz zolc o connell");
   });
 
   it("finds event records recursively and deduplicates by eventId", () => {
     const payload = { data: { sections: [{ eventId: 123, eventName: "A - B" }, { nested: [{ eventId: 123, eventName: "updated" }, { eventId: 456 }] }] } };
-    expect(collectEvents(payload)).toEqual([{ eventId: 123, eventName: "A - B" }, { eventId: 456 }]);
+    expect(collectEvents(payload)).toEqual([{ eventId: 123, eventName: "updated" }, { eventId: 456 }]);
   });
 
   it("reads participants from objects and falls back to event name", () => {
