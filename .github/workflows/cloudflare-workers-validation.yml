@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - "feat/efortuna-worker-on-main"
+      - "feat/betfan-worker-on-main"
     paths:
       - "workers/**"
       - "wrangler*.toml"
@@ -38,4 +39,6 @@ jobs:
       - name: Run unit tests
         run: npm test
       - name: Cloudflare bundle validation
-        run: npx wrangler deploy --dry-run --config wrangler.efortuna.toml
+        run: |
+          npx wrangler deploy --dry-run --config wrangler.efortuna.toml
+          npx wrangler deploy --dry-run --config wrangler.betfan.toml
