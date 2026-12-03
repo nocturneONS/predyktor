@@ -1,11 +1,11 @@
 import { Client } from "pg";
 import { syncSelectedPredictions } from "./predictions";
+import { refreshMappedOutcomes } from "./outcomes";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
-  INGEST_TOKEN?: string;
 }
 
 const API = "https://betfan.pl";
@@ -331,8 +331,10 @@ async function run(env: Env, write: boolean) {
     await db.connect();
     if (write) await db.query("SELECT pg_advisory_lock(20261203, 1)");
     let predictionMapping;
+    let mappedOutcomesRefresh;
     try {
       predictionMapping = await syncSelectedPredictions(db, providerEvents, write);
+      mappedOutcomesRefresh = await refreshMappedOutcomes(db, providerJson, write);
     } finally {
       if (write) await db.query("SELECT pg_advisory_unlock(20261203, 1)");
     }
@@ -342,6 +344,7 @@ async function run(env: Env, write: boolean) {
       categories: discovered.stats,
       database_write: write,
       prediction_mapping: predictionMapping,
+      mapped_outcomes_refresh: mappedOutcomesRefresh,
     };
     if (!write) return { ...totals, preview: detailed.details.map((row) => ({
       event_id: row.eventId, category_id: row.categoryId, event_name: row.event.eventName ?? row.names.join(" - "),
@@ -365,19 +368,16 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     try {
-      if (url.pathname !== "/health") {
-        if (!env.INGEST_TOKEN) return json({ error: "endpoint_locked", detail: "INGEST_TOKEN is not configured" }, 503);
-        if (request.headers.get("authorization") !== "Bearer " + env.INGEST_TOKEN) return json({ error: "unauthorized" }, 401);
-      }
       if (url.pathname === "/health") return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, database: await databaseHealth(env) });
+      if (env.PROVIDER_MODE === "write" && ["/discover", "/dry-run"].includes(url.pathname)) {
+        return json({ error: "diagnostics_disabled_in_production" }, 403);
+      }
       if (url.pathname === "/discover" || url.pathname === "/dry-run") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, write_enabled: false, ...(await run(env, false)) });
       }
       if (url.pathname === "/sync") {
-        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") return json({ error: "writes_disabled" }, 403);
-        return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, write_enabled: true, ...(await run(env, true)) });
+        return json({ error: "scheduled_only", detail: "Production writes are performed by the Cloudflare Cron Trigger" }, 403);
       }
       return json({ error: "not_found", endpoints: ["/health", "/discover", "/dry-run", "/sync"] }, 404);
     } catch (error) {
