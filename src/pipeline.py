@@ -943,6 +943,7 @@ def main() -> int:
                 try:
                     betfan = sync_selected_predictions(conn)
                 except Exception as betfan_exc:
+                    conn.rollback()
                     betfan = {"error": str(betfan_exc)}
                     LOG.warning("BETFAN discovery failed; existing snapshots remain available: %s", betfan_exc)
                 cleanup = cleanup_expired_predictions(conn)
@@ -959,6 +960,7 @@ def main() -> int:
             try:
                 betfan = sync_selected_predictions(conn)
             except Exception as betfan_exc:
+                conn.rollback()
                 betfan = {"error": str(betfan_exc)}
                 LOG.warning("BETFAN discovery failed; strategy bets requiring new quotes will be skipped: %s", betfan_exc)
             try:
