@@ -141,6 +141,10 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         self.assertEqual(payload, {
             "stake": 400.0,
             "odds": 2.3,
+            "oddsSource": "legacy",
+            "oddsUpdatedAt": None,
+            "market": None,
+            "selection": None,
             "pathId": 17,
             "losses": 2,
         })
