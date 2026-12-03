@@ -212,3 +212,12 @@ CREATE TABLE IF NOT EXISTS betfan_alias_review (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(alias_norm,source_context)
 );
+
+-- Idempotent additions for databases created before the BETFAN integration.
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS betfan_event_id BIGINT;
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS betfan_odds JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS betfan_updated_at TIMESTAMPTZ;
+ALTER TABLE strategy_bets ADD COLUMN IF NOT EXISTS odds_source TEXT NOT NULL DEFAULT 'betfan';
+ALTER TABLE strategy_bets ADD COLUMN IF NOT EXISTS odds_snapshot_at TIMESTAMPTZ;
+ALTER TABLE strategy_bets ADD COLUMN IF NOT EXISTS market_key TEXT;
+ALTER TABLE strategy_bets ADD COLUMN IF NOT EXISTS selection_key TEXT;
