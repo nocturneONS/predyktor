@@ -1,10 +1,11 @@
 export function normalizeName(value: unknown): string {
-  return String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
 export function resolvePlayer(name: string, aliases: Map<string, Set<string>>, canonical: Map<string, string>): string | null {
   const key = normalizeName(name);
+  if (!key) return null;
   const exact = aliases.get(key) ?? new Set<string>();
   if (exact.size === 1) return [...exact][0];
   if (exact.size > 1) return null;
@@ -21,10 +22,10 @@ export function resolvePlayer(name: string, aliases: Map<string, Set<string>>, c
 
 export function matchEvent(event: any, prediction: any, aliases: Map<string, Set<string>>, canonical: Map<string, string>) {
   const participants = Array.isArray(event?.participants) ? event.participants : [];
-  let names = participants.map((p: any) => typeof p === "string" ? p : String(p?.participantName ?? p?.name ?? p?.competitorName ?? p?.title ?? "")).filter(Boolean).slice(0, 2);
+  let names = participants.map((p: any) => typeof p === "string" ? p.trim() : String(p?.participantName ?? p?.name ?? p?.competitorName ?? p?.title ?? "").trim()).filter(Boolean).slice(0, 2);
   if (names.length !== 2) {
     const label = String(event?.eventName ?? event?.name ?? "");
-    const split = label.split(/\\s+(?:-|–|—|vs\\.?|v\\.?|:|\\/)\\s+/i);
+    const split = label.split(/\s+(?:-|–|—|vs\.?|v\.?|:|\/)\s+/i);
     if (split.length === 2) names = split.map((x: string) => x.trim());
   }
   if (names.length !== 2) return null;
@@ -44,7 +45,10 @@ function findGame(event: any, name: string, type: number, argument?: number) {
 
 function findOutcome(game: any, name: string) {
   const matches = (Array.isArray(game?.outcomes) ? game.outcomes : []).filter((outcome: any) =>
-    normalizeName(outcome?.outcomeName) === normalizeName(name));
+    normalizeName(outcome?.outcomeName) === normalizeName(name) &&
+    ["100", "100.0"].includes(String(outcome?.status)) &&
+    Number(outcome?.outcomeOdds) > 1 &&
+    Number.isFinite(Number(outcome?.outcomeOdds)));
   return matches.length === 1 ? matches[0] : null;
 }
 
