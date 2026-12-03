@@ -19,7 +19,9 @@ WRITE_ENABLED = "true"
 name = "predyktor-betfan-sync"
 binding = "BETFAN_SYNC"
 class_name = "BetfanIngestWorkflow"
-schedules = ["50 */4 * * *"]
+
+[triggers]
+crons = ["50 */4 * * *"]
 
 [observability]
 enabled = true
