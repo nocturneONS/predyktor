@@ -289,19 +289,29 @@ async function persistCatalog(env: Env, rows: any[]) {
               );
               stats.outcomes_saved++;
               if (odds !== null && odds > 1) {
+                // A Workflow retry must not create a false odds-history point when
+                // the provider returned the same price as the previous attempt.
+                const previousOdds = await client.query(
+                  "SELECT odds FROM betfan_catalog_odds_current WHERE outcome_id=$1",
+                  [outcomeId],
+                );
+                const oddsChanged = !previousOdds.rowCount || Number(previousOdds.rows[0].odds) !== odds;
                 await client.query(
                   `INSERT INTO betfan_catalog_odds_current(outcome_id,event_id,game_id,odds,observed_at,last_seen_at)
                    VALUES($1,$2,$3,$4,now(),now())
                    ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
-                   odds=EXCLUDED.odds,observed_at=now(),last_seen_at=now()`,
+                   odds=EXCLUDED.odds,observed_at=CASE WHEN betfan_catalog_odds_current.odds IS DISTINCT FROM EXCLUDED.odds
+                     THEN now() ELSE betfan_catalog_odds_current.observed_at END,last_seen_at=now()`,
                   [outcomeId,row.eventId,gameId,odds],
                 );
-                await client.query(
-                  "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) VALUES($1,$2,$3,$4,now())",
-                  [outcomeId,row.eventId,gameId,odds],
-                );
+                if (oddsChanged) {
+                  await client.query(
+                    "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) VALUES($1,$2,$3,$4,now())",
+                    [outcomeId,row.eventId,gameId,odds],
+                  );
+                  stats.odds_history_rows++;
+                }
                 stats.current_odds_saved++;
-                stats.odds_history_rows++;
               } else {
                 await client.query("DELETE FROM betfan_catalog_odds_current WHERE outcome_id=$1", [outcomeId]);
               }
