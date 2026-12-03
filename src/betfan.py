@@ -428,6 +428,9 @@ def refresh_stored_outcomes(conn) -> dict:
             outcomes = data if isinstance(data, list) else (
                 data.get("outcomes", data.get("items", [])) if isinstance(data, dict) else []
             )
+            if isinstance(data, dict) and not outcomes:
+                outcomes = [value for value in data.values()
+                            if isinstance(value, dict) and value.get("outcomeId")]
             seen_ids = set()
             for outcome in outcomes or []:
                 outcome_id = int(outcome.get("outcomeId") or 0)
