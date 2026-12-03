@@ -1,0 +1,37 @@
+import unittest
+
+from src.player_registry import normalize_player_name, _participant_fields
+
+
+class PlayerRegistryParserTests(unittest.TestCase):
+    def test_normalize_unicode_initials_and_punctuation(self):
+        self.assertEqual(normalize_player_name("García-López"), "garcia lopez")
+        self.assertEqual(normalize_player_name("C. Gauff"), "c gauff")
+
+    def test_participant_id_and_slug_are_provider_specific(self):
+        name, player_id, slug = _participant_fields({
+            "participantId": "ufo:plyr:0x-00jh3",
+            "participantName": "Dodin O.",
+            "seoName": "dodin-o",
+            "type": "HOME",
+        })
+        self.assertEqual(name, "Dodin O.")
+        self.assertEqual(player_id, "ufo:plyr:0x-00jh3")
+        self.assertEqual(slug, "dodin-o")
+
+    def test_participant_role_is_not_used_as_tour_or_identity(self):
+        name, player_id, slug = _participant_fields({
+            "participantId": "9479",
+            "participantName": "Gonzalo Villanueva",
+            "type": "AWAY",
+        })
+        self.assertEqual(name, "Gonzalo Villanueva")
+        self.assertEqual(player_id, "9479")
+        self.assertIsNone(slug)
+
+    def test_string_participant(self):
+        self.assertEqual(_participant_fields("Player Name"), ("Player Name", None, None))
+
+
+if __name__ == "__main__":
+    unittest.main()
