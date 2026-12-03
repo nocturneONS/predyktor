@@ -679,60 +679,106 @@ def sync_daily_catalog(conn) -> dict:
                     (event_id,category_id,event_name,event_start,event_date,Jsonb(names),
                      names[0],names[1],tournament,location,Jsonb(event)),
                 )
+                market_rows = []
+                outcome_rows = []
+                current_rows = []
+                history_rows = []
+                current_ids = []
+
                 for game in event.get("games") or []:
-                    game_id=int(game.get("gameId") or 0)
-                    if not game_id: continue
-                    cur.execute(
-                        """INSERT INTO betfan_catalog_markets
-                           (game_id,event_id,game_name,game_type,argument,market_status,raw_payload,updated_at)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,now())
-                           ON CONFLICT(game_id) DO UPDATE SET event_id=EXCLUDED.event_id,
-                           game_name=EXCLUDED.game_name,game_type=EXCLUDED.game_type,
-                           argument=EXCLUDED.argument,market_status=EXCLUDED.market_status,
-                           raw_payload=EXCLUDED.raw_payload,updated_at=now()""",
-                        (game_id,event_id,game.get("gameName"),
-                         str(game.get("gameType")) if game.get("gameType") is not None else None,
-                         str(game.get("argument")) if game.get("argument") is not None else None,
-                         str(game.get("status")) if game.get("status") is not None else None,Jsonb(game)))
-                    stats["markets_saved"]+=1
+                    game_id = int(game.get("gameId") or 0)
+                    if not game_id:
+                        continue
+                    market_rows.append((
+                        game_id, event_id, game.get("gameName"),
+                        str(game.get("gameType")) if game.get("gameType") is not None else None,
+                        str(game.get("argument")) if game.get("argument") is not None else None,
+                        str(game.get("status")) if game.get("status") is not None else None,
+                        Jsonb(game),
+                    ))
                     for outcome in game.get("outcomes") or []:
-                        outcome_id=int(outcome.get("outcomeId") or 0)
-                        if not outcome_id: continue
-                        try: odds=float(outcome.get("outcomeOdds")) if outcome.get("outcomeOdds") is not None else None
-                        except (TypeError,ValueError): odds=None
-                        status=str(outcome.get("status")) if outcome.get("status") is not None else None
-                        cur.execute(
-                            """INSERT INTO betfan_catalog_outcomes
-                               (outcome_id,event_id,game_id,outcome_name,outcome_status,odds,raw_payload,updated_at)
-                               VALUES (%s,%s,%s,%s,%s,%s,%s,now())
-                               ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,
-                               game_id=EXCLUDED.game_id,outcome_name=EXCLUDED.outcome_name,
-                               outcome_status=EXCLUDED.outcome_status,odds=EXCLUDED.odds,
-                               raw_payload=EXCLUDED.raw_payload,updated_at=now()""",
-                            (outcome_id,event_id,game_id,str(outcome.get("outcomeName") or ""),
-                             status,odds,Jsonb(outcome)))
-                        stats["outcomes_saved"]+=1
-                        if odds is not None and odds>1:
-                            cur.execute("SELECT odds FROM betfan_catalog_odds_current WHERE outcome_id=%s",(outcome_id,))
-                            prev=cur.fetchone()
-                            changed=prev is None or float(prev["odds"])!=odds
-                            cur.execute(
-                                """INSERT INTO betfan_catalog_odds_current
-                                   (outcome_id,event_id,game_id,odds,observed_at,last_seen_at)
-                                   VALUES (%s,%s,%s,%s,now(),now())
-                                   ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,
-                                   game_id=EXCLUDED.game_id,odds=EXCLUDED.odds,
-                                   observed_at=CASE WHEN betfan_catalog_odds_current.odds IS DISTINCT FROM EXCLUDED.odds
-                                   THEN now() ELSE betfan_catalog_odds_current.observed_at END,last_seen_at=now()""",
-                                (outcome_id,event_id,game_id,odds))
-                            if changed:
-                                cur.execute(
-                                    """INSERT INTO betfan_catalog_odds_history
-                                       (outcome_id,event_id,game_id,odds,observed_at)
-                                       VALUES (%s,%s,%s,%s,now())""",(outcome_id,event_id,game_id,odds))
-                                stats["odds_changed"]+=1
+                        outcome_id = int(outcome.get("outcomeId") or 0)
+                        if not outcome_id:
+                            continue
+                        try:
+                            odds = float(outcome.get("outcomeOdds")) if outcome.get("outcomeOdds") is not None else None
+                        except (TypeError, ValueError):
+                            odds = None
+                        status = str(outcome.get("status")) if outcome.get("status") is not None else None
+                        outcome_rows.append((
+                            outcome_id, event_id, game_id,
+                            str(outcome.get("outcomeName") or ""), status, odds, Jsonb(outcome),
+                        ))
+                        if odds is not None and odds > 1:
+                            current_ids.append(outcome_id)
+                            current_rows.append((outcome_id, event_id, game_id, odds))
                         else:
-                            cur.execute("DELETE FROM betfan_catalog_odds_current WHERE outcome_id=%s",(outcome_id,))
+                            cur.execute(
+                                "DELETE FROM betfan_catalog_odds_current WHERE outcome_id=%s",
+                                (outcome_id,),
+                            )
+
+                # Neon-friendly writes: small, bounded batches rather than one
+                # large burst of per-outcome SELECT/INSERT/UPDATE statements.
+                batch_size = 50
+                market_sql = """INSERT INTO betfan_catalog_markets
+                    (game_id,event_id,game_name,game_type,argument,market_status,raw_payload,updated_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,now())
+                    ON CONFLICT(game_id) DO UPDATE SET event_id=EXCLUDED.event_id,
+                    game_name=EXCLUDED.game_name,game_type=EXCLUDED.game_type,
+                    argument=EXCLUDED.argument,market_status=EXCLUDED.market_status,
+                    raw_payload=EXCLUDED.raw_payload,updated_at=now()"""
+                outcome_sql = """INSERT INTO betfan_catalog_outcomes
+                    (outcome_id,event_id,game_id,outcome_name,outcome_status,odds,raw_payload,updated_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,now())
+                    ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,
+                    game_id=EXCLUDED.game_id,outcome_name=EXCLUDED.outcome_name,
+                    outcome_status=EXCLUDED.outcome_status,odds=EXCLUDED.odds,
+                    raw_payload=EXCLUDED.raw_payload,updated_at=now()"""
+                for offset in range(0, len(market_rows), batch_size):
+                    chunk = market_rows[offset:offset + batch_size]
+                    cur.executemany(market_sql, chunk)
+                    stats["markets_saved"] += len(chunk)
+                for offset in range(0, len(outcome_rows), batch_size):
+                    chunk = outcome_rows[offset:offset + batch_size]
+                    cur.executemany(outcome_sql, chunk)
+                    stats["outcomes_saved"] += len(chunk)
+
+                previous_odds = {}
+                if current_ids:
+                    cur.execute(
+                        "SELECT outcome_id, odds FROM betfan_catalog_odds_current WHERE outcome_id = ANY(%s)",
+                        (current_ids,),
+                    )
+                    previous_odds = {int(row["outcome_id"]): float(row["odds"]) for row in cur.fetchall()}
+
+                for offset in range(0, len(current_rows), batch_size):
+                    chunk = current_rows[offset:offset + batch_size]
+                    cur.executemany(
+                        """INSERT INTO betfan_catalog_odds_current
+                           (outcome_id,event_id,game_id,odds,observed_at,last_seen_at)
+                           VALUES (%s,%s,%s,%s,now(),now())
+                           ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,
+                           game_id=EXCLUDED.game_id,odds=EXCLUDED.odds,
+                           observed_at=CASE WHEN betfan_catalog_odds_current.odds IS DISTINCT FROM EXCLUDED.odds
+                           THEN now() ELSE betfan_catalog_odds_current.observed_at END,
+                           last_seen_at=now()""",
+                        chunk,
+                    )
+                    changed_rows = [
+                        (oid, eid, gid, price)
+                        for oid, eid, gid, price in chunk
+                        if oid not in previous_odds or previous_odds[oid] != price
+                    ]
+                    for history_offset in range(0, len(changed_rows), batch_size):
+                        history_chunk = changed_rows[history_offset:history_offset + batch_size]
+                        cur.executemany(
+                            """INSERT INTO betfan_catalog_odds_history
+                               (outcome_id,event_id,game_id,odds,observed_at)
+                               VALUES (%s,%s,%s,%s,now())""",
+                            history_chunk,
+                        )
+                        stats["odds_changed"] += len(history_chunk)
                 conn.commit()
         except Exception as exc:
             conn.rollback()
