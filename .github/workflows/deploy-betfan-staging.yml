@@ -2,16 +2,6 @@ name: Deploy BETFAN Worker (staging)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feat/betfan-worker-on-main
-    paths:
-      - "workers/betfan/**"
-      - "wrangler.betfan.toml"
-      - "package.json"
-      - ".github/workflows/deploy-betfan-staging.yml"
-      - ".github/workflows/cloudflare-workers-validation.yml"
-
 permissions:
   contents: read
 
