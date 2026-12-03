@@ -93,13 +93,20 @@ def _initial_surname_key(value: str) -> tuple[str, str] | None:
 def _build_alias_index(cur, predictions: list[dict]) -> tuple[dict[str, set[str]], dict[str, str]]:
     by_alias: dict[str, set[str]] = {}
     canonical: dict[str, str] = {}
-    for row in predictions:
-        for id_key, name_key in (("player_a_id", "player_a"), ("player_b_id", "player_b")):
-            player_id, name = str(row.get(id_key) or "").strip(), str(row.get(name_key) or "").strip()
-            alias = normalize_name(name)
-            if player_id and alias:
-                by_alias.setdefault(alias, set()).add(player_id)
-                canonical.setdefault(player_id, name)
+    cur.execute(
+        """SELECT player_a_id AS player_id, player_a AS canonical_name FROM predictions
+           WHERE player_a_id IS NOT NULL
+           UNION
+           SELECT player_b_id AS player_id, player_b AS canonical_name FROM predictions
+           WHERE player_b_id IS NOT NULL"""
+    )
+    for row in cur.fetchall():
+        player_id = str(row["player_id"] or "").strip()
+        name = str(row["canonical_name"] or "").strip()
+        alias = normalize_name(name)
+        if player_id and alias:
+            by_alias.setdefault(alias, set()).add(player_id)
+            canonical.setdefault(player_id, name)
     cur.execute("SELECT alias_norm, player_id, canonical_name FROM betfan_player_aliases WHERE status='confirmed'")
     for row in cur.fetchall():
         by_alias.setdefault(row["alias_norm"], set()).add(str(row["player_id"]))
@@ -217,24 +224,21 @@ def _outcome_by_name(game: dict, expected: str) -> dict | None:
     return found[0] if len(found) == 1 else None
 
 
-def _select_markets(event: dict, participant_names: list[str], prediction: dict) -> dict:
+def _select_markets(event: dict, participant_names: list[str], participant_player_ids: list[str], prediction: dict) -> dict:
     result = {}
-    participant_ids = [normalize_name(x) for x in participant_names]
-    side_by_name = {
-        normalize_name(prediction["player_a"]): "A",
-        normalize_name(prediction["player_b"]): "B",
-    }
     event_side_to_prediction = {}
-    for idx, name in enumerate(participant_names):
-        side = side_by_name.get(normalize_name(name))
-        if side:
-            event_side_to_prediction[idx] = side
+    for idx, player_id in enumerate(participant_player_ids):
+        if str(player_id) == str(prediction.get("player_a_id")):
+            event_side_to_prediction[idx] = "A"
+        elif str(player_id) == str(prediction.get("player_b_id")):
+            event_side_to_prediction[idx] = "B"
 
     winner = _find_game(event, name="Zwycięzca", game_type=6)
     if winner:
         favorite_side = prediction.get("model_favorite_side")
-        desired_name = prediction["player_a"] if favorite_side == "A" else prediction["player_b"]
-        outcome = _outcome_by_name(winner, desired_name)
+        event_index = next((idx for idx, side in event_side_to_prediction.items() if side == favorite_side), None)
+        desired_name = participant_names[event_index] if event_index is not None else None
+        outcome = _outcome_by_name(winner, desired_name) if desired_name else None
         if outcome:
             result["hera"] = (winner, outcome, "match_winner", favorite_side)
 
@@ -337,7 +341,7 @@ def sync_selected_predictions(conn) -> dict:
             if not event:
                 unmatched += 1
                 continue
-            markets = _select_markets(event, match["names"], prediction)
+            markets = _select_markets(event, match["names"], match["ids"], prediction)
             if not markets:
                 unmatched += 1
                 continue
@@ -445,7 +449,4 @@ def refresh_stored_outcomes(conn) -> dict:
 def refresh_betfan_odds(conn, *, discover: bool = False) -> dict:
     if discover:
         return sync_selected_predictions(conn)
-    # First discover new predictions; stored mappings are refreshed separately.
-    discovery = sync_selected_predictions(conn)
-    refreshed = refresh_stored_outcomes(conn)
-    return {"discovery": discovery, "refresh": refreshed}
+    return refresh_stored_outcomes(conn)
