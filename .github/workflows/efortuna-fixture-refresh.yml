@@ -1,0 +1,51 @@
+name: PREDYKTOR eFortuna fixture refresh
+
+on:
+  workflow_dispatch:
+    inputs:
+      fixture_slug:
+        description: "eFortuna fixture slug from the match URL"
+        required: true
+        type: string
+      source_url:
+        description: "Original eFortuna match URL (optional)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-production
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Validate code
+        run: python -m compileall -q src scripts
+      - name: Sync eFortuna fixture
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          FIXTURE_SLUG: ${{ inputs.fixture_slug }}
+          SOURCE_URL: ${{ inputs.source_url }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SOURCE_URL" ]; then
+            python scripts/refresh_efortuna_fixture.py --slug "$FIXTURE_SLUG" --url "$SOURCE_URL"
+          else
+            python scripts/refresh_efortuna_fixture.py --slug "$FIXTURE_SLUG"
+          fi
