@@ -1,0 +1,85 @@
+name: Deploy provider Cloudflare Workflows (production)
+
+on:
+  push:
+    branches:
+      - feature/provider-workflows-migration
+    paths:
+      - "workers/betfan/**"
+      - "workers/efortuna/**"
+      - "wrangler.betfan.production.toml"
+      - "wrangler.efortuna.production.toml"
+      - "package.json"
+      - ".github/workflows/deploy-provider-workflows-production.yml"
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: "Confirm production deployment of BETFAN and eFortuna Workflows"
+        required: true
+        type: boolean
+        default: false
+      provider:
+        description: "Provider to deploy"
+        required: true
+        type: choice
+        options:
+          - all
+          - betfan
+          - efortuna
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-provider-workflows-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'push' || inputs.confirm_production == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install
+      - name: TypeScript validation and unit tests
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit
+          npm test
+      - name: Validate BETFAN Workflow deployment
+        if: github.event_name == 'push' || inputs.provider == 'all' || inputs.provider == 'betfan'
+        run: npx wrangler deploy --dry-run --config wrangler.betfan.production.toml
+      - name: Validate eFortuna Workflow deployment
+        if: github.event_name == 'push' || inputs.provider == 'all' || inputs.provider == 'efortuna'
+        run: npx wrangler deploy --dry-run --config wrangler.efortuna.production.toml
+      - name: Deploy BETFAN Workflow
+        if: github.event_name == 'push' || inputs.provider == 'all' || inputs.provider == 'betfan'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
+          npx wrangler deploy --config wrangler.betfan.production.toml
+      - name: Deploy eFortuna Workflow
+        if: github.event_name == 'push' || inputs.provider == 'all' || inputs.provider == 'efortuna'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
+          npx wrangler deploy --config wrangler.efortuna.production.toml
+      - name: Verify both Workflow definitions and schedules
+        if: github.event_name == 'push' || inputs.provider == 'all'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        run: |
+          npx wrangler workflows list
+          npx wrangler deployments list --name predyktor-betfan-ingest
+          npx wrangler deployments list --name predyktor-efortuna-ingest-prod
