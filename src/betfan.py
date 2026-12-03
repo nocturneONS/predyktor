@@ -344,13 +344,17 @@ def _persist_quote(cur, prediction: dict, event_id: int, strategy: str,
     return changed
 
 
-def sync_selected_predictions(conn) -> dict:
+def sync_selected_predictions(conn, *, only_unmapped: bool = False) -> dict:
     """Discover selected fixtures, map exact BETFAN markets and append quote changes."""
     with conn.cursor() as cur:
-        cur.execute(
-            """SELECT * FROM predictions WHERE status='pending' AND kickoff_utc > now()
-               ORDER BY kickoff_utc"""
-        )
+        query = """SELECT p.* FROM predictions p
+                   WHERE p.status='pending' AND p.kickoff_utc > now()"""
+        if only_unmapped:
+            query += """ AND NOT EXISTS (
+                SELECT 1 FROM betfan_events e WHERE e.prediction_id=p.id
+            )"""
+        query += " ORDER BY p.kickoff_utc"
+        cur.execute(query)
         predictions = cur.fetchall()
         if not predictions:
             return {"selected": 0, "matched": 0, "quotes_changed": 0, "unmatched": 0}
