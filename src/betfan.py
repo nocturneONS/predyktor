@@ -5,11 +5,13 @@ only for already-selected pending predictions and only for three strategy market
 """
 from __future__ import annotations
 
+import csv
 import json
 import logging
 import re
 import time
 import unicodedata
+from pathlib import Path
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -93,6 +95,26 @@ def _initial_surname_key(value: str) -> tuple[str, str] | None:
 def _build_alias_index(cur, predictions: list[dict]) -> tuple[dict[str, set[str]], dict[str, str]]:
     by_alias: dict[str, set[str]] = {}
     canonical: dict[str, str] = {}
+    # Build the canonical universe from the committed ATP/WTA/Challenger/Qualifying
+    # archives, not just players who happened to appear in recent predictions.
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("ATP", "Challanger", "Qualify", "WTA"):
+        directory = root / "archiwum" / folder
+        if not directory.exists():
+            continue
+        for path in sorted(directory.glob("*.csv")):
+            try:
+                with path.open(encoding="utf-8-sig", newline="") as handle:
+                    for record in csv.DictReader(handle):
+                        for id_key, name_key in (("winner_id", "winner_name"), ("loser_id", "loser_name")):
+                            player_id = str(record.get(id_key) or "").strip()
+                            name = str(record.get(name_key) or "").strip()
+                            alias = normalize_name(name)
+                            if player_id and alias:
+                                by_alias.setdefault(alias, set()).add(player_id)
+                                canonical.setdefault(player_id, name)
+            except (OSError, UnicodeError, csv.Error) as exc:
+                LOG.warning("Skipping player alias archive %s: %s", path, exc)
     cur.execute(
         """SELECT player_a_id AS player_id, player_a AS canonical_name FROM predictions
            WHERE player_a_id IS NOT NULL
