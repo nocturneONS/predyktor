@@ -82,6 +82,11 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         self.assertIsNone(_candidate("hades", row(market_analysis={"is_value": False}), historical=True))
         self.assertIsNone(_candidate("hades", row(model_favorite_side="B", market_favorite_side="B")))
 
+    def test_strategy_candidates_never_fall_back_without_betfan_quotes(self):
+        self.assertIsNone(_candidate("hades", row(betfan_odds={})))
+        self.assertIsNone(_candidate("zeus", row(betfan_odds={})))
+        self.assertIsNone(_candidate("hera", row(betfan_odds={})))
+
     def test_zeus_and_hera_use_existing_edge_bands(self):
         zeus = row(model_probability_a=0.70, market_probability_a=0.50)
         self.assertIsNotNone(_candidate("zeus", zeus))
