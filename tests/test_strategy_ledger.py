@@ -177,7 +177,7 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         ]
         self.assertEqual(len(hera_bets), 2)
         self.assertEqual([params[17] for params in hera_bets], [Decimal("100"), Decimal("100")])
-        self.assertEqual([params[14] for params in hera_bets], [202, 202])
+        self.assertEqual([params[18] for params in hera_bets], [202, 202])
 
     def test_refresh_reprices_future_pending_after_two_losses(self):
         class RepriceCursor:
