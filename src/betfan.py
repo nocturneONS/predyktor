@@ -632,6 +632,8 @@ def sync_daily_catalog(conn) -> dict:
                                         """INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at)
                                            VALUES (%s,%s,%s,%s,now())""",(outcome_id,event_id,game_id,odds))
                                     stats["odds_changed"] += 1
+                            else:
+                                cur.execute("DELETE FROM betfan_catalog_odds_current WHERE outcome_id=%s",(outcome_id,))
                     time.sleep(0.08)
                 except Exception as exc:
                     stats["details_failed"] += 1
