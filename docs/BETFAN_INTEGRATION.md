@@ -19,13 +19,17 @@ WTA-125 jest wykrywane na podstawie nazwy ligi MoviOdds. W bazie nadal zachowuje
 
 ## API i identyfikacja wydarzeń
 
-1. `GET /api/v1/market/categories/{categoryId}/events` pobiera listę wydarzeń kategorii.
-2. Z listy odczytywane są `eventId`, `eventName`, `eventStart` i `participants`.
-3. Dopasowanie do predykcji odbywa się po dwóch kanonicznych ID zawodników, z kontrolą kategorii i czasu rozpoczęcia.
-4. `GET /api/v1/market/events/{eventId}` pobiera szczegóły tylko wybranego meczu.
-5. Przy odświeżaniu używany jest `GET /api/v1/market/game-outcomes-data/{outcomeIds}`; nie pobieramy ponownie całej oferty.
+1. `GET /api/v1/market/categories/{categoryId}/events` pobiera listę wydarzeń kategorii ATP, WTA, WTA-125 i Challenger.
+2. Katalog wybiera wydarzenia z dzisiejszą lub jutrzejszą datą w strefie `Europe/Warsaw`; deble są pomijane, gdy w nazwie wydarzenia lub uczestnika występuje `/`.
+3. Dla każdego singlowego wydarzenia pobieramy `GET /api/v1/market/events/{eventId}` i zapisujemy wszystkie `games[]` oraz wszystkie `outcomes[]` zwrócone przez API.
+4. Dopasowanie do predykcji odbywa się niezależnie, po dwóch kanonicznych ID zawodników, z kontrolą kategorii i czasu rozpoczęcia.
+5. `GET /api/v1/market/game-outcomes-data/{outcomeIds}` nadal odświeża mapowania kursów używanych przez strategie.
 
 Identyfikator na końcu adresu strony meczu jest `eventId`. Przykładowo adres kończący się na `/43851096` wskazuje wydarzenie 43851096.
+
+## Pełny katalog rynków
+
+Tabele `betfan_catalog_events`, `betfan_catalog_markets`, `betfan_catalog_outcomes`, `betfan_catalog_odds_current` i `betfan_catalog_odds_history` przechowują kompletną ofertę zwracaną przez endpoint szczegółów wydarzenia. Każdy rynek (`game`) i każda selekcja (`outcome`) są zapisane osobno, wraz z surowym JSON API. Historia dopisuje kurs przy pierwszym odczycie i każdej zmianie; bieżący rekord przechowuje ostatnią wartość. Katalog jest niezależny od tabeli `predictions`, więc obejmuje również mecze bez typów PREDYKTORA.
 
 ## Obsługiwane rynki
 
@@ -71,7 +75,7 @@ NEON_DATABASE_URL='...' python scripts/resolve_betfan_alias.py --review-id 123 -
 ## Uruchamianie
 
 - Główny pipeline wykonuje discovery po utworzeniu nowych predykcji.
-- `.github/workflows/predyktor-betfan-refresh.yml` odświeża zapisane outcome IDs co 4 godziny UTC, uruchamia ledger i publikuje aktualny eksport.
+- `.github/workflows/predyktor-betfan-refresh.yml` co 4 godziny UTC odświeża pełny katalog wydarzeń na dziś i jutro, zapisuje wszystkie rynki i selekcje, odświeża outcome IDs strategii, uruchamia ledger i publikuje aktualny eksport.
 - Oba workflowy używają grupy concurrency `predyktor-production`, aby nie wykonywać równoległych zapisów do Neon.
 - Wymagane sekrety workflowu: `NEON_DATABASE_URL` i `PREDYKTOR_WWW_TOKEN`. BETFAN nie wymaga klucza API w tej integracji.
 
