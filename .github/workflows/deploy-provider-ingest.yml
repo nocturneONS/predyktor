@@ -34,6 +34,7 @@ jobs:
           npx tsc --noEmit
           npm test
           npx wrangler deploy --dry-run --config wrangler.provider-ingest.toml
+          npx wrangler deploy --dry-run --config wrangler.settlement-trigger.toml
       - name: Deploy diagnostic stage to the existing probe Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
