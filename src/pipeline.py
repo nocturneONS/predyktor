@@ -23,7 +23,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from src.strategy_ledger import export_strategy_data, run_strategy_cycle
-from src.betfan import sync_selected_predictions
+from src.betfan import sync_daily_catalog, sync_selected_predictions
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
@@ -871,6 +871,76 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         pending_rows.append(item)
     settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)]
     strategy_payload = export_strategy_data(conn)
+    # Independent BETFAN fixtures feed the public upcoming board; this does not
+    # depend on whether PREDYKTOR generated a prediction for the match.
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT e.event_id, e.category_id, e.event_name, e.event_start, e.event_date,
+                   e.participants,
+                   COALESCE(jsonb_agg(
+                     jsonb_build_object(
+                       'game_id', m.game_id, 'game_name', m.game_name,
+                       'game_type', m.game_type, 'argument', m.argument,
+                       'status', m.market_status,
+                       'outcomes', COALESCE((
+                         SELECT jsonb_agg(jsonb_build_object(
+                           'outcome_id', o.outcome_id, 'name', o.outcome_name,
+                           'status', o.outcome_status, 'odds', cc.odds
+                         ) ORDER BY o.outcome_id)
+                         FROM betfan_catalog_outcomes o
+                         LEFT JOIN betfan_catalog_odds_current cc ON cc.outcome_id=o.outcome_id
+                         WHERE o.game_id=m.game_id
+                       ), '[]'::jsonb)
+                     ) ORDER BY m.game_id
+                   ) FILTER (WHERE m.game_id IS NOT NULL), '[]'::jsonb) AS markets
+            FROM betfan_catalog_events e
+            LEFT JOIN betfan_catalog_markets m ON m.event_id=e.event_id
+            WHERE e.event_date >= (now() AT TIME ZONE 'Europe/Warsaw')::date
+              AND e.event_date <= (now() AT TIME ZONE 'Europe/Warsaw')::date + 1
+            GROUP BY e.event_id
+            ORDER BY e.event_start NULLS LAST, e.category_id, e.event_name
+        """)
+        catalog_rows = cur.fetchall()
+    category_labels = {396: "ATP", 399: "WTA", 1238: "WTA 125", 210: "Challenger"}
+    upcoming_events = []
+    for event in catalog_rows:
+        participants = event.get("participants") or []
+        if not isinstance(participants, list) or len(participants) != 2:
+            continue
+        if any("/" in str(name) for name in participants):
+            continue
+        markets = event.get("markets") or []
+        main_odds = {"winner_a": None, "winner_b": None}
+        for market in markets:
+            market_name = str(market.get("game_name") or "").casefold()
+            if not any(token in market_name for token in ("zwyci", "winner", "match result", "wynik meczu")):
+                continue
+            for outcome in market.get("outcomes") or []:
+                outcome_name = normalize_name(outcome.get("name"))
+                odds_value = outcome.get("odds")
+                if odds_value is None:
+                    continue
+                if outcome_name == normalize_name(participants[0]):
+                    main_odds["winner_a"] = float(odds_value)
+                elif outcome_name == normalize_name(participants[1]):
+                    main_odds["winner_b"] = float(odds_value)
+            if all(main_odds.values()):
+                break
+        event_start = event.get("event_start")
+        event_date = event.get("event_date")
+        upcoming_events.append({
+            "event_id": event["event_id"],
+            "category_id": event["category_id"],
+            "category_name": category_labels.get(event["category_id"], "Tenis"),
+            "tour": category_labels.get(event["category_id"], "Tenis"),
+            "event_name": event.get("event_name"),
+            "tournament_name": event.get("event_name"),
+            "event_start": event_start.isoformat() if hasattr(event_start, "isoformat") else event_start,
+            "event_date": event_date.isoformat() if hasattr(event_date, "isoformat") else event_date,
+            "participants": participants,
+            "main_odds": main_odds,
+            "markets": markets,
+        })
     generated = utc_now().isoformat()
     total = len(rows)
     stats_payload = {
@@ -885,6 +955,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "unsettled.json": {"generated_at": generated, "count": len(unresolved), "by_reason": dict(reason_counts), "predictions": unsettled_rows},
         "settled.json": {"generated_at": generated, "count": len(settled), "matches": settled_rows},
         "strategies.json": strategy_payload,
+        "betfan-upcoming.json": {"generated_at": generated, "count": len(upcoming_events), "events": upcoming_events},
     }
     for filename, payload in payloads.items():
         temp = WEB_DATA / (filename + ".tmp")
@@ -896,6 +967,8 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "pending": len(pending),
         "settled": len(settled),
         "unsettled": len(unresolved),
+        "betfan_upcoming_events": len(upcoming_events),
+        "betfan_upcoming_markets": sum(len(e.get("markets") or []) for e in upcoming_events),
         "mto_alerts": len(mto_alerts),
         "strategy_bankrolls": {
             key: value.get("bankroll", 1000)
@@ -939,15 +1012,17 @@ def main() -> int:
                     mto_alerts = {}
                     LOG.warning("MTO source unavailable; strategy backfill will not apply MTO exclusions: %s", mto_exc)
                 try:
+                    betfan_catalog = sync_daily_catalog(conn)
                     betfan = sync_selected_predictions(conn, only_unmapped=True)
                 except Exception as betfan_exc:
                     conn.rollback()
+                    betfan_catalog = {"error": str(betfan_exc)}
                     betfan = {"error": str(betfan_exc)}
-                    LOG.warning("BETFAN discovery failed; existing snapshots remain available: %s", betfan_exc)
+                    LOG.warning("BETFAN catalog/discovery failed; existing snapshots remain available: %s", betfan_exc)
                 cleanup = cleanup_expired_predictions(conn)
                 strategy = run_strategy_cycle(conn, mto_alerts)
                 website = export_website_data(conn, mto_alerts)
-                metrics = {"settlement": settled, "strategy": strategy, "cleanup": cleanup, "betfan": betfan, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
+                metrics = {"settlement": settled, "strategy": strategy, "cleanup": cleanup, "betfan_catalog": betfan_catalog, "betfan": betfan, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
                 with conn.cursor() as cur:
                     cur.execute("UPDATE prediction_runs SET status='partial',finished_at=now(),metrics=%s,error=%s WHERE id=%s",
                                 (Jsonb(metrics), str(exc)[:4000], run_id))
@@ -956,11 +1031,13 @@ def main() -> int:
                 return 1
             prediction = create_predictions(conn, board, indexes)
             try:
+                betfan_catalog = sync_daily_catalog(conn)
                 betfan = sync_selected_predictions(conn)
             except Exception as betfan_exc:
                 conn.rollback()
+                betfan_catalog = {"error": str(betfan_exc)}
                 betfan = {"error": str(betfan_exc)}
-                LOG.warning("BETFAN discovery failed; strategy bets requiring new quotes will be skipped: %s", betfan_exc)
+                LOG.warning("BETFAN catalog/discovery failed; strategy bets requiring new quotes will be skipped: %s", betfan_exc)
             try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
@@ -969,7 +1046,7 @@ def main() -> int:
             cleanup = cleanup_expired_predictions(conn)
             strategy = run_strategy_cycle(conn, mto_alerts)
             website = export_website_data(conn, mto_alerts)
-            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "betfan": betfan, "strategy": strategy, "cleanup": cleanup, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
+            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "betfan_catalog": betfan_catalog, "betfan": betfan, "strategy": strategy, "cleanup": cleanup, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
             with conn.cursor() as cur:
                 cur.execute("UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s", (Jsonb(metrics),run_id))
             conn.commit()

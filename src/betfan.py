@@ -13,6 +13,7 @@ import time
 import unicodedata
 from pathlib import Path
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -514,6 +515,132 @@ def sync_selected_predictions(conn, *, only_unmapped: bool = False) -> dict:
         conn.commit()
     return {"selected": len(predictions), "matched": matched,
             "quotes_changed": changed, "unmatched": unmatched}
+
+
+
+def _is_doubles_event(event: dict) -> bool:
+    names = _participants(event)
+    event_name = str(event.get("eventName") or event.get("name") or "")
+    return any("/" in name for name in names) or "/" in event_name
+
+
+def _catalog_event_date(event: dict):
+    start = _event_start(event)
+    return start.astimezone(ZoneInfo("Europe/Warsaw")).date() if start else None
+
+
+def sync_daily_catalog(conn) -> dict:
+    """Persist all singles events and every market/outcome for today and tomorrow."""
+    today = datetime.now(ZoneInfo("Europe/Warsaw")).date()
+    target_dates = {today, today.fromordinal(today.toordinal() + 1)}
+    stats = {"categories": 0, "listed_events": 0, "date_events": 0,
+             "doubles_skipped": 0, "events_saved": 0, "markets_saved": 0,
+             "outcomes_saved": 0, "odds_changed": 0, "details_failed": 0}
+    with conn.cursor() as cur:
+        for category_name, category_id in CATEGORIES.items():
+            payload = _request_json(f"/api/v1/market/categories/{category_id}/events")
+            events = _events_from_payload(payload)
+            stats["categories"] += 1
+            stats["listed_events"] += len(events)
+            LOG.info("BETFAN catalog category=%s id=%s listed_events=%d", category_name, category_id, len(events))
+            for listed in events:
+                if _is_doubles_event(listed):
+                    stats["doubles_skipped"] += 1
+                    continue
+                if _catalog_event_date(listed) not in target_dates:
+                    continue
+                if len(_participants(listed)) != 2:
+                    continue
+                stats["date_events"] += 1
+                event_id = int(listed["eventId"])
+                try:
+                    details = _request_json(f"/api/v1/market/events/{event_id}")
+                    event = ((details.get("data") or {}).get("event") or {})
+                    if not event:
+                        raise RuntimeError("event detail response has no data.event")
+                    names = _participants(event)
+                    if _is_doubles_event(event) or len(names) != 2:
+                        stats["doubles_skipped"] += 1
+                        continue
+                    event_start = _event_start(event) or _event_start(listed)
+                    event_date = _catalog_event_date(event) or _catalog_event_date(listed)
+                    if event_date not in target_dates:
+                        continue
+                    cur.execute(
+                        """INSERT INTO betfan_catalog_events
+                           (event_id,category_id,event_name,event_start,event_date,participants,raw_payload,first_seen_at,last_seen_at)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,now(),now())
+                           ON CONFLICT(event_id) DO UPDATE SET category_id=EXCLUDED.category_id,
+                           event_name=EXCLUDED.event_name,event_start=EXCLUDED.event_start,
+                           event_date=EXCLUDED.event_date,participants=EXCLUDED.participants,
+                           raw_payload=EXCLUDED.raw_payload,last_seen_at=now()""",
+                        (event_id,category_id,event.get("eventName") or listed.get("eventName"),
+                         event_start,event_date,Jsonb(names),Jsonb(event)))
+                    stats["events_saved"] += 1
+                    for game in event.get("games") or []:
+                        game_id = int(game.get("gameId") or 0)
+                        if not game_id:
+                            continue
+                        cur.execute(
+                            """INSERT INTO betfan_catalog_markets
+                               (game_id,event_id,game_name,game_type,argument,market_status,raw_payload,updated_at)
+                               VALUES (%s,%s,%s,%s,%s,%s,%s,now())
+                               ON CONFLICT(game_id) DO UPDATE SET event_id=EXCLUDED.event_id,
+                               game_name=EXCLUDED.game_name,game_type=EXCLUDED.game_type,
+                               argument=EXCLUDED.argument,market_status=EXCLUDED.market_status,
+                               raw_payload=EXCLUDED.raw_payload,updated_at=now()""",
+                            (game_id,event_id,game.get("gameName"),
+                             str(game.get("gameType")) if game.get("gameType") is not None else None,
+                             str(game.get("argument")) if game.get("argument") is not None else None,
+                             str(game.get("status")) if game.get("status") is not None else None,Jsonb(game)))
+                        stats["markets_saved"] += 1
+                        for outcome in game.get("outcomes") or []:
+                            outcome_id = int(outcome.get("outcomeId") or 0)
+                            if not outcome_id:
+                                continue
+                            try:
+                                odds = float(outcome.get("outcomeOdds")) if outcome.get("outcomeOdds") is not None else None
+                            except (TypeError,ValueError):
+                                odds = None
+                            status = str(outcome.get("status")) if outcome.get("status") is not None else None
+                            cur.execute(
+                                """INSERT INTO betfan_catalog_outcomes
+                                   (outcome_id,event_id,game_id,outcome_name,outcome_status,odds,raw_payload,updated_at)
+                                   VALUES (%s,%s,%s,%s,%s,%s,%s,now())
+                                   ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,
+                                   game_id=EXCLUDED.game_id,outcome_name=EXCLUDED.outcome_name,
+                                   outcome_status=EXCLUDED.outcome_status,odds=EXCLUDED.odds,
+                                   raw_payload=EXCLUDED.raw_payload,updated_at=now()""",
+                                (outcome_id,event_id,game_id,str(outcome.get("outcomeName") or ""),
+                                 status,odds,Jsonb(outcome)))
+                            stats["outcomes_saved"] += 1
+                            if odds is not None and odds > 1:
+                                cur.execute("SELECT odds FROM betfan_catalog_odds_current WHERE outcome_id=%s",(outcome_id,))
+                                prev=cur.fetchone()
+                                changed=prev is None or float(prev["odds"]) != odds
+                                cur.execute(
+                                    """INSERT INTO betfan_catalog_odds_current
+                                       (outcome_id,event_id,game_id,odds,observed_at,last_seen_at)
+                                       VALUES (%s,%s,%s,%s,now(),now())
+                                       ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,
+                                       game_id=EXCLUDED.game_id,odds=EXCLUDED.odds,
+                                       observed_at=CASE WHEN betfan_catalog_odds_current.odds IS DISTINCT FROM EXCLUDED.odds
+                                       THEN now() ELSE betfan_catalog_odds_current.observed_at END,last_seen_at=now()""",
+                                    (outcome_id,event_id,game_id,odds))
+                                if changed:
+                                    cur.execute(
+                                        """INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at)
+                                           VALUES (%s,%s,%s,%s,now())""",(outcome_id,event_id,game_id,odds))
+                                    stats["odds_changed"] += 1
+                            else:
+                                cur.execute("DELETE FROM betfan_catalog_odds_current WHERE outcome_id=%s",(outcome_id,))
+                    time.sleep(0.08)
+                except Exception as exc:
+                    stats["details_failed"] += 1
+                    LOG.warning("BETFAN catalog event %s failed: %s",event_id,exc)
+        conn.commit()
+    LOG.info("BETFAN full catalog sync: %s",json.dumps(stats,ensure_ascii=False))
+    return stats
 
 
 def refresh_stored_outcomes(conn) -> dict:

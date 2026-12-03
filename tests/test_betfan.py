@@ -1,6 +1,6 @@
 import unittest
 
-from src.betfan import _events_from_payload, _select_markets, normalize_name
+from src.betfan import _events_from_payload, _is_doubles_event, _select_markets, normalize_name
 
 
 class BetfanParserTests(unittest.TestCase):
@@ -60,6 +60,10 @@ class BetfanParserTests(unittest.TestCase):
             prediction,
         )
         self.assertNotIn("zeus", markets)
+
+    def test_doubles_are_detected_by_slash(self):
+        self.assertTrue(_is_doubles_event({"eventName": "Player One / Player Two", "participants": [{"participantName": "Player One"}, {"participantName": "Player Two"}]}))
+        self.assertFalse(_is_doubles_event({"eventName": "Player One - Player Two", "participants": [{"participantName": "Player One"}, {"participantName": "Player Two"}]}))
 
     def test_category_event_envelope(self):
         rows = _events_from_payload({"data": {"events": [{"eventId": 1}, {"eventId": 2}]}})

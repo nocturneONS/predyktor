@@ -187,6 +187,41 @@ CREATE TABLE IF NOT EXISTS betfan_odds_history (
 CREATE INDEX IF NOT EXISTS betfan_odds_history_prediction_idx
     ON betfan_odds_history(prediction_id,strategy,observed_at DESC);
 
+
+-- Full BETFAN daily tennis catalogue, independent of PREDYKTOR predictions.
+CREATE TABLE IF NOT EXISTS betfan_catalog_events (
+ event_id BIGINT PRIMARY KEY, category_id INTEGER NOT NULL, event_name TEXT,
+ event_start TIMESTAMPTZ, event_date DATE NOT NULL, participants JSONB NOT NULL DEFAULT '[]'::jsonb,
+ raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb, first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS betfan_catalog_events_date_idx ON betfan_catalog_events(event_date,category_id);
+CREATE TABLE IF NOT EXISTS betfan_catalog_markets (
+ game_id BIGINT PRIMARY KEY, event_id BIGINT NOT NULL REFERENCES betfan_catalog_events(event_id) ON DELETE CASCADE,
+ game_name TEXT, game_type TEXT, argument TEXT, market_status TEXT,
+ raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS betfan_catalog_markets_event_idx ON betfan_catalog_markets(event_id,game_type);
+CREATE TABLE IF NOT EXISTS betfan_catalog_outcomes (
+ outcome_id BIGINT PRIMARY KEY, event_id BIGINT NOT NULL REFERENCES betfan_catalog_events(event_id) ON DELETE CASCADE,
+ game_id BIGINT NOT NULL REFERENCES betfan_catalog_markets(game_id) ON DELETE CASCADE,
+ outcome_name TEXT NOT NULL, outcome_status TEXT, odds NUMERIC(12,4),
+ raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS betfan_catalog_outcomes_event_idx ON betfan_catalog_outcomes(event_id,game_id);
+CREATE TABLE IF NOT EXISTS betfan_catalog_odds_current (
+ outcome_id BIGINT PRIMARY KEY REFERENCES betfan_catalog_outcomes(outcome_id) ON DELETE CASCADE,
+ event_id BIGINT NOT NULL REFERENCES betfan_catalog_events(event_id) ON DELETE CASCADE,
+ game_id BIGINT NOT NULL REFERENCES betfan_catalog_markets(game_id) ON DELETE CASCADE,
+ odds NUMERIC(12,4) NOT NULL CHECK (odds > 1), observed_at TIMESTAMPTZ NOT NULL,last_seen_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS betfan_catalog_odds_event_idx ON betfan_catalog_odds_current(event_id,game_id);
+CREATE TABLE IF NOT EXISTS betfan_catalog_odds_history (
+ id BIGSERIAL PRIMARY KEY, outcome_id BIGINT NOT NULL,event_id BIGINT NOT NULL,game_id BIGINT NOT NULL,
+ odds NUMERIC(12,4) NOT NULL CHECK (odds > 1),observed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS betfan_catalog_odds_history_outcome_idx ON betfan_catalog_odds_history(outcome_id,observed_at DESC);
+
 CREATE TABLE IF NOT EXISTS betfan_player_aliases (
     alias_norm TEXT PRIMARY KEY,
     alias_display TEXT NOT NULL,
