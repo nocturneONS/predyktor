@@ -65,6 +65,27 @@ class BetfanParserTests(unittest.TestCase):
         rows = _events_from_payload({"data": {"events": [{"eventId": 1}, {"eventId": 2}]}})
         self.assertEqual([x["eventId"] for x in rows], [1, 2])
 
+    def test_category_events_nested_in_unknown_wrapper(self):
+        payload = {
+            "code": 200,
+            "isError": False,
+            "data": {
+                "category": {"id": 1238, "payload": {
+                    "blocks": [{"content": {"fixtures": [
+                        {"eventId": 43851096, "eventName": "Oceane Dodin - Mina Hodzic"},
+                        {"eventId": 43851097, "eventName": "Other Match"},
+                    ]}}]
+                }}
+            },
+        }
+        rows = _events_from_payload(payload)
+        self.assertEqual({row["eventId"] for row in rows}, {43851096, 43851097})
+
+    def test_category_events_deduplicated_by_event_id(self):
+        event = {"eventId": 123, "eventName": "A - B"}
+        rows = _events_from_payload({"data": {"primary": event, "duplicate": dict(event)}})
+        self.assertEqual(len(rows), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
