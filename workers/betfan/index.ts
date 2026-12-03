@@ -3,7 +3,7 @@ import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
 
 export interface Env {
-  BETFAN_SYNC: { create(options: { id: string; params: Record<string, unknown> }): Promise<{ id: string }> };
+  BETFAN_SYNC?: { create(options: { id: string; params: Record<string, unknown> }): Promise<{ id: string }> };
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
@@ -374,6 +374,7 @@ export default {
       return;
     }
     const id = `betfan-${controller.scheduledTime}`;
+    if (!env.BETFAN_SYNC) throw new Error("BETFAN_SYNC Workflow binding is not configured");
     ctx.waitUntil(env.BETFAN_SYNC.create({
       id,
       params: { trigger: "cron", scheduled_time: controller.scheduledTime },
