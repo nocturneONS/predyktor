@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS strategy_bets (
     model_probability_a DOUBLE PRECISION NOT NULL,
     market_probability_a DOUBLE PRECISION NOT NULL,
     odds NUMERIC(12,4) NOT NULL,
-    odds_source TEXT NOT NULL DEFAULT 'betfan',
+    odds_source TEXT NOT NULL DEFAULT 'legacy',
     odds_snapshot_at TIMESTAMPTZ,
     market_key TEXT,
     selection_key TEXT,
@@ -217,7 +217,7 @@ CREATE TABLE IF NOT EXISTS betfan_alias_review (
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS betfan_event_id BIGINT;
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS betfan_odds JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS betfan_updated_at TIMESTAMPTZ;
-ALTER TABLE strategy_bets ADD COLUMN IF NOT EXISTS odds_source TEXT NOT NULL DEFAULT 'betfan';
+ALTER TABLE strategy_bets ADD COLUMN IF NOT EXISTS odds_source TEXT NOT NULL DEFAULT 'legacy';
 ALTER TABLE strategy_bets ADD COLUMN IF NOT EXISTS odds_snapshot_at TIMESTAMPTZ;
 ALTER TABLE strategy_bets ADD COLUMN IF NOT EXISTS market_key TEXT;
 ALTER TABLE strategy_bets ADD COLUMN IF NOT EXISTS selection_key TEXT;
