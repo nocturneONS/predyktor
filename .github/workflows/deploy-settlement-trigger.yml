@@ -1,6 +1,13 @@
 name: Deploy consolidated settlement scheduler
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "workers/settlement-trigger/**"
+      - "wrangler.settlement-trigger.toml"
+      - ".github/workflows/deploy-settlement-trigger.yml"
   workflow_dispatch:
 
 permissions:
