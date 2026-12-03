@@ -73,3 +73,8 @@ Workflow `.github/workflows/player-registry-backfill.yml` uruchamia
 `scripts/backfill_player_registry.py` na archiwach ATP, WTA, Challenger i kwalifikacji.
 Najpierw można uruchomić go z `dry_run=true`, a następnie z `dry_run=false`
 aby uzupełnić brakujące profile oraz metadane (kraj, ręka, wzrost).
+
+Uruchomienie z GitHub Actions jest dostępne przez workflow
+`.github/workflows/efortuna-fixture-refresh.yml` (Run workflow → podaj
+`fixture_slug`, opcjonalnie `source_url`). Workflow zapisuje kursy i historię
+do wspólnych tabel TENIS; nie publikuje jeszcze osobnego eksportu frontendu.
