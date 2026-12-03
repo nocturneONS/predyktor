@@ -30,7 +30,23 @@ SELECT
         jsonb_build_object(
             'odds', o.odds::double precision,
             'previous_odds', o.previous_odds::double precision,
-            'updated_at', o.updated_at
+            'updated_at', o.updated_at,
+            'history', COALESCE((
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'odds', history_row.odds::double precision,
+                        'updated_at', history_row.observed_at
+                    )
+                    ORDER BY history_row.observed_at DESC
+                )
+                FROM (
+                    SELECT odds, observed_at
+                    FROM tennis_event_odds_history
+                    WHERE outcome_id = o.id
+                    ORDER BY observed_at DESC
+                    LIMIT 5
+                ) AS history_row
+            ), '[]'::jsonb)
         )
     ) AS odds
 FROM tennis_event_provider_ids ep
