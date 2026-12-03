@@ -1,21 +1,36 @@
-// Deployment verification branch: preserve both legacy dispatch minutes under one Cron Trigger.
+// One account-level Cron Trigger dispatches settlement, Pages and periodic postprocess jobs.
 const API_VERSION = "2022-11-28";
 
 const TARGETS = {
   settlement: { owner: "nocturneONS", repository: "predyktor", workflow: "predyktor-settlement.yml", minute: 15 },
   pages: { owner: "nocturneONS", repository: "predyktor-www", workflow: "pages-refresh.yml", minute: 30 },
+  postprocess: { owner: "nocturneONS", repository: "predyktor", workflow: "predyktor-postprocess.yml", minute: 10 },
 } as const;
 
 export function selectTarget(scheduledTime: number) {
-  const minute = new Date(scheduledTime).getUTCMinutes();
-  return Object.values(TARGETS).find((target) => target.minute === minute) ?? null;
+  const date = new Date(scheduledTime);
+  const minute = date.getUTCMinutes();
+  const hour = date.getUTCHours();
+  if (minute === 10) return hour % 4 === 1 ? TARGETS.postprocess : null;
+  if (minute === 15) return TARGETS.settlement;
+  if (minute === 30) return TARGETS.pages;
+  return null;
 }
 
 export default {
   async scheduled(controller: ScheduledController, env: { GITHUB_TOKEN?: string }): Promise<void> {
     const scheduledAt = new Date(controller.scheduledTime).toISOString();
     const target = selectTarget(controller.scheduledTime);
-    if (!target) throw new Error(`Unknown settlement trigger minute: ${new Date(controller.scheduledTime).getUTCMinutes()}`);
+    if (!target) {
+      console.log(JSON.stringify({
+        event: "scheduler_noop",
+        cron: controller.cron,
+        scheduledAt,
+        minute: new Date(controller.scheduledTime).getUTCMinutes(),
+        hour: new Date(controller.scheduledTime).getUTCHours(),
+      }));
+      return;
+    }
     if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN secret is not configured");
 
     const endpoint = `https://api.github.com/repos/${target.owner}/${target.repository}/actions/workflows/${target.workflow}/dispatches`;
