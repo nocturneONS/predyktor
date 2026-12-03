@@ -13,6 +13,7 @@ on:
     branches:
       - "feat/betfan-worker-staging-rollout"
       - "feature/provider-workflows-migration"
+      - "feature/provider-workflows-migration"
     paths:
       - "workers/**"
       - "wrangler*.toml"
