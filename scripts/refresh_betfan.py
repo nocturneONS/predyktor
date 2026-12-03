@@ -29,6 +29,7 @@ def main() -> int:
         try:
             mto_alerts = refresh_mto_alerts(conn)
         except Exception as exc:
+            conn.rollback()
             logging.warning("MTO refresh failed: %s", exc)
             mto_alerts = {}
         strategy = run_strategy_cycle(conn, mto_alerts)
