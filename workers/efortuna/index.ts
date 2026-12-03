@@ -375,40 +375,6 @@ export default {
       if (url.pathname === "/sync") {
         return json({ error: "scheduled_only", detail: "Production writes are performed by the Cloudflare Cron Trigger" }, 403);
       }
-      if (false && url.pathname === "/sync") {
-        const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
-        const filters = [...new Set(raw.split(",").map((v) => v.trim()).filter(Boolean))];
-        if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
-          return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
-        }
-        const discovered = await discover(filters);
-        const fixtures = discovered.fixtures;
-        const marketsByFixture = new Map<string, any[]>();
-        for (const [index, fixture] of fixtures.entries()) {
-          console.log(JSON.stringify({ event: "efortuna_markets_progress", index: index + 1, total: fixtures.length, fixture_id: String(fixture.id) }));
-          marketsByFixture.set(String(fixture.id), await fetchMarkets(String(fixture.id)));
-        }
-        const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-        try {
-          await client.connect();
-          const saved = await syncFixtures(client, fixtures, marketsByFixture);
-          return json({
-            service: "predyktor-efortuna-ingest",
-            mode: env.PROVIDER_MODE,
-            write_enabled: true,
-            discovery: discovered.stats,
-            fixtures_processed: saved.length,
-            totals: saved.reduce((acc, row) => ({
-              markets_saved: acc.markets_saved + row.markets_saved,
-              outcomes_saved: acc.outcomes_saved + row.outcomes_saved,
-              odds_changed: acc.odds_changed + row.odds_changed,
-            }), { markets_saved: 0, outcomes_saved: 0, odds_changed: 0 }),
-            results: saved,
-          });
-        } finally {
-          await client.end();
-        }
-      }
       return json({ error: "not_found", endpoints: ["/health", "/probe-tournament", "/probe-markets", "/discover", "/preview", "/dry-run", "/sync"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : String(error) }, 502);
