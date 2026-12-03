@@ -1,0 +1,38 @@
+name: Cloudflare Workers validation
+
+on:
+  pull_request:
+    paths:
+      - "workers/**"
+      - "wrangler*.toml"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+  push:
+    branches:
+      - "feat/cloudflare-provider-ingestion"
+    paths:
+      - "workers/**"
+      - "wrangler*.toml"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-efortuna-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: TypeScript validation
+        run: npx tsc --noEmit
+      - name: Cloudflare bundle validation
+        run: npx wrangler deploy --dry-run --config wrangler.efortuna.toml
