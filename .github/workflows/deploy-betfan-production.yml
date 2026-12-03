@@ -1,6 +1,11 @@
 name: Deploy BETFAN Worker (production)
 
 on:
+  push:
+    branches:
+      - feat/betfan-worker-staging-rollout
+    paths:
+      - ".github/workflows/deploy-betfan-production.yml"
   workflow_dispatch:
     inputs:
       confirm_production:
@@ -18,7 +23,7 @@ concurrency:
 
 jobs:
   deploy-betfan-production:
-    if: inputs.confirm_production == true
+    if: github.event_name == 'push' || inputs.confirm_production == true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
