@@ -150,7 +150,7 @@ CREATE INDEX IF NOT EXISTS betfan_events_event_idx ON betfan_events(event_id);
 
 CREATE TABLE IF NOT EXISTS betfan_market_outcomes (
     prediction_id BIGINT NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
-    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera')),
+    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera','winner_a','winner_b')),
     market_key TEXT NOT NULL,
     event_id BIGINT NOT NULL,
     game_id BIGINT NOT NULL,
@@ -164,7 +164,7 @@ CREATE INDEX IF NOT EXISTS betfan_market_outcomes_outcome_idx
 
 CREATE TABLE IF NOT EXISTS betfan_odds_current (
     prediction_id BIGINT NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
-    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera')),
+    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera','winner_a','winner_b')),
     event_id BIGINT NOT NULL,
     game_id BIGINT NOT NULL,
     outcome_id BIGINT NOT NULL,
@@ -177,7 +177,7 @@ CREATE TABLE IF NOT EXISTS betfan_odds_current (
 CREATE TABLE IF NOT EXISTS betfan_odds_history (
     id BIGSERIAL PRIMARY KEY,
     prediction_id BIGINT NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
-    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera')),
+    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera','winner_a','winner_b')),
     event_id BIGINT NOT NULL,
     game_id BIGINT NOT NULL,
     outcome_id BIGINT NOT NULL,
