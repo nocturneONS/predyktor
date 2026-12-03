@@ -36,6 +36,37 @@ def _participant_fields(participant: Any) -> tuple[str, str | None, str | None]:
     return name, player_id, str(slug).strip() if slug else None
 
 
+def _initial_surname_key(value: str) -> tuple[str, str] | None:
+    parts = normalize_player_name(value).split()
+    if len(parts) != 2:
+        return None
+    # Provider formats include both "C. Gauff" and "Gauff C.".
+    if len(parts[0]) == 1:
+        return parts[0], parts[1]
+    if len(parts[1]) == 1:
+        return parts[1], parts[0]
+    return None
+
+
+def _initial_surname_candidates(cur, name: str) -> list[str]:
+    key = _initial_surname_key(name)
+    if not key:
+        return []
+    initial, surname = key
+    cur.execute(
+        """SELECT id, normalized_name FROM tennis_players
+           WHERE split_part(normalized_name, ' ',
+                 array_length(string_to_array(normalized_name, ' '), 1))=%s""",
+        (surname,),
+    )
+    candidates = []
+    for row in cur.fetchall():
+        parts = str(row["normalized_name"] or "").split()
+        if len(parts) >= 2 and parts[0][:1] == initial:
+            candidates.append(str(row["id"]))
+    return sorted(set(candidates))
+
+
 def upsert_player(
     cur,
     name: str,
@@ -82,14 +113,19 @@ def upsert_player(
         candidates = sorted({str(row["player_id"]) for row in cur.fetchall()})
         if len(candidates) == 1:
             player_id = candidates[0]
-        else:
-            cur.execute(
+        elif not candidates:
+            initial_candidates = _initial_surname_candidates(cur, display_name)
+            if len(initial_candidates) == 1:
+                player_id = initial_candidates[0]
+            else:
+                candidates = initial_candidates
+                cur.execute(
                 """INSERT INTO tennis_players(display_name, normalized_name, metadata)
                    VALUES (%s,%s,%s) RETURNING id""",
                 (display_name, normalized, Jsonb({})),
             )
-            player_id = str(cur.fetchone()["id"])
-            if len(candidates) > 1:
+                player_id = str(cur.fetchone()["id"])
+                if len(candidates) > 1:
                 cur.execute(
                     """INSERT INTO tennis_player_identity_review
                        (observed_name, normalized_name, provider, provider_player_id,
