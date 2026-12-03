@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 import unicodedata
 from pathlib import Path
 from datetime import datetime, timezone
@@ -590,20 +591,17 @@ def sync_daily_catalog(conn) -> dict:
                 summaries.append((event_id, category_id, dict(listed), names,
                                   event_start, event_date))
                 if len(names) == 2:
+                    location = _event_field(listed, "categoryName", "category_name")
                     tournament = _event_field(
                         listed, "tournamentName", "tournament", "leagueName",
                         "league", "competitionName", "parentName",
-                    )
-                    country = _event_field(
-                        listed, "countryName", "country", "country_name",
-                        "regionName", "region",
                     )
                     provisional_date = event_date or today
                     label = listed.get("eventName") or " - ".join(names)
                     cur.execute(
                         """INSERT INTO betfan_catalog_events
                            (event_id,category_id,event_name,event_start,event_date,participants,
-                            team1,team2,tournament_name,country,raw_payload,first_seen_at,last_seen_at)
+                            team1,team2,tournament_name,location,raw_payload,first_seen_at,last_seen_at)
                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now(),now())
                            ON CONFLICT(event_id) DO UPDATE SET category_id=EXCLUDED.category_id,
                            event_name=COALESCE(EXCLUDED.event_name,betfan_catalog_events.event_name),
@@ -612,21 +610,33 @@ def sync_daily_catalog(conn) -> dict:
                            team1=COALESCE(EXCLUDED.team1,betfan_catalog_events.team1),
                            team2=COALESCE(EXCLUDED.team2,betfan_catalog_events.team2),
                            tournament_name=COALESCE(EXCLUDED.tournament_name,betfan_catalog_events.tournament_name),
-                           country=COALESCE(EXCLUDED.country,betfan_catalog_events.country),
+                           location=COALESCE(EXCLUDED.location,betfan_catalog_events.location),
                            raw_payload=EXCLUDED.raw_payload,last_seen_at=now()""",
                         (event_id,category_id,label,event_start,provisional_date,Jsonb(names),
-                         names[0],names[1],tournament,country,Jsonb(listed)),
+                         names[0],names[1],tournament,location,Jsonb(listed)),
                     )
                     stats["events_saved"] += 1
         conn.commit()
 
-    # Phase 2: details are fetched with a short timeout and no retry. A single
-    # unavailable match can never hold the whole category or workflow indefinitely.
-    for event_id, category_id, listed, summary_names, summary_start, summary_date in summaries:
+    # Phase 2: fetch details concurrently. Serial requests made Challenger wait
+    # minutes; bounded concurrency keeps one slow event from blocking the category.
+    def fetch_detail(item):
+        event_id, category_id, listed, summary_names, summary_start, summary_date = item
+        LOG.info("BETFAN detail start event_id=%s category_id=%s", event_id, category_id)
         try:
-            details = _request_json(
-                f"/api/v1/market/events/{event_id}", timeout=8, retries=0
-            )
+            payload = _request_json(f"/api/v1/market/events/{event_id}", timeout=8, retries=0)
+            return item, payload, None
+        except Exception as exc:
+            return item, None, exc
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        detail_results = list(executor.map(fetch_detail, summaries))
+
+    for item, details, fetch_error in detail_results:
+        event_id, category_id, listed, summary_names, summary_start, summary_date = item
+        try:
+            if fetch_error:
+                raise fetch_error
             event = ((details.get("data") or {}).get("event") or {})
             if not event:
                 raise RuntimeError("event detail response has no data.event")
@@ -649,8 +659,9 @@ def sync_daily_catalog(conn) -> dict:
                                        "competitionName","parentName")
                           or _event_field(listed,"tournamentName","tournament","leagueName","league",
                                           "competitionName","parentName"))
-            country = (_event_field(event,"countryName","country","country_name","regionName","region")
-                       or _event_field(listed,"countryName","country","country_name","regionName","region"))
+            location = (_event_field(event,"categoryName","category_name")
+                        or _event_field(listed,"categoryName","category_name"))
+            tournament = tournament or location
             event_name = event.get("eventName") or listed.get("eventName") or " - ".join(names)
             with conn.cursor() as cur:
                 cur.execute(
@@ -666,7 +677,7 @@ def sync_daily_catalog(conn) -> dict:
                        country=COALESCE(EXCLUDED.country,betfan_catalog_events.country),
                        raw_payload=EXCLUDED.raw_payload,last_seen_at=now()""",
                     (event_id,category_id,event_name,event_start,event_date,Jsonb(names),
-                     names[0],names[1],tournament,country,Jsonb(event)),
+                     names[0],names[1],tournament,location,Jsonb(event)),
                 )
                 for game in event.get("games") or []:
                     game_id=int(game.get("gameId") or 0)
