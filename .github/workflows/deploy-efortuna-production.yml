@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install dependencies
-        run: npm ci
+        run: npm install
       - name: Validate TypeScript and tests
         run: |
           npx tsc --noEmit
