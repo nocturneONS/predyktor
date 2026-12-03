@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feat/betfan-worker-staging-rollout
+      - main
     paths:
       - "workers/betfan/**"
       - "wrangler.betfan.toml"
