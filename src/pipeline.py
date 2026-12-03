@@ -154,7 +154,9 @@ def classify_match(match: dict) -> tuple[str, str] | None:
         return None
     if re.search(r"\bchallenger\b|\bchallengers\b", value):
         return "CHALLENGER", "ATP_CHALLENGER"
-    if re.search(r"\bwta\b|\bwta\s*125\b", value):
+    if re.search(r"\bwta\s*[- ]?125\b", value):
+        return "WTA", "WTA_125"
+    if re.search(r"\bwta\b", value):
         return "WTA", "WTA_TOUR"
     if re.search(r"\batp\b", value):
         return "ATP", "ATP_TOUR"
