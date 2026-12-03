@@ -45,5 +45,8 @@ jobs:
           jq -e '.database.connected == true and .mode == "dry-run"' /tmp/health.json
           # Single sequential read-only provider + database dry-run. No retries: a provider
           # block must stop the run rather than multiply upstream traffic.
-          curl --max-time 1500 -fsS "$BASE_URL/dry-run?time_filters=today,tomorrow" -o /tmp/dry-run.json
+          HTTP_STATUS="$(curl --max-time 1500 -sS -w '%{http_code}' "$BASE_URL/dry-run?time_filters=today,tomorrow" -o /tmp/dry-run.json)"
+          echo "eFortuna staging dry-run HTTP $HTTP_STATUS"
+          jq '{error,service,mode,dry_run,database_access,discovery,totals,truncated}' /tmp/dry-run.json || cat /tmp/dry-run.json
+          test "$HTTP_STATUS" = "200"
           jq -e '.dry_run == true and .database_access == "read_only" and .write_enabled == false and .truncated == false' /tmp/dry-run.json
