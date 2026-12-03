@@ -939,7 +939,7 @@ def main() -> int:
                     mto_alerts = {}
                     LOG.warning("MTO source unavailable; strategy backfill will not apply MTO exclusions: %s", mto_exc)
                 try:
-                    betfan = sync_selected_predictions(conn)
+                    betfan = sync_selected_predictions(conn, only_unmapped=True)
                 except Exception as betfan_exc:
                     conn.rollback()
                     betfan = {"error": str(betfan_exc)}
