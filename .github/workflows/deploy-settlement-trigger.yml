@@ -10,7 +10,7 @@ on:
       - "wrangler.settlement-trigger.toml"
       - ".github/workflows/deploy-settlement-trigger.yml"
   pull_request:
-    types: [closed]
+    types: [opened, synchronize]
     branches: [main]
     paths:
       - "workers/settlement-trigger/**"
@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   deploy-settlement-trigger:
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.ref == 'feat/settlement-cron-deploy'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
