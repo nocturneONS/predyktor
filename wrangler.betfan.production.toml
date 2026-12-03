@@ -15,5 +15,18 @@ id = "16702b5fd9fa453693895cdb3b3e0a29"
 PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
 
-[triggers]
-crons = ["50 */3 * * *"]
+[[workflows]]
+name = "predyktor-betfan-sync"
+binding = "BETFAN_SYNC"
+class_name = "BetfanIngestWorkflow"
+schedules = ["50 */4 * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
