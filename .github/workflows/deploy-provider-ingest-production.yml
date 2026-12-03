@@ -1,6 +1,15 @@
 name: Deploy combined provider Worker (production)
 
 on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+    paths:
+      - "workers/provider-ingest/**"
+      - "workers/betfan/**"
+      - "workers/efortuna/**"
+      - "wrangler.provider-ingest.production.toml"
+      - ".github/workflows/deploy-provider-ingest-production.yml"
   workflow_dispatch:
     inputs:
       confirm_production:
@@ -18,7 +27,7 @@ concurrency:
 
 jobs:
   deploy-provider-ingest-production:
-    if: inputs.confirm_production == true
+    if: (github.event_name == 'pull_request' && github.event.pull_request.merged == true) || inputs.confirm_production == true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
