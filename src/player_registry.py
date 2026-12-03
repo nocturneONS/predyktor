@@ -96,7 +96,7 @@ def upsert_player(
                         candidate_player_ids, source_context)
                        VALUES (%s,%s,%s,%s,%s,%s)""",
                     (display_name, normalized, provider, provider_player_id,
-                     candidates, Jsonb(metadata or {})),
+                     Jsonb(candidates), Jsonb(metadata or {})),
                 )
 
     if provider_player_id:
