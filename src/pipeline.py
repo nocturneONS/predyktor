@@ -934,7 +934,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
             "category_name": category_labels.get(event["category_id"], "Tenis"),
             "tour": category_labels.get(event["category_id"], "Tenis"),
             "event_name": event.get("event_name"),
-            "tournament_name": event.get("event_name"),
+            "tournament_name": event.get("raw_payload", {}).get("tournamentName") or event.get("raw_payload", {}).get("leagueName") or event.get("raw_payload", {}).get("parentName") or category_labels.get(event["category_id"], "Tenis"),
             "event_start": event_start.isoformat() if hasattr(event_start, "isoformat") else event_start,
             "event_date": event_date.isoformat() if hasattr(event_date, "isoformat") else event_date,
             "participants": participants,
