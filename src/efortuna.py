@@ -98,6 +98,97 @@ def fetch_tournaments(time_filter: str = "today") -> dict:
     )
 
 
+
+MATCH_CATEGORY_SLUGS = {"atp", "wta", "wta-125-x", "atp-challenger"}
+
+
+def fetch_tournament_matches(tournament_id: str, time_filter: str = "today") -> dict:
+    """Fetch the fixture list for one tournament and one supported date filter."""
+    allowed = {"today", "tomorrow"}
+    if time_filter not in allowed:
+        raise ValueError(f"Unsupported eFortuna match time filter: {time_filter}")
+    payload = _request_json(
+        f"/offer/structure/api/v1_0/tournament/{quote(str(tournament_id), safe=':')}/matches"
+        f"?timeFilter={quote(time_filter)}"
+    )
+    if not isinstance(payload, dict) or not isinstance(payload.get("fixtures"), list):
+        raise RuntimeError(
+            f"Unexpected eFortuna tournament matches response for {tournament_id}/{time_filter}"
+        )
+    return payload
+
+
+def discover_fixtures(
+    time_filters: tuple[str, ...] = ("today", "tomorrow"),
+    category_slugs: set[str] | None = None,
+) -> dict:
+    """Discover active prematch singles fixtures from the requested tennis categories.
+
+    The catalogue is fetched separately for each date filter. Each tournament's
+    matches endpoint is then queried using the same filter. Provider fixture IDs
+    are deduplicated across filters before any market requests are made.
+    """
+    categories = category_slugs or MATCH_CATEGORY_SLUGS
+    discovered: dict[str, dict] = {}
+    stats = {
+        "catalogues": 0,
+        "tournaments_seen": 0,
+        "tournaments_queried": 0,
+        "tournaments_without_match_feature": 0,
+        "doubles_tournaments_skipped": 0,
+        "fixtures_seen": 0,
+        "fixtures_skipped": 0,
+    }
+
+    for time_filter in time_filters:
+        if time_filter not in {"today", "tomorrow"}:
+            raise ValueError(f"Unsupported eFortuna match time filter: {time_filter}")
+        catalogue = fetch_tournaments(time_filter)
+        stats["catalogues"] += 1
+        tournaments = catalogue.get("tournaments") or []
+        for tournament in tournaments:
+            if not isinstance(tournament, dict):
+                continue
+            stats["tournaments_seen"] += 1
+            if tournament.get("categorySeoName") not in categories:
+                continue
+            if "MATCHES" not in (tournament.get("features") or []):
+                stats["tournaments_without_match_feature"] += 1
+                continue
+            if time_filter not in (tournament.get("filters") or []):
+                continue
+            slug = str(tournament.get("seoName") or "").casefold()
+            name = str(tournament.get("name") or "").casefold()
+            if "debel" in slug or "doubles" in slug or "debel" in name or "doubles" in name:
+                stats["doubles_tournaments_skipped"] += 1
+                continue
+            tournament_id = tournament.get("id")
+            if not tournament_id:
+                continue
+
+            stats["tournaments_queried"] += 1
+            match_payload = fetch_tournament_matches(str(tournament_id), time_filter)
+            for fixture in match_payload.get("fixtures") or []:
+                stats["fixtures_seen"] += 1
+                if not isinstance(fixture, dict) or not fixture.get("id"):
+                    stats["fixtures_skipped"] += 1
+                    continue
+                participants = fixture.get("participants") or []
+                fixture_name = str(fixture.get("name") or "")
+                if (
+                    fixture.get("kind") != "PREMATCH"
+                    or fixture.get("status") != "ACTIVE"
+                    or fixture.get("hasMarkets") is not True
+                    or len(participants) != 2
+                    or "/" in fixture_name
+                ):
+                    stats["fixtures_skipped"] += 1
+                    continue
+                discovered.setdefault(str(fixture["id"]), fixture)
+
+    return {"fixtures": list(discovered.values()), "stats": stats}
+
+
 def _start_datetime(value) -> datetime | None:
     if value is None:
         return None
