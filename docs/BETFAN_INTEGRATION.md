@@ -20,10 +20,12 @@ WTA-125 jest wykrywane na podstawie nazwy ligi MoviOdds. W bazie nadal zachowuje
 ## API i identyfikacja wydarzeń
 
 1. `GET /api/v1/market/categories/{categoryId}/events` pobiera listę wydarzeń kategorii ATP, WTA, WTA-125 i Challenger.
-2. Katalog wybiera wydarzenia z dzisiejszą lub jutrzejszą datą w strefie `Europe/Warsaw`; deble są pomijane, gdy w nazwie wydarzenia lub uczestnika występuje `/`.
-3. Dla każdego singlowego wydarzenia pobieramy `GET /api/v1/market/events/{eventId}` i zapisujemy wszystkie `games[]` oraz wszystkie `outcomes[]` zwrócone przez API.
-4. Dopasowanie do predykcji odbywa się niezależnie, po dwóch kanonicznych ID zawodników, z kontrolą kategorii i czasu rozpoczęcia.
-5. `GET /api/v1/market/game-outcomes-data/{outcomeIds}` nadal odświeża mapowania kursów używanych przez strategie.
+2. Z listy wydarzeń zapisujemy `eventId`, czas rozpoczęcia, parę zawodników oraz dostępne metadane turnieju/kraju; deble są pomijane, gdy w nazwie meczu lub uczestnika występuje `/`.
+3. Dla singlowych wydarzeń pobieramy `GET /api/v1/market/events/{eventId}` z limitem czasu 8 s, bez automatycznych ponowień. Błąd jednego meczu nie blokuje kolejnych.
+4. Dane listy są zapisywane przed pobieraniem szczegółów, więc tablica `Nadchodzące` może wyświetlić mecze nawet wtedy, gdy część szczegółów rynków jest chwilowo niedostępna.
+5. Z odpowiedzi szczegółów zapisujemy wszystkie `games[]` i `outcomes[]`.
+6. Dopasowanie do predykcji odbywa się niezależnie, po dwóch kanonicznych ID zawodników, z kontrolą kategorii i czasu rozpoczęcia.
+7. `GET /api/v1/market/game-outcomes-data/{outcomeIds}` nadal odświeża mapowania kursów używanych przez strategie.
 
 Identyfikator na końcu adresu strony meczu jest `eventId`. Przykładowo adres kończący się na `/43851096` wskazuje wydarzenie 43851096.
 
