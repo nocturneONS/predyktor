@@ -10,6 +10,7 @@ on:
       - "wrangler.efortuna.toml"
       - "package.json"
       - ".github/workflows/deploy-efortuna-staging.yml"
+      - ".github/workflows/cloudflare-workers-validation.yml"
 
 permissions:
   contents: read
@@ -18,7 +19,6 @@ jobs:
   deploy-efortuna-staging:
     if: github.ref == 'refs/heads/feat/cloudflare-provider-ingestion'
     runs-on: ubuntu-latest
-    environment: predyktor-staging
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
