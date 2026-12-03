@@ -54,6 +54,14 @@ jobs:
         run: |
           set -euo pipefail
           BASE_URL="https://predyktor-eu-provider-probe.psz3ola4.workers.dev"
-          sleep 10
-          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE_URL/health" | tee /tmp/health.json
-          jq -e '.service == "predyktor-provider-ingest" and .database.connected == true and .mode == "write" and .write_enabled == true' /tmp/health.json
+          for attempt in $(seq 1 12); do
+            HTTP_STATUS="$(curl -sS -w '%{http_code}' "$BASE_URL/health?deploy=$GITHUB_SHA&attempt=$attempt" -o /tmp/health.json)"
+            echo "Health attempt $attempt: HTTP $HTTP_STATUS"
+            jq '{service,mode,write_enabled,database}' /tmp/health.json || cat /tmp/health.json
+            if [ "$HTTP_STATUS" = "200" ] && jq -e '.service == "predyktor-provider-ingest" and .database.connected == true and .mode == "write" and .write_enabled == true' /tmp/health.json; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Production Worker did not converge to write mode within 60 seconds"
+          exit 1
