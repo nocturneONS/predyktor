@@ -208,6 +208,109 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
     markets_saved: marketsSaved, outcomes_saved: outcomesSaved, odds_changed: oddsChanged };
 }
 
+
+export async function planSyncFixtures(client: Client, fixtures: Fixture[], marketsByFixture: Map<string, Market[]>): Promise<Row[]> {
+  const plans: Row[] = [];
+  for (const fixture of fixtures) {
+    const scheduledAt = startDate(fixture.startDatetime);
+    const playerPlans: Row[] = [];
+    const playerIds: string[] = [];
+    for (const participant of fixture.participants) {
+      const fields = participantFields(participant);
+      const normalized = normalizeName(fields.name);
+      let playerId: string | null = null;
+      let resolution = "new_player";
+      if (fields.providerId) {
+        const linked = await client.query(
+          "SELECT player_id FROM tennis_player_provider_ids WHERE provider='efortuna' AND provider_player_id=$1",
+          [fields.providerId],
+        );
+        if (linked.rowCount) {
+          playerId = String(linked.rows[0].player_id);
+          resolution = "provider_id";
+        }
+      }
+      if (!playerId) {
+        const aliases = await client.query(
+          "SELECT DISTINCT player_id FROM tennis_player_aliases WHERE normalized_alias=$1 AND status='confirmed'",
+          [normalized],
+        );
+        const ids = [...new Set(aliases.rows.map((r: Row) => String(r.player_id)))];
+        if (ids.length === 1) {
+          playerId = ids[0];
+          resolution = "exact_alias";
+        } else if (ids.length > 1) {
+          resolution = "ambiguous_new_player_review";
+        }
+      }
+      playerPlans.push({ name: fields.name, resolution, existing_player_id: playerId });
+      if (playerId) playerIds.push(playerId);
+    }
+    const providerEvent = await client.query(
+      "SELECT id,event_id FROM tennis_event_provider_ids WHERE provider='efortuna' AND provider_event_id=$1",
+      [String(fixture.id)],
+    );
+    let eventId: string | null = providerEvent.rowCount ? String(providerEvent.rows[0].event_id) : null;
+    let eventAction = eventId ? "update_existing_provider_event" : "find_or_create_event";
+    if (!eventId && playerIds.length === 2 && playerIds[0] !== playerIds[1]) {
+      const [a,b] = [...playerIds].sort();
+      const candidates = await client.query(
+        `SELECT id FROM tennis_events WHERE player_a_id=$1 AND player_b_id=$2
+         AND scheduled_at BETWEEN $3::timestamptz-interval '12 hours' AND $3::timestamptz+interval '12 hours'`,
+        [a,b,scheduledAt],
+      );
+      if (candidates.rowCount === 1) {
+        eventId = String(candidates.rows[0].id);
+        eventAction = "reuse_matching_event";
+      } else {
+        eventAction = candidates.rowCount > 1 ? "create_event_ambiguous_match" : "create_event";
+      }
+    }
+    const providerEventId = providerEvent.rowCount ? String(providerEvent.rows[0].id) : null;
+    let marketsInsert = 0, marketsUpdate = 0, outcomesInsert = 0, outcomesUpdate = 0, oddsHistoryInsert = 0;
+    for (const market of marketsByFixture.get(String(fixture.id)) ?? []) {
+      if (market?.id == null) continue;
+      let marketId: string | null = null;
+      if (providerEventId) {
+        const existingMarket = await client.query(
+          "SELECT id FROM tennis_event_markets WHERE event_provider_id=$1 AND provider_market_id=$2",
+          [providerEventId, String(market.id)],
+        );
+        if (existingMarket.rowCount) marketId = String(existingMarket.rows[0].id);
+      }
+      if (marketId) marketsUpdate++; else marketsInsert++;
+      for (const outcome of market.outcomes ?? []) {
+        if (outcome?.id == null) continue;
+        const odds = numericOdds(outcome.odds);
+        let oldOdds: number | null = null;
+        if (marketId) {
+          const old = await client.query(
+            "SELECT odds FROM tennis_event_outcomes WHERE market_id=$1 AND provider_outcome_id=$2",
+            [marketId, String(outcome.id)],
+          );
+          if (old.rowCount) {
+            outcomesUpdate++;
+            oldOdds = old.rows[0].odds == null ? null : Number(old.rows[0].odds);
+          } else outcomesInsert++;
+        } else outcomesInsert++;
+        if (odds != null && odds > 1 && (oldOdds == null || oldOdds !== odds)) oddsHistoryInsert++;
+      }
+    }
+    plans.push({
+      provider_event_id: String(fixture.id),
+      fixture_name: fixture.name ?? null,
+      scheduled_at: scheduledAt.toISOString(),
+      players: playerPlans,
+      event_action: eventAction,
+      existing_event_id: eventId,
+      markets: { insert: marketsInsert, update: marketsUpdate },
+      outcomes: { insert: outcomesInsert, update: outcomesUpdate },
+      odds_history_rows_to_insert: oddsHistoryInsert,
+    });
+  }
+  return plans;
+}
+
 export async function syncFixtures(client: Client, fixtures: Fixture[], marketsByFixture: Map<string, Market[]>): Promise<Row[]> {
   const results: Row[] = [];
   for (const fixture of fixtures) {
