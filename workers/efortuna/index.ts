@@ -5,7 +5,6 @@ interface Env {
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
-  INGEST_TOKEN?: string;
 }
 
 const API = "https://api.efortuna.pl";
@@ -147,10 +146,10 @@ async function fetchMarkets(fixtureId: string): Promise<any[]> {
     `/offer/markets/api/v1_0/fixture/${encodeURIComponent(fixtureId).replaceAll("%3A", ":")}/markets`,
     `markets:${fixtureId}`,
   );
-  if (Array.isArray(payload)) return payload.filter((row) => row && typeof row === "object");
+  if (Array.isArray(payload)) return payload.filter((row) => row && typeof row === "object" && row.kind === "PREMATCH");
   if (payload && typeof payload === "object") {
     for (const key of ["markets", "items", "data"]) {
-      if (Array.isArray(payload[key])) return payload[key].filter((row: any) => row && typeof row === "object");
+      if (Array.isArray(payload[key])) return payload[key].filter((row: any) => row && typeof row === "object" && row.kind === "PREMATCH");
     }
   }
   throw new Error(`Unexpected eFortuna markets response for ${fixtureId}`);
@@ -206,7 +205,13 @@ async function runScheduledSync(env: Env): Promise<void> {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await client.connect();
-    const saved = await syncFixtures(client, fixtures, marketsByFixture);
+    await client.query("SELECT pg_advisory_lock(20261203, 1)");
+    let saved;
+    try {
+      saved = await syncFixtures(client, fixtures, marketsByFixture);
+    } finally {
+      await client.query("SELECT pg_advisory_unlock(20261203, 1)");
+    }
     const totals = saved.reduce((acc, row) => ({
       fixtures: acc.fixtures + 1,
       markets_saved: acc.markets_saved + row.markets_saved,
@@ -226,14 +231,12 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     try {
-      const protectedPaths = new Set(["/probe-tournament", "/probe-markets", "/discover", "/preview", "/dry-run", "/sync"]);
-      if (protectedPaths.has(url.pathname)) {
-        if (!env.INGEST_TOKEN) return json({ error: "endpoint_locked", detail: "INGEST_TOKEN is not configured" }, 503);
-        if (request.headers.get("authorization") !== "Bearer " + env.INGEST_TOKEN) return json({ error: "unauthorized" }, 401);
-      }
       if (url.pathname === "/health") {
         const db = await databaseHealth(env);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, database: db });
+      }
+      if (env.PROVIDER_MODE === "write" && ["/probe-tournament", "/probe-markets", "/discover", "/preview", "/dry-run"].includes(url.pathname)) {
+        return json({ error: "diagnostics_disabled_in_production" }, 403);
       }
       if (url.pathname === "/probe-tournament") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
@@ -370,13 +373,9 @@ export default {
         }
       }
       if (url.pathname === "/sync") {
-        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true" || !env.INGEST_TOKEN) {
-          return json({ error: "writes_disabled", mode: env.PROVIDER_MODE, write_enabled: false }, 403);
-        }
-        if (request.headers.get("authorization") !== `Bearer ${env.INGEST_TOKEN}`) {
-          return json({ error: "unauthorized" }, 401);
-        }
+        return json({ error: "scheduled_only", detail: "Production writes are performed by the Cloudflare Cron Trigger" }, 403);
+      }
+      if (false && url.pathname === "/sync") {
         const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
         const filters = [...new Set(raw.split(",").map((v) => v.trim()).filter(Boolean))];
         if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
