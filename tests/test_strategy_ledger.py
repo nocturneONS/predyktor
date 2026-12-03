@@ -19,6 +19,12 @@ def row(**overrides):
         "provider_match_id": "fixture-1",
         "provider": "moviodds",
         "tour": "ATP",
+        "best_of": 3,
+        "betfan_odds": {
+            "hades": {"odds": 2.45, "market": "sets_over_2_5", "selection": "Powyżej 2.5", "updated_at": "2026-12-03T08:00:00+00:00"},
+            "zeus": {"odds": 1.95, "market": "exact_score_2_0", "selection": "2:0", "updated_at": "2026-12-03T08:00:00+00:00"},
+            "hera": {"odds": 1.38, "market": "match_winner", "selection": "Player A", "updated_at": "2026-12-03T08:00:00+00:00"},
+        },
         "kickoff_utc": "2026-11-30T12:00:00+00:00",
         "player_a": "Player A",
         "player_b": "Player B",
@@ -80,7 +86,9 @@ class StrategyLedgerRulesTest(unittest.TestCase):
         zeus = row(model_probability_a=0.70, market_probability_a=0.50)
         self.assertIsNotNone(_candidate("zeus", zeus))
         self.assertIsNone(_candidate("hades", zeus))
-        hera = row(model_favorite_side="A", odds_a=2.15)
+        hera = row(model_favorite_side="A", odds_a=2.15, betfan_odds={
+            "hera": {"odds": 2.15, "market": "match_winner", "selection": "Player A"}
+        })
         self.assertEqual(_candidate("hera", hera)["odds"], Decimal("2.15"))
 
     def test_bet_insert_sql_parameter_count(self):
@@ -134,10 +142,13 @@ class StrategyLedgerRulesTest(unittest.TestCase):
 
     def test_strategy_outcomes(self):
         self.assertTrue(_won("hades", row(set_score_a=2, set_score_b=1)))
+        self.assertTrue(_won("hades", row(best_of=5, set_score_a=3, set_score_b=1)))
         self.assertFalse(_won("hades", row(set_score_a=2, set_score_b=0)))
         self.assertTrue(_won("zeus", row(set_score_a=2, set_score_b=0)))
         self.assertFalse(_won("zeus", row(set_score_a=1, set_score_b=2)))
+        self.assertFalse(_won("zeus", row(best_of=5, set_score_a=2, set_score_b=0)))
         self.assertTrue(_won("hera", row(model_favorite_side="A", set_score_a=2, set_score_b=1)))
+        self.assertTrue(_won("hera", row(model_favorite_side="A", best_of=5, set_score_a=3, set_score_b=2, winner_side="A")))
         self.assertFalse(_won("hera", row(model_favorite_side="A", set_score_a=0, set_score_b=2)))
 
 
