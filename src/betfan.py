@@ -701,18 +701,26 @@ def sync_daily_catalog(conn) -> dict:
                         if not outcome_id:
                             continue
                         try:
-                            odds = float(outcome.get("outcomeOdds")) if outcome.get("outcomeOdds") is not None else None
+                            raw_odds = outcome.get("outcomeOdds")
+                            odds = float(raw_odds) if raw_odds is not None else None
                         except (TypeError, ValueError):
                             odds = None
+                        # BETFAN sometimes sends 1.0000 as a placeholder for
+                        # suspended/unpriced selections. Store that raw value in
+                        # the catalogue, but never insert it into the current
+                        # price table whose database constraint is odds > 1.
+                        normalized_current_odds = odds if odds is not None and odds > 1 else None
                         status = str(outcome.get("status")) if outcome.get("status") is not None else None
                         outcome_rows.append((
                             outcome_id, event_id, game_id,
                             str(outcome.get("outcomeName") or ""), status, odds, Jsonb(outcome),
                         ))
-                        if odds is not None and odds > 1:
+                        if normalized_current_odds is not None:
                             current_ids.append(outcome_id)
-                            current_rows.append((outcome_id, event_id, game_id, odds))
-                        else:
+                            current_rows.append((outcome_id, event_id, game_id, normalized_current_odds))
+                        elif odds is not None and odds <= 1:
+                            stats.setdefault("non_bettable_odds", 0)
+                            stats["non_bettable_odds"] += 1
                             cur.execute(
                                 "DELETE FROM betfan_catalog_odds_current WHERE outcome_id=%s",
                                 (outcome_id,),
