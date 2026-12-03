@@ -17,7 +17,6 @@ from psycopg.types.json import Jsonb
 
 STRATEGIES = ("hades", "zeus", "hera")
 BASE_STAKES = {"hades": Decimal("100"), "zeus": Decimal("50"), "hera": Decimal("100")}
-FIXED_ODDS = {"hades": Decimal("2.3"), "zeus": Decimal("4.0")}
 STARTING_BANKROLL = Decimal("1000.00")
 STRATEGY_EFFECTIVE_FROM = datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)
 PROVIDER = "moviodds"
@@ -75,26 +74,30 @@ def _candidate(strategy: str, row: dict, *, historical: bool = False) -> dict | 
     model_probability = _side_probability(row)
     if gap is None or model_probability is None:
         return None
-    if strategy == "hades":
-        if not (Decimal("0.05") <= gap < Decimal("0.15")):
-            return None
-        odds = FIXED_ODDS[strategy]
-    elif strategy == "zeus":
-        if not (Decimal("0.15") <= gap < Decimal("0.25")):
-            return None
-        odds = FIXED_ODDS[strategy]
-    else:
-        if not (Decimal("0.05") <= gap < Decimal("0.25")):
-            return None
-        odds = _decimal(row.get("odds_a" if model_side == "A" else "odds_b"))
-        if odds is None or odds <= 1:
-            return None
+    if strategy not in STRATEGIES:
+        return None
+    if strategy == "zeus" and int(row.get("best_of") or 3) != 3:
+        return None
+    quote = (row.get("betfan_odds") or {}).get(strategy) or {}
+    odds = _decimal(quote.get("odds"))
+    if odds is None or odds <= 1:
+        return None
+    if strategy == "hades" and not (Decimal("0.05") <= gap < Decimal("0.15")):
+        return None
+    if strategy == "zeus" and not (Decimal("0.15") <= gap < Decimal("0.25")):
+        return None
+    if strategy == "hera" and not (Decimal("0.05") <= gap < Decimal("0.25")):
+        return None
     return {
         "strategy": strategy,
         "row": row,
         "gap": gap,
         "model_probability": model_probability,
         "odds": odds,
+        "odds_source": "betfan",
+        "odds_snapshot_at": quote.get("updated_at"),
+        "market_key": quote.get("market"),
+        "selection_key": quote.get("selection"),
     }
 
 
@@ -105,10 +108,18 @@ def _won(strategy: str, row: dict) -> bool:
     a, b = int(a), int(b)
     side = row.get("model_favorite_side")
     if strategy == "hades":
-        return a + b == 3
+        return a + b >= 3
     if strategy == "zeus":
-        return (side == "A" and a == 2 and b == 0) or (side == "B" and b == 2 and a == 0)
-    return (side == "A" and a == 2 and b <= 1) or (side == "B" and b == 2 and a <= 1)
+        return int(row.get("best_of") or 3) == 3 and (
+            (side == "A" and a == 2 and b == 0) or (side == "B" and b == 2 and a == 0)
+        )
+    winner_side = row.get("winner_side")
+    if winner_side in ("A", "B"):
+        return winner_side == side
+    required = int(row.get("best_of") or 3) // 2 + 1
+    return (side == "A" and a == required and b < required) or (
+        side == "B" and b == required and a < required
+    )
 
 
 def _kickoff_hour(row: dict) -> int:
@@ -176,11 +187,12 @@ def _insert_bet(cur, candidate: dict, *, status: str, path: dict | None, losses_
         """INSERT INTO strategy_bets (
              prediction_id, provider, provider_match_id, strategy, kickoff_utc, tour,
              player_a, player_b, model_favorite_side, market_favorite_side,
-             model_probability_a, market_probability_a, odds, stake,
+             model_probability_a, market_probability_a, odds, odds_source, odds_snapshot_at,
+             market_key, selection_key, stake,
              progression_path_id, losses_before, status, won, profit_delta,
              set_score_a, set_score_b, winner_side, score_raw, result_type, settled_at
            ) VALUES (
-             %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+             %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
              CASE WHEN %s='settled' THEN COALESCE(%s, now()) ELSE NULL END
            )
            ON CONFLICT(provider, provider_match_id, strategy) DO NOTHING
@@ -190,7 +202,9 @@ def _insert_bet(cur, candidate: dict, *, status: str, path: dict | None, losses_
             candidate["strategy"], row["kickoff_utc"], row["tour"],
             row["player_a"], row["player_b"], row["model_favorite_side"], row["market_favorite_side"],
             float(row["model_probability_a"]), float(row["market_probability_a"]),
-            candidate["odds"], candidate["stake"], path["id"] if path else None, losses_before,
+            candidate["odds"], candidate["odds_source"], candidate.get("odds_snapshot_at"),
+            candidate.get("market_key"), candidate.get("selection_key"),
+            candidate["stake"], path["id"] if path else None, losses_before,
             status, won, profit_delta, row.get("set_score_a"), row.get("set_score_b"),
             row.get("winner_side"), row.get("score_raw"), row.get("result_type"),
             status, row.get("settled_at"),
@@ -401,6 +415,23 @@ def _refresh_pending_allocations(cur, effective_from: datetime) -> dict[str, int
             (stake, path_id, losses_before, strategy, effective_from),
         )
         changed[strategy] = max(0, cur.rowcount)
+        # Reprice only pending bets from current BETFAN snapshots. Settled bets are immutable.
+        cur.execute(
+            """UPDATE strategy_bets b
+               SET odds=(p.betfan_odds->b.strategy->>'odds')::numeric,
+                   odds_source='betfan',
+                   odds_snapshot_at=NULLIF(p.betfan_odds->b.strategy->>'updated_at','')::timestamptz,
+                   market_key=p.betfan_odds->b.strategy->>'market',
+                   selection_key=p.betfan_odds->b.strategy->>'selection',
+                   updated_at=now()
+               FROM predictions p
+               WHERE b.prediction_id=p.id AND b.strategy=%s AND b.status='pending'
+                 AND b.kickoff_utc > now() AND b.kickoff_utc >= %s
+                 AND p.betfan_odds ? b.strategy
+                 AND NULLIF(p.betfan_odds->b.strategy->>'odds','') IS NOT NULL
+                 AND (p.betfan_odds->b.strategy->>'odds')::numeric > 1""",
+            (strategy, effective_from),
+        )
     return changed
 
 
