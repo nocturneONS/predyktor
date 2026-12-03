@@ -16,4 +16,4 @@ PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
 
 [triggers]
-crons = ["50 */4 * * *"]
+crons = ["50 */3 * * *"]
