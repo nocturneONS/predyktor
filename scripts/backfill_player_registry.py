@@ -50,7 +50,9 @@ def collect_archive_players() -> dict[str, dict]:
                             })
                             item["sources"].add(folder)
                             item["country_code"] = item["country_code"] or _first(row, f"{prefix}_ioc")
-                            item["handedness"] = item["handedness"] or _first(row, f"{prefix}_hand")
+                            hand = _first(row, f"{prefix}_hand")
+                            if hand in ("R", "L", "A"):
+                                item["handedness"] = item["handedness"] or hand
                             height = _first(row, f"{prefix}_ht")
                             if height and height.isdigit():
                                 item["height_cm"] = item["height_cm"] or int(height)
