@@ -1,6 +1,6 @@
 import unittest
 
-from src.player_registry import normalize_player_name, _participant_fields
+from src.player_registry import normalize_player_name, _participant_fields, _initial_surname_key
 
 
 class PlayerRegistryParserTests(unittest.TestCase):
@@ -28,6 +28,11 @@ class PlayerRegistryParserTests(unittest.TestCase):
         self.assertEqual(name, "Gonzalo Villanueva")
         self.assertEqual(player_id, "9479")
         self.assertIsNone(slug)
+
+    def test_surname_initial_provider_format(self):
+        self.assertEqual(_initial_surname_key("Hodzic M."), ("m", "hodzic"))
+        self.assertEqual(_initial_surname_key("M. Hodzic"), ("m", "hodzic"))
+        self.assertIsNone(_initial_surname_key("Mina Hodzic"))
 
     def test_string_participant(self):
         self.assertEqual(_participant_fields("Player Name"), ("Player Name", None, None))
