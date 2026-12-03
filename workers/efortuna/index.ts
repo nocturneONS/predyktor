@@ -130,7 +130,37 @@ async function databaseHealth(env: Env) {
   }
 }
 
+async function runScheduledSync(env: Env): Promise<void> {
+  if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
+    console.log(JSON.stringify({ event: "scheduled_sync_skipped", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true" }));
+    return;
+  }
+  const discovered = await discover(["today", "tomorrow"]);
+  const fixtures = discovered.fixtures.slice(0, 40);
+  const marketsByFixture = new Map<string, any[]>();
+  for (const fixture of fixtures) {
+    marketsByFixture.set(String(fixture.id), await fetchMarkets(String(fixture.id)));
+  }
+  const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  try {
+    await client.connect();
+    const saved = await syncFixtures(client, fixtures, marketsByFixture);
+    const totals = saved.reduce((acc, row) => ({
+      fixtures: acc.fixtures + 1,
+      markets_saved: acc.markets_saved + row.markets_saved,
+      outcomes_saved: acc.outcomes_saved + row.outcomes_saved,
+      odds_changed: acc.odds_changed + row.odds_changed,
+    }), { fixtures: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 });
+    console.log(JSON.stringify({ event: "scheduled_sync_completed", discovery: discovered.stats, totals }));
+  } finally {
+    await client.end();
+  }
+}
+
 export default {
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runScheduledSync(env));
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     try {
