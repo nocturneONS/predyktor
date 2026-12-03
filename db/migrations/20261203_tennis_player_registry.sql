@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS tennis_player_identity_review (
     normalized_name TEXT NOT NULL,
     provider TEXT NOT NULL,
     provider_player_id TEXT,
-    candidate_player_ids UUID[] NOT NULL DEFAULT '{}',
+    candidate_player_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     source_context JSONB NOT NULL DEFAULT '{}'::jsonb,
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending','resolved','rejected')),
