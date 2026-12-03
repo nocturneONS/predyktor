@@ -313,15 +313,21 @@ export async function planSyncFixtures(client: Client, fixtures: Fixture[], mark
 
 export async function syncFixtures(client: Client, fixtures: Fixture[], marketsByFixture: Map<string, Market[]>): Promise<Row[]> {
   const results: Row[] = [];
-  for (const fixture of fixtures) {
-    await client.query("BEGIN");
-    try {
-      results.push(await syncFixture(client, fixture, marketsByFixture.get(String(fixture.id)) ?? []));
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
+  // Shared PostgreSQL advisory lock: BETFAN and eFortuna must not write Neon concurrently.
+  await client.query("SELECT pg_advisory_lock(20261203, 1)");
+  try {
+    for (const fixture of fixtures) {
+      await client.query("BEGIN");
+      try {
+        results.push(await syncFixture(client, fixture, marketsByFixture.get(String(fixture.id)) ?? []));
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
     }
+    return results;
+  } finally {
+    await client.query("SELECT pg_advisory_unlock(20261203, 1)");
   }
-  return results;
 }
