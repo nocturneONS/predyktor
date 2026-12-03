@@ -37,3 +37,11 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN repository/environment secret"; exit 1; }
           npx wrangler deploy --config wrangler.efortuna.toml
+      - name: Smoke test deployed staging Worker
+        run: |
+          set -euo pipefail
+          BASE_URL="https://predyktor-efortuna-ingest-staging.psz3ola4.workers.dev"
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE_URL/health" | tee /tmp/health.json
+          jq -e '.database.connected == true and .mode == "dry-run"' /tmp/health.json
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE_URL/dry-run?time_filters=today%2Ctomorrow" | tee /tmp/dry-run.json
+          jq -e '.dry_run == true and .database_access == "read_only" and .write_enabled == false' /tmp/dry-run.json
