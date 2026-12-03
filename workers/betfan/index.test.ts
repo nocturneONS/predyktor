@@ -59,7 +59,7 @@ describe("BETFAN prediction and market mapping", () => {
         { outcomeName: "Powyżej 2.5", outcomeId: 3, outcomeOdds: 2.0, status: 100 },
       ] },
       { gameName: "Dokładny wynik", gameType: 42, outcomes: [
-        { outcomeName: "2:0", outcomeId: 4, outcomeOdds: 3.0, status: 100 },
+        { outcomeName: "0:2", outcomeId: 4, outcomeOdds: 3.0, status: 100 },
       ] },
     ] };
     const selected = selectMarkets(event, ["Carlos Alcaraz", "Novak Djokovic"], ["p2", "p1"],
