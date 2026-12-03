@@ -62,8 +62,8 @@ async function discover(timeFilters: string[]) {
   const fixtures = new Map<string, any>();
   const stats = {
     catalogues: 0, tournamentsSeen: 0, tournamentsQueried: 0,
-    tournamentsWithoutMatchFeature: 0, tournamentsWithoutFilter: 0,
-    tournamentsMissingId: 0, doublesTournamentsSkipped: 0,
+    tournamentsWithoutMatchFeature: 0, tournamentsMissingFilterMetadata: 0,
+    tournamentsFilterMismatch: 0, tournamentsMissingId: 0, doublesTournamentsSkipped: 0,
     fixturesSeen: 0, fixturesSkipped: 0,
     categories: Object.fromEntries([...CATEGORIES].map((category) => [category, {
       tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0,
@@ -89,10 +89,10 @@ async function discover(timeFilters: string[]) {
         stats.tournamentsWithoutMatchFeature++;
         continue;
       }
-      if (!Array.isArray(tournament.filters) || !tournament.filters.includes(filter)) {
-        stats.tournamentsWithoutFilter++;
-        continue;
-      }
+      // The catalogue endpoint already receives timeFilter. Do not silently drop
+      // catalogue entries because optional per-tournament filter metadata is absent.
+      if (!Array.isArray(tournament.filters)) stats.tournamentsMissingFilterMetadata++;
+      else if (!tournament.filters.includes(filter)) stats.tournamentsFilterMismatch++;
       const slug = String(tournament.seoName ?? "").toLowerCase();
       const name = String(tournament.name ?? "").toLowerCase();
       if ([slug, name].some((v) => v.includes("debel") || v.includes("doubles"))) {
@@ -138,6 +138,7 @@ async function discover(timeFilters: string[]) {
 async function fetchMarkets(fixtureId: string): Promise<any[]> {
   const payload = await providerJson(
     `/offer/markets/api/v1_0/fixture/${encodeURIComponent(fixtureId).replaceAll("%3A", ":")}/markets`,
+    `markets:${fixtureId}`,
   );
   if (Array.isArray(payload)) return payload.filter((row) => row && typeof row === "object");
   if (payload && typeof payload === "object") {
