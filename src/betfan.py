@@ -390,10 +390,12 @@ def sync_selected_predictions(conn, *, only_unmapped: bool = False) -> dict:
             payload = _request_json(f"/api/v1/market/categories/{category_id}/events")
             events = _events_from_payload(payload)
             LOG.info(
-                "BETFAN category %s: parsed_events=%d top_keys=%s data_type=%s sample_event_keys=%s",
+                "BETFAN category %s: parsed_events=%d top_keys=%s data_type=%s sample_event_keys=%s sample_event_name=%r sample_participants=%r",
                 category_id, len(events), sorted(payload.keys()),
                 type(payload.get("data")).__name__,
                 sorted(events[0].keys()) if events else [],
+                (events[0].get("eventName") or events[0].get("name")) if events else None,
+                events[0].get("participants") if events else None,
             )
             for event_row in events:
                 tagged = dict(event_row)
