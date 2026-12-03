@@ -37,3 +37,40 @@ describe("BETFAN payload normalization", () => {
     expect(isLive({ status: "prematch" })).toBe(false);
   });
 });
+
+describe("BETFAN prediction and market mapping", () => {
+  const aliases = new Map([["novak djokovic", new Set(["p1"])], ["carlos alcaraz", new Set(["p2"])]]);
+  const canonical = new Map([["p1", "Novak Djokovic"], ["p2", "Carlos Alcaraz"]]);
+
+  it("matches an event by canonical player IDs independent of participant order", () => {
+    const match = matchEvent({ participants: ["Carlos Alcaraz", "Novak Djokovic"] },
+      { player_a_id: "p1", player_b_id: "p2" }, aliases, canonical);
+    expect(match?.ids).toEqual(["p2", "p1"]);
+  });
+
+  it("selects Hera, Hades, Zeus and both winner prices using model-side mapping", () => {
+    const event = { games: [
+      { gameName: "Zwycięzca", gameType: 6, outcomes: [
+        { outcomeName: "Novak Djokovic", outcomeId: 1, outcomeOdds: 1.8, status: 100 },
+        { outcomeName: "Carlos Alcaraz", outcomeId: 2, outcomeOdds: 2.1, status: 100 },
+      ] },
+      { gameName: "Liczba setów", gameType: 174, argument: 2.5, outcomes: [
+        { outcomeName: "Powyżej 2.5", outcomeId: 3, outcomeOdds: 2.0, status: 100 },
+      ] },
+      { gameName: "Dokładny wynik", gameType: 42, outcomes: [
+        { outcomeName: "2:0", outcomeId: 4, outcomeOdds: 3.0, status: 100 },
+      ] },
+    ] };
+    const selected = selectMarkets(event, ["Carlos Alcaraz", "Novak Djokovic"], ["p2", "p1"],
+      { player_a_id: "p1", player_b_id: "p2", model_favorite_side: "A", best_of: 3 });
+    expect(Object.keys(selected).sort()).toEqual(["hades", "hera", "winner_a", "winner_b", "zeus"]);
+    expect(selected.hera.outcome.outcomeId).toBe(1);
+    expect(selected.zeus.outcome.outcomeId).toBe(4);
+  });
+
+  it("does not map Zeus for best-of-five matches", () => {
+    const event = { games: [{ gameName: "Dokładny wynik", gameType: 42, outcomes: [{ outcomeName: "2:0" }] }] };
+    expect(selectMarkets(event, ["Novak Djokovic", "Carlos Alcaraz"], ["p1", "p2"],
+      { player_a_id: "p1", player_b_id: "p2", model_favorite_side: "A", best_of: 5 })).toEqual({});
+  });
+});
