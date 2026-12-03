@@ -667,14 +667,14 @@ def sync_daily_catalog(conn) -> dict:
                 cur.execute(
                     """INSERT INTO betfan_catalog_events
                        (event_id,category_id,event_name,event_start,event_date,participants,
-                        team1,team2,tournament_name,country,raw_payload,first_seen_at,last_seen_at)
+                        team1,team2,tournament_name,location,raw_payload,first_seen_at,last_seen_at)
                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now(),now())
                        ON CONFLICT(event_id) DO UPDATE SET category_id=EXCLUDED.category_id,
                        event_name=EXCLUDED.event_name,event_start=EXCLUDED.event_start,
                        event_date=EXCLUDED.event_date,participants=EXCLUDED.participants,
                        team1=EXCLUDED.team1,team2=EXCLUDED.team2,
                        tournament_name=COALESCE(EXCLUDED.tournament_name,betfan_catalog_events.tournament_name),
-                       country=COALESCE(EXCLUDED.country,betfan_catalog_events.country),
+                       location=COALESCE(EXCLUDED.location,betfan_catalog_events.location),
                        raw_payload=EXCLUDED.raw_payload,last_seen_at=now()""",
                     (event_id,category_id,event_name,event_start,event_date,Jsonb(names),
                      names[0],names[1],tournament,location,Jsonb(event)),
