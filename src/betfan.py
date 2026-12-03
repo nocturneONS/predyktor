@@ -348,6 +348,12 @@ def sync_selected_predictions(conn) -> dict:
                 continue
             markets = _select_markets(event, match["names"], match["ids"], prediction)
             if not markets:
+                cur.execute("DELETE FROM betfan_market_outcomes WHERE prediction_id=%s", (prediction["id"],))
+                cur.execute("DELETE FROM betfan_odds_current WHERE prediction_id=%s", (prediction["id"],))
+                cur.execute(
+                    "UPDATE predictions SET betfan_odds='{}'::jsonb,betfan_event_id=%s,betfan_updated_at=now() WHERE id=%s",
+                    (event_id, prediction["id"]),
+                )
                 unmatched += 1
                 continue
             cur.execute(
