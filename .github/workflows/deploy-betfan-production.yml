@@ -3,7 +3,7 @@ name: Deploy BETFAN Worker (production)
 on:
   push:
     branches:
-      - feat/betfan-worker-staging-rollout
+      - main
     paths:
       - ".github/workflows/deploy-betfan-production.yml"
   workflow_dispatch:
