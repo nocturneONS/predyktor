@@ -876,7 +876,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     with conn.cursor() as cur:
         cur.execute("""
             SELECT e.event_id, e.category_id, e.event_name, e.event_start, e.event_date,
-                   e.participants, e.team1, e.team2, e.tournament_name, e.country,
+                   e.participants, e.team1, e.team2, e.tournament_name, e.location,
                    COALESCE(jsonb_agg(
                      jsonb_build_object(
                        'game_id', m.game_id, 'game_name', m.game_name,
@@ -934,7 +934,8 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
             "category_name": category_labels.get(event["category_id"], "Tenis"),
             "tour": category_labels.get(event["category_id"], "Tenis"),
             "event_name": event.get("event_name"),
-            "tournament_name": event.get("tournament_name") or category_labels.get(event["category_id"], "Tenis"),
+            "tournament_name": event.get("tournament_name") or event.get("location") or category_labels.get(event["category_id"], "Tenis"),
+            "location": event.get("location"),
             "country": event.get("country"),
             "team1": event.get("team1") or participants[0],
             "team2": event.get("team2") or participants[1],
