@@ -25,12 +25,12 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
-function normalizeName(value: unknown): string {
+export function normalizeName(value: unknown): string {
   return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
-function participants(event: any): string[] {
+export function participants(event: any): string[] {
   const rows = Array.isArray(event?.participants) ? event.participants : [];
   const names = rows.map((item: any) => typeof item === "string" ? item.trim() :
     String(item?.participantName ?? item?.name ?? item?.competitorName ?? item?.title ?? "").trim()
@@ -41,7 +41,7 @@ function participants(event: any): string[] {
   return parts.length === 2 ? parts.map((part) => part.trim()) : [];
 }
 
-function collectEvents(payload: any): any[] {
+export function collectEvents(payload: any): any[] {
   const found = new Map<string, any>();
   const visited = new Set<any>();
   const walk = (value: any): void => {
@@ -58,7 +58,7 @@ function collectEvents(payload: any): any[] {
   return [...found.values()];
 }
 
-function eventStart(event: any): Date | null {
+export function eventStart(event: any): Date | null {
   const raw = event?.eventStart ?? event?.startDate ?? event?.startTime;
   if (raw === null || raw === undefined || raw === "") return null;
   const numeric = typeof raw === "number" || /^\d+(?:\.\d+)?$/.test(String(raw).trim());
@@ -68,7 +68,7 @@ function eventStart(event: any): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function warsawDate(date: Date): string {
+export function warsawDate(date: Date): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit",
   }).formatToParts(date);
@@ -83,12 +83,12 @@ function warsawTodayAndTomorrow(): Set<string> {
   return new Set([today, tomorrow.toISOString().slice(0, 10)]);
 }
 
-function isDoubles(event: any, names = participants(event)): boolean {
+export function isDoubles(event: any, names = participants(event)): boolean {
   const label = String(event?.eventName ?? event?.name ?? "");
   return label.includes("/") || names.some((name) => name.includes("/"));
 }
 
-function isLive(event: any): boolean {
+export function isLive(event: any): boolean {
   if ([true, 1, "1", "true", "yes"].includes(event?.isLive)) return true;
   const values = ["status", "eventStatus", "event_status", "state", "eventState", "event_state"]
     .map((key) => String(event?.[key] ?? "").toLowerCase().replace(/[_-]/g, " "));
