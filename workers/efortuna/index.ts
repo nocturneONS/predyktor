@@ -40,7 +40,7 @@ async function discover(timeFilters: string[]) {
 
   for (const filter of timeFilters) {
     const catalogue = await providerJson(
-      `/offer/structure/api/v1_0/sport/${encodeURIComponent(SPORT_ID)}` +
+      `/offer/structure/api/v1_0/sport/${SPORT_ID}` +
       `/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
     );
     stats.catalogues++;
@@ -61,7 +61,7 @@ async function discover(timeFilters: string[]) {
       if (!tournament.id) continue;
       stats.tournamentsQueried++;
       const matches = await providerJson(
-        `/offer/structure/api/v1_0/tournament/${encodeURIComponent(String(tournament.id))}` +
+        `/offer/structure/api/v1_0/tournament/${encodeURIComponent(String(tournament.id)).replaceAll("%3A", ":")}` +
         `/matches?timeFilter=${encodeURIComponent(filter)}`,
       );
       for (const fixture of matches.fixtures ?? []) {
