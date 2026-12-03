@@ -4,7 +4,8 @@
 
 - NeonDB project: PREDYKTOR, account czhmajesty, region Frankfurt, PostgreSQL 18.
 - Produkcyjna baza: neondb, jedyna gałąź production.
-- GitHub Actions uruchamia pipeline co 12 godzin (00:00 i 12:00 UTC) oraz ręcznie.
+- Główny GitHub Actions pipeline uruchamia się co 12 godzin (00:00 i 12:00 UTC) oraz ręcznie.
+- Osobny workflow BETFAN odświeża zapisane outcome IDs co 4 godziny UTC; oba workflowy współdzielą blokadę concurrency `predyktor-production`.
 - To repozytorium jest prywatne: zawiera modele ATP/WTA, archiwa CSV, feature engineering i kod pipeline'u.
 - Publiczny dashboard znajduje się w osobnym repozytorium: https://github.com/nocturneONS/predyktor-www
 - Pipeline publikuje do publicznego repozytorium wyłącznie pięć wygenerowanych plików JSON w katalogu data/. Nie kopiuje modeli, archiwów, kodu Pythona ani sekretów.
@@ -24,15 +25,17 @@ Token nie może być umieszczony w kodzie ani w publicznym repozytorium. Nie dod
 1. Bezpieczne odświeżenie bieżących CSV TennisMyLife (ATP, WTA, Challenger, ATP Quali). Niepoprawny plik nie zastępuje poprzedniej kopii.
 2. Budowa tabel cech z całego archiwum (training/*.csv, ignorowane przez Git); nie uruchamia treningu modeli.
 3. Pobranie /odds?sport=tennis z MoviOdds z darmowym kluczem API w nagłówku X-API-Key (gzip).
-4. Filtracja tylko prematch ATP, WTA i Challenger; ITF/UTR, deble, spotkania live oraz ligi nierozpoznane są odrzucane.
-5. Rynek To Win Match (group_id=83). Wymagane są dwa aktualne kursy odpowiadające dokładnie nazwom home/away.
-6. Nazwy zawodników są mapowane do archiwalnych ID wyłącznie przy jednoznacznym dopasowaniu po normalizacji. Nie stosuje się fuzzy matchingu. Brak lub niejednoznaczność ID oznacza pominięcie meczu.
-7. ATP → model ATP; WTA → model WTA; Challenger → model ATP z poziomem ATP_CHALLENGER.
+4. Filtracja tylko prematch ATP, WTA, WTA-125 i Challenger; ITF/UTR, deble, spotkania live oraz ligi nierozpoznane są odrzucane.
+5. Rynek To Win Match (group_id=83) z MoviOdds dostarcza prawdopodobieństwa rynkowe, EDGE i dane do selekcji. Tych kursów nie zastępujemy BETFAN w bazie predykcji.
+6. Nazwy zawodników są mapowane do archiwalnych ID konserwatywnie. BETFAN używa osobnego indeksu aliasów: dokładne nazwy, aliasy zatwierdzone ręcznie i jednoznaczne inicjał + nazwisko; niejednoznaczności trafiają do kolejki przeglądu.
+7. ATP → model ATP; WTA i WTA-125 → model WTA; Challenger → model ATP z poziomem ATP_CHALLENGER. WTA-125 zachowuje kodowanie cechy WTA_TOUR, ale używa kategorii BETFAN 1238.
 8. Unikalność provider + provider_match_id gwarantuje brak ponownej analizy tego samego fixture ID.
-9. Predykcje i pełny payload wejściowy zapisują się w NeonDB.
-10. Wyniki są rozliczane tylko po zgodnym MoviOdds fixture_id z /results?sport=tennis. Niejednoznaczny lub nieczytelny wynik pozostaje nierozliczony.
-11. Pipeline eksportuje pięć plików JSON (`predictions.json`, `stats.json`, `unsettled.json`, `settled.json`, `strategies.json`) do katalogu tymczasowego runnera GitHub Actions.
-12. Workflow kopiuje wyłącznie te pliki JSON do predyktor-www/data/ i aktualizuje publiczny dashboard. Modele, archiwa, kod silnika i sekrety nie opuszczają prywatnego repozytorium.
+9. Po selekcji predykcji główny pipeline pobiera z BETFAN listy kategorii i szczegóły tylko wybranych wydarzeń. Mapuje zwycięzcę, dokładny wynik 2:0 (BO3) i Over 2.5 seta.
+10. BETFAN zapisuje bieżące kursy, identyfikatory outcome i historię zmian. Osobny workflow co 4h odświeża zapisane outcome IDs, bez ponownego pobierania całej oferty.
+11. Nowe zakłady strategii wymagają aktualnego kursu BETFAN; nie ma fallbacku do MoviOdds ani stałych kursów. Kurs w rozliczonym zakładzie pozostaje zamrożony.
+12. Wyniki są rozliczane tylko po zgodnym MoviOdds fixture_id z /results?sport=tennis. Niejednoznaczny lub nieczytelny wynik pozostaje nierozliczony.
+13. Pipeline eksportuje pięć plików JSON (`predictions.json`, `stats.json`, `unsettled.json`, `settled.json`, `strategies.json`) do katalogu tymczasowego runnera GitHub Actions.
+14. Workflow kopiuje wyłącznie te pliki JSON do predyktor-www/data/ i aktualizuje publiczny dashboard. Modele, archiwa, kod silnika i sekrety nie opuszczają prywatnego repozytorium.
 
 ## Statystyki
 
