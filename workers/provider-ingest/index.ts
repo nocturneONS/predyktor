@@ -93,7 +93,7 @@ export default {
         console.error(JSON.stringify({ event: "betfan_provider_cycle_failed", error: error instanceof Error ? error.message : String(error) }));
       }
 
-      // Preserve the former BETFAN :50 / eFortuna :52 staggering with one account-level Cron Trigger.
+      // Production scheduler: preserve the former BETFAN :50 / eFortuna :52 staggering with one account-level Cron Trigger.
       await wait(Math.max(0, 120_000 - (Date.now() - started)));
       try {
         await runEfortuna(env);
