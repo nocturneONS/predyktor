@@ -1,5 +1,5 @@
 name = "predyktor-efortuna-ingest-prod"
-main = "workers/efortuna/index.ts"
+main = "workers/efortuna/entrypoint.ts"
 compatibility_date = "2026-12-03"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
