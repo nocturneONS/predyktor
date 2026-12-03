@@ -235,6 +235,11 @@ def _select_markets(event: dict, participant_names: list[str], participant_playe
 
     winner = _find_game(event, name="Zwycięzca", game_type=6)
     if winner:
+        # Keep both match-winner prices for the public odds column.
+        for event_index, side in event_side_to_prediction.items():
+            outcome = _outcome_by_name(winner, participant_names[event_index])
+            if outcome:
+                result["winner_" + side.lower()] = (winner, outcome, "match_winner", side)
         favorite_side = prediction.get("model_favorite_side")
         event_index = next((idx for idx, side in event_side_to_prediction.items() if side == favorite_side), None)
         desired_name = participant_names[event_index] if event_index is not None else None
