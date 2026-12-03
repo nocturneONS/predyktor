@@ -23,17 +23,10 @@ In the supplied HAR catalogue snapshot, ATP and WTA category records were marked
 
 ## Schedule
 
-The dedicated GitHub Actions workflow runs at these UTC base slots:
-
-- 02:14
-- 06:39
-- 10:52
-- 14:12
-- 18:39
-- 22:07
-
-Each run waits a cryptographically randomized 0–35 minutes before making requests. These slots and the jitter windows are offset from the configured BETFAN refresh slots and the main four-hour pipeline. The workflow has its own concurrency group and does not modify either existing schedule.
-
+- eFortuna runs every four hours at HH:52 UTC.
+- BETFAN runs at HH:50 UTC, so the two bookmaker refreshes are staggered by two minutes.
+- Both workflows use the shared GitHub Actions concurrency group `predyktor-production`; this serializes their database writes with the main prediction pipeline and cleanup.
+- This is the transition schedule while the Cloudflare Workers are being validated. The production Cloudflare cron for eFortuna is configured for HH:52 UTC; it is not activated until the production Worker is explicitly deployed.
 ## Manual validation
 
 Run `scripts/refresh_efortuna_catalog.py --time-filters today,tomorrow --dry-run` to inspect discovered fixtures without writing to Neon. A normal run requires `NEON_DATABASE_URL`.
