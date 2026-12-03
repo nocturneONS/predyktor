@@ -227,13 +227,30 @@ def _queue_alias_review(cur, alias: str, candidates: list[str], context: dict) -
 
 
 def _event_start(event: dict) -> datetime | None:
-    try:
-        raw = event.get("eventStart")
-        if raw is None:
-            return None
-        return datetime.fromtimestamp(float(raw) / 1000, tz=timezone.utc)
-    except (TypeError, ValueError, OSError):
+    """Parse BETFAN eventStart in epoch seconds, milliseconds, or ISO format."""
+    raw = event.get("eventStart") or event.get("startDate") or event.get("startTime")
+    if raw is None:
         return None
+    try:
+        if isinstance(raw, (int, float)) or str(raw).strip().replace(".", "", 1).isdigit():
+            stamp = float(raw)
+            if abs(stamp) > 10_000_000_000:
+                stamp /= 1000
+            return datetime.fromtimestamp(stamp, tz=timezone.utc)
+        parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, OSError, OverflowError):
+        return None
+
+
+def _event_field(event: dict, *keys: str) -> str | None:
+    for key in keys:
+        value = event.get(key)
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("label") or value.get("title")
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return None
 
 
 def _match_event(cur, prediction: dict, events: list[dict],
@@ -547,35 +564,45 @@ def sync_daily_catalog(conn) -> dict:
                 if _is_doubles_event(listed):
                     stats["doubles_skipped"] += 1
                     continue
-                if _catalog_event_date(listed) not in target_dates:
-                    continue
-                if len(_participants(listed)) != 2:
-                    continue
-                stats["date_events"] += 1
+                # Category summaries do not always contain kickoff metadata or
+                # complete participant names. Resolve the event detail first;
+                # use the summary only as a fallback for date and player names.
                 event_id = int(listed["eventId"])
                 try:
                     details = _request_json(f"/api/v1/market/events/{event_id}")
                     event = ((details.get("data") or {}).get("event") or {})
                     if not event:
                         raise RuntimeError("event detail response has no data.event")
-                    names = _participants(event)
-                    if _is_doubles_event(event) or len(names) != 2:
+                    names = _participants(event) or _participants(listed)
+                    if _is_doubles_event(event) or _is_doubles_event(listed):
+                        stats["doubles_skipped"] += 1
+                        continue
+                    if len(names) != 2 or any("/" in name for name in names):
                         stats["doubles_skipped"] += 1
                         continue
                     event_start = _event_start(event) or _event_start(listed)
-                    event_date = _catalog_event_date(event) or _catalog_event_date(listed)
+                    event_date = (event_start.astimezone(ZoneInfo("Europe/Warsaw")).date()
+                                  if event_start else _catalog_event_date(listed))
                     if event_date not in target_dates:
                         continue
+                    tournament = _event_field(event, "tournamentName", "tournament", "leagueName",
+                                              "league", "competitionName", "parentName")
+                    country = _event_field(event, "countryName", "country", "country_name",
+                                           "regionName", "region")
+                    event_name = event.get("eventName") or listed.get("eventName") or " - ".join(names)
                     cur.execute(
                         """INSERT INTO betfan_catalog_events
-                           (event_id,category_id,event_name,event_start,event_date,participants,raw_payload,first_seen_at,last_seen_at)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,now(),now())
+                           (event_id,category_id,event_name,event_start,event_date,participants,
+                            team1,team2,tournament_name,country,raw_payload,first_seen_at,last_seen_at)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now(),now())
                            ON CONFLICT(event_id) DO UPDATE SET category_id=EXCLUDED.category_id,
                            event_name=EXCLUDED.event_name,event_start=EXCLUDED.event_start,
                            event_date=EXCLUDED.event_date,participants=EXCLUDED.participants,
+                           team1=EXCLUDED.team1,team2=EXCLUDED.team2,
+                           tournament_name=EXCLUDED.tournament_name,country=EXCLUDED.country,
                            raw_payload=EXCLUDED.raw_payload,last_seen_at=now()""",
-                        (event_id,category_id,event.get("eventName") or listed.get("eventName"),
-                         event_start,event_date,Jsonb(names),Jsonb(event)))
+                        (event_id,category_id,event_name,event_start,event_date,Jsonb(names),
+                         names[0],names[1],tournament,country,Jsonb(event)))
                     stats["events_saved"] += 1
                     for game in event.get("games") or []:
                         game_id = int(game.get("gameId") or 0)
