@@ -36,6 +36,13 @@ jobs:
           npx tsc --noEmit
           npm test
           npx wrangler deploy --dry-run --config wrangler.betfan.toml
+      - name: Configure protected endpoint token when supplied
+        if: ${{ secrets.BETFAN_INGEST_TOKEN != '' }}
+        env:
+          BETFAN_INGEST_TOKEN: ${{ secrets.BETFAN_INGEST_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$BETFAN_INGEST_TOKEN" | npx wrangler secret put INGEST_TOKEN --config wrangler.betfan.toml
       - name: Deploy dry-run staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
