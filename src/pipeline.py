@@ -24,6 +24,7 @@ from psycopg.types.json import Jsonb
 
 from src.strategy_ledger import export_strategy_data, run_strategy_cycle
 from src.betfan import sync_daily_catalog, sync_selected_predictions
+from src.player_registry import sync_prediction_players
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
@@ -348,6 +349,9 @@ def create_predictions(conn, board: dict, indexes: dict[str, dict[str, set[str]]
                 ),
             )
             if cur.fetchone():
+                # Keep the canonical tennis identity registry current as soon as
+                # a new MoviOdds fixture is converted into a prediction.
+                sync_prediction_players(cur)
                 inserted += 1
                 existing.add(fixture_id)
                 counts["analyzed"] += 1
