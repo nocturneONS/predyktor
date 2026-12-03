@@ -33,7 +33,7 @@ poziomu rozgrywek. To kontekst meczu lub turnieju, nie cecha tożsamości zawodn
 
 `src/player_registry.py` udostępnia wspólne funkcje rejestracji. Synchronizacja
 BETFAN zapisuje ID uczestników z `participants[].participantId`, a identyfikatory
-już obecne w `predictions` są zachowywane w namespace `predyktor_legacy`.
+już obecne w `predictions` są zachowywane w namespace `predyktor_archive`.
 
 
 ## Kanoniczne wydarzenia i rynki
