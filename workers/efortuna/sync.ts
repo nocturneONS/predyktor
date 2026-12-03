@@ -29,6 +29,24 @@ export function numericOdds(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+async function upsertPlayerAliases(client: Client, playerId: string, name: string, normalized: string, slug: string | null): Promise<void> {
+  await client.query(
+    `INSERT INTO tennis_player_aliases(player_id,alias,normalized_alias,provider,alias_type,confidence,status)
+     VALUES($1,$2,$3,'efortuna','display_name',0.95,'confirmed')
+     ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
+    [playerId, name, normalized],
+  );
+  if (slug) {
+    const slugNorm = normalizeName(slug.replace(/-/g, " "));
+    if (slugNorm) await client.query(
+      `INSERT INTO tennis_player_aliases(player_id,alias,normalized_alias,provider,alias_type,confidence,status)
+       VALUES($1,$2,$3,'efortuna','slug',0.95,'confirmed')
+       ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
+      [playerId, slug, slugNorm],
+    );
+  }
+}
+
 async function resolvePlayer(client: Client, participant: Participant): Promise<string> {
   const fields = participantFields(participant);
   const normalized = normalizeName(fields.name);
@@ -42,9 +60,10 @@ async function resolvePlayer(client: Client, participant: Participant): Promise<
     if (linked.rowCount) {
       const playerId = String(linked.rows[0].player_id);
       await client.query(
-        "UPDATE tennis_player_provider_ids SET last_seen_at=now(),provider_name=$2,provider_slug=COALESCE($3,provider_slug),metadata=$4::jsonb WHERE provider='efortuna' AND provider_player_id=$1",
-        [fields.providerId, fields.name, fields.slug, JSON.stringify(participant)],
+        "UPDATE tennis_player_provider_ids SET last_seen_at=now(),provider_name=COALESCE($2,provider_name),provider_slug=COALESCE($3,provider_slug),metadata=CASE WHEN $4::jsonb='{}'::jsonb THEN metadata ELSE $4::jsonb END WHERE provider='efortuna' AND provider_player_id=$1",
+        [fields.providerId, fields.name || null, fields.slug, JSON.stringify(participant)],
       );
+      await upsertPlayerAliases(client, playerId, fields.name, normalized, fields.slug);
       return playerId;
     }
   }
@@ -81,21 +100,7 @@ async function resolvePlayer(client: Client, participant: Participant): Promise<
     );
     playerId = String(linked.rows[0].player_id);
   }
-  await client.query(
-    `INSERT INTO tennis_player_aliases(player_id,alias,normalized_alias,provider,alias_type,confidence,status)
-     VALUES($1,$2,$3,'efortuna','display_name',0.95,'confirmed')
-     ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
-    [playerId, fields.name, normalized],
-  );
-  if (fields.slug) {
-    const slugNorm = normalizeName(fields.slug.replace(/-/g, " "));
-    if (slugNorm) await client.query(
-      `INSERT INTO tennis_player_aliases(player_id,alias,normalized_alias,provider,alias_type,confidence,status)
-       VALUES($1,$2,$3,'efortuna','slug',0.95,'confirmed')
-       ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
-      [playerId, fields.slug, slugNorm],
-    );
-  }
+  await upsertPlayerAliases(client, playerId, fields.name, normalized, fields.slug);
   return playerId;
 }
 
@@ -139,7 +144,10 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   const providerEvent = await client.query(
     `INSERT INTO tennis_event_provider_ids(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,provider_slug,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at)
      VALUES($1,'efortuna',$2,$3,$4,$5,$6,'player_pair_time',1.0,false,$7::jsonb,now())
-     ON CONFLICT(provider,provider_event_id) DO UPDATE SET last_seen_at=now(),raw_payload=EXCLUDED.raw_payload
+     ON CONFLICT(provider,provider_event_id) DO UPDATE SET
+       last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id,
+       provider_tournament_id=EXCLUDED.provider_tournament_id,provider_slug=EXCLUDED.provider_slug,
+       source_url=EXCLUDED.source_url,raw_payload=EXCLUDED.raw_payload
      RETURNING id`,
     [eventId, String(fixture.id), fixture.categoryId == null ? null : String(fixture.categoryId),
       fixture.tournamentId == null ? null : String(fixture.tournamentId), fixture.seoName ?? null,
