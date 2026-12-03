@@ -429,14 +429,22 @@ def refresh_stored_outcomes(conn) -> dict:
             outcomes = data if isinstance(data, list) else (
                 data.get("outcomes", data.get("items", [])) if isinstance(data, dict) else []
             )
+            seen_ids = set()
             for outcome in outcomes or []:
                 outcome_id = int(outcome.get("outcomeId") or 0)
+                seen_ids.add(outcome_id)
                 for row in by_ids.get(outcome_id, []):
-                    if str(outcome.get("status")) not in ("100", "100.0"):
+                    if str(outcome.get("status")) not in ("100", "100.0") or float(outcome.get("outcomeOdds") or 0) <= 1:
+                        cur.execute(
+                            "DELETE FROM betfan_odds_current WHERE prediction_id=%s AND strategy=%s",
+                            (row["prediction_id"], row["strategy"]),
+                        )
+                        cur.execute(
+                            "UPDATE predictions SET betfan_odds=COALESCE(betfan_odds,'{}'::jsonb)-%s,betfan_updated_at=now() WHERE id=%s",
+                            (row["strategy"], row["prediction_id"]),
+                        )
                         continue
                     odds = float(outcome.get("outcomeOdds") or 0)
-                    if odds <= 1:
-                        continue
                     now = datetime.now(timezone.utc)
                     cur.execute(
                         "SELECT odds FROM betfan_odds_current WHERE prediction_id=%s AND strategy=%s",
@@ -465,6 +473,17 @@ def refresh_stored_outcomes(conn) -> dict:
                         (row["strategy"], row["strategy"],
                          json.dumps({"odds": odds, "updated_at": now.isoformat()}),
                          now, row["prediction_id"]),
+                    )
+            # Missing IDs in a successful response are unavailable, not valid old prices.
+            for missing_id in set(batch) - seen_ids:
+                for row in by_ids.get(missing_id, []):
+                    cur.execute(
+                        "DELETE FROM betfan_odds_current WHERE prediction_id=%s AND strategy=%s",
+                        (row["prediction_id"], row["strategy"]),
+                    )
+                    cur.execute(
+                        "UPDATE predictions SET betfan_odds=COALESCE(betfan_odds,'{}'::jsonb)-%s,betfan_updated_at=now() WHERE id=%s",
+                        (row["strategy"], row["prediction_id"]),
                     )
         conn.commit()
     return {"outcomes": len(rows), "changed": changed}
