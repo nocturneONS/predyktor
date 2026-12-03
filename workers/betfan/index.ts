@@ -1,0 +1,387 @@
+import { Client } from "pg";
+import { syncSelectedPredictions } from "./predictions";
+import { refreshMappedOutcomes } from "./outcomes";
+
+interface Env {
+  HYPERDRIVE: { connectionString: string };
+  PROVIDER_MODE: string;
+  WRITE_ENABLED?: string;
+}
+
+const API = "https://betfan.pl";
+const CATEGORIES = [
+  { name: "ATP", id: 396 },
+  { name: "WTA", id: 399 },
+  { name: "WTA_125", id: 1238 },
+  { name: "CHALLENGER", id: 210 },
+] as const;
+const MIN_REQUEST_INTERVAL_MS = 250;
+let requestQueue: Promise<void> = Promise.resolve();
+let lastRequestAt = 0;
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+export function normalizeName(value: unknown): string {
+  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+export function participants(event: any): string[] {
+  const rows = Array.isArray(event?.participants) ? event.participants : [];
+  const names = rows.map((item: any) => typeof item === "string" ? item.trim() :
+    String(item?.participantName ?? item?.name ?? item?.competitorName ?? item?.title ?? "").trim()
+  ).filter(Boolean);
+  if (names.length >= 2) return names.slice(0, 2);
+  const eventName = String(event?.eventName ?? event?.name ?? "");
+  const parts = eventName.split(/\s+(?:-|–|—|vs\.?|v\.?|:|\/)\s+/i);
+  return parts.length === 2 ? parts.map((part) => part.trim()) : [];
+}
+
+export function collectEvents(payload: any): any[] {
+  const found = new Map<string, any>();
+  const visited = new Set<any>();
+  const walk = (value: any): void => {
+    if (!value || typeof value !== "object" || visited.has(value)) return;
+    visited.add(value);
+    if (!Array.isArray(value) && value.eventId !== undefined && value.eventId !== null) {
+      found.set(String(value.eventId), value);
+      return;
+    }
+    for (const child of Array.isArray(value) ? value : Object.values(value)) walk(child);
+  };
+  walk(payload?.data);
+  if (!found.size) walk(payload);
+  return [...found.values()];
+}
+
+export function eventStart(event: any): Date | null {
+  const raw = event?.eventStart ?? event?.startDate ?? event?.startTime;
+  if (raw === null || raw === undefined || raw === "") return null;
+  const numeric = typeof raw === "number" || /^\d+(?:\.\d+)?$/.test(String(raw).trim());
+  const parsed = numeric
+    ? new Date(Number(raw) > 10_000_000_000 ? Number(raw) : Number(raw) * 1000)
+    : new Date(String(raw));
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function warsawDate(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(date);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+
+function warsawTodayAndTomorrow(): Set<string> {
+  const today = warsawDate(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+  const tomorrow = new Date(Date.UTC(year, month - 1, day + 1));
+  return new Set([today, tomorrow.toISOString().slice(0, 10)]);
+}
+
+export function isDoubles(event: any, names = participants(event)): boolean {
+  const label = String(event?.eventName ?? event?.name ?? "");
+  return label.includes("/") || names.some((name) => name.includes("/"));
+}
+
+export function isLive(event: any): boolean {
+  if ([true, 1, "1", "true", "yes"].includes(event?.isLive)) return true;
+  const values = ["status", "eventStatus", "event_status", "state", "eventState", "event_state"]
+    .map((key) => String(event?.[key] ?? "").toLowerCase().replace(/[_-]/g, " "));
+  return values.some((value) => ["live", "inplay", "in play", "started", "trwa", "na zywo", "na żywo"]
+    .some((token) => value.includes(token)));
+}
+
+export function shouldIncludeEventDate(start: Date | null, targetDates: Set<string>): boolean {
+  return start === null || targetDates.has(warsawDate(start));
+}
+
+function field(event: any, ...keys: string[]): string | null {
+  for (const key of keys) {
+    let value = event?.[key];
+    if (value && typeof value === "object") value = value.name ?? value.label ?? value.title;
+    if (value !== null && value !== undefined && String(value).trim()) return String(value).trim();
+  }
+  return null;
+}
+
+async function providerJson(path: string, stage: string): Promise<any> {
+  const previous = requestQueue;
+  let release!: () => void;
+  requestQueue = new Promise<void>((resolve) => { release = resolve; });
+  await previous;
+  try {
+    const wait = Math.max(0, MIN_REQUEST_INTERVAL_MS - (Date.now() - lastRequestAt));
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    const started = Date.now();
+    const response = await fetch(API + path, {
+      headers: {
+        Accept: "application/json",
+        "Accept-Encoding": "gzip",
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+        Referer: "https://betfan.pl/",
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    lastRequestAt = Date.now();
+    const raw = await response.text();
+    console.log(JSON.stringify({
+      event: "betfan_upstream_request", stage, path, status: response.status,
+      ok: response.ok, elapsed_ms: Date.now() - started,
+      cf_ray: response.headers.get("cf-ray"),
+      body_preview: response.ok ? undefined : raw.slice(0, 400),
+    }));
+    if (!response.ok) throw new Error(`BETFAN HTTP ${response.status} stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 250)}`);
+    const payload = JSON.parse(raw);
+    if (!payload || typeof payload !== "object" || payload.isError) {
+      throw new Error(`BETFAN invalid API response stage=${stage} path=${path}`);
+    }
+    return payload;
+  } catch (error) {
+    lastRequestAt = Date.now();
+    console.error(JSON.stringify({ event: "betfan_upstream_exception", stage, path, error: error instanceof Error ? error.message : String(error) }));
+    throw error;
+  } finally {
+    release();
+  }
+}
+
+async function discoverCatalog() {
+  const targetDates = warsawTodayAndTomorrow();
+  const stats: Record<string, number> = {
+    categories: 0, listed_events: 0, date_events: 0, doubles_skipped: 0,
+    started_or_live_skipped: 0, events_eligible: 0, category_failures: 0,
+  };
+  const eligible: any[] = [];
+  for (const category of CATEGORIES) {
+    try {
+      const payload = await providerJson(`/api/v1/market/categories/${category.id}/events`, `category:${category.name}`);
+      const events = collectEvents(payload);
+      stats.categories++;
+      stats.listed_events += events.length;
+      console.log(JSON.stringify({ event: "betfan_category_discovered", category: category.name, category_id: category.id, events: events.length }));
+      for (const listed of events) {
+        const id = Number(listed.eventId);
+        if (!Number.isSafeInteger(id) || id <= 0) continue;
+        const names = participants(listed);
+        if (isDoubles(listed, names)) { stats.doubles_skipped++; continue; }
+        const start = eventStart(listed);
+        const date = start ? warsawDate(start) : null;
+        if (date && !targetDates.has(date)) continue;
+        stats.date_events++;
+        if ((start && start.getTime() <= Date.now()) || isLive(listed)) {
+          stats.started_or_live_skipped++;
+          continue;
+        }
+        eligible.push({ category_id: category.id, category_name: category.name, listed, names, start });
+        stats.events_eligible++;
+      }
+    } catch (error) {
+      stats.category_failures++;
+      console.error(JSON.stringify({ event: "betfan_category_failed", category: category.name, error: error instanceof Error ? error.message : String(error) }));
+      if (/HTTP (403|429)/.test(error instanceof Error ? error.message : String(error))) throw error;
+    }
+  }
+  const unique = new Map<number, any>();
+  for (const row of eligible) if (!unique.has(Number(row.listed.eventId))) unique.set(Number(row.listed.eventId), row);
+  return { events: [...unique.values()], stats };
+}
+
+async function fetchDetails(discovered: any[]) {
+  const details: any[] = [];
+  const stats = { requested: 0, fetched: 0, failed: 0, missing_event: 0, started_or_live_skipped: 0 };
+  for (const [index, item] of discovered.entries()) {
+    const eventId = Number(item.listed.eventId);
+    stats.requested++;
+    console.log(JSON.stringify({ event: "betfan_detail_progress", index: index + 1, total: discovered.length, event_id: eventId }));
+    try {
+      const payload = await providerJson(`/api/v1/market/events/${eventId}`, `event_detail:${eventId}`);
+      const event = payload?.data?.event;
+      if (!event || typeof event !== "object") { stats.missing_event++; continue; }
+      const names = participants(event).length ? participants(event) : item.names;
+      if (isDoubles(event, names) || names.length !== 2) continue;
+      const start = eventStart(event) ?? item.start;
+      if ((start && start.getTime() <= Date.now()) || isLive(event) || isLive(item.listed)) {
+        stats.started_or_live_skipped++;
+        continue;
+      }
+      const eventDate = start ? warsawDate(start) : null;
+      if (!shouldIncludeEventDate(start, warsawTodayAndTomorrow())) continue;
+      details.push({
+        eventId, categoryId: item.category_id, event, names, start,
+        eventDate, tournament: field(event, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName")
+          ?? field(item.listed, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName"),
+        location: field(event, "categoryName", "category_name") ?? field(item.listed, "categoryName", "category_name"),
+      });
+      stats.fetched++;
+    } catch (error) {
+      stats.failed++;
+      console.error(JSON.stringify({ event: "betfan_detail_failed", event_id: eventId, error: error instanceof Error ? error.message : String(error) }));
+      if (/HTTP (403|429)/.test(error instanceof Error ? error.message : String(error))) throw error;
+    }
+  }
+  return { details, stats };
+}
+
+async function databaseHealth(env: Env) {
+  const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  try {
+    await client.connect();
+    const result = await client.query("SELECT current_database() AS database, now() AS server_time");
+    return { connected: true, ...result.rows[0] };
+  } finally { await client.end(); }
+}
+
+async function persistCatalog(env: Env, rows: any[]) {
+  const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0 };
+  try {
+    await client.connect();
+    await client.query("SELECT pg_advisory_lock(20261203, 1)");
+    try {
+      for (const row of rows) {
+        await client.query("BEGIN");
+        try {
+          const event = row.event;
+          const eventName = event.eventName ?? row.names.join(" - ");
+          const tournament = row.tournament ?? row.location;
+          await client.query(
+            `INSERT INTO betfan_catalog_events
+             (event_id,category_id,event_name,event_start,event_date,participants,team1,team2,tournament_name,location,raw_payload,first_seen_at,last_seen_at)
+             VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,now(),now())
+             ON CONFLICT(event_id) DO UPDATE SET category_id=EXCLUDED.category_id,event_name=EXCLUDED.event_name,
+             event_start=EXCLUDED.event_start,event_date=EXCLUDED.event_date,participants=EXCLUDED.participants,
+             team1=EXCLUDED.team1,team2=EXCLUDED.team2,tournament_name=COALESCE(EXCLUDED.tournament_name,betfan_catalog_events.tournament_name),
+             location=COALESCE(EXCLUDED.location,betfan_catalog_events.location),raw_payload=EXCLUDED.raw_payload,last_seen_at=now()`,
+            [row.eventId,row.categoryId,eventName,row.start,row.eventDate,JSON.stringify(row.names),row.names[0],row.names[1],tournament,row.location,JSON.stringify(event)],
+          );
+          stats.events_saved++;
+          for (const game of Array.isArray(event.games) ? event.games : []) {
+            const gameId = Number(game.gameId);
+            if (!Number.isSafeInteger(gameId) || gameId <= 0) continue;
+            await client.query(
+              `INSERT INTO betfan_catalog_markets(game_id,event_id,game_name,game_type,argument,market_status,raw_payload,updated_at)
+               VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
+               ON CONFLICT(game_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_name=EXCLUDED.game_name,
+               game_type=EXCLUDED.game_type,argument=EXCLUDED.argument,market_status=EXCLUDED.market_status,
+               raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
+              [gameId,row.eventId,game.gameName ?? null,game.gameType == null ? null : String(game.gameType),
+               game.argument == null ? null : String(game.argument),game.status == null ? null : String(game.status),JSON.stringify(game)],
+            );
+            stats.markets_saved++;
+            for (const outcome of Array.isArray(game.outcomes) ? game.outcomes : []) {
+              const outcomeId = Number(outcome.outcomeId);
+              if (!Number.isSafeInteger(outcomeId) || outcomeId <= 0) continue;
+              const parsedOdds = outcome.outcomeOdds == null ? null : Number(outcome.outcomeOdds);
+              const odds = parsedOdds !== null && Number.isFinite(parsedOdds) ? parsedOdds : null;
+              await client.query(
+                `INSERT INTO betfan_catalog_outcomes(outcome_id,event_id,game_id,outcome_name,outcome_status,odds,raw_payload,updated_at)
+                 VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
+                 ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
+                 outcome_name=EXCLUDED.outcome_name,outcome_status=EXCLUDED.outcome_status,odds=EXCLUDED.odds,
+                 raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
+                [outcomeId,row.eventId,gameId,String(outcome.outcomeName ?? ""),outcome.status == null ? null : String(outcome.status),odds,JSON.stringify(outcome)],
+              );
+              stats.outcomes_saved++;
+              if (odds !== null && odds > 1) {
+                await client.query(
+                  `INSERT INTO betfan_catalog_odds_current(outcome_id,event_id,game_id,odds,observed_at,last_seen_at)
+                   VALUES($1,$2,$3,$4,now(),now())
+                   ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
+                   odds=EXCLUDED.odds,observed_at=now(),last_seen_at=now()`,
+                  [outcomeId,row.eventId,gameId,odds],
+                );
+                await client.query(
+                  "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) VALUES($1,$2,$3,$4,now())",
+                  [outcomeId,row.eventId,gameId,odds],
+                );
+                stats.current_odds_saved++;
+                stats.odds_history_rows++;
+              } else {
+                await client.query("DELETE FROM betfan_catalog_odds_current WHERE outcome_id=$1", [outcomeId]);
+              }
+            }
+          }
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK");
+          throw error;
+        }
+      }
+    } finally {
+      await client.query("SELECT pg_advisory_unlock(20261203, 1)");
+    }
+    return stats;
+  } finally { await client.end(); }
+}
+
+async function run(env: Env, write: boolean) {
+  const discovered = await discoverCatalog();
+  const detailed = await fetchDetails(discovered.events);
+  const providerEvents = detailed.details.map((row) => ({
+    eventId: row.eventId, categoryId: row.categoryId, event: row.event, names: row.names, start: row.start,
+  }));
+  const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  try {
+    await db.connect();
+    if (write) await db.query("SELECT pg_advisory_lock(20261203, 1)");
+    let predictionMapping;
+    let mappedOutcomesRefresh;
+    try {
+      predictionMapping = await syncSelectedPredictions(db, providerEvents, write);
+      mappedOutcomesRefresh = await refreshMappedOutcomes(db, providerJson, write);
+    } finally {
+      if (write) await db.query("SELECT pg_advisory_unlock(20261203, 1)");
+    }
+    const totals = {
+      ...detailed.stats,
+      events_discovered: discovered.events.length,
+      categories: discovered.stats,
+      database_write: write,
+      prediction_mapping: predictionMapping,
+      mapped_outcomes_refresh: mappedOutcomesRefresh,
+    };
+    if (!write) return { ...totals, preview: detailed.details.map((row) => ({
+      event_id: row.eventId, category_id: row.categoryId, event_name: row.event.eventName ?? row.names.join(" - "),
+      event_date: row.eventDate, markets: Array.isArray(row.event.games) ? row.event.games.length : 0,
+      outcomes: (row.event.games ?? []).reduce((n: number, game: any) => n + (game.outcomes?.length ?? 0), 0),
+    })) };
+    const saved = await persistCatalog(env, detailed.details);
+    return { ...totals, saved };
+  } finally { await db.end(); }
+}
+
+export default {
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
+      console.log(JSON.stringify({ event: "betfan_scheduled_sync_skipped", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true" }));
+      return;
+    }
+    ctx.waitUntil(run(env, true).then((result) => console.log(JSON.stringify({ event: "betfan_scheduled_sync_completed", result })))
+      .catch((error) => console.error(JSON.stringify({ event: "betfan_scheduled_sync_failed", error: error instanceof Error ? error.message : String(error) }))));
+  },
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname === "/health") return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, database: await databaseHealth(env) });
+      if (env.PROVIDER_MODE === "write" && ["/discover", "/dry-run"].includes(url.pathname)) {
+        return json({ error: "diagnostics_disabled_in_production" }, 403);
+      }
+      if (url.pathname === "/discover" || url.pathname === "/dry-run") {
+        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+        return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, write_enabled: false, ...(await run(env, false)) });
+      }
+      if (url.pathname === "/sync") {
+        return json({ error: "scheduled_only", detail: "Production writes are performed by the Cloudflare Cron Trigger" }, 403);
+      }
+      return json({ error: "not_found", endpoints: ["/health", "/discover", "/dry-run", "/sync"] }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : String(error) }, 502);
+    }
+  },
+};

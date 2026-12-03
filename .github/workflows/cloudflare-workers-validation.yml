@@ -1,0 +1,46 @@
+name: Cloudflare Workers validation
+
+on:
+  pull_request:
+    paths:
+      - "workers/**"
+      - "wrangler*.toml"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - ".github/workflows/cloudflare-workers-validation.yml"
+  push:
+    branches:
+      - "feat/betfan-worker-staging-rollout"
+    paths:
+      - "workers/**"
+      - "wrangler*.toml"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/cloudflare-workers-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-workers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install
+      - name: Audit production dependencies
+        run: npm audit --omit=dev
+      - name: Report full dependency advisory summary
+        run: |
+          npm audit --json > /tmp/npm-audit.json || true
+          node -e 'const a=require("/tmp/npm-audit.json"); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {}, null, 2)); for (const [name, item] of Object.entries(a.vulnerabilities ?? {})) console.log(name + ": " + item.severity + " | fixAvailable=" + JSON.stringify(item.fixAvailable));'
+      - name: TypeScript validation
+        run: npx tsc --noEmit
+      - name: Run unit tests
+        run: npm test
+      - name: Cloudflare bundle validation
+        run: npx wrangler deploy --dry-run --config wrangler.betfan.toml
