@@ -20,7 +20,7 @@ function json(data: unknown, status = 200): Response {
 
 let lastProviderRequestAt = 0;
 let providerRequestQueue: Promise<void> = Promise.resolve();
-// Provider requests are strictly sequential, 250ms minimum apart, and never retried on 403/429.
+// Provider requests are strictly sequential, 250ms minimum apart; HTTP 403 retries are bounded.
 const PROVIDER_MIN_INTERVAL_MS = 250;
 
 async function providerJson(path: string, stage: string): Promise<any> {
@@ -30,36 +30,48 @@ async function providerJson(path: string, stage: string): Promise<any> {
   await previous;
   const waitMs = Math.max(0, PROVIDER_MIN_INTERVAL_MS - (Date.now() - lastProviderRequestAt));
   if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
-  const startedAt = Date.now();
   try {
-    const response = await fetch(API + path, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
-        Origin: "https://www.efortuna.pl",
-        Referer: "https://www.efortuna.pl/",
-      },
-      signal: AbortSignal.timeout(15000),
-    });
-    lastProviderRequestAt = Date.now();
-    const raw = await response.text();
-    console.log(JSON.stringify({
-      event: "efortuna_upstream_request", stage, path, status: response.status,
-      ok: response.ok, elapsed_ms: Date.now() - startedAt,
-      cf_ray: response.headers.get("cf-ray"),
-      content_type: response.headers.get("content-type"),
-      body_preview: response.ok ? undefined : raw.slice(0, 500),
-    }));
-    if (!response.ok) {
-      throw new Error(`eFortuna HTTP ${response.status} at stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 300)}`);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const startedAt = Date.now();
+      try {
+        const response = await fetch(API + path, {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+            Origin: "https://www.efortuna.pl",
+            Referer: "https://www.efortuna.pl/",
+          },
+          signal: AbortSignal.timeout(15000),
+        });
+        lastProviderRequestAt = Date.now();
+        const raw = await response.text();
+        const cfRay = response.headers.get("cf-ray");
+        console.log(JSON.stringify({
+          event: "efortuna_upstream_request", stage, path, attempt, status: response.status,
+          ok: response.ok, elapsed_ms: Date.now() - startedAt, cf_ray: cfRay,
+          content_type: response.headers.get("content-type"),
+          body_preview: response.ok ? undefined : raw.slice(0, 500),
+        }));
+        if (response.status === 403 && attempt < 3) {
+          const delayMs = attempt === 1 ? 30000 : 90000;
+          console.warn(JSON.stringify({ event: "efortuna_retry_scheduled", stage, path,
+            attempt, next_attempt: attempt + 1, delay_ms: delayMs, cf_ray: cfRay }));
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
+        if (!response.ok) {
+          throw new Error(`eFortuna HTTP ${response.status} at stage=${stage} path=${path} cf_ray=${cfRay ?? "n/a"} body=${raw.slice(0, 300)}`);
+        }
+        try { return JSON.parse(raw); }
+        catch { throw new Error(`eFortuna returned invalid JSON at stage=${stage} path=${path}`); }
+      } catch (error) {
+        lastProviderRequestAt = Date.now();
+        console.error(JSON.stringify({ event: "efortuna_upstream_exception", stage, path,
+          attempt, elapsed_ms: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) }));
+        throw error;
+      }
     }
-    try { return JSON.parse(raw); }
-    catch { throw new Error(`eFortuna returned invalid JSON at stage=${stage} path=${path}`); }
-  } catch (error) {
-    lastProviderRequestAt = Date.now();
-    console.error(JSON.stringify({ event: "efortuna_upstream_exception", stage, path,
-      elapsed_ms: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) }));
-    throw error;
+    throw new Error(`eFortuna retries exhausted at stage=${stage} path=${path}`);
   } finally {
     release();
   }
