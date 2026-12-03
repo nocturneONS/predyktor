@@ -19,8 +19,8 @@ describe("BETFAN payload normalization", () => {
   });
 
   it("parses epoch seconds and milliseconds", () => {
-    expect(eventStart(1796320800)?.toISOString()).toBe("2026-12-03T10:00:00.000Z");
-    expect(eventStart(1796320800000)?.toISOString()).toBe("2026-12-03T10:00:00.000Z");
+    expect(eventStart(1796292000)?.toISOString()).toBe("2026-12-03T10:00:00.000Z");
+    expect(eventStart(1796292000000)?.toISOString()).toBe("2026-12-03T10:00:00.000Z");
   });
 
   it("formats Warsaw calendar dates", () => {
