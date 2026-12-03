@@ -1,6 +1,6 @@
 import unittest
 
-from src.betfan import _events_from_payload, _is_doubles_event, _select_markets, normalize_name
+from src.betfan import _event_start, _events_from_payload, _is_doubles_event, _select_markets, normalize_name
 
 
 class BetfanParserTests(unittest.TestCase):
@@ -35,6 +35,13 @@ class BetfanParserTests(unittest.TestCase):
             "player_a_id": "109061", "player_b_id": "9394",
             "model_favorite_side": "B", "best_of": 3,
         }
+
+    def test_event_start_supports_seconds_milliseconds_and_iso(self):
+        from datetime import datetime, timezone
+        expected = datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc)
+        self.assertEqual(_event_start({"eventStart": 1796292000}), expected)
+        self.assertEqual(_event_start({"eventStart": 1796292000000}), expected)
+        self.assertEqual(_event_start({"eventStart": "2026-12-03T10:00:00Z"}), expected)
 
     def test_normalization_removes_accents_and_punctuation(self):
         self.assertEqual(normalize_name("C.Gauff"), "c gauff")
