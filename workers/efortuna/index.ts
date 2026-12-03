@@ -1,5 +1,5 @@
 import { Client } from "pg";
-import { syncFixtures } from "./sync";
+import { planSyncFixtures, syncFixtures } from "./sync";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -164,6 +164,43 @@ export default {
         const preview = await previewMarkets(discovered.fixtures);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, discovery: discovered.stats, ...preview });
       }
+      if (url.pathname === "/dry-run") {
+        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+        const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
+        const filters = [...new Set(raw.split(",").map((v) => v.trim()).filter(Boolean))];
+        if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
+          return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
+        }
+        const discovered = await discover(filters);
+        const fixtures = discovered.fixtures.slice(0, 40);
+        const marketsByFixture = new Map<string, any[]>();
+        for (const fixture of fixtures) {
+          marketsByFixture.set(String(fixture.id), await fetchMarkets(String(fixture.id)));
+        }
+        const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+        try {
+          await client.connect();
+          await client.query("BEGIN READ ONLY");
+          try {
+            const plans = await planSyncFixtures(client, fixtures, marketsByFixture);
+            await client.query("COMMIT");
+            const totals = plans.reduce((acc, row) => ({
+              fixtures: acc.fixtures + 1,
+              markets_insert: acc.markets_insert + row.markets.insert,
+              markets_update: acc.markets_update + row.markets.update,
+              outcomes_insert: acc.outcomes_insert + row.outcomes.insert,
+              outcomes_update: acc.outcomes_update + row.outcomes.update,
+              odds_history_insert: acc.odds_history_insert + row.odds_history_rows_to_insert,
+            }), { fixtures: 0, markets_insert: 0, markets_update: 0, outcomes_insert: 0, outcomes_update: 0, odds_history_insert: 0 });
+            return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, dry_run: true, database_access: "read_only", discovery: discovered.stats, totals, plans, truncated: discovered.fixtures.length > 40 });
+          } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+          }
+        } finally {
+          await client.end();
+        }
+      }
       if (url.pathname === "/sync") {
         if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
         if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true" || !env.INGEST_TOKEN) {
@@ -204,7 +241,7 @@ export default {
           await client.end();
         }
       }
-      return json({ error: "not_found", endpoints: ["/health", "/discover", "/preview", "/sync"] }, 404);
+      return json({ error: "not_found", endpoints: ["/health", "/discover", "/preview", "/dry-run", "/sync"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : String(error) }, 502);
     }
