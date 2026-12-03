@@ -2,6 +2,14 @@ name: Deploy eFortuna Worker (staging)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/cloudflare-provider-ingestion
+    paths:
+      - "workers/**"
+      - "wrangler.efortuna.toml"
+      - "package.json"
+      - ".github/workflows/deploy-efortuna-staging.yml"
 
 permissions:
   contents: read
