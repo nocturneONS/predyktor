@@ -192,6 +192,7 @@ CREATE INDEX IF NOT EXISTS betfan_odds_history_prediction_idx
 CREATE TABLE IF NOT EXISTS betfan_catalog_events (
  event_id BIGINT PRIMARY KEY, category_id INTEGER NOT NULL, event_name TEXT,
  event_start TIMESTAMPTZ, event_date DATE NOT NULL, participants JSONB NOT NULL DEFAULT '[]'::jsonb,
+ team1 TEXT, team2 TEXT, tournament_name TEXT, country TEXT,
  raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb, first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
