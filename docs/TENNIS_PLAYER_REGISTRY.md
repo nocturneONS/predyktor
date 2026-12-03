@@ -1,0 +1,67 @@
+# Centralny rejestr zawodników TENIS
+
+## Zasada
+
+Jeden rzeczywisty zawodnik ma jeden wewnętrzny UUID w tabeli `tennis_players`.
+Identyfikatory BETFAN, eFortuny, kolejnych bukmacherów i archiwów są przechowywane
+w `tennis_player_provider_ids`. Nazwy, warianty zapisu i slugi trafiają do
+`tennis_player_aliases`.
+
+Rejestr nie zawiera pól `gender`, `tour`, `ATP`, `WTA`, `Challenger` ani
+poziomu rozgrywek. To kontekst meczu lub turnieju, nie cecha tożsamości zawodnika.
+
+## Tabele
+
+- `tennis_players`: kanoniczny profil osoby (UUID, nazwa, opcjonalne dane profilu).
+- `tennis_player_provider_ids`: unikalne ID zawodnika w danym źródle, jego nazwa i slug.
+- `tennis_player_aliases`: nazwy i slugi ze źródłem oraz poziomem pewności.
+- `tennis_player_identity_review`: przypadki, w których nazwa wskazuje na więcej niż jedną osobę.
+
+## Reguły identyfikacji
+
+1. Istniejące ID danego providera jest rozstrzygające i nie jest nadpisywane.
+2. Przy braku ID dokładna znormalizowana nazwa może zostać powiązana z jednym
+   istniejącym rekordem.
+3. Jeżeli nazwa pasuje do kilku zawodników, system nie scala rekordów. Tworzy
+   prowizoryczny rekord i wpis do kolejki weryfikacji.
+4. Nie wykorzystujemy kolejności uczestników ani oznaczeń HOME/AWAY do
+   określania tożsamości.
+5. Nowy provider nie wymaga nowych kolumn w `tennis_players`; dodaje tylko
+   wiersz w tabeli identyfikatorów.
+
+## Integracja
+
+`src/player_registry.py` udostępnia wspólne funkcje rejestracji. Synchronizacja
+BETFAN zapisuje ID uczestników z `participants[].participantId`, a identyfikatory
+już obecne w `predictions` są zachowywane w namespace `predyktor_archive`.
+
+
+## Kanoniczne wydarzenia i rynki
+
+- `tennis_events` przechowuje wewnętrzny mecz i parę kanonicznych UUID zawodników.
+- `tennis_event_provider_ids` mapuje ID wydarzenia, kategorię, turniej i slug konkretnego operatora.
+- `tennis_event_markets` i `tennis_event_outcomes` przechowują rynki i selekcje bez zakładania wspólnych ID pomiędzy operatorami.
+- `tennis_event_odds_history` zapisuje pierwszą zaobserwowaną cenę i każdą późniejszą zmianę.
+
+ID zawodnika, meczu, turnieju, rynku i selekcji pozostają tekstowymi identyfikatorami providerów.
+Nie wolno używać ID BETFAN jako ID eFortuny ani odwrotnie.
+
+## eFortuna — potwierdzony adapter fixture-level
+
+`src/efortuna.py` obsługuje potwierdzone w HAR endpointy:
+- SEO slug → ID: `/offer/seo/api/v1_0/fixture/{slug}/id`
+- szczegóły meczu: `/offer/structure/api/v1_0/fixture/{fixtureId}`
+- rynki meczu: `/offer/markets/api/v1_0/fixture/{fixtureId}/markets`
+- katalog turniejów: `/offer/structure/api/v1_0/sport/{sportId}/tournaments?categories=true&timeFilter={filter}`
+
+Synchronizacja pojedynczego meczu:
+```bash
+NEON_DATABASE_URL='...' python scripts/refresh_efortuna_fixture.py \
+  --slug dodin-o-hodzic-m \
+  --url 'https://www.efortuna.pl/zaklady-bukmacherskie/tenis/wta-125-x/k-wta-angers-singiel/dodin-o-hodzic-m?tab=offer'
+```
+
+Adapter zapisuje identyfikatory zawodników, mapowanie wydarzenia, wszystkie zwrócone
+rynki i selekcje oraz historię zmian kursów. Nie uruchamiamy jeszcze automatycznego
+pełnego discovery eFortuny: trzeba potwierdzić dokładny endpoint zwracający listę
+fixture'ów turnieju, a nie zgadywać jego ścieżkę na podstawie samego `fixturesCount`.
