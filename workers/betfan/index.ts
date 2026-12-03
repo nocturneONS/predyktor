@@ -1,4 +1,5 @@
 import { Client } from "pg";
+import { syncSelectedPredictions } from "./predictions";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -318,19 +319,28 @@ async function persistCatalog(env: Env, rows: any[]) {
 async function run(env: Env, write: boolean) {
   const discovered = await discoverCatalog();
   const detailed = await fetchDetails(discovered.events);
-  const totals = {
-    ...detailed.stats,
-    events_discovered: discovered.events.length,
-    categories: discovered.stats,
-    database_write: write,
-  };
-  if (!write) return { ...totals, preview: detailed.details.map((row) => ({
-    event_id: row.eventId, category_id: row.categoryId, event_name: row.event.eventName ?? row.names.join(" - "),
-    event_date: row.eventDate, markets: Array.isArray(row.event.games) ? row.event.games.length : 0,
-    outcomes: (row.event.games ?? []).reduce((n: number, game: any) => n + (game.outcomes?.length ?? 0), 0),
-  })) };
-  const saved = await persistCatalog(env, detailed.details);
-  return { ...totals, saved };
+  const providerEvents = detailed.details.map((row) => ({
+    eventId: row.eventId, categoryId: row.categoryId, event: row.event, names: row.names, start: row.start,
+  }));
+  const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  try {
+    await db.connect();
+    const predictionMapping = await syncSelectedPredictions(db, providerEvents, write);
+    const totals = {
+      ...detailed.stats,
+      events_discovered: discovered.events.length,
+      categories: discovered.stats,
+      database_write: write,
+      prediction_mapping: predictionMapping,
+    };
+    if (!write) return { ...totals, preview: detailed.details.map((row) => ({
+      event_id: row.eventId, category_id: row.categoryId, event_name: row.event.eventName ?? row.names.join(" - "),
+      event_date: row.eventDate, markets: Array.isArray(row.event.games) ? row.event.games.length : 0,
+      outcomes: (row.event.games ?? []).reduce((n: number, game: any) => n + (game.outcomes?.length ?? 0), 0),
+    })) };
+    const saved = await persistCatalog(env, detailed.details);
+    return { ...totals, saved };
+  } finally { await db.end(); }
 }
 
 export default {
