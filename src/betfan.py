@@ -140,11 +140,16 @@ def _resolve_player(cur, name: str, alias_index: dict[str, set[str]],
                 """INSERT INTO betfan_player_aliases(alias_norm, alias_display, player_id,
                        canonical_name, source, status, confidence)
                    VALUES (%s,%s,%s,%s,'unique_initial_surname','confirmed',0.98)
-                   ON CONFLICT(alias_norm) DO NOTHING""",
+                   ON CONFLICT(alias_norm) DO UPDATE SET updated_at=now()
+                     WHERE betfan_player_aliases.player_id=EXCLUDED.player_id
+                       AND betfan_player_aliases.status='confirmed'
+                   RETURNING player_id""",
                 (key, name, player_id, canonical[player_id]),
             )
-            alias_index.setdefault(key, set()).add(player_id)
-            return player_id
+            if cur.fetchone():
+                alias_index.setdefault(key, set()).add(player_id)
+                return player_id
+            return None
         if candidates:
             _queue_alias_review(cur, name, candidates, context)
     return None
