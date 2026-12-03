@@ -5,8 +5,12 @@ on:
     branches:
       - feat/provider-ingest-orchestrator
     paths:
-      - "workers/**"
+      - "workers/betfan/**"
+      - "workers/efortuna/**"
+      - "workers/provider-ingest/**"
       - "wrangler.provider-ingest.toml"
+      - "wrangler.provider-ingest.production.toml"
+      - "wrangler.settlement-trigger.toml"
       - "package.json"
       - ".github/workflows/deploy-provider-ingest.yml"
   workflow_dispatch:
@@ -34,6 +38,7 @@ jobs:
           npx tsc --noEmit
           npm test
           npx wrangler deploy --dry-run --config wrangler.provider-ingest.toml
+          npx wrangler deploy --dry-run --config wrangler.provider-ingest.production.toml
           npx wrangler deploy --dry-run --config wrangler.settlement-trigger.toml
       - name: Deploy diagnostic stage to the existing probe Worker
         env:
