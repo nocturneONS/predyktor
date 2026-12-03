@@ -25,7 +25,7 @@ Skrypt usuwa wyłącznie rekordy `strategy_bets` i `strategy_paths` sprzed cutof
 
 ## Trwałość danych
 
-`strategy_bets` jest źródłem prawdy o zakładach i ich wynikach. Nie ma klucza obcego do `predictions`, ponieważ operacyjne rekordy meczów mogą być usuwane przez retencję. Migawka zakładu zawiera dane potrzebne do odtworzenia historii: fixture ID, nazwiska, tour, kickoff, strony faworytów, prawdopodobieństwa, kurs, stawkę, ścieżkę progresji, wynik i profit delta.
+`strategy_bets` jest źródłem prawdy o zakładach i ich wynikach. Nie ma klucza obcego do `predictions`, ponieważ operacyjne rekordy meczów mogą być usuwane przez retencję. Migawka zakładu zawiera dane potrzebne do odtworzenia historii: fixture ID, nazwiska, tour, kickoff, strony faworytów, prawdopodobieństwa, kurs BETFAN, źródło i czas migawki kursu, rynek, wybór, stawkę, ścieżkę progresji, wynik i profit delta.
 
 `strategy_paths` przechowuje aktywne i zamknięte progresje. `strategy_accounts` przechowuje niezależny bankroll początkowy i cutoff dla każdej strategii.
 
