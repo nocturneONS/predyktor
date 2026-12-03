@@ -9,6 +9,13 @@ on:
       - "workers/settlement-trigger/**"
       - "wrangler.settlement-trigger.toml"
       - ".github/workflows/deploy-settlement-trigger.yml"
+  pull_request:
+    types: [closed]
+    branches: [main]
+    paths:
+      - "workers/settlement-trigger/**"
+      - "wrangler.settlement-trigger.toml"
+      - ".github/workflows/deploy-settlement-trigger.yml"
   workflow_dispatch:
 
 permissions:
@@ -20,6 +27,7 @@ concurrency:
 
 jobs:
   deploy-settlement-trigger:
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
