@@ -77,8 +77,10 @@ NEON_DATABASE_URL='...' python scripts/resolve_betfan_alias.py --review-id 123 -
 ## Uruchamianie
 
 - Główny pipeline wykonuje discovery po utworzeniu nowych predykcji.
-- `.github/workflows/predyktor-betfan-refresh.yml` co 4 godziny UTC odświeża pełny katalog wydarzeń na dziś i jutro, zapisuje wszystkie rynki i selekcje, odświeża outcome IDs strategii, uruchamia ledger i publikuje aktualny eksport.
-- Oba workflowy używają grupy concurrency `predyktor-production`, aby nie wykonywać równoległych zapisów do Neon.
+- `.github/workflows/predyktor-betfan-refresh.yml` uruchamia się co 4 godziny UTC o HH:50. Odświeża pełny katalog wydarzeń na dziś i jutro, zapisuje wszystkie rynki i selekcje, odświeża outcome IDs strategii, uruchamia ledger i publikuje aktualny eksport.
+- eFortuna jest obecnie zaplanowana na HH:52 UTC, czyli dwie minuty po BETFAN.
+- Oba workflowy używają wspólnej grupy concurrency `predyktor-production`, podobnie jak główny pipeline i cleanup, aby nie wykonywać równoległych zapisów do Neon.
+- To harmonogram przejściowy GitHub Actions. Docelowo te same sloty zostaną przeniesione do Cloudflare Cron Triggers po wdrożeniu i walidacji obu Workerów.
 - Wymagane sekrety workflowu: `NEON_DATABASE_URL` i `PREDYKTOR_WWW_TOKEN`. BETFAN nie wymaga klucza API w tej integracji.
 
 ## Walidacja zmian
