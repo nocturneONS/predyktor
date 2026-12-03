@@ -1,10 +1,6 @@
 name: PREDYKTOR eFortuna catalogue refresh
 
-on:
-  schedule:
-    # Shared four-hour UTC cadence; eFortuna starts two minutes after BETFAN.
-    - cron: "52 */4 * * *"
-  workflow_dispatch:
+on:  workflow_dispatch:
     inputs:
       time_filters:
         description: "eFortuna match windows"
