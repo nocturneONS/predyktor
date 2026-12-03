@@ -20,7 +20,12 @@ def main() -> int:
         raise RuntimeError("Missing NEON_DATABASE_URL")
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
         ensure_schema(conn)
-        refresh = refresh_stored_outcomes(conn)
+        try:
+            refresh = refresh_stored_outcomes(conn)
+        except Exception as exc:
+            conn.rollback()
+            logging.warning("BETFAN refresh failed; retaining last committed prices: %s", exc)
+            refresh = {"error": str(exc)}
         try:
             mto_alerts = refresh_mto_alerts(conn)
         except Exception as exc:
