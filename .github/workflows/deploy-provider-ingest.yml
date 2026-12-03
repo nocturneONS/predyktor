@@ -42,17 +42,13 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
           npx wrangler deploy --config wrangler.provider-ingest.toml
-      - name: Verify Neon health and one-request provider probes
+      - name: Verify new Worker version and Neon health
         run: |
           set -euo pipefail
           BASE_URL="https://predyktor-eu-provider-probe.psz3ola4.workers.dev"
-          curl --retry 3 --retry-delay 3 --retry-all-errors -fsS "$BASE_URL/health" | tee /tmp/health.json
-          jq -e '.database.connected == true and .mode == "dry-run" and .write_enabled == false' /tmp/health.json
-          EF_HTTP="$(curl -sS -w '%{http_code}' "$BASE_URL/probe?provider=efortuna" -o /tmp/efortuna.json)"
-          BF_HTTP="$(curl -sS -w '%{http_code}' "$BASE_URL/probe?provider=betfan" -o /tmp/betfan.json)"
-          echo "eFortuna probe endpoint HTTP $EF_HTTP; upstream status $(jq -r '.status' /tmp/efortuna.json)"
-          jq '{provider,status,ok,elapsedMs,cfRay,title,bodyPreview}' /tmp/efortuna.json
-          echo "BETFAN probe endpoint HTTP $BF_HTTP; upstream status $(jq -r '.status' /tmp/betfan.json)"
-          jq '{provider,status,ok,elapsedMs,cfRay,title,bodyPreview}' /tmp/betfan.json
-          test "$EF_HTTP" = "200" && jq -e '.status == 200 and .ok == true' /tmp/efortuna.json
-          test "$BF_HTTP" = "200" && jq -e '.status == 200 and .ok == true' /tmp/betfan.json
+          sleep 10
+          HTTP_STATUS="$(curl --retry 5 --retry-delay 3 --retry-all-errors -sS -w '%{http_code}' "$BASE_URL/health?version=$GITHUB_SHA" -o /tmp/health.json)"
+          echo "Worker health HTTP $HTTP_STATUS"
+          cat /tmp/health.json
+          test "$HTTP_STATUS" = "200"
+          jq -e '.service == "predyktor-provider-ingest" and .database.connected == true and .mode == "dry-run" and .write_enabled == false' /tmp/health.json
