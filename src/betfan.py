@@ -59,21 +59,41 @@ def _request_json(path: str) -> dict:
 
 
 def _events_from_payload(payload: dict) -> list[dict]:
-    """Accept the observed API envelope variants without assuming a single wrapper."""
-    candidates = [payload.get("data"), payload]
-    for value in candidates:
-        if isinstance(value, list):
-            return [x for x in value if isinstance(x, dict) and x.get("eventId")]
+    """Find event records at any depth in BETFAN's category API envelope.
+
+    The API wraps the category response in a `data` object whose internal
+    shape is not stable across category types. Looking only for a few guessed
+    wrapper keys silently returned an empty fixture list. An event record is
+    identified by its public eventId, the same ID used in the category URL.
+    """
+    found: dict[str, dict] = {}
+    visited: set[int] = set()
+
+    def walk(value) -> None:
         if isinstance(value, dict):
-            for key in ("events", "items", "results", "eventList", "event"):
-                rows = value.get(key)
-                if isinstance(rows, list):
-                    return [x for x in rows if isinstance(x, dict) and x.get("eventId")]
-                if isinstance(rows, dict):
-                    nested = rows.get("events") or rows.get("items") or rows.get("results")
-                    if isinstance(nested, list):
-                        return [x for x in nested if isinstance(x, dict) and x.get("eventId")]
-    return []
+            marker = id(value)
+            if marker in visited:
+                return
+            visited.add(marker)
+            event_id = value.get("eventId")
+            if event_id is not None:
+                # Do not mistake a nested event summary for an unrelated object.
+                found[str(event_id)] = value
+                return
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            marker = id(value)
+            if marker in visited:
+                return
+            visited.add(marker)
+            for child in value:
+                walk(child)
+
+    walk(payload.get("data"))
+    if not found:
+        walk(payload)
+    return list(found.values())
 
 
 def _participants(event: dict) -> list[str]:
@@ -389,13 +409,14 @@ def sync_selected_predictions(conn, *, only_unmapped: bool = False) -> dict:
         for category_id in requested_categories:
             payload = _request_json(f"/api/v1/market/categories/{category_id}/events")
             events = _events_from_payload(payload)
+            data = payload.get("data")
+            data_keys = sorted(data.keys()) if isinstance(data, dict) else []
             LOG.info(
-                "BETFAN category %s: parsed_events=%d top_keys=%s data_type=%s sample_event_keys=%s sample_event_name=%r sample_participants=%r",
-                category_id, len(events), sorted(payload.keys()),
-                type(payload.get("data")).__name__,
-                sorted(events[0].keys()) if events else [],
-                (events[0].get("eventName") or events[0].get("name")) if events else None,
-                events[0].get("participants") if events else None,
+                "BETFAN category %s: code=%r isError=%r parsed_events=%d top_keys=%s data_type=%s data_keys=%s data_preview=%r sample_event=%r",
+                category_id, payload.get("code"), payload.get("isError"), len(events),
+                sorted(payload.keys()), type(data).__name__, data_keys,
+                str(data)[:1200] if not events else None,
+                {k: events[0].get(k) for k in ("eventId", "eventName", "name", "participants", "eventStart", "parentId", "categoryId") if k in events[0]} if events else None,
             )
             for event_row in events:
                 tagged = dict(event_row)
