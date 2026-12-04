@@ -1,5 +1,11 @@
+import { Client } from "pg";
+import { syncFixtures } from "./sync";
+
 interface Env {
+  HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
+  WRITE_ENABLED?: string;
+  SYNC_TOKEN?: string;
 }
 
 const API = "https://api.efortuna.pl";
@@ -15,11 +21,10 @@ function json(data: unknown, status = 200): Response {
 
 let lastProviderRequestAt = 0;
 let providerRequestQueue: Promise<void> = Promise.resolve();
-// Keep upstream calls sequential. Retry provider blocks and transient failures with
-// a full 30-second cooldown between attempts to reduce repeated Cloudflare challenges.
+// Keep upstream calls sequential and bound retries so a single fixture cannot hold a batch open for minutes.
 const PROVIDER_MIN_INTERVAL_MS = 250;
-const PROVIDER_MAX_ATTEMPTS = 3;
-const PROVIDER_RETRY_DELAY_MS = 30_000;
+const PROVIDER_MAX_ATTEMPTS = 2;
+const PROVIDER_RETRY_DELAY_MS = 5_000;
 const RETRYABLE_STATUSES = new Set([403, 429, 500, 502, 503, 504]);
 
 async function providerJson(path: string, stage: string): Promise<any> {
@@ -185,6 +190,85 @@ async function previewMarkets(fixtures: any[]) {
   return { stats, fixtures: rows, truncated: false };
 }
 
+function authorized(request: Request, env: Env): boolean {
+  return Boolean(env.SYNC_TOKEN) &&
+    request.headers.get("authorization") === `Bearer ${env.SYNC_TOKEN}`;
+}
+
+async function databaseHealth(env: Env) {
+  const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  try {
+    await client.connect();
+    const result = await client.query("SELECT current_database() AS database, now() AS server_time");
+    return { connected: true, ...result.rows[0] };
+  } finally {
+    await client.end();
+  }
+}
+
+async function syncBatch(env: Env, fixtures: any[]) {
+  const started = Date.now();
+  const marketsByFixture = new Map<string, any[]>();
+  const stats = { requested: fixtures.length, fetched: 0, without_markets: 0, failed: 0, markets: 0, outcomes: 0 };
+  const errors: Array<{ fixture_id: string; error: string }> = [];
+
+  for (const fixture of fixtures) {
+    const fixtureId = String(fixture.id);
+    try {
+      const markets = await fetchMarkets(fixtureId);
+      stats.fetched++;
+      if (!markets.length) {
+        stats.without_markets++;
+        continue;
+      }
+      marketsByFixture.set(fixtureId, markets);
+      stats.markets += markets.length;
+      stats.outcomes += markets.reduce((total, market) => total + (market.outcomes?.length ?? 0), 0);
+    } catch (error) {
+      stats.failed++;
+      const message = error instanceof Error ? error.message : String(error);
+      errors.push({ fixture_id: fixtureId, error: message });
+      console.error(JSON.stringify({ event: "efortuna_batch_market_failed", fixture_id: fixtureId, error: message }));
+      if (/HTTP (403|429)/.test(message)) throw error;
+    }
+  }
+
+  const fixturesToSync = fixtures.filter((fixture) => marketsByFixture.has(String(fixture.id)));
+  const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  const persisted: any[] = [];
+  try {
+    await client.connect();
+    for (const fixture of fixturesToSync) {
+      try {
+        persisted.push(...await syncFixtures(client, [fixture], marketsByFixture));
+      } catch (error) {
+        stats.failed++;
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push({ fixture_id: String(fixture.id), error: message });
+        console.error(JSON.stringify({ event: "efortuna_fixture_persist_failed", fixture_id: String(fixture.id), error: message }));
+      }
+    }
+  } finally {
+    await client.end();
+  }
+
+  const persistence = persisted.reduce((total, row) => ({
+    fixtures_saved: total.fixtures_saved + 1,
+    markets_saved: total.markets_saved + Number(row.markets_saved ?? 0),
+    outcomes_saved: total.outcomes_saved + Number(row.outcomes_saved ?? 0),
+    odds_changed: total.odds_changed + Number(row.odds_changed ?? 0),
+  }), { fixtures_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 });
+
+  return {
+    provider: "efortuna",
+    batch: { requested: fixtures.length, selected_for_sync: fixturesToSync.length },
+    market_fetch: stats,
+    persistence,
+    errors,
+    elapsed_ms: Date.now() - started,
+  };
+}
+
 export default {
   async scheduled(): Promise<void> {
     // Deliberately idle: GitHub Actions is the sole NeonDB writer.
@@ -193,7 +277,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") {
-        return json({ service: "predyktor-efortuna-ingest", mode: "read-only-proxy", database_writes: false });
+        return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, database_writes: env.WRITE_ENABLED === "true", database: await databaseHealth(env) });
       }
       if (url.pathname === "/probe-tournament") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
@@ -229,9 +313,10 @@ export default {
           const payload = await providerJson(path, `catalogue:${filter}`);
           catalogues.push({ time_filter: filter, tournaments: payload.tournaments ?? [] });
         }
-        return json({ service: "predyktor-efortuna-ingest", mode: "read-only-proxy", write_enabled: false, catalogues });
+        return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true", catalogues });
       }
       if (url.pathname === "/discover") {
+        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
         const filters = [...new Set(raw.split(",").map((v) => v.trim()).filter(Boolean))];
         if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
@@ -252,9 +337,26 @@ export default {
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, discovery: discovered.stats, ...preview });
       }
       if (url.pathname === "/sync") {
-        return json({ error: "disabled", message: "NeonDB writes are performed only by GitHub Actions" }, 410);
+        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+        if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
+        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
+          return json({ error: "writes_disabled" }, 503);
+        }
+        const body = await request.json() as { fixtures?: any[] };
+        const fixtures = body?.fixtures;
+        if (!Array.isArray(fixtures) || fixtures.length < 1 || fixtures.length > 5) {
+          return json({ error: "fixtures must be an array containing 1 to 5 fixtures" }, 400);
+        }
+        for (const fixture of fixtures) {
+          if (!fixture || !/^ufo:mtch:[A-Za-z0-9-]+$/.test(String(fixture.id ?? "")) ||
+              !Array.isArray(fixture.participants) || fixture.participants.length !== 2 ||
+              !fixture.startDatetime) {
+            return json({ error: "invalid_fixture_payload", fixture_id: fixture?.id ?? null }, 400);
+          }
+        }
+        return json({ service: "predyktor-efortuna-ingest", mode: "write", ...(await syncBatch(env, fixtures)) });
       }
-      return json({ error: "not_found", endpoints: ["/health", "/catalogue", "/probe-tournament", "/probe-markets", "/discover", "/preview"] }, 404);
+      return json({ error: "not_found", endpoints: ["/health", "/catalogue", "/probe-tournament", "/probe-markets", "/discover", "/preview", "/sync"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : String(error) }, 502);
     }
