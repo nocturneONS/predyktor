@@ -24,3 +24,8 @@ enabled = true
 head_sampling_rate = 1
 persist = true
 invocation_logs = true
+
+[limits]
+# Each invocation handles at most 10 fixtures; keep explicit headroom for DB writes.
+cpu_ms = 10000
+subrequests = 100

@@ -185,15 +185,26 @@ async function databaseHealth(env: Env) {
   }
 }
 
-async function runCycle(env: Env, hours: number) {
+async function runCycle(env: Env, hours: number, offset: number, limit: number) {
   if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
     throw new Error("LVBet writes are disabled by PROVIDER_MODE / WRITE_ENABLED");
   }
   const started = Date.now();
   const discovered = await discoverFixtures(hours);
-  const groupNames = await fetchGroupNames(discovered.fixtures);
-  const marketResult = await fetchAllMarkets(discovered.fixtures);
-  const fixturesToSync = discovered.fixtures.filter((fixture) => marketResult.marketsByFixture.has(fixture.id));
+  const batchFixtures = discovered.fixtures.slice(offset, offset + limit);
+  if (!batchFixtures.length) {
+    return {
+      provider: "lvbet",
+      discovery: discovered.stats,
+      batch: { offset, limit, total_fixtures: discovered.fixtures.length, selected: 0 },
+      market_fetch: { requested: 0, succeeded: 0, failed: 0, markets: 0, outcomes: 0 },
+      persistence: { events_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 },
+      elapsed_ms: Date.now() - started,
+    };
+  }
+  const groupNames = await fetchGroupNames(batchFixtures);
+  const marketResult = await fetchAllMarkets(batchFixtures);
+  const fixturesToSync = batchFixtures.filter((fixture) => marketResult.marketsByFixture.has(fixture.id));
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await client.connect();
@@ -212,6 +223,7 @@ async function runCycle(env: Env, hours: number) {
       const result = {
         provider: "lvbet",
         discovery: discovered.stats,
+        batch: { offset, limit, total_fixtures: discovered.fixtures.length, selected: batchFixtures.length },
         market_fetch: marketResult.stats,
         persistence: totals,
         market_fetch_errors: marketResult.errors.length,
@@ -304,7 +316,11 @@ export default {
         if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
         if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
         const hours = horizonHours(url.searchParams.get("horizon_hours"));
-        return json(await runCycle(env, hours));
+        const rawOffset = Number(url.searchParams.get("offset") ?? 0);
+        const rawLimit = Number(url.searchParams.get("limit") ?? 10);
+        if (!Number.isInteger(rawOffset) || rawOffset < 0) return json({ error: "offset must be a non-negative integer" }, 400);
+        if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 20) return json({ error: "limit must be an integer from 1 to 20" }, 400);
+        return json(await runCycle(env, hours, rawOffset, rawLimit));
       }
 
       return json({ service: "predyktor-lvbet-ingest", error: "not_found",

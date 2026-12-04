@@ -1,5 +1,7 @@
 # PREDYKTOR — wdrożenie produkcyjne
 
+> **Ważne przy dodawaniu providerów:** obowiązkowo stosuj [Provider onboarding and reliability checklist](PROVIDER_ONBOARDING_RELIABILITY.md). Każdy provider musi mieć ograniczone porcje pracy, limity pojedynczego wywołania, retry/backoff, idempotentny zapis i izolację awarii od eksportu pozostałych providerów. Checklist powstał m.in. po incydencie LVBet 503 z 2026-12-04.
+
 ## Architektura
 
 - NeonDB project: PREDYKTOR, account czhmajesty, region Frankfurt, PostgreSQL 18.

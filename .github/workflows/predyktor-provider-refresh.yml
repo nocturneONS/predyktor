@@ -55,22 +55,46 @@ jobs:
           python -m playwright install --with-deps chromium
           timeout --signal=TERM --kill-after=15s 600s python scripts/refresh_efortuna_worker_browser.py --time-filters "today,tomorrow"
 
-      - name: "3. LVBet ingestion through Cloudflare Worker"
-        timeout-minutes: 6
+      - name: "3. LVBet ingestion through Cloudflare Worker (batched)"
+        timeout-minutes: 12
+        continue-on-error: true
         env:
           LVBET_WORKER_URL: https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev
           LVBET_SYNC_TOKEN: ${{ secrets.LVBET_SYNC_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "$LVBET_SYNC_TOKEN" ]; then
-            echo "::notice::LVBet ingestion skipped until the LVBET_SYNC_TOKEN repository secret is configured."
-            exit 0
+            echo "::warning::LVBet ingestion skipped: LVBET_SYNC_TOKEN is not configured."
+            exit 1
           fi
-          curl --fail-with-body --silent --show-error \
-            --retry 1 --retry-delay 5 --max-time 300 \
-            -X POST \
-            -H "Authorization: Bearer $LVBET_SYNC_TOKEN" \
-            "$LVBET_WORKER_URL/sync?horizon_hours=48"
+
+          DISCOVERY="$(curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-delay 3 --max-time 60 \
+            "$LVBET_WORKER_URL/discover?horizon_hours=48")"
+          TOTAL="$(printf '%s' "$DISCOVERY" | jq -er '.eligible_singles')"
+          BATCH_SIZE=10
+          echo "LVBet discovered $TOTAL eligible singles fixtures; syncing in batches of $BATCH_SIZE."
+
+          FAILED=0
+          for ((OFFSET=0; OFFSET<TOTAL; OFFSET+=BATCH_SIZE)); do
+            echo "::group::LVBet batch offset=$OFFSET limit=$BATCH_SIZE"
+            if ! curl --fail-with-body --silent --show-error \
+              --retry 2 --retry-delay 5 --max-time 300 \
+              -X POST \
+              -H "Authorization: Bearer $LVBET_SYNC_TOKEN" \
+              "$LVBET_WORKER_URL/sync?horizon_hours=48&offset=$OFFSET&limit=$BATCH_SIZE" \
+              | jq -c '{batch,market_fetch,persistence,elapsed_ms}'; then
+              echo "::error::LVBet batch failed at offset=$OFFSET; continuing with remaining batches."
+              FAILED=1
+            fi
+            echo "::endgroup::"
+          done
+
+          if [ "$FAILED" -ne 0 ]; then
+            echo "::error::One or more LVBet batches failed. Dashboard publication will continue with the providers that succeeded."
+            exit 1
+          fi
+          echo "LVBet ingestion completed successfully.";
 
       - name: "4. Strategy outputs and exports"
         timeout-minutes: 5
