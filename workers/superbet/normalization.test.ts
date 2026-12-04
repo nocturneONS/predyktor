@@ -13,10 +13,10 @@ const catalogPayload = {
 };
 
 describe("Superbet tournament and fixture normalization", () => {
-  it("keeps ATP, WTA and Challenger while excluding ITF and WTA 125", () => {
+  it("keeps ATP, WTA, WTA 125 and Challenger while excluding ITF", () => {
     const catalog = parseTournamentCatalog(catalogPayload);
-    expect(catalog.tournaments.map((row) => row.id)).toEqual(["100", "200", "300"]);
-    expect(catalog.categories.size).toBe(3);
+    expect(catalog.tournaments.map((row) => row.id)).toEqual(["100", "200", "300", "500"]);
+    expect(catalog.categories.size).toBe(4);
   });
 
   it("includes qualifying competitions in the selected tour categories", () => {
