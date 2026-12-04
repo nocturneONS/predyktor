@@ -19,7 +19,6 @@ from psycopg.rows import dict_row
 
 from src.betfan import refresh_stored_outcomes, sync_daily_catalog, sync_selected_predictions
 from src.pipeline import ensure_schema, export_website_data, refresh_mto_alerts
-from src.strategy_ledger import run_strategy_cycle
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -85,10 +84,9 @@ def main() -> int:
             conn.rollback()
             logging.warning("MTO refresh failed: %s", exc)
             mto_alerts = {}
-        strategy = run_strategy_cycle(conn, mto_alerts)
         website = export_website_data(conn, mto_alerts)
         conn.commit()
-    print(json.dumps({"catalog": catalog, "betfan": refresh, "discovery": discovery, "strategy": strategy, "website": website}, ensure_ascii=False))
+    print(json.dumps({"catalog": catalog, "betfan": refresh, "discovery": discovery, "website": website}, ensure_ascii=False))
     return 0
 
 
