@@ -24,8 +24,8 @@ let providerRequestQueue: Promise<void> = Promise.resolve();
 // Keep upstream calls sequential. Retry provider blocks and transient failures with
 // a full 30-second cooldown between attempts to reduce repeated Cloudflare challenges.
 const PROVIDER_MIN_INTERVAL_MS = 250;
-const PROVIDER_MAX_ATTEMPTS = 3;
-const PROVIDER_RETRY_DELAY_MS = 30_000;
+const PROVIDER_MAX_ATTEMPTS = 2;
+const PROVIDER_RETRY_DELAY_MS = 5_000;
 const RETRYABLE_STATUSES = new Set([403, 429, 500, 502, 503, 504]);
 
 async function providerJson(path: string, stage: string): Promise<any> {
@@ -350,7 +350,7 @@ export default {
         }
         return json({ service: "predyktor-efortuna-ingest", mode: "write", ...(await syncBatch(env, fixtures)) });
       }
-      return json({ error: "not_found", endpoints: ["/health", "/catalogue", "/probe-tournament", "/probe-markets", "/discover", "/preview"] }, 404);
+      return json({ error: "not_found", endpoints: ["/health", "/catalogue", "/probe-tournament", "/probe-markets", "/discover", "/preview", "/sync"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : String(error) }, 502);
     }
