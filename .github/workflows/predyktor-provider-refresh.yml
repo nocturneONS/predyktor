@@ -63,7 +63,7 @@ jobs:
             BATCH="$(printf '%s' "$EVENTS" | jq -c --argjson offset "$OFFSET" --argjson limit "$BATCH_SIZE" '.[$offset:($offset+$limit)]')"
             BODY="$(jq -cn --argjson events "$BATCH" '{events:$events}')"
             echo "::group::BETFAN batch offset=$OFFSET limit=$BATCH_SIZE"
-            if RESPONSE="$(curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --retry-delay 10 --max-time 360 \
+            if RESPONSE="$(curl --fail-with-body --silent --show-error --max-time 360 \
               -X POST -H "Authorization: Bearer $BETFAN_SYNC_TOKEN" \
               -H "Content-Type: application/json" --data-binary "$BODY" \
               "$BETFAN_WORKER_URL/sync")"; then
@@ -82,7 +82,7 @@ jobs:
           OFFSET=0
           while true; do
             echo "::group::BETFAN mapped-outcome refresh offset=$OFFSET"
-            if ! RESPONSE="$(curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --retry-delay 10 --max-time 240 \
+            if ! RESPONSE="$(curl --fail-with-body --silent --show-error --max-time 240 \
               -X POST -H "Authorization: Bearer $BETFAN_SYNC_TOKEN" \
               "$BETFAN_WORKER_URL/postprocess?offset=$OFFSET&limit=50")"; then
               echo "::error::BETFAN mapped-outcome refresh failed at offset=$OFFSET"
@@ -166,7 +166,7 @@ jobs:
             BATCH="$(printf '%s' "$FIXTURES" | jq -c --argjson offset "$OFFSET" --argjson limit "$BATCH_SIZE" '.[$offset:($offset+$limit)]')"
             BODY="$(jq -cn --argjson fixtures "$BATCH" '{fixtures:$fixtures}')"
             echo "::group::eFortuna batch offset=$OFFSET limit=$BATCH_SIZE"
-            if RESPONSE="$(curl --fail-with-body --silent --show-error --retry 1 --retry-delay 5 --max-time 300 \
+            if RESPONSE="$(curl --fail-with-body --silent --show-error --max-time 300 \
               -X POST -H "Authorization: Bearer $EFORTUNA_SYNC_TOKEN" \
               -H "Content-Type: application/json" --data-binary "$BODY" \
               "$EFORTUNA_WORKER_URL/sync")"; then
@@ -215,8 +215,7 @@ jobs:
           FAILED=0
           for ((OFFSET=0; OFFSET<TOTAL; OFFSET+=BATCH_SIZE)); do
             echo "::group::LVBet batch offset=$OFFSET limit=$BATCH_SIZE"
-            if ! curl --fail-with-body --silent --show-error \
-              --retry 4 --retry-all-errors --retry-delay 10 --max-time 360 \
+            if ! curl --fail-with-body --silent --show-error --max-time 360 \
               -X POST \
               -H "Authorization: Bearer $LVBET_SYNC_TOKEN" \
               "$LVBET_WORKER_URL/sync?horizon_hours=48&offset=$OFFSET&limit=$BATCH_SIZE" \
