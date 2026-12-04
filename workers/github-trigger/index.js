@@ -1,13 +1,9 @@
-interface Env {
-  GITHUB_ACTIONS_TOKEN?: string;
-}
-
 const OWNER = "nocturneONS";
 const REPOSITORY = "predyktor";
 const WORKFLOW = "predyktor-betfan-refresh.yml";
 const API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/actions/workflows/${WORKFLOW}/dispatches`;
 
-async function dispatchPipeline(env: Env, scheduledTime: number): Promise<void> {
+async function dispatchPipeline(env, scheduledTime) {
   if (!env.GITHUB_ACTIONS_TOKEN) {
     throw new Error("Missing GITHUB_ACTIONS_TOKEN Worker secret");
   }
@@ -40,11 +36,11 @@ async function dispatchPipeline(env: Env, scheduledTime: number): Promise<void> 
 }
 
 export default {
-  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller, env, ctx) {
     ctx.waitUntil(dispatchPipeline(env, controller.scheduledTime));
   },
 
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({
