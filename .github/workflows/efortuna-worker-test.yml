@@ -53,6 +53,8 @@ jobs:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           TIME_FILTERS: ${{ inputs.time_filters || 'today,tomorrow' }}
           WRITE_TO_NEON: ${{ inputs.write_to_neon }}
+          EFORTUNA_BROWSER_MAX_ATTEMPTS: "10"
+          EFORTUNA_BROWSER_RETRY_DELAY_SECONDS: "10"
         run: |
           set -euo pipefail
           if [ "$WRITE_TO_NEON" = "true" ]; then
