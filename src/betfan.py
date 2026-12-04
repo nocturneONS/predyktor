@@ -574,7 +574,7 @@ def sync_daily_catalog(conn) -> dict:
     """Persist all singles fixtures first, then best-effort refresh every exposed market."""
     today = datetime.now(ZoneInfo("Europe/Warsaw")).date()
     target_dates = {today, today.fromordinal(today.toordinal() + 1)}
-    stats = {"categories": 0, "listed_events": 0, "date_events": 0,
+    stats = {"categories": 0, "category_failures": 0, "listed_events": 0, "date_events": 0,
              "doubles_skipped": 0, "events_saved": 0, "markets_saved": 0,
              "outcomes_saved": 0, "odds_changed": 0, "details_failed": 0}
     summaries: list[tuple[int, int, dict, list[str], datetime | None, object]] = []
@@ -596,6 +596,7 @@ def sync_daily_catalog(conn) -> dict:
                 LOG.info("BETFAN catalog category=%s id=%s listed_events=%d",
                          category_name, category_id, len(events))
             except Exception as exc:
+                stats["category_failures"] += 1
                 LOG.error("BETFAN category fetch failed category=%s id=%s error=%s",
                           category_name, category_id, exc)
                 continue
