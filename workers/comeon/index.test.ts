@@ -16,7 +16,7 @@ describe("ComeOn normalization", () => {
     const result = normalizeState(state,4607541);
     expect(result.event?.id).toBe(4607541);
     expect(result.markets).toHaveLength(1);
-    expect(result.markets[0].selections.map(x => x.odds)).toEqual([1.38,2.65]);
+    expect(result.markets[0].selections.map((x: any) => x.odds)).toEqual([1.38,2.65]);
     expect(result.counts).toEqual({events:1,markets:1,selections:2});
   });
   it("merges initial state frames by provider IDs", () => {
