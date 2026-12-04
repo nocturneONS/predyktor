@@ -7,6 +7,7 @@ interface Env {
   EFORTUNA_WORKER_URL: string;
   LVBET_WORKER_URL: string;
   SUPERBET_WORKER_URL: string;
+  SUPERBET_ENABLED?: string;
   BETFAN_SYNC_TOKEN: string;
   EFORTUNA_SYNC_TOKEN: string;
   LVBET_SYNC_TOKEN: string;
@@ -20,6 +21,7 @@ type ProviderSummary = {
   batches_succeeded: number;
   postprocess_batches?: number;
   errors: string[];
+  skipped?: string;
 };
 
 async function readJson(url: string, timeoutMs = 120_000): Promise<any> {
@@ -168,7 +170,9 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     results.push(lvbet);
 
 
-    // Superbet: ATP, WTA, WTA 125 and Challenger prematch singles, including qualifying; never ITF or live.
+    // Superbet is feature-flagged until its read-only preview and bounded write test are accepted.
+    if (this.env.SUPERBET_ENABLED === "true") {
+    // ATP, WTA, WTA 125 and Challenger prematch singles, including qualifying; never ITF or live.
     const superbet: ProviderSummary = { provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
     try {
       const discovery = await step.do("superbet-discovery", {
@@ -210,6 +214,9 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       superbet.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
     }
     results.push(superbet);
+    } else {
+      results.push({ provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
+    }
 
     const summary = {
       workflow: "predyktor-odds-aggregation",
@@ -217,8 +224,9 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       source: event.payload?.source ?? (event.schedule ? "cloudflare-schedule" : "manual"),
       started_at: event.timestamp.toISOString(),
       providers: results,
-      providers_succeeded: results.filter((item) => item.errors.length === 0).length,
+      providers_succeeded: results.filter((item) => item.errors.length === 0 && !item.skipped).length,
       providers_failed: results.filter((item) => item.errors.length > 0).length,
+      providers_skipped: results.filter((item) => Boolean(item.skipped)).length,
       writes_performed: true,
       excluded: ["predictions", "ML", "settlement", "strategy_ledger", "MTO_alerts", "dashboard_predictions_export"],
     };
