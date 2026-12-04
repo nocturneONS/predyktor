@@ -467,6 +467,49 @@ export default {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, write_enabled: false, ...(await run(env, false)) });
       }
+      if (url.pathname === "/odds-sync") {
+        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+        if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
+        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") return json({ error: "writes_disabled" }, 503);
+        const body = await request.json() as { events?: any[] };
+        const events = body?.events;
+        if (!Array.isArray(events) || events.length < 1 || events.length > 5) {
+          return json({ error: "events must be an array containing 1 to 5 events" }, 400);
+        }
+        for (const event of events) {
+          if (!event || !Number.isSafeInteger(Number(event.event_id)) || Number(event.event_id) <= 0 ||
+              ![396, 399, 1238, 210].includes(Number(event.category_id)) ||
+              !Array.isArray(event.names) || event.names.length !== 2 ||
+              event.names.some((name: unknown) => typeof name !== "string" || !name.trim()) ||
+              (event.start !== null && event.start !== undefined && Number.isNaN(Date.parse(String(event.start))))) {
+            return json({ error: "invalid_event_reference", event_id: event?.event_id ?? null }, 400);
+          }
+        }
+        const started = Date.now();
+        const items = events.map((ref) => ({
+          category_id: Number(ref.category_id),
+          category_name: String(ref.category_name ?? ""),
+          listed: { eventId: Number(ref.event_id) },
+          names: ref.names.map((name: unknown) => String(name)),
+          start: ref.start ? new Date(String(ref.start)) : null,
+        }));
+        const detailed = await fetchDetails(items);
+        if (detailed.stats.failed > 0 || detailed.stats.missing_event > 0) {
+          return json({ error: "incomplete_event_details", batch: { requested: events.length, detailed: detailed.details.length }, detail_fetch: detailed.stats }, 502);
+        }
+        const saved = await persistCatalog(env, detailed.details);
+        return json({
+          service: "predyktor-betfan-ingest",
+          mode: "write",
+          scope: "bookmaker_odds_only",
+          batch: { requested: events.length, detailed: detailed.details.length },
+          detail_fetch: detailed.stats,
+          catalog_persistence: saved,
+          prediction_mapping: "not_run",
+          prediction_tables_touched: false,
+          elapsed_ms: Date.now() - started,
+        });
+      }
       if (url.pathname === "/sync") {
         if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
         if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
@@ -505,7 +548,7 @@ export default {
           await client.end();
         }
       }
-      return json({ error: "not_found", endpoints: ["/health", "/discover", "/dry-run", "/sync", "/postprocess"] }, 404);
+      return json({ error: "not_found", endpoints: ["/health", "/discover", "/dry-run", "/odds-sync", "/sync", "/postprocess"] }, 404);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       console.error(JSON.stringify({
