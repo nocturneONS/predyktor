@@ -94,7 +94,7 @@ def main() -> int:
     }
 
     with sync_playwright() as playwright:
-         browser_type = getattr(playwright, BROWSER_NAME)
+        browser_type = getattr(playwright, BROWSER_NAME)
         browser = browser_type.launch(headless=True)
         user_agent = ("Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"
                       if BROWSER_NAME == "firefox" else
