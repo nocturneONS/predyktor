@@ -2,15 +2,10 @@
 name: Deploy BETFAN Worker (production)
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/deploy-betfan-production.yml"
   workflow_dispatch:
     inputs:
       confirm_production:
-        description: "Confirm production deployment with writes and 4-hour Cloudflare cron"
+        description: "Confirm production deployment with authenticated GitHub-triggered writes"
         required: true
         type: boolean
         default: false
@@ -24,7 +19,7 @@ concurrency:
 
 jobs:
   deploy-betfan-production:
-    if: github.event_name == 'push' || inputs.confirm_production == true
+    if: inputs.confirm_production == true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -39,13 +34,23 @@ jobs:
           npx tsc --noEmit
           npm test
           npx wrangler deploy --dry-run --config wrangler.betfan.production.toml
+      - name: Configure BETFAN Worker sync secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+          BETFAN_SYNC_TOKEN: ${{ secrets.BETFAN_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
+          test -n "$BETFAN_SYNC_TOKEN" || { echo "::error::Missing BETFAN_SYNC_TOKEN repository secret"; exit 1; }
+          printf '%s' "$BETFAN_SYNC_TOKEN" | npx wrangler secret put SYNC_TOKEN --config wrangler.betfan.production.toml
+
       - name: Deploy production Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
         run: |
           set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
           npx wrangler deploy --config wrangler.betfan.production.toml
       - name: Verify production health
         run: |
