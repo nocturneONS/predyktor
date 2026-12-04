@@ -1,6 +1,6 @@
-name: PREDYKTOR — production pipeline (BETFAN → eFortuna → export)
+name: PREDYKTOR Provider Refresh
 
-'on':
+on:
   workflow_dispatch:
 
 run-name: "PREDYKTOR production pipeline — ${{ github.ref_name }}"
