@@ -115,7 +115,7 @@ export default {
               e.id::text AS event_id,
               e.scheduled_at AS event_start,
               COALESCE(
-                  ep.raw_payload->'home'->>0 || ' - ' || ep.raw_payload->'away'->>0,
+                  (ep.raw_payload->'home'->>0) || ' - ' || (ep.raw_payload->'away'->>0),
                   ''
               ) AS event_name,
               COALESCE(ep.raw_payload->'home'->>0, '') AS home_player,
