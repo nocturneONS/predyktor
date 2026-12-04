@@ -1,3 +1,5 @@
+export { OddsAggregationWorkflow } from "./workflow";
+
 import type { Workflow } from "cloudflare:workers";
 
 interface Env {
