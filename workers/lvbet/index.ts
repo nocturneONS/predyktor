@@ -20,7 +20,7 @@ interface Env {
 
 const API = "https://offer.lvbet.pl";
 const SPORT_GROUP_ID = "4";
-const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36";
+const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 const MIN_UPSTREAM_INTERVAL_MS = 150;
 let lastUpstreamAt = 0;
 let upstreamQueue: Promise<void> = Promise.resolve();
@@ -134,9 +134,13 @@ async function fetchGroupNames(fixtures: LvbetFixture[]): Promise<Map<string, st
   const names = new Map<string, string>();
   for (let offset = 0; offset < ids.length; offset += 20) {
     const batch = ids.slice(offset, offset + 20);
-    const query = new URLSearchParams({ sports_groups_ids: batch.join(","), lang: "pl", country: "pl" });
-    const payload = await providerJson("/client-api/v5/sports-groups/?" + query.toString(), `sports_groups:${offset / 20 + 1}`);
-    for (const [id, name] of parseSportsGroups(payload)) names.set(id, name);
+    const query = new URLSearchParams({ sports_groups_ids: batch.join(","), lang: "pl" });
+    try {
+      const payload = await providerJson("/client-api/v5/sports-groups/?" + query.toString(), `sports_groups:${offset / 20 + 1}`);
+      for (const [id, name] of parseSportsGroups(payload)) names.set(id, name);
+    } catch (error) {
+      console.warn(JSON.stringify({ event: "lvbet_group_metadata_unavailable", offset, error: error instanceof Error ? error.message : String(error) }));
+    }
   }
   return names;
 }
