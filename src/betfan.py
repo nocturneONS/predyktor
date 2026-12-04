@@ -778,9 +778,7 @@ def sync_daily_catalog(conn) -> dict:
                 for game in event.get("games") or []:
                     game_id = int(game.get("gameId") or 0)
                     if not game_id:
-                        with conn.cursor() as tx_cur:
-                    tx_cur.execute("RELEASE SAVEPOINT betfan_event")
-                continue
+                        continue
                     market_rows.append((
                         game_id, event_id, game.get("gameName"),
                         str(game.get("gameType")) if game.get("gameType") is not None else None,
@@ -791,9 +789,7 @@ def sync_daily_catalog(conn) -> dict:
                     for outcome in game.get("outcomes") or []:
                         outcome_id = int(outcome.get("outcomeId") or 0)
                         if not outcome_id:
-                            with conn.cursor() as tx_cur:
-                    tx_cur.execute("RELEASE SAVEPOINT betfan_event")
-                continue
+                            continue
                         try:
                             raw_odds = outcome.get("outcomeOdds")
                             odds = float(raw_odds) if raw_odds is not None else None
