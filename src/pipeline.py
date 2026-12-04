@@ -752,7 +752,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         rows = cur.fetchall()
     settled = [r for r in rows if r["status"] == "settled"]
     pending = [r for r in rows if r["status"] == "pending"]
-    unresolved = [r for r in rows if r["status"] == "unresolved" or (r["status"] == "pending" and r["kickoff_utc"] < utc_now() - timedelta(hours=4))]
+    unresolved = [r for r in rows if r["status"] == "unresolved"]
     for row in rows:
         if row.get("set_score_a") is not None and row.get("set_score_b") is not None:
             row["outcome_a"] = 1.0 if row.get("winner_side") == "A" else 0.0
