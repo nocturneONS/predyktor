@@ -21,3 +21,5 @@ EFORTUNA_WORKER_URL = "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.d
 LVBET_WORKER_URL = "https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev"
 SUPERBET_WORKER_URL = "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
 SUPERBET_ENABLED = "false"
+IFORBET_WORKER_URL = "https://predyktor-iforbet-ingest-prod.psz3ola4.workers.dev"
+IFORBET_ENABLED = "false"
