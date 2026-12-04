@@ -79,11 +79,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Navigate eFortuna Worker URLs with Chromium and optionally sync to Neon")
     parser.add_argument("--time-filters", default="today,tomorrow")
     parser.add_argument("--dry-run", action="store_true", help="Collect and validate data without writing to Neon")
+    parser.add_argument("--max-fixtures", type=int, default=0, help="Limit processing to the first N discovered fixtures (0 = no limit)")
     parser.add_argument("--worker-url", default=os.environ.get("EFORTUNA_WORKER_URL", WORKER_URL))
     args = parser.parse_args()
     filters = tuple(dict.fromkeys(x.strip() for x in args.time_filters.split(",") if x.strip()))
     if not filters or any(value not in ALLOWED_FILTERS for value in filters):
         raise ValueError("time-filters must contain today and/or tomorrow")
+    if args.max_fixtures < 0:
+        raise ValueError("--max-fixtures cannot be negative")
 
     fixtures_by_id: dict[str, dict] = {}
     markets_by_id: dict[str, list[dict]] = {}
@@ -159,6 +162,10 @@ def main() -> int:
                     continue
                 fixtures_by_id.setdefault(str(fixture["id"]), fixture)
                 stats["fixtures_eligible"] += 1
+
+        if args.max_fixtures:
+            fixtures_by_id = dict(list(fixtures_by_id.items())[:args.max_fixtures])
+            LOG.info("FIXTURE_LIMIT applied=%s", len(fixtures_by_id))
 
         for index, (fixture_id, fixture) in enumerate(fixtures_by_id.items(), start=1):
             url = f"{args.worker_url}/probe-markets?fixture_id={quote(fixture_id, safe=':')}"
