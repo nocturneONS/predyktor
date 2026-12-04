@@ -43,18 +43,18 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
           npx wrangler deploy --config wrangler.efortuna.production.toml
-      - name: Verify production Worker and Neon connectivity
+      - name: Verify production read-only Worker
         run: |
           set -euo pipefail
           BASE_URL="https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev"
           for attempt in $(seq 1 12); do
             HTTP_STATUS="$(curl -sS -w '%{http_code}' "$BASE_URL/health?deploy=$GITHUB_SHA&attempt=$attempt" -o /tmp/health.json)"
             echo "Health attempt $attempt: HTTP $HTTP_STATUS"
-            jq '{service,mode,database}' /tmp/health.json || cat /tmp/health.json
-            if [ "$HTTP_STATUS" = "200" ] && jq -e '.service == "predyktor-efortuna-ingest" and .database.connected == true and .mode == "write"' /tmp/health.json; then
+            jq '{service,mode,database_writes}' /tmp/health.json || cat /tmp/health.json
+            if [ "$HTTP_STATUS" = "200" ] && jq -e '.service == "predyktor-efortuna-ingest" and .database_writes == false and .mode == "read-only-proxy"' /tmp/health.json; then
               exit 0
             fi
             sleep 5
           done
-          echo "::error::Production eFortuna Worker did not converge to write mode within 60 seconds"
+          echo "::error::Production eFortuna Worker did not converge to read-only proxy mode within 60 seconds"
           exit 1
