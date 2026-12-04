@@ -3,24 +3,37 @@ const REPOSITORY = "predyktor";
 const WORKFLOW = "predyktor-provider-refresh.yml";
 const API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/actions/workflows/${WORKFLOW}/dispatches`;
 
-const WARSAW_RUN_HOURS = new Set([1, 5, 9, 13, 17, 21]);
+// One stable minute per Warsaw run hour, spread across the four-hour cadence.
+const WARSAW_RUN_SLOTS = new Map([
+  [1, 7],
+  [5, 23],
+  [9, 41],
+  [13, 12],
+  [17, 34],
+  [21, 52],
+]);
 
-function warsawHour(timestamp) {
-  const hour = new Intl.DateTimeFormat("en-GB", {
+function warsawParts(timestamp) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Warsaw",
     hour: "2-digit",
+    minute: "2-digit",
     hourCycle: "h23",
-  }).format(new Date(timestamp));
-  return Number(hour);
+  }).formatToParts(new Date(timestamp));
+  const value = (type) => Number(parts.find((part) => part.type === type)?.value ?? "0");
+  return { hour: value("hour"), minute: value("minute") };
 }
 
 async function dispatchPipeline(env, scheduledTime) {
-  const localHour = warsawHour(scheduledTime);
-  if (!WARSAW_RUN_HOURS.has(localHour)) {
+  const { hour, minute } = warsawParts(scheduledTime);
+  const targetMinute = WARSAW_RUN_SLOTS.get(hour);
+  if (targetMinute === undefined || minute !== targetMinute) {
     console.log(JSON.stringify({
       event: "github_pipeline_dispatch_skipped",
-      reason: "outside_warsaw_schedule",
-      warsaw_hour: localHour,
+      reason: "outside_warsaw_run_slot",
+      warsaw_hour: hour,
+      warsaw_minute: minute,
+      expected_minute: targetMinute ?? null,
       scheduled_time: scheduledTime,
     }));
     return;
@@ -52,7 +65,8 @@ async function dispatchPipeline(env, scheduledTime) {
     repository: `${OWNER}/${REPOSITORY}`,
     workflow: WORKFLOW,
     ref: "main",
-    warsaw_hour: localHour,
+    warsaw_hour: hour,
+    warsaw_minute: minute,
     scheduled_time: scheduledTime,
   }));
 }
@@ -71,7 +85,7 @@ export default {
         ref: "main",
         token_configured: Boolean(env.GITHUB_ACTIONS_TOKEN),
         timezone: "Europe/Warsaw",
-        run_hours: [...WARSAW_RUN_HOURS],
+        run_slots: [...WARSAW_RUN_SLOTS.entries()].map(([hour, minute]) => ({ hour, minute })),
       }, { headers: { "cache-control": "no-store" } });
     }
     return Response.json({ error: "not_found" }, { status: 404 });
