@@ -3,11 +3,17 @@ main = "workers/odds-orchestrator/index.ts"
 compatibility_date = "2026-12-04"
 workers_dev = true
 
-# No cron trigger is configured in this first, read-only milestone.
-# Production scheduling remains on the existing trigger until the full
-# provider sync + postprocess + export path has been implemented and verified.
+# No cron schedule is configured in this migration stage.
+# Do not enable writes or schedule this Worker until the legacy bookmaker-only
+# trigger is paused and the full provider flow has been reviewed.
+
+[[workflows]]
+name = "predyktor-odds-aggregation"
+binding = "ODDS_AGGREGATION"
+class_name = "OddsAggregationWorkflow"
 
 [vars]
+ENABLE_WRITES = "false"
 BETFAN_WORKER_URL = "https://predyktor-betfan-ingest.psz3ola4.workers.dev"
 EFORTUNA_WORKER_URL = "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev"
 LVBET_WORKER_URL = "https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev"

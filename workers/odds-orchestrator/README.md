@@ -1,31 +1,38 @@
-# PREDYKTOR odds orchestrator
+# PREDYKTOR bookmaker odds orchestrator
 
-This is the first migration milestone for bookmaker odds aggregation only.
+This Worker migrates only bookmaker odds ingestion: BETFAN, eFortuna and LVBet.
 
-## Current scope
+## Current stage
 
-- Read-only discovery against the existing BETFAN, eFortuna and LVBet Workers.
-- Sequential requests to avoid adding provider load.
-- A protected manual `POST /preflight` endpoint.
-- No Neon writes, no provider sync calls, no dashboard export and no cron trigger.
+- Uses a Cloudflare Workflow for durable, sequential provider ingestion.
+- BETFAN: GET discovery, POST `/odds-sync` in batches of five. This endpoint persists only the bookmaker catalog and explicitly skips prediction mapping and prediction-table writes.
+- eFortuna: GET discovery for today/tomorrow, POST sync in batches of five.
+- LVBet: GET discovery for 48 hours, then POST sync in batches of ten.
+- Each provider continues independently if another provider fails.
+- Write steps are not automatically retried, to avoid duplicate side effects after an ambiguous network failure.
+- Discovery GET steps retry up to three times.
+- No Cron schedule is configured yet.
+- Writes are disabled by default via `ENABLE_WRITES=false`.
 
-## Deploying the preflight worker
+## API
 
-Use `wrangler.odds-orchestrator.toml` and configure the Worker secret `ORCHESTRATOR_TOKEN`.
-The secret is used only to protect the manual preflight endpoint. Do not reuse provider sync tokens.
+- `GET /health` — service metadata.
+- `POST /start` — protected Workflow creation; returns HTTP 409 until `ENABLE_WRITES=true`.
+- `GET /status?id=<instance_id>` — protected Workflow status.
 
-## Endpoints
+Set secrets with Wrangler (never commit values):
+- `ORCHESTRATOR_TOKEN`
+- `BETFAN_SYNC_TOKEN`
+- `EFORTUNA_SYNC_TOKEN`
+- `LVBET_SYNC_TOKEN`
 
-- `GET /health` — static health metadata; no provider calls.
-- `POST /preflight` — calls only:
-  - BETFAN `GET /discover`
-  - eFortuna `GET /discover?time_filters=today,tomorrow`
-  - LVBet `GET /discover?horizon_hours=48`
+## Scope boundary
 
-The discovery endpoints are read-only. This milestone intentionally does not write to Neon.
+This Workflow does not run or modify:
+- prediction generation or ML;
+- prediction settlement;
+- strategy ledger updates;
+- MTO alert refresh;
+- prediction or strategy dashboard exports.
 
-## Explicitly out of scope
-
-Prediction schedules, prediction workflows, settlement, ML, and other PREDYKTOR jobs are not modified.
-The existing GitHub-triggered bookmaker aggregation remains enabled until the full Cloudflare replacement,
-including database postprocess and dashboard publication, has passed validation.
+It only writes bookmaker odds through the provider Workers. BETFAN uses the dedicated odds-only endpoint; it does not call prediction mapping or mapped-outcome refresh. The legacy bookmaker trigger and all prediction-related jobs remain untouched until a separate, controlled cutover.
