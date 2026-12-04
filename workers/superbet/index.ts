@@ -177,14 +177,32 @@ async function fetchEventDetail(env: Env, eventId: string): Promise<Row> {
   return parseDetailedEvent(payload, eventId);
 }
 
+async function closeDatabaseClient(client: Client, context: string): Promise<void> {
+  try {
+    await client.end();
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: "superbet_database_connection_close_failed",
+      context,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+  }
+}
+
 async function databaseHealth(env: Env) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  let stage = "connect";
   try {
     await client.connect();
+    stage = "query";
     const result = await client.query("SELECT current_database() AS database, now() AS server_time");
     return { connected: true, ...result.rows[0] };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(JSON.stringify({ event: "superbet_database_health_failed", stage, error: message }));
+    throw new Error("Superbet database health " + stage + " failed: " + message);
   } finally {
-    await client.end();
+    await closeDatabaseClient(client, "health");
   }
 }
 
@@ -271,7 +289,7 @@ async function syncBatch(env: Env, refs: Row[]) {
       await client.query("SELECT pg_advisory_unlock(20261204, 44)");
     }
   } finally {
-    await client.end();
+    await closeDatabaseClient(client, "sync");
   }
 }
 
