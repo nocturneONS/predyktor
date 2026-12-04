@@ -52,6 +52,10 @@ export function numericOdds(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+export function sortTournamentIds(ids: string[]): string[] {
+  return [...ids].sort((a, b) => Number(a) - Number(b));
+}
+
 export function wholeHourIso(timestamp: number, direction: "floor" | "ceil"): string {
   const hourMs = 60 * 60 * 1000;
   const rounded = direction === "ceil"
