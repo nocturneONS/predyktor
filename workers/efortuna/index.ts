@@ -129,7 +129,7 @@ async function discover(timeFilters: string[]) {
       filterStats.tournaments_queried++;
       stats.categories[category].tournaments_queried++;
       console.log(JSON.stringify({ event: "efortuna_tournament_discovered", filter, category, tournament_id: String(tournament.id), tournament_name: tournament.name ?? null }));
-      const matches = await providerJson(
+      const matches = await providerJson(env,
         `/offer/structure/api/v1_0/tournament/${encodeURIComponent(String(tournament.id)).replaceAll("%3A", ":")}/matches?timeFilter=${encodeURIComponent(filter)}`,
         `matches:${filter}:${category}:${String(tournament.id)}`,
       );
@@ -157,7 +157,7 @@ async function discover(timeFilters: string[]) {
 }
 
 async function fetchMarkets(fixtureId: string): Promise<any[]> {
-  const payload = await providerJson(
+  const payload = await providerJson(env,
     `/offer/markets/api/v1_0/fixture/${encodeURIComponent(fixtureId).replaceAll("%3A", ":")}/markets`,
     `markets:${fixtureId}`,
   );
@@ -298,7 +298,7 @@ export default {
         const fixtureId = url.searchParams.get("fixture_id") ?? "";
         if (!/^ufo:mtch:[A-Za-z0-9-]+$/.test(fixtureId)) return json({ error: "invalid_fixture_id" }, 400);
         const path = "/offer/markets/api/v1_0/fixture/" + encodeURIComponent(fixtureId).replaceAll("%3A", ":") + "/markets";
-        const body = await providerJson(path, "markets:" + fixtureId);
+        const body = await providerJson(env,path, "markets:" + fixtureId);
         return json({ service: "predyktor-efortuna-ingest", probe: "single_fixture_markets",
           fixture_id: fixtureId, upstream_status: 200, upstream_ok: true, body });
       }
@@ -312,7 +312,7 @@ export default {
         const catalogues = [];
         for (const filter of filters) {
           const path = `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`;
-          const payload = await providerJson(path, `catalogue:${filter}`);
+          const payload = await providerJson(env,path, `catalogue:${filter}`);
           catalogues.push({ time_filter: filter, tournaments: payload.tournaments ?? [] });
         }
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true", catalogues });
