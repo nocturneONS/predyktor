@@ -6,12 +6,12 @@ on:
       max_fixtures:
         description: "Maximum number of fixtures to sync into the isolated Neon staging branch"
         required: true
-        default: "2"
+        default: "20"
         type: choice
         options:
-          - "1"
-          - "2"
-          - "3"
+          - "5"
+          - "10"
+          - "20"
 
 permissions:
   contents: read
@@ -63,9 +63,10 @@ jobs:
           host = urlparse(dsn).hostname or ""
           if not host.endswith(".neon.tech"):
               raise SystemExit("Refusing to run: staging DSN is not a Neon endpoint")
-          if "ep-" not in host:
-              raise SystemExit("Refusing to run: DSN host does not look like a Neon endpoint")
-          print("Staging DSN format validated; credentials and host are not logged.")
+          expected_host = "ep-tiny-credit-bhy16aw3.c-10.eu-central-1.aws.neon.tech"
+          if host != expected_host:
+              raise SystemExit("Refusing to run: DSN does not point to the verified eFortuna staging branch endpoint")
+          print("Verified eFortuna staging endpoint; credentials and host are not logged.")
           PY
 
       - name: Run capped eFortuna sync against staging
