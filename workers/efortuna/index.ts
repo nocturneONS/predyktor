@@ -191,10 +191,9 @@ async function databaseHealth(env: Env) {
   }
 }
 
-export async function runScheduledSync(env: Env): Promise<void> {
+export async function runScheduledSync(env: Env): Promise<Record<string, unknown>> {
   if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
-    console.log(JSON.stringify({ event: "scheduled_sync_skipped", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true" }));
-    return;
+    throw new Error("eFortuna production writes are disabled");
   }
   const discovered = await discover(["today", "tomorrow"]);
   const fixtures = discovered.fixtures;
@@ -219,10 +218,38 @@ export async function runScheduledSync(env: Env): Promise<void> {
       outcomes_saved: acc.outcomes_saved + row.outcomes_saved,
       odds_changed: acc.odds_changed + row.odds_changed,
     }), { fixtures: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 });
-    console.log(JSON.stringify({ event: "scheduled_sync_completed", discovery: discovered.stats, totals }));
+    const result = { discovery: discovered.stats, totals };
+    console.log(JSON.stringify({ event: "scheduled_sync_completed", ...result }));
+    return result;
   } finally {
     await client.end();
   }
+}
+
+async function authorizeGitHubRun(request: Request): Promise<{ runId: string } | Response> {
+  const authorization = request.headers.get("authorization") ?? "";
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+  const runId = request.headers.get("x-github-run-id") ?? "";
+  if (!token || !/^\d+$/.test(runId)) return json({ error: "unauthorized" }, 401);
+
+  const response = await fetch(`https://api.github.com/repos/nocturneONS/predyktor/actions/runs/${runId}`, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "PREDYKTOR-eFortuna-Worker",
+    },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) return json({ error: "github_run_validation_failed", status: response.status }, 401);
+  const run = await response.json() as any;
+  const valid = run?.repository?.full_name === "nocturneONS/predyktor"
+    && run?.path === ".github/workflows/predyktor-provider-refresh.yml"
+    && run?.head_branch === "main"
+    && run?.status === "in_progress"
+    && ["workflow_dispatch", "schedule"].includes(run?.event);
+  if (!valid) return json({ error: "github_run_not_authorized" }, 403);
+  return { runId };
 }
 
 export default {
@@ -374,7 +401,19 @@ export default {
         }
       }
       if (url.pathname === "/sync") {
-        return json({ error: "scheduled_only", detail: "Production writes are performed by the Cloudflare Cron Trigger" }, 403);
+        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+        const authorization = await authorizeGitHubRun(request);
+        if (authorization instanceof Response) return authorization;
+        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
+          return json({ error: "production_writes_disabled" }, 503);
+        }
+        const body = await request.json().catch(() => ({})) as { time_filters?: unknown };
+        const filters = Array.isArray(body.time_filters) ? body.time_filters : ["today", "tomorrow"];
+        if (!filters.length || filters.some((filter) => !["today", "tomorrow"].includes(String(filter)))) {
+          return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
+        }
+        const result = await runScheduledSync(env);
+        return json({ service: "predyktor-efortuna-ingest", status: "completed", github_run_id: authorization.runId, ...result });
       }
       return json({ error: "not_found", endpoints: ["/health", "/probe-tournament", "/probe-markets", "/discover", "/preview", "/dry-run", "/sync"] }, 404);
     } catch (error) {
