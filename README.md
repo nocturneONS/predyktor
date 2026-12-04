@@ -8,6 +8,6 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) for setup, secrets, matching rules and 
 
 See [docs/PROVIDER_ONBOARDING_RELIABILITY.md](docs/PROVIDER_ONBOARDING_RELIABILITY.md) before adding or deploying any bookmaker/provider. It captures mandatory batching, Cloudflare limits, retry, provider isolation and end-to-end acceptance rules.
 
-See [docs/STRATEGY_LEDGER.md](docs/STRATEGY_LEDGER.md) for the permanent Hades / Zeus / Hera bet ledger, independent 1,000 J starting bankrolls, uncapped stakes and progression paths.
+See [docs/STRATEGY_LEDGER.md](docs/STRATEGY_LEDGER.md) for Hades / Zeus / Hera pick-generation rules (without stakes or betting history).
 
 Models in models/ are frozen artifacts; automated jobs do not retrain them.

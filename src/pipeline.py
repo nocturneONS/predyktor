@@ -22,7 +22,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from src.strategy_ledger import export_strategy_data, run_strategy_cycle
+from src.strategy_ledger import export_strategy_data
 from src.betfan import sync_daily_catalog, sync_selected_predictions
 from src.player_registry import upsert_player
 
@@ -452,107 +452,10 @@ def is_completed_match_score(score_a: object, score_b: object, best_of: object =
     )
 
 
-def settle_from_moviodds(conn) -> dict:
-    """Settle only by the same stable MoviOdds fixture ID; cleanup runs after ledger sync."""
-    results = http_json("/results", {"sport": "tennis"})
-    rows = results.get("results") or []
-    if not isinstance(rows, list):
-        raise RuntimeError("MoviOdds /results response has no results[] array")
-    by_id = {str(row.get("fixture_id")): row for row in rows if row.get("fixture_id")}
-    settled = 0
-    with conn.cursor() as cur:
-        cur.execute(
-            """SELECT * FROM predictions WHERE provider=%s AND status='pending'
-               AND kickoff_utc < now() ORDER BY kickoff_utc""",
-            (PROVIDER,),
-        )
-        pending = cur.fetchall()
-    for prediction in pending:
-        result = by_id.get(str(prediction["provider_match_id"]))
-        if not result:
-            continue
-        score_raw = result.get("final_score") or result.get("score") or ""
-        parsed = parse_tennis_score(score_raw)
-        if is_void_result(result, score_raw):
-            reason = "non_regular_result"
-            with conn.cursor() as cur:
-                cur.execute(
-                    "UPDATE predictions SET status='void',result_type='void',score_raw=%s,settlement_reason=%s,settlement_attempts=settlement_attempts+1,last_checked_at=now(),settled_at=now(),updated_at=now() WHERE id=%s",
-                    (str(score_raw or reason), reason, prediction["id"]),
-                )
-                cur.execute(
-                    "INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,%s,1,%s)",
-                    (prediction["id"], reason, Jsonb([result])),
-                )
-            conn.commit()
-            settled += 1
-            continue
-        if not parsed and isinstance(result.get("periods"), list):
-            period_scores = []
-            for period in result["periods"]:
-                if not isinstance(period, dict):
-                    continue
-                left = period.get("home_score", period.get("home"))
-                right = period.get("away_score", period.get("away"))
-                if left is not None and right is not None:
-                    period_scores.append(f"{left}-{right}")
-            if period_scores:
-                score_raw = ", ".join(period_scores)
-                parsed = parse_tennis_score(score_raw)
-        home = normalize_name(result.get("home"))
-        away = normalize_name(result.get("away"))
-        pa = normalize_name(prediction["player_a"])
-        pb = normalize_name(prediction["player_b"])
-        if {home, away} != {pa, pb}:
-            continue
-        if not parsed:
-            reason = "nonstandard_or_incomplete_result"
-            with conn.cursor() as cur:
-                cur.execute("UPDATE predictions SET settlement_attempts=settlement_attempts+1,last_checked_at=now(),settlement_reason=%s,updated_at=now() WHERE id=%s", (reason,prediction["id"]))
-                cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,%s,1,%s)", (prediction["id"],reason,Jsonb([result])))
-            conn.commit()
-            continue
-        if home != pa:
-            parsed = (parsed[1], parsed[0])
-        if not is_completed_match_score(parsed[0], parsed[1], prediction.get("best_of", 3)):
-            reason = "nonstandard_or_incomplete_result"
-            with conn.cursor() as cur:
-                cur.execute("UPDATE predictions SET settlement_attempts=settlement_attempts+1,last_checked_at=now(),settlement_reason=%s,updated_at=now() WHERE id=%s", (reason,prediction["id"]))
-                cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,%s,1,%s)", (prediction["id"],reason,Jsonb([result])))
-            conn.commit()
-            continue
-        if parsed[0] > parsed[1]:
-            winner_side = "A"
-        else:
-            winner_side = "B"
-        winner_name = prediction["player_a"] if winner_side == "A" else prediction["player_b"]
-        model_side = prediction["model_favorite_side"]
-        market_side = prediction["market_favorite_side"]
-        model_correct = model_side == winner_side
-        market_correct = market_side == winner_side
-        relation = "both_correct" if model_correct and market_correct else "model_only_correct" if model_correct else "market_only_correct" if market_correct else "both_wrong"
-        with conn.cursor() as cur:
-            cur.execute(
-                """UPDATE predictions SET status='settled',match_date=kickoff_utc::date,winner_name=%s,winner_side=%s,
-                   score_raw=%s,set_score_a=%s,set_score_b=%s,result_type='regular',
-                   model_correct=%s,market_correct=%s,model_market_relation=%s,settlement_reason=NULL,
-                   last_checked_at=now(),settled_at=now(),updated_at=now() WHERE id=%s""",
-                (winner_name,winner_side,str(score_raw),parsed[0],parsed[1],model_correct,market_correct,relation,prediction["id"]),
-            )
-            cur.execute("INSERT INTO settlement_checks(prediction_id,reason,candidate_count,candidate_summary) VALUES (%s,'settled_moviodds_fixture_id',1,%s)", (prediction["id"],Jsonb([result])))
-        conn.commit()
-        settled += 1
-    # The main pipeline runs cleanup immediately after settlement and before strategy processing.
-    # Cleanup is also scheduled independently so MoviOdds outages cannot block expiry enforcement.
-    return {"moviodds_results": len(rows), "settled": settled, "pending_checked": len(pending)}
-
-
 def cleanup_expired_predictions(conn) -> dict[str, int]:
     """Delete void fixtures immediately and all non-regular fixtures after 72h.
 
-    Strategy bets are detached operationally, not deleted: pending bets linked to
-    expiring fixtures are voided first, preserving the independent strategy ledger.
-    Settled regular results with a complete score valid for their match format remain.
+    Historical settled predictions remain available; unresolved fixtures expire after 72 hours.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -583,25 +486,16 @@ def cleanup_expired_predictions(conn) -> dict[str, int]:
         expired_ids = [int(row["id"]) for row in cur.fetchall()]
         if not expired_ids:
             conn.commit()
-            return {"expired_deleted": 0, "strategy_bets_voided": 0}
+            return {"expired_deleted": 0}
 
-        cur.execute(
-            """UPDATE strategy_bets
-               SET status='void', won=NULL, profit_delta=0,
-                   result_type=COALESCE(result_type, 'expired_unresolved'),
-                   settled_at=COALESCE(settled_at, now()), updated_at=now()
-               WHERE prediction_id = ANY(%s) AND status='pending'""",
-            (expired_ids,),
-        )
-        bets_voided = max(0, cur.rowcount)
         cur.execute("DELETE FROM predictions WHERE id = ANY(%s)", (expired_ids,))
         deleted = max(0, cur.rowcount)
     conn.commit()
     LOG.info(
-        "Prediction cleanup: deleted=%d strategy_bets_voided=%d (void immediately; other invalid rows after 72h)",
-        deleted, bets_voided,
+        "Prediction cleanup: deleted=%d (non-regular fixtures expire after 72h)",
+        deleted,
     )
-    return {"expired_deleted": deleted, "strategy_bets_voided": bets_voided}
+    return {"expired_deleted": deleted}
 
 
 def brier(rows: list[dict], probability_key: str, outcome_key: str) -> float | None:
@@ -858,7 +752,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         rows = cur.fetchall()
     settled = [r for r in rows if r["status"] == "settled"]
     pending = [r for r in rows if r["status"] == "pending"]
-    unresolved = [r for r in rows if r["status"] == "unresolved" or (r["status"] == "pending" and r["kickoff_utc"] < utc_now() - timedelta(hours=4))]
+    unresolved = [r for r in rows if r["status"] == "unresolved"]
     for row in rows:
         if row.get("set_score_a") is not None and row.get("set_score_b") is not None:
             row["outcome_a"] = 1.0 if row.get("winner_side") == "A" else 0.0
@@ -881,7 +775,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         item["mto_b_days_ago"] = mto_by_name.get(normalize_name(row.get("player_b")))
         pending_rows.append(item)
     settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)]
-    strategy_payload = export_strategy_data(conn)
+    strategy_payload = export_strategy_data(conn, mto_alerts)
     # Independent BETFAN fixtures feed the public upcoming board; this does not
     # depend on whether PREDYKTOR generated a prediction for the match.
     with conn.cursor() as cur:
@@ -987,7 +881,6 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         temp = WEB_DATA / (filename + ".tmp")
         temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False, default=str), encoding="utf-8")
         temp.replace(WEB_DATA / filename)
-    strategy_stats = strategy_payload.get("stats", {})
     return {
         "total": total,
         "pending": len(pending),
@@ -996,17 +889,8 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "betfan_upcoming_events": len(upcoming_events),
         "betfan_upcoming_markets": sum(len(e.get("markets") or []) for e in upcoming_events),
         "mto_alerts": len(mto_alerts),
-        "strategy_bankrolls": {
-            key: value.get("bankroll", 1000)
-            for key, value in strategy_stats.items()
-        },
-        "strategy_pending_bets": sum(
-            int(value.get("pending", 0)) for value in strategy_stats.values()
-        ),
-        "strategy_unlimited_stakes": bool(strategy_payload.get("unlimited_stakes", True)),
+        "strategy_picks": sum(len(items) for items in strategy_payload.get("allocations", {}).values()),
     }
-
-
 def main() -> int:
     database_url = env_required("NEON_DATABASE_URL")
     run_id = None
@@ -1023,20 +907,13 @@ def main() -> int:
             build_training_tables()
             indexes = {tour: build_player_index(tour) for tour in ("ATP", "WTA")}
             try:
-                settled = settle_from_moviodds(conn)
-                settlement_error = None
-            except Exception as exc:
-                settled = {"settled": 0, "error": str(exc)}
-                settlement_error = str(exc)
-                LOG.warning("MoviOdds results unavailable; settlement deferred: %s", exc)
-            try:
                 board = http_json("/odds", {"sport": "tennis"})
             except Exception as exc:
                 try:
                     mto_alerts = refresh_mto_alerts(conn)
                 except Exception as mto_exc:
                     mto_alerts = {}
-                    LOG.warning("MTO source unavailable; strategy backfill will not apply MTO exclusions: %s", mto_exc)
+                    LOG.warning("MTO source unavailable; current strategy picks will not receive MTO exclusions: %s", mto_exc)
                 try:
                     betfan_catalog = sync_daily_catalog(conn)
                     betfan = sync_selected_predictions(conn, only_unmapped=True)
@@ -1046,9 +923,8 @@ def main() -> int:
                     betfan = {"error": str(betfan_exc)}
                     LOG.warning("BETFAN catalog/discovery failed; existing snapshots remain available: %s", betfan_exc)
                 cleanup = cleanup_expired_predictions(conn)
-                strategy = run_strategy_cycle(conn, mto_alerts)
                 website = export_website_data(conn, mto_alerts)
-                metrics = {"settlement": settled, "strategy": strategy, "cleanup": cleanup, "betfan_catalog": betfan_catalog, "betfan": betfan, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
+                metrics = {"cleanup": cleanup, "betfan_catalog": betfan_catalog, "betfan": betfan, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
                 with conn.cursor() as cur:
                     cur.execute("UPDATE prediction_runs SET status='partial',finished_at=now(),metrics=%s,error=%s WHERE id=%s",
                                 (Jsonb(metrics), str(exc)[:4000], run_id))
@@ -1063,16 +939,15 @@ def main() -> int:
                 conn.rollback()
                 betfan_catalog = {"error": str(betfan_exc)}
                 betfan = {"error": str(betfan_exc)}
-                LOG.warning("BETFAN catalog/discovery failed; strategy bets requiring new quotes will be skipped: %s", betfan_exc)
+                LOG.warning("BETFAN catalog/discovery failed; strategy picks requiring new quotes will be skipped: %s", betfan_exc)
             try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
                 mto_alerts = {}
                 LOG.warning("MTO source unavailable; predictions exported without medical flags: %s", exc)
             cleanup = cleanup_expired_predictions(conn)
-            strategy = run_strategy_cycle(conn, mto_alerts)
             website = export_website_data(conn, mto_alerts)
-            metrics = {"settlement": settled, "settlement_error": settlement_error, "prediction": prediction, "betfan_catalog": betfan_catalog, "betfan": betfan, "strategy": strategy, "cleanup": cleanup, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
+            metrics = {"prediction": prediction, "betfan_catalog": betfan_catalog, "betfan": betfan, "cleanup": cleanup, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
             with conn.cursor() as cur:
                 cur.execute("UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s", (Jsonb(metrics),run_id))
             conn.commit()

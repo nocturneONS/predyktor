@@ -8,7 +8,8 @@
     "deploy:betfan:staging": "wrangler deploy --config wrangler.betfan.toml"
   },
   "dependencies": {
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "@neondatabase/serverless": "^1.0.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",
