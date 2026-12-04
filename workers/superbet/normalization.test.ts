@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeFixture, parseMarkets, parseTournamentCatalog } from "./normalization";
+import { normalizeFixture, parseMarkets, parseTournamentCatalog, wholeHourIso } from "./normalization";
 
 const catalogPayload = {
   error: false,
@@ -13,6 +13,12 @@ const catalogPayload = {
 };
 
 describe("Superbet tournament and fixture normalization", () => {
+  it("rounds discovery bounds to whole-hour ISO timestamps", () => {
+    const timestamp = Date.parse("2026-12-04T16:37:42.123Z");
+    expect(wholeHourIso(timestamp, "floor")).toBe("2026-12-04T16:00:00.000Z");
+    expect(wholeHourIso(timestamp, "ceil")).toBe("2026-12-04T17:00:00.000Z");
+  });
+
   it("keeps ATP, WTA, WTA 125 and Challenger while excluding ITF", () => {
     const catalog = parseTournamentCatalog(catalogPayload);
     expect(catalog.tournaments.map((row) => row.id)).toEqual(["100", "200", "300", "500"]);
