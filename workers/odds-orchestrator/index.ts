@@ -15,6 +15,7 @@ interface Env {
   EFORTUNA_WORKER_URL: string;
   LVBET_WORKER_URL: string;
   SUPERBET_WORKER_URL: string;
+  SUPERBET_ENABLED?: string;
   ODDS_AGGREGATION: WorkflowBinding;
 }
 const json = (body: unknown, status = 200): Response =>
@@ -59,7 +60,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ service: "predyktor-odds-orchestrator", stage: "durable-provider-ingestion", writes_enabled: isWritesEnabled(env.ENABLE_WRITES), cron_enabled: true, timezone: "Europe/Warsaw", run_slots: [...WARSAW_RUN_SLOTS.entries()].map(([hour, minute]) => ({ hour, minute })) });
+      return json({ service: "predyktor-odds-orchestrator", stage: "durable-provider-ingestion", writes_enabled: isWritesEnabled(env.ENABLE_WRITES), cron_enabled: true, timezone: "Europe/Warsaw", run_slots: [...WARSAW_RUN_SLOTS.entries()].map(([hour, minute]) => ({ hour, minute })), superbet_enabled: env.SUPERBET_ENABLED === "true" });
     }
     if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
     if (url.pathname === "/start" && request.method === "POST") {
