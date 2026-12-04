@@ -5,6 +5,7 @@ import {
   parseEventList,
   parseMarkets,
   parseTournamentCatalog,
+  wholeHourIso,
   type Row,
   type SuperbetFixture,
   type TournamentRef,
@@ -121,8 +122,10 @@ async function discoverFixtures(env: Env, hours: number) {
   const tournamentById = new Map(catalog.tournaments.map((item) => [item.id, item]));
   const tournamentIds = catalog.tournaments.map((item) => item.id);
   const now = Date.now();
-  const startDate = new Date(now - 30 * 60 * 1000).toISOString();
-  const endDate = new Date(now + hours * 60 * 60 * 1000).toISOString();
+  // Superbet requires startDate/endDate to be aligned to whole-hour precision.
+  // Widen the API query window, then keep the exact horizon in normalizeFixture.
+  const startDate = wholeHourIso(now - 30 * 60 * 1000, "floor");
+  const endDate = wholeHourIso(now + hours * 60 * 60 * 1000, "ceil");
   const discovered = new Map<string, SuperbetFixture>();
   let eventListRequests = 0;
   let rawEvents = 0;
