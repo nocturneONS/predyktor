@@ -19,7 +19,6 @@ interface Env {
 }
 
 const API = "https://www.iforbet.pl";
-const TENNIS_ROOT_ID = "5";
 const DEFAULT_HORIZON_HOURS = 48;
 const MAX_BATCH_SIZE = 5;
 const MIN_UPSTREAM_INTERVAL_MS = 350;
