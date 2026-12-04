@@ -1,0 +1,68 @@
+name: PREDYKTOR eFortuna Worker Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      time_filters:
+        description: "Catalogue windows to discover and import"
+        required: true
+        default: "today,tomorrow"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: predyktor-efortuna-worker-test
+  cancel-in-progress: false
+
+jobs:
+  efortuna-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - name: Validate requested filters
+        env:
+          TIME_FILTERS: ${{ inputs.time_filters }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          filters = [x.strip() for x in os.environ["TIME_FILTERS"].split(",") if x.strip()]
+          if not filters or any(x not in {"today", "tomorrow"} for x in filters):
+              raise SystemExit("time_filters must contain today and/or tomorrow")
+          print("Testing filters:", ",".join(filters))
+          PY
+      - name: Trigger eFortuna sync on Frankfurt Worker
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TIME_FILTERS: ${{ inputs.time_filters }}
+          WORKER_URL: https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error, time
+          filters = [x.strip() for x in os.environ["TIME_FILTERS"].split(",") if x.strip()]
+          payload = json.dumps({"time_filters": filters}).encode()
+          request = urllib.request.Request(
+              os.environ["WORKER_URL"] + "/sync",
+              data=payload,
+              method="POST",
+              headers={
+                  "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+                  "X-GitHub-Run-ID": os.environ["GITHUB_RUN_ID"],
+                  "Content-Type": "application/json",
+              },
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=630) as response:
+                  body = response.read().decode()
+                  print(body)
+                  result = json.loads(body)
+                  if response.status != 200 or result.get("status") != "completed":
+                      raise SystemExit("eFortuna Worker did not report completed")
+          except urllib.error.HTTPError as error:
+              print(error.read().decode())
+              raise SystemExit(f"eFortuna Worker HTTP {error.code}")
+          PY
