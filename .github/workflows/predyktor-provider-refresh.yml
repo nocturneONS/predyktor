@@ -37,13 +37,70 @@ jobs:
       - name: Validate Python modules
         run: python -m compileall -q src scripts
 
-      - name: "1. BETFAN ingestion (maximum 10m)"
-        timeout-minutes: 11
+      - name: "1. BETFAN ingestion through Frankfurt Worker (batches of 5)"
+        timeout-minutes: 12
+        continue-on-error: true
         env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          BETFAN_WORKER_URL: https://predyktor-betfan-ingest.psz3ola4.workers.dev
+          BETFAN_SYNC_TOKEN: ${{ secrets.BETFAN_SYNC_TOKEN }}
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=15s 600s python scripts/refresh_betfan.py --ingest-only
+          if [ -z "$BETFAN_SYNC_TOKEN" ]; then
+            echo "::warning::BETFAN ingestion skipped: BETFAN_SYNC_TOKEN is not configured."
+            exit 1
+          fi
+
+          DISCOVERY="$(curl --fail-with-body --silent --show-error --retry 2 --retry-delay 3 --max-time 120 \
+            "$BETFAN_WORKER_URL/discover")"
+          EVENTS="$(printf '%s' "$DISCOVERY" | jq -c '.events')"
+          TOTAL="$(printf '%s' "$EVENTS" | jq -er 'length')"
+          BATCH_SIZE=5
+          echo "BETFAN discovered $TOTAL eligible events; syncing in batches of $BATCH_SIZE."
+
+          FAILED=0
+          for ((OFFSET=0; OFFSET<TOTAL; OFFSET+=BATCH_SIZE)); do
+            BATCH="$(printf '%s' "$EVENTS" | jq -c --argjson offset "$OFFSET" --argjson limit "$BATCH_SIZE" '.[$offset:($offset+$limit)]')"
+            BODY="$(jq -cn --argjson events "$BATCH" '{events:$events}')"
+            echo "::group::BETFAN batch offset=$OFFSET limit=$BATCH_SIZE"
+            if RESPONSE="$(curl --fail-with-body --silent --show-error --retry 1 --retry-delay 5 --max-time 300 \
+              -X POST -H "Authorization: Bearer $BETFAN_SYNC_TOKEN" \
+              -H "Content-Type: application/json" --data-binary "$BODY" \
+              "$BETFAN_WORKER_URL/sync")"; then
+              printf '%s' "$RESPONSE" | jq -c '{batch,detail_fetch,prediction_mapping,catalog_persistence,elapsed_ms}'
+              if [ "$(printf '%s' "$RESPONSE" | jq -r '(.detail_fetch.failed // 0) + (.detail_fetch.missing_event // 0)')" -gt 0 ]; then
+                echo "::error::BETFAN detail fetch reported missing or failed events at offset=$OFFSET"
+                FAILED=1
+              fi
+            else
+              echo "::error::BETFAN batch failed at offset=$OFFSET; continuing with remaining batches."
+              FAILED=1
+            fi
+            echo "::endgroup::"
+          done
+
+          OFFSET=0
+          while true; do
+            echo "::group::BETFAN mapped-outcome refresh offset=$OFFSET"
+            if ! RESPONSE="$(curl --fail-with-body --silent --show-error --retry 1 --retry-delay 5 --max-time 180 \
+              -X POST -H "Authorization: Bearer $BETFAN_SYNC_TOKEN" \
+              "$BETFAN_WORKER_URL/postprocess?offset=$OFFSET&limit=50")"; then
+              echo "::error::BETFAN mapped-outcome refresh failed at offset=$OFFSET"
+              FAILED=1
+              echo "::endgroup::"
+              break
+            fi
+            printf '%s' "$RESPONSE" | jq -c '{mapped_rows,unique_outcome_ids,total_unique_outcome_ids,batches,changed,unavailable,next_offset}'
+            NEXT="$(printf '%s' "$RESPONSE" | jq -r '.next_offset // empty')"
+            echo "::endgroup::"
+            if [ -z "$NEXT" ]; then break; fi
+            OFFSET="$NEXT"
+          done
+
+          if [ "$FAILED" -ne 0 ]; then
+            echo "::error::BETFAN completed with one or more batch or postprocess errors."
+            exit 1
+          fi
+          echo "BETFAN ingestion and mapped-outcome refresh completed successfully."
 
       - name: "2. eFortuna ingestion through Frankfurt Worker (batches of 5)"
         timeout-minutes: 12
