@@ -30,7 +30,14 @@ def main() -> int:
         action="store_true",
         help="Skip provider ingestion; run MTO alerts, strategy ledger and dashboard export only.",
     )
+    parser.add_argument(
+        "--ingest-only",
+        action="store_true",
+        help="Refresh BETFAN provider data only; defer post-processing and dashboard export.",
+    )
     args = parser.parse_args()
+    if args.postprocess_only and args.ingest_only:
+        parser.error("--postprocess-only and --ingest-only cannot be used together")
 
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not dsn:
@@ -49,10 +56,17 @@ def main() -> int:
                 discovery = sync_selected_predictions(conn, only_unmapped=True)
             except Exception as exc:
                 conn.rollback()
-                logging.warning("BETFAN refresh/discovery failed; retaining last committed prices: %s", exc)
-                catalog = {"error": str(exc)}
-                refresh = {"error": str(exc)}
-                discovery = {"error": str(exc)}
+                logging.exception("BETFAN refresh/discovery failed; aborting the provider pipeline")
+                print(json.dumps({"provider": "betfan", "error": str(exc)}, ensure_ascii=False))
+                return 1
+            if catalog.get("category_failures", 0) > 0 or catalog.get("categories", 0) < 4:
+                conn.rollback()
+                logging.error("BETFAN catalog incomplete: %s", catalog)
+                print(json.dumps({"provider": "betfan", "error": "incomplete_category_catalog", "catalog": catalog}, ensure_ascii=False))
+                return 1
+        if args.ingest_only:
+            print(json.dumps({"catalog": catalog, "betfan": refresh, "discovery": discovery}, ensure_ascii=False))
+            return 0
         try:
             mto_alerts = refresh_mto_alerts(conn)
         except Exception as exc:
