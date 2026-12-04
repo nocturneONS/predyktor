@@ -15,9 +15,11 @@ function json(data: unknown, status = 200): Response {
 
 let lastProviderRequestAt = 0;
 let providerRequestQueue: Promise<void> = Promise.resolve();
-// Provider requests are strictly sequential, with bounded retries for transient blocks and upstream failures.
+// Keep upstream calls sequential. Retry provider blocks and transient failures with
+// a full 30-second cooldown between attempts to reduce repeated Cloudflare challenges.
 const PROVIDER_MIN_INTERVAL_MS = 250;
 const PROVIDER_MAX_ATTEMPTS = 3;
+const PROVIDER_RETRY_DELAY_MS = 30_000;
 const RETRYABLE_STATUSES = new Set([403, 429, 500, 502, 503, 504]);
 
 async function providerJson(path: string, stage: string): Promise<any> {
@@ -54,7 +56,7 @@ async function providerJson(path: string, stage: string): Promise<any> {
           try { return JSON.parse(raw); }
           catch { throw new Error(`eFortuna returned invalid JSON at stage=${stage} path=${path}`); }
         }
-        const error = new Error(`eFortuna HTTP ${response.status} at stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 300)}`);
+        const error = new Error(`eFortuna HTTP ${response.status} at stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray")} body=${raw.slice(0, 300)}`);
         lastError = error;
         if (!RETRYABLE_STATUSES.has(response.status) || attempt === PROVIDER_MAX_ATTEMPTS) throw error;
       } catch (error) {
@@ -67,10 +69,9 @@ async function providerJson(path: string, stage: string): Promise<any> {
           || error instanceof Error && (error.name === "TimeoutError" || error.name === "TypeError");
         if (!retryable || attempt === PROVIDER_MAX_ATTEMPTS) throw error;
       }
-      const backoffMs = attempt === 1 ? 2000 : 5000;
       console.warn(JSON.stringify({ event: "efortuna_retry_scheduled", stage, path, attempt,
-        next_attempt: attempt + 1, delay_ms: backoffMs }));
-      await new Promise((resolve) => setTimeout(resolve, backoffMs));
+        next_attempt: attempt + 1, delay_ms: PROVIDER_RETRY_DELAY_MS }));
+      await new Promise((resolve) => setTimeout(resolve, PROVIDER_RETRY_DELAY_MS));
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
   } finally {
@@ -94,8 +95,7 @@ async function discover(timeFilters: string[]) {
   for (const filter of timeFilters) {
     const filterStats = { tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0 };
     const catalogue = await providerJson(
-      `/offer/structure/api/v1_0/sport/${SPORT_ID}` +
-      `/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
+      `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
       `catalogue:${filter}`,
     );
     stats.catalogues++;
@@ -109,8 +109,6 @@ async function discover(timeFilters: string[]) {
         stats.tournamentsWithoutMatchFeature++;
         continue;
       }
-      // The catalogue endpoint already receives timeFilter. Do not silently drop
-      // catalogue entries because optional per-tournament filter metadata is absent.
       if (!Array.isArray(tournament.filters)) stats.tournamentsMissingFilterMetadata++;
       else if (!tournament.filters.includes(filter)) stats.tournamentsFilterMismatch++;
       const slug = String(tournament.seoName ?? "").toLowerCase();
@@ -125,8 +123,7 @@ async function discover(timeFilters: string[]) {
       stats.categories[category].tournaments_queried++;
       console.log(JSON.stringify({ event: "efortuna_tournament_discovered", filter, category, tournament_id: String(tournament.id), tournament_name: tournament.name ?? null }));
       const matches = await providerJson(
-        `/offer/structure/api/v1_0/tournament/${encodeURIComponent(String(tournament.id)).replaceAll("%3A", ":")}` +
-        `/matches?timeFilter=${encodeURIComponent(filter)}`,
+        `/offer/structure/api/v1_0/tournament/${encodeURIComponent(String(tournament.id)).replaceAll("%3A", ":")}/matches?timeFilter=${encodeURIComponent(filter)}`,
         `matches:${filter}:${category}:${String(tournament.id)}`,
       );
       for (const fixture of matches.fixtures ?? []) {
@@ -135,10 +132,8 @@ async function discover(timeFilters: string[]) {
         stats.categories[category].fixtures_seen++;
         const participants = fixture.participants ?? [];
         const fixtureName = String(fixture.name ?? "");
-        if (
-          !fixture.id || fixture.kind !== "PREMATCH" || fixture.status !== "ACTIVE" ||
-          fixture.hasMarkets !== true || participants.length !== 2 || fixtureName.includes("/")
-        ) {
+        if (!fixture.id || fixture.kind !== "PREMATCH" || fixture.status !== "ACTIVE" ||
+            fixture.hasMarkets !== true || participants.length !== 2 || fixtureName.includes("/")) {
           stats.fixturesSkipped++;
           continue;
         }
@@ -153,7 +148,6 @@ async function discover(timeFilters: string[]) {
   console.log(JSON.stringify({ event: "efortuna_discovery_completed", ...stats, unique_fixtures: fixtures.size }));
   return { fixtures: [...fixtures.values()], stats };
 }
-
 
 async function fetchMarkets(fixtureId: string): Promise<any[]> {
   const payload = await providerJson(
@@ -172,7 +166,6 @@ async function fetchMarkets(fixtureId: string): Promise<any[]> {
 async function previewMarkets(fixtures: any[]) {
   const rows = [];
   const stats = { fixtures_requested: fixtures.length, fixtures_with_markets: 0, markets_total: 0, outcomes_total: 0, fixtures_failed: 0 };
-  // Requests are deliberately sequential and paced; do not silently truncate the audit.
   for (const fixture of fixtures) {
     try {
       const markets = await fetchMarkets(String(fixture.id));
@@ -185,7 +178,6 @@ async function previewMarkets(fixtures: any[]) {
       const message = error instanceof Error ? error.message : String(error);
       stats.fixtures_failed++;
       console.error(JSON.stringify({ event: "efortuna_markets_failed", stage: "markets", fixture_id: String(fixture.id), error: message }));
-      // A provider block/rate limit is a hard stop: do not continue generating requests.
       if (/HTTP (403|429)/.test(message)) throw error;
       rows.push({ fixture_id: String(fixture.id), fixture_name: fixture.name ?? null, error: message });
     }
@@ -209,8 +201,7 @@ export default {
         const filter = url.searchParams.get("time_filter") ?? "today";
         if (!/^ufo:tour:[A-Za-z0-9-]+$/.test(tournamentId)) return json({ error: "invalid_tournament_id" }, 400);
         if (!["today", "tomorrow"].includes(filter)) return json({ error: "invalid_time_filter" }, 400);
-        const path = "/offer/structure/api/v1_0/tournament/" +
-          encodeURIComponent(tournamentId).replaceAll("%3A", ":") +
+        const path = "/offer/structure/api/v1_0/tournament/" + encodeURIComponent(tournamentId).replaceAll("%3A", ":") +
           "/matches?timeFilter=" + encodeURIComponent(filter);
         const body = await providerJson(path, "matches:" + filter + ":" + tournamentId);
         return json({ service: "predyktor-efortuna-ingest", probe: "single_tournament_matches",
@@ -220,8 +211,7 @@ export default {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         const fixtureId = url.searchParams.get("fixture_id") ?? "";
         if (!/^ufo:mtch:[A-Za-z0-9-]+$/.test(fixtureId)) return json({ error: "invalid_fixture_id" }, 400);
-        const path = "/offer/markets/api/v1_0/fixture/" +
-          encodeURIComponent(fixtureId).replaceAll("%3A", ":") + "/markets";
+        const path = "/offer/markets/api/v1_0/fixture/" + encodeURIComponent(fixtureId).replaceAll("%3A", ":") + "/markets";
         const body = await providerJson(path, "markets:" + fixtureId);
         return json({ service: "predyktor-efortuna-ingest", probe: "single_fixture_markets",
           fixture_id: fixtureId, upstream_status: 200, upstream_ok: true, body });
@@ -235,8 +225,8 @@ export default {
         }
         const catalogues = [];
         for (const filter of filters) {
-          const path = "/offer/structure/api/v1_0/sport/" + SPORT_ID + "/tournaments?categories=true&timeFilter=" + encodeURIComponent(filter);
-          const payload = await providerJson(path, "catalogue:" + filter);
+          const path = `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`;
+          const payload = await providerJson(path, `catalogue:${filter}`);
           catalogues.push({ time_filter: filter, tournaments: payload.tournaments ?? [] });
         }
         return json({ service: "predyktor-efortuna-ingest", mode: "read-only-proxy", write_enabled: false, catalogues });
@@ -248,14 +238,8 @@ export default {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
         const result = await discover(filters);
-        return json({
-          service: "predyktor-efortuna-ingest",
-          mode: env.PROVIDER_MODE,
-          write_enabled: false,
-          fixtures_discovered: result.fixtures.length,
-          discovery: result.stats,
-          fixtures: result.fixtures,
-        });
+        return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false,
+          fixtures_discovered: result.fixtures.length, discovery: result.stats, fixtures: result.fixtures });
       }
       if (url.pathname === "/preview") {
         const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
@@ -270,7 +254,7 @@ export default {
       if (url.pathname === "/sync") {
         return json({ error: "disabled", message: "NeonDB writes are performed only by GitHub Actions" }, 410);
       }
-      return json({ error: "not_found", endpoints: ["/health", "/catalogue", "/probe-tournament", "/probe-markets", "/discover", "/preview", "/dry-run"] }, 404);
+      return json({ error: "not_found", endpoints: ["/health", "/catalogue", "/probe-tournament", "/probe-markets", "/discover", "/preview"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : String(error) }, 502);
     }
