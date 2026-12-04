@@ -267,10 +267,15 @@ export default {
         mode:"read_only_probe",write_enabled:false,upstream:"www.comeon.pl",transport:"REST + WebSocket",sport_id:SPORT_ID});
       if (url.pathname === "/egress-diagnostic") {
         if (!env.EGRESS || typeof env.EGRESS.fetch !== "function") return json({error:"EGRESS VPC binding unavailable"},503);
-        const [direct, gateway, gatewayWebSocket] = await Promise.all([
-          egressCheck(fetch, "http"), egressCheck(env.EGRESS.fetch.bind(env.EGRESS), "http"),
-          egressCheck(env.EGRESS.fetch.bind(env.EGRESS), "websocket")
+        const [direct, gateway] = await Promise.all([
+          egressCheck(fetch, "http"), egressCheck(env.EGRESS.fetch.bind(env.EGRESS), "http")
         ]);
+        const gatewayWebSocket = {
+          transport:"websocket",
+          supported:false,
+          status:"not_supported_by_vpc_binding",
+          reason:"Workers VPC bindings expose fetch() for HTTP and connect() for plaintext TCP; outbound WebSocket is not a supported binding transport."
+        };
         return json({service:"predyktor-comeon-ingest",provider:"comeon",mode:"read_only_egress_diagnostic",results:{direct,gateway,gateway_websocket:gatewayWebSocket}});
       }
       if (url.pathname === "/catalogue") {
@@ -283,7 +288,13 @@ export default {
         const groups = groupIds(url.searchParams.get("market_group_ids"));
         const useGateway = url.searchParams.get("egress") === "gateway";
         if (useGateway && (!env.EGRESS || typeof env.EGRESS.fetch !== "function")) return json({error:"EGRESS VPC binding unavailable"},503);
-        return json({service:"predyktor-comeon-ingest",provider:"comeon",...(await probe(id,groups,useGateway ? env.EGRESS.fetch.bind(env.EGRESS) : fetch))});
+        if (useGateway) return json({
+          service:"predyktor-comeon-ingest",provider:"comeon",
+          error:"ComeOn WebSocket probe cannot use the Workers VPC EGRESS binding",
+          code:"VPC_OUTBOUND_WEBSOCKET_UNSUPPORTED",
+          detail:"The EGRESS binding supports HTTP fetch and plaintext TCP connect, not outbound WebSocket. Use a separate WebSocket-capable egress runtime."
+        },501);
+        return json({service:"predyktor-comeon-ingest",provider:"comeon",...(await probe(id,groups,fetch))});
       }
       return json({service:"predyktor-comeon-ingest",error:"not_found",
         endpoints:["/health","/egress-diagnostic","/catalogue?egress=gateway","/probe?event_id=4607541&market_group_ids=1,3,5,17&egress=gateway"]},404);
