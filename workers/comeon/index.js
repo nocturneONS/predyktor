@@ -123,7 +123,17 @@ async function probe(eventId, marketGroupIds, fetchImpl = fetch) {
     signal: AbortSignal.timeout(12000)
   });
   const ws = wsResponse.webSocket;
-  if (!ws) throw new Error("ComeOn WebSocket handshake rejected; HTTP " + wsResponse.status);
+  if (!ws) {
+    let body = "";
+    try { body = await wsResponse.text(); } catch (e) { body = "body_read_error=" + String(e); }
+    const headers = {};
+    for (const key of ["content-type","content-length","server","cf-ray","cf-cache-status","location","upgrade","connection","sec-websocket-accept"]) {
+      const value = wsResponse.headers.get(key);
+      if (value) headers[key] = value;
+    }
+    const detail = {status:wsResponse.status,headers,body_preview:body.slice(0,1200)};
+    throw new Error("ComeOn WebSocket handshake rejected; " + JSON.stringify(detail));
+  }
   ws.accept();
   ws.binaryType = "arraybuffer";
   const streamId = 1;
@@ -199,10 +209,17 @@ async function egressCheck(fetchImpl, transport = "http") {
       websocket_upgrade: Boolean(response.webSocket),
       content_type: response.headers.get("content-type")
     };
-    if (transport === "http") {
-      const body = await response.text();
+    const headers = {};
+    for (const key of ["content-type","content-length","server","cf-ray","cf-cache-status","location","upgrade","connection","sec-websocket-accept"]) {
+      const value = response.headers.get(key);
+      if (value) headers[key] = value;
+    }
+    result.headers = headers;
+    if (transport === "http" || !response.webSocket) {
+      let body = "";
+      try { body = await response.text(); } catch (e) { body = "body_read_error=" + String(e); }
       result.ok = response.ok;
-      result.body_preview = body.slice(0, 180);
+      result.body_preview = body.slice(0, 1200);
     }
     return result;
   } catch (error) {
@@ -227,7 +244,7 @@ async function catalogue(url, fetchImpl = fetch) {
   const from = url.searchParams.get("from_date") || warsawToday();
   const to = url.searchParams.get("to_date") || plusDays(from,horizon);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new Error("from_date and to_date must be YYYY-MM-DD with to_date >= from_date");
-  const q = new URLSearchParams({"filter.sportId":"6","filter.startingBefore":to+"T23:59:59.999Z",franchiseCode:"POLAND_COMEON",locale:"pl",page:"1",pageSize:String(pageSize)});
+  const q = new URLSearchParams({"filter.sportId":"6","filter.startingAfter":from+"T00:00:00.000Z","filter.startingBefore":to+"T23:59:59.999Z",franchiseCode:"POLAND_COMEON",locale:"pl",page:"1",pageSize:String(pageSize)});
   const d = new URLSearchParams({franchiseCode:"POLAND_COMEON",locale:"pl",timeZone:"Europe/Warsaw",fromDate:from,toDate:to});
   const [leagues,days] = await Promise.all([rest("/v2/leagues?"+q,"leagues",fetchImpl),rest("/sports/6/days-with-events?"+d,"days_with_events",fetchImpl)]);
   const rows = Array.isArray(leagues) ? leagues : [];
