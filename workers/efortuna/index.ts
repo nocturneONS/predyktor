@@ -21,8 +21,7 @@ function json(data: unknown, status = 200): Response {
 
 let lastProviderRequestAt = 0;
 let providerRequestQueue: Promise<void> = Promise.resolve();
-// Keep upstream calls sequential. Retry provider blocks and transient failures with
-// a full 30-second cooldown between attempts to reduce repeated Cloudflare challenges.
+// Keep upstream calls sequential and bound retries so a single fixture cannot hold a batch open for minutes.
 const PROVIDER_MIN_INTERVAL_MS = 250;
 const PROVIDER_MAX_ATTEMPTS = 2;
 const PROVIDER_RETRY_DELAY_MS = 5_000;
@@ -236,11 +235,18 @@ async function syncBatch(env: Env, fixtures: any[]) {
 
   const fixturesToSync = fixtures.filter((fixture) => marketsByFixture.has(String(fixture.id)));
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-  let persisted: any[] = [];
+  const persisted: any[] = [];
   try {
     await client.connect();
-    if (fixturesToSync.length) {
-      persisted = await syncFixtures(client, fixturesToSync, marketsByFixture);
+    for (const fixture of fixturesToSync) {
+      try {
+        persisted.push(...await syncFixtures(client, [fixture], marketsByFixture));
+      } catch (error) {
+        stats.failed++;
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push({ fixture_id: String(fixture.id), error: message });
+        console.error(JSON.stringify({ event: "efortuna_fixture_persist_failed", fixture_id: String(fixture.id), error: message }));
+      }
     }
   } finally {
     await client.end();
@@ -307,7 +313,7 @@ export default {
           const payload = await providerJson(path, `catalogue:${filter}`);
           catalogues.push({ time_filter: filter, tournaments: payload.tournaments ?? [] });
         }
-        return json({ service: "predyktor-efortuna-ingest", mode: "read-only-proxy", write_enabled: false, catalogues });
+        return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true", catalogues });
       }
       if (url.pathname === "/discover") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
