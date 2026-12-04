@@ -2,3 +2,8 @@ name = "predyktor-github-pipeline-trigger"
 main = "workers/github-trigger/index.js"
 compatibility_date = "2026-12-03"
 workers_dev = true
+
+[triggers]
+# Cron is UTC. The Worker gates dispatches using Europe/Warsaw local time,
+# so the intended 01:05, 05:05, 09:05, 13:05, 17:05, 21:05 schedule survives DST.
+crons = ["5 * * * *"]
