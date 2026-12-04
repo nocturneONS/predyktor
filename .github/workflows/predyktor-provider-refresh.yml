@@ -63,17 +63,23 @@ jobs:
             BATCH="$(printf '%s' "$EVENTS" | jq -c --argjson offset "$OFFSET" --argjson limit "$BATCH_SIZE" '.[$offset:($offset+$limit)]')"
             BODY="$(jq -cn --argjson events "$BATCH" '{events:$events}')"
             echo "::group::BETFAN batch offset=$OFFSET limit=$BATCH_SIZE"
-            if RESPONSE="$(curl --fail-with-body --silent --show-error --max-time 360 \
+            RESPONSE_FILE="$(mktemp)"
+            HTTP_STATUS="$(curl --silent --show-error --max-time 360 \
+              -o "$RESPONSE_FILE" -w '%{http_code}' \
               -X POST -H "Authorization: Bearer $BETFAN_SYNC_TOKEN" \
               -H "Content-Type: application/json" --data-binary "$BODY" \
-              "$BETFAN_WORKER_URL/sync")"; then
+              "$BETFAN_WORKER_URL/sync" || true)"
+            RESPONSE="$(cat "$RESPONSE_FILE")"
+            rm -f "$RESPONSE_FILE"
+            if [[ "$HTTP_STATUS" =~ ^2[0-9][0-9]$ ]]; then
               printf '%s' "$RESPONSE" | jq -c '{batch,detail_fetch,prediction_mapping,catalog_persistence,elapsed_ms}'
               if [ "$(printf '%s' "$RESPONSE" | jq -r '(.detail_fetch.failed // 0) + (.detail_fetch.missing_event // 0)')" -gt 0 ]; then
                 echo "::error::BETFAN detail fetch reported missing or failed events at offset=$OFFSET"
                 FAILED=1
               fi
             else
-              echo "::error::BETFAN batch failed at offset=$OFFSET; continuing with remaining batches."
+              echo "::error::BETFAN sync returned HTTP $HTTP_STATUS at offset=$OFFSET; response body follows:"
+              printf '%s\\n' "$RESPONSE"
               FAILED=1
             fi
             echo "::endgroup::"
@@ -102,10 +108,6 @@ jobs:
             exit 1
           fi
           echo "BETFAN ingestion and mapped-outcome refresh completed successfully."
-
-      - name: Wait 90 seconds before starting eFortuna
-        if: always()
-        run: sleep 90
 
       - name: "2. eFortuna ingestion through Frankfurt Worker (batches of 5)"
         id: efortuna
@@ -187,10 +189,6 @@ jobs:
             exit 1
           fi
           echo "eFortuna ingestion completed successfully."
-      - name: Wait 90 seconds before starting LVBet
-        if: always()
-        run: sleep 90
-
       - name: "3. LVBet ingestion through Cloudflare Worker (batched)"
         id: lvbet
         timeout-minutes: 12

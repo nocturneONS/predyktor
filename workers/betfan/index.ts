@@ -267,6 +267,7 @@ async function persistCatalog(env: Env, rows: any[]) {
     await client.query("SELECT pg_advisory_lock(20261203, 1)");
     try {
       for (const row of rows) {
+        console.log(JSON.stringify({ event: "betfan_catalog_event_persist_started", event_id: row.eventId, market_count: Array.isArray(row.event?.games) ? row.event.games.length : 0 }));
         await client.query("BEGIN");
         try {
           const event = row.event;
@@ -356,10 +357,12 @@ async function syncBatch(env: Env, refs: any[]) {
     names: ref.names.map((name: unknown) => String(name)),
     start: ref.start ? new Date(String(ref.start)) : null,
   }));
+  console.log(JSON.stringify({ event: "betfan_sync_batch_started", requested: refs.length, event_ids: items.map((item) => Number(item.listed.eventId)) }));
   const detailed = await fetchDetails(items);
   const providerEvents = detailed.details.map((row) => ({
     eventId: row.eventId, categoryId: row.categoryId, event: row.event, names: row.names, start: row.start,
   }));
+  console.log(JSON.stringify({ event: "betfan_sync_details_completed", requested: refs.length, fetched: detailed.stats.fetched, failed: detailed.stats.failed, missing_event: detailed.stats.missing_event, event_ids: detailed.details.map((row) => row.eventId) }));
 
   const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   let predictionMapping;
@@ -367,7 +370,9 @@ async function syncBatch(env: Env, refs: any[]) {
     await db.connect();
     await db.query("SELECT pg_advisory_lock(20261203, 1)");
     try {
+      console.log(JSON.stringify({ event: "betfan_prediction_mapping_started", event_ids: providerEvents.map((row) => row.eventId) }));
       predictionMapping = await syncSelectedPredictions(db, providerEvents, true);
+      console.log(JSON.stringify({ event: "betfan_prediction_mapping_completed", ...predictionMapping }));
     } finally {
       await db.query("SELECT pg_advisory_unlock(20261203, 1)");
     }
@@ -375,7 +380,9 @@ async function syncBatch(env: Env, refs: any[]) {
     await db.end();
   }
 
+  console.log(JSON.stringify({ event: "betfan_catalog_persistence_started", event_ids: detailed.details.map((row) => row.eventId) }));
   const saved = await persistCatalog(env, detailed.details);
+  console.log(JSON.stringify({ event: "betfan_catalog_persistence_completed", ...saved }));
   return {
     provider: "betfan",
     batch: { requested: refs.length, detailed: detailed.details.length },
@@ -428,6 +435,7 @@ export default {
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
       if (url.pathname === "/health") return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, database: await databaseHealth(env) });
       if (url.pathname === "/discover") {
@@ -494,7 +502,16 @@ export default {
       }
       return json({ error: "not_found", endpoints: ["/health", "/discover", "/dry-run", "/sync", "/postprocess"] }, 404);
     } catch (error) {
-      return json({ error: error instanceof Error ? error.message : String(error) }, 502);
+      const detail = error instanceof Error ? error.message : String(error);
+      console.error(JSON.stringify({
+        event: "betfan_request_failed",
+        request_id: requestId,
+        path: url.pathname,
+        method: request.method,
+        error: detail,
+        stack: error instanceof Error ? error.stack : undefined,
+      }));
+      return json({ error: detail, request_id: requestId }, 502);
     }
   },
 };
