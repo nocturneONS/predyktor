@@ -4,12 +4,5 @@ compatibility_date = "2026-12-03"
 workers_dev = true
 
 [triggers]
-# Each Warsaw slot has two UTC-hour candidates (CET/CEST); the Worker validates the exact local slot.
-crons = [
-  "7 0,23 * * *",
-  "23 3,4 * * *",
-  "41 7,8 * * *",
-  "12 11,12 * * *",
-  "34 15,16 * * *",
-  "52 19,20 * * *"
-]
+# Single Cron Trigger stays within the Free-plan account limit; Worker gates six Warsaw slots.
+crons = ["7,12,23,34,41,52 * * * *"]
