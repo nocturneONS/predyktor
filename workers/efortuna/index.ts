@@ -86,7 +86,7 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
   }
 }
 
-async function discover(timeFilters: string[]) {
+async function discover(env: Env, timeFilters: string[]) {
   const fixtures = new Map<string, any>();
   const stats = {
     catalogues: 0, tournamentsSeen: 0, tournamentsQueried: 0,
@@ -156,7 +156,7 @@ async function discover(timeFilters: string[]) {
   return { fixtures: [...fixtures.values()], stats };
 }
 
-async function fetchMarkets(fixtureId: string): Promise<any[]> {
+async function fetchMarkets(env: Env, fixtureId: string): Promise<any[]> {
   const payload = await providerJson(env,
     `/offer/markets/api/v1_0/fixture/${encodeURIComponent(fixtureId).replaceAll("%3A", ":")}/markets`,
     `markets:${fixtureId}`,
@@ -170,12 +170,12 @@ async function fetchMarkets(fixtureId: string): Promise<any[]> {
   throw new Error(`Unexpected eFortuna markets response for ${fixtureId}`);
 }
 
-async function previewMarkets(fixtures: any[]) {
+async function previewMarkets(env: Env, fixtures: any[]) {
   const rows = [];
   const stats = { fixtures_requested: fixtures.length, fixtures_with_markets: 0, markets_total: 0, outcomes_total: 0, fixtures_failed: 0 };
   for (const fixture of fixtures) {
     try {
-      const markets = await fetchMarkets(String(fixture.id));
+      const markets = await fetchMarkets(env,String(fixture.id));
       const outcomes = markets.reduce((sum, market) => sum + (Array.isArray(market.outcomes) ? market.outcomes.length : 0), 0);
       if (markets.length) stats.fixtures_with_markets++;
       stats.markets_total += markets.length;
@@ -217,7 +217,7 @@ async function syncBatch(env: Env, fixtures: any[]) {
   for (const fixture of fixtures) {
     const fixtureId = String(fixture.id);
     try {
-      const markets = await fetchMarkets(fixtureId);
+      const markets = await fetchMarkets(env,fixtureId);
       stats.fetched++;
       if (!markets.length) {
         stats.without_markets++;
@@ -324,7 +324,7 @@ export default {
         if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
-        const result = await discover(filters);
+        const result = await discover(env,filters);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false,
           fixtures_discovered: result.fixtures.length, discovery: result.stats, fixtures: result.fixtures });
       }
@@ -334,8 +334,8 @@ export default {
         if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
-        const discovered = await discover(filters);
-        const preview = await previewMarkets(discovered.fixtures);
+        const discovered = await discover(env,filters);
+        const preview = await previewMarkets(env,discovered.fixtures);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, discovery: discovered.stats, ...preview });
       }
       if (url.pathname === "/sync") {
