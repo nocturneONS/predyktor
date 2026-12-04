@@ -168,7 +168,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     results.push(lvbet);
 
 
-    // Superbet: ATP, WTA and Challenger prematch singles, including qualifying; never ITF or live.
+    // Superbet: ATP, WTA, WTA 125 and Challenger prematch singles, including qualifying; never ITF or live.
     const superbet: ProviderSummary = { provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
     try {
       const discovery = await step.do("superbet-discovery", {
