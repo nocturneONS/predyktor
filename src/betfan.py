@@ -585,6 +585,10 @@ def sync_daily_catalog(conn) -> dict:
         sync_prediction_players(cur)
         sync_existing_betfan_catalog_players(cur)
         for category_name, category_id in CATEGORIES.items():
+            LOG.info(
+                "BETFAN category fetch start category=%s id=%s timeout=15s retries=1",
+                category_name, category_id,
+            )
             try:
                 payload = _request_json(
                     f"/api/v1/market/categories/{category_id}/events",
