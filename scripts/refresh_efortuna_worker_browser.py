@@ -20,8 +20,10 @@ LOG = logging.getLogger("predyktor.efortuna.browser")
 WORKER_URL = "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev"
 ALLOWED_FILTERS = {"today", "tomorrow"}
 HTTP_RETRY_STATUSES = {403, 429, 500, 502, 503, 504}
-MAX_ATTEMPTS = 3
-RETRY_DELAY_SECONDS = 30
+MAX_ATTEMPTS = int(os.environ.get("EFORTUNA_BROWSER_MAX_ATTEMPTS", "3"))
+RETRY_DELAY_SECONDS = int(os.environ.get("EFORTUNA_BROWSER_RETRY_DELAY_SECONDS", "30"))
+if MAX_ATTEMPTS < 1 or RETRY_DELAY_SECONDS < 0:
+    raise ValueError("Invalid eFortuna browser retry configuration")
 
 
 def open_json(page, url: str, *, timeout_ms: int = 45000):
