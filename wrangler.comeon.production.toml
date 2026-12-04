@@ -24,4 +24,8 @@ invocation_logs = true
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "16702b5fd9fa453693895cdb3b3e0a29"
-\n[[vpc_networks]]\nbinding = "EGRESS"\nnetwork_id = "cf1:network"\nremote = true\n
+
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
