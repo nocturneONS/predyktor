@@ -1,0 +1,34 @@
+name: Verify bookmaker odds discovery (read-only)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/verify-odds-provider-discovery.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: BETFAN discovery
+        run: |
+          set -euo pipefail
+          curl --retry 3 --retry-delay 5 --retry-all-errors -fsS "https://predyktor-betfan-ingest.psz3ola4.workers.dev/discover" -o /tmp/betfan.json
+          jq -e '(.events | type == "array") and ((.discovery.category_failures // 0) == 0)' /tmp/betfan.json
+          jq '{events: (.events | length), discovery: .discovery}' /tmp/betfan.json
+      - name: eFortuna discovery
+        run: |
+          set -euo pipefail
+          curl --retry 3 --retry-delay 5 --retry-all-errors -fsS "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev/discover?time_filters=today,tomorrow" -o /tmp/efortuna.json
+          jq -e '(.fixtures | type == "array") and (.fixtures_discovered | type == "number")' /tmp/efortuna.json
+          jq '{fixtures: (.fixtures | length), fixtures_discovered: .fixtures_discovered}' /tmp/efortuna.json
+      - name: LVBet discovery
+        run: |
+          set -euo pipefail
+          curl --retry 3 --retry-delay 5 --retry-all-errors -fsS "https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev/discover?horizon_hours=48" -o /tmp/lvbet.json
+          jq -e '(.eligible_singles | type == "number")' /tmp/lvbet.json
+          jq '{eligible_singles: .eligible_singles}' /tmp/lvbet.json
