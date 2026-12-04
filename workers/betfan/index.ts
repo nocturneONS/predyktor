@@ -6,6 +6,7 @@ interface Env {
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
+  SYNC_TOKEN?: string;
 }
 
 const API = "https://betfan.pl";
@@ -320,6 +321,50 @@ async function persistCatalog(env: Env, rows: any[]) {
   } finally { await client.end(); }
 }
 
+function authorized(request: Request, env: Env): boolean {
+  return Boolean(env.SYNC_TOKEN) &&
+    request.headers.get("authorization") === `Bearer ${env.SYNC_TOKEN}`;
+}
+
+async function syncBatch(env: Env, refs: any[]) {
+  const started = Date.now();
+  const items = refs.map((ref) => ({
+    category_id: Number(ref.category_id),
+    category_name: String(ref.category_name ?? ""),
+    listed: { eventId: Number(ref.event_id) },
+    names: ref.names.map((name: unknown) => String(name)),
+    start: ref.start ? new Date(String(ref.start)) : null,
+  }));
+  const detailed = await fetchDetails(items);
+  const providerEvents = detailed.details.map((row) => ({
+    eventId: row.eventId, categoryId: row.categoryId, event: row.event, names: row.names, start: row.start,
+  }));
+
+  const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  let predictionMapping;
+  try {
+    await db.connect();
+    await db.query("SELECT pg_advisory_lock(20261203, 1)");
+    try {
+      predictionMapping = await syncSelectedPredictions(db, providerEvents, true);
+    } finally {
+      await db.query("SELECT pg_advisory_unlock(20261203, 1)");
+    }
+  } finally {
+    await db.end();
+  }
+
+  const saved = await persistCatalog(env, detailed.details);
+  return {
+    provider: "betfan",
+    batch: { requested: refs.length, detailed: detailed.details.length },
+    detail_fetch: detailed.stats,
+    prediction_mapping: predictionMapping,
+    catalog_persistence: saved,
+    elapsed_ms: Date.now() - started,
+  };
+}
+
 export async function run(env: Env, write: boolean) {
   const discovered = await discoverCatalog();
   const detailed = await fetchDetails(discovered.events);
@@ -357,29 +402,76 @@ export async function run(env: Env, write: boolean) {
 }
 
 export default {
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
-      console.log(JSON.stringify({ event: "betfan_scheduled_sync_skipped", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true" }));
-      return;
-    }
-    ctx.waitUntil(run(env, true).then((result) => console.log(JSON.stringify({ event: "betfan_scheduled_sync_completed", result })))
-      .catch((error) => console.error(JSON.stringify({ event: "betfan_scheduled_sync_failed", error: error instanceof Error ? error.message : String(error) }))));
+  async scheduled(): Promise<void> {
+    // Deliberately idle: the central GitHub pipeline is the only scheduler.
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/health") return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, database: await databaseHealth(env) });
-      if (env.PROVIDER_MODE === "write" && ["/discover", "/dry-run"].includes(url.pathname)) {
-        return json({ error: "diagnostics_disabled_in_production" }, 403);
+      if (url.pathname === "/discover") {
+        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+        const discovered = await discoverCatalog();
+        if (discovered.stats.categories !== CATEGORIES.length || discovered.stats.category_failures > 0) {
+          return json({ error: "incomplete_category_catalog", discovery: discovered.stats }, 503);
+        }
+        return json({
+          service: "predyktor-betfan-ingest",
+          mode: env.PROVIDER_MODE,
+          events: discovered.events.map((row) => ({
+            event_id: Number(row.listed.eventId),
+            category_id: row.category_id,
+            category_name: row.category_name,
+            names: row.names,
+            start: row.start ? row.start.toISOString() : null,
+          })),
+          discovery: discovered.stats,
+        });
       }
-      if (url.pathname === "/discover" || url.pathname === "/dry-run") {
+      if (url.pathname === "/dry-run") {
+        if (env.PROVIDER_MODE === "write") return json({ error: "diagnostics_disabled_in_production" }, 403);
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, write_enabled: false, ...(await run(env, false)) });
       }
       if (url.pathname === "/sync") {
-        return json({ error: "scheduled_only", detail: "Production writes are performed by the Cloudflare Cron Trigger" }, 403);
+        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+        if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
+        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") return json({ error: "writes_disabled" }, 503);
+        const body = await request.json() as { events?: any[] };
+        const events = body?.events;
+        if (!Array.isArray(events) || events.length < 1 || events.length > 5) {
+          return json({ error: "events must be an array containing 1 to 5 events" }, 400);
+        }
+        for (const event of events) {
+          if (!event || !Number.isSafeInteger(Number(event.event_id)) || Number(event.event_id) <= 0 ||
+              ![396, 399, 1238, 210].includes(Number(event.category_id)) ||
+              !Array.isArray(event.names) || event.names.length !== 2 ||
+              event.names.some((name: unknown) => typeof name !== "string" || !name.trim()) ||
+              (event.start !== null && event.start !== undefined && Number.isNaN(Date.parse(String(event.start))))) {
+            return json({ error: "invalid_event_reference", event_id: event?.event_id ?? null }, 400);
+          }
+        }
+        return json({ service: "predyktor-betfan-ingest", mode: "write", ...(await syncBatch(env, events)) });
       }
-      return json({ error: "not_found", endpoints: ["/health", "/discover", "/dry-run", "/sync"] }, 404);
+      if (url.pathname === "/postprocess") {
+        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+        if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
+        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") return json({ error: "writes_disabled" }, 503);
+        const offset = Number(url.searchParams.get("offset") ?? "0");
+        const limit = Number(url.searchParams.get("limit") ?? "50");
+        if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
+          return json({ error: "offset must be non-negative and limit must be from 1 to 50" }, 400);
+        }
+        const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+        try {
+          await client.connect();
+          const result = await refreshMappedOutcomes(client, providerJson, true, limit, offset);
+          return json({ service: "predyktor-betfan-ingest", mode: "write", ...result });
+        } finally {
+          await client.end();
+        }
+      }
+      return json({ error: "not_found", endpoints: ["/health", "/discover", "/dry-run", "/sync", "/postprocess"] }, 404);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : String(error) }, 502);
     }
