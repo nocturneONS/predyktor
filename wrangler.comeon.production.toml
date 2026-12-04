@@ -1,0 +1,22 @@
+name = "predyktor-comeon-ingest-prod"
+main = "workers/comeon/index.js"
+compatibility_date = "2026-12-04"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[vars]
+PROVIDER_MODE = "read_only_probe"
+WRITE_ENABLED = "false"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
