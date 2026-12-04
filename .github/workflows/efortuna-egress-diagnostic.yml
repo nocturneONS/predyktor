@@ -1,5 +1,6 @@
 name: eFortuna egress diagnostic
 
+# Isolated read-only network probe; no database access.
 on:
   push:
     paths:
