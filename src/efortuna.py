@@ -210,7 +210,10 @@ def _market_odds(value):
         return None
 
 
-def sync_fixture(conn, fixture: dict, markets: list[dict], *, source_url: str | None = None) -> dict:
+def sync_fixture(
+    conn, fixture: dict, markets: list[dict], *,
+    source_url: str | None = None, commit: bool = True,
+) -> dict:
     """Persist a single eFortuna fixture and all returned prematch markets.
 
     Event matching to an existing canonical event is conservative: same two
@@ -352,7 +355,8 @@ def sync_fixture(conn, fixture: dict, markets: list[dict], *, source_url: str | 
                         (outcome_pk, odds),
                     )
                     odds_changed += 1
-    conn.commit()
+    if commit:
+        conn.commit()
     return {
         "provider": "efortuna", "provider_event_id": str(fixture["id"]),
         "event_id": event_id, "markets_saved": markets_saved,
