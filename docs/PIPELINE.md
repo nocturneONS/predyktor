@@ -1,55 +1,62 @@
-# PREDYKTOR — wdrożenie produkcyjne
-
-> **Ważne przy dodawaniu providerów:** obowiązkowo stosuj [Provider onboarding and reliability checklist](PROVIDER_ONBOARDING_RELIABILITY.md). Każdy provider musi mieć ograniczone porcje pracy, limity pojedynczego wywołania, retry/backoff, idempotentny zapis i izolację awarii od eksportu pozostałych providerów. Checklist powstał m.in. po incydencie LVBet 503 z 2026-12-04.
+# PREDYKTOR — produkcyjny pipeline
 
 ## Architektura
 
-- NeonDB project: PREDYKTOR, account czhmajesty, region Frankfurt, PostgreSQL 18.
-- Produkcyjna baza: neondb, jedyna gałąź production.
+- NeonDB jest źródłem prawdy dla predykcji, kursów BETFAN oraz kursów eFortuna/LVBet wraz z historią zmian.
 - Główny GitHub Actions pipeline uruchamia się co 12 godzin (00:00 i 12:00 UTC) oraz ręcznie.
-- Osobny workflow BETFAN odświeża zapisane outcome IDs co 4 godziny UTC; oba workflowy współdzielą blokadę concurrency `predyktor-production`.
-- To repozytorium jest prywatne: zawiera modele ATP/WTA, archiwa CSV, feature engineering i kod pipeline'u.
-- Publiczny dashboard znajduje się w osobnym repozytorium: https://github.com/nocturneONS/predyktor-www
-- Pipeline publikuje do publicznego repozytorium wyłącznie pięć wygenerowanych plików JSON w katalogu data/. Nie kopiuje modeli, archiwów, kodu Pythona ani sekretów.
-- Frontend jest utrzymywany bezpośrednio w publicznym repozytorium. Nie łączy się z Neon ani MoviOdds.
-- Modele ATP/WTA są zamrożonymi artefaktami z katalogu models/. Pipeline nie trenuje i nie nadpisuje modeli.
+- Cloudflare `predyktor-odds-orchestrator` nadal odpowiada za cykliczne pobieranie kursów od providerów.
+- Osobny scheduler settlement/postprocess został wycofany. Nie ma już drugiego crona do rozliczania predykcji, aktualizacji strategii ani wymuszania buildów Pages.
+- Publiczny dashboard znajduje się w repozytorium https://github.com/nocturneONS/predyktor-www.
+- Pipeline publikuje do publicznego repozytorium pliki predykcji, historyczne metryki oraz wygenerowane typy. Nie publikuje kursów eFortuna i LVBet jako statycznych JSON-ów.
+- Frontend pobiera aktualne kursy i historię eFortuna/LVBet przez read-only Cloudflare Worker `predyktor-public-api`. Worker łączy się z NeonDB po stronie serwera; connection string nie trafia do przeglądarki.
+- Modele ATP/WTA są zamrożonymi artefaktami z katalogu models/. Pipeline nie trenuje ani nie nadpisuje modeli.
 
-## Sekrety GitHub Actions
+## Sekrety
 
-W prywatnym repozytorium nocturneONS/predyktor, Settings → Secrets and variables → Actions:
-- NEON_DATABASE_URL — connection string Neon dla gałęzi production i bazy neondb, z sslmode=require.
-- PREDYKTOR_WWW_TOKEN — fine-grained personal access token ograniczony wyłącznie do publicznego repozytorium nocturneONS/predyktor-www, z uprawnieniem Repository permissions → Contents: Read and write.
+W prywatnym repozytorium `nocturneONS/predyktor`, Settings → Secrets and variables → Actions:
+- `NEON_DATABASE_URL` — connection string Neon dla bazy produkcyjnej.
+- `PREDYKTOR_WWW_TOKEN` — token z dostępem Contents: Read and write wyłącznie do `nocturneONS/predyktor-www`.
+- `CLOUDFLARE_API_TOKEN` — token używany przez workflow wdrażający public API Worker.
 
-Token nie może być umieszczony w kodzie ani w publicznym repozytorium. Nie dodawaj żadnego sekretu do repozytorium predyktor-www.
+Sekret `NEON_DATABASE_URL` jest również przekazywany jako secret Workerowi Cloudflare. Nie umieszczamy go w kodzie ani w publicznym repozytorium.
 
-## Przepływ
+## Główny pipeline
 
-1. Bezpieczne odświeżenie bieżących CSV TennisMyLife (ATP, WTA, Challenger, ATP Quali). Niepoprawny plik nie zastępuje poprzedniej kopii.
-2. Budowa tabel cech z całego archiwum (training/*.csv, ignorowane przez Git); nie uruchamia treningu modeli.
-3. Pobranie /odds?sport=tennis z MoviOdds z darmowym kluczem API w nagłówku X-API-Key (gzip).
-4. Filtracja tylko prematch ATP, WTA, WTA-125 i Challenger; ITF/UTR, deble, spotkania live oraz ligi nierozpoznane są odrzucane.
-5. Rynek To Win Match (group_id=83) z MoviOdds dostarcza prawdopodobieństwa rynkowe, EDGE i dane do selekcji. Tych kursów nie zastępujemy BETFAN w bazie predykcji.
-6. Nazwy zawodników są mapowane do archiwalnych ID konserwatywnie. BETFAN używa osobnego indeksu aliasów: dokładne nazwy, aliasy zatwierdzone ręcznie i jednoznaczne inicjał + nazwisko; niejednoznaczności trafiają do kolejki przeglądu.
-7. ATP → model ATP; WTA i WTA-125 → model WTA; Challenger → model ATP z poziomem ATP_CHALLENGER. WTA-125 zachowuje kodowanie cechy WTA_TOUR, ale używa kategorii BETFAN 1238.
-8. Unikalność provider + provider_match_id gwarantuje brak ponownej analizy tego samego fixture ID.
-9. Po selekcji predykcji główny pipeline pobiera z BETFAN listy kategorii i szczegóły tylko wybranych wydarzeń. Mapuje zwycięzcę, dokładny wynik 2:0 (BO3) i Over 2.5 seta.
-10. BETFAN zapisuje bieżące kursy, identyfikatory outcome i historię zmian. Osobny workflow co 4h odświeża zapisane outcome IDs, bez ponownego pobierania całej oferty.
-11. Nowe zakłady strategii wymagają aktualnego kursu BETFAN; nie ma fallbacku do MoviOdds ani stałych kursów. Kurs w rozliczonym zakładzie pozostaje zamrożony.
-12. Wyniki są rozliczane tylko po zgodnym MoviOdds fixture_id z /results?sport=tennis. Niejednoznaczny lub nieczytelny wynik pozostaje nierozliczony.
-13. Pipeline eksportuje pięć plików JSON (`predictions.json`, `stats.json`, `unsettled.json`, `settled.json`, `strategies.json`) do katalogu tymczasowego runnera GitHub Actions.
-14. Workflow kopiuje wyłącznie te pliki JSON do predyktor-www/data/ i aktualizuje publiczny dashboard. Modele, archiwa, kod silnika i sekrety nie opuszczają prywatnego repozytorium.
+1. Odświeżenie bieżących archiwów CSV TennisMyLife (ATP, WTA, Challenger, ATP Quali).
+2. Budowa tabel cech z archiwum; pipeline nie trenuje modeli.
+3. Pobranie prematch odds z MoviOdds i wygenerowanie predykcji.
+4. Synchronizacja katalogu BETFAN i kursów dla wybranych predykcji.
+5. Sprawdzenie źródła MTO, dopasowanie nazw zawodników do aktywnych predykcji i przypisanie znaczników MTO.
+6. Usunięcie operacyjnych predykcji starszych niż 72 godziny, z zachowaniem wcześniej rozliczonych historycznych rekordów.
+7. Wygenerowanie typów Hades, Zeus i Hera na podstawie reguł model–rynek oraz aktualnych kursów BETFAN. MTO wyklucza zawodników oznaczonych w ostatnich 7 dniach.
+8. Eksport danych predykcji, historycznych metryk, katalogu BETFAN i typów do plików JSON.
+9. Publikacja wygenerowanych danych do `predyktor-www`. Push do gałęzi `main` uruchamia standardową publikację GitHub Pages.
 
-## Statystyki
+### Czego pipeline już nie robi
 
-Dashboard publikuje skuteczność modelu i rynku, wyniki setowe A:B, relację trafień model/rynek, Brier Score oraz podział ATP/WTA/Challenger. Nie liczy ROI, bo nie ma zdefiniowanej stawki i reguł rozliczania zakładów.
+- Nie pobiera `/results` z MoviOdds i nie aktualizuje wyników predykcji.
+- Nie rozlicza zakładów Hades/Zeus/Hera.
+- Nie zapisuje stawek, progresji, bankrolla, ROI ani statystyk strategii.
+- Nie eksportuje kursów eFortuna/LVBet do statycznych plików JSON.
+- Nie uruchamia osobnego postprocessingu ani page refresh.
 
-## Ograniczenia jakości danych
+## Reguły typów
 
-- Feed MoviOdds nie dostarcza w tym przepływie ID zawodników ani wiarygodnej nawierzchni; ID pochodzą z lokalnego archiwum, nawierzchnia tylko z jednoznacznego dopasowania nazwy turnieju.
-- Klasyfikacja rozgrywek bazuje na nazwie ligi. Nieznane nazwy są pomijane, zamiast zgadywania.
-- Wyniki są rozliczane po fixture ID. Wynik z innego identyfikatora nie zostanie automatycznie dopasowany do spotkania.
-- Wskaźniki modelu nie są potwierdzeniem jakości predykcyjnej; nie wykonano w tym wdrożeniu backtestu ani ponownego treningu.
+- Hades: Over 2.5 seta, EDGE od 5 pp do poniżej 15 pp.
+- Zeus: modelowy faworyt 2:0, wyłącznie BO3, EDGE od 15 pp do poniżej 25 pp.
+- Hera: zwycięstwo faworyta modelu, EDGE od 5 pp do poniżej 25 pp.
+- Każdy typ wymaga rozbieżności faworyta modelu i rynku oraz aktualnego kursu BETFAN dla właściwego rynku.
+- Typy nie mają stawek. Nie są przechowywane jako zakłady i nie są rozliczane.
 
-## GitHub Pages
+## Kursy eFortuna i LVBet
 
-W publicznym repozytorium nocturneONS/predyktor-www ustaw Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: main → Folder: /(root).
+Frontend pobiera kursy z `https://predyktor-public-api.psz3ola4.workers.dev/odds`.
+API udostępnia wyłącznie nadchodzące mecze, aktualne kursy, poprzedni kurs i pięć ostatnich obserwacji z datami. Odczyt jest publiczny, ale poświadczenia NeonDB pozostają wyłącznie w Cloudflare Worker.
+
+## Historyczne wyniki predykcji
+
+W bazie mogą pozostać wyniki rozliczone przed wyłączeniem procesu settlement. Nie będą aktualizowane o nowe wyniki. Dashboardowe statystyki i historia wyników są więc historycznym snapshotem, a nie bieżącą oceną nowych predykcji.
+
+## Retencja
+
+Oczekujące predykcje starsze niż 72 godziny są usuwane. Wcześniej rozliczone, prawidłowe wyniki historyczne pozostają w bazie. Tabele symulowanego ledgeru strategii `strategy_bets`, `strategy_paths` i `strategy_accounts` są wycofane.
