@@ -185,7 +185,7 @@ async function catalogue(url) {
   const horizon = positiveInt(url.searchParams.get("horizon_days") || "7","horizon_days",31);
   const from = url.searchParams.get("from_date") || warsawToday();
   const to = url.searchParams.get("to_date") || plusDays(from,horizon);
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) || to < from) throw new Error("from_date and to_date must be YYYY-MM-DD with to_date >= from_date");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new Error("from_date and to_date must be YYYY-MM-DD with to_date >= from_date");
   const q = new URLSearchParams({"filter.sportId":"6","filter.startingBefore":to+"T23:59:59.999Z",franchiseCode:"POLAND_COMEON",locale:"pl",page:"1",pageSize:String(pageSize)});
   const d = new URLSearchParams({franchiseCode:"POLAND_COMEON",locale:"pl",timeZone:"Europe/Warsaw",fromDate:from,toDate:to});
   const [leagues,days] = await Promise.all([rest("/v2/leagues?"+q,"leagues"),rest("/sports/6/days-with-events?"+d,"days_with_events")]);
