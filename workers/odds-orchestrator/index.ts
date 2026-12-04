@@ -48,7 +48,7 @@ async function startScheduledWorkflow(env: Env, scheduledTime: number): Promise<
     console.log(JSON.stringify({ event: "odds_workflow_skipped", reason: "outside_warsaw_run_slot", warsaw_hour: hour, warsaw_minute: minute, expected_minute: targetMinute ?? null }));
     return;
   }
-  const instance = await env.ODDS_AGGREGATION.create({ params: { source: "cron", scheduled_time: new Date(scheduledTime).toISOString() } });
+  const instance = await env.ODDS_AGGREGATION.create({ params: { source: "cron" } });
   console.log(JSON.stringify({ event: "odds_workflow_started", instance_id: instance.id, source: "cron", warsaw_hour: hour, warsaw_minute: minute, scheduled_time: scheduledTime }));
 }
 export default {
