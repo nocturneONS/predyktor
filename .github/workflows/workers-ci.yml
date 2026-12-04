@@ -1,0 +1,30 @@
+name: Cloudflare Workers CI
+
+on:
+  pull_request:
+    paths:
+      - "workers/**"
+      - "wrangler*.toml"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/workers-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Worker dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: TypeScript validation
+        run: npx tsc --noEmit
+      - name: Worker unit tests
+        run: npm test
