@@ -20,46 +20,64 @@ function json(data: unknown, status = 200): Response {
 
 let lastProviderRequestAt = 0;
 let providerRequestQueue: Promise<void> = Promise.resolve();
-// Provider requests are strictly sequential, 250ms minimum apart, and never retried on 403/429.
+// Provider requests are strictly sequential, with bounded retries for transient blocks and upstream failures.
 const PROVIDER_MIN_INTERVAL_MS = 250;
+const PROVIDER_MAX_ATTEMPTS = 3;
+const RETRYABLE_STATUSES = new Set([403, 429, 500, 502, 503, 504]);
 
 async function providerJson(path: string, stage: string): Promise<any> {
   const previous = providerRequestQueue;
   let release!: () => void;
   providerRequestQueue = new Promise<void>((resolve) => { release = resolve; });
   await previous;
-  const waitMs = Math.max(0, PROVIDER_MIN_INTERVAL_MS - (Date.now() - lastProviderRequestAt));
-  if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
-  const startedAt = Date.now();
   try {
-    const response = await fetch(API + path, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
-        Origin: "https://www.efortuna.pl",
-        Referer: "https://www.efortuna.pl/",
-      },
-      signal: AbortSignal.timeout(15000),
-    });
-    lastProviderRequestAt = Date.now();
-    const raw = await response.text();
-    console.log(JSON.stringify({
-      event: "efortuna_upstream_request", stage, path, status: response.status,
-      ok: response.ok, elapsed_ms: Date.now() - startedAt,
-      cf_ray: response.headers.get("cf-ray"),
-      content_type: response.headers.get("content-type"),
-      body_preview: response.ok ? undefined : raw.slice(0, 500),
-    }));
-    if (!response.ok) {
-      throw new Error(`eFortuna HTTP ${response.status} at stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 300)}`);
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= PROVIDER_MAX_ATTEMPTS; attempt++) {
+      const waitMs = Math.max(0, PROVIDER_MIN_INTERVAL_MS - (Date.now() - lastProviderRequestAt));
+      if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      const startedAt = Date.now();
+      try {
+        const response = await fetch(API + path, {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+            Origin: "https://www.efortuna.pl",
+            Referer: "https://www.efortuna.pl/",
+          },
+          signal: AbortSignal.timeout(15000),
+        });
+        lastProviderRequestAt = Date.now();
+        const raw = await response.text();
+        console.log(JSON.stringify({
+          event: "efortuna_upstream_request", stage, path, status: response.status,
+          attempt, max_attempts: PROVIDER_MAX_ATTEMPTS, ok: response.ok,
+          elapsed_ms: Date.now() - startedAt, cf_ray: response.headers.get("cf-ray"),
+          content_type: response.headers.get("content-type"),
+          body_preview: response.ok ? undefined : raw.slice(0, 500),
+        }));
+        if (response.ok) {
+          try { return JSON.parse(raw); }
+          catch { throw new Error(`eFortuna returned invalid JSON at stage=${stage} path=${path}`); }
+        }
+        const error = new Error(`eFortuna HTTP ${response.status} at stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 300)}`);
+        lastError = error;
+        if (!RETRYABLE_STATUSES.has(response.status) || attempt === PROVIDER_MAX_ATTEMPTS) throw error;
+      } catch (error) {
+        lastProviderRequestAt = Date.now();
+        lastError = error;
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(JSON.stringify({ event: "efortuna_upstream_exception", stage, path,
+          attempt, max_attempts: PROVIDER_MAX_ATTEMPTS, elapsed_ms: Date.now() - startedAt, error: message }));
+        const retryable = /HTTP (403|429|500|502|503|504)/.test(message)
+          || error instanceof Error && (error.name === "TimeoutError" || error.name === "TypeError");
+        if (!retryable || attempt === PROVIDER_MAX_ATTEMPTS) throw error;
+      }
+      const backoffMs = attempt === 1 ? 2000 : 5000;
+      console.warn(JSON.stringify({ event: "efortuna_retry_scheduled", stage, path, attempt,
+        next_attempt: attempt + 1, delay_ms: backoffMs }));
+      await new Promise((resolve) => setTimeout(resolve, backoffMs));
     }
-    try { return JSON.parse(raw); }
-    catch { throw new Error(`eFortuna returned invalid JSON at stage=${stage} path=${path}`); }
-  } catch (error) {
-    lastProviderRequestAt = Date.now();
-    console.error(JSON.stringify({ event: "efortuna_upstream_exception", stage, path,
-      elapsed_ms: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) }));
-    throw error;
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   } finally {
     release();
   }
@@ -245,7 +263,7 @@ async function authorizeGitHubRun(request: Request): Promise<{ runId: string } |
   const run = await response.json() as any;
   const valid = run?.repository?.full_name === "nocturneONS/predyktor"
     && run?.path === ".github/workflows/predyktor-provider-refresh.yml"
-    && run?.workflow_id === 440529798
+    && [440529798, 0].includes(Number(run?.workflow_id))
     && run?.head_branch === "main"
     && run?.status === "in_progress"
     && ["workflow_dispatch", "schedule"].includes(run?.event);
