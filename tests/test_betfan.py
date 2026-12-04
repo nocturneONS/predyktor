@@ -1,6 +1,6 @@
 import unittest
 
-from src.betfan import _event_field, _event_is_live, _event_start, _events_from_payload, _is_doubles_event, _select_markets, normalize_name
+from src.betfan import _normalize_catalog_current_odds, _event_field, _event_is_live, _event_start, _events_from_payload, _is_doubles_event, _select_markets, normalize_name
 
 
 class BetfanParserTests(unittest.TestCase):
@@ -58,6 +58,14 @@ class BetfanParserTests(unittest.TestCase):
         current_prices = [float(value) for value in raw_odds
                           if value is not None and float(value) > 1]
         self.assertEqual(current_prices, [1.01])
+
+    def test_catalog_odds_are_checked_after_four_decimal_rounding(self):
+        self.assertIsNone(_normalize_catalog_current_odds("1.0000"))
+        self.assertIsNone(_normalize_catalog_current_odds("1.00004"))
+        self.assertIsNone(_normalize_catalog_current_odds("1.000049"))
+        self.assertEqual(str(_normalize_catalog_current_odds("1.00005")), "1.0001")
+        self.assertEqual(str(_normalize_catalog_current_odds("1.01004")), "1.0100")
+        self.assertIsNone(_normalize_catalog_current_odds("not-a-price"))
 
     def test_category_name_is_location_label(self):
         self.assertEqual(_event_field({"categoryName": "Temuco"}, "categoryName"), "Temuco")
