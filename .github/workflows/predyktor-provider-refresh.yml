@@ -16,7 +16,7 @@ jobs:
   providers:
     name: BETFAN, eFortuna and dashboard publication
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,16 +37,16 @@ jobs:
       - name: Validate Python modules
         run: python -m compileall -q src scripts
 
-      - name: "1. BETFAN ingestion (maximum 5m 30s)"
-        timeout-minutes: 6
+      - name: "1. BETFAN ingestion (maximum 10m)"
+        timeout-minutes: 11
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=15s 330s python scripts/refresh_betfan.py --ingest-only
+          timeout --signal=TERM --kill-after=15s 600s python scripts/refresh_betfan.py --ingest-only
 
-      - name: "2. eFortuna sync via Frankfurt Cloudflare Worker (maximum 8m)"
-        timeout-minutes: 9
+      - name: "2. eFortuna sync via Frankfurt Cloudflare Worker (maximum 10m)"
+        timeout-minutes: 11
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TIME_FILTERS: today,tomorrow
@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           RESPONSE_FILE="$RUNNER_TEMP/efortuna-sync.json"
-          HTTP_STATUS="$(curl --silent --show-error --max-time 480 -X POST \
+          HTTP_STATUS="$(curl --silent --show-error --max-time 600 -X POST \
             -H "Authorization: Bearer $GITHUB_TOKEN" \
             -H "X-GitHub-Run-ID: $GITHUB_RUN_ID" \
             -H "Content-Type: application/json" \
