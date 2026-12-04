@@ -52,6 +52,14 @@ export function numericOdds(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+export function wholeHourIso(timestamp: number, direction: "floor" | "ceil"): string {
+  const hourMs = 60 * 60 * 1000;
+  const rounded = direction === "ceil"
+    ? Math.ceil(timestamp / hourMs) * hourMs
+    : Math.floor(timestamp / hourMs) * hourMs;
+  return new Date(rounded).toISOString();
+}
+
 function localName(value: Row | undefined): string {
   if (!value || typeof value !== "object") return "";
   return String(value["pl-PL"] ?? value["en-GB"] ?? Object.values(value)[0] ?? "").trim();
