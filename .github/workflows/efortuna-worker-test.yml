@@ -4,65 +4,59 @@ on:
   workflow_dispatch:
     inputs:
       time_filters:
-        description: "Catalogue windows to discover and import"
+        description: "eFortuna catalogue windows"
         required: true
         default: "today,tomorrow"
         type: string
+      write_to_neon:
+        description: "Write collected fixtures and odds to production NeonDB"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
-  group: predyktor-efortuna-worker-test
+  group: predyktor-efortuna-browser-test
   cancel-in-progress: false
 
 jobs:
-  efortuna-test:
+  efortuna-browser-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 13
+    timeout-minutes: 35
     steps:
-      - name: Validate requested filters
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m pip install --disable-pip-version-check "playwright>=1.50,<2"
+
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Validate code
+        run: python -m compileall -q src scripts
+
+      - name: Navigate Worker URLs with Chromium and collect eFortuna data
         env:
-          TIME_FILTERS: ${{ inputs.time_filters }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          TIME_FILTERS: ${{ inputs.time_filters || 'today,tomorrow' }}
+          WRITE_TO_NEON: ${{ inputs.write_to_neon }}
         run: |
           set -euo pipefail
-          python - <<'PY'
-          import os
-          filters = [x.strip() for x in os.environ["TIME_FILTERS"].split(",") if x.strip()]
-          if not filters or any(x not in {"today", "tomorrow"} for x in filters):
-              raise SystemExit("time_filters must contain today and/or tomorrow")
-          print("Testing filters:", ",".join(filters))
-          PY
-      - name: Trigger eFortuna sync on Frankfurt Worker
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          TIME_FILTERS: ${{ inputs.time_filters }}
-          WORKER_URL: https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json, os, urllib.request, urllib.error, time
-          filters = [x.strip() for x in os.environ["TIME_FILTERS"].split(",") if x.strip()]
-          payload = json.dumps({"time_filters": filters}).encode()
-          request = urllib.request.Request(
-              os.environ["WORKER_URL"] + "/sync",
-              data=payload,
-              method="POST",
-              headers={
-                  "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
-                  "X-GitHub-Run-ID": os.environ["GITHUB_RUN_ID"],
-                  "Content-Type": "application/json",
-              },
-          )
-          try:
-              with urllib.request.urlopen(request, timeout=630) as response:
-                  body = response.read().decode()
-                  print(body)
-                  result = json.loads(body)
-                  if response.status != 200 or result.get("status") != "completed":
-                      raise SystemExit("eFortuna Worker did not report completed")
-          except urllib.error.HTTPError as error:
-              print(error.read().decode())
-              raise SystemExit(f"eFortuna Worker HTTP {error.code}")
-          PY
+          if [ "$WRITE_TO_NEON" = "true" ]; then
+            python scripts/refresh_efortuna_worker_browser.py --time-filters "$TIME_FILTERS"
+          else
+            python scripts/refresh_efortuna_worker_browser.py --time-filters "$TIME_FILTERS" --dry-run
+          fi
