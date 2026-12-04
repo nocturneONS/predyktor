@@ -191,11 +191,11 @@ async function databaseHealth(env: Env) {
   }
 }
 
-export async function runScheduledSync(env: Env): Promise<Record<string, unknown>> {
+export async function runScheduledSync(env: Env, timeFilters: string[] = ["today", "tomorrow"]): Promise<Record<string, unknown>> {
   if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
     throw new Error("eFortuna production writes are disabled");
   }
-  const discovered = await discover(["today", "tomorrow"]);
+  const discovered = await discover(timeFilters);
   const fixtures = discovered.fixtures;
   const marketsByFixture = new Map<string, any[]>();
   for (const [index, fixture] of fixtures.entries()) {
@@ -412,7 +412,7 @@ export default {
         if (!filters.length || filters.some((filter) => !["today", "tomorrow"].includes(String(filter)))) {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
-        const result = await runScheduledSync(env);
+        const result = await runScheduledSync(env, filters.map(String));
         return json({ service: "predyktor-efortuna-ingest", status: "completed", github_run_id: authorization.runId, ...result });
       }
       return json({ error: "not_found", endpoints: ["/health", "/probe-tournament", "/probe-markets", "/discover", "/preview", "/dry-run", "/sync"] }, 404);
