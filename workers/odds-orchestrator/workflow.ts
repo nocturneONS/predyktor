@@ -68,8 +68,8 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
   async run(event: WorkflowEvent<{ source?: string }>, step: WorkflowStep) {
     const results: ProviderSummary[] = [];
 
-    // BETFAN: catalogue discovery, batches of five, then provider-specific mapped-outcome refresh.
-    const betfan: ProviderSummary = { provider: "betfan", discovered: null, batches_attempted: 0, batches_succeeded: 0, postprocess_batches: 0, errors: [] };
+    // BETFAN: odds-only catalogue discovery and persistence; never touch prediction mappings.
+    const betfan: ProviderSummary = { provider: "betfan", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
     try {
       const discovery = await step.do("betfan-discovery", {
         retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
@@ -85,8 +85,8 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         betfan.batches_attempted++;
         try {
           const result = await step.do(`betfan-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
-            const payload = await writeJson(new URL("/sync", this.env.BETFAN_WORKER_URL).toString(), this.env.BETFAN_SYNC_TOKEN, { events: batch });
-            if ((payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
+            const payload = await writeJson(new URL("/odds-sync", this.env.BETFAN_WORKER_URL).toString(), this.env.BETFAN_SYNC_TOKEN, { events: batch });
+            if (payload.prediction_tables_touched !== false || (payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
               throw new Error("BETFAN detail fetch reported failed or missing events");
             }
             return compactResult("betfan", payload);
@@ -95,24 +95,6 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
           console.log(JSON.stringify({ event: "odds_batch_completed", provider: "betfan", offset, result }));
         } catch (error) {
           betfan.errors.push(`batch offset ${offset}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-      let offset = 0;
-      for (let guard = 0; guard < 1000; guard++) {
-        try {
-          const result = await step.do<any>(`betfan-postprocess-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "4 minutes" }, async () => {
-            return await writeJson(new URL(`/postprocess?offset=${offset}&limit=50`, this.env.BETFAN_WORKER_URL).toString(), this.env.BETFAN_SYNC_TOKEN);
-          });
-          betfan.postprocess_batches = (betfan.postprocess_batches ?? 0) + 1;
-          const next = result.next_offset;
-          console.log(JSON.stringify({ event: "betfan_postprocess_completed", offset, mapped_rows: result.mapped_rows, changed: result.changed, unavailable: result.unavailable }));
-          if (next === null || next === undefined || next === "") break;
-          const parsed = Number(next);
-          if (!Number.isSafeInteger(parsed) || parsed <= offset) throw new Error("BETFAN postprocess returned an invalid next_offset");
-          offset = parsed;
-        } catch (error) {
-          betfan.errors.push(`postprocess offset ${offset}: ${error instanceof Error ? error.message : String(error)}`);
-          break;
         }
       }
     } catch (error) {
