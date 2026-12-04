@@ -8,7 +8,7 @@ This Worker orchestrates bookmaker odds ingestion: BETFAN, eFortuna, LVBet and S
 - BETFAN: GET discovery, POST `/odds-sync` in batches of five. This endpoint persists only the bookmaker catalog and explicitly skips prediction mapping and prediction-table writes.
 - eFortuna: GET discovery for today/tomorrow, POST sync in batches of five.
 - LVBet: GET discovery for 48 hours, then POST sync in batches of ten.
-- Superbet: GET discovery for 48 hours, then POST /sync in batches of three event references; ATP, WTA, WTA 125 and Challenger prematch singles only, including qualifying, excluding ITF and live.
+- Superbet: feature-flagged off by default; when enabled, GET discovery for 48 hours, then POST /sync in batches of three event references; ATP, WTA, WTA 125 and Challenger prematch singles only, including qualifying, excluding ITF and live.
 - Each provider continues independently if another provider fails.
 - Write steps are not automatically retried, to avoid duplicate side effects after an ambiguous network failure.
 - Discovery GET steps retry up to three times.
@@ -37,4 +37,4 @@ This Workflow does not run or modify:
 - MTO alert refresh;
 - prediction or strategy dashboard exports.
 
-It only writes bookmaker odds through the provider Workers. BETFAN uses the dedicated odds-only endpoint; it does not call prediction mapping or mapped-outcome refresh. The legacy bookmaker trigger and all prediction-related jobs remain untouched until a separate, controlled cutover.
+It only writes bookmaker odds through the provider Workers. BETFAN uses the dedicated odds-only endpoint; it does not call prediction mapping or mapped-outcome refresh. The legacy bookmaker trigger and all prediction-related jobs remain untouched until a separate, controlled cutover. Set SUPERBET_ENABLED=true only after the Superbet Worker has passed read-only preview and a bounded write test.
