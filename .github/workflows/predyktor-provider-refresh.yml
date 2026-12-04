@@ -10,6 +10,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   providers:
@@ -44,14 +45,27 @@ jobs:
           set -euo pipefail
           timeout --signal=TERM --kill-after=15s 330s python scripts/refresh_betfan.py --ingest-only
 
-      - name: "2. eFortuna catalogue refresh (maximum 8m)"
+      - name: "2. eFortuna sync via Frankfurt Cloudflare Worker (maximum 8m)"
         timeout-minutes: 9
         env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
           TIME_FILTERS: today,tomorrow
+          WORKER_URL: https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=15s 480s python scripts/refresh_efortuna_catalog.py --time-filters "$TIME_FILTERS"
+          RESPONSE_FILE="$RUNNER_TEMP/efortuna-sync.json"
+          HTTP_STATUS="$(curl --silent --show-error --max-time 480 -X POST \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "X-GitHub-Run-ID: $GITHUB_RUN_ID" \
+            -H "Content-Type: application/json" \
+            -d "{\"time_filters\":[\"today\",\"tomorrow\"]}" \
+            -o "$RESPONSE_FILE" -w '%{http_code}' "$WORKER_URL/sync")"
+          cat "$RESPONSE_FILE" | jq .
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "::error::eFortuna Worker returned HTTP $HTTP_STATUS"
+            exit 1
+          fi
+          jq -e '.status == "completed" and .service == "predyktor-efortuna-ingest"' "$RESPONSE_FILE"
 
       - name: "3. Strategy outputs and exports"
         timeout-minutes: 4
