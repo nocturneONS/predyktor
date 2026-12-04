@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+// @ts-ignore — the Worker entrypoint is plain JavaScript and imported at runtime by Vitest.
 import { normalizeState, mergeInitialState } from "./index.js";
 
 const state = {
