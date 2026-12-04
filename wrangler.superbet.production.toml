@@ -12,8 +12,8 @@ binding = "HYPERDRIVE"
 id = "16702b5fd9fa453693895cdb3b3e0a29"
 
 [vars]
-PROVIDER_MODE = "dry-run"
-WRITE_ENABLED = "false"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
 
 [observability]
 enabled = true

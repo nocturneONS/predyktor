@@ -81,6 +81,20 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler deploy --config wrangler.superbet.production.toml
+      - name: Verify current dry-run discovery and preview before switching modes
+        run: |
+          set -euo pipefail
+          URL="https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" -o /tmp/superbet-preflight-discovery.json
+          jq -e '.service == "predyktor-superbet-ingest" and (.events | type == "array") and (.eligible_singles == (.events | length)) and (.categories | all(. == "atp" or . == "wta" or . == "wta 125" or . == "challenger"))' /tmp/superbet-preflight-discovery.json
+          jq '{categories,tournaments,eligible_singles,rejected_events,horizon_hours}' /tmp/superbet-preflight-discovery.json
+          if [ "$(jq '.events | length' /tmp/superbet-preflight-discovery.json)" -gt 0 ]; then
+            curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/preview?limit=1" -o /tmp/superbet-preflight-preview.json
+            jq -e '.service == "predyktor-superbet-ingest" and (.fixtures | type == "array")' /tmp/superbet-preflight-preview.json
+            jq '{fixtures: [.fixtures[] | {category,tournament,markets,outcomes,sample_markets}]}' /tmp/superbet-preflight-preview.json
+          else
+            echo "No eligible tennis singles in the 48-hour horizon; detailed preview skipped."
+          fi
       - name: Verify Worker health and NeonDB connectivity
         run: |
           set -euo pipefail
@@ -89,7 +103,7 @@ jobs:
             HTTP_STATUS="$(curl -sS -w '%{http_code}' "$URL/health?attempt=$attempt" -o /tmp/superbet-health.json)"
             echo "Superbet health attempt $attempt: HTTP $HTTP_STATUS"
             jq '{service,mode,write_enabled,sync_token_configured,client_id_configured,database}' /tmp/superbet-health.json || cat /tmp/superbet-health.json
-            if [ "$HTTP_STATUS" = "200" ] && jq -e '.service == "predyktor-superbet-ingest" and .database.connected == true and .mode == "dry-run" and .write_enabled == false' /tmp/superbet-health.json; then
+            if [ "$HTTP_STATUS" = "200" ] && jq -e '.service == "predyktor-superbet-ingest" and .database.connected == true and .mode == "write" and .write_enabled == true' /tmp/superbet-health.json; then
               exit 0
             fi
             sleep 5
