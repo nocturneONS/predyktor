@@ -1,14 +1,17 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 
-type ProviderName = "betfan" | "efortuna" | "lvbet";
+type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet";
 
 interface Env {
   BETFAN_WORKER_URL: string;
   EFORTUNA_WORKER_URL: string;
   LVBET_WORKER_URL: string;
+  SUPERBET_WORKER_URL: string;
+  SUPERBET_ENABLED?: string;
   BETFAN_SYNC_TOKEN: string;
   EFORTUNA_SYNC_TOKEN: string;
   LVBET_SYNC_TOKEN: string;
+  SUPERBET_SYNC_TOKEN: string;
 }
 
 type ProviderSummary = {
@@ -18,6 +21,7 @@ type ProviderSummary = {
   batches_succeeded: number;
   postprocess_batches?: number;
   errors: string[];
+  skipped?: string;
 };
 
 async function readJson(url: string, timeoutMs = 120_000): Promise<any> {
@@ -165,14 +169,64 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     }
     results.push(lvbet);
 
+
+    // Superbet is feature-flagged until its read-only preview and bounded write test are accepted.
+    if (this.env.SUPERBET_ENABLED === "true") {
+    // ATP, WTA, WTA 125 and Challenger prematch singles, including qualifying; never ITF or live.
+    const superbet: ProviderSummary = { provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
+    try {
+      const discovery = await step.do("superbet-discovery", {
+        retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
+        timeout: "3 minutes",
+      }, async () => {
+        const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.SUPERBET_WORKER_URL).toString());
+        if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
+          throw new Error("Superbet discovery payload is incomplete");
+        }
+        return { events: payload.events, eligible_singles: Number(payload.eligible_singles) };
+      });
+      superbet.discovered = discovery.events.length;
+      for (let offset = 0; offset < discovery.events.length; offset += 3) {
+        const batch = discovery.events.slice(offset, offset + 3);
+        superbet.batches_attempted++;
+        try {
+          const result = await step.do("superbet-sync-" + offset, {
+            retries: { limit: 0, delay: "1 second" },
+            timeout: "7 minutes",
+          }, async () => {
+            const payload = await writeJson(
+              new URL("/sync", this.env.SUPERBET_WORKER_URL).toString(),
+              this.env.SUPERBET_SYNC_TOKEN,
+              { events: batch },
+            );
+            if (payload.skipped || (Array.isArray(payload.errors) && payload.errors.length > 0)) {
+              throw new Error("Superbet batch did not complete successfully");
+            }
+            return compactResult("superbet", payload);
+          });
+          superbet.batches_succeeded++;
+          console.log(JSON.stringify({ event: "odds_batch_completed", provider: "superbet", offset, result }));
+        } catch (error) {
+          superbet.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
+        }
+      }
+    } catch (error) {
+      superbet.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
+    }
+    results.push(superbet);
+    } else {
+      results.push({ provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
+    }
+
     const summary = {
       workflow: "predyktor-odds-aggregation",
       instance_id: event.instanceId,
       source: event.payload?.source ?? (event.schedule ? "cloudflare-schedule" : "manual"),
       started_at: event.timestamp.toISOString(),
       providers: results,
-      providers_succeeded: results.filter((item) => item.errors.length === 0).length,
+      providers_succeeded: results.filter((item) => item.errors.length === 0 && !item.skipped).length,
       providers_failed: results.filter((item) => item.errors.length > 0).length,
+      providers_skipped: results.filter((item) => Boolean(item.skipped)).length,
       writes_performed: true,
       excluded: ["predictions", "ML", "settlement", "strategy_ledger", "MTO_alerts", "dashboard_predictions_export"],
     };
