@@ -102,6 +102,10 @@ jobs:
           fi
           echo "BETFAN ingestion and mapped-outcome refresh completed successfully."
 
+      - name: Wait 90 seconds before starting eFortuna
+        if: always()
+        run: sleep 90
+
       - name: "2. eFortuna ingestion through Frankfurt Worker (batches of 5)"
         timeout-minutes: 12
         continue-on-error: true
@@ -118,7 +122,7 @@ jobs:
           TMP_FIXTURES="$(mktemp)"
           trap 'rm -f "$TMP_FIXTURES"' EXIT
           DISCOVERY_FAILED=0
-          CATALOGUES="$(curl --fail-with-body --silent --show-error --retry 2 --retry-delay 3 --max-time 180 \
+          CATALOGUES="$(curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --retry-delay 15 --max-time 240 \
             "$EFORTUNA_WORKER_URL/catalogue?time_filters=today,tomorrow")"
           TOURNAMENTS="$(printf '%s' "$CATALOGUES" | jq -c '
             [.catalogues[] as $catalogue | $catalogue.tournaments[]? as $tournament
@@ -138,7 +142,7 @@ jobs:
             TIME_FILTER="$(printf '%s' "$TOURNAMENT" | jq -r '.time_filter')"
             ENCODED_ID="$(jq -rn --arg value "$TOURNAMENT_ID" '$value | @uri')"
             echo "Discovering eFortuna tournament=$TOURNAMENT_ID filter=$TIME_FILTER"
-            if ! MATCHES="$(curl --fail-with-body --silent --show-error --retry 1 --retry-delay 3 --max-time 90 \
+            if ! MATCHES="$(curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --retry-delay 10 --max-time 120 \
               "$EFORTUNA_WORKER_URL/probe-tournament?tournament_id=$ENCODED_ID&time_filter=$TIME_FILTER")"; then
               echo "::error::eFortuna tournament discovery failed: $TOURNAMENT_ID ($TIME_FILTER)"
               DISCOVERY_FAILED=1
@@ -181,6 +185,10 @@ jobs:
             exit 1
           fi
           echo "eFortuna ingestion completed successfully."
+      - name: Wait 90 seconds before starting LVBet
+        if: always()
+        run: sleep 90
+
       - name: "3. LVBet ingestion through Cloudflare Worker (batched)"
         timeout-minutes: 12
         continue-on-error: true
@@ -195,7 +203,7 @@ jobs:
           fi
 
           DISCOVERY="$(curl --fail-with-body --silent --show-error \
-            --retry 2 --retry-delay 3 --max-time 60 \
+            --retry 4 --retry-all-errors --retry-delay 10 --max-time 90 \
             "$LVBET_WORKER_URL/discover?horizon_hours=48")"
           TOTAL="$(printf '%s' "$DISCOVERY" | jq -er '.eligible_singles')"
           BATCH_SIZE=10
@@ -205,7 +213,7 @@ jobs:
           for ((OFFSET=0; OFFSET<TOTAL; OFFSET+=BATCH_SIZE)); do
             echo "::group::LVBet batch offset=$OFFSET limit=$BATCH_SIZE"
             if ! curl --fail-with-body --silent --show-error \
-              --retry 2 --retry-delay 5 --max-time 300 \
+              --retry 4 --retry-all-errors --retry-delay 10 --max-time 360 \
               -X POST \
               -H "Authorization: Bearer $LVBET_SYNC_TOKEN" \
               "$LVBET_WORKER_URL/sync?horizon_hours=48&offset=$OFFSET&limit=$BATCH_SIZE" \
