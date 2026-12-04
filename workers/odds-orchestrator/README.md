@@ -1,6 +1,6 @@
 # PREDYKTOR bookmaker odds orchestrator
 
-This Worker migrates only bookmaker odds ingestion: BETFAN, eFortuna and LVBet.
+This Worker orchestrates bookmaker odds ingestion: BETFAN, eFortuna, LVBet and Superbet.
 
 ## Current stage
 
@@ -8,6 +8,7 @@ This Worker migrates only bookmaker odds ingestion: BETFAN, eFortuna and LVBet.
 - BETFAN: GET discovery, POST `/odds-sync` in batches of five. This endpoint persists only the bookmaker catalog and explicitly skips prediction mapping and prediction-table writes.
 - eFortuna: GET discovery for today/tomorrow, POST sync in batches of five.
 - LVBet: GET discovery for 48 hours, then POST sync in batches of ten.
+- Superbet: GET discovery for 48 hours, then POST /sync in batches of three event references; ATP, WTA and Challenger prematch singles only, including qualifying, excluding ITF and live.
 - Each provider continues independently if another provider fails.
 - Write steps are not automatically retried, to avoid duplicate side effects after an ambiguous network failure.
 - Discovery GET steps retry up to three times.
@@ -25,6 +26,7 @@ Set secrets with Wrangler (never commit values):
 - `BETFAN_SYNC_TOKEN`
 - `EFORTUNA_SYNC_TOKEN`
 - `LVBET_SYNC_TOKEN`
+- `SUPERBET_SYNC_TOKEN`
 
 ## Scope boundary
 
