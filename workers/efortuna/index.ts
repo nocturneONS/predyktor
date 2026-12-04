@@ -262,8 +262,8 @@ async function authorizeGitHubRun(request: Request): Promise<{ runId: string } |
   if (!response.ok) return json({ error: "github_run_validation_failed", status: response.status }, 401);
   const run = await response.json() as any;
   const valid = run?.repository?.full_name === "nocturneONS/predyktor"
-    && run?.path === ".github/workflows/predyktor-provider-refresh.yml"
-    && [440529798, 0].includes(Number(run?.workflow_id))
+    && [".github/workflows/predyktor-provider-refresh.yml", ".github/workflows/efortuna-worker-test.yml"].includes(String(run?.path))
+    && [440529798, 440551451].includes(Number(run?.workflow_id))
     && run?.head_branch === "main"
     && run?.status === "in_progress"
     && ["workflow_dispatch", "schedule"].includes(run?.event);
