@@ -2,3 +2,7 @@ name = "predyktor-github-pipeline-trigger"
 main = "workers/github-trigger/index.js"
 compatibility_date = "2026-12-03"
 workers_dev = true
+
+[triggers]
+# Run a lightweight timezone gate at minute 05; dispatch only at 01/05/09/13/17/21 Warsaw time.
+crons = ["5 * * * *"]
