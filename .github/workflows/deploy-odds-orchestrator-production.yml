@@ -55,14 +55,16 @@ jobs:
           BETFAN_SYNC_TOKEN: ${{ secrets.BETFAN_SYNC_TOKEN }}
           EFORTUNA_SYNC_TOKEN: ${{ secrets.EFORTUNA_SYNC_TOKEN }}
           LVBET_SYNC_TOKEN: ${{ secrets.LVBET_SYNC_TOKEN }}
+          SUPERBET_SYNC_TOKEN: ${{ secrets.SUPERBET_SYNC_TOKEN }}
         run: |
           set -euo pipefail
-          for name in BETFAN_SYNC_TOKEN EFORTUNA_SYNC_TOKEN LVBET_SYNC_TOKEN; do
+          for name in BETFAN_SYNC_TOKEN EFORTUNA_SYNC_TOKEN LVBET_SYNC_TOKEN SUPERBET_SYNC_TOKEN; do
             test -n "${!name}" || { echo "::error::Missing repository secret $name"; exit 1; }
           done
           printf '%s' "$BETFAN_SYNC_TOKEN" | npx wrangler secret put BETFAN_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
           printf '%s' "$EFORTUNA_SYNC_TOKEN" | npx wrangler secret put EFORTUNA_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
           printf '%s' "$LVBET_SYNC_TOKEN" | npx wrangler secret put LVBET_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
+          printf '%s' "$SUPERBET_SYNC_TOKEN" | npx wrangler secret put SUPERBET_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
       - name: Deploy orchestrator with writes enabled after legacy trigger pause
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
