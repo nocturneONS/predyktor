@@ -15,6 +15,7 @@
 
 W prywatnym repozytorium `nocturneONS/predyktor`, Settings → Secrets and variables → Actions:
 - `NEON_DATABASE_URL` — connection string Neon dla bazy produkcyjnej.
+- `MOVIODDS_API_KEY` — klucz do pobierania prematch odds z MoviOdds.
 - `PREDYKTOR_WWW_TOKEN` — token z dostępem Contents: Read and write wyłącznie do `nocturneONS/predyktor-www`.
 - `CLOUDFLARE_API_TOKEN` — token używany przez workflow wdrażający public API Worker.
 
