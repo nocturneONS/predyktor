@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 
 # Running this file directly sets sys.path[0] to scripts/, not the repository
@@ -51,9 +52,20 @@ def main() -> int:
             logging.info("Postprocess-only mode: no BETFAN provider requests will be made.")
         else:
             try:
+                phase_started = time.perf_counter()
                 catalog = sync_daily_catalog(conn)
+                logging.info("BETFAN phase_timing phase=daily_catalog elapsed_ms=%d",
+                             round((time.perf_counter() - phase_started) * 1000))
+
+                phase_started = time.perf_counter()
                 refresh = refresh_stored_outcomes(conn)
+                logging.info("BETFAN phase_timing phase=refresh_stored_outcomes elapsed_ms=%d",
+                             round((time.perf_counter() - phase_started) * 1000))
+
+                phase_started = time.perf_counter()
                 discovery = sync_selected_predictions(conn, only_unmapped=True)
+                logging.info("BETFAN phase_timing phase=sync_selected_predictions elapsed_ms=%d",
+                             round((time.perf_counter() - phase_started) * 1000))
             except Exception as exc:
                 conn.rollback()
                 logging.exception("BETFAN refresh/discovery failed; aborting the provider pipeline")
