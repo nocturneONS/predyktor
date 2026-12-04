@@ -4,5 +4,5 @@ compatibility_date = "2026-12-03"
 workers_dev = true
 
 [triggers]
-# Minute schedule follows UTC; worker performs the authoritative Warsaw hour/minute gate.
-crons = ["6,22,40,11,33,51 * * * *"]
+# Fire at the selected minute values; Worker gates the exact Warsaw hour and minute (DST-safe).
+crons = ["7,12,23,34,41,52 * * * *"]
