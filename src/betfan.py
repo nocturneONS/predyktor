@@ -707,14 +707,20 @@ def sync_daily_catalog(conn) -> dict:
             names = _participants(event) or summary_names
             if _is_doubles_event(event) or _is_doubles_event(listed) or len(names) != 2:
                 stats["doubles_skipped"] += 1
+                with conn.cursor() as tx_cur:
+                    tx_cur.execute("RELEASE SAVEPOINT betfan_event")
                 continue
             if any("/" in name for name in names):
                 stats["doubles_skipped"] += 1
+                with conn.cursor() as tx_cur:
+                    tx_cur.execute("RELEASE SAVEPOINT betfan_event")
                 continue
             event_start = _event_start(event) or summary_start
             event_date = (event_start.astimezone(ZoneInfo("Europe/Warsaw")).date()
                           if event_start else summary_date)
             if event_date and event_date not in target_dates:
+                with conn.cursor() as tx_cur:
+                    tx_cur.execute("RELEASE SAVEPOINT betfan_event")
                 continue
             if ((event_start and event_start <= datetime.now(timezone.utc))
                     or _event_is_live(event) or _event_is_live(listed)):
@@ -726,10 +732,17 @@ def sync_daily_catalog(conn) -> dict:
                 # leak stale pre-match prices into any public/current-price view.
                 with conn.cursor() as cur:
                     cur.execute("DELETE FROM betfan_catalog_odds_current WHERE event_id=%s", (event_id,))
-                conn.commit()
+                with conn.cursor() as tx_cur:
+                    tx_cur.execute("RELEASE SAVEPOINT betfan_event")
+                pending_event_commits += 1
+                if pending_event_commits >= 10:
+                    conn.commit()
+                    pending_event_commits = 0
                 continue
             if event_date is None:
                 LOG.warning("BETFAN event %s has no kickoff date; keep discovery summary",event_id)
+                with conn.cursor() as tx_cur:
+                    tx_cur.execute("RELEASE SAVEPOINT betfan_event")
                 continue
             tournament = (_event_field(event,"tournamentName","tournament","leagueName","league",
                                        "competitionName","parentName")
@@ -765,7 +778,9 @@ def sync_daily_catalog(conn) -> dict:
                 for game in event.get("games") or []:
                     game_id = int(game.get("gameId") or 0)
                     if not game_id:
-                        continue
+                        with conn.cursor() as tx_cur:
+                    tx_cur.execute("RELEASE SAVEPOINT betfan_event")
+                continue
                     market_rows.append((
                         game_id, event_id, game.get("gameName"),
                         str(game.get("gameType")) if game.get("gameType") is not None else None,
@@ -776,7 +791,9 @@ def sync_daily_catalog(conn) -> dict:
                     for outcome in game.get("outcomes") or []:
                         outcome_id = int(outcome.get("outcomeId") or 0)
                         if not outcome_id:
-                            continue
+                            with conn.cursor() as tx_cur:
+                    tx_cur.execute("RELEASE SAVEPOINT betfan_event")
+                continue
                         try:
                             raw_odds = outcome.get("outcomeOdds")
                             odds = float(raw_odds) if raw_odds is not None else None
