@@ -297,64 +297,141 @@ def sync_fixture(
         )
 
         markets_saved = outcomes_saved = odds_changed = 0
+
+        # Build one multi-row UPSERT per entity type instead of one network
+        # round-trip per market/outcome. Provider IDs are unique within a
+        # fixture response; reject malformed duplicates rather than relying
+        # on PostgreSQL's "cannot affect row a second time" ON CONFLICT rule.
+        market_rows = []
+        market_ids_seen = set()
+        outcomes_by_market_id = {}
         for market in markets:
             market_id = market.get("id")
             if market_id is None:
                 continue
-            cur.execute(
-                """INSERT INTO tennis_event_markets
-                   (event_provider_id,provider_market_id,market_type_id,market_name,
-                    market_type_name,market_kind,specifiers,raw_payload,updated_at)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,now())
-                   ON CONFLICT(event_provider_id,provider_market_id) DO UPDATE SET
-                     market_type_id=EXCLUDED.market_type_id,market_name=EXCLUDED.market_name,
-                     market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,
-                     specifiers=EXCLUDED.specifiers,raw_payload=EXCLUDED.raw_payload,updated_at=now()
-                   RETURNING id""",
-                (event_provider_id, str(market_id),
-                 str(market.get("marketTypeId") or ""), market.get("name"),
-                 market.get("marketTypeName"), market.get("kind"),
-                 Jsonb(market.get("specifiers") or {}), Jsonb(market)),
-            )
-            market_pk = int(cur.fetchone()["id"])
-            markets_saved += 1
+            provider_market_id = str(market_id)
+            if provider_market_id in market_ids_seen:
+                raise ValueError(
+                    f"Duplicate eFortuna market ID in fixture {fixture['id']}: {provider_market_id}"
+                )
+            market_ids_seen.add(provider_market_id)
+            market_rows.append((
+                event_provider_id, provider_market_id,
+                str(market.get("marketTypeId") or ""), market.get("name"),
+                market.get("marketTypeName"), market.get("kind"),
+                Jsonb(market.get("specifiers") or {}), Jsonb(market),
+            ))
+            outcome_rows = []
+            outcome_ids_seen = set()
             for outcome in market.get("outcomes") or []:
                 outcome_id = outcome.get("id")
                 if outcome_id is None:
                     continue
-                odds = _market_odds(outcome.get("odds"))
-                previous_odds = _market_odds(outcome.get("previousOdds"))
-                cur.execute(
-                    """SELECT id,odds FROM tennis_event_outcomes
-                       WHERE market_id=%s AND provider_outcome_id=%s""",
-                    (market_pk, str(outcome_id)),
-                )
-                previous = cur.fetchone()
-                cur.execute(
-                    """INSERT INTO tennis_event_outcomes
-                       (market_id,provider_outcome_id,outcome_name,odds,previous_odds,
-                        display_status,raw_payload,updated_at)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,now())
-                       ON CONFLICT(market_id,provider_outcome_id) DO UPDATE SET
-                         outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,
-                         previous_odds=EXCLUDED.previous_odds,display_status=EXCLUDED.display_status,
-                         raw_payload=EXCLUDED.raw_payload,updated_at=now()
-                       RETURNING id""",
-                    (market_pk, str(outcome_id), str(outcome.get("name") or ""),
-                     odds, previous_odds, outcome.get("displayType"), Jsonb(outcome)),
-                )
-                outcome_pk = int(cur.fetchone()["id"])
-                outcomes_saved += 1
-                if odds is not None and odds > 1 and (
-                    previous is None or previous["odds"] is None
-                    or float(previous["odds"]) != odds
-                ):
-                    cur.execute(
-                        """INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at)
-                           VALUES (%s,%s,now())""",
-                        (outcome_pk, odds),
+                provider_outcome_id = str(outcome_id)
+                if provider_outcome_id in outcome_ids_seen:
+                    raise ValueError(
+                        f"Duplicate eFortuna outcome ID in market {provider_market_id}: {provider_outcome_id}"
                     )
-                    odds_changed += 1
+                outcome_ids_seen.add(provider_outcome_id)
+                outcome_rows.append((
+                    provider_outcome_id, str(outcome.get("name") or ""),
+                    _market_odds(outcome.get("odds")),
+                    _market_odds(outcome.get("previousOdds")),
+                    outcome.get("displayType"), Jsonb(outcome),
+                ))
+            outcomes_by_market_id[provider_market_id] = outcome_rows
+
+        market_pk_by_provider_id = {}
+        if market_rows:
+            values_sql = ", ".join(["(" + ",".join(["%s"] * 8) + ")"] * len(market_rows))
+            market_params = [value for row in market_rows for value in row]
+            cur.execute(
+                f"""INSERT INTO tennis_event_markets
+                    (event_provider_id,provider_market_id,market_type_id,market_name,
+                     market_type_name,market_kind,specifiers,raw_payload)
+                    VALUES {values_sql}
+                    ON CONFLICT(event_provider_id,provider_market_id) DO UPDATE SET
+                      market_type_id=EXCLUDED.market_type_id,market_name=EXCLUDED.market_name,
+                      market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,
+                      specifiers=EXCLUDED.specifiers,raw_payload=EXCLUDED.raw_payload,updated_at=now()
+                    RETURNING provider_market_id,id""",
+                market_params,
+            )
+            market_pk_by_provider_id = {
+                str(row["provider_market_id"]): int(row["id"])
+                for row in cur.fetchall()
+            }
+            markets_saved = len(market_rows)
+
+        outcome_records = []
+        for provider_market_id, market_outcomes in outcomes_by_market_id.items():
+            market_pk = market_pk_by_provider_id.get(provider_market_id)
+            if market_pk is None:
+                raise RuntimeError(f"Missing persisted market ID for {provider_market_id}")
+            for outcome in market_outcomes:
+                provider_outcome_id, name, odds, previous_odds, display_status, raw_payload = outcome
+                outcome_records.append((
+                    market_pk, provider_outcome_id, name, odds, previous_odds,
+                    display_status, raw_payload,
+                ))
+
+        previous_odds_by_key = {}
+        if outcome_records:
+            pair_values = ", ".join(["(%s,%s)"] * len(outcome_records))
+            pair_params = [
+                value
+                for market_pk, provider_outcome_id, *_ in outcome_records
+                for value in (market_pk, provider_outcome_id)
+            ]
+            cur.execute(
+                f"""SELECT o.market_id,o.provider_outcome_id,o.odds
+                    FROM tennis_event_outcomes AS o
+                    JOIN (VALUES {pair_values}) AS incoming(market_id,provider_outcome_id)
+                      ON incoming.market_id=o.market_id
+                     AND incoming.provider_outcome_id=o.provider_outcome_id""",
+                pair_params,
+            )
+            previous_odds_by_key = {
+                (int(row["market_id"]), str(row["provider_outcome_id"])): row["odds"]
+                for row in cur.fetchall()
+            }
+
+            outcome_values = ", ".join(["(" + ",".join(["%s"] * 7) + ")"] * len(outcome_records))
+            outcome_params = [value for row in outcome_records for value in row]
+            cur.execute(
+                f"""INSERT INTO tennis_event_outcomes
+                    (market_id,provider_outcome_id,outcome_name,odds,previous_odds,
+                     display_status,raw_payload)
+                    VALUES {outcome_values}
+                    ON CONFLICT(market_id,provider_outcome_id) DO UPDATE SET
+                      outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,
+                      previous_odds=EXCLUDED.previous_odds,display_status=EXCLUDED.display_status,
+                      raw_payload=EXCLUDED.raw_payload,updated_at=now()
+                    RETURNING id,market_id,provider_outcome_id,odds""",
+                outcome_params,
+            )
+            persisted_outcomes = cur.fetchall()
+            outcomes_saved = len(persisted_outcomes)
+
+            history_rows = []
+            for row in persisted_outcomes:
+                odds = _market_odds(row["odds"])
+                key = (int(row["market_id"]), str(row["provider_outcome_id"]))
+                previous = previous_odds_by_key.get(key)
+                if odds is not None and odds > 1 and (
+                    key not in previous_odds_by_key or previous is None
+                    or float(previous) != odds
+                ):
+                    history_rows.append((int(row["id"]), odds))
+            if history_rows:
+                history_values = ", ".join(["(%s,%s)"] * len(history_rows))
+                history_params = [value for row in history_rows for value in row]
+                cur.execute(
+                    f"""INSERT INTO tennis_event_odds_history(outcome_id,odds)
+                        VALUES {history_values}""",
+                    history_params,
+                )
+                odds_changed = len(history_rows)
     if commit:
         conn.commit()
     return {
