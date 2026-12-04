@@ -248,11 +248,25 @@ export default {
     try {
       if (url.pathname === "/health") return json({service:"predyktor-comeon-ingest",provider:"comeon",status:"ok",
         mode:"read_only_probe",write_enabled:false,upstream:"www.comeon.pl",transport:"REST + WebSocket",sport_id:SPORT_ID});
-      if (url.pathname === "/egress-diagnostic") {\n        if (!env.EGRESS || typeof env.EGRESS.fetch !== "function") return json({error:"EGRESS VPC binding unavailable"},503);\n        const [direct, gateway, gatewayWebSocket] = await Promise.all([\n          egressCheck(fetch, "http"), egressCheck(env.EGRESS.fetch.bind(env.EGRESS), "http"),\n          egressCheck(env.EGRESS.fetch.bind(env.EGRESS), "websocket")\n        ]);\n        return json({service:"predyktor-comeon-ingest",provider:"comeon",mode:"read_only_egress_diagnostic",results:{direct,gateway,gateway_websocket:gatewayWebSocket}});\n      }\n      if (url.pathname === "/catalogue") {\n        const useGateway = url.searchParams.get("egress") === "gateway";\n        if (useGateway && (!env.EGRESS || typeof env.EGRESS.fetch !== "function")) return json({error:"EGRESS VPC binding unavailable"},503);\n        return json(await catalogue(url, useGateway ? env.EGRESS.fetch.bind(env.EGRESS) : fetch));\n      }
+      if (url.pathname === "/egress-diagnostic") {
+        if (!env.EGRESS || typeof env.EGRESS.fetch !== "function") return json({error:"EGRESS VPC binding unavailable"},503);
+        const [direct, gateway, gatewayWebSocket] = await Promise.all([
+          egressCheck(fetch, "http"), egressCheck(env.EGRESS.fetch.bind(env.EGRESS), "http"),
+          egressCheck(env.EGRESS.fetch.bind(env.EGRESS), "websocket")
+        ]);
+        return json({service:"predyktor-comeon-ingest",provider:"comeon",mode:"read_only_egress_diagnostic",results:{direct,gateway,gateway_websocket:gatewayWebSocket}});
+      }
+      if (url.pathname === "/catalogue") {
+        const useGateway = url.searchParams.get("egress") === "gateway";
+        if (useGateway && (!env.EGRESS || typeof env.EGRESS.fetch !== "function")) return json({error:"EGRESS VPC binding unavailable"},503);
+        return json(await catalogue(url, useGateway ? env.EGRESS.fetch.bind(env.EGRESS) : fetch));
+      }
       if (url.pathname === "/probe" || url.pathname === "/probe-markets") {
         const id = positiveInt(url.searchParams.get("event_id") || "","event_id");
         const groups = groupIds(url.searchParams.get("market_group_ids"));
-        const useGateway = url.searchParams.get("egress") === "gateway";\n        if (useGateway && (!env.EGRESS || typeof env.EGRESS.fetch !== "function")) return json({error:"EGRESS VPC binding unavailable"},503);\n        return json({service:"predyktor-comeon-ingest",provider:"comeon",...(await probe(id,groups,useGateway ? env.EGRESS.fetch.bind(env.EGRESS) : fetch))});
+        const useGateway = url.searchParams.get("egress") === "gateway";
+        if (useGateway && (!env.EGRESS || typeof env.EGRESS.fetch !== "function")) return json({error:"EGRESS VPC binding unavailable"},503);
+        return json({service:"predyktor-comeon-ingest",provider:"comeon",...(await probe(id,groups,useGateway ? env.EGRESS.fetch.bind(env.EGRESS) : fetch))});
       }
       return json({service:"predyktor-comeon-ingest",error:"not_found",
         endpoints:["/health","/egress-diagnostic","/catalogue?egress=gateway","/probe?event_id=4607541&market_group_ids=1,3,5,17&egress=gateway"]},404);
