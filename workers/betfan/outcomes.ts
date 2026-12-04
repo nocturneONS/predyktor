@@ -27,8 +27,6 @@ export async function refreshMappedOutcomes(
   limit = 2147483647,
   offset = 0,
 ) {
-  const limit = arguments.length > 3 ? Number(arguments[3]) : 2147483647;
-  const offset = arguments.length > 4 ? Number(arguments[4]) : 0;
   const totalResult = await client.query<{ total: string }>(
     `SELECT COUNT(DISTINCT o.outcome_id)::text AS total
      FROM betfan_market_outcomes o
