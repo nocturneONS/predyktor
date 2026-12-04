@@ -71,3 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-public-api.psz3ola4.workers.dev/health" | jq -e '.service == "predyktor-public-api" and .status == "ok"'
+      - name: Verify live bookmaker odds queries
+        run: |
+          set -euo pipefail
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-public-api.psz3ola4.workers.dev/odds" | jq -e '(.efortuna.events | type == "array") and (.lvbet.events | type == "array") and (.efortuna.count == (.efortuna.events | length)) and (.lvbet.count == (.lvbet.events | length))'
