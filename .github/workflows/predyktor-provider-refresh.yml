@@ -67,6 +67,10 @@ jobs:
               -H "Content-Type: application/json" --data-binary "$BODY" \
               "$BETFAN_WORKER_URL/sync")"; then
               printf '%s' "$RESPONSE" | jq -c '{batch,detail_fetch,prediction_mapping,catalog_persistence,elapsed_ms}'
+              if [ "$(printf '%s' "$RESPONSE" | jq -r '(.detail_fetch.failed // 0) + (.detail_fetch.missing_event // 0)')" -gt 0 ]; then
+                echo "::error::BETFAN detail fetch reported missing or failed events at offset=$OFFSET"
+                FAILED=1
+              fi
             else
               echo "::error::BETFAN batch failed at offset=$OFFSET; continuing with remaining batches."
               FAILED=1
