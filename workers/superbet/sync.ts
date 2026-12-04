@@ -46,7 +46,6 @@ export async function syncFixture(
   client: Client,
   fixture: SuperbetFixture,
   markets: SuperbetMarket[],
-  groupNames: Map<string, string>,
 ): Promise<Row> {
   if (!fixture?.id || fixture.participants.length !== 2) {
     throw new Error("Only two-participant Superbet singles fixtures are supported");
@@ -58,8 +57,8 @@ export async function syncFixture(
   const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
   if (homePlayer === awayPlayer) throw new Error("Superbet fixture resolves to the same canonical player twice");
   const [playerA, playerB] = [homePlayer, awayPlayer].sort();
-  const categoryName = fixture.categoryId ? groupNames.get(fixture.categoryId) ?? null : null;
-  const tournamentName = fixture.tournamentId ? groupNames.get(fixture.tournamentId) ?? null : null;
+  const categoryName = fixture.categoryName;
+  const tournamentName = fixture.tournamentName;
 
   const existing = await client.query(
     "SELECT event_id FROM tennis_event_provider_ids WHERE provider='superbet' AND provider_event_id=$1",
@@ -171,15 +170,13 @@ export async function syncFixture(
 
 export async function syncFixtures(
   client: Client,
-  fixtures: SuperbetFixture[],
-  marketsByFixture: Map<string, SuperbetMarket[]>,
-  groupNames: Map<string, string>,
+  fixtures: Array<{ fixture: SuperbetFixture; markets: SuperbetMarket[] }>,
 ): Promise<Row[]> {
   const results: Row[] = [];
-  for (const fixture of fixtures) {
+  for (const item of fixtures) {
     await client.query("BEGIN");
     try {
-      results.push(await syncFixture(client, fixture, marketsByFixture.get(fixture.id) ?? [], groupNames));
+      results.push(await syncFixture(client, item.fixture, item.markets));
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
