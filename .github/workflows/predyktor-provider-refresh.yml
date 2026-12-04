@@ -42,7 +42,7 @@ jobs:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=15s 5m30s python scripts/refresh_betfan.py --ingest-only
+          timeout --signal=TERM --kill-after=15s 330s python scripts/refresh_betfan.py --ingest-only
 
       - name: "2. eFortuna catalogue refresh (maximum 8m)"
         timeout-minutes: 9
@@ -51,7 +51,7 @@ jobs:
           TIME_FILTERS: today,tomorrow
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=15s 8m python scripts/refresh_efortuna_catalog.py --time-filters "$TIME_FILTERS"
+          timeout --signal=TERM --kill-after=15s 480s python scripts/refresh_efortuna_catalog.py --time-filters "$TIME_FILTERS"
 
       - name: "3. Strategy outputs and exports"
         timeout-minutes: 4
