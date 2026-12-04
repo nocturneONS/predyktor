@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
-  collectEvents, eventStart, isDoubles, isLive, normalizeName, participants, shouldIncludeEventDate, warsawDate,
+  collectEvents, eventStart, isDoubles, isLive, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, warsawDate,
 } from "./index";
 import { matchEvent, selectMarkets } from "./mapping";
 
 describe("BETFAN payload normalization", () => {
   it("normalizes diacritics and punctuation", () => {
     expect(normalizeName("Lukasz Żółć / O'Connell")).toBe("lukasz zo c o connell");
+  });
+
+  it("converts odds below 1.01 or invalid values to null", () => {
+    expect(normalizeOdds(1)).toBeNull();
+    expect(normalizeOdds(1.0099)).toBeNull();
+    expect(normalizeOdds(1.01)).toBe(1.01);
+    expect(normalizeOdds("1.85")).toBe(1.85);
+    expect(normalizeOdds("not-a-number")).toBeNull();
+    expect(normalizeOdds(null)).toBeNull();
   });
 
   it("finds event records recursively and deduplicates by eventId", () => {
