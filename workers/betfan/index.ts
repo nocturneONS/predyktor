@@ -27,6 +27,12 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+export function normalizeOdds(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 1.01 ? parsed : null;
+}
+
 export function normalizeName(value: unknown): string {
   return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
@@ -300,8 +306,7 @@ async function persistCatalog(env: Env, rows: any[]) {
             for (const outcome of Array.isArray(game.outcomes) ? game.outcomes : []) {
               const outcomeId = Number(outcome.outcomeId);
               if (!Number.isSafeInteger(outcomeId) || outcomeId <= 0) continue;
-              const parsedOdds = outcome.outcomeOdds == null ? null : Number(outcome.outcomeOdds);
-              const odds = parsedOdds !== null && Number.isFinite(parsedOdds) ? parsedOdds : null;
+              const odds = normalizeOdds(outcome.outcomeOdds);
               await client.query(
                 `INSERT INTO betfan_catalog_outcomes(outcome_id,event_id,game_id,outcome_name,outcome_status,odds,raw_payload,updated_at)
                  VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
@@ -311,7 +316,7 @@ async function persistCatalog(env: Env, rows: any[]) {
                 [outcomeId,row.eventId,gameId,String(outcome.outcomeName ?? ""),outcome.status == null ? null : String(outcome.status),odds,JSON.stringify(outcome)],
               );
               stats.outcomes_saved++;
-              if (odds !== null && odds > 1) {
+              if (odds !== null) {
                 await client.query(
                   `INSERT INTO betfan_catalog_odds_current(outcome_id,event_id,game_id,odds,observed_at,last_seen_at)
                    VALUES($1,$2,$3,$4,now(),now())
