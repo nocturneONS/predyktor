@@ -19,28 +19,55 @@ from src.efortuna import MATCH_CATEGORY_SLUGS, sync_fixture
 LOG = logging.getLogger("predyktor.efortuna.browser")
 WORKER_URL = "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev"
 ALLOWED_FILTERS = {"today", "tomorrow"}
+HTTP_RETRY_STATUSES = {403, 429, 500, 502, 503, 504}
+MAX_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 30
 
 
 def open_json(page, url: str, *, timeout_ms: int = 45000):
-    LOG.info("BROWSER_NAVIGATE url=%s", url)
-    try:
-        response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-    except PlaywrightTimeoutError as exc:
-        raise RuntimeError(f"Browser navigation timed out: {url}") from exc
-    if response is None:
-        raise RuntimeError(f"Browser received no document response: {url}")
-    status = response.status
-    text = response.text().strip()
-    if status != 200:
-        raise RuntimeError(f"Worker URL returned HTTP {status}: {url}; body={text[:500]}")
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(f"Worker URL did not return JSON: {url}; body={text[:500]}") from exc
-    if not isinstance(payload, dict):
-        raise RuntimeError(f"Worker response is not a JSON object: {url}")
-    LOG.info("BROWSER_RESPONSE status=%s bytes=%s url=%s", status, len(text), url)
-    return payload
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        LOG.info("BROWSER_NAVIGATE attempt=%s/%s url=%s", attempt, MAX_ATTEMPTS, url)
+        try:
+            response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            if response is None:
+                raise RuntimeError(f"Browser received no document response: {url}")
+            status = response.status
+            text = response.text().strip()
+            if status in HTTP_RETRY_STATUSES:
+                detail = f"Worker URL returned HTTP {status}: {url}; body={text[:500]}"
+                if attempt < MAX_ATTEMPTS:
+                    LOG.warning("BROWSER_RETRY attempt=%s/%s delay_seconds=%s reason=%s",
+                                attempt, MAX_ATTEMPTS, RETRY_DELAY_SECONDS, detail)
+                    time.sleep(RETRY_DELAY_SECONDS)
+                    continue
+                raise RuntimeError(detail)
+            if status != 200:
+                raise RuntimeError(f"Worker URL returned non-retryable HTTP {status}: {url}; body={text[:500]}")
+            try:
+                payload = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(f"Worker URL did not return JSON: {url}; body={text[:500]}") from exc
+            if not isinstance(payload, dict):
+                raise RuntimeError(f"Worker response is not a JSON object: {url}")
+            if "error" in payload and any(f"HTTP {code}" in str(payload["error"]) for code in HTTP_RETRY_STATUSES):
+                detail = f"Worker reported retryable upstream failure: {payload['error']}"
+                if attempt < MAX_ATTEMPTS:
+                    LOG.warning("BROWSER_RETRY attempt=%s/%s delay_seconds=%s reason=%s",
+                                attempt, MAX_ATTEMPTS, RETRY_DELAY_SECONDS, detail)
+                    time.sleep(RETRY_DELAY_SECONDS)
+                    continue
+                raise RuntimeError(detail)
+            LOG.info("BROWSER_RESPONSE status=%s bytes=%s attempt=%s/%s url=%s",
+                     status, len(text), attempt, MAX_ATTEMPTS, url)
+            return payload
+        except PlaywrightTimeoutError as exc:
+            if attempt < MAX_ATTEMPTS:
+                LOG.warning("BROWSER_RETRY attempt=%s/%s delay_seconds=%s reason=navigation_timeout",
+                            attempt, MAX_ATTEMPTS, RETRY_DELAY_SECONDS)
+                time.sleep(RETRY_DELAY_SECONDS)
+                continue
+            raise RuntimeError(f"Browser navigation timed out after {MAX_ATTEMPTS} attempts: {url}") from exc
+    raise RuntimeError(f"Worker navigation failed after {MAX_ATTEMPTS} attempts: {url}")
 
 
 def main() -> int:
@@ -64,14 +91,12 @@ def main() -> int:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         context = browser.new_context(
-            user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+            user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36",
             viewport={"width": 1365, "height": 900},
         )
         page = context.new_page()
         page.set_default_navigation_timeout(45000)
 
-        # First navigation is the catalogue URL; all subsequent requests are
-        # normal browser navigations in the same Chromium context.
         catalogue_url = f"{args.worker_url}/catalogue?time_filters={quote(','.join(filters), safe=',')}"
         catalogue_payload = open_json(page, catalogue_url)
         if catalogue_payload.get("service") != "predyktor-efortuna-ingest":
@@ -92,27 +117,21 @@ def main() -> int:
                     continue
                 stats["tournaments_seen"] += 1
                 category = str(tournament.get("categorySeoName") or "").lower()
-                if category not in MATCH_CATEGORY_SLUGS:
-                    continue
-                if "MATCHES" not in (tournament.get("features") or []):
+                if category not in MATCH_CATEGORY_SLUGS or "MATCHES" not in (tournament.get("features") or []):
                     continue
                 if time_filter not in (tournament.get("filters") or []):
                     continue
-                slug = str(tournament.get("seoName") or "").lower()
-                name = str(tournament.get("name") or "").lower()
+                slug, name = str(tournament.get("seoName") or "").lower(), str(tournament.get("name") or "").lower()
                 if any(term in value for value in (slug, name) for term in ("debel", "doubles")):
                     continue
                 tournament_id = str(tournament.get("id") or "")
-                if not tournament_id:
-                    continue
-                tournaments[(tournament_id, time_filter)] = tournament
+                if tournament_id:
+                    tournaments[(tournament_id, time_filter)] = tournament
 
         for (tournament_id, time_filter), tournament in tournaments.items():
             stats["tournaments_queried"] += 1
-            url = (
-                f"{args.worker_url}/probe-tournament?tournament_id={quote(tournament_id, safe=':')}"
-                f"&time_filter={quote(time_filter)}"
-            )
+            url = (f"{args.worker_url}/probe-tournament?tournament_id={quote(tournament_id, safe=':')}"
+                   f"&time_filter={quote(time_filter)}")
             result = open_json(page, url)
             if result.get("upstream_status") != 200 or not result.get("upstream_ok"):
                 raise RuntimeError(f"Tournament endpoint failed for {tournament_id}: {result}")
@@ -124,13 +143,9 @@ def main() -> int:
                 if not isinstance(fixture, dict) or not fixture.get("id"):
                     continue
                 participants = fixture.get("participants") or []
-                if (
-                    fixture.get("kind") != "PREMATCH"
-                    or fixture.get("status") != "ACTIVE"
-                    or fixture.get("hasMarkets") is not True
-                    or len(participants) != 2
-                    or "/" in str(fixture.get("name") or "")
-                ):
+                if (fixture.get("kind") != "PREMATCH" or fixture.get("status") != "ACTIVE"
+                    or fixture.get("hasMarkets") is not True or len(participants) != 2
+                    or "/" in str(fixture.get("name") or "")):
                     continue
                 fixtures_by_id.setdefault(str(fixture["id"]), fixture)
                 stats["fixtures_eligible"] += 1
@@ -162,16 +177,11 @@ def main() -> int:
         browser.close()
 
     summary = {
-        "provider": "efortuna",
-        "mode": "dry_run" if args.dry_run else "write",
-        "stats": stats,
+        "provider": "efortuna", "mode": "dry_run" if args.dry_run else "write", "stats": stats,
         "fixtures_discovered": len(fixtures_by_id),
         "fixtures_with_markets": sum(bool(value) for value in markets_by_id.values()),
-        "fixtures_without_markets": stats["fixtures_without_markets"],
-        "fixtures_synced": 0,
-        "errors": 0,
+        "fixtures_without_markets": stats["fixtures_without_markets"], "fixtures_synced": 0, "errors": 0,
     }
-
     if args.dry_run:
         summary["sample_fixtures"] = [
             {"id": fixture_id, "name": fixture.get("name"), "markets": len(markets_by_id[fixture_id])}
@@ -185,27 +195,18 @@ def main() -> int:
         raise RuntimeError("Missing NEON_DATABASE_URL")
     import psycopg
     from psycopg.rows import dict_row
-
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
         for index, (fixture_id, fixture) in enumerate(fixtures_by_id.items(), start=1):
             markets = markets_by_id.get(fixture_id, [])
             if not markets:
                 continue
             category = str(fixture.get("categorySeoName") or "tenis")
-            tournament = str(fixture.get("tournamentSeoName") or "")
-            slug = str(fixture.get("seoName") or "")
-            source_url = (
-                "https://www.efortuna.pl/zaklady-bukmacherskie/tenis/"
-                f"{category}/{tournament}/{slug}?tab=offer"
-            )
+            tournament, slug = str(fixture.get("tournamentSeoName") or ""), str(fixture.get("seoName") or "")
+            source_url = (f"https://www.efortuna.pl/zaklady-bukmacherskie/tenis/{category}/{tournament}/{slug}?tab=offer")
             sync_result = sync_fixture(conn, fixture, markets, source_url=source_url)
             summary["fixtures_synced"] += 1
-            LOG.info(
-                "DB_SYNC_PROGRESS completed=%s total=%s fixture_id=%s markets=%s outcomes=%s",
-                index, len(fixtures_by_id), fixture_id,
-                sync_result["markets_saved"], sync_result["outcomes_saved"],
-            )
-
+            LOG.info("DB_SYNC_PROGRESS completed=%s total=%s fixture_id=%s markets=%s outcomes=%s",
+                     index, len(fixtures_by_id), fixture_id, sync_result["markets_saved"], sync_result["outcomes_saved"])
     print(json.dumps(summary, ensure_ascii=False))
     return 0
 
