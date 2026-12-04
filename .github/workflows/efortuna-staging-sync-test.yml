@@ -1,0 +1,79 @@
+name: PREDYKTOR eFortuna staging sync test
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_fixtures:
+        description: "Maximum number of fixtures to sync into the isolated Neon staging branch"
+        required: true
+        default: "2"
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-efortuna-staging-test
+  cancel-in-progress: false
+
+jobs:
+  staging-sync:
+    name: eFortuna sync_fixture against Neon staging only
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Install browser
+        run: |
+          python -m pip install --disable-pip-version-check "playwright>=1.50,<2"
+          python -m playwright install --with-deps chromium
+
+      - name: Validate staging connection target
+        env:
+          STAGING_NEON_DATABASE_URL: ${{ secrets.STAGING_NEON_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STAGING_NEON_DATABASE_URL:-}" ]; then
+            echo "::error::Missing STAGING_NEON_DATABASE_URL repository secret. Do not use NEON_DATABASE_URL here."
+            exit 1
+          fi
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          dsn = os.environ["STAGING_NEON_DATABASE_URL"]
+          host = urlparse(dsn).hostname or ""
+          if not host.endswith(".neon.tech"):
+              raise SystemExit("Refusing to run: staging DSN is not a Neon endpoint")
+          if "ep-" not in host:
+              raise SystemExit("Refusing to run: DSN host does not look like a Neon endpoint")
+          print("Staging DSN format validated; credentials and host are not logged.")
+          PY
+
+      - name: Run capped eFortuna sync against staging
+        timeout-minutes: 12
+        env:
+          NEON_DATABASE_URL: ${{ secrets.STAGING_NEON_DATABASE_URL }}
+          EFORTUNA_BROWSER_MAX_ATTEMPTS: "1"
+        run: |
+          set -euo pipefail
+          python -m compileall -q src scripts
+          timeout --signal=TERM --kill-after=15s 660s python scripts/refresh_efortuna_worker_browser.py --time-filters "today,tomorrow" --max-fixtures "${{ inputs.max_fixtures }}"
