@@ -114,8 +114,11 @@ async function probe(eventId, marketGroupIds) {
     headers: {
       Upgrade: "websocket",
       Origin: "https://www.comeon.pl",
-      Referer: "https://www.comeon.pl/pl/sportsbook/sport/6-tenis-ziemny",
-      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36"
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "Accept-Language": "pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7",
+      "Sec-GPC": "1",
+      "Cache-Control": "no-cache",
+      "Pragma": "no-cache"
     },
     signal: AbortSignal.timeout(12000)
   });
