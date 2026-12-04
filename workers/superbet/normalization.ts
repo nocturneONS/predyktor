@@ -1,6 +1,6 @@
 export type Row = Record<string, any>;
 
-const ALLOWED_CATEGORIES = new Set(["atp", "wta", "challenger"]);
+const ALLOWED_CATEGORIES = new Set(["atp", "wta", "wta 125", "challenger"]);
 
 export interface SuperbetFixture {
   id: string;
