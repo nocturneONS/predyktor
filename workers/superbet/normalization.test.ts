@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeFixture, parseMarkets, parseTournamentCatalog, wholeHourIso } from "./normalization";
+import { normalizeFixture, parseMarkets, parseTournamentCatalog, sortTournamentIds, wholeHourIso } from "./normalization";
 
 const catalogPayload = {
   error: false,
@@ -13,6 +13,10 @@ const catalogPayload = {
 };
 
 describe("Superbet tournament and fixture normalization", () => {
+  it("sorts tournament IDs numerically for the Superbet events API", () => {
+    expect(sortTournamentIds(["99491", "84330", "105322", "89648"])).toEqual(["84330", "89648", "99491", "105322"]);
+  });
+
   it("rounds discovery bounds to whole-hour ISO timestamps", () => {
     const timestamp = Date.parse("2026-12-04T16:37:42.123Z");
     expect(wholeHourIso(timestamp, "floor")).toBe("2026-12-04T16:00:00.000Z");
