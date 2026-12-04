@@ -38,46 +38,68 @@ async function providerJson(path: string, stage: string): Promise<any> {
   upstreamQueue = new Promise<void>((resolve) => { release = resolve; });
   await previous;
   try {
-    const waitMs = Math.max(0, MIN_UPSTREAM_INTERVAL_MS - (Date.now() - lastUpstreamAt));
-    if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
-    const started = Date.now();
-    const response = await fetch(API + path, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": USER_AGENT,
-        Origin: "https://lvbet.pl",
-        Referer: "https://lvbet.pl/",
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(20000),
-    });
-    lastUpstreamAt = Date.now();
-    const raw = await response.text();
-    console.log(JSON.stringify({
-      event: "lvbet_upstream_request",
-      stage,
-      path,
-      status: response.status,
-      ok: response.ok,
-      elapsed_ms: Date.now() - started,
-      content_type: response.headers.get("content-type"),
-      cf_ray: response.headers.get("cf-ray"),
-      body_preview: response.ok ? undefined : raw.slice(0, 400),
-    }));
-    if (!response.ok) {
-      throw new Error(`LVBet HTTP ${response.status} stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 250)}`);
+    let lastError: unknown;
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const waitMs = Math.max(0, MIN_UPSTREAM_INTERVAL_MS - (Date.now() - lastUpstreamAt));
+      if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      const started = Date.now();
+      try {
+        const response = await fetch(API + path, {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": USER_AGENT,
+            Origin: "https://lvbet.pl",
+            Referer: "https://lvbet.pl/",
+          },
+          redirect: "follow",
+          signal: AbortSignal.timeout(20000),
+        });
+        lastUpstreamAt = Date.now();
+        const raw = await response.text();
+        console.log(JSON.stringify({
+          event: "lvbet_upstream_request",
+          stage,
+          path,
+          status: response.status,
+          attempt,
+          max_attempts: maxAttempts,
+          ok: response.ok,
+          elapsed_ms: Date.now() - started,
+          content_type: response.headers.get("content-type"),
+          cf_ray: response.headers.get("cf-ray"),
+          body_preview: response.ok ? undefined : raw.slice(0, 400),
+        }));
+        if (!response.ok) {
+          const error = new Error(`LVBet HTTP ${response.status} stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 250)}`);
+          lastError = error;
+          if (![429, 500, 502, 503, 504].includes(response.status) || attempt === maxAttempts) throw error;
+        } else {
+          try { return JSON.parse(raw); }
+          catch { throw new Error(`LVBet returned invalid JSON stage=${stage} path=${path}`); }
+        }
+      } catch (error) {
+        lastUpstreamAt = Date.now();
+        lastError = error;
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(JSON.stringify({
+          event: "lvbet_upstream_exception",
+          stage,
+          path,
+          attempt,
+          max_attempts: maxAttempts,
+          error: message,
+        }));
+        const retryable = /HTTP (429|500|502|503|504)/.test(message)
+          || error instanceof Error && (error.name === "TimeoutError" || error.name === "TypeError");
+        if (!retryable || attempt === maxAttempts) throw error;
+      }
+      const delayMs = 3_000 * attempt;
+      console.warn(JSON.stringify({ event: "lvbet_retry_scheduled", stage, path,
+        attempt, next_attempt: attempt + 1, delay_ms: delayMs }));
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
-    try { return JSON.parse(raw); }
-    catch { throw new Error(`LVBet returned invalid JSON stage=${stage} path=${path}`); }
-  } catch (error) {
-    lastUpstreamAt = Date.now();
-    console.error(JSON.stringify({
-      event: "lvbet_upstream_exception",
-      stage,
-      path,
-      error: error instanceof Error ? error.message : String(error),
-    }));
-    throw error;
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   } finally {
     release();
   }
