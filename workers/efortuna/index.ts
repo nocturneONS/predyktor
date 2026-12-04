@@ -3,6 +3,7 @@ import { syncFixtures } from "./sync";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
@@ -27,7 +28,7 @@ const PROVIDER_MAX_ATTEMPTS = 4;
 const PROVIDER_RETRY_DELAY_MS = 5_000;
 const RETRYABLE_STATUSES = new Set([403, 429, 500, 502, 503, 504]);
 
-async function providerJson(path: string, stage: string): Promise<any> {
+async function providerJson(env: Env, path: string, stage: string): Promise<any> {
   const previous = providerRequestQueue;
   let release!: () => void;
   providerRequestQueue = new Promise<void>((resolve) => { release = resolve; });
@@ -39,7 +40,7 @@ async function providerJson(path: string, stage: string): Promise<any> {
       if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
       const startedAt = Date.now();
       try {
-        const response = await fetch(API + path, {
+        const response = await env.EGRESS.fetch(API + path, {
           headers: {
             Accept: "application/json",
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
@@ -100,7 +101,7 @@ async function discover(timeFilters: string[]) {
 
   for (const filter of timeFilters) {
     const filterStats = { tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0 };
-    const catalogue = await providerJson(
+    const catalogue = await providerJson(env,
       `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
       `catalogue:${filter}`,
     );
@@ -288,7 +289,7 @@ export default {
         if (!["today", "tomorrow"].includes(filter)) return json({ error: "invalid_time_filter" }, 400);
         const path = "/offer/structure/api/v1_0/tournament/" + encodeURIComponent(tournamentId).replaceAll("%3A", ":") +
           "/matches?timeFilter=" + encodeURIComponent(filter);
-        const body = await providerJson(path, "matches:" + filter + ":" + tournamentId);
+        const body = await providerJson(env, path, "matches:" + filter + ":" + tournamentId);
         return json({ service: "predyktor-efortuna-ingest", probe: "single_tournament_matches",
           tournament_id: tournamentId, time_filter: filter, upstream_status: 200, upstream_ok: true, body });
       }
