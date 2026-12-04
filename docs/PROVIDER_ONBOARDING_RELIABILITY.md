@@ -66,3 +66,7 @@ A provider is not considered production-ready merely because its Worker deploys 
 - exports and frontend publication work;
 - a provider outage does not block the other providers;
 - metrics and logs are sufficient to diagnose a recurrence without guessing.
+
+## BETFAN catalogue transaction batching
+
+The BETFAN catalogue importer fetches event details with bounded concurrency, then persists each event's markets, outcomes, current prices, and observation history. Do not commit the remote Neon transaction after every fixture: round-trip commit latency can dominate the provider refresh even when upstream API requests are fast. Use per-event savepoints for failure isolation and commit a bounded group (currently 10 successful event transactions) at a time. Release savepoints on every skip/continue path, retain rollback-to-savepoint on an event failure, and commit the final partial group. Keep odds-history semantics unchanged: each successful poll remains an observation unless the product's history policy is deliberately changed.
