@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: predyktor-production-provider-pipeline
+  group: predyktor-production
   cancel-in-progress: false
 
 permissions:
