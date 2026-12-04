@@ -101,5 +101,5 @@ jobs:
             fi
             sleep 5
           done
-          echo "::error::Superbet Worker did not converge to healthy read-only mode within 60 seconds"
+          echo "::error::Superbet Worker did not converge to healthy production write mode within 60 seconds"
           exit 1
