@@ -7,7 +7,8 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store, max-age=0",
-    "x-content-type-options": "nosniff"
+    "x-content-type-options": "nosniff",
+    "access-control-allow-origin": "*"
   }});
 }
 
@@ -109,7 +110,18 @@ function frameText(data) {
 
 async function probe(eventId, marketGroupIds) {
   if (typeof WebSocket !== "function") throw new Error("WebSocket client API unavailable in Worker runtime");
-  const ws = new WebSocket(WS_URL);
+  const wsResponse = await fetch(WS_URL.replace("wss://", "https://"), {
+    headers: {
+      Upgrade: "websocket",
+      Origin: "https://www.comeon.pl",
+      Referer: "https://www.comeon.pl/pl/sportsbook/sport/6-tenis-ziemny",
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36"
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+  const ws = wsResponse.webSocket;
+  if (!ws) throw new Error("ComeOn WebSocket handshake rejected; HTTP " + wsResponse.status);
+  ws.accept();
   ws.binaryType = "arraybuffer";
   const streamId = 1;
   const frames = [];
