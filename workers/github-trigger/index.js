@@ -1,6 +1,6 @@
 const OWNER = "nocturneONS";
 const REPOSITORY = "predyktor";
-const WORKFLOW = "predyktor-production-pipeline.yml";
+const WORKFLOW = "predyktor-provider-refresh.yml";
 const API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/actions/workflows/${WORKFLOW}/dispatches`;
 
 async function dispatchPipeline(env, scheduledTime) {
