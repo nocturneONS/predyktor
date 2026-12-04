@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   providers:
-    name: BETFAN, eFortuna and dashboard publication
+    name: BETFAN, eFortuna, LVBet and dashboard publication
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -55,8 +55,25 @@ jobs:
           python -m playwright install --with-deps chromium
           timeout --signal=TERM --kill-after=15s 600s python scripts/refresh_efortuna_worker_browser.py --time-filters "today,tomorrow"
 
-      - name: "3. Strategy outputs and exports"
-        timeout-minutes: 4
+      - name: "3. LVBet ingestion through Cloudflare Worker"
+        timeout-minutes: 6
+        env:
+          LVBET_WORKER_URL: https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev
+          LVBET_SYNC_TOKEN: ${{ secrets.LVBET_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$LVBET_SYNC_TOKEN" ]; then
+            echo "::notice::LVBet ingestion skipped until the LVBET_SYNC_TOKEN repository secret is configured."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error \
+            --retry 1 --retry-delay 5 --max-time 300 \
+            -X POST \
+            -H "Authorization: Bearer $LVBET_SYNC_TOKEN" \
+            "$LVBET_WORKER_URL/sync?horizon_hours=48"
+
+      - name: "4. Strategy outputs and exports"
+        timeout-minutes: 5
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
@@ -65,8 +82,9 @@ jobs:
           mkdir -p "$PREDYKTOR_EXPORT_DIR"
           python scripts/refresh_betfan.py --postprocess-only
           python scripts/export_efortuna.py
+          python scripts/export_lvbet.py
 
-      - name: "4. Publish dashboard data"
+      - name: "5. Publish dashboard data"
         timeout-minutes: 5
         env:
           PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
