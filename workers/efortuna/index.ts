@@ -207,71 +207,24 @@ export default {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         const tournamentId = url.searchParams.get("tournament_id") ?? "";
         const filter = url.searchParams.get("time_filter") ?? "today";
-        if (!/^ufo:tour:[A-Za-z0-9-]+$/.test(tournamentId)) {
-          return json({ error: "invalid_tournament_id", expected_prefix: "ufo:tour:" }, 400);
-        }
-        if (!["today", "tomorrow", "all"].includes(filter)) {
-          return json({ error: "invalid_time_filter", allowed: ["today", "tomorrow", "all"] }, 400);
-        }
-        const path = `/offer/structure/api/v1_0/tournament/${encodeURIComponent(tournamentId).replaceAll("%3A", ":")}/matches?timeFilter=${encodeURIComponent(filter)}`;
-        const startedAt = Date.now();
-        const upstream = await fetch(API + path, {
-          headers: {
-            Accept: "application/json",
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
-            Origin: "https://www.efortuna.pl",
-            Referer: "https://www.efortuna.pl/",
-          },
-          signal: AbortSignal.timeout(15000),
-        });
-        const rawBody = await upstream.text();
-        let body: unknown = rawBody;
-        try { body = JSON.parse(rawBody); } catch { /* retain provider text response */ }
-        const result = {
-          service: "predyktor-efortuna-ingest",
-          probe: "single_tournament_matches",
-          tournament_id: tournamentId,
-          time_filter: filter,
-          upstream_status: upstream.status,
-          upstream_ok: upstream.ok,
-          elapsed_ms: Date.now() - startedAt,
-          cf_ray: upstream.headers.get("cf-ray"),
-          content_type: upstream.headers.get("content-type"),
-          body,
-        };
-        return json(result, upstream.ok ? 200 : 502);
+        if (!/^ufo:tour:[A-Za-z0-9-]+$/.test(tournamentId)) return json({ error: "invalid_tournament_id" }, 400);
+        if (!["today", "tomorrow"].includes(filter)) return json({ error: "invalid_time_filter" }, 400);
+        const path = "/offer/structure/api/v1_0/tournament/" +
+          encodeURIComponent(tournamentId).replaceAll("%3A", ":") +
+          "/matches?timeFilter=" + encodeURIComponent(filter);
+        const body = await providerJson(path, "matches:" + filter + ":" + tournamentId);
+        return json({ service: "predyktor-efortuna-ingest", probe: "single_tournament_matches",
+          tournament_id: tournamentId, time_filter: filter, upstream_status: 200, upstream_ok: true, body });
       }
       if (url.pathname === "/probe-markets") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         const fixtureId = url.searchParams.get("fixture_id") ?? "";
-        if (!/^ufo:mtch:[A-Za-z0-9-]+$/.test(fixtureId)) {
-          return json({ error: "invalid_fixture_id", expected_prefix: "ufo:mtch:" }, 400);
-        }
-        const path = `/offer/markets/api/v1_0/fixture/${encodeURIComponent(fixtureId).replaceAll("%3A", ":")}/markets`;
-        const startedAt = Date.now();
-        const upstream = await fetch(API + path, {
-          headers: {
-            Accept: "application/json",
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
-            Origin: "https://www.efortuna.pl",
-            Referer: "https://www.efortuna.pl/",
-          },
-          signal: AbortSignal.timeout(15000),
-        });
-        const rawBody = await upstream.text();
-        let body: unknown = rawBody;
-        try { body = JSON.parse(rawBody); } catch { /* retain provider text response */ }
-        return json({
-          service: "predyktor-efortuna-ingest",
-          probe: "single_fixture_markets",
-          fixture_id: fixtureId,
-          upstream_status: upstream.status,
-          upstream_ok: upstream.ok,
-          elapsed_ms: Date.now() - startedAt,
-          cf_ray: upstream.headers.get("cf-ray"),
-          content_type: upstream.headers.get("content-type"),
-          body,
-        }, upstream.ok ? 200 : 502);
+        if (!/^ufo:mtch:[A-Za-z0-9-]+$/.test(fixtureId)) return json({ error: "invalid_fixture_id" }, 400);
+        const path = "/offer/markets/api/v1_0/fixture/" +
+          encodeURIComponent(fixtureId).replaceAll("%3A", ":") + "/markets";
+        const body = await providerJson(path, "markets:" + fixtureId);
+        return json({ service: "predyktor-efortuna-ingest", probe: "single_fixture_markets",
+          fixture_id: fixtureId, upstream_status: 200, upstream_ok: true, body });
       }
       if (url.pathname === "/catalogue") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
@@ -313,44 +266,6 @@ export default {
         const discovered = await discover(filters);
         const preview = await previewMarkets(discovered.fixtures);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, discovery: discovered.stats, ...preview });
-      }
-      if (url.pathname === "/dry-run") {
-        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-        const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
-        const filters = [...new Set(raw.split(",").map((v) => v.trim()).filter(Boolean))];
-        if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
-          return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
-        }
-        const discovered = await discover(filters);
-        const fixtures = discovered.fixtures;
-        const marketsByFixture = new Map<string, any[]>();
-        for (const [index, fixture] of fixtures.entries()) {
-          console.log(JSON.stringify({ event: "efortuna_markets_progress", index: index + 1, total: fixtures.length, fixture_id: String(fixture.id) }));
-          marketsByFixture.set(String(fixture.id), await fetchMarkets(String(fixture.id)));
-        }
-        const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-        try {
-          await client.connect();
-          await client.query("BEGIN READ ONLY");
-          try {
-            const plans = await planSyncFixtures(client, fixtures, marketsByFixture);
-            await client.query("COMMIT");
-            const totals = plans.reduce((acc, row) => ({
-              fixtures: acc.fixtures + 1,
-              markets_insert: acc.markets_insert + row.markets.insert,
-              markets_update: acc.markets_update + row.markets.update,
-              outcomes_insert: acc.outcomes_insert + row.outcomes.insert,
-              outcomes_update: acc.outcomes_update + row.outcomes.update,
-              odds_history_insert: acc.odds_history_insert + row.odds_history_rows_to_insert,
-            }), { fixtures: 0, markets_insert: 0, markets_update: 0, outcomes_insert: 0, outcomes_update: 0, odds_history_insert: 0 });
-            return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, dry_run: true, database_access: "read_only", discovery: discovered.stats, totals, plans, truncated: false });
-          } catch (error) {
-            await client.query("ROLLBACK");
-            throw error;
-          }
-        } finally {
-          await client.end();
-        }
       }
       if (url.pathname === "/sync") {
         return json({ error: "disabled", message: "NeonDB writes are performed only by GitHub Actions" }, 410);
