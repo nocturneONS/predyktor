@@ -117,36 +117,57 @@ async function providerJson(path: string, stage: string): Promise<any> {
   requestQueue = new Promise<void>((resolve) => { release = resolve; });
   await previous;
   try {
-    const wait = Math.max(0, MIN_REQUEST_INTERVAL_MS - (Date.now() - lastRequestAt));
-    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
-    const started = Date.now();
-    const response = await fetch(API + path, {
-      headers: {
-        Accept: "application/json",
-        "Accept-Encoding": "gzip",
-        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
-        Referer: "https://betfan.pl/",
-      },
-      signal: AbortSignal.timeout(15000),
-    });
-    lastRequestAt = Date.now();
-    const raw = await response.text();
-    console.log(JSON.stringify({
-      event: "betfan_upstream_request", stage, path, status: response.status,
-      ok: response.ok, elapsed_ms: Date.now() - started,
-      cf_ray: response.headers.get("cf-ray"),
-      body_preview: response.ok ? undefined : raw.slice(0, 400),
-    }));
-    if (!response.ok) throw new Error(`BETFAN HTTP ${response.status} stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 250)}`);
-    const payload = JSON.parse(raw);
-    if (!payload || typeof payload !== "object" || payload.isError) {
-      throw new Error(`BETFAN invalid API response stage=${stage} path=${path}`);
+    let lastError: unknown;
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const wait = Math.max(0, MIN_REQUEST_INTERVAL_MS - (Date.now() - lastRequestAt));
+      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+      const started = Date.now();
+      try {
+        const response = await fetch(API + path, {
+          headers: {
+            Accept: "application/json",
+            "Accept-Encoding": "gzip",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+            Referer: "https://betfan.pl/",
+          },
+          signal: AbortSignal.timeout(15000),
+        });
+        lastRequestAt = Date.now();
+        const raw = await response.text();
+        console.log(JSON.stringify({
+          event: "betfan_upstream_request", stage, path, status: response.status,
+          attempt, max_attempts: maxAttempts, ok: response.ok, elapsed_ms: Date.now() - started,
+          cf_ray: response.headers.get("cf-ray"),
+          body_preview: response.ok ? undefined : raw.slice(0, 400),
+        }));
+        if (!response.ok) {
+          const error = new Error(`BETFAN HTTP ${response.status} stage=${stage} path=${path} cf_ray=${response.headers.get("cf-ray") ?? "n/a"} body=${raw.slice(0, 250)}`);
+          lastError = error;
+          if (![429, 500, 502, 503, 504].includes(response.status) || attempt === maxAttempts) throw error;
+        } else {
+          const payload = JSON.parse(raw);
+          if (!payload || typeof payload !== "object" || payload.isError) {
+            throw new Error(`BETFAN invalid API response stage=${stage} path=${path}`);
+          }
+          return payload;
+        }
+      } catch (error) {
+        lastRequestAt = Date.now();
+        lastError = error;
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(JSON.stringify({ event: "betfan_upstream_exception", stage, path,
+          attempt, max_attempts: maxAttempts, elapsed_ms: Date.now() - started, error: message }));
+        const retryable = /HTTP (429|500|502|503|504)/.test(message)
+          || error instanceof Error && (error.name === "TimeoutError" || error.name === "TypeError");
+        if (!retryable || attempt === maxAttempts) throw error;
+      }
+      const delayMs = 3_000 * attempt;
+      console.warn(JSON.stringify({ event: "betfan_retry_scheduled", stage, path,
+        attempt, next_attempt: attempt + 1, delay_ms: delayMs }));
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
-    return payload;
-  } catch (error) {
-    lastRequestAt = Date.now();
-    console.error(JSON.stringify({ event: "betfan_upstream_exception", stage, path, error: error instanceof Error ? error.message : String(error) }));
-    throw error;
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   } finally {
     release();
   }

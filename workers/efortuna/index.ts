@@ -23,7 +23,7 @@ let lastProviderRequestAt = 0;
 let providerRequestQueue: Promise<void> = Promise.resolve();
 // Keep upstream calls sequential and bound retries so a single fixture cannot hold a batch open for minutes.
 const PROVIDER_MIN_INTERVAL_MS = 250;
-const PROVIDER_MAX_ATTEMPTS = 2;
+const PROVIDER_MAX_ATTEMPTS = 4;
 const PROVIDER_RETRY_DELAY_MS = 5_000;
 const RETRYABLE_STATUSES = new Set([403, 429, 500, 502, 503, 504]);
 
@@ -74,9 +74,10 @@ async function providerJson(path: string, stage: string): Promise<any> {
           || error instanceof Error && (error.name === "TimeoutError" || error.name === "TypeError");
         if (!retryable || attempt === PROVIDER_MAX_ATTEMPTS) throw error;
       }
+      const delayMs = PROVIDER_RETRY_DELAY_MS * attempt;
       console.warn(JSON.stringify({ event: "efortuna_retry_scheduled", stage, path, attempt,
-        next_attempt: attempt + 1, delay_ms: PROVIDER_RETRY_DELAY_MS }));
-      await new Promise((resolve) => setTimeout(resolve, PROVIDER_RETRY_DELAY_MS));
+        next_attempt: attempt + 1, delay_ms: delayMs }));
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
   } finally {

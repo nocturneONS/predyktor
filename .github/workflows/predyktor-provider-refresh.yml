@@ -38,6 +38,7 @@ jobs:
         run: python -m compileall -q src scripts
 
       - name: "1. BETFAN ingestion through Frankfurt Worker (batches of 5)"
+        id: betfan
         timeout-minutes: 12
         continue-on-error: true
         env:
@@ -62,7 +63,7 @@ jobs:
             BATCH="$(printf '%s' "$EVENTS" | jq -c --argjson offset "$OFFSET" --argjson limit "$BATCH_SIZE" '.[$offset:($offset+$limit)]')"
             BODY="$(jq -cn --argjson events "$BATCH" '{events:$events}')"
             echo "::group::BETFAN batch offset=$OFFSET limit=$BATCH_SIZE"
-            if RESPONSE="$(curl --fail-with-body --silent --show-error --retry 1 --retry-delay 5 --max-time 300 \
+            if RESPONSE="$(curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --retry-delay 10 --max-time 360 \
               -X POST -H "Authorization: Bearer $BETFAN_SYNC_TOKEN" \
               -H "Content-Type: application/json" --data-binary "$BODY" \
               "$BETFAN_WORKER_URL/sync")"; then
@@ -81,7 +82,7 @@ jobs:
           OFFSET=0
           while true; do
             echo "::group::BETFAN mapped-outcome refresh offset=$OFFSET"
-            if ! RESPONSE="$(curl --fail-with-body --silent --show-error --retry 1 --retry-delay 5 --max-time 180 \
+            if ! RESPONSE="$(curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --retry-delay 10 --max-time 240 \
               -X POST -H "Authorization: Bearer $BETFAN_SYNC_TOKEN" \
               "$BETFAN_WORKER_URL/postprocess?offset=$OFFSET&limit=50")"; then
               echo "::error::BETFAN mapped-outcome refresh failed at offset=$OFFSET"
@@ -102,7 +103,12 @@ jobs:
           fi
           echo "BETFAN ingestion and mapped-outcome refresh completed successfully."
 
+      - name: Wait 90 seconds before starting eFortuna
+        if: always()
+        run: sleep 90
+
       - name: "2. eFortuna ingestion through Frankfurt Worker (batches of 5)"
+        id: efortuna
         timeout-minutes: 12
         continue-on-error: true
         env:
@@ -118,7 +124,7 @@ jobs:
           TMP_FIXTURES="$(mktemp)"
           trap 'rm -f "$TMP_FIXTURES"' EXIT
           DISCOVERY_FAILED=0
-          CATALOGUES="$(curl --fail-with-body --silent --show-error --retry 2 --retry-delay 3 --max-time 180 \
+          CATALOGUES="$(curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --retry-delay 15 --max-time 240 \
             "$EFORTUNA_WORKER_URL/catalogue?time_filters=today,tomorrow")"
           TOURNAMENTS="$(printf '%s' "$CATALOGUES" | jq -c '
             [.catalogues[] as $catalogue | $catalogue.tournaments[]? as $tournament
@@ -138,7 +144,7 @@ jobs:
             TIME_FILTER="$(printf '%s' "$TOURNAMENT" | jq -r '.time_filter')"
             ENCODED_ID="$(jq -rn --arg value "$TOURNAMENT_ID" '$value | @uri')"
             echo "Discovering eFortuna tournament=$TOURNAMENT_ID filter=$TIME_FILTER"
-            if ! MATCHES="$(curl --fail-with-body --silent --show-error --retry 1 --retry-delay 3 --max-time 90 \
+            if ! MATCHES="$(curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --retry-delay 10 --max-time 120 \
               "$EFORTUNA_WORKER_URL/probe-tournament?tournament_id=$ENCODED_ID&time_filter=$TIME_FILTER")"; then
               echo "::error::eFortuna tournament discovery failed: $TOURNAMENT_ID ($TIME_FILTER)"
               DISCOVERY_FAILED=1
@@ -181,7 +187,12 @@ jobs:
             exit 1
           fi
           echo "eFortuna ingestion completed successfully."
+      - name: Wait 90 seconds before starting LVBet
+        if: always()
+        run: sleep 90
+
       - name: "3. LVBet ingestion through Cloudflare Worker (batched)"
+        id: lvbet
         timeout-minutes: 12
         continue-on-error: true
         env:
@@ -195,7 +206,7 @@ jobs:
           fi
 
           DISCOVERY="$(curl --fail-with-body --silent --show-error \
-            --retry 2 --retry-delay 3 --max-time 60 \
+            --retry 4 --retry-all-errors --retry-delay 10 --max-time 90 \
             "$LVBET_WORKER_URL/discover?horizon_hours=48")"
           TOTAL="$(printf '%s' "$DISCOVERY" | jq -er '.eligible_singles')"
           BATCH_SIZE=10
@@ -205,7 +216,7 @@ jobs:
           for ((OFFSET=0; OFFSET<TOTAL; OFFSET+=BATCH_SIZE)); do
             echo "::group::LVBet batch offset=$OFFSET limit=$BATCH_SIZE"
             if ! curl --fail-with-body --silent --show-error \
-              --retry 2 --retry-delay 5 --max-time 300 \
+              --retry 4 --retry-all-errors --retry-delay 10 --max-time 360 \
               -X POST \
               -H "Authorization: Bearer $LVBET_SYNC_TOKEN" \
               "$LVBET_WORKER_URL/sync?horizon_hours=48&offset=$OFFSET&limit=$BATCH_SIZE" \
@@ -260,3 +271,24 @@ jobs:
             git commit -m "Refresh PREDYKTOR bookmaker odds"
             git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:main
           fi
+
+      - name: "6. Report provider outcomes"
+        if: always()
+        env:
+          BETFAN_OUTCOME: ${{ steps.betfan.outcome }}
+          EFORTUNA_OUTCOME: ${{ steps.efortuna.outcome }}
+          LVBET_OUTCOME: ${{ steps.lvbet.outcome }}
+        run: |
+          set -euo pipefail
+          echo "BETFAN outcome: ${BETFAN_OUTCOME:-unknown}"
+          echo "eFortuna outcome: ${EFORTUNA_OUTCOME:-unknown}"
+          echo "LVBet outcome: ${LVBET_OUTCOME:-unknown}"
+          FAILED=0
+          for outcome in "$BETFAN_OUTCOME" "$EFORTUNA_OUTCOME" "$LVBET_OUTCOME"; do
+            if [ "$outcome" != "success" ]; then FAILED=1; fi
+          done
+          if [ "$FAILED" -ne 0 ]; then
+            echo "::error::One or more provider refresh stages failed. Successful providers were still exported and published."
+            exit 1
+          fi
+          echo "All provider refresh stages completed successfully."
