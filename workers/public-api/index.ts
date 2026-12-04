@@ -56,7 +56,7 @@ export default {
 
     try {
       const sql = neon(env.NEON_DATABASE_URL);
-      const [efortunaRows, lvbetRows] = await Promise.all([
+      const [efortunaRows, lvbetRows, superbetRows] = await Promise.all([
         sql`
           SELECT
               e.id::text AS event_id,
@@ -173,6 +173,90 @@ export default {
           ORDER BY e.scheduled_at
           LIMIT 500
         `,
+        sql`
+          WITH candidate_markets AS (
+            SELECT
+                ep.id AS provider_event_id,
+                e.id AS event_id,
+                e.scheduled_at AS event_start,
+                COALESCE(btrim(split_part(ep.raw_payload->>'event_name', '·', 1)), '') AS home_player,
+                COALESCE(btrim(split_part(ep.raw_payload->>'event_name', '·', 2)), '') AS away_player,
+                COALESCE(e.tournament_name, '') AS tournament_name,
+                m.id AS market_id,
+                ROW_NUMBER() OVER (
+                    PARTITION BY e.id
+                    ORDER BY
+                      CASE
+                        WHEN lower(concat_ws(' ', m.market_name, m.market_type_name))
+                          ~ '(match winner|winner of (the )?match|zwyci[eę]zca meczu|wynik meczu|zwyci[eę]zca spotkania)'
+                        THEN 0 ELSE 1
+                      END,
+                      m.updated_at DESC
+                ) AS market_rank
+            FROM tennis_event_provider_ids AS ep
+            JOIN tennis_events AS e ON e.id = ep.event_id
+            JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
+            WHERE ep.provider = 'superbet'
+              AND e.scheduled_at >= now()
+              AND lower(concat_ws(' ', m.market_name, m.market_type_name))
+                ~ '(match winner|winner of (the )?match|zwyci[eę]zca meczu|wynik meczu|zwyci[eę]zca spotkania)'
+          )
+          SELECT
+              c.event_id::text AS event_id,
+              c.event_start,
+              c.home_player || ' - ' || c.away_player AS event_name,
+              c.home_player,
+              c.away_player,
+              c.tournament_name,
+              jsonb_object_agg(
+                  CASE
+                      WHEN lower(trim(o.outcome_name)) = lower(trim(c.home_player)) THEN '1'
+                      ELSE '2'
+                  END,
+                  jsonb_build_object(
+                      'odds', o.odds::double precision,
+                      'previous_odds', COALESCE((
+                          SELECT history_row.odds
+                          FROM tennis_event_odds_history AS history_row
+                          WHERE history_row.outcome_id = o.id
+                            AND history_row.odds <> o.odds
+                          ORDER BY history_row.observed_at DESC
+                          LIMIT 1
+                      ), o.previous_odds)::double precision,
+                      'updated_at', o.updated_at,
+                      'history', COALESCE((
+                          SELECT jsonb_agg(
+                              jsonb_build_object(
+                                  'odds', history_row.odds::double precision,
+                                  'updated_at', history_row.observed_at
+                              ) ORDER BY history_row.observed_at DESC
+                          )
+                          FROM (
+                              SELECT odds, observed_at
+                              FROM tennis_event_odds_history
+                              WHERE outcome_id = o.id
+                              ORDER BY observed_at DESC
+                              LIMIT 5
+                          ) AS history_row
+                      ), '[]'::jsonb)
+                  )
+              ) AS odds
+          FROM candidate_markets AS c
+          JOIN tennis_event_outcomes AS o ON o.market_id = c.market_id
+          WHERE c.market_rank = 1
+            AND c.home_player <> ''
+            AND c.away_player <> ''
+            AND o.display_status = '1'
+            AND o.odds > 1
+            AND lower(trim(o.outcome_name)) IN (
+                lower(trim(c.home_player)),
+                lower(trim(c.away_player))
+            )
+          GROUP BY c.event_id, c.event_start, c.home_player, c.away_player, c.tournament_name
+          HAVING COUNT(DISTINCT lower(trim(o.outcome_name))) = 2
+          ORDER BY c.event_start
+          LIMIT 500
+        `,
       ]);
 
       const efortuna = (efortunaRows as unknown as OddsEvent[]).filter(
@@ -181,11 +265,15 @@ export default {
       const lvbet = (lvbetRows as unknown as OddsEvent[]).filter(
         (row) => row.home_player && row.away_player,
       );
+      const superbet = (superbetRows as unknown as OddsEvent[]).filter(
+        (row) => row.home_player && row.away_player,
+      );
 
       return json({
         generated_at: new Date().toISOString(),
         efortuna: { count: efortuna.length, events: efortuna },
         lvbet: { count: lvbet.length, events: lvbet },
+        superbet: { count: superbet.length, events: superbet },
       });
     } catch (error) {
       console.error("PREDYKTOR public odds API query failed", error);
