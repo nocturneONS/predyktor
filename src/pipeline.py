@@ -913,7 +913,7 @@ def main() -> int:
                     mto_alerts = refresh_mto_alerts(conn)
                 except Exception as mto_exc:
                     mto_alerts = {}
-                    LOG.warning("MTO source unavailable; strategy backfill will not apply MTO exclusions: %s", mto_exc)
+                    LOG.warning("MTO source unavailable; current strategy picks will not receive MTO exclusions: %s", mto_exc)
                 try:
                     betfan_catalog = sync_daily_catalog(conn)
                     betfan = sync_selected_predictions(conn, only_unmapped=True)
@@ -939,7 +939,7 @@ def main() -> int:
                 conn.rollback()
                 betfan_catalog = {"error": str(betfan_exc)}
                 betfan = {"error": str(betfan_exc)}
-                LOG.warning("BETFAN catalog/discovery failed; strategy bets requiring new quotes will be skipped: %s", betfan_exc)
+                LOG.warning("BETFAN catalog/discovery failed; strategy picks requiring new quotes will be skipped: %s", betfan_exc)
             try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
