@@ -5,9 +5,9 @@ This provider reads the public Superbet Poland offer API and stores prematch ten
 ## Scope
 
 - Tennis only (sport_id=2).
-- ATP, WTA and Challenger categories only.
+- ATP, WTA, WTA 125 and Challenger categories only.
 - Qualifying competitions are included when Superbet publishes them in those categories.
-- ITF, WTA 125, UTR, exhibition categories and doubles fixtures are excluded.
+- ITF, UTR, exhibition categories and doubles fixtures are excluded.
 - Prematch only. No live feed, SSE or WebSocket.
 - The central odds orchestrator is the only scheduler.
 
