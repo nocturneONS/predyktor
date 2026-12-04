@@ -45,22 +45,12 @@ jobs:
             git commit -m "Refresh current-season tennis archives"
             git push origin HEAD:main
           fi
-      - name: Predict, settle and export public dashboard data
+      - name: Generate predictions and export public dashboard data
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           MOVIODDS_API_KEY: ${{ secrets.MOVIODDS_API_KEY }}
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
         run: python scripts/run_pipeline.py
-      - name: Export upcoming eFortuna odds from NeonDB
-        env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-          PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
-        run: python scripts/export_efortuna.py
-      - name: Export upcoming LVBet odds from NeonDB
-        env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-          PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
-        run: python scripts/export_lvbet.py
       - name: Publish dashboard data to public repository
         env:
           PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
