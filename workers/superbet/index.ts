@@ -6,6 +6,7 @@ import {
   parseMarkets,
   parseTournamentCatalog,
   wholeHourIso,
+  sortTournamentIds,
   type Row,
   type SuperbetFixture,
   type TournamentRef,
@@ -120,7 +121,7 @@ async function discoverFixtures(env: Env, hours: number) {
   const catalogPayload = await providerJson(env, "/v2/pl-PL/sport/" + SPORT_ID + "/tournaments", "tournament_catalog");
   const catalog = parseTournamentCatalog(catalogPayload);
   const tournamentById = new Map(catalog.tournaments.map((item) => [item.id, item]));
-  const tournamentIds = catalog.tournaments.map((item) => item.id);
+  const tournamentIds = sortTournamentIds(catalog.tournaments.map((item) => item.id));
   const now = Date.now();
   // Superbet requires startDate/endDate to be aligned to whole-hour precision.
   // Widen the API query window, then keep the exact horizon in normalizeFixture.
