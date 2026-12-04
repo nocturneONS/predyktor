@@ -42,8 +42,8 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m pip install --disable-pip-version-check "playwright>=1.50,<2"
 
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+      - name: Install Chromium and Firefox
+        run: python -m playwright install --with-deps chromium firefox
 
       - name: Validate code
         run: python -m compileall -q src scripts
@@ -53,12 +53,21 @@ jobs:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           TIME_FILTERS: ${{ inputs.time_filters || 'today,tomorrow' }}
           WRITE_TO_NEON: ${{ inputs.write_to_neon }}
-          EFORTUNA_BROWSER_MAX_ATTEMPTS: "10"
+          EFORTUNA_BROWSER_MAX_ATTEMPTS: "2"
           EFORTUNA_BROWSER_RETRY_DELAY_SECONDS: "10"
         run: |
           set -euo pipefail
           if [ "$WRITE_TO_NEON" = "true" ]; then
-            python scripts/refresh_efortuna_worker_browser.py --time-filters "$TIME_FILTERS"
+            set -- --time-filters "$TIME_FILTERS"
           else
-            python scripts/refresh_efortuna_worker_browser.py --time-filters "$TIME_FILTERS" --dry-run
+            set -- --time-filters "$TIME_FILTERS" --dry-run
+          fi
+
+          echo "Starting eFortuna test with Chromium (2 attempts)..."
+          if EFORTUNA_BROWSER=chromium python scripts/refresh_efortuna_worker_browser.py "$@"; then
+            echo "Chromium succeeded; Firefox fallback not needed."
+          else
+            chromium_status=$?
+            echo "Chromium failed (exit=$chromium_status). Falling back to Firefox (2 attempts)..."
+            EFORTUNA_BROWSER=firefox python scripts/refresh_efortuna_worker_browser.py "$@"
           fi
