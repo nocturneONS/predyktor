@@ -14,6 +14,7 @@ interface Env {
   BETFAN_WORKER_URL: string;
   EFORTUNA_WORKER_URL: string;
   LVBET_WORKER_URL: string;
+  SUPERBET_WORKER_URL: string;
   ODDS_AGGREGATION: WorkflowBinding;
 }
 const json = (body: unknown, status = 200): Response =>
