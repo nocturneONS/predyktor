@@ -42,6 +42,14 @@ jobs:
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
         run: python scripts/refresh_betfan.py --postprocess-only
 
+      - name: Export bookmaker odds
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
+        run: |
+          python scripts/export_efortuna.py
+          python scripts/export_lvbet.py
+
       - name: Publish refreshed dashboard data
         env:
           PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}

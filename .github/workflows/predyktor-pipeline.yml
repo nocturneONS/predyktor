@@ -56,6 +56,11 @@ jobs:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
         run: python scripts/export_efortuna.py
+      - name: Export upcoming LVBet odds from NeonDB
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
+        run: python scripts/export_lvbet.py
       - name: Publish dashboard data to public repository
         env:
           PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
