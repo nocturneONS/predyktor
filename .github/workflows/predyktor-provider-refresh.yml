@@ -58,35 +58,72 @@ jobs:
             exit 1
           fi
 
-          DISCOVERY="$(curl --fail-with-body --silent --show-error \
-            --retry 2 --retry-delay 3 --max-time 180 \
-            "$EFORTUNA_WORKER_URL/discover?time_filters=today,tomorrow")"
-          TOTAL="$(printf '%s' "$DISCOVERY" | jq -er '.fixtures | length')"
-          BATCH_SIZE=5
-          echo "eFortuna discovered $TOTAL eligible fixtures; syncing in batches of $BATCH_SIZE."
+          TMP_FIXTURES="$(mktemp)"
+          trap 'rm -f "$TMP_FIXTURES"' EXIT
+          DISCOVERY_FAILED=0
+          CATALOGUES="$(curl --fail-with-body --silent --show-error --retry 2 --retry-delay 3 --max-time 180 \
+            "$EFORTUNA_WORKER_URL/catalogue?time_filters=today,tomorrow")"
+          TOURNAMENTS="$(printf '%s' "$CATALOGUES" | jq -c '
+            [.catalogues[] as $catalogue | $catalogue.tournaments[]? as $tournament
+             | select(["atp","wta","wta-125-x","atp-challenger"] | index(($tournament.categorySeoName // "" | ascii_downcase)))
+             | select(($tournament.features // []) | index("MATCHES"))
+             | select(($tournament.filters // []) | index($catalogue.time_filter))
+             | select((($tournament.seoName // "") + " " + ($tournament.name // "")) | ascii_downcase | contains("debel") | not)
+             | select((($tournament.seoName // "") + " " + ($tournament.name // "")) | ascii_downcase | contains("doubles") | not)
+             | select($tournament.id != null)
+             | {id:$tournament.id,time_filter:$catalogue.time_filter}]
+            | unique_by([.id,.time_filter])')"
+          TOURNAMENT_COUNT="$(printf '%s' "$TOURNAMENTS" | jq -er 'length')"
+          echo "eFortuna catalogue contains $TOURNAMENT_COUNT eligible tournament/filter pairs."
 
-          FAILED=0
+          while IFS= read -r TOURNAMENT; do
+            TOURNAMENT_ID="$(printf '%s' "$TOURNAMENT" | jq -r '.id')"
+            TIME_FILTER="$(printf '%s' "$TOURNAMENT" | jq -r '.time_filter')"
+            ENCODED_ID="$(jq -rn --arg value "$TOURNAMENT_ID" '$value | @uri')"
+            echo "Discovering eFortuna tournament=$TOURNAMENT_ID filter=$TIME_FILTER"
+            if ! MATCHES="$(curl --fail-with-body --silent --show-error --retry 1 --retry-delay 3 --max-time 90 \
+              "$EFORTUNA_WORKER_URL/probe-tournament?tournament_id=$ENCODED_ID&time_filter=$TIME_FILTER")"; then
+              echo "::error::eFortuna tournament discovery failed: $TOURNAMENT_ID ($TIME_FILTER)"
+              DISCOVERY_FAILED=1
+              continue
+            fi
+            printf '%s' "$MATCHES" | jq -c '
+              .body.fixtures[]?
+              | select(.id != null and .kind == "PREMATCH" and .status == "ACTIVE" and .hasMarkets == true)
+              | select((.participants // [] | length) == 2)
+              | select((.name // "") | contains("/") | not)' >> "$TMP_FIXTURES"
+          done < <(printf '%s' "$TOURNAMENTS" | jq -c '.[]')
+
+          FIXTURES="$(jq -s 'unique_by(.id)' "$TMP_FIXTURES")"
+          TOTAL="$(printf '%s' "$FIXTURES" | jq -er 'length')"
+          BATCH_SIZE=5
+          echo "eFortuna discovered $TOTAL unique eligible fixtures; syncing in batches of $BATCH_SIZE."
+
           for ((OFFSET=0; OFFSET<TOTAL; OFFSET+=BATCH_SIZE)); do
-            BATCH="$(printf '%s' "$DISCOVERY" | jq -c --argjson offset "$OFFSET" --argjson limit "$BATCH_SIZE" '.fixtures[$offset:($offset+$limit)]')"
+            BATCH="$(printf '%s' "$FIXTURES" | jq -c --argjson offset "$OFFSET" --argjson limit "$BATCH_SIZE" '.[$offset:($offset+$limit)]')"
             BODY="$(jq -cn --argjson fixtures "$BATCH" '{fixtures:$fixtures}')"
             echo "::group::eFortuna batch offset=$OFFSET limit=$BATCH_SIZE"
-            if ! curl --fail-with-body --silent --show-error \
-              --retry 1 --retry-delay 5 --max-time 300 \
+            if RESPONSE="$(curl --fail-with-body --silent --show-error --retry 1 --retry-delay 5 --max-time 300 \
               -X POST -H "Authorization: Bearer $EFORTUNA_SYNC_TOKEN" \
               -H "Content-Type: application/json" --data-binary "$BODY" \
-              "$EFORTUNA_WORKER_URL/sync" | jq -c '{batch,market_fetch,persistence,elapsed_ms}'; then
+              "$EFORTUNA_WORKER_URL/sync")"; then
+              printf '%s' "$RESPONSE" | jq -c '{batch,market_fetch,persistence,elapsed_ms,errors}'
+              if [ "$(printf '%s' "$RESPONSE" | jq -r '.errors | length')" -gt 0 ]; then
+                echo "::error::eFortuna batch reported fixture-level errors at offset=$OFFSET"
+                DISCOVERY_FAILED=1
+              fi
+            else
               echo "::error::eFortuna batch failed at offset=$OFFSET; continuing with remaining batches."
-              FAILED=1
+              DISCOVERY_FAILED=1
             fi
             echo "::endgroup::"
           done
 
-          if [ "$FAILED" -ne 0 ]; then
-            echo "::error::One or more eFortuna batches failed."
+          if [ "$DISCOVERY_FAILED" -ne 0 ]; then
+            echo "::error::eFortuna completed with one or more discovery or batch errors."
             exit 1
           fi
           echo "eFortuna ingestion completed successfully."
-
       - name: "3. LVBet ingestion through Cloudflare Worker (batched)"
         timeout-minutes: 12
         continue-on-error: true
