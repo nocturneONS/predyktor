@@ -1,6 +1,12 @@
 name: Deploy Superbet provider Worker (production)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "workers/superbet/**"
+      - "wrangler.superbet.production.toml"
+      - ".github/workflows/deploy-superbet-production.yml"
   pull_request:
     branches: [main]
     paths:
@@ -41,7 +47,7 @@ jobs:
           npx wrangler deploy --dry-run --config wrangler.superbet.production.toml
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && inputs.confirm_production == true
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirm_production == true)
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
