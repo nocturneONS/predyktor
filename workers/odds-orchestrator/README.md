@@ -13,8 +13,8 @@ This Worker orchestrates bookmaker odds ingestion: BETFAN, eFortuna, LVBet, Supe
 - Each provider continues independently if another provider fails.
 - Write steps are not automatically retried, to avoid duplicate side effects after an ambiguous network failure.
 - Discovery GET steps retry up to three times.
-- No Cron schedule is configured yet.
-- Writes are disabled by default via `ENABLE_WRITES=false`.
+- The Cloudflare Cron Trigger invokes the orchestrator on its UTC minute gates; the handler dispatches only at the six configured Europe/Warsaw run slots.
+- The production orchestrator write gate is configured separately from provider feature flags; new providers remain disabled until their own flag is enabled.
 
 ## API
 
