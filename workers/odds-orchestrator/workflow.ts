@@ -84,7 +84,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         const batch = discovery.slice(offset, offset + 5);
         betfan.batches_attempted++;
         try {
-          const result = await step.do(`betfan-sync-${offset}`, { retries: { limit: 0 }, timeout: "7 minutes" }, async () => {
+          const result = await step.do(`betfan-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
             const payload = await writeJson(new URL("/sync", this.env.BETFAN_WORKER_URL).toString(), this.env.BETFAN_SYNC_TOKEN, { events: batch });
             if ((payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
               throw new Error("BETFAN detail fetch reported failed or missing events");
@@ -100,7 +100,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       let offset = 0;
       for (let guard = 0; guard < 1000; guard++) {
         try {
-          const result = await step.do(`betfan-postprocess-${offset}`, { retries: { limit: 0 }, timeout: "4 minutes" }, async () => {
+          const result = await step.do<any>(`betfan-postprocess-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "4 minutes" }, async () => {
             return await writeJson(new URL(`/postprocess?offset=${offset}&limit=50`, this.env.BETFAN_WORKER_URL).toString(), this.env.BETFAN_SYNC_TOKEN);
           });
           betfan.postprocess_batches = (betfan.postprocess_batches ?? 0) + 1;
@@ -136,7 +136,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         const batch = fixtures.slice(offset, offset + 5);
         efortuna.batches_attempted++;
         try {
-          const result = await step.do(`efortuna-sync-${offset}`, { retries: { limit: 0 }, timeout: "7 minutes" }, async () => {
+          const result = await step.do(`efortuna-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
             const payload = await writeJson(new URL("/sync", this.env.EFORTUNA_WORKER_URL).toString(), this.env.EFORTUNA_SYNC_TOKEN, { fixtures: batch });
             if (Array.isArray(payload.errors) && payload.errors.length > 0) throw new Error("eFortuna batch reported fixture errors");
             return compactResult("efortuna", payload);
@@ -167,7 +167,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       for (let offset = 0; offset < discovery.eligible_singles; offset += 10) {
         lvbet.batches_attempted++;
         try {
-          const result = await step.do(`lvbet-sync-${offset}`, { retries: { limit: 0 }, timeout: "7 minutes" }, async () => {
+          const result = await step.do(`lvbet-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
             const url = new URL("/sync?horizon_hours=48&offset=" + offset + "&limit=10", this.env.LVBET_WORKER_URL).toString();
             const payload = await writeJson(url, this.env.LVBET_SYNC_TOKEN);
             return compactResult("lvbet", payload);
