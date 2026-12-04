@@ -54,7 +54,7 @@ async function writeJson(url: string, token: string, payload?: unknown, timeoutM
 function compactResult(provider: ProviderName, payload: any): Record<string, unknown> {
   if (provider === "betfan") return {
     batch: payload.batch, detail_fetch: payload.detail_fetch,
-    prediction_mapping: payload.prediction_mapping, catalog_persistence: payload.catalog_persistence,
+    catalog_persistence: payload.catalog_persistence,
     elapsed_ms: payload.elapsed_ms,
   };
   return {
