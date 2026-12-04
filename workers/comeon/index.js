@@ -209,12 +209,12 @@ async function egressCheck(fetchImpl, transport = "http") {
       websocket_upgrade: Boolean(response.webSocket),
       content_type: response.headers.get("content-type")
     };
-    const headers = {};
+    const responseHeaders = {};
     for (const key of ["content-type","content-length","server","cf-ray","cf-cache-status","location","upgrade","connection","sec-websocket-accept"]) {
       const value = response.headers.get(key);
-      if (value) headers[key] = value;
+      if (value) responseHeaders[key] = value;
     }
-    result.headers = headers;
+    result.headers = responseHeaders;
     if (transport === "http" || !response.webSocket) {
       let body = "";
       try { body = await response.text(); } catch (e) { body = "body_read_error=" + String(e); }
