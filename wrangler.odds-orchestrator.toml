@@ -1,0 +1,13 @@
+name = "predyktor-odds-orchestrator"
+main = "workers/odds-orchestrator/index.ts"
+compatibility_date = "2026-12-04"
+workers_dev = true
+
+# No cron trigger is configured in this first, read-only milestone.
+# Production scheduling remains on the existing trigger until the full
+# provider sync + postprocess + export path has been implemented and verified.
+
+[vars]
+BETFAN_WORKER_URL = "https://predyktor-betfan-ingest.psz3ola4.workers.dev"
+EFORTUNA_WORKER_URL = "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev"
+LVBET_WORKER_URL = "https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev"
