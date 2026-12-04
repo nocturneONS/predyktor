@@ -1,8 +1,0 @@
-name = "predyktor-github-pipeline-trigger"
-main = "workers/github-trigger/index.js"
-compatibility_date = "2026-12-03"
-workers_dev = true
-
-[triggers]
-# Single Cron Trigger stays within the Free-plan account limit; Worker gates six Warsaw slots.
-crons = ["7,12,23,34,41,52 * * * *"]
