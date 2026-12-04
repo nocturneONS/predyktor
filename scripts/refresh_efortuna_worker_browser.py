@@ -20,7 +20,10 @@ LOG = logging.getLogger("predyktor.efortuna.browser")
 WORKER_URL = "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev"
 ALLOWED_FILTERS = {"today", "tomorrow"}
 HTTP_RETRY_STATUSES = {403, 429, 500, 502, 503, 504}
-MAX_ATTEMPTS = int(os.environ.get("EFORTUNA_BROWSER_MAX_ATTEMPTS", "3"))
+MAX_ATTEMPTS = int(os.environ.get("EFORTUNA_BROWSER_MAX_ATTEMPTS", "2"))
+BROWSER_NAME = os.environ.get("EFORTUNA_BROWSER", "chromium").strip().lower()
+if BROWSER_NAME not in {"chromium", "firefox"}:
+    raise ValueError("EFORTUNA_BROWSER must be chromium or firefox")
 RETRY_DELAY_SECONDS = int(os.environ.get("EFORTUNA_BROWSER_RETRY_DELAY_SECONDS", "30"))
 if MAX_ATTEMPTS < 1 or RETRY_DELAY_SECONDS < 0:
     raise ValueError("Invalid eFortuna browser retry configuration")
@@ -91,9 +94,14 @@ def main() -> int:
     }
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
+         browser_type = getattr(playwright, BROWSER_NAME)
+        browser = browser_type.launch(headless=True)
+        user_agent = ("Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"
+                      if BROWSER_NAME == "firefox" else
+                      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36")
+        LOG.info("BROWSER_SELECTED name=%s max_attempts=%s", BROWSER_NAME, MAX_ATTEMPTS)
         context = browser.new_context(
-            user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36",
+            user_agent=user_agent,
             viewport={"width": 1365, "height": 900},
         )
         page = context.new_page()
