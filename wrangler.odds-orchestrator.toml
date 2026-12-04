@@ -3,8 +3,11 @@ main = "workers/odds-orchestrator/index.ts"
 compatibility_date = "2026-12-04"
 workers_dev = true
 
-# No cron schedule is configured. The legacy bookmaker trigger has been paused.
-# Writes are enabled only for the controlled first production run.
+[triggers]
+crons = ["7,12,23,34,41,52 * * * *"]
+
+# The legacy bookmaker trigger is paused. This Worker now owns only bookmaker odds aggregation.
+# The handler checks the same Europe/Warsaw dispatch slots as the legacy trigger.
 
 [[workflows]]
 name = "predyktor-odds-aggregation"
