@@ -91,7 +91,6 @@ export default {
                               FROM tennis_event_odds_history
                               WHERE outcome_id = o.id
                               ORDER BY observed_at DESC
-                              LIMIT 5
                           ) AS history_row
                       ), '[]'::jsonb)
                   )
@@ -149,7 +148,6 @@ export default {
                               FROM tennis_event_odds_history
                               WHERE outcome_id = o.id
                               ORDER BY observed_at DESC
-                              LIMIT 5
                           ) AS history_row
                       ), '[]'::jsonb)
                   )
@@ -235,7 +233,6 @@ export default {
                               FROM tennis_event_odds_history
                               WHERE outcome_id = o.id
                               ORDER BY observed_at DESC
-                              LIMIT 5
                           ) AS history_row
                       ), '[]'::jsonb)
                   )
