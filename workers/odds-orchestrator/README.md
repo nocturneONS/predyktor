@@ -5,7 +5,7 @@ This Worker migrates only bookmaker odds ingestion: BETFAN, eFortuna and LVBet.
 ## Current stage
 
 - Uses a Cloudflare Workflow for durable, sequential provider ingestion.
-- BETFAN: GET discovery, POST sync in batches of five, then provider-specific mapped-outcome postprocess.
+- BETFAN: GET discovery, POST `/odds-sync` in batches of five. This endpoint persists only the bookmaker catalog and explicitly skips prediction mapping and prediction-table writes.
 - eFortuna: GET discovery for today/tomorrow, POST sync in batches of five.
 - LVBet: GET discovery for 48 hours, then POST sync in batches of ten.
 - Each provider continues independently if another provider fails.
@@ -35,4 +35,4 @@ This Workflow does not run or modify:
 - MTO alert refresh;
 - prediction or strategy dashboard exports.
 
-It only writes bookmaker odds through the existing provider Workers and refreshes BETFAN's mapped outcomes. The legacy bookmaker trigger and all prediction-related jobs remain untouched until a separate, controlled cutover.
+It only writes bookmaker odds through the provider Workers. BETFAN uses the dedicated odds-only endpoint; it does not call prediction mapping or mapped-outcome refresh. The legacy bookmaker trigger and all prediction-related jobs remain untouched until a separate, controlled cutover.
