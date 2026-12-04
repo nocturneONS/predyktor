@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import unicodedata
 from pathlib import Path
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -570,6 +571,22 @@ def _catalog_event_date(event: dict):
     return start.astimezone(ZoneInfo("Europe/Warsaw")).date() if start else None
 
 
+def _normalize_catalog_current_odds(raw_odds) -> Decimal | None:
+    """Return a DB-precision current price only when it remains strictly > 1.
+
+    The Neon column stores four decimal places. A raw value such as 1.00004
+    passes a float comparison (> 1) but rounds to 1.0000 in PostgreSQL and
+    violates the table CHECK constraint. Normalize before deciding to insert.
+    """
+    if raw_odds is None:
+        return None
+    try:
+        odds = Decimal(str(raw_odds)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return odds if odds > Decimal("1.0000") else None
+
+
 def sync_daily_catalog(conn) -> dict:
     """Persist all singles fixtures first, then best-effort refresh every exposed market."""
     today = datetime.now(ZoneInfo("Europe/Warsaw")).date()
@@ -761,11 +778,9 @@ def sync_daily_catalog(conn) -> dict:
                             odds = float(raw_odds) if raw_odds is not None else None
                         except (TypeError, ValueError):
                             odds = None
-                        # BETFAN sometimes sends 1.0000 as a placeholder for
-                        # suspended/unpriced selections. Store that raw value in
-                        # the catalogue, but never insert it into the current
-                        # price table whose database constraint is odds > 1.
-                        normalized_current_odds = odds if odds is not None and odds > 1 else None
+                        # Normalize to the database's four-decimal precision before
+                        # checking odds > 1; e.g. 1.00004 rounds to 1.0000 and is not bettable.
+                        normalized_current_odds = _normalize_catalog_current_odds(raw_odds)
                         status = str(outcome.get("status")) if outcome.get("status") is not None else None
                         outcome_rows.append((
                             outcome_id, event_id, game_id,
