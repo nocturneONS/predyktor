@@ -24,13 +24,33 @@ export async function refreshMappedOutcomes(
   client: Client,
   providerJson: (path: string, stage: string) => Promise<any>,
   write: boolean,
+  limit = 2147483647,
+  offset = 0,
 ) {
+  const limit = arguments.length > 3 ? Number(arguments[3]) : 2147483647;
+  const offset = arguments.length > 4 ? Number(arguments[4]) : 0;
+  const totalResult = await client.query<{ total: string }>(
+    `SELECT COUNT(DISTINCT o.outcome_id)::text AS total
+     FROM betfan_market_outcomes o
+     JOIN predictions p ON p.id=o.prediction_id
+     WHERE p.status='pending' AND p.kickoff_utc>now()`,
+  );
+  const totalUniqueOutcomeIds = Number(totalResult.rows[0]?.total ?? 0);
   const selected = await client.query<MappedRow>(
     `SELECT o.prediction_id,o.strategy,o.event_id,o.game_id,o.outcome_id
      FROM betfan_market_outcomes o
      JOIN predictions p ON p.id=o.prediction_id
      WHERE p.status='pending' AND p.kickoff_utc>now()
+       AND o.outcome_id IN (
+         SELECT DISTINCT o2.outcome_id
+         FROM betfan_market_outcomes o2
+         JOIN predictions p2 ON p2.id=o2.prediction_id
+         WHERE p2.status='pending' AND p2.kickoff_utc>now()
+         ORDER BY o2.outcome_id
+         LIMIT $1 OFFSET $2
+       )
      ORDER BY p.kickoff_utc`,
+    [limit, offset],
   );
   const byId = new Map<number, MappedRow[]>();
   for (const row of selected.rows) {
@@ -42,6 +62,9 @@ export async function refreshMappedOutcomes(
   const stats = {
     mapped_rows: selected.rows.length,
     unique_outcome_ids: byId.size,
+    total_unique_outcome_ids: totalUniqueOutcomeIds,
+    offset,
+    next_offset: offset + byId.size < totalUniqueOutcomeIds ? offset + byId.size : null,
     batches: 0,
     changed: 0,
     unavailable: 0,
