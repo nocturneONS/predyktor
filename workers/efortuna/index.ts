@@ -3,6 +3,7 @@ import { syncFixtures } from "./sync";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
@@ -27,7 +28,7 @@ const PROVIDER_MAX_ATTEMPTS = 4;
 const PROVIDER_RETRY_DELAY_MS = 5_000;
 const RETRYABLE_STATUSES = new Set([403, 429, 500, 502, 503, 504]);
 
-async function providerJson(path: string, stage: string): Promise<any> {
+async function providerJson(env: Env, path: string, stage: string): Promise<any> {
   const previous = providerRequestQueue;
   let release!: () => void;
   providerRequestQueue = new Promise<void>((resolve) => { release = resolve; });
@@ -39,7 +40,7 @@ async function providerJson(path: string, stage: string): Promise<any> {
       if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
       const startedAt = Date.now();
       try {
-        const response = await fetch(API + path, {
+        const response = await env.EGRESS.fetch(API + path, {
           headers: {
             Accept: "application/json",
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
@@ -85,7 +86,7 @@ async function providerJson(path: string, stage: string): Promise<any> {
   }
 }
 
-async function discover(timeFilters: string[]) {
+async function discover(env: Env, timeFilters: string[]) {
   const fixtures = new Map<string, any>();
   const stats = {
     catalogues: 0, tournamentsSeen: 0, tournamentsQueried: 0,
@@ -100,7 +101,7 @@ async function discover(timeFilters: string[]) {
 
   for (const filter of timeFilters) {
     const filterStats = { tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0 };
-    const catalogue = await providerJson(
+    const catalogue = await providerJson(env,
       `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
       `catalogue:${filter}`,
     );
@@ -128,7 +129,7 @@ async function discover(timeFilters: string[]) {
       filterStats.tournaments_queried++;
       stats.categories[category].tournaments_queried++;
       console.log(JSON.stringify({ event: "efortuna_tournament_discovered", filter, category, tournament_id: String(tournament.id), tournament_name: tournament.name ?? null }));
-      const matches = await providerJson(
+      const matches = await providerJson(env,
         `/offer/structure/api/v1_0/tournament/${encodeURIComponent(String(tournament.id)).replaceAll("%3A", ":")}/matches?timeFilter=${encodeURIComponent(filter)}`,
         `matches:${filter}:${category}:${String(tournament.id)}`,
       );
@@ -155,8 +156,8 @@ async function discover(timeFilters: string[]) {
   return { fixtures: [...fixtures.values()], stats };
 }
 
-async function fetchMarkets(fixtureId: string): Promise<any[]> {
-  const payload = await providerJson(
+async function fetchMarkets(env: Env, fixtureId: string): Promise<any[]> {
+  const payload = await providerJson(env,
     `/offer/markets/api/v1_0/fixture/${encodeURIComponent(fixtureId).replaceAll("%3A", ":")}/markets`,
     `markets:${fixtureId}`,
   );
@@ -169,12 +170,12 @@ async function fetchMarkets(fixtureId: string): Promise<any[]> {
   throw new Error(`Unexpected eFortuna markets response for ${fixtureId}`);
 }
 
-async function previewMarkets(fixtures: any[]) {
+async function previewMarkets(env: Env, fixtures: any[]) {
   const rows = [];
   const stats = { fixtures_requested: fixtures.length, fixtures_with_markets: 0, markets_total: 0, outcomes_total: 0, fixtures_failed: 0 };
   for (const fixture of fixtures) {
     try {
-      const markets = await fetchMarkets(String(fixture.id));
+      const markets = await fetchMarkets(env,String(fixture.id));
       const outcomes = markets.reduce((sum, market) => sum + (Array.isArray(market.outcomes) ? market.outcomes.length : 0), 0);
       if (markets.length) stats.fixtures_with_markets++;
       stats.markets_total += markets.length;
@@ -216,7 +217,7 @@ async function syncBatch(env: Env, fixtures: any[]) {
   for (const fixture of fixtures) {
     const fixtureId = String(fixture.id);
     try {
-      const markets = await fetchMarkets(fixtureId);
+      const markets = await fetchMarkets(env,fixtureId);
       stats.fetched++;
       if (!markets.length) {
         stats.without_markets++;
@@ -288,7 +289,7 @@ export default {
         if (!["today", "tomorrow"].includes(filter)) return json({ error: "invalid_time_filter" }, 400);
         const path = "/offer/structure/api/v1_0/tournament/" + encodeURIComponent(tournamentId).replaceAll("%3A", ":") +
           "/matches?timeFilter=" + encodeURIComponent(filter);
-        const body = await providerJson(path, "matches:" + filter + ":" + tournamentId);
+        const body = await providerJson(env, path, "matches:" + filter + ":" + tournamentId);
         return json({ service: "predyktor-efortuna-ingest", probe: "single_tournament_matches",
           tournament_id: tournamentId, time_filter: filter, upstream_status: 200, upstream_ok: true, body });
       }
@@ -297,7 +298,7 @@ export default {
         const fixtureId = url.searchParams.get("fixture_id") ?? "";
         if (!/^ufo:mtch:[A-Za-z0-9-]+$/.test(fixtureId)) return json({ error: "invalid_fixture_id" }, 400);
         const path = "/offer/markets/api/v1_0/fixture/" + encodeURIComponent(fixtureId).replaceAll("%3A", ":") + "/markets";
-        const body = await providerJson(path, "markets:" + fixtureId);
+        const body = await providerJson(env,path, "markets:" + fixtureId);
         return json({ service: "predyktor-efortuna-ingest", probe: "single_fixture_markets",
           fixture_id: fixtureId, upstream_status: 200, upstream_ok: true, body });
       }
@@ -311,7 +312,7 @@ export default {
         const catalogues = [];
         for (const filter of filters) {
           const path = `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`;
-          const payload = await providerJson(path, `catalogue:${filter}`);
+          const payload = await providerJson(env,path, `catalogue:${filter}`);
           catalogues.push({ time_filter: filter, tournaments: payload.tournaments ?? [] });
         }
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true", catalogues });
@@ -323,7 +324,7 @@ export default {
         if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
-        const result = await discover(filters);
+        const result = await discover(env,filters);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false,
           fixtures_discovered: result.fixtures.length, discovery: result.stats, fixtures: result.fixtures });
       }
@@ -333,8 +334,8 @@ export default {
         if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
-        const discovered = await discover(filters);
-        const preview = await previewMarkets(discovered.fixtures);
+        const discovered = await discover(env,filters);
+        const preview = await previewMarkets(env,discovered.fixtures);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, discovery: discovered.stats, ...preview });
       }
       if (url.pathname === "/sync") {
