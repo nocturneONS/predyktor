@@ -45,9 +45,9 @@ def main() -> int:
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
         ensure_schema(conn)
         if args.postprocess_only:
-            catalog = {"skipped": "provider ingestion is handled by the Cloudflare Worker"}
-            refresh = {"skipped": "mapped outcomes are refreshed by the Cloudflare Worker"}
-            discovery = {"skipped": "prediction mapping is handled by the Cloudflare Worker"}
+            catalog = {"skipped": "provider ingestion was completed earlier in the GitHub Actions pipeline"}
+            refresh = {"skipped": "mapped outcomes were refreshed in the earlier BETFAN pipeline stage"}
+            discovery = {"skipped": "prediction mapping was completed in the earlier BETFAN pipeline stage"}
             logging.info("Postprocess-only mode: no BETFAN provider requests will be made.")
         else:
             try:
