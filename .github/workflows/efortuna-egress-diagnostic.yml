@@ -1,0 +1,28 @@
+name: eFortuna egress diagnostic
+
+on:
+  push:
+    paths:
+      - ".github/workflows/efortuna-egress-diagnostic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Probe isolated Frankfurt Worker
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error --max-time 35 \
+            "https://predyktor-efortuna-egress-diagnostic.psz3ola4.workers.dev/" \
+            | tee egress-diagnostic.json
+      - name: Upload diagnostic result
+        uses: actions/upload-artifact@v4
+        with:
+          name: efortuna-egress-diagnostic
+          path: egress-diagnostic.json
+          retention-days: 3
