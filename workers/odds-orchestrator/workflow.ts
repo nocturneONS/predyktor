@@ -224,7 +224,9 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     // iForBet: tennis prematch only; discovery then bounded batches of five event details.
     if (this.env.IFORBET_ENABLED === "true") {
       const iforbet: ProviderSummary = { provider: "iforbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
-      try {
+      if (!this.env.IFORBET_SYNC_TOKEN) {
+        iforbet.errors.push("IFORBET_SYNC_TOKEN is not configured");
+      } else try {
         const discovery = await step.do("iforbet-discovery", {
           retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
           timeout: "5 minutes",
