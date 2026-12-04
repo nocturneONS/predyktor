@@ -23,11 +23,42 @@ export { isWritesEnabled } from "./safety";
 function authorized(request: Request, env: Env): boolean {
   return Boolean(env.ORCHESTRATOR_TOKEN) && request.headers.get("authorization") === `Bearer ${env.ORCHESTRATOR_TOKEN}`;
 }
+const WARSAW_RUN_SLOTS = new Map<number, number>([
+  [1, 7],
+  [5, 23],
+  [9, 41],
+  [13, 12],
+  [17, 34],
+  [21, 52],
+]);
+function warsawParts(timestamp: number): { hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Warsaw",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(timestamp));
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? "0");
+  return { hour: value("hour"), minute: value("minute") };
+}
+async function startScheduledWorkflow(env: Env, scheduledTime: number): Promise<void> {
+  const { hour, minute } = warsawParts(scheduledTime);
+  const targetMinute = WARSAW_RUN_SLOTS.get(hour);
+  if (targetMinute === undefined || minute !== targetMinute) {
+    console.log(JSON.stringify({ event: "odds_workflow_skipped", reason: "outside_warsaw_run_slot", warsaw_hour: hour, warsaw_minute: minute, expected_minute: targetMinute ?? null }));
+    return;
+  }
+  const instance = await env.ODDS_AGGREGATION.create({ params: { source: "cron", scheduled_time: new Date(scheduledTime).toISOString() } });
+  console.log(JSON.stringify({ event: "odds_workflow_started", instance_id: instance.id, source: "cron", warsaw_hour: hour, warsaw_minute: minute, scheduled_time: scheduledTime }));
+}
 export default {
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(startScheduledWorkflow(env, controller.scheduledTime));
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ service: "predyktor-odds-orchestrator", stage: "durable-provider-ingestion", writes_enabled: isWritesEnabled(env.ENABLE_WRITES), cron_enabled: false });
+      return json({ service: "predyktor-odds-orchestrator", stage: "durable-provider-ingestion", writes_enabled: isWritesEnabled(env.ENABLE_WRITES), cron_enabled: true, timezone: "Europe/Warsaw", run_slots: [...WARSAW_RUN_SLOTS.entries()].map(([hour, minute]) => ({ hour, minute })) });
     }
     if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
     if (url.pathname === "/start" && request.method === "POST") {
