@@ -206,6 +206,7 @@ def main() -> int:
     import psycopg
     from psycopg.rows import dict_row
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
+        db_batch_started = time.perf_counter()
         for index, (fixture_id, fixture) in enumerate(fixtures_by_id.items(), start=1):
             markets = markets_by_id.get(fixture_id, [])
             if not markets:
@@ -213,10 +214,24 @@ def main() -> int:
             category = str(fixture.get("categorySeoName") or "tenis")
             tournament, slug = str(fixture.get("tournamentSeoName") or ""), str(fixture.get("seoName") or "")
             source_url = (f"https://www.efortuna.pl/zaklady-bukmacherskie/tenis/{category}/{tournament}/{slug}?tab=offer")
-            sync_result = sync_fixture(conn, fixture, markets, source_url=source_url)
+            fixture_db_started = time.perf_counter()
+            sync_result = sync_fixture(
+                conn, fixture, markets, source_url=source_url, commit=False,
+            )
+            fixture_db_seconds = time.perf_counter() - fixture_db_started
             summary["fixtures_synced"] += 1
-            LOG.info("DB_SYNC_PROGRESS completed=%s total=%s fixture_id=%s markets=%s outcomes=%s",
-                     index, len(fixtures_by_id), fixture_id, sync_result["markets_saved"], sync_result["outcomes_saved"])
+            LOG.info(
+                "DB_SYNC_PROGRESS completed=%s total=%s fixture_id=%s markets=%s outcomes=%s db_seconds=%.3f",
+                index, len(fixtures_by_id), fixture_id, sync_result["markets_saved"],
+                sync_result["outcomes_saved"], fixture_db_seconds,
+            )
+        commit_started = time.perf_counter()
+        conn.commit()
+        commit_seconds = time.perf_counter() - commit_started
+        LOG.info(
+            "DB_SYNC_BATCH_COMMIT fixtures=%s db_batch_seconds=%.3f commit_seconds=%.3f",
+            summary["fixtures_synced"], time.perf_counter() - db_batch_started, commit_seconds,
+        )
     print(json.dumps(summary, ensure_ascii=False))
     return 0
 
