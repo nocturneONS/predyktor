@@ -58,7 +58,7 @@ jobs:
             HTTP_STATUS="$(curl -sS -w '%{http_code}' "$BASE_URL/health?deploy=$GITHUB_SHA&attempt=$attempt" -o /tmp/health.json)"
             echo "Health attempt $attempt: HTTP $HTTP_STATUS"
             cat /tmp/health.json
-            if [ "$HTTP_STATUS" = "200" ] && jq -e '.service == "predyktor-github-pipeline-trigger" and .token_configured == true and .timezone == "Europe/Warsaw" and (.run_hours | sort == [1,5,9,13,17,21])' /tmp/health.json; then
+            if [ "$HTTP_STATUS" = "200" ] && jq -e '.service == "predyktor-github-pipeline-trigger" and .token_configured == true and .timezone == "Europe/Warsaw" and (.run_slots == [{"hour":1,"minute":7},{"hour":5,"minute":23},{"hour":9,"minute":41},{"hour":13,"minute":12},{"hour":17,"minute":34},{"hour":21,"minute":52}])' /tmp/health.json; then
               exit 0
             fi
             sleep 3
