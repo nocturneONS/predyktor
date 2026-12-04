@@ -30,7 +30,7 @@ def open_json(page, url: str, *, timeout_ms: int = 45000):
     if response is None:
         raise RuntimeError(f"Browser received no document response: {url}")
     status = response.status
-    text = page.locator("body").inner_text(timeout=10000).strip()
+    text = response.text().strip()
     if status != 200:
         raise RuntimeError(f"Worker URL returned HTTP {status}: {url}; body={text[:500]}")
     try:
