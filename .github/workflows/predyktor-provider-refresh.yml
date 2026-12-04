@@ -45,15 +45,47 @@ jobs:
           set -euo pipefail
           timeout --signal=TERM --kill-after=15s 600s python scripts/refresh_betfan.py --ingest-only
 
-      - name: "2. eFortuna browser ingestion through Frankfurt Worker (maximum 10m)"
-        timeout-minutes: 11
+      - name: "2. eFortuna ingestion through Frankfurt Worker (batches of 5)"
+        timeout-minutes: 12
+        continue-on-error: true
         env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          EFORTUNA_WORKER_URL: https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev
+          EFORTUNA_SYNC_TOKEN: ${{ secrets.EFORTUNA_SYNC_TOKEN }}
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check "playwright>=1.50,<2"
-          python -m playwright install --with-deps chromium
-          timeout --signal=TERM --kill-after=15s 600s python scripts/refresh_efortuna_worker_browser.py --time-filters "today,tomorrow"
+          if [ -z "$EFORTUNA_SYNC_TOKEN" ]; then
+            echo "::warning::eFortuna ingestion skipped: EFORTUNA_SYNC_TOKEN is not configured."
+            exit 1
+          fi
+
+          DISCOVERY="$(curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-delay 3 --max-time 180 \
+            "$EFORTUNA_WORKER_URL/discover?time_filters=today,tomorrow")"
+          TOTAL="$(printf '%s' "$DISCOVERY" | jq -er '.fixtures | length')"
+          BATCH_SIZE=5
+          echo "eFortuna discovered $TOTAL eligible fixtures; syncing in batches of $BATCH_SIZE."
+
+          FAILED=0
+          for ((OFFSET=0; OFFSET<TOTAL; OFFSET+=BATCH_SIZE)); do
+            BATCH="$(printf '%s' "$DISCOVERY" | jq -c --argjson offset "$OFFSET" --argjson limit "$BATCH_SIZE" '.fixtures[$offset:($offset+$limit)]')"
+            BODY="$(jq -cn --argjson fixtures "$BATCH" '{fixtures:$fixtures}')"
+            echo "::group::eFortuna batch offset=$OFFSET limit=$BATCH_SIZE"
+            if ! curl --fail-with-body --silent --show-error \
+              --retry 1 --retry-delay 5 --max-time 300 \
+              -X POST -H "Authorization: Bearer $EFORTUNA_SYNC_TOKEN" \
+              -H "Content-Type: application/json" --data-binary "$BODY" \
+              "$EFORTUNA_WORKER_URL/sync" | jq -c '{batch,market_fetch,persistence,elapsed_ms}'; then
+              echo "::error::eFortuna batch failed at offset=$OFFSET; continuing with remaining batches."
+              FAILED=1
+            fi
+            echo "::endgroup::"
+          done
+
+          if [ "$FAILED" -ne 0 ]; then
+            echo "::error::One or more eFortuna batches failed."
+            exit 1
+          fi
+          echo "eFortuna ingestion completed successfully."
 
       - name: "3. LVBet ingestion through Cloudflare Worker (batched)"
         timeout-minutes: 12
