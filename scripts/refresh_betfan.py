@@ -28,7 +28,7 @@ def main() -> int:
     parser.add_argument(
         "--postprocess-only",
         action="store_true",
-        help="Skip provider ingestion; run MTO alerts, strategy ledger and dashboard export only.",
+        help="Skip provider ingestion; run MTO refresh and dashboard export only.",
     )
     parser.add_argument(
         "--ingest-only",
