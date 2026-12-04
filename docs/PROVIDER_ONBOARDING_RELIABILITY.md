@@ -16,7 +16,7 @@ This was not caused by a missing GitHub token. The request reached the Worker, b
 
 ## Mandatory architecture rules
 
-1. **Bound every invocation.** Never fetch an unbounded catalogue and all event details/markets in one serverless invocation. Split work into bounded pages/batches with explicit `offset/limit`, cursor, or queue messages. Set a conservative maximum batch size and validate it server-side.
+1. **Bound every invocation.** Never fetch an unbounded catalogue and all event details/markets in one serverless invocation. Split work into bounded pages/batches with explicit `offset/limit`, cursor, or queue messages. Set a conservative maximum batch size and validate it server-side. Do not configure `cpu_ms` in Wrangler unless the Cloudflare account plan supports explicit CPU limits; the Free plan rejects that setting at deployment with API error `100328`.
 2. **Budget the whole invocation.** Count upstream requests, database queries, CPU-heavy parsing, serialization, and connection setup. Leave headroom for database persistence and logging. Do not design to run right up to a platform timeout.
 3. **Respect upstream rate limits.** Use provider-specific pacing, bounded concurrency, timeouts, retry with exponential backoff and jitter for transient failures (429/5xx/network errors). Do not retry permanent 4xx responses blindly. Avoid parallelism increases without measuring upstream behavior.
 4. **Make batches resumable and idempotent.** Re-running a batch must not duplicate events, markets, outcomes, or odds history. Use stable provider IDs, database uniqueness/upserts, and an appropriate lock or lease to prevent overlapping writes. A failed batch must be safely retryable.
@@ -48,6 +48,7 @@ This was not caused by a missing GitHub token. The request reached the Worker, b
 The current remediation branch `fix/lvbet-batched-sync-and-provider-isolation` implements:
 
 - batches of at most 10 fixtures per Worker invocation, with validated offset/limit;
+- no explicit `cpu_ms` setting in Wrangler because this production account is on Cloudflare Free; batching, rather than a plan-incompatible CPU setting, bounds each invocation;
 - explicit Worker CPU/subrequest budgets in `wrangler.lvbet.production.toml`;
 - separate GitHub Actions calls for each batch, retrying transient failures and continuing later batches;
 - LVBet ingestion as a non-blocking workflow stage, so exports/publication continue if LVBet fails;
