@@ -18,7 +18,7 @@ interface Env {
 }
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
-export function isWritesEnabled(value?: string): boolean { return value === "true"; }
+export { isWritesEnabled } from "./safety";
 function authorized(request: Request, env: Env): boolean {
   return Boolean(env.ORCHESTRATOR_TOKEN) && request.headers.get("authorization") === `Bearer ${env.ORCHESTRATOR_TOKEN}`;
 }
