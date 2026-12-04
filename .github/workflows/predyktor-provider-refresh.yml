@@ -45,27 +45,15 @@ jobs:
           set -euo pipefail
           timeout --signal=TERM --kill-after=15s 600s python scripts/refresh_betfan.py --ingest-only
 
-      - name: "2. eFortuna sync via Frankfurt Cloudflare Worker (maximum 10m)"
+      - name: "2. eFortuna browser ingestion through Frankfurt Worker (maximum 10m)"
         timeout-minutes: 11
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          TIME_FILTERS: today,tomorrow
-          WORKER_URL: https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
           set -euo pipefail
-          RESPONSE_FILE="$RUNNER_TEMP/efortuna-sync.json"
-          HTTP_STATUS="$(curl --silent --show-error --max-time 600 -X POST \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            -H "X-GitHub-Run-ID: $GITHUB_RUN_ID" \
-            -H "Content-Type: application/json" \
-            -d "{\"time_filters\":[\"today\",\"tomorrow\"]}" \
-            -o "$RESPONSE_FILE" -w '%{http_code}' "$WORKER_URL/sync")"
-          cat "$RESPONSE_FILE" | jq .
-          if [ "$HTTP_STATUS" != "200" ]; then
-            echo "::error::eFortuna Worker returned HTTP $HTTP_STATUS"
-            exit 1
-          fi
-          jq -e '.status == "completed" and .service == "predyktor-efortuna-ingest"' "$RESPONSE_FILE"
+          python -m pip install --disable-pip-version-check "playwright>=1.50,<2"
+          python -m playwright install --with-deps chromium
+          timeout --signal=TERM --kill-after=15s 600s python scripts/refresh_efortuna_worker_browser.py --time-filters "today,tomorrow"
 
       - name: "3. Strategy outputs and exports"
         timeout-minutes: 4

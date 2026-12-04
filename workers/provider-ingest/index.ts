@@ -1,6 +1,5 @@
 import { Client } from "pg";
 import { run as runBetfan } from "../betfan/index";
-import { runScheduledSync as runEfortuna } from "../efortuna/index";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -74,10 +73,6 @@ async function probe(provider: keyof typeof PROVIDERS) {
   return result;
 }
 
-async function wait(ms: number) {
-  if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") {
@@ -93,13 +88,7 @@ export default {
         console.error(JSON.stringify({ event: "betfan_provider_cycle_failed", error: error instanceof Error ? error.message : String(error) }));
       }
 
-      // Production scheduler preserves the former BETFAN :50 / eFortuna :52 staggering with one account-level Cron Trigger.
-      await wait(Math.max(0, 120_000 - (Date.now() - started)));
-      try {
-        await runEfortuna(env);
-      } catch (error) {
-        console.error(JSON.stringify({ event: "efortuna_provider_cycle_failed", error: error instanceof Error ? error.message : String(error) }));
-      }
+      // eFortuna ingestion is owned exclusively by GitHub Actions; this Worker runs BETFAN only.
       console.log(JSON.stringify({ event: "provider_cycle_finished", elapsed_ms: Date.now() - started }));
     })());
   },

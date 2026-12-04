@@ -7,13 +7,9 @@ workers_dev = true
 [placement]
 region = "aws:eu-central-1"
 
-[[hyperdrive]]
-binding = "HYPERDRIVE"
-id = "16702b5fd9fa453693895cdb3b3e0a29"
-
 [vars]
-PROVIDER_MODE = "write"
-WRITE_ENABLED = "true"
+PROVIDER_MODE = "read-only-proxy"
+WRITE_ENABLED = "false"
 
 [observability]
 enabled = true
