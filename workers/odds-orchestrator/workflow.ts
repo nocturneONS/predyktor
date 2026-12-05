@@ -1,6 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 
-type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "iforbet";
+type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "iforbet" | "sts";
 
 interface Env {
   BETFAN_WORKER_URL: string;
@@ -15,6 +15,9 @@ interface Env {
   IFORBET_WORKER_URL: string;
   IFORBET_SYNC_TOKEN: string;
   IFORBET_ENABLED?: string;
+  STS_WORKER_URL: string;
+  STS_SYNC_TOKEN: string;
+  STS_ENABLED?: string;
 }
 
 type ProviderSummary = {
@@ -268,6 +271,41 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       results.push(iforbet);
     } else {
       results.push({ provider: "iforbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
+    }
+
+
+    // STS: allowlisted tennis categories only; disabled until preview acceptance.
+    if (this.env.STS_ENABLED === "true") {
+      const sts: ProviderSummary = { provider: "sts", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
+      try {
+        const discovery = await step.do("sts-discovery", {
+          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, timeout: "3 minutes",
+        }, async () => {
+          const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.STS_WORKER_URL).toString());
+          if (!Array.isArray(payload.events)) throw new Error("STS discovery payload is incomplete");
+          return payload.events;
+        });
+        sts.discovered = discovery.length;
+        for (let offset = 0; offset < discovery.length; offset += 5) {
+          const eventIds = discovery.slice(offset, offset + 5).map((item: any) => String(item.event_id));
+          sts.batches_attempted++;
+          try {
+            await step.do("sts-sync-" + offset, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
+              const payload = await writeJson(new URL("/sync", this.env.STS_WORKER_URL).toString(), this.env.STS_SYNC_TOKEN, { event_ids: eventIds });
+              if (payload.error || payload.skipped) throw new Error("STS batch was skipped or rejected");
+              return { events_saved: payload.events_saved, markets_saved: payload.markets_saved, outcomes_saved: payload.outcomes_saved };
+            });
+            sts.batches_succeeded++;
+          } catch (error) {
+            sts.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
+          }
+        }
+      } catch (error) {
+        sts.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
+      }
+      results.push(sts);
+    } else {
+      results.push({ provider: "sts", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
     }
 
     const summary = {
