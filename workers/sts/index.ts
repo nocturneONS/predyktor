@@ -1,6 +1,7 @@
 import {
   STS_INDEX_SOCKET_URL,
   buildIndexSubscription,
+  buildStsHandshakeHeaders,
   summarizeFrame,
   type StsFrameSummary,
 } from "./protocol";
@@ -62,22 +63,22 @@ async function frameText(data: unknown): Promise<string> {
 async function runProbe(seconds: number) {
   const started = Date.now();
   const handshake = await fetch(STS_INDEX_SOCKET_URL, {
-    headers: {
-      Upgrade: "websocket",
-      Origin: "https://www.sts.pl",
-      Referer: "https://www.sts.pl/",
-      Accept: "*/*",
-      "User-Agent": USER_AGENT,
-    },
+    headers: buildStsHandshakeHeaders(USER_AGENT),
     signal: AbortSignal.timeout(10_000),
   });
 
   const socket = handshake.webSocket;
   if (!socket) {
     const body = await handshake.text().catch(() => "");
+    const responseHeaders: Record<string, string> = {};
+    for (const name of ["server", "cf-ray", "via", "content-type", "retry-after", "x-cache"]) {
+      const value = handshake.headers.get(name);
+      if (value) responseHeaders[name] = value;
+    }
     throw new Error(
       "STS WebSocket upgrade rejected: HTTP " + handshake.status +
-      (body ? " body=" + body.slice(0, 300) : ""),
+      " response_headers=" + JSON.stringify(responseHeaders) +
+      (body ? " body=" + body.slice(0, 500) : ""),
     );
   }
 
