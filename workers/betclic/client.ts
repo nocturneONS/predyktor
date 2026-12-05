@@ -127,6 +127,7 @@ async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matche
 export async function discoverMatches(
   env: BetclicEnv,
   horizonHours = 48,
+  includePast = false,
 ): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number }> {
   const collected = new Map<string, BetclicMatch>();
   let sourceTotal: number | null = null;
@@ -139,7 +140,8 @@ export async function discoverMatches(
     if (!result.matches.length || result.matches.length < PAGE_SIZE ||
         (sourceTotal !== null && collected.size >= sourceTotal)) break;
   }
-  return { matches: filterPrematch([...collected.values()], Date.now(), horizonHours), pages, sourceTotal, rawMatchCount: collected.size };
+  const allMatches = [...collected.values()].sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
+  return { matches: includePast ? allMatches : filterPrematch(allMatches, Date.now(), horizonHours), pages, sourceTotal, rawMatchCount: collected.size };
 }
 
 export async function fetchMatchMarkets(
