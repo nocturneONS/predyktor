@@ -34,7 +34,10 @@ export async function fetchViaNextProxy(
     cached = {
       url: selected.url,
       client: new Client({
-        connect,
+        connect: (address, options) => connect(address, {
+          secureTransport: options?.secureTransport ?? "off",
+          allowHalfOpen: options?.allowHalfOpen ?? false,
+        }),
         proxy: selected.url,
         forceTunnel: true,
         http2: false,
