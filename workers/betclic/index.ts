@@ -14,7 +14,6 @@ interface Env extends BetclicEnv {
   HYPERDRIVE?: { connectionString: string };
   PROVIDER_MODE?: string;
   WRITE_ENABLED?: string;
-  BETCLIC_ENABLED?: string;
   BETCLIC_DIAGNOSTICS?: string;
   SYNC_TOKEN?: string;
 }
@@ -126,7 +125,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/health" && request.method === "GET") {
-      const writesEnabled = env.BETCLIC_ENABLED === "true" && env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
+      const writesEnabled = env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
       return json({
         service: SERVICE,
         provider: "betclic",
