@@ -86,6 +86,16 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
   }
 }
 
+export function isSinglesFixture(fixture: Record<string, any>): boolean {
+  const participants = Array.isArray(fixture.participants) ? fixture.participants : [];
+  const participantNames = participants.map((participant: any) => typeof participant === "string"
+    ? participant
+    : String(participant?.participantName ?? participant?.name ?? participant?.displayName ?? participant?.title ?? ""));
+  return participants.length === 2
+    && !String(fixture.name ?? "").includes("/")
+    && !participantNames.some((name: string) => name.includes("/"));
+}
+
 async function discover(env: Env, timeFilters: string[]) {
   const fixtures = new Map<string, any>();
   const stats = {
@@ -147,14 +157,8 @@ async function discover(env: Env, timeFilters: string[]) {
         stats.fixturesSeen++;
         filterStats.fixtures_seen++;
         stats.categories[category].fixtures_seen++;
-        const participants = fixture.participants ?? [];
-        const fixtureName = String(fixture.name ?? "");
-        const participantNames = participants.map((participant: any) => typeof participant === "string"
-          ? participant
-          : String(participant?.participantName ?? participant?.name ?? participant?.displayName ?? participant?.title ?? ""));
         if (!fixture.id || fixture.kind !== "PREMATCH" || fixture.status !== "ACTIVE" ||
-            fixture.hasMarkets !== true || participants.length !== 2 || fixtureName.includes("/") ||
-            participantNames.some((name: string) => name.includes("/"))) {
+            fixture.hasMarkets !== true || !isSinglesFixture(fixture)) {
           stats.fixturesSkipped++;
           continue;
         }
