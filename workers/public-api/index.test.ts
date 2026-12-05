@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orientOddsToCanonicalPlayers } from "./index";
+import { buildOddsCatalogue, orientOddsToCanonicalPlayers } from "./index";
 
 const odds = {
   "1": { odds: 1.8, previous_odds: 1.9, updated_at: "2026-12-05T10:00:00Z", history: [] },
@@ -26,5 +26,53 @@ describe("canonical bookmaker odds orientation", () => {
       { home_player: "Unknown Player", away_player: "Kunan Pantaratorn", odds },
       { home_player: "Josip Simundza", away_player: "Kunan Pantaratorn" },
     )).toBeNull();
+  });
+});
+
+
+describe("provider-neutral odds catalogue contract", () => {
+  const base = {
+    event_id: "event-1",
+    event_start: "2026-12-10T12:00:00Z",
+    tournament_name: "ATP Auckland",
+    competition_label: "ATP",
+    home_player: "Player A",
+    away_player: "Player B",
+  };
+
+  it("keeps an event and other bookmakers when one provider has no qualifying market", () => {
+    const rows = [
+      { ...base, provider: "efortuna", provider_market_id: "mw-1", market_name: "Match Winner", market_type_name: "Match Winner", provider_outcome_id: "a1", outcome_name: "Player A", odds: 1.8 },
+      { ...base, provider: "efortuna", provider_market_id: "mw-1", market_name: "Match Winner", market_type_name: "Match Winner", provider_outcome_id: "a2", outcome_name: "Player B", odds: 2.1 },
+      { ...base, provider: "efortuna", provider_market_id: "tg-bad", market_name: "Total Games", provider_outcome_id: "a3", outcome_name: "Over", odds: 1.9 },
+      { ...base, provider: "betclic", provider_market_id: "cs-1", market_name: "Correct Score", provider_outcome_id: "b1", outcome_name: "2:0", odds: 3.2 },
+    ];
+    const events = buildOddsCatalogue(rows);
+    expect(events).toHaveLength(1);
+    expect(events[0].bookmakers.efortuna.markets.map((market: any) => market.id)).toEqual(["mw-1"]);
+    expect(events[0].bookmakers.betclic.markets.map((market: any) => market.id)).toEqual(["cs-1"]);
+  });
+
+  it("retains a Total Games line only when both sides meet the inclusive bounds", () => {
+    const rows = [
+      { ...base, provider: "betfan", provider_market_id: "tg-22.5", market_name: "Total Games", specifiers: { line: "22.5" }, provider_outcome_id: "o1", outcome_name: "Over", odds: 1.5 },
+      { ...base, provider: "betfan", provider_market_id: "tg-22.5", market_name: "Total Games", specifiers: { line: "22.5" }, provider_outcome_id: "u1", outcome_name: "Under", odds: 2.5 },
+      { ...base, provider: "betfan", provider_market_id: "tg-24.5", market_name: "Total Games", specifiers: { line: "24.5" }, provider_outcome_id: "o2", outcome_name: "Over", odds: 1.49 },
+      { ...base, provider: "betfan", provider_market_id: "tg-24.5", market_name: "Total Games", specifiers: { line: "24.5" }, provider_outcome_id: "u2", outcome_name: "Under", odds: 1.9 },
+    ];
+    const events = buildOddsCatalogue(rows);
+    expect(events).toHaveLength(1);
+    const markets = events[0].bookmakers.betfan.markets;
+    expect(markets.map((market: any) => market.id)).toEqual(["tg-22.5"]);
+    expect(markets[0].specifiers).toEqual({ line: "22.5" });
+    expect(markets[0].outcomes).toHaveLength(2);
+  });
+
+  it("excludes unsupported competitions and events without any approved market", () => {
+    const rows = [
+      { ...base, event_id: "itf-1", tournament_name: "ITF M15 Example", competition_label: "ITF", provider: "sts", provider_market_id: "mw", market_name: "Match Winner", provider_outcome_id: "1", outcome_name: "Player A", odds: 1.8 },
+      { ...base, event_id: "unsupported-1", provider: "sts", provider_market_id: "unknown", market_name: "First Set Winner", provider_outcome_id: "2", outcome_name: "Player A", odds: 1.8 },
+    ];
+    expect(buildOddsCatalogue(rows)).toEqual([]);
   });
 });
