@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
+import { resolveCanonicalPlayer } from "../shared/player-identity";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -267,7 +268,7 @@ async function databaseHealth(env: Env) {
 
 async function persistCatalog(env: Env, rows: any[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0 };
+  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0, canonical_events_matched: 0, canonical_events_unmatched: 0, canonical_events_ambiguous: 0, canonical_mapping_conflicts: 0 };
   try {
     await client.connect();
     await client.query("SELECT pg_advisory_lock(20261203, 1)");
@@ -334,6 +335,64 @@ async function persistCatalog(env: Env, rows: any[]) {
                 await client.query("DELETE FROM betfan_catalog_odds_current WHERE outcome_id=$1", [outcomeId]);
               }
             }
+          }
+
+          // Link the BETFAN catalogue fixture to an existing canonical event only
+          // when both player identities resolve and exactly one time-window candidate exists.
+          // Never create provisional players/events or overwrite a conflicting provider mapping.
+          const names = Array.isArray(row.names) ? row.names.map((name: unknown) => String(name ?? "").trim()) : [];
+          if (names.length === 2 && row.start instanceof Date && !Number.isNaN(row.start.getTime())) {
+            try {
+              const playerA = await resolveCanonicalPlayer(client, {
+                name: names[0], provider: "betfan", createIfMissing: false,
+                sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
+              });
+              const playerB = await resolveCanonicalPlayer(client, {
+                name: names[1], provider: "betfan", createIfMissing: false,
+                sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
+              });
+              if (playerA === playerB) {
+                stats.canonical_events_unmatched++;
+              } else {
+                const candidates = await client.query(
+                  `SELECT id FROM tennis_events
+                   WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
+                     AND scheduled_at BETWEEN $3::timestamptz - interval '90 minutes'
+                                           AND $3::timestamptz + interval '90 minutes'
+                   ORDER BY abs(extract(epoch FROM (scheduled_at - $3::timestamptz)))
+                   LIMIT 2`,
+                  [playerA, playerB, row.start.toISOString()],
+                );
+                if (candidates.rowCount === 1) {
+                  const linked = await client.query(
+                    `INSERT INTO tennis_event_provider_ids
+                     (event_id,provider,provider_event_id,provider_category_id,mapping_method,confidence,is_verified,raw_payload,first_seen_at,last_seen_at)
+                     VALUES($1,'betfan',$2,$3,'betfan_player_identity_time_unique',0.900,FALSE,$4::jsonb,now(),now())
+                     ON CONFLICT(provider,provider_event_id) DO UPDATE
+                       SET last_seen_at=now()
+                       WHERE tennis_event_provider_ids.event_id=EXCLUDED.event_id
+                     RETURNING event_id`,
+                    [String(candidates.rows[0].id), String(row.eventId), String(row.categoryId),
+                      JSON.stringify({ event_name: row.event?.eventName ?? names.join(" - "), tournament: row.tournament ?? row.location ?? null })],
+                  );
+                  if (linked.rowCount === 1) stats.canonical_events_matched++;
+                  else stats.canonical_mapping_conflicts++;
+                } else if (candidates.rowCount > 1) {
+                  stats.canonical_events_ambiguous++;
+                } else {
+                  stats.canonical_events_unmatched++;
+                }
+              }
+            } catch (identityError) {
+              stats.canonical_events_unmatched++;
+              console.log(JSON.stringify({
+                event: "betfan_canonical_event_unmatched",
+                betfan_event_id: String(row.eventId),
+                reason: identityError instanceof Error ? identityError.message : String(identityError),
+              }));
+            }
+          } else {
+            stats.canonical_events_unmatched++;
           }
           await client.query("COMMIT");
         } catch (error) {
