@@ -53,6 +53,45 @@ function decodeVarint(data: Uint8Array, start: number): { value: bigint; next: n
   throw new Error("Malformed or truncated protobuf varint");
 }
 
+function readGroup(data: Uint8Array, start: number, expectedField: number): { bytes: Uint8Array; next: number } {
+  let offset = start;
+  while (offset < data.length) {
+    const tagStart = offset;
+    const tag = decodeVarint(data, offset);
+    offset = tag.next;
+    const fieldNumber = Number(tag.value >> 3n);
+    const wireType = Number(tag.value & 7n);
+    if (!fieldNumber) throw new Error("Invalid protobuf group field number 0");
+
+    if (wireType === 4) {
+      if (fieldNumber !== expectedField) {
+        throw new Error("Mismatched protobuf end group: expected field " + expectedField + ", got " + fieldNumber);
+      }
+      return { bytes: data.slice(start, tagStart), next: offset };
+    }
+
+    if (wireType === 3) {
+      const nested = readGroup(data, offset, fieldNumber);
+      offset = nested.next;
+    } else if (wireType === 0) {
+      offset = decodeVarint(data, offset).next;
+    } else if (wireType === 1) {
+      offset += 8;
+    } else if (wireType === 2) {
+      const length = decodeVarint(data, offset);
+      offset = length.next;
+      if (length.value > BigInt(data.length - offset)) throw new Error("Truncated protobuf group field");
+      offset += Number(length.value);
+    } else if (wireType === 5) {
+      offset += 4;
+    } else {
+      throw new Error("Unsupported protobuf wire type " + wireType + " inside group");
+    }
+    if (offset > data.length) throw new Error("Truncated protobuf group field");
+  }
+  throw new Error("Unterminated protobuf group for field " + expectedField);
+}
+
 export function decodeProtobuf(data: Uint8Array): ProtoFields {
   const fields: ProtoFields = new Map();
   let offset = 0;
@@ -78,6 +117,12 @@ export function decodeProtobuf(data: Uint8Array): ProtoFields {
       const size = Number(length.value);
       value = data.slice(offset, offset + size);
       offset += size;
+    } else if (wireType === 3) {
+      const group = readGroup(data, offset, fieldNumber);
+      value = group.bytes;
+      offset = group.next;
+    } else if (wireType === 4) {
+      throw new Error("Unexpected protobuf end group for field " + fieldNumber);
     } else if (wireType === 5) {
       if (offset + 4 > data.length) throw new Error("Truncated protobuf fixed32");
       value = data.slice(offset, offset + 4);
