@@ -183,7 +183,6 @@ async function providerJson(path: string, stage: string): Promise<any> {
 }
 
 async function discoverCatalog() {
-  const targetDates = warsawTodayAndTomorrow();
   const stats: Record<string, number> = {
     categories: 0, listed_events: 0, date_events: 0, doubles_skipped: 0,
     started_or_live_skipped: 0, events_eligible: 0, category_failures: 0,
@@ -203,7 +202,6 @@ async function discoverCatalog() {
         if (isDoubles(listed, names)) { stats.doubles_skipped++; continue; }
         const start = eventStart(listed);
         const date = start ? warsawDate(start) : null;
-        if (date && !targetDates.has(date)) continue;
         stats.date_events++;
         if ((start && start.getTime() <= Date.now()) || isLive(listed)) {
           stats.started_or_live_skipped++;
@@ -242,7 +240,6 @@ async function fetchDetails(discovered: any[]) {
         continue;
       }
       const eventDate = start ? warsawDate(start) : null;
-      if (!shouldIncludeEventDate(start, warsawTodayAndTomorrow())) continue;
       details.push({
         eventId, categoryId: item.category_id, event, names, start,
         eventDate, tournament: field(event, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName")
