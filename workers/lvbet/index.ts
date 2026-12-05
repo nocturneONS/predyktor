@@ -1,7 +1,8 @@
 import { Client } from "pg";
 import {
   collectGroupIds,
-  isUpcomingFixture,\n  matchRejectionReasons,
+  isUpcomingFixture,
+  matchRejectionReasons,
   normalizeMatch,
   parseMarkets,
   parseMatches,
