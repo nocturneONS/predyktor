@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeFieldString, encodeFieldVarint, encodeVarint } from "./protobuf";
-import { filterPrematch, normalizeBetclicMarkets, parseMatchesResponse, parseMatchMessage } from "./normalization";
+import { filterPrematch, normalizeBetclicMarkets, parseMatchesResponse, parseMatchMessage, inferCompetitionCategory, isAllowedTour } from "./normalization";
 
 function fieldBytes(field: number, data: Uint8Array): Uint8Array {
   return new Uint8Array([...encodeVarint((field << 3) | 2), ...encodeVarint(data.length), ...data]);
@@ -86,6 +86,13 @@ describe("Betclic response normalization", () => {
     expect(markets).toHaveLength(1);
     expect(markets[0].specifiers.line).toBe("4.5");
     expect(markets[0].outcomes).toHaveLength(2);
+  });
+
+  it("allows only ATP, WTA, WTA 125 and Challenger competition labels", () => {
+    const fixture = (competitionName: string) => ({ id: competitionName, name: "A - B", startDatetime: "2027-01-02T12:00:00Z", isLive: false, competitionId: null, competitionName, home: "A", away: "B", participants: ["A", "B"], raw: {} });
+    expect(["ATP Example", "WTA Example", "WTA 125 Example", "Nonthaburi Challenger"].map(name => inferCompetitionCategory(name))).toEqual(["ATP", "WTA", "WTA_125", "CHALLENGER"]);
+    expect(isAllowedTour(fixture("World Team Tennis"))).toBe(false);
+    expect(isAllowedTour(fixture("ITF M15 Example"))).toBe(false);
   });
 
   it("filters live, past and out-of-horizon matches", () => {
