@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import { filterApprovedMarkets } from "../shared/market-catalogue";
 
 interface Env {
   NEON_DATABASE_URL?: string;
@@ -117,7 +118,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "predyktor-public-api", status: "ok" });
     }
-    if (request.method !== "GET" || url.pathname !== "/odds") {
+    if (request.method !== "GET" || !["/odds", "/odds/catalogue"].includes(url.pathname)) {
       return json({ error: "not_found" }, 404);
     }
     if (!env.NEON_DATABASE_URL) {
@@ -126,6 +127,101 @@ export default {
 
     try {
       const sql = neon(env.NEON_DATABASE_URL);
+      if (url.pathname === "/odds/catalogue") {
+        const rows = await sql`
+          SELECT
+            e.id::text AS event_id,
+            e.scheduled_at AS event_start,
+            COALESCE(e.tournament_name, '') AS tournament_name,
+            COALESCE(e.competition_label, '') AS competition_label,
+            pa.display_name AS home_player,
+            pb.display_name AS away_player,
+            ep.provider,
+            ep.provider_event_id,
+            m.id::text AS market_id,
+            m.provider_market_id,
+            m.market_type_id,
+            m.market_name,
+            m.market_type_name,
+            m.market_kind,
+            m.specifiers,
+            o.provider_outcome_id,
+            o.outcome_name,
+            o.odds::double precision AS odds,
+            o.previous_odds::double precision AS previous_odds,
+            o.display_status,
+            o.updated_at
+          FROM tennis_events e
+          JOIN tennis_players pa ON pa.id = e.player_a_id
+          JOIN tennis_players pb ON pb.id = e.player_b_id
+          JOIN tennis_event_provider_ids ep ON ep.event_id = e.id
+          JOIN tennis_event_markets m ON m.event_provider_id = ep.id
+          LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id
+          WHERE e.scheduled_at > now()
+            AND COALESCE(e.status, 'scheduled') NOT IN ('live','in_progress','finished','completed')
+            AND ep.provider IN ('betfan','efortuna','lvbet','superbet','betclic','sts')
+          ORDER BY e.scheduled_at, ep.provider, m.market_name, m.provider_market_id
+        `;
+        const events = new Map<string, any>();
+        for (const row of rows as Array<Record<string, any>>) {
+          const eventId = String(row.event_id);
+          let event = events.get(eventId);
+          if (!event) {
+            const classification = inferAllowedTour({
+              tournament_name: String(row.tournament_name ?? ''),
+              competition_label: String(row.competition_label ?? ''),
+            });
+            if (!classification) continue;
+            event = {
+              event_id: eventId,
+              event_start: row.event_start,
+              event_name: String(row.home_player ?? '') + ' - ' + String(row.away_player ?? ''),
+              home_player: String(row.home_player ?? ''),
+              away_player: String(row.away_player ?? ''),
+              participants: [String(row.home_player ?? ''), String(row.away_player ?? '')],
+              tournament_name: String(row.tournament_name ?? ''),
+              competition_label: String(row.competition_label ?? ''),
+              ...classification,
+              category_name: classification.tour,
+              bookmakers: {},
+            };
+            events.set(eventId, event);
+          }
+          const provider = String(row.provider);
+          const bookmaker = event.bookmakers[provider] ?? (event.bookmakers[provider] = { markets: [] });
+          let market = bookmaker.markets.find((item: any) => item.id === String(row.provider_market_id));
+          if (!market) {
+            market = {
+              id: String(row.provider_market_id),
+              market_type_id: row.market_type_id == null ? null : String(row.market_type_id),
+              name: String(row.market_name ?? row.market_type_name ?? 'Market'),
+              label: row.market_type_name == null ? null : String(row.market_type_name),
+              kind: row.market_kind == null ? null : String(row.market_kind),
+              specifiers: row.specifiers && typeof row.specifiers === 'object' ? row.specifiers : {},
+              outcomes: [],
+            };
+            bookmaker.markets.push(market);
+          }
+          if (row.provider_outcome_id != null) {
+            market.outcomes.push({
+              id: String(row.provider_outcome_id),
+              name: String(row.outcome_name ?? ''),
+              odds: row.odds == null ? null : Number(row.odds),
+              previous_odds: row.previous_odds == null ? null : Number(row.previous_odds),
+              status: row.display_status == null ? null : String(row.display_status),
+              updated_at: row.updated_at ?? null,
+            });
+          }
+        }
+        const output = [...events.values()].flatMap((event) => {
+          for (const [provider, bookmaker] of Object.entries(event.bookmakers) as Array<[string, any]>) {
+            bookmaker.markets = filterApprovedMarkets(bookmaker.markets);
+            if (!bookmaker.markets.length) delete event.bookmakers[provider];
+          }
+          return Object.keys(event.bookmakers).length ? [event] : [];
+        }).sort((a, b) => new Date(a.event_start).getTime() - new Date(b.event_start).getTime());
+        return json({ generated_at: new Date().toISOString(), count: output.length, events: output });
+      }
       const [betfanRows, efortunaRows, lvbetRows, superbetRows, betclicRows] = await Promise.all([
         sql`
           SELECT
