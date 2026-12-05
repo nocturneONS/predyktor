@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   collectGroupIds,
   isUpcomingFixture,
-  matchRejectionReasons,\n  normalizeMatch,
+  matchRejectionReasons,
+  normalizeMatch,
   parseMarkets,
   parseMatches,
   parseSportsGroups,
