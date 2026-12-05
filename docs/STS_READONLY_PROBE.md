@@ -10,14 +10,18 @@ Verify from the Cloudflare Workers runtime whether STS accepts a short-lived Web
 
 - `GET /health` — public configuration status; does not contact STS.
 - `GET /probe?capture_seconds=8` — read-only upstream probe using standard Worker egress; requires `Authorization: Bearer <PROBE_TOKEN>`.
-- `GET /probe-vpc?capture_seconds=8` — same read-only probe routed through the existing PREDYKTOR Gateway VPC egress binding; requires the same bearer token.
+- `GET /probe-vpc?capture_seconds=8` — same index probe routed through the existing PREDYKTOR Gateway VPC egress binding; requires the same bearer token.
+- `GET /probe-events?event_ids=f3864378,f3916650&capture_seconds=8` — subscribes to 1–5 event-detail channels using the observed `f_f{event_id}_pl` channel naming; requires the bearer token.
+- `GET /probe-events-vpc?event_ids=f3864378&capture_seconds=8` — same event-detail probe through Gateway VPC egress.
+- Event IDs must include the leading `f` and match examples such as `f3864378`; the endpoint rejects malformed IDs and more than five IDs.
 - `capture_seconds` is an integer from 3 to 12. The probe also ends after 1.5 seconds without a new message.
 - At most eight frames are summarized. Each sample is truncated to 1,200 characters.
 
 ## Upstream protocol
 
 - WebSocket URL: `wss://www.sts.pl/sbk/api/sbk`
-- Subscription: `{"t":1,"u":[{"s":"i_pl","n":0}]}`
+- Index subscription: `{"t":1,"u":[{"s":"i_pl","n":0}]}`
+- Event-detail subscription observed in the supplied HAR: `{"t":1,"u":[{"s":"f_f3864378_pl","n":0}]}`. Multiple event channels are sent in the same `u` array.
 - Handshake headers mirrored from the successful Chrome capture: `Upgrade: websocket`, `Origin`, `Pragma: no-cache`, `Sec-GPC: 1`, and the observed Chrome `User-Agent`. The Workers runtime generates the handshake key, version, and negotiated extensions; the probe explicitly requests the WebSocket upgrade. The probe intentionally does not send `Referer`, `Accept`, or cookies because they were absent from the supplied successful browser request.
 
 The protocol shape and non-runtime-managed handshake headers are based on the supplied successful browser capture. Runtime connectivity from Cloudflare remains subject to verification.
@@ -48,7 +52,7 @@ Check health:
 curl -fsS https://predyktor-sts-probe.<account-subdomain>.workers.dev/health
 ```
 
-Run the probe without putting the token in shell history:
+Run the index or event-detail probe without putting the token in shell history:
 
 ```bash
 read -s PROBE_TOKEN
@@ -56,6 +60,8 @@ curl -fsS -H "Authorization: Bearer $PROBE_TOKEN" \
   "https://predyktor-sts-probe.<account-subdomain>.workers.dev/probe?capture_seconds=8"
 # Compare with Gateway VPC egress:
 # "https://predyktor-sts-probe.<account-subdomain>.workers.dev/probe-vpc?capture_seconds=8"
+# Test event details (replace with event IDs currently visible in the index):
+# "https://predyktor-sts-probe.<account-subdomain>.workers.dev/probe-events-vpc?event_ids=f3864378,f3916650&capture_seconds=8"
 unset PROBE_TOKEN
 ```
 
@@ -67,4 +73,4 @@ unset PROBE_TOKEN
 4. The Worker closes the socket after the bounded capture window.
 5. The response confirms `database_touched=false` and `writes_performed=false`.
 
-A successful probe only confirms index-channel connectivity. It does not yet prove event-detail subscriptions, complete market coverage, or the final ingestion design.
+A successful index probe confirms only index-channel connectivity. A successful event-detail probe confirms the requested event channels and the data returned during the bounded capture; it does not prove complete market coverage or the final ingestion design.
