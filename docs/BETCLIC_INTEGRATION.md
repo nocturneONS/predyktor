@@ -4,7 +4,7 @@
 
 The Betclic PL gRPC-Web client is implemented in TypeScript in `workers/betclic/`. A dedicated staging Worker has successfully reached `offering.begmedia.com`, discovered tennis events, fetched real match details, and decoded Polish market names, selections, and decimal odds.
 
-The first live market probe returned these category results for one ITF singles fixture:
+The latest staging run found 2 upcoming singles fixtures among 30 raw tennis records across 2 pages. It previewed Thomas Faurel–Geoffrey Blancaneaux (Chisinau 2 Challenger) before match start. The combined preview returned 27 normalized markets and 70 outcomes for that fixture. The category query results were:
 
 | Query | Markets | Selections |
 |---|---:|---:|
@@ -15,7 +15,7 @@ The first live market probe returned these category results for one ITF singles 
 
 The `ca_ten_top` query duplicated the default bundle, so it is not included in the production request set. Market categories are merged and duplicate markets are deduplicated. Totals and handicaps are split into line-specific markets so that their line can be stored in `specifiers`.
 
-The live test fixture had already started when it was inspected. The production discovery filter now excludes past-started and live matches; the staging preview can explicitly include past fixtures only for parser diagnostics. No odds were written during these tests.
+The production discovery filter excludes past-started and live matches. The staging workflow now verifies a future prematch fixture when one is available and falls back to a past fixture only for parser diagnostics. The staging `POST /sync` gate was also tested and returned `403 writes_disabled`; no odds or event rows were written.
 
 ## Protocol and Poland configuration
 
