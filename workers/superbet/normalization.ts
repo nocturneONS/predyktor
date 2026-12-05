@@ -217,3 +217,16 @@ export function parseMarkets(payload: unknown, eventId: string): SuperbetMarket[
 export function isAllowedCategoryName(value: unknown): boolean {
   return ALLOWED_CATEGORIES.has(String(value ?? "").trim().toLowerCase());
 }
+
+
+export function isValidSyncEventRef(value: unknown): value is Row {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const row = value as Row;
+  const id = String(row.event_id ?? "").trim();
+  const categoryId = String(row.category_id ?? "").trim();
+  const tournamentId = String(row.tournament_id ?? "").trim();
+  const categoryName = String(row.category_name ?? "").trim().toLowerCase();
+  const tournamentName = String(row.tournament_name ?? "").trim();
+  return /^\\d+$/.test(id) && /^\\d+$/.test(categoryId) && /^\\d+$/.test(tournamentId)
+    && isAllowedCategoryName(categoryName) && Boolean(tournamentName);
+}
