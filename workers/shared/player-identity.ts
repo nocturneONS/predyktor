@@ -3,7 +3,14 @@ import type { Client } from "pg";
 type Row = Record<string, any>;
 
 export function normalizePlayerIdentityName(value: unknown): string {
-  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+  const latinVariants: Record<string, string> = {
+    "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l",
+    "đ": "dj", "ð": "d", "þ": "th", "ı": "i", "ħ": "h", "ŋ": "n",
+  };
+  return String(value ?? "")
+    .replace(/[ßẞæÆœŒøØłŁđĐðÐþÞıİħĦŋŊ]/g, (char) =>
+      latinVariants[char] ?? latinVariants[char.toLowerCase()] ?? char)
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
@@ -116,10 +123,6 @@ export async function resolveCanonicalPlayer(
     else if (exactPlayers.length > 1) ambiguousCandidates = exactPlayers;
   }
 
-  if (input.createIfMissing === false && ambiguousCandidates.length) {
-    throw new Error(`Refusing ambiguous canonical ${provider} player identity for "${name}"`);
-  }
-
   if (!playerId && input.createIfMissing !== false) {
     const provisional = await client.query(
       `SELECT id FROM tennis_players
@@ -135,6 +138,17 @@ export async function resolveCanonicalPlayer(
     const reason = ambiguousCandidates.length
       ? "ambiguous canonical player match"
       : "no canonical player match";
+    await client.query(
+      `INSERT INTO tennis_player_identity_review
+       (observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context)
+       SELECT $1,$2,$3,$4,$5::jsonb,$6::jsonb
+       WHERE NOT EXISTS (
+         SELECT 1 FROM tennis_player_identity_review
+         WHERE provider=$3 AND normalized_name=$2 AND status='pending'
+       )`,
+      [name, normalized, provider, input.providerPlayerId ?? null,
+        JSON.stringify(ambiguousCandidates), JSON.stringify({ ...(input.sourceContext ?? {}), reason })],
+    );
     throw new Error(`Refusing to create a provisional ${provider} player identity for "${name}": ${reason}`);
   }
 
