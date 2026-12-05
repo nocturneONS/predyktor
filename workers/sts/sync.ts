@@ -1,12 +1,12 @@
 import type { Client } from "pg";
-import { normalizeName, type STSFixture, type STSMarket } from "./normalization";
+import { normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
 type Row = Record<string, any>;
 
 async function upsertPlayerAlias(client: Client, playerId: string, name: string, normalized: string): Promise<void> {
   await client.query(
     "INSERT INTO tennis_player_aliases(player_id,alias,normalized_alias,provider,alias_type,confidence,status) " +
-    "VALUES($1,$2,$3,'sts,'display_name',0.95,'confirmed') " +
+    "VALUES($1,$2,$3,'sts','display_name',0.95,'confirmed') " +
     "ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING",
     [playerId, name, normalized],
   );
@@ -26,14 +26,14 @@ async function resolvePlayer(client: Client, name: string, sourceContext: Row): 
   } else {
     const inserted = await client.query(
       "INSERT INTO tennis_players(display_name,normalized_name,metadata) VALUES($1,$2,$3::jsonb) RETURNING id",
-      [name, normalized, JSON.stringify({ provisional_identity: candidates.length > 1, source: "sts })],
+      [name, normalized, JSON.stringify({ provisional_identity: candidates.length > 1, source: "sts" })],
     );
     playerId = String(inserted.rows[0].id);
     if (candidates.length > 1) {
       await client.query(
         "INSERT INTO tennis_player_identity_review " +
         "(observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context) " +
-        "VALUES($1,$2,'sts,NULL,$3::jsonb,$4::jsonb)",
+        "VALUES($1,$2,'sts',NULL,$3::jsonb,$4::jsonb)",
         [name, normalized, JSON.stringify(candidates), JSON.stringify(sourceContext)],
       );
     }
@@ -97,8 +97,8 @@ const UPSERT_OUTCOMES_SQL = [
 
 export async function syncFixture(
   client: Client,
-  fixture: STSFixture,
-  markets: STSMarket[],
+  fixture: StsFixture,
+  markets: StsMarket[],
 ): Promise<Row> {
   if (!fixture?.id || fixture.participants.length !== 2) {
     throw new Error("Only two-participant STS singles fixtures are supported");
@@ -112,7 +112,7 @@ export async function syncFixture(
   const [playerA, playerB] = [homePlayer, awayPlayer].sort();
 
   const existing = await client.query(
-    "SELECT event_id FROM tennis_event_provider_ids WHERE provider='sts AND provider_event_id=$1",
+    "SELECT event_id FROM tennis_event_provider_ids WHERE provider='sts' AND provider_event_id=$1",
     [fixture.id],
   );
   let eventId: string;
@@ -132,7 +132,7 @@ export async function syncFixture(
         "INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata) " +
         "VALUES($1,$2,$3,$4,$5,'scheduled',$6::jsonb) RETURNING id",
         [playerA, playerB, scheduledAt, fixture.tournamentName, fixture.categoryName,
-          JSON.stringify({ source: "sts, event_name: fixture.name })],
+          JSON.stringify({ source: "sts", event_name: fixture.name })],
       );
       eventId = String(created.rows[0].id);
     }
@@ -141,7 +141,7 @@ export async function syncFixture(
   const providerEvent = await client.query(
     "INSERT INTO tennis_event_provider_ids " +
     "(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at) " +
-    "VALUES($1,'sts,$2,$3,$4,'https://superbet.pl/','player_pair_time',1.0,false,$5::jsonb,now()) " +
+    "VALUES($1,'sts',$2,$3,$4,'https://sts.pl/','player_pair_time',1.0,false,$5::jsonb,now()) " +
     "ON CONFLICT(provider,provider_event_id) DO UPDATE SET " +
     "last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id," +
     "provider_tournament_id=EXCLUDED.provider_tournament_id,source_url=EXCLUDED.source_url," +
@@ -197,7 +197,7 @@ export async function syncFixture(
     : { rowCount: 0 };
 
   return {
-    provider: "sts,
+    provider: "sts",
     provider_event_id: fixture.id,
     event_id: eventId,
     markets_saved: marketRows.length,
@@ -208,7 +208,7 @@ export async function syncFixture(
 
 export async function syncFixtures(
   client: Client,
-  fixtures: Array<{ fixture: STSFixture; markets: STSMarket[] }>,
+  fixtures: Array<{ fixture: StsFixture; markets: StsMarket[] }>,
 ): Promise<Row[]> {
   const results: Row[] = [];
   for (const item of fixtures) {
