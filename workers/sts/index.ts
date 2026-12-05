@@ -143,11 +143,15 @@ export default {
         return json({ provider: "sts", discovered: events.length, events: events.map(f => ({ event_id: f.id, start: f.startDatetime, name: f.name, home: f.home, away: f.away, category_id: f.categoryId, category_name: f.categoryName, tournament_id: f.tournamentId, tournament_name: f.tournamentName })) });
       } catch (error) { return json({ error: error instanceof Error ? error.message : String(error) }, 502); }
     }
-    if ((url.pathname === "/preview" || url.pathname === "/sync") && request.method === "POST") {
-      if (!auth(request, env)) return json({ error: "unauthorized" }, 401);
+    if ((url.pathname === "/preview" && (request.method === "GET" || request.method === "POST")) || (url.pathname === "/sync" && request.method === "POST")) {
+      if (request.method === "POST" && !auth(request, env)) return json({ error: "unauthorized" }, 401);
       let body: Row = {};
-      try { body = obj(await request.json()); } catch { return json({ error: "invalid_json" }, 400); }
-      const ids = Array.isArray(body.event_ids) ? body.event_ids.map(String) : [];
+      if (request.method === "POST") {
+        try { body = obj(await request.json()); } catch { return json({ error: "invalid_json" }, 400); }
+      }
+      const ids = request.method === "GET"
+        ? (url.searchParams.get("event_ids") ?? "").split(",").map(x => x.trim()).filter(Boolean)
+        : (Array.isArray(body.event_ids) ? body.event_ids.map(String) : []);
       if (url.pathname === "/sync" && (env.STS_ENABLED !== "true" || env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true")) return json({ error: "writes_disabled", provider: "sts" }, 403);
       try {
         const discovered = ids.length ? ids : (await discover(env, 48)).slice(0, MAX_EVENTS).map(f => f.id);
