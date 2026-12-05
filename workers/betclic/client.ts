@@ -1,5 +1,5 @@
 import {
-  assertGrpcStatus, encodeFieldString, encodeFieldVarint, grpcFrame, parseGrpcFrames,
+  assertGrpcStatus, concatBytes, encodeFieldString, encodeFieldVarint, grpcFrame, parseGrpcFrames,
   type GrpcFrame,
 } from "./protobuf";
 import {
@@ -54,6 +54,44 @@ function requestHeaders(env: BetclicEnv): Headers {
   return headers;
 }
 
+async function readGrpcResponse(response: Response): Promise<GrpcFrame[]> {
+  const reader = response.body?.getReader();
+  if (!reader) return parseGrpcFrames(new Uint8Array(await response.arrayBuffer()));
+
+  let pending = new Uint8Array(0);
+  const frames: GrpcFrame[] = [];
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      if (result.value?.length) pending = concatBytes(pending, result.value);
+
+      while (pending.length >= 5) {
+        const length = new DataView(pending.buffer, pending.byteOffset + 1, 4).getUint32(0, false);
+        if (pending.length < 5 + length) break;
+        const frame: GrpcFrame = {
+          flags: pending[0],
+          data: pending.slice(5, 5 + length),
+        };
+        frames.push(frame);
+        pending = pending.slice(5 + length);
+        if ((frame.flags & 0x80) !== 0) break;
+      }
+
+      // These MatchService methods keep a notification stream open after the
+      // initial state frame. We only need the initial snapshot, so cancel the
+      // stream as soon as at least one complete data frame has arrived.
+      if (frames.some(frame => (frame.flags & 0x80) === 0)) break;
+      if (frames.some(frame => (frame.flags & 0x80) !== 0)) break;
+    }
+  } finally {
+    try { await reader.cancel(); } catch { /* stream may already be closed */ }
+  }
+
+  if (!frames.length) throw new Error("Betclic gRPC-Web stream closed before its first frame");
+  return frames;
+}
+
 async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): Promise<GrpcFrame[]> {
   const framed = grpcFrame(payload);
   const requestBody = new ArrayBuffer(framed.length);
@@ -62,15 +100,14 @@ async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): P
     method: "POST",
     headers: requestHeaders(env),
     body: requestBody,
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(25_000),
   });
-  const raw = new Uint8Array(await response.arrayBuffer());
   if (!response.ok) {
+    const errorBody = await response.text();
     const diagnosticHeaders = Object.fromEntries(["server", "via", "x-cache", "x-amz-cf-pop", "x-amz-cf-id", "x-correlation-id"].map(name => [name, response.headers.get(name)]).filter((entry) => entry[1] !== null));
-    throw new Error("Betclic " + method + " returned HTTP " + response.status + "; headers=" + JSON.stringify(diagnosticHeaders) + "; body=" + new TextDecoder().decode(raw.slice(0, 1200)));
+    throw new Error("Betclic " + method + " returned HTTP " + response.status + "; headers=" + JSON.stringify(diagnosticHeaders) + "; body=" + errorBody.slice(0, 1200));
   }
-  if (!raw.length) throw new Error("Betclic " + method + " returned an empty gRPC-Web body");
-  const frames = parseGrpcFrames(raw);
+  const frames = await readGrpcResponse(response);
   assertGrpcStatus(frames);
   return frames;
 }
