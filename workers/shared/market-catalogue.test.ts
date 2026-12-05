@@ -26,6 +26,12 @@ describe("approved odds market catalogue", () => {
     }
   });
 
+  it("supports configurable inclusive Total Games odds bounds", () => {
+    const market = { name: "Total Games", specifiers: { line: "22.5" }, outcomes: [{ name: "Over", odds: 1.8 }, { name: "Under", odds: 2.2 }] };
+    expect(classifyApprovedMarket(market, { minTotalGamesOdds: 1.8, maxTotalGamesOdds: 2.2 })).toBe("total_games");
+    expect(classifyApprovedMarket(market, { minTotalGamesOdds: 1.81, maxTotalGamesOdds: 2.2 })).toBeNull();
+  });
+
   it("rejects a total games line when either side is absent or outside the odds band", () => {
     const base = { name: "Total Games", specifiers: { line: "22.5" } };
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 1.8 }] })).toBeNull();
