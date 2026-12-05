@@ -21,9 +21,17 @@ describe("STS tennis normalization", () => {
     expect(fixture?.categoryName).toBe("CHALLENGER");
     expect(normalizeStsFixture({ sportId: 3, categoryId: 77, tournamentId: 1, eventId: "f3864378", event: {}, now: 0 })).toBeNull();
   });
-  it("joins prices by market and outcome ids and excludes outright market", () => {
-    const markets = parseStsMarkets({ m: { "259": { n: "Zwycięzca meczu" }, "1240": { n: "Zwycięzca turnieju" } }, P: { p1: { f: "f3864378", m: "259", l: "0", o: "1", O: 1.8, on: "Player A" }, p2: { f: "f3864378", m: "259", l: "0", o: "2", O: 2.1, on: "Player B" }, p3: { f: "f3864378", m: "1240", l: "0", o: "3", O: 12 } } }, "f3864378");
+  it("parses the actual nested STS detail shape and excludes outright market 1240", () => {
+    const frame = {
+      B: { S: { "3": { m: { "259": { n: "Zwycięzca meczu" }, "1240": { n: "Zwycięzca turnieju" } }, C: { "2": { T: { "1730": { n: "Australian Open", FX: { f3864378: { pr: { t: "2027-01-18T10:00:00Z" } } } } } } } } },
+      P: { p1: { f: "f3864378", m: { "259": { l: { "line1": { n: "Zwycięzca", o: { "1": { n: "Player A", O: 1.8 }, "2": { n: "Player B", O: 2.1 } } } } }, "1240": { l: { "line2": { o: { "1": { n: "Player A", O: 12 } } } } } } } }
+    };
+    const markets = parseStsMarkets(frame, "f3864378");
     expect(markets).toHaveLength(1);
+    expect(markets[0].marketTypeId).toBe("259");
     expect(markets[0].outcomes.map(x => x.odds)).toEqual([1.8, 2.1]);
+    expect(markets[0].outcomes.map(x => x.name)).toEqual(["Player A", "Player B"]);
+    const fixtureRef = normalizeStsFixture({ sportId: 3, categoryId: 2, tournamentId: 1730, eventId: "f3864378", event: { pr: { t: "2027-01-18T10:00:00Z" } }, now: Date.parse("2027-01-17T00:00:00Z"), allowMissingParticipants: true });
+    expect(fixtureRef?.participants).toEqual([]);
   });
 });
