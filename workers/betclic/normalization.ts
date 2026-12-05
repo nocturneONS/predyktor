@@ -194,6 +194,114 @@ function extractSelections(marketData: Uint8Array, depth = 0, context = "market"
   return [...new Map(result.map(selection => [selection.id, selection])).values()];
 }
 
+function marketIdentity(name: string, outcomes: BetclicSelection[]): { id: string; kind: string; specifiers: Row } {
+  const key = slug(name);
+  if (key === "zwyciezca-meczu") return { id: "match_winner", kind: "winner", specifiers: {} };
+  if (key === "aczna-liczba-gemow" || key === "laczna-liczba-gemow") return { id: "total_games", kind: "total", specifiers: {} };
+  if (key.includes("suma-gemow")) {
+    return { id: "player_total_games", kind: "player_total", specifiers: { player: name.replace(/\\s+suma gemów$/i, "").trim() } };
+  }
+  if (key.includes("parzysta-nieparzysta")) return { id: "total_games_odd_even", kind: "odd_even", specifiers: {} };
+  if (key === "handicap-w-gemach") return { id: "games_handicap", kind: "handicap", specifiers: {} };
+  if (key === "handicap-setowy") return { id: "sets_handicap", kind: "handicap", specifiers: {} };
+  if (key === "wynik-w-setach") return { id: "exact_set_score", kind: "correct_score", specifiers: {} };
+  if (key === "zwyciezca-seta") return { id: "set_winner", kind: "winner", specifiers: {} };
+  if (key === "liczba-setow") {
+    const hasLine = outcomes.some(outcome => /^(powyżej|poniżej)\\s+\\d+(?:[,.]\\d+)?$/i.test(outcome.name));
+    return { id: hasLine ? "total_sets" : "total_sets_exact", kind: hasLine ? "total" : "result", specifiers: {} };
+  }
+  if (key.startsWith("dok-adny-wynik") || key.startsWith("dokladny-wynik")) return { id: "set_correct_score", kind: "correct_score", specifiers: {} };
+  if (key.includes("wygra") && key.includes("zwyciezca-meczu")) return { id: "set_match_winner_combo", kind: "combination", specifiers: {} };
+  if (key.endsWith("wygra-seta")) {
+    return { id: "player_to_win_set", kind: "player_prop", specifiers: { player: name.replace(/\\s+wygra seta$/i, "").trim() } };
+  }
+  return { id: "other:" + key, kind: "other", specifiers: {} };
+}
+
+function splitLineMarket(market: BetclicMarket): BetclicMarket[] {
+  const totalTypes = new Set(["total_games", "player_total_games", "total_sets"]);
+  const handicapTypes = new Set(["games_handicap", "sets_handicap"]);
+  const groups = new Map<string, BetclicSelection[]>();
+
+  if (totalTypes.has(market.marketTypeId)) {
+    for (const outcome of market.outcomes) {
+      const match = /^(Powyżej|Poniżej)\\s+(\\d+(?:[,.]\\d+)?)$/i.exec(outcome.name);
+      if (!match) continue;
+      const line = String(Number(match[2].replace(",", ".")));
+      const bucket = groups.get(line) ?? [];
+      bucket.push(outcome);
+      groups.set(line, bucket);
+    }
+  } else if (handicapTypes.has(market.marketTypeId)) {
+    for (const outcome of market.outcomes) {
+      const match = /^(.+?)\\s*\\(([+-]?\\d+(?:[,.]\\d+)?)\\)$/.exec(outcome.name);
+      if (!match) continue;
+      const line = String(Math.abs(Number(match[2].replace(",", "."))));
+      const bucket = groups.get(line) ?? [];
+      bucket.push(outcome);
+      groups.set(line, bucket);
+    }
+  }
+
+  if (!groups.size) return [market];
+  return [...groups.entries()].map(([line, outcomes]) => ({
+    ...market,
+    id: market.id + ":line=" + line,
+    specifiers: { ...market.specifiers, line },
+    outcomes,
+    raw: { ...market.raw, line },
+  }));
+}
+
+export function normalizeBetclicMarkets(results: BetclicDetailResult[]): BetclicMarket[] {
+  const merged = new Map<string, BetclicMarket>();
+  for (const result of results) {
+    if (result.error) throw new Error("Betclic market category " + result.marketCode + " failed: " + result.error);
+    for (const source of result.markets) {
+      for (const market of splitLineMarket(source)) {
+        const line = typeof market.specifiers.line === "string" ? market.specifiers.line : null;
+        const outcomeSignature = market.outcomes.map(outcome => outcome.id).sort().join(",");
+        const stableId = "betclic:" + market.marketTypeId + ":" + slug(market.name) + ":" + (line ? "line=" + line : outcomeSignature || "default");
+        const requestedCodes = Array.isArray(market.specifiers.requested_market_codes)
+          ? market.specifiers.requested_market_codes.map(String)
+          : [result.marketCode];
+        const normalized: BetclicMarket = {
+          ...market,
+          id: stableId,
+          specifiers: { ...market.specifiers, requested_market_codes: [...new Set([...requestedCodes, result.marketCode])] },
+          raw: { ...market.raw, source_market_id: source.id, source_market_code: result.marketCode },
+        };
+        const previous = merged.get(stableId);
+        if (!previous) {
+          merged.set(stableId, normalized);
+          continue;
+        }
+        const outcomes = new Map(previous.outcomes.map(outcome => [outcome.id, outcome]));
+        for (const outcome of normalized.outcomes) {
+          const existing = outcomes.get(outcome.id);
+          if (!existing || (existing.odds === null && outcome.odds !== null)) outcomes.set(outcome.id, outcome);
+        }
+        merged.set(stableId, {
+          ...previous,
+          specifiers: {
+            ...previous.specifiers,
+            requested_market_codes: [...new Set([
+              ...(Array.isArray(previous.specifiers.requested_market_codes) ? previous.specifiers.requested_market_codes.map(String) : []),
+              result.marketCode,
+            ])],
+          },
+          outcomes: [...outcomes.values()],
+          raw: { ...previous.raw, merged_source_market_codes: [...new Set([
+            ...(Array.isArray(previous.raw.merged_source_market_codes) ? previous.raw.merged_source_market_codes.map(String) : []),
+            result.marketCode,
+          ])] },
+        });
+      }
+    }
+  }
+  return [...merged.values()];
+}
+
 export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCode: string): BetclicMarket[] {
   const markets = new Map<string, BetclicMarket>();
   let firstDecodeError: string | null = null;
@@ -232,6 +340,7 @@ export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCod
             }
             if (!selections.length) continue;
             const marketId = requestedMarketCode + ":" + String(index++) + ":" + slug(name);
+            const identity = marketIdentity(name, selections);
             const suspended = integer(marketFields, 9) === 3;
             const outcomes = selections.map(selection => ({
               ...selection,
@@ -240,11 +349,11 @@ export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCod
             }));
             markets.set(marketId, {
               id: marketId,
-              marketTypeId: requestedMarketCode,
+              marketTypeId: identity.id,
               name,
               label: name,
-              kind: null,
-              specifiers: { requested_market_code: requestedMarketCode },
+              kind: identity.kind,
+              specifiers: { requested_market_code: requestedMarketCode, ...identity.specifiers },
               outcomes,
               raw: { requested_market_code: requestedMarketCode, source_market_name: name },
             });
