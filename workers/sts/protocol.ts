@@ -20,6 +20,7 @@ export function buildIndexSubscription(): string {
  */
 export function buildStsHandshakeHeaders(userAgent: string): Record<string, string> {
   return {
+    Upgrade: "websocket",
     Origin: "https://www.sts.pl",
     Pragma: "no-cache",
     "Sec-GPC": "1",
