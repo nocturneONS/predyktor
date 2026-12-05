@@ -230,6 +230,6 @@ export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizo
   const horizon = Math.max(1, Math.min(168, horizonHours)) * 60 * 60 * 1000;
   return matches.filter(match => {
     const start = Date.parse(match.startDatetime);
-    return !match.isLive && start >= now - 30 * 60 * 1000 && start <= now + horizon;
+    return !match.isLive && start >= now && start <= now + horizon;
   }).sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
 }
