@@ -209,9 +209,10 @@ export default {
             JOIN tennis_events AS e ON e.id = ep.event_id
             JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
             WHERE ep.provider = 'superbet'
-              AND e.scheduled_at >= now()
+              AND e.scheduled_at >= now() - interval '24 hours'
+              AND e.scheduled_at <= now() + interval '48 hours'
               AND lower(concat_ws(' ', m.market_name, m.market_type_name))
-                ~ '(match winner|winner of (the )?match|zwyci[eę]zca meczu|wynik meczu|zwyci[eę]zca spotkania)'
+                ~ '(match winner|winner of (the )?match|zwyci[eę]zca|wynik meczu)'
           )
           SELECT
               c.event_id::text AS event_id,
