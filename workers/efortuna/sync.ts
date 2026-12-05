@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { resolveCanonicalPlayer } from "../shared/player-identity";
 
 type Row = Record<string, any>;
 type Participant = string | Row;
@@ -29,79 +30,16 @@ export function numericOdds(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-async function upsertPlayerAliases(client: Client, playerId: string, name: string, normalized: string, slug: string | null): Promise<void> {
-  await client.query(
-    `INSERT INTO tennis_player_aliases(player_id,alias,normalized_alias,provider,alias_type,confidence,status)
-     VALUES($1,$2,$3,'efortuna','display_name',0.95,'confirmed')
-     ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
-    [playerId, name, normalized],
-  );
-  if (slug) {
-    const slugNorm = normalizeName(slug.replace(/-/g, " "));
-    if (slugNorm) await client.query(
-      `INSERT INTO tennis_player_aliases(player_id,alias,normalized_alias,provider,alias_type,confidence,status)
-       VALUES($1,$2,$3,'efortuna','slug',0.95,'confirmed')
-       ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
-      [playerId, slug, slugNorm],
-    );
-  }
-}
-
 async function resolvePlayer(client: Client, participant: Participant): Promise<string> {
   const fields = participantFields(participant);
-  const normalized = normalizeName(fields.name);
-  if (!fields.name || !normalized) throw new Error("Fixture participant has no usable name");
-
-  if (fields.providerId) {
-    const linked = await client.query(
-      "SELECT player_id FROM tennis_player_provider_ids WHERE provider='efortuna' AND provider_player_id=$1",
-      [fields.providerId],
-    );
-    if (linked.rowCount) {
-      const playerId = String(linked.rows[0].player_id);
-      await client.query(
-        "UPDATE tennis_player_provider_ids SET last_seen_at=now(),provider_name=COALESCE($2,provider_name),provider_slug=COALESCE($3,provider_slug),metadata=CASE WHEN $4::jsonb='{}'::jsonb THEN metadata ELSE $4::jsonb END WHERE provider='efortuna' AND provider_player_id=$1",
-        [fields.providerId, fields.name || null, fields.slug, JSON.stringify(participant)],
-      );
-      await upsertPlayerAliases(client, playerId, fields.name, normalized, fields.slug);
-      return playerId;
-    }
-  }
-
-  const aliases = await client.query(
-    "SELECT DISTINCT player_id FROM tennis_player_aliases WHERE normalized_alias=$1 AND status='confirmed'",
-    [normalized],
-  );
-  const candidates = aliases.rows.map((r: Row) => String(r.player_id));
-  let playerId: string;
-  if (candidates.length === 1) {
-    playerId = candidates[0];
-  } else {
-    const inserted = await client.query(
-      "INSERT INTO tennis_players(display_name,normalized_name,metadata) VALUES($1,$2,$3::jsonb) RETURNING id",
-      [fields.name, normalized, JSON.stringify({ provisional_identity: candidates.length > 1 })],
-    );
-    playerId = String(inserted.rows[0].id);
-    if (candidates.length > 1) {
-      await client.query(
-        "INSERT INTO tennis_player_identity_review(observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context) VALUES($1,$2,'efortuna',$3,$4::jsonb,$5::jsonb)",
-        [fields.name, normalized, fields.providerId, JSON.stringify(candidates), JSON.stringify(participant)],
-      );
-    }
-  }
-
-  if (fields.providerId) {
-    const linked = await client.query(
-      `INSERT INTO tennis_player_provider_ids(player_id,provider,provider_player_id,provider_name,provider_slug,metadata)
-       VALUES($1,'efortuna',$2,$3,$4,$5::jsonb)
-       ON CONFLICT(provider,provider_player_id) DO UPDATE SET last_seen_at=now()
-       RETURNING player_id`,
-      [playerId, fields.providerId, fields.name, fields.slug, JSON.stringify(participant)],
-    );
-    playerId = String(linked.rows[0].player_id);
-  }
-  await upsertPlayerAliases(client, playerId, fields.name, normalized, fields.slug);
-  return playerId;
+  return resolveCanonicalPlayer(client, {
+    name: fields.name,
+    provider: "efortuna",
+    providerPlayerId: fields.providerId,
+    providerName: fields.name,
+    providerSlug: fields.slug,
+    sourceContext: typeof participant === "object" ? participant : { name: fields.name },
+  });
 }
 
 export async function syncFixture(client: Client, fixture: Fixture, markets: Market[]): Promise<Row> {
