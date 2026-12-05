@@ -15,6 +15,7 @@ binding = "ODDS_AGGREGATION"
 class_name = "OddsAggregationWorkflow"
 
 [vars]
+# STS and Betclic are always dispatched by the workflow; no enable flags are used.
 ENABLE_WRITES = "true"
 BETFAN_WORKER_URL = "https://predyktor-betfan-ingest.psz3ola4.workers.dev"
 EFORTUNA_WORKER_URL = "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev"
