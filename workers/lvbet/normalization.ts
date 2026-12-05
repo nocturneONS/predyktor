@@ -159,6 +159,20 @@ export function parseMarkets(payload: unknown, matchId: string): LvbetMarket[] {
   }).filter((market): market is LvbetMarket => market !== null);
 }
 
+export function isAllowedLvbetCompetition(categoryName: unknown, tournamentName: unknown): boolean {
+  const normalize = (value: unknown) => String(value ?? "").normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ").trim();
+  const category = normalize(categoryName);
+  const tournament = normalize(tournamentName);
+  const allowedCategories = new Set(["atp", "wta", "wta 125", "wta125", "wta 125 x", "wta 125x", "challenger", "atp challenger", "atp challenger tour"]);
+  if (allowedCategories.has(category)) return true;
+  if (/(^| )challenger( |$)/.test(tournament) || tournament.startsWith("m atp chall")) return true;
+  if (/^(wta|k wta)( |$)/.test(tournament) || tournament.startsWith("k wta ")) return true;
+  if (/^atp( |$)/.test(tournament)) return true;
+  return false;
+}
+
 export function isUpcomingFixture(fixture: LvbetFixture, now = Date.now(), horizonMs = 48 * 60 * 60 * 1000): boolean {
   const start = new Date(fixture.startDatetime).getTime();
   return Number.isFinite(start) && start > now && start <= now + horizonMs;

@@ -9,6 +9,10 @@ interface OddsEvent {
   event_start: string;
   event_name: string;
   tournament_name: string;
+  competition_label: string;
+  tour?: string;
+  category_id?: number;
+  category_name?: string;
   home_player: string;
   away_player: string;
   odds: Record<string, {
@@ -34,6 +38,34 @@ function json(body: unknown, status = 200): Response {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "public, max-age=30, stale-while-revalidate=60",
     },
+  });
+}
+
+function inferAllowedTour(event: Pick<OddsEvent, "tournament_name" | "competition_label">): { tour: string; category_id: number } | null {
+  const normalize = (value: unknown) => String(value ?? "").normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ").trim();
+  const tournament = normalize(event.tournament_name);
+  const label = normalize(event.competition_label);
+  let tour: string | null = null;
+  if (tournament.includes("challenger") || tournament.startsWith("m atp chall")) tour = "CHALLENGER";
+  else if (tournament.includes("wta 125") || tournament.startsWith("k wta")) tour = "WTA_125";
+  else if (/^wta( |$)/.test(tournament)) tour = "WTA";
+  else if (/^atp( |$)/.test(tournament)) tour = "ATP";
+  else if (label.includes("challenger")) tour = "CHALLENGER";
+  else if (["wta 125", "wta 125 x", "wta 125x", "wta125", "wta 125 k"].includes(label)) tour = "WTA_125";
+  else if (label === "wta") tour = "WTA";
+  else if (label === "atp") tour = "ATP";
+  if (!tour) return null;
+  const category_id = tour === "CHALLENGER" ? 210 : tour === "WTA_125" ? 1238 : tour === "WTA" ? 399 : 396;
+  return { tour, category_id };
+}
+
+function normalizeProviderRows(rows: OddsEvent[]): OddsEvent[] {
+  return rows.flatMap((row) => {
+    if (!row.home_player || !row.away_player) return [];
+    const classification = inferAllowedTour(row);
+    return classification ? [{ ...row, ...classification, category_name: classification.tour }] : [];
   });
 }
 
@@ -88,6 +120,7 @@ export default {
                    WHERE participant->>'type' = 'AWAY' LIMIT 1), ''
               ) AS away_player,
               COALESCE(e.tournament_name, '') AS tournament_name,
+               COALESCE(e.competition_label, '') AS competition_label,
               jsonb_object_agg(
                   o.outcome_name,
                   jsonb_build_object(
@@ -135,6 +168,7 @@ export default {
               COALESCE(ep.raw_payload->'home'->>0, '') AS home_player,
               COALESCE(ep.raw_payload->'away'->>0, '') AS away_player,
               COALESCE(e.tournament_name, '') AS tournament_name,
+               COALESCE(e.competition_label, '') AS competition_label,
               jsonb_object_agg(
                   CASE
                       WHEN lower(trim(o.outcome_name)) = lower(trim(ep.raw_payload->'home'->>0)) THEN '1'
@@ -194,6 +228,7 @@ export default {
                 COALESCE(btrim(split_part(ep.raw_payload->>'event_name', '·', 1)), '') AS home_player,
                 COALESCE(btrim(split_part(ep.raw_payload->>'event_name', '·', 2)), '') AS away_player,
                 COALESCE(e.tournament_name, '') AS tournament_name,
+               COALESCE(e.competition_label, '') AS competition_label,
                 m.id AS market_id,
                 ROW_NUMBER() OVER (
                     PARTITION BY e.id
@@ -225,6 +260,7 @@ export default {
               c.home_player,
               c.away_player,
               c.tournament_name,
+              c.competition_label,
               jsonb_object_agg(
                   CASE
                       WHEN c.home_player <> ''
@@ -269,7 +305,7 @@ export default {
                 lower(trim(c.home_player)),
                 lower(trim(c.away_player))
             )
-          GROUP BY c.event_id, c.event_start, c.home_player, c.away_player, c.tournament_name
+          GROUP BY c.event_id, c.event_start, c.home_player, c.away_player, c.tournament_name, c.competition_label
           HAVING COUNT(DISTINCT lower(trim(o.outcome_name))) = 2
           ORDER BY c.event_start
           LIMIT 500
@@ -283,6 +319,7 @@ export default {
               COALESCE(ep.raw_payload->>'home', '') AS home_player,
               COALESCE(ep.raw_payload->>'away', '') AS away_player,
               COALESCE(e.tournament_name, '') AS tournament_name,
+               COALESCE(e.competition_label, '') AS competition_label,
               jsonb_object_agg(
                   CASE
                       WHEN lower(trim(o.outcome_name)) = lower(trim(ep.raw_payload->>'home')) THEN '1'
@@ -346,6 +383,7 @@ export default {
             COALESCE(ep.raw_payload->'participants'->0->>'name', '') AS home_player,
             COALESCE(ep.raw_payload->'participants'->1->>'name', '') AS away_player,
             COALESCE(e.tournament_name, '') AS tournament_name,
+               COALESCE(e.competition_label, '') AS competition_label,
             jsonb_object_agg(
                 CASE
                     WHEN lower(trim(o.outcome_name)) =
@@ -412,6 +450,7 @@ export default {
             COALESCE(ep.raw_payload->'H'->>'n', '') AS home_player,
             COALESCE(ep.raw_payload->'A'->>'n', '') AS away_player,
             COALESCE(e.tournament_name, '') AS tournament_name,
+               COALESCE(e.competition_label, '') AS competition_label,
             jsonb_object_agg(
                 CASE WHEN lower(trim(o.outcome_name)) = lower(trim(ep.raw_payload->'H'->>'n')) THEN '1' ELSE '2' END,
                 jsonb_build_object(
@@ -450,24 +489,12 @@ export default {
         return [];
       });
 
-      const efortuna = (efortunaRows as unknown as OddsEvent[]).filter(
-        (row) => row.home_player && row.away_player,
-      );
-      const lvbet = (lvbetRows as unknown as OddsEvent[]).filter(
-        (row) => row.home_player && row.away_player,
-      );
-      const superbet = (superbetRows as unknown as OddsEvent[]).filter(
-        (row) => row.home_player && row.away_player,
-      );
-      const betclic = (betclicRows as unknown as OddsEvent[]).filter(
-        (row) => row.home_player && row.away_player,
-      );
-      const iforbet = (iforbetRows as unknown as OddsEvent[]).filter(
-        (row) => row.home_player && row.away_player,
-      );
-      const sts = (stsRows as unknown as OddsEvent[]).filter(
-        (row) => row.home_player && row.away_player,
-      );
+      const efortuna = normalizeProviderRows(efortunaRows as unknown as OddsEvent[]);
+      const lvbet = normalizeProviderRows(lvbetRows as unknown as OddsEvent[]);
+      const superbet = normalizeProviderRows(superbetRows as unknown as OddsEvent[]);
+      const betclic = normalizeProviderRows(betclicRows as unknown as OddsEvent[]);
+      const iforbet = normalizeProviderRows(iforbetRows as unknown as OddsEvent[]);
+      const sts = normalizeProviderRows(stsRows as unknown as OddsEvent[]);
 
       const betfan = (betfanRows as unknown as Array<{ provider_event_id: string; canonical_event_id: string; event_start: string }>)
         .filter((row) => row.provider_event_id && row.canonical_event_id);
