@@ -23,6 +23,12 @@ export interface BetclicDetailResult {
   marketCode: string;
   markets: BetclicMarket[];
   error?: string;
+  diagnostics?: { frameFlags: number[]; frameLengths: number[]; grpcEncoding: string | null };
+}
+
+interface BetclicGrpcResponse {
+  frames: GrpcFrame[];
+  grpcEncoding: string | null;
 }
 
 function requestHeaders(env: BetclicEnv): Headers {
@@ -92,7 +98,27 @@ export async function readGrpcResponse(response: Response): Promise<GrpcFrame[]>
   return frames;
 }
 
-async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): Promise<GrpcFrame[]> {
+export async function decompressGrpcFrames(frames: GrpcFrame[], encoding: string | null): Promise<GrpcFrame[]> {
+  const normalized = encoding?.toLowerCase() ?? null;
+  const output: GrpcFrame[] = [];
+  for (const frame of frames) {
+    if ((frame.flags & 0x01) === 0 || (frame.flags & 0x80) !== 0) {
+      output.push(frame);
+      continue;
+    }
+    if (normalized !== "gzip" && normalized !== "deflate") {
+      throw new Error("Compressed gRPC-Web frame without supported grpc-encoding: " + String(encoding));
+    }
+    const input = new ArrayBuffer(frame.data.length);
+    new Uint8Array(input).set(frame.data);
+    const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream(normalized));
+    const data = new Uint8Array(await new Response(stream).arrayBuffer());
+    output.push({ flags: frame.flags & ~0x01, data });
+  }
+  return output;
+}
+
+async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): Promise<BetclicGrpcResponse> {
   const framed = grpcFrame(payload);
   const requestBody = new ArrayBuffer(framed.length);
   new Uint8Array(requestBody).set(framed);
@@ -107,9 +133,10 @@ async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): P
     const diagnosticHeaders = Object.fromEntries(["server", "via", "x-cache", "x-amz-cf-pop", "x-amz-cf-id", "x-correlation-id"].map(name => [name, response.headers.get(name)]).filter((entry) => entry[1] !== null));
     throw new Error("Betclic " + method + " returned HTTP " + response.status + "; headers=" + JSON.stringify(diagnosticHeaders) + "; body=" + errorBody.slice(0, 1200));
   }
-  const frames = await readGrpcResponse(response);
+  const grpcEncoding = response.headers.get("grpc-encoding");
+  const frames = await decompressGrpcFrames(await readGrpcResponse(response), grpcEncoding);
   assertGrpcStatus(frames);
-  return frames;
+  return { frames, grpcEncoding };
 }
 
 async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matches: BetclicMatch[]; total: number | null }> {
@@ -120,8 +147,8 @@ async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matche
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []),
     ...encodeFieldVarint(5, PAGE_SIZE),
   ]);
-  const frames = await postGrpc(env, "GetMatchesBySportWithNotifications", payload);
-  return parseMatchesResponse(frames);
+  const response = await postGrpc(env, "GetMatchesBySportWithNotifications", payload);
+  return parseMatchesResponse(response.frames);
 }
 
 export async function discoverMatches(
@@ -159,17 +186,28 @@ export async function fetchMatchMarkets(
     const payload = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
     let offset = 0;
     for (const part of parts) { payload.set(part, offset); offset += part.length; }
+    let grpcResponse: BetclicGrpcResponse | undefined;
     try {
-      const frames = await postGrpc(env, "GetMatchWithNotification", payload);
+      grpcResponse = await postGrpc(env, "GetMatchWithNotification", payload);
       results.push({
         marketCode: code ?? "default",
-        markets: parseMatchDetailResponse(frames, code ?? "default"),
+        markets: parseMatchDetailResponse(grpcResponse.frames, code ?? "default"),
+        diagnostics: {
+          frameFlags: grpcResponse.frames.map(frame => frame.flags),
+          frameLengths: grpcResponse.frames.map(frame => frame.data.length),
+          grpcEncoding: grpcResponse.grpcEncoding,
+        },
       });
     } catch (error) {
       results.push({
         marketCode: code ?? "default",
         markets: [],
         error: error instanceof Error ? error.message : String(error),
+        diagnostics: grpcResponse ? {
+          frameFlags: grpcResponse.frames.map(frame => frame.flags),
+          frameLengths: grpcResponse.frames.map(frame => frame.data.length),
+          grpcEncoding: grpcResponse.grpcEncoding,
+        } : undefined,
       });
     }
   }
