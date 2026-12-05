@@ -53,9 +53,9 @@ function validateProxyUrl(value: unknown, id: string): string {
     || !url.hostname || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
     throw new Error("invalid_proxy_url:" + id);
   }
-  // Proxy destinations are configuration, not arbitrary URLs. Allow public IPv4 endpoints and
-  // Databay's documented gateway hostname; reject loopback/private/link-local targets.
-  if (url.hostname !== "gw.databay.co" && !isPublicIpv4(url.hostname)) {
+  // Proxy destinations are configuration, not arbitrary URLs. Allow public IPv4 endpoints only;
+  // reject loopback/private/link-local targets and unreviewed hostnames.
+  if (!isPublicIpv4(url.hostname)) {
     throw new Error("proxy_host_not_allowed:" + id);
   }
   return url.toString();
