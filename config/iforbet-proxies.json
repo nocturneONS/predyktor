@@ -9,6 +9,6 @@
     { "id": "pl-primary-06", "url": "https://151.115.101.188:443", "tier": "primary", "enabled": true },
     { "id": "pl-backup-01", "url": "https://193.25.2.239:443", "tier": "backup", "enabled": true },
     { "id": "pl-backup-02", "url": "https://91.92.250.33:443", "tier": "backup", "enabled": true },
-    { "id": "pl-backup-03", "url": "https://79.188.239.44:8443", "tier": "backup", "enabled": true }
+    { "id": "pl-backup-03", "url": "https://79.188.239.45:8443", "tier": "backup", "enabled": true }
   ]
 }
