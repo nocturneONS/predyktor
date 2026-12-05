@@ -8,17 +8,20 @@ Discover eligible prematch singles events available from each bookmaker's source
 
 Eligible competition scope: ATP, WTA, WTA 125, Challenger, including qualifying draws where the provider exposes them.
 
-## Confirmed backend constraints on main
+## Applied provider horizon
 
-| Component | Current restriction | Required direction |
-|---|---|---|
-| BETFAN | Apply an exact rolling 168-hour horizon to listing and detail fetch; reject missing timestamps, started/live events and events beyond seven days. | Remove calendar-day filtering; retain singles and not-started checks. |
-| eFortuna | Follow time filters advertised by tournament metadata (with a 32-filter safety ceiling); apply exact rolling 168-hour eligibility to discovered fixtures and revalidate before sync. | Determine supported all/future catalogue filter before changing upstream query. Event qualification must not depend on Match Winner specifically. |
-| LVBet | Set `date_to` to now + 168 hours; enforce a hard 1–168-hour API maximum and revalidate every batch against the same window. Preserve bounded batches. | Establish provider's maximum/range semantics, then page or partition discovery without one oversized Worker invocation. Preserve bounded batches (currently max 20 fixtures, orchestrator batches 10). |
-| Superbet | Query a rolling now-to-now+168-hour window; normalizer and detail sync both enforce the seven-day maximum. Tournament IDs remain chunked by 15. Tournament IDs are already chunked by 15. | Expand discovery to all currently offered prematch events using bounded date windows and existing tournament chunks. |
-| STS | WebSocket index and detail revalidation enforce a maximum 168-hour horizon; event eligibility remains independent of Match Winner presence. Keep detail batches at max 5. | Use the current index as the source of offered events; remove the winner-market qualification and retain singles/category/prematch validation. Keep detail batches at max 5. |
-| Betclic | Discovery and sync revalidation both enforce a maximum 168-hour horizon. Pagination remains bounded at 50 pages and fails closed rather than returning a known partial result. | Paginate until source total/end-of-feed, use safe page/request limits and bounded sync batches (max 5). |
-| Public API | `/odds` query set exposes winner prices only and several provider queries hard-limit events to the next 48 hours / 500 rows. | Expose the approved market catalogue, not only Match Winner, and constrain both catalogue and legacy odds responses to scheduled events within the next seven days. Keep API read-only. |
+All six bookmakers use the same rolling event window: scheduled start strictly after the current time and no later than current time + 168 hours. Started/live/finished events remain excluded. The limit is enforced during discovery and again at the provider's detail/sync boundary wherever the provider exposes such a path.
+
+| Provider | Enforcement |
+|---|---|
+| BETFAN | Listing and detailed event timestamps are checked against the exact 168-hour window. Missing timestamps are rejected from catalogue ingestion. |
+| eFortuna | Recursively follows time filters advertised by tournament metadata (32-filter safety ceiling); exact 168-hour eligibility is applied to discovered fixtures and revalidated before sync. |
+| LVBet | Upstream `date_to` is set to now + 168 hours; API rejects requested horizons outside 1–168 hours; each sync batch re-discovers with the same bound. |
+| Superbet | Upstream `endDate` is set to now + 168 hours; normalizer and detail sync both enforce the exact horizon; tournament IDs remain chunked by 15. |
+| STS | Active-prematch WebSocket index and detailed event revalidation use a 168-hour maximum; event eligibility does not depend on Match Winner being present. |
+| Betclic | Paginated feed is filtered to 168 hours; sync re-discovers requested IDs within the same horizon. Pagination remains bounded at 50 pages and fails closed on a possibly partial catalogue. |
+
+eFortuna's seven-day completeness depends on which future time-filter values the bookmaker advertises in tournament metadata. The local 168-hour guard is strict even if upstream returns a wider range; if metadata does not advertise filters reaching the whole week, discovery can be incomplete and must be monitored.
 
 ## Storage and safety observations
 
