@@ -76,7 +76,7 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   if (!fixture?.id || !fixture.home || !fixture.away || fixture.participants.length !== 2) {
     throw new Error("Only two-participant Betclic tennis singles fixtures are supported");
   }
-  if (fixture.isLive) throw new Error("Betclic live fixtures are not eligible for prematch ingestion");
+  if (fixture.isLive !== false) throw new Error("Betclic fixture live status is unknown or live; refusing prematch ingestion");
   const scheduledAt = new Date(fixture.startDatetime);
   if (!Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
     throw new Error("Betclic fixture is not upcoming");
