@@ -109,6 +109,69 @@ function normalizeProviderRows(rows: OddsEvent[]): OddsEvent[] {
   });
 }
 
+export function buildOddsCatalogue(rows: Array<Record<string, any>>): Array<Record<string, any>> {
+  const events = new Map<string, any>();
+  for (const row of rows as Array<Record<string, any>>) {
+    const eventId = String(row.event_id);
+    let event = events.get(eventId);
+    if (!event) {
+      const classification = inferAllowedTour({
+        tournament_name: String(row.tournament_name ?? ''),
+        competition_label: String(row.competition_label ?? ''),
+      });
+      if (!classification) continue;
+      event = {
+        event_id: eventId,
+        event_start: row.event_start,
+        event_name: String(row.home_player ?? '') + ' - ' + String(row.away_player ?? ''),
+        home_player: String(row.home_player ?? ''),
+        away_player: String(row.away_player ?? ''),
+        participants: [String(row.home_player ?? ''), String(row.away_player ?? '')],
+        tournament_name: String(row.tournament_name ?? ''),
+        competition_label: String(row.competition_label ?? ''),
+        ...classification,
+        category_name: classification.tour,
+        bookmakers: {},
+      };
+      events.set(eventId, event);
+    }
+    const provider = String(row.provider);
+    const bookmaker = event.bookmakers[provider] ?? (event.bookmakers[provider] = { markets: [] });
+    let market = bookmaker.markets.find((item: any) => item.id === String(row.provider_market_id));
+    if (!market) {
+      market = {
+        id: String(row.provider_market_id),
+        market_type_id: row.market_type_id == null ? null : String(row.market_type_id),
+        name: String(row.market_name ?? row.market_type_name ?? 'Market'),
+        label: row.market_type_name == null ? null : String(row.market_type_name),
+        kind: row.market_kind == null ? null : String(row.market_kind),
+        specifiers: row.specifiers && typeof row.specifiers === 'object' ? row.specifiers : {},
+        outcomes: [],
+      };
+      bookmaker.markets.push(market);
+    }
+    if (row.provider_outcome_id != null) {
+      market.outcomes.push({
+        id: String(row.provider_outcome_id),
+        name: String(row.outcome_name ?? ''),
+        odds: row.odds == null ? null : Number(row.odds),
+        previous_odds: row.previous_odds == null ? null : Number(row.previous_odds),
+        status: row.display_status == null ? null : String(row.display_status),
+        updated_at: row.updated_at ?? null,
+      });
+    }
+  }
+  const output = [...events.values()].flatMap((event) => {
+    for (const [provider, bookmaker] of Object.entries(event.bookmakers) as Array<[string, any]>) {
+      bookmaker.markets = filterApprovedMarkets(bookmaker.markets);
+      if (!bookmaker.markets.length) delete event.bookmakers[provider];
+    }
+    return Object.keys(event.bookmakers).length ? [event] : [];
+  }).sort((a, b) => new Date(a.event_start).getTime() - new Date(b.event_start).getTime());
+
+  return output;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (request.method === "OPTIONS") {
@@ -197,64 +260,7 @@ export default {
             AND COALESCE(e.status, 'scheduled') NOT IN ('live','in_progress','finished','completed')
           ORDER BY event_start, provider, market_name, provider_market_id
         `;
-        const events = new Map<string, any>();
-        for (const row of rows as Array<Record<string, any>>) {
-          const eventId = String(row.event_id);
-          let event = events.get(eventId);
-          if (!event) {
-            const classification = inferAllowedTour({
-              tournament_name: String(row.tournament_name ?? ''),
-              competition_label: String(row.competition_label ?? ''),
-            });
-            if (!classification) continue;
-            event = {
-              event_id: eventId,
-              event_start: row.event_start,
-              event_name: String(row.home_player ?? '') + ' - ' + String(row.away_player ?? ''),
-              home_player: String(row.home_player ?? ''),
-              away_player: String(row.away_player ?? ''),
-              participants: [String(row.home_player ?? ''), String(row.away_player ?? '')],
-              tournament_name: String(row.tournament_name ?? ''),
-              competition_label: String(row.competition_label ?? ''),
-              ...classification,
-              category_name: classification.tour,
-              bookmakers: {},
-            };
-            events.set(eventId, event);
-          }
-          const provider = String(row.provider);
-          const bookmaker = event.bookmakers[provider] ?? (event.bookmakers[provider] = { markets: [] });
-          let market = bookmaker.markets.find((item: any) => item.id === String(row.provider_market_id));
-          if (!market) {
-            market = {
-              id: String(row.provider_market_id),
-              market_type_id: row.market_type_id == null ? null : String(row.market_type_id),
-              name: String(row.market_name ?? row.market_type_name ?? 'Market'),
-              label: row.market_type_name == null ? null : String(row.market_type_name),
-              kind: row.market_kind == null ? null : String(row.market_kind),
-              specifiers: row.specifiers && typeof row.specifiers === 'object' ? row.specifiers : {},
-              outcomes: [],
-            };
-            bookmaker.markets.push(market);
-          }
-          if (row.provider_outcome_id != null) {
-            market.outcomes.push({
-              id: String(row.provider_outcome_id),
-              name: String(row.outcome_name ?? ''),
-              odds: row.odds == null ? null : Number(row.odds),
-              previous_odds: row.previous_odds == null ? null : Number(row.previous_odds),
-              status: row.display_status == null ? null : String(row.display_status),
-              updated_at: row.updated_at ?? null,
-            });
-          }
-        }
-        const output = [...events.values()].flatMap((event) => {
-          for (const [provider, bookmaker] of Object.entries(event.bookmakers) as Array<[string, any]>) {
-            bookmaker.markets = filterApprovedMarkets(bookmaker.markets);
-            if (!bookmaker.markets.length) delete event.bookmakers[provider];
-          }
-          return Object.keys(event.bookmakers).length ? [event] : [];
-        }).sort((a, b) => new Date(a.event_start).getTime() - new Date(b.event_start).getTime());
+        const output = buildOddsCatalogue(rows as Array<Record<string, any>>);
         return json({ generated_at: new Date().toISOString(), count: output.length, events: output });
       }
       const [betfanRows, efortunaRows, lvbetRows, superbetRows, betclicRows] = await Promise.all([
