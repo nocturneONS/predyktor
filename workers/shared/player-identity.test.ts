@@ -43,11 +43,37 @@ describe("strict canonical player resolution", () => {
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
   });
 
-  it("persists ambiguous canonical candidates for manual review before refusing the match", async () => {
+  it("prefers an exact provider alias over another provider's rotated alias", async () => {
+    const calls: string[] = [];
     const reviewInsert: unknown[][] = [];
     const client = {
       query: async (sql: string, values: unknown[] = []) => {
-        if (sql.includes("SELECT DISTINCT a.player_id")) {
+        calls.push(sql);
+        if (sql.includes("a.normalized_alias=$1 AND a.provider=$2")) {
+          return { rows: [{ player_id: "8e4e5efb-2319-4353-8e0f-a6351f631152" }], rowCount: 1 };
+        }
+        if (sql.includes("INSERT INTO tennis_player_identity_review")) reviewInsert.push(values);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    const resolved = await resolveCanonicalPlayer(client, {
+      name: "Yan Cheng Chen",
+      provider: "betfan",
+      createIfMissing: false,
+      sourceContext: { betfan_event_id: "43920334" },
+    });
+
+    expect(resolved).toBe("8e4e5efb-2319-4353-8e0f-a6351f631152");
+    expect(reviewInsert).toHaveLength(0);
+    expect(calls.some(sql => sql.includes("a.normalized_alias = ANY"))).toBe(false);
+  });
+
+  it("persists ambiguous rotated aliases for manual review when no exact provider alias exists", async () => {
+    const reviewInsert: unknown[][] = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        if (sql.includes("a.normalized_alias = ANY")) {
           return { rows: [
             { player_id: "4190dcef-0b1f-4fb8-beab-e7475ad8e65a" },
             { player_id: "8e4e5efb-2319-4353-8e0f-a6351f631152" },
