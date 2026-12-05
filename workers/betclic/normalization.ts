@@ -124,11 +124,11 @@ export function parseMatchesResponse(frames: GrpcFrame[]): { matches: BetclicMat
   let total: number | null = null;
   for (const frame of frames) {
     if ((frame.flags & 0x80) !== 0) continue;
-    const root = decodeProtobuf(frame.data);
+    const root = decodeAt(frame.data, "response.root");
     const count = integer(root, 5);
     if (count !== null) total = count;
     for (const wrapperData of nested(root, 1)) {
-      const wrapper = decodeProtobuf(wrapperData);
+      const wrapper = decodeAt(wrapperData, "response.wrapper.field1");
       for (const matchData of nested(wrapper, 3)) {
         const match = parseMatchMessage(matchData);
         if (match) matches.set(match.id, match);
@@ -138,8 +138,16 @@ export function parseMatchesResponse(frames: GrpcFrame[]): { matches: BetclicMat
   return { matches: [...matches.values()], total };
 }
 
-function parseSelection(data: Uint8Array): BetclicSelection | null {
-  const fields = decodeProtobuf(data);
+function decodeAt(data: Uint8Array, context: string): ProtoFields {
+  try {
+    return decodeProtobuf(data);
+  } catch (error) {
+    throw new Error(context + ": " + (error instanceof Error ? error.message : String(error)));
+  }
+}
+
+function parseSelection(data: Uint8Array, context = "selection"): BetclicSelection | null {
+  const fields = decodeAt(data, context);
   const name = text(fields, [10, 11, 2, 3]);
   const rawOdds = decodeFixed64Double(values(fields, 12)[0]);
   if (!name) return null;
@@ -147,29 +155,29 @@ function parseSelection(data: Uint8Array): BetclicSelection | null {
   return { id: slug(name), name, odds, status: odds === null ? "suspended_or_unavailable" : "active", raw: { name, odds: rawOdds } };
 }
 
-function extractSelections(marketData: Uint8Array, depth = 0): BetclicSelection[] {
+function extractSelections(marketData: Uint8Array, depth = 0, context = "market"): BetclicSelection[] {
   if (depth > 4) return [];
-  const fields = decodeProtobuf(marketData);
+  const fields = decodeAt(marketData, context + ".fields");
   const result: BetclicSelection[] = [];
 
   for (const selectionData of nested(fields, 16)) {
-    const selection = parseSelection(selectionData);
+    const selection = parseSelection(selectionData, context + ".selection");
     if (selection) result.push(selection);
   }
 
   if (!result.length) {
     for (const groupData of nested(fields, 10)) {
-      const group = decodeProtobuf(groupData);
+      const group = decodeAt(groupData, context + ".group");
       for (const itemData of nested(group, 1)) {
-        const item = decodeProtobuf(itemData);
+        const item = decodeAt(itemData, context + ".item");
         const subItems = nested(item, 1);
         if (subItems.length) {
           for (const subData of subItems) {
-            const selection = parseSelection(subData);
+            const selection = parseSelection(subData, context + ".sub-selection");
             if (selection) result.push(selection);
           }
         } else {
-          const selection = parseSelection(itemData);
+          const selection = parseSelection(itemData, context + ".item-selection");
           if (selection) result.push(selection);
         }
       }
@@ -177,7 +185,7 @@ function extractSelections(marketData: Uint8Array, depth = 0): BetclicSelection[
   }
 
   if (!result.length) {
-    for (const subMarket of nested(fields, 13)) result.push(...extractSelections(subMarket, depth + 1));
+    for (const subMarket of nested(fields, 13)) result.push(...extractSelections(subMarket, depth + 1, context + ".submarket"));
   }
   return [...new Map(result.map(selection => [selection.id, selection])).values()];
 }
@@ -190,16 +198,16 @@ export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCod
     for (const wrapperData of nested(root, 1)) {
       const wrapper = decodeProtobuf(wrapperData);
       for (const matchData of nested(wrapper, 1)) {
-        const match = decodeProtobuf(matchData);
+        const match = decodeAt(matchData, "response.match.field1");
         let index = 0;
         for (const wrapperData2 of nested(match, 11)) {
-          const marketWrapper = decodeProtobuf(wrapperData2);
+          const marketWrapper = decodeAt(wrapperData2, "response.match.market.field11");
           const marketSources = [...nested(marketWrapper, 3), ...nested(marketWrapper, 1)];
           for (const marketData of marketSources) {
-            const marketFields = decodeProtobuf(marketData);
+            const marketFields = decodeAt(marketData, "response.market.source");
             const name = text(marketFields, [2, 3]);
             if (!name) continue;
-            const selections = extractSelections(marketData);
+            const selections = extractSelections(marketData, 0, "response.market[" + name + "]");
             if (!selections.length) continue;
             const marketId = requestedMarketCode + ":" + String(index++) + ":" + slug(name);
             const suspended = integer(marketFields, 9) === 3;
