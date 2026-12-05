@@ -62,8 +62,8 @@ function inferAllowedTour(event: Pick<OddsEvent, "tournament_name" | "competitio
 }
 
 function normalizePlayerName(value: unknown): string {
-  return String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
 function sameCanonicalPlayer(observedName: unknown, canonicalName: unknown): boolean {
