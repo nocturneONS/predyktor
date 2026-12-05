@@ -1,6 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 
-type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "iforbet" | "sts" | "betclic";
+type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
 
 interface Env {
   BETFAN_WORKER_URL: string;
@@ -12,15 +12,10 @@ interface Env {
   EFORTUNA_SYNC_TOKEN: string;
   LVBET_SYNC_TOKEN: string;
   SUPERBET_SYNC_TOKEN: string;
-  IFORBET_WORKER_URL: string;
-  IFORBET_SYNC_TOKEN: string;
-  IFORBET_ENABLED?: string;
   STS_WORKER_URL: string;
   STS_SYNC_TOKEN: string;
-  STS_ENABLED?: string;
   BETCLIC_WORKER_URL: string;
   BETCLIC_SYNC_TOKEN?: string;
-  BETCLIC_ENABLED?: string;
 }
 
 type ProviderSummary = {
@@ -256,58 +251,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       results.push({ provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
     }
 
-    // iForBet: tennis prematch only; discovery then bounded batches of five event details.
-    if (this.env.IFORBET_ENABLED === "true") {
-      const iforbet: ProviderSummary = { provider: "iforbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
-      if (!this.env.IFORBET_SYNC_TOKEN) {
-        iforbet.errors.push("IFORBET_SYNC_TOKEN is not configured");
-      } else try {
-        const discovery = await step.do("iforbet-discovery", {
-          retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
-          timeout: "5 minutes",
-        }, async () => {
-          const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.IFORBET_WORKER_URL).toString());
-          if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
-            throw new Error("iForBet discovery payload is incomplete");
-          }
-          return { events: payload.events, eligible_singles: Number(payload.eligible_singles) };
-        });
-        iforbet.discovered = discovery.events.length;
-        for (let offset = 0; offset < discovery.events.length; offset += 5) {
-          const batch = discovery.events.slice(offset, offset + 5);
-          iforbet.batches_attempted++;
-          try {
-            const result = await step.do("iforbet-sync-" + offset, {
-              retries: { limit: 0, delay: "1 second" },
-              timeout: "7 minutes",
-            }, async () => {
-              const payload = await writeJsonWithLockRetry(
-                new URL("/sync", this.env.IFORBET_WORKER_URL).toString(),
-                this.env.IFORBET_SYNC_TOKEN,
-                { events: batch },
-              );
-              if (payload.skipped || (Array.isArray(payload.errors) && payload.errors.length > 0)) {
-                throw new Error("iForBet batch did not complete successfully");
-              }
-              return compactResult("iforbet", payload);
-            });
-            iforbet.batches_succeeded++;
-            console.log(JSON.stringify({ event: "odds_batch_completed", provider: "iforbet", offset, result }));
-          } catch (error) {
-            iforbet.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
-          }
-        }
-      } catch (error) {
-        iforbet.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
-      }
-      results.push(iforbet);
-    } else {
-      results.push({ provider: "iforbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
-    }
-
-
-    // STS: allowlisted tennis categories only; disabled until preview acceptance.
-    if (this.env.STS_ENABLED === "true") {
+    // STS: allowlisted tennis categories; runs on every orchestration cycle.
       const sts: ProviderSummary = { provider: "sts", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
       try {
         const discovery = await step.do("sts-discovery", {
@@ -336,13 +280,8 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         sts.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
       }
       results.push(sts);
-    } else {
-      results.push({ provider: "sts", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
-    }
 
-
-    // BETCLIC PL: prematch-only match and market odds; bounded to the next 48 hours.
-    if (this.env.BETCLIC_ENABLED === "true") {
+    // BETCLIC PL: prematch-only match and market odds; runs on every orchestration cycle, bounded to 48 hours.
       const betclic: ProviderSummary = { provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
       const token = this.env.BETCLIC_SYNC_TOKEN;
       if (!token) {
@@ -409,9 +348,6 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         betclic.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
       }
       results.push(betclic);
-    } else {
-      results.push({ provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
-    }
 
     const summary = {
       workflow: "predyktor-odds-aggregation",
