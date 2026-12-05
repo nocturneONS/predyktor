@@ -183,9 +183,11 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   const uniqueOutcomes = [...new Map(
     outcomeRows.map((row) => [String(row.market_id) + ":" + String(row.provider_outcome_id), row]),
   ).values()];
-  const history = uniqueOutcomes.length
-    ? (assertPrematchStart(fixture.startDatetime), await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)]))
-    : { rowCount: 0 };
+  let history: { rowCount: number | null } = { rowCount: 0 };
+  if (uniqueOutcomes.length) {
+    assertPrematchStart(fixture.startDatetime);
+    history = await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)]);
+  }
 
   return {
     provider: "betclic",
