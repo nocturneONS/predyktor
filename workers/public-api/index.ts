@@ -259,6 +259,7 @@ export default {
               c.home_player,
               c.away_player,
               c.tournament_name,
+              c.competition_label,
               jsonb_object_agg(
                   CASE
                       WHEN c.home_player <> ''
@@ -303,7 +304,7 @@ export default {
                 lower(trim(c.home_player)),
                 lower(trim(c.away_player))
             )
-          GROUP BY c.event_id, c.event_start, c.home_player, c.away_player, c.tournament_name
+          GROUP BY c.event_id, c.event_start, c.home_player, c.away_player, c.tournament_name, c.competition_label
           HAVING COUNT(DISTINCT lower(trim(o.outcome_name))) = 2
           ORDER BY c.event_start
           LIMIT 500
