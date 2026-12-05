@@ -2,7 +2,7 @@ name: Validate and probe Betclic PL (staging)
 
 on:
   push:
-    branches: [feature/betclic-pl-ingestion]
+    branches: [feature/betclic-pl-ingestion-clean]
     paths:
       - "workers/betclic/**"
       - "wrangler.betclic.staging.toml"
