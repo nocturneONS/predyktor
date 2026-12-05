@@ -8,6 +8,7 @@ export type StsFrameSummary = {
   top_level_keys: string[];
   nested_keys: Record<string, string[]>;
   sport_tree: Array<{ path: string; keys: string[] }>;
+  sport_catalog: Array<{ sport_id: string; categories: Array<{ category_id: string; tournament_ids: string[]; event_ids: string[]; sample_events: string[] }> }>;
   sample: string;
 };
 
@@ -71,12 +72,50 @@ export function summarizeFrame(text: string, index: number): StsFrameSummary {
   const topLevelKeys = [...new Set(parsedLines.flatMap((item) => Object.keys(item)))];
   const nestedKeys: Record<string, string[]> = {};
   const sportTree: Array<{ path: string; keys: string[] }> = [];
+  const sportCatalog: StsFrameSummary["sport_catalog"] = [];
   for (const item of parsedLines) {
     for (const key of ["B", "P", "Y", "t", "u"]) {
       const value = record(item[key]);
       if (value) nestedKeys[key] = [...new Set([...(nestedKeys[key] ?? []), ...Object.keys(value)])].slice(0, 100);
     }
     sportTree.push(...collectSportTree(item));
+    const board = record(item.B);
+    const sports = record(board?.S);
+    if (sports) {
+      for (const [sportId, sportValue] of Object.entries(sports)) {
+        const sport = record(sportValue);
+        const categories = record(sport?.C);
+        if (!categories) continue;
+        const categoryRows: StsFrameSummary["sport_catalog"][number]["categories"] = [];
+        for (const [categoryId, categoryValue] of Object.entries(categories)) {
+          const category = record(categoryValue);
+          const tournaments = record(category?.T);
+          if (!tournaments) continue;
+          const tournamentIds: string[] = [];
+          const eventIds: string[] = [];
+          const sampleEvents: string[] = [];
+          for (const [tournamentId, tournamentValue] of Object.entries(tournaments)) {
+            tournamentIds.push(tournamentId);
+            const tournament = record(tournamentValue);
+            const fixtures = record(tournament?.FX);
+            if (!fixtures) continue;
+            for (const [eventId, eventValue] of Object.entries(fixtures)) {
+              eventIds.push(eventId);
+              const event = record(eventValue);
+              const home = record(event?.H)?.n;
+              const away = record(event?.A)?.n;
+              if (typeof home === "string" || typeof away === "string") {
+                sampleEvents.push(String(home ?? "?") + " — " + String(away ?? "?"));
+              }
+              if (eventIds.length >= 30) break;
+            }
+            if (eventIds.length >= 30) break;
+          }
+          categoryRows.push({ category_id: categoryId, tournament_ids: tournamentIds.slice(0, 30), event_ids: eventIds.slice(0, 30), sample_events: sampleEvents.slice(0, 10) });
+        }
+        sportCatalog.push({ sport_id: sportId, categories: categoryRows.slice(0, 50) });
+      }
+    }
   }
 
   return {
@@ -87,6 +126,7 @@ export function summarizeFrame(text: string, index: number): StsFrameSummary {
     top_level_keys: topLevelKeys.slice(0, 30),
     nested_keys: nestedKeys,
     sport_tree: sportTree.slice(0, 100),
+    sport_catalog: sportCatalog.slice(0, 100),
     sample: text.slice(0, 1200),
   };
 }
