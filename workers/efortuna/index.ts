@@ -99,7 +99,12 @@ async function discover(env: Env, timeFilters: string[]) {
     by_filter: {} as Record<string, { tournaments_seen: number; tournaments_queried: number; fixtures_seen: number; fixtures_eligible: number }>,
   };
 
-  for (const filter of timeFilters) {
+  const pendingFilters = [...new Set(timeFilters)];
+  const processedFilters = new Set<string>();
+  while (pendingFilters.length) {
+    const filter = pendingFilters.shift()!;
+    if (processedFilters.has(filter)) continue;
+    processedFilters.add(filter);
     const filterStats = { tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0 };
     const catalogue = await providerJson(env,
       `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
@@ -107,6 +112,10 @@ async function discover(env: Env, timeFilters: string[]) {
     );
     stats.catalogues++;
     for (const tournament of catalogue.tournaments ?? []) {
+      for (const advertisedFilter of Array.isArray(tournament.filters) ? tournament.filters : []) {
+        const candidate = String(advertisedFilter ?? "").trim();
+        if (candidate && !processedFilters.has(candidate) && !pendingFilters.includes(candidate)) pendingFilters.push(candidate);
+      }
       stats.tournamentsSeen++;
       filterStats.tournaments_seen++;
       const category = String(tournament.categorySeoName ?? "").toLowerCase();
