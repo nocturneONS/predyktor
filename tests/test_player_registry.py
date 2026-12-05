@@ -1,6 +1,6 @@
 import unittest
 
-from src.player_registry import normalize_player_name, _participant_fields, _initial_surname_key, _name_order_candidates
+from src.player_registry import normalize_player_name, _participant_fields, _initial_surname_key, _name_order_candidates, _player_name_match_score
 
 
 class PlayerRegistryParserTests(unittest.TestCase):
@@ -33,6 +33,13 @@ class PlayerRegistryParserTests(unittest.TestCase):
         self.assertEqual(_initial_surname_key("Hodzic M."), ("m", "hodzic"))
         self.assertEqual(_initial_surname_key("M. Hodzic"), ("m", "hodzic"))
         self.assertIsNone(_initial_surname_key("Mina Hodzic"))
+
+    def test_trailing_initial_matches_multitoken_player_name(self):
+        self.assertEqual(_initial_surname_key("Meligeni Alves F."), ("f", "meligeni alves"))
+        self.assertEqual(_player_name_match_score("Meligeni Alves F.", "Felipe Meligeni Alves"), 1)
+        self.assertEqual(_player_name_match_score("Kozlov S.", "Stefan Kozlov"), 1)
+        self.assertEqual(_player_name_match_score("Kozlov S.", "Sasha Kozlov"), 1)
+        self.assertEqual(_player_name_match_score("Meligeni Alves X.", "Felipe Meligeni Alves"), 0)
 
     def test_name_order_candidates_cover_reversed_provider_names(self):
         self.assertEqual(_name_order_candidates("Zhang Shuai"), ["zhang shuai", "shuai zhang"])
