@@ -5,6 +5,7 @@ describe("approved odds market catalogue", () => {
   it("keeps match winner and correct score markets", () => {
     expect(classifyApprovedMarket({ name: "Match Winner" })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "Dokładny wynik" })).toBe("correct_score");
+    expect(classifyApprovedMarket({ name: "Łączna liczba gemów", specifiers: { line: "22.5" }, outcomes: [{ name: "Powyżej", odds: 2.1 }, { name: "Poniżej", odds: 1.8 }] })).toBe("total_games");
   });
 
   it("allows only total sets lines 2.5, 3.5 and 4.5", () => {
