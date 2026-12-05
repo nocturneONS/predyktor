@@ -3,6 +3,7 @@ import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
 import { selectUniqueCanonicalEventId } from "./mapping";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { filterApprovedMarkets } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -291,7 +292,20 @@ async function persistCatalog(env: Env, rows: any[]) {
             [row.eventId,row.categoryId,eventName,row.start,row.eventDate,JSON.stringify(row.names),row.names[0],row.names[1],tournament,row.location,JSON.stringify(event)],
           );
           stats.events_saved++;
-          for (const game of Array.isArray(event.games) ? event.games : []) {
+          const approvedGames = filterApprovedMarkets(
+            (Array.isArray(event.games) ? event.games : []).map((game: any) => ({
+              source: game,
+              name: game.gameName,
+              marketTypeName: game.gameType == null ? null : String(game.gameType),
+              specifiers: { line: game.argument ?? null },
+              outcomes: (Array.isArray(game.outcomes) ? game.outcomes : []).map((outcome: any) => ({
+                name: outcome.outcomeName,
+                odds: outcome.outcomeOdds,
+              })),
+            })),
+          );
+          for (const approved of approvedGames) {
+            const game = approved.source;
             const gameId = Number(game.gameId);
             if (!Number.isSafeInteger(gameId) || gameId <= 0) continue;
             await client.query(
