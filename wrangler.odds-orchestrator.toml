@@ -10,9 +10,52 @@ crons = ["7,12,23,34,41,52 * * * *"]
 # The handler checks the same Europe/Warsaw dispatch slots as the legacy trigger.
 
 [[workflows]]
-name = "predyktor-odds-aggregation"
-binding = "ODDS_AGGREGATION"
+name = "predyktor-odds-betclic"
+binding = "BETCLIC_WORKFLOW"
 class_name = "OddsAggregationWorkflow"
+
+[workflows.concurrency]
+limit = 1
+
+[[workflows]]
+name = "predyktor-odds-betfan"
+binding = "BETFAN_WORKFLOW"
+class_name = "OddsAggregationWorkflow"
+
+[workflows.concurrency]
+limit = 1
+
+[[workflows]]
+name = "predyktor-odds-efortuna"
+binding = "EFORTUNA_WORKFLOW"
+class_name = "OddsAggregationWorkflow"
+
+[workflows.concurrency]
+limit = 1
+
+[[workflows]]
+name = "predyktor-odds-lvbet"
+binding = "LVBET_WORKFLOW"
+class_name = "OddsAggregationWorkflow"
+
+[workflows.concurrency]
+limit = 1
+
+[[workflows]]
+name = "predyktor-odds-superbet"
+binding = "SUPERBET_WORKFLOW"
+class_name = "OddsAggregationWorkflow"
+
+[workflows.concurrency]
+limit = 1
+
+[[workflows]]
+name = "predyktor-odds-sts"
+binding = "STS_WORKFLOW"
+class_name = "OddsAggregationWorkflow"
+
+[workflows.concurrency]
+limit = 1
 
 [vars]
 # STS and Betclic are always dispatched by the workflow; no enable flags are used.
