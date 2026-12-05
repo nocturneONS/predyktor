@@ -81,7 +81,7 @@ export async function refreshMappedOutcomes(
     if (write) await client.query("BEGIN");
     try {
       if (write) {
-        const lock = await client.query("SELECT pg_advisory_xact_lock(20261203, 1)");
+        await client.query("SELECT pg_advisory_xact_lock(20261203, 1)");
       }
       for (const outcome of rows) {
         const outcomeId = Number(outcome.outcomeId);
