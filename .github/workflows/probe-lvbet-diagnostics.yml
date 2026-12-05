@@ -23,3 +23,24 @@ jobs:
           echo "LVBet discovery HTTP status: $HTTP_STATUS"
           jq '{raw_matches, eligible_singles, rejected_or_not_upcoming, without_markets, rejection_reasons, diagnostic_candidates}' /tmp/lvbet-discover.json
           test "$HTTP_STATUS" = "200"
+
+      - name: Sync the target LVBet fixture batch
+        env:
+          LVBET_SYNC_TOKEN: ${{ secrets.LVBET_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$LVBET_SYNC_TOKEN" || { echo "::error::Missing LVBET_SYNC_TOKEN repository secret"; exit 1; }
+          URL="https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev/discover?horizon_hours=72"
+          curl -fsS "$URL" -o /tmp/lvbet-fixtures.json
+          TARGET_INDEX="$(jq -r '[.fixtures | to_entries[] | select((.value.home | ascii_downcase | contains("darja semenistaja")) and (.value.away | ascii_downcase | contains("anastasia zolotareva"))) | .key][0] // empty' /tmp/lvbet-fixtures.json)"
+          if [ -z "$TARGET_INDEX" ]; then
+            echo "::error::Target fixture is no longer in LVBet discovery"
+            exit 1
+          fi
+          OFFSET="$((TARGET_INDEX / 10 * 10))"
+          echo "Target fixture index=$TARGET_INDEX; syncing bounded batch offset=$OFFSET limit=10"
+          HTTP_STATUS="$(curl -sS -X POST -H "Authorization: Bearer $LVBET_SYNC_TOKEN" -w '%{http_code}' "https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev/sync?horizon_hours=72&offset=$OFFSET&limit=10" -o /tmp/lvbet-sync.json)"
+          echo "LVBet sync HTTP status: $HTTP_STATUS"
+          jq '{provider, discovery, batch, market_fetch, persistence, market_fetch_errors, elapsed_ms, skipped, error}' /tmp/lvbet-sync.json
+          test "$HTTP_STATUS" = "200"
+          jq -e '.persistence.events_saved > 0 and .market_fetch.failed == 0' /tmp/lvbet-sync.json
