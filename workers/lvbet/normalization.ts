@@ -173,7 +173,7 @@ export function isAllowedLvbetCompetition(categoryName: unknown, tournamentName:
   return false;
 }
 
-export function isUpcomingFixture(fixture: LvbetFixture, now = Date.now(), horizonMs = 8760 * 60 * 60 * 1000): boolean {
+export function isUpcomingFixture(fixture: LvbetFixture, now = Date.now(), horizonMs = 168 * 60 * 60 * 1000): boolean {
   const start = new Date(fixture.startDatetime).getTime();
   return Number.isFinite(start) && start > now && start <= now + horizonMs;
 }
