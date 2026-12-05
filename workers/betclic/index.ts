@@ -32,6 +32,7 @@ export default {
           mode: "read_only_probe",
           enabled: env.BETCLIC_ENABLED === "true",
           locale: env.BETCLIC_LOCALE || "pl",
+          app_version: env.BETCLIC_APP_VERSION || "10.8.1-0",
           regulation: "PL",
           regulator_zone: "PL",
           api_host: "offering.begmedia.com",
