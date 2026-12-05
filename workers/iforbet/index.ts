@@ -1,4 +1,5 @@
 import { Client } from "pg";
+import { fetchViaNextProxy, reportProxyResponse } from "./proxy-transport";
 import {
   normalizeFixture,
   normalizeName,
@@ -17,14 +18,15 @@ interface Env {
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
+  GITHUB_CONFIG_TOKEN?: string;
 }
 
 const API = "https://www.iforbet.pl";
 const DEFAULT_HORIZON_HOURS = 48;
 const MAX_BATCH_SIZE = 5;
 const MIN_UPSTREAM_INTERVAL_MS = 350;
-const MAX_ATTEMPTS = 4;
-const RETRYABLE_STATUSES = new Set([403, 408, 425, 429, 500, 502, 503, 504]);
+const MAX_ATTEMPTS = 9;
+const RETRYABLE_STATUSES = new Set([403, 407, 408, 425, 429, 500, 502, 503, 504]);
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 
 let lastUpstreamAt = 0;
@@ -54,7 +56,9 @@ function retryDelay(response: Response | null, attempt: number): number {
     const date = Date.parse(retryAfter);
     if (Number.isFinite(date)) return Math.min(30_000, Math.max(0, date - Date.now()));
   }
-  return 5_000 * attempt;
+  if (response?.status === 403 || response?.status === 407) return 250;
+  if (response?.status === 429) return Math.min(15_000, 3_000 * attempt);
+  return Math.min(10_000, 1_000 * attempt);
 }
 
 async function providerJson(env: Env, path: string, stage: string): Promise<any> {
@@ -69,8 +73,9 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
       if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
       const started = Date.now();
       let response: Response | null = null;
+      let proxyId: string | null = null;
       try {
-        response = await env.EGRESS.fetch(API + path, {
+        const proxied = await fetchViaNextProxy(env.GITHUB_CONFIG_TOKEN ?? "", API + path, {
           headers: {
             Accept: "application/json, text/plain, */*",
             "User-Agent": USER_AGENT,
@@ -81,13 +86,17 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
           redirect: "follow",
           signal: AbortSignal.timeout(20_000),
         });
+        response = proxied.response;
+        proxyId = proxied.proxyId;
         lastUpstreamAt = Date.now();
         const raw = await response.text();
+        await reportProxyResponse(proxyId, response.status);
         console.log(JSON.stringify({
           event: "iforbet_upstream_request",
           stage,
           path,
           status: response.status,
+          proxy_id: proxyId,
           attempt,
           max_attempts: MAX_ATTEMPTS,
           elapsed_ms: Date.now() - started,
@@ -99,6 +108,7 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
         }));
         if (!response.ok) {
           const error = new Error("iForBet HTTP " + response.status + " stage=" + stage + " path=" + path
+            + " proxy_id=" + proxyId
             + " content_type=" + (response.headers.get("content-type") ?? "unknown")
             + " body=" + raw.slice(0, 500));
           lastError = error;
@@ -116,13 +126,28 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
         lastUpstreamAt = Date.now();
         lastError = error;
         const message = error instanceof Error ? error.message : String(error);
-        const retryable = /HTTP (403|408|425|429|500|502|503|504)/.test(message)
+        const retryable = /HTTP (403|407|408|425|429|500|502|503|504)/.test(message)
+          || /proxy transport failed/.test(message)
           || error instanceof Error && (error.name === "TimeoutError" || error.name === "TypeError");
-        console.error(JSON.stringify({ event: "iforbet_upstream_exception", stage, path, attempt, error: message }));
+        console.error(JSON.stringify({
+          event: "iforbet_upstream_exception",
+          stage,
+          path,
+          proxy_id: proxyId,
+          attempt,
+          error: message,
+        }));
         if (!retryable || attempt === MAX_ATTEMPTS) throw error;
       }
       const delayMs = retryDelay(response, attempt);
-      console.warn(JSON.stringify({ event: "iforbet_retry_scheduled", stage, attempt, next_attempt: attempt + 1, delay_ms: delayMs }));
+      console.warn(JSON.stringify({
+        event: "iforbet_retry_scheduled",
+        stage,
+        proxy_id: proxyId,
+        attempt,
+        next_attempt: attempt + 1,
+        delay_ms: delayMs,
+      }));
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
@@ -130,7 +155,6 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
     release();
   }
 }
-
 async function discoverFixtures(env: Env, hours: number) {
   const started = Date.now();
   const catalogPayload = await providerJson(env, "/rest/market/categories", "category_catalog");
