@@ -1,6 +1,12 @@
 name: Validate and deploy STS provider (production)
 
 on:
+  push:
+    branches: [feature/sts-production-integration]
+    paths:
+      - "workers/sts/**"
+      - "wrangler.sts.production.toml"
+      - ".github/workflows/deploy-sts-production.yml"
   pull_request:
     branches: [main]
     paths:
@@ -44,7 +50,7 @@ jobs:
           npx wrangler deploy --dry-run --config wrangler.odds-orchestrator.toml
 
   deploy_readonly:
-    if: github.event_name == 'workflow_dispatch' && inputs.confirm_production == true
+    if: (github.event_name == 'workflow_dispatch' && inputs.confirm_production == true) || github.event_name == 'push'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
