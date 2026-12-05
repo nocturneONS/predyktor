@@ -52,6 +52,14 @@ describe("Superbet tournament and fixture normalization", () => {
       utc_date: "2026-12-20T12:00:00Z", event_name: "Player One·Player Two",
     } }, tournamentById, Date.parse("2026-12-04T12:00:00Z"), 8760 * 60 * 60 * 1000);
     expect(fixture?.id).toBe("67890");
+    const justStarted = normalizeFixture({
+      event_id: 67891, fixture: {
+        sport_id: 2, category_id: 3, tournament_id: 100,
+        utc_date: "2026-12-04T11:59:00Z", event_name: "Player One·Player Two",
+      },
+    }, tournamentById, Date.parse("2026-12-04T12:00:00Z"), 8760 * 60 * 60 * 1000);
+    expect(justStarted).toBeNull();
+
   });
 
   it("rejects ITF, doubles and events outside the prematch time horizon", () => {
