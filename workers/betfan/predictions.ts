@@ -53,6 +53,8 @@ export async function syncSelectedPredictions(client: Client, events: ProviderEv
     if (write) {
       await client.query("BEGIN");
       try {
+        const lock = await client.query("SELECT pg_try_advisory_xact_lock(20261203, 1) AS locked");
+        if (!lock.rows[0]?.locked) throw new Error("sync_lock_busy");
         await client.query(
           `INSERT INTO betfan_events(prediction_id,event_id,category_id,event_name,event_start,matched_at)
            VALUES($1,$2,$3,$4,$5,now())
