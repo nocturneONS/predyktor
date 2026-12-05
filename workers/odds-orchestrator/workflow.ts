@@ -96,6 +96,76 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
   async run(event: WorkflowEvent<{ source?: string }>, step: WorkflowStep) {
     const results: ProviderSummary[] = [];
 
+    // Run Betclic first: the Worker subrequest budget is shared across this workflow execution.
+    // BETCLIC PL: prematch-only match and market odds; runs on every orchestration cycle, bounded to 48 hours.
+      const betclic: ProviderSummary = { provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
+      const token = this.env.BETCLIC_SYNC_TOKEN;
+      if (!token) {
+        betclic.errors.push("BETCLIC_SYNC_TOKEN is not configured");
+      } else try {
+        const discovery = await step.do("betclic-discovery", {
+          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
+          timeout: "3 minutes",
+        }, async () => {
+          const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.BETCLIC_WORKER_URL).toString());
+          if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
+            throw new Error("Betclic discovery payload is incomplete");
+          }
+          return {
+            events: payload.events,
+            diagnostics: {
+              pages: Number.isFinite(payload.pages) ? Number(payload.pages) : null,
+              source_total: Number.isFinite(payload.source_total) ? Number(payload.source_total) : null,
+              raw_match_count: Number.isFinite(payload.raw_match_count) ? Number(payload.raw_match_count) : null,
+              eligible_singles: Number(payload.eligible_singles),
+            },
+          };
+        });
+        betclic.discovered = discovery.events.length;
+        betclic.diagnostics = discovery.diagnostics;
+        if (
+          (discovery.diagnostics.raw_match_count !== null && discovery.diagnostics.raw_match_count > 0) ||
+          (discovery.diagnostics.source_total !== null && discovery.diagnostics.source_total > 0)
+        ) {
+          if (discovery.events.length === 0) {
+            betclic.errors.push(
+              "discovery returned zero eligible fixtures despite source matches (raw_match_count=" +
+              String(discovery.diagnostics.raw_match_count) +
+              ", source_total=" + String(discovery.diagnostics.source_total) +
+              ", pages=" + String(discovery.diagnostics.pages) + ")",
+            );
+          }
+        }
+        for (let offset = 0; offset < discovery.events.length; offset += 5) {
+          const eventIds = discovery.events.slice(offset, offset + 5).map((item: any) => String(item.event_id));
+          betclic.batches_attempted++;
+          try {
+            const result = await step.do("betclic-sync-" + offset, {
+              retries: { limit: 0, delay: "1 second" },
+              timeout: "7 minutes",
+            }, async () => {
+              const payload = await writeJsonWithLockRetry(
+                new URL("/sync", this.env.BETCLIC_WORKER_URL).toString(),
+                token,
+                { event_ids: eventIds },
+              );
+              if (payload.error || payload.skipped || payload.prediction_tables_touched !== false) {
+                throw new Error("Betclic batch was skipped, rejected, or touched prediction tables");
+              }
+              return compactResult("betclic", payload);
+            });
+            betclic.batches_succeeded++;
+            console.log(JSON.stringify({ event: "odds_batch_completed", provider: "betclic", offset, result }));
+          } catch (error) {
+            betclic.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
+          }
+        }
+      } catch (error) {
+        betclic.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
+      }
+      results.push(betclic);
+
+
     // BETFAN: odds-only catalogue discovery and persistence; never touch prediction mappings.
     const betfan: ProviderSummary = { provider: "betfan", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
     try {
@@ -281,73 +351,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       }
       results.push(sts);
 
-    // BETCLIC PL: prematch-only match and market odds; runs on every orchestration cycle, bounded to 48 hours.
-      const betclic: ProviderSummary = { provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
-      const token = this.env.BETCLIC_SYNC_TOKEN;
-      if (!token) {
-        betclic.errors.push("BETCLIC_SYNC_TOKEN is not configured");
-      } else try {
-        const discovery = await step.do("betclic-discovery", {
-          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
-          timeout: "3 minutes",
-        }, async () => {
-          const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.BETCLIC_WORKER_URL).toString());
-          if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
-            throw new Error("Betclic discovery payload is incomplete");
-          }
-          return {
-            events: payload.events,
-            diagnostics: {
-              pages: Number.isFinite(payload.pages) ? Number(payload.pages) : null,
-              source_total: Number.isFinite(payload.source_total) ? Number(payload.source_total) : null,
-              raw_match_count: Number.isFinite(payload.raw_match_count) ? Number(payload.raw_match_count) : null,
-              eligible_singles: Number(payload.eligible_singles),
-            },
-          };
-        });
-        betclic.discovered = discovery.events.length;
-        betclic.diagnostics = discovery.diagnostics;
-        if (
-          (discovery.diagnostics.raw_match_count !== null && discovery.diagnostics.raw_match_count > 0) ||
-          (discovery.diagnostics.source_total !== null && discovery.diagnostics.source_total > 0)
-        ) {
-          if (discovery.events.length === 0) {
-            betclic.errors.push(
-              "discovery returned zero eligible fixtures despite source matches (raw_match_count=" +
-              String(discovery.diagnostics.raw_match_count) +
-              ", source_total=" + String(discovery.diagnostics.source_total) +
-              ", pages=" + String(discovery.diagnostics.pages) + ")",
-            );
-          }
-        }
-        for (let offset = 0; offset < discovery.events.length; offset += 5) {
-          const eventIds = discovery.events.slice(offset, offset + 5).map((item: any) => String(item.event_id));
-          betclic.batches_attempted++;
-          try {
-            const result = await step.do("betclic-sync-" + offset, {
-              retries: { limit: 0, delay: "1 second" },
-              timeout: "7 minutes",
-            }, async () => {
-              const payload = await writeJsonWithLockRetry(
-                new URL("/sync", this.env.BETCLIC_WORKER_URL).toString(),
-                token,
-                { event_ids: eventIds },
-              );
-              if (payload.error || payload.skipped || payload.prediction_tables_touched !== false) {
-                throw new Error("Betclic batch was skipped, rejected, or touched prediction tables");
-              }
-              return compactResult("betclic", payload);
-            });
-            betclic.batches_succeeded++;
-            console.log(JSON.stringify({ event: "odds_batch_completed", provider: "betclic", offset, result }));
-          } catch (error) {
-            betclic.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
-          }
-        }
-      } catch (error) {
-        betclic.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
-      }
-      results.push(betclic);
+
 
     const summary = {
       workflow: "predyktor-odds-aggregation",
