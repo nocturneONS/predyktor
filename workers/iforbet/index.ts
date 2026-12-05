@@ -25,7 +25,7 @@ const API = "https://www.iforbet.pl";
 const DEFAULT_HORIZON_HOURS = 48;
 const MAX_BATCH_SIZE = 5;
 const MIN_UPSTREAM_INTERVAL_MS = 350;
-const MAX_ATTEMPTS = 9;
+const MAX_ATTEMPTS = 30;
 const RETRYABLE_STATUSES = new Set([403, 407, 408, 425, 429, 500, 502, 503, 504]);
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 
@@ -68,6 +68,7 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
   await previous;
   try {
     let lastError: unknown;
+    const attemptedProxyIds = new Set<string>();
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const waitMs = Math.max(0, MIN_UPSTREAM_INTERVAL_MS - (Date.now() - lastUpstreamAt));
       if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
@@ -85,7 +86,7 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
           },
           redirect: "follow",
           signal: AbortSignal.timeout(20_000),
-        });
+        }, attemptedProxyIds);
         response = proxied.response;
         proxyId = proxied.proxyId;
         lastUpstreamAt = Date.now();
