@@ -222,6 +222,7 @@ export default {
           JOIN tennis_event_markets m ON m.event_provider_id = ep.id
           LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id
           WHERE e.scheduled_at > now()
+            AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
             AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
           UNION ALL
@@ -257,6 +258,7 @@ export default {
           LEFT JOIN betfan_catalog_outcomes o ON o.game_id = m.game_id
           LEFT JOIN betfan_catalog_odds_current oc ON oc.outcome_id = o.outcome_id
           WHERE e.scheduled_at > now()
+            AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
           ORDER BY event_start, provider, market_name, provider_market_id
         `;
@@ -719,7 +721,11 @@ export default {
         ...normalizeProviderRows(betclicRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "betclic" })),
         ...normalizeProviderRows(iforbetRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "iforbet" })),
         ...normalizeProviderRows(stsRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "sts" })),
-      ];
+      ].filter((row) => {
+        const start = Date.parse(String(row.event_start));
+        const now = Date.now();
+        return Number.isFinite(start) && start > now && start <= now + 7 * 24 * 60 * 60 * 1000;
+      });
 
       const eventIds = [...new Set(providerRows.map((row) => row.event_id).filter(Boolean))];
       const canonicalEvents = eventIds.length
