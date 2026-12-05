@@ -9,11 +9,24 @@ export type StsFrameSummary = {
   nested_keys: Record<string, string[]>;
   sport_tree: Array<{ path: string; keys: string[] }>;
   sport_catalog: Array<{ sport_id: string; categories: Array<{ category_id: string; tournament_ids: string[]; event_ids: string[]; sample_events: string[] }> }>;
+  event_details: Array<{ sport_id: string; category_id: string; tournament_id: string; event_id: string; home: string | null; away: string | null; start_time: string | null }>;
+  market_ids: string[];
   sample: string;
 };
 
 export function buildIndexSubscription(): string {
   return JSON.stringify({ t: 1, u: [{ s: "i_pl", n: 0 }] });
+}
+
+/** Build the observed event-detail channels (event IDs already include the leading f). */
+export function buildEventDetailSubscription(eventIds: string[]): string {
+  if (eventIds.length < 1 || eventIds.length > 5) {
+    throw new Error("event_ids must contain between 1 and 5 event IDs");
+  }
+  if (eventIds.some((id) => !/^f\\d{5,}$/.test(id))) {
+    throw new Error("event_ids must be STS event IDs such as f3864378");
+  }
+  return JSON.stringify({ t: 1, u: eventIds.map((id) => ({ s: "f_" + id + "_pl", n: 0 })) });
 }
 
 /**
@@ -73,12 +86,16 @@ export function summarizeFrame(text: string, index: number): StsFrameSummary {
   const nestedKeys: Record<string, string[]> = {};
   const sportTree: Array<{ path: string; keys: string[] }> = [];
   const sportCatalog: StsFrameSummary["sport_catalog"] = [];
+  const eventDetails: StsFrameSummary["event_details"] = [];
+  const marketIds = new Set<string>();
   for (const item of parsedLines) {
     for (const key of ["B", "P", "Y", "t", "u"]) {
       const value = record(item[key]);
       if (value) nestedKeys[key] = [...new Set([...(nestedKeys[key] ?? []), ...Object.keys(value)])].slice(0, 100);
     }
     sportTree.push(...collectSportTree(item));
+    const prices = record(item.P);
+    if (prices) for (const marketId of Object.keys(prices)) marketIds.add(marketId);
     const board = record(item.B);
     const sports = record(board?.S);
     if (sports) {
@@ -104,6 +121,8 @@ export function summarizeFrame(text: string, index: number): StsFrameSummary {
               const event = record(eventValue);
               const home = record(event?.H)?.n;
               const away = record(event?.A)?.n;
+              const startTime = record(event?.pr)?.t ?? event?.t;
+              eventDetails.push({ sport_id: sportId, category_id: categoryId, tournament_id: tournamentId, event_id: eventId, home: typeof home === "string" ? home : null, away: typeof away === "string" ? away : null, start_time: typeof startTime === "string" ? startTime : null });
               if (typeof home === "string" || typeof away === "string") {
                 sampleEvents.push(String(home ?? "?") + " — " + String(away ?? "?"));
               }
@@ -127,6 +146,8 @@ export function summarizeFrame(text: string, index: number): StsFrameSummary {
     nested_keys: nestedKeys,
     sport_tree: sportTree.slice(0, 100),
     sport_catalog: sportCatalog.slice(0, 100),
+    event_details: eventDetails.slice(0, 100),
+    market_ids: [...marketIds].slice(0, 100),
     sample: text.slice(0, 1200),
   };
 }
