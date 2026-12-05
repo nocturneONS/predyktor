@@ -34,6 +34,8 @@ The optional appversion header is not fabricated. It can be supplied through BET
 
 The filter names are treated as opaque API codes. Their exact market semantics have not yet been confirmed.
 
+The staging Worker is pinned to Cloudflare placement region aws:eu-central-1 for the access probe. This tests whether the previous 403 was caused by the US execution location observed in the first run; the production placement decision is still open.
+
 ## Safety boundary
 
 - No database binding.
