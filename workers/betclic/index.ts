@@ -36,7 +36,7 @@ function obj(value: unknown): Row {
 
 function auth(request: Request, env: Env): boolean {
   const expected = env.SYNC_TOKEN ?? "";
-  const supplied = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "");
+  const supplied = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!expected || supplied.length !== expected.length) return false;
   let diff = 0;
   for (let index = 0; index < expected.length; index++) diff |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
@@ -232,7 +232,7 @@ export default {
       let body: Row;
       try { body = obj(await request.json()); } catch { return json({ provider: "betclic", error: "invalid_json" }, 400); }
       const eventIds = Array.isArray(body.event_ids) ? body.event_ids.map(String) : [];
-      if (!eventIds.length || eventIds.length > MAX_EVENTS || eventIds.some(id => !/^\\d{6,20}$/.test(id))) {
+      if (!eventIds.length || eventIds.length > MAX_EVENTS || eventIds.some(id => !/^[0-9]{6,20}$/.test(id))) {
         return json({ provider: "betclic", error: "event_ids_must_contain_1_to_5_valid_ids" }, 400);
       }
 
