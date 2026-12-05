@@ -101,10 +101,10 @@ describe("Betclic response normalization", () => {
     expect(markets[0].outcomes).toHaveLength(2);
   });
 
-  it("retains future offers well beyond the previous 48-hour horizon", () => {
+  it("retains future offers beyond a year when the source feed advertises them", () => {
     const now = Date.parse("2027-01-01T00:00:00Z");
-    const future = { id: "far-future", name: "A - B", startDatetime: "2027-01-20T12:00:00Z", isLive: false, liveStream: null, competitionId: null, competitionName: "ATP Example", home: "A", away: "B", participants: ["A", "B"], raw: {} };
-    expect(filterPrematch([future], now, 8760).map(match => match.id)).toEqual(["far-future"]);
+    const future = { id: "far-future", name: "A - B", startDatetime: "2029-01-20T12:00:00Z", isLive: false, liveStream: null, competitionId: null, competitionName: "ATP Example", home: "A", away: "B", participants: ["A", "B"], raw: {} };
+    expect(filterPrematch([future], now).map(match => match.id)).toEqual(["far-future"]);
   });
 
   it("allows only ATP, WTA, WTA 125 and Challenger competition labels", () => {
