@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { buildIndexSubscription, summarizeFrame } from "./protocol";
+import { buildIndexSubscription, buildStsHandshakeHeaders, summarizeFrame } from "./protocol";
 
 describe("STS read-only probe protocol", () => {
   it("builds the observed i_pl subscription", () => {
     expect(JSON.parse(buildIndexSubscription())).toEqual({
       t: 1,
       u: [{ s: "i_pl", n: 0 }],
+    });
+  });
+
+  it("matches the non-runtime-managed headers observed in Chrome", () => {
+    expect(buildStsHandshakeHeaders("Chrome UA")).toEqual({
+      Origin: "https://www.sts.pl",
+      Pragma: "no-cache",
+      "Sec-GPC": "1",
+      "User-Agent": "Chrome UA",
     });
   });
 
