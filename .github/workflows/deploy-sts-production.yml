@@ -75,3 +75,17 @@ jobs:
           URL="https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/health" | tee /tmp/sts-health.json
           jq -e '.service == "predyktor-sts-ingest" and .enabled == false and .write_enabled == false and .gateway_vpc_configured == true' /tmp/sts-health.json
+      - name: Verify STS discovery and read-only event preview
+        run: |
+          set -euo pipefail
+          URL="https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/discover?horizon_hours=168" | tee /tmp/sts-discover.json
+          jq -e '.provider == "sts" and (.events | type == "array") and (.events | all(.category_id == "2" or .category_id == "5" or .category_id == "70" or .category_id == "868"))' /tmp/sts-discover.json
+          IDS="$(jq -r '[.events[:5][]?.event_id] | join(",")' /tmp/sts-discover.json)"
+          if [ -n "$IDS" ]; then
+            curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/preview?event_ids=$IDS" | tee /tmp/sts-preview.json
+            jq -e '.provider == "sts" and .preview_only == true and .writes_performed == false and (.events | type == "array")' /tmp/sts-preview.json
+          else
+            echo "No upcoming whitelisted tennis events in 7-day horizon; detail preview deferred."
+          fi
+
