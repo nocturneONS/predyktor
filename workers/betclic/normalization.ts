@@ -374,8 +374,8 @@ export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCod
   return [...markets.values()];
 }
 
-export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizonHours = Number.POSITIVE_INFINITY): BetclicMatch[] {
-  const horizon = Number.isFinite(horizonHours) ? Math.max(1, horizonHours) * 60 * 60 * 1000 : Number.POSITIVE_INFINITY;
+export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizonHours = 168): BetclicMatch[] {
+  const horizon = Math.min(168, Number.isFinite(horizonHours) ? Math.max(1, horizonHours) : 168) * 60 * 60 * 1000;
   return matches.filter(match => {
     const start = Date.parse(match.startDatetime);
     return Number.isFinite(start) && start > now && start <= now + horizon;
