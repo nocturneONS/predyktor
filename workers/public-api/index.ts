@@ -255,6 +255,68 @@ export default {
         `,
       ]);
 
+      const iforbetRows = await sql`
+        SELECT
+            e.id::text AS event_id,
+            e.scheduled_at AS event_start,
+            COALESCE(ep.raw_payload->'participants'->0->>'name', '') || ' - ' ||
+              COALESCE(ep.raw_payload->'participants'->1->>'name', '') AS event_name,
+            COALESCE(ep.raw_payload->'participants'->0->>'name', '') AS home_player,
+            COALESCE(ep.raw_payload->'participants'->1->>'name', '') AS away_player,
+            COALESCE(e.tournament_name, '') AS tournament_name,
+            jsonb_object_agg(
+                CASE
+                    WHEN lower(trim(o.outcome_name)) =
+                      lower(trim(ep.raw_payload->'participants'->0->>'name')) THEN '1'
+                    ELSE '2'
+                END,
+                jsonb_build_object(
+                    'odds', o.odds::double precision,
+                    'previous_odds', COALESCE((
+                        SELECT history_row.odds
+                        FROM tennis_event_odds_history AS history_row
+                        WHERE history_row.outcome_id = o.id
+                          AND history_row.odds <> o.odds
+                        ORDER BY history_row.observed_at DESC
+                        LIMIT 1
+                    ), o.previous_odds)::double precision,
+                    'updated_at', o.updated_at,
+                    'history', COALESCE((
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'odds', history_row.odds::double precision,
+                                'updated_at', history_row.observed_at
+                            ) ORDER BY history_row.observed_at DESC
+                        )
+                        FROM (
+                            SELECT odds, observed_at
+                            FROM tennis_event_odds_history
+                            WHERE outcome_id = o.id
+                            ORDER BY observed_at DESC
+                        ) AS history_row
+                    ), '[]'::jsonb)
+                )
+            ) AS odds
+        FROM tennis_event_provider_ids AS ep
+        JOIN tennis_events AS e ON e.id = ep.event_id
+        JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
+        JOIN tennis_event_outcomes AS o ON o.market_id = m.id
+        WHERE ep.provider = 'iforbet'
+          AND e.scheduled_at >= now()
+          AND m.market_type_id = '6'
+          AND m.market_name = 'Zwycięzca'
+          AND o.display_status = '100'
+          AND o.odds > 1
+          AND lower(trim(o.outcome_name)) IN (
+              lower(trim(ep.raw_payload->'participants'->0->>'name')),
+              lower(trim(ep.raw_payload->'participants'->1->>'name'))
+          )
+        GROUP BY e.id, e.scheduled_at, ep.raw_payload, e.tournament_name
+        HAVING COUNT(DISTINCT lower(trim(o.outcome_name))) = 2
+        ORDER BY e.scheduled_at
+        LIMIT 500
+      `;
+
       const efortuna = (efortunaRows as unknown as OddsEvent[]).filter(
         (row) => row.home_player && row.away_player,
       );
@@ -264,12 +326,16 @@ export default {
       const superbet = (superbetRows as unknown as OddsEvent[]).filter(
         (row) => row.home_player && row.away_player,
       );
+      const iforbet = (iforbetRows as unknown as OddsEvent[]).filter(
+        (row) => row.home_player && row.away_player,
+      );
 
       return json({
         generated_at: new Date().toISOString(),
         efortuna: { count: efortuna.length, events: efortuna },
         lvbet: { count: lvbet.length, events: lvbet },
         superbet: { count: superbet.length, events: superbet },
+        iforbet: { count: iforbet.length, events: iforbet },
       });
     } catch (error) {
       console.error("PREDYKTOR public odds API query failed", error);
