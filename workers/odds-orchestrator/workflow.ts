@@ -112,7 +112,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
           retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
           timeout: "3 minutes",
         }, async () => {
-          const payload = await readJson(new URL("/discover", this.env.BETCLIC_WORKER_URL).toString());
+          const payload = await readJson(new URL("/discover?horizon_hours=168", this.env.BETCLIC_WORKER_URL).toString());
           if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
             throw new Error("Betclic discovery payload is incomplete");
           }
@@ -261,7 +261,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
         timeout: "3 minutes",
       }, async () => {
-        const payload = await readJson(new URL("/discover?horizon_hours=8760", this.env.LVBET_WORKER_URL).toString());
+        const payload = await readJson(new URL("/discover?horizon_hours=168", this.env.LVBET_WORKER_URL).toString());
         if (!Number.isFinite(payload.eligible_singles)) throw new Error("LVBet discovery payload is incomplete");
         return { eligible_singles: Number(payload.eligible_singles) };
       });
@@ -270,7 +270,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         lvbet.batches_attempted++;
         try {
           const result = await step.do(`lvbet-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
-            const url = new URL("/sync?horizon_hours=8760&offset=" + offset + "&limit=10", this.env.LVBET_WORKER_URL).toString();
+            const url = new URL("/sync?horizon_hours=168&offset=" + offset + "&limit=10", this.env.LVBET_WORKER_URL).toString();
             const payload = await writeJsonWithLockRetry(url, this.env.LVBET_SYNC_TOKEN);
             if (payload.skipped) throw new Error("LVBet batch skipped: " + String(payload.skipped));
             return compactResult("lvbet", payload);
@@ -299,7 +299,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
         timeout: "3 minutes",
       }, async () => {
-        const payload = await readJson(new URL("/discover?horizon_hours=8760", this.env.SUPERBET_WORKER_URL).toString());
+        const payload = await readJson(new URL("/discover?horizon_hours=168", this.env.SUPERBET_WORKER_URL).toString());
         if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
           throw new Error("Superbet discovery payload is incomplete");
         }
@@ -346,7 +346,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         const discovery = await step.do("sts-discovery", {
           retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, timeout: "3 minutes",
         }, async () => {
-          const payload = await readJson(new URL("/discover", this.env.STS_WORKER_URL).toString());
+          const payload = await readJson(new URL("/discover?horizon_hours=168", this.env.STS_WORKER_URL).toString());
           if (!Array.isArray(payload.events)) throw new Error("STS discovery payload is incomplete");
           return payload.events;
         });
