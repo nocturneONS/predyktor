@@ -14,6 +14,7 @@ function competitionLabel(value: string | null): string {
   return "TENNIS";
 }
 
+// Betclic ingestion is fail-closed: only an unambiguous existing canonical player may be linked.
 async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string> {
   return resolveCanonicalPlayer(client, { name, provider: "betclic", sourceContext, createIfMissing: false });
 }
