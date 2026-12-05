@@ -5,6 +5,8 @@ on:
     branches: [feature/betclic-pl-ingestion-clean]
     paths:
       - "workers/betclic/**"
+      - "workers/shared/player-identity.ts"
+      - "workers/shared/player-identity.test.ts"
       - "wrangler.betclic.staging.toml"
       - ".github/workflows/deploy-betclic-staging.yml"
   workflow_dispatch:
@@ -31,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           npx tsc --noEmit
-          npx vitest run workers/betclic
+          npx vitest run workers/betclic workers/shared/player-identity.test.ts
           npx wrangler deploy --dry-run --config wrangler.betclic.staging.toml
       - name: Deploy isolated read-only Betclic staging Worker
         env:
