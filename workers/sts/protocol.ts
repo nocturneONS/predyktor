@@ -4,8 +4,10 @@ export type StsFrameSummary = {
   index: number;
   bytes: number;
   json: boolean;
+  ndjson_lines: number;
   top_level_keys: string[];
   nested_keys: Record<string, string[]>;
+  sport_tree: Array<{ path: string; keys: string[] }>;
   sample: string;
 };
 
@@ -28,33 +30,63 @@ export function buildStsHandshakeHeaders(userAgent: string): Record<string, stri
   };
 }
 
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function collectSportTree(root: Record<string, unknown>): Array<{ path: string; keys: string[] }> {
+  const result: Array<{ path: string; keys: string[] }> = [];
+  const visit = (value: unknown, path: string, depth: number) => {
+    if (depth > 5 || result.length >= 100) return;
+    const object = record(value);
+    if (!object) return;
+    const keys = Object.keys(object);
+    result.push({ path, keys: keys.slice(0, 100) });
+    for (const key of keys) {
+      if (["S", "C", "T"].includes(key) || path.endsWith(".S") || path.endsWith(".C")) {
+        visit(object[key], path ? path + "." + key : key, depth + 1);
+      }
+    }
+  };
+  visit(root.B, "B", 0);
+  return result;
+}
+
 export function summarizeFrame(text: string, index: number): StsFrameSummary {
-  let parsed: unknown;
-  let isJson = false;
-  try {
-    parsed = JSON.parse(text);
-    isJson = true;
-  } catch {
-    parsed = null;
+  const lines = text.split("\\n").map((line) => line.trim()).filter(Boolean);
+  const parsedLines: Record<string, unknown>[] = [];
+  let allJson = lines.length > 0;
+  for (const line of lines) {
+    try {
+      const parsed = record(JSON.parse(line));
+      if (parsed) parsedLines.push(parsed);
+      else allJson = false;
+    } catch {
+      allJson = false;
+    }
   }
 
-  const root = parsed && typeof parsed === "object" && !Array.isArray(parsed)
-    ? parsed as Record<string, unknown>
-    : {};
+  const topLevelKeys = [...new Set(parsedLines.flatMap((item) => Object.keys(item)))];
   const nestedKeys: Record<string, string[]> = {};
-  for (const key of ["B", "P", "Y", "t", "u"]) {
-    const value = root[key];
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      nestedKeys[key] = Object.keys(value as Record<string, unknown>).slice(0, 30);
+  const sportTree: Array<{ path: string; keys: string[] }> = [];
+  for (const item of parsedLines) {
+    for (const key of ["B", "P", "Y", "t", "u"]) {
+      const value = record(item[key]);
+      if (value) nestedKeys[key] = [...new Set([...(nestedKeys[key] ?? []), ...Object.keys(value)])].slice(0, 100);
     }
+    sportTree.push(...collectSportTree(item));
   }
 
   return {
     index,
     bytes: new TextEncoder().encode(text).byteLength,
-    json: isJson,
-    top_level_keys: Object.keys(root).slice(0, 30),
+    json: allJson,
+    ndjson_lines: lines.length,
+    top_level_keys: topLevelKeys.slice(0, 30),
     nested_keys: nestedKeys,
+    sport_tree: sportTree.slice(0, 100),
     sample: text.slice(0, 1200),
   };
 }
