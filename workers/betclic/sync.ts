@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import type { BetclicMatch, BetclicMarket } from "./normalization";
+import { classifyMatchTiming, type BetclicMatch, type BetclicMarket } from "./normalization";
 
 type Row = Record<string, any>;
 
@@ -76,11 +76,11 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   if (!fixture?.id || !fixture.home || !fixture.away || fixture.participants.length !== 2) {
     throw new Error("Only two-participant Betclic tennis singles fixtures are supported");
   }
-  if (fixture.isLive !== false) throw new Error("Betclic fixture live status is unknown or live; refusing prematch ingestion");
-  const scheduledAt = new Date(fixture.startDatetime);
-  if (!Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
-    throw new Error("Betclic fixture is not upcoming");
+  const timingStatus = classifyMatchTiming(fixture.startDatetime);
+  if (timingStatus !== "upcoming") {
+    throw new Error("Betclic fixture timing is " + timingStatus + "; refusing prematch ingestion");
   }
+  const scheduledAt = new Date(fixture.startDatetime);
   if (!markets.length) throw new Error("Betclic fixture has no normalized markets");
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
