@@ -99,12 +99,20 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         return payload.events;
       });
       betfan.discovered = discovery.length;
-      for (let offset = 0; offset < discovery.length; offset += 5) {
-        const batch = discovery.slice(offset, offset + 5);
+      // Keep each sequential BETFAN detail-fetch batch below the provider Worker request budget.
+      // Five events can exceed the 6-minute worker-to-worker fetch timeout when upstream retries fire.
+      const betfanBatchSize = 3;
+      for (let offset = 0; offset < discovery.length; offset += betfanBatchSize) {
+        const batch = discovery.slice(offset, offset + betfanBatchSize);
         betfan.batches_attempted++;
         try {
-          const result = await step.do(`betfan-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
-            const payload = await writeJson(new URL("/odds-sync", this.env.BETFAN_WORKER_URL).toString(), this.env.BETFAN_SYNC_TOKEN, { events: batch });
+          const result = await step.do(`betfan-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "8 minutes" }, async () => {
+            const payload = await writeJson(
+              new URL("/odds-sync", this.env.BETFAN_WORKER_URL).toString(),
+              this.env.BETFAN_SYNC_TOKEN,
+              { events: batch },
+              420_000,
+            );
             if (payload.prediction_tables_touched !== false || (payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
               throw new Error("BETFAN detail fetch reported failed or missing events");
             }
