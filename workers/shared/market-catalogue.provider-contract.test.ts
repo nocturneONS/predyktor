@@ -49,21 +49,47 @@ describe("provider market normalization contract", () => {
 
   it("accepts STS nested line markets and keeps the source line", () => {
     const frame = {
-      B: { S: { "3": {
-        m: { "777": { n: "Total Games" } },
-        C: { "2": { T: { "1730": { FX: { f3864378: { H: { n: "Player A" }, A: { n: "Player B" }, t: "2027-01-18T01:00:00Z" } } } } },
-      } } },
-      P: { p1: {
-        f: "f3864378",
-        m: { "777": { l: { "line-22.5": {
-          n: "Total Games 22.5",
-          F: "22.5",
-          o: {
-            "1": { n: "Over 22.5", O: 1.85 },
-            "2": { n: "Under 22.5", O: 2.15 },
+      B: {
+        S: {
+          "3": {
+            m: { "777": { n: "Total Games" } },
+            C: {
+              "2": {
+                T: {
+                  "1730": {
+                    FX: {
+                      f3864378: {
+                        H: { n: "Player A" },
+                        A: { n: "Player B" },
+                        t: "2027-01-18T01:00:00Z",
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
-        } } } },
-      } },
+        },
+      },
+      P: {
+        p1: {
+          f: "f3864378",
+          m: {
+            "777": {
+              l: {
+                "line-22.5": {
+                  n: "Total Games 22.5",
+                  F: "22.5",
+                  o: {
+                    "1": { n: "Over 22.5", O: 1.85 },
+                    "2": { n: "Under 22.5", O: 2.15 },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
     };
     const markets = parseStsMarkets(frame, "f3864378");
     expect(filterApprovedMarkets(markets)).toHaveLength(1);
