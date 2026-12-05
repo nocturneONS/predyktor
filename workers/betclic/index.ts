@@ -130,6 +130,7 @@ export default {
       return json({
         service: SERVICE,
         provider: "betclic",
+        integration_version: "pl-v1",
         status: "ok",
         locale: env.BETCLIC_LOCALE || "pl",
         regulation: "PL",
