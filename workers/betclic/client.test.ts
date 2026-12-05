@@ -52,7 +52,7 @@ describe("Betclic catalogue pagination", () => {
 
   it("stops cleanly on an empty page without inventing matches", async () => {
     const result = await collectPagedMatches(async (offset) => ({
-      matches: offset === 0 ? [{ id: "one" }] : [],
+      matches: offset === 0 ? Array.from({ length: 20 }, (_, index) => ({ id: index === 0 ? "one" : String(index) })) : [],
       total: null,
     }));
     expect(result.pages).toBe(2);
