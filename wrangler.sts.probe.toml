@@ -1,0 +1,14 @@
+name = "predyktor-sts-probe"
+main = "workers/sts/index.ts"
+compatibility_date = "2026-12-05"
+workers_dev = true
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
