@@ -58,6 +58,24 @@ describe("strict canonical player resolution", () => {
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
   });
 
+  it("refuses to create an unresolved abbreviated player even when creation is normally allowed", async () => {
+    const calls: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        calls.push(sql);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Simundza J.",
+      provider: "superbet",
+    })).rejects.toThrow(/Refusing to create a provisional superbet player identity/);
+
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
+  });
+
   it("prefers an exact provider alias over another provider's rotated alias", async () => {
     const calls: string[] = [];
     const reviewInsert: unknown[][] = [];
