@@ -222,7 +222,7 @@ export default {
           JOIN tennis_event_markets m ON m.event_provider_id = ep.id
           LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id
           WHERE e.scheduled_at > now()
-            AND COALESCE(e.status, 'scheduled') NOT IN ('live','in_progress','finished','completed')
+            AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
             AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
           UNION ALL
           SELECT
