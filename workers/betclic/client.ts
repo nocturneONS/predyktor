@@ -10,7 +10,7 @@ import {
 const API_BASE = "https://offering.begmedia.com/web/offering.access.api";
 const SERVICE = "offering.access.api.MatchService";
 const PAGE_SIZE = 20;
-const MAX_PAGES = 10;
+const MAX_PAGES = 50;
 const MARKET_CODES = ["ca_ten_rslt", "ca_ten_sts", "ca_ten_gms"] as const;
 
 export interface BetclicEnv {
@@ -154,7 +154,7 @@ async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matche
 
 export async function discoverMatches(
   env: BetclicEnv,
-  horizonHours = 48,
+  horizonHours = 8760,
   includePast = false,
 ): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number }> {
   const collected = new Map<string, BetclicMatch>();
