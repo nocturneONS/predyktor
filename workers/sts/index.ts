@@ -91,7 +91,7 @@ async function discover(env: Env, horizonHours = 8760): Promise<StsFixture[]> {
 async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixture: StsFixture; markets: StsMarket[] }>> {
   if (!eventIds.length || eventIds.length > MAX_EVENTS) throw new Error("event_ids must contain 1 to 5 IDs");
   if (eventIds.some(id => !/^f\d{5,}$/.test(id))) throw new Error("Invalid STS event ID");
-  const hints = new Map((await discover(env, 168)).map(fixture => [fixture.id, fixture]));
+  const hints = new Map((await discover(env, 8760)).map(fixture => [fixture.id, fixture]));
   const subscription = { t: 1, u: eventIds.map(id => ({ s: "f_" + id + "_pl", n: 0 })) };
   const capture = await socketCapture(env, subscription, 1300);
   const result: Array<{ fixture: StsFixture; markets: StsMarket[] }> = [];
