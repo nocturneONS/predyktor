@@ -119,15 +119,13 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
     const home = hint?.home || fixtureRef.home;
     const away = hint?.away || fixtureRef.away;
     if (!home || !away) continue;
-    const markets = [...marketMap.values()].filter(m => ALLOWED_MARKETS.has(m.marketTypeId)).map(m => {
+    const markets = [...marketMap.values()].map(m => {
       if ((m.marketTypeId === "259" || m.marketTypeId === "293") && m.outcomes.length === 2 && m.outcomes.every(o => /^\d+$/.test(o.name))) {
         const ordered = [...m.outcomes].sort((a, b) => Number(a.id) - Number(b.id));
         return { ...m, outcomes: ordered.map((outcome, index) => ({ ...outcome, name: index === 0 ? home : away })) };
       }
       return m;
     });
-    const winnerMarket = markets.find(m => m.marketTypeId === "259");
-    if (!winnerMarket || winnerMarket.outcomes.length !== 2) continue;
     if (!home || !away || /[/,]|\b(doubles|debel)\b/i.test(home + " " + away)) continue;
     const fixture: StsFixture = {
       ...(hint ?? fixtureRef), ...fixtureRef, home, away, participants: [home, away], name: home + " - " + away,
