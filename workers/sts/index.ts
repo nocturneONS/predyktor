@@ -1,7 +1,7 @@
 import { Client } from "pg";
 import {
   classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
-  type StsFixture, type StsMarket,
+  type Row, type StsFixture, type StsMarket,
 } from "./normalization";
 import { syncFixtures } from "./sync";
 
