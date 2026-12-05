@@ -110,7 +110,7 @@ async function providerJson(path: string, stage: string): Promise<any> {
 function horizonHours(value: string | null): number {
   if (value === null) return 48;
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 72) throw new Error("horizon_hours must be an integer from 1 to 72");
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 8760) throw new Error("horizon_hours must be an integer from 1 to 8760");
   return parsed;
 }
 
