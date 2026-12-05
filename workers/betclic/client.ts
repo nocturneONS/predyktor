@@ -3,7 +3,7 @@ import {
   type GrpcFrame,
 } from "./protobuf";
 import {
-  parseMatchDetailResponse, parseMatchesResponse, filterPrematch,
+  parseMatchDetailResponse, parseMatchesResponse, filterPrematch, isAllowedTour,
   type BetclicMatch, type BetclicMarket,
 } from "./normalization";
 
@@ -169,7 +169,8 @@ export async function discoverMatches(
         (sourceTotal !== null && collected.size >= sourceTotal)) break;
   }
   const allMatches = [...collected.values()].sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
-  return { matches: includePast ? allMatches : filterPrematch(allMatches, Date.now(), horizonHours), pages, sourceTotal, rawMatchCount: collected.size };
+  const allowedTourMatches = allMatches.filter(isAllowedTour);
+  return { matches: includePast ? allowedTourMatches : filterPrematch(allowedTourMatches, Date.now(), horizonHours), pages, sourceTotal, rawMatchCount: collected.size };
 }
 
 export async function fetchMatchMarkets(
