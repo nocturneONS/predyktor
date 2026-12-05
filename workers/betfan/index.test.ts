@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  collectEvents, eventStart, isDoubles, isLive, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, shouldRecordOddsHistory, warsawDate,
+  collectEvents, eventPayloadWithoutMarkets, eventStart, isDoubles, isLive, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, shouldRecordOddsHistory, warsawDate,
 } from "./index";
 import { matchEvent, selectMarkets, selectUniqueCanonicalEventId } from "./mapping";
 
@@ -116,5 +116,18 @@ describe("BETFAN odds history idempotency", () => {
     expect(shouldRecordOddsHistory(null, null)).toBe(false);
     expect(shouldRecordOddsHistory(1.85, null)).toBe(false);
     expect(shouldRecordOddsHistory(1.85, 1)).toBe(false);
+  });
+});
+
+
+describe("BETFAN raw event payload allowlist", () => {
+  it("does not persist the unfiltered games array in the event snapshot", () => {
+    const payload = eventPayloadWithoutMarkets({
+      eventId: 123,
+      eventName: "Player A - Player B",
+      games: [{ gameName: "Unsupported market", outcomes: [{ outcomeName: "Yes" }] }],
+    });
+    expect(payload.eventId).toBe(123);
+    expect(payload.games).toBeUndefined();
   });
 });
