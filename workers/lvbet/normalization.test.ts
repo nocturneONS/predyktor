@@ -74,9 +74,9 @@ describe("LVBet response normalization", () => {
     expect(isUpcomingFixture(fixture, now, 30 * 60 * 1000)).toBe(false);
   });
 
-  it("retains fixtures beyond the former 72-hour provider horizon", () => {
+  it("rejects fixtures starting more than seven days ahead", () => {
     const future = { ...normalizeMatch({ ...match, date: "2026-12-14T19:00:00Z" })! };
-    expect(isUpcomingFixture(future, Date.parse("2026-12-04T18:00:00Z"), 8760 * 60 * 60 * 1000)).toBe(true);
+    expect(isUpcomingFixture(future, Date.parse("2026-12-04T18:00:00Z"), 168 * 60 * 60 * 1000)).toBe(false);
   });
 
   it("accepts both array and competition-view match envelopes", () => {
