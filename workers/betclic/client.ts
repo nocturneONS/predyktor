@@ -1,0 +1,123 @@
+import {
+  assertGrpcStatus, encodeFieldString, encodeFieldVarint, grpcFrame, parseGrpcFrames,
+  type GrpcFrame,
+} from "./protobuf";
+import {
+  parseMatchDetailResponse, parseMatchesResponse, filterPrematch,
+  type BetclicMatch, type BetclicMarket,
+} from "./normalization";
+
+const API_BASE = "https://offering.begmedia.com/web/offering.access.api";
+const SERVICE = "offering.access.api.MatchService";
+const PAGE_SIZE = 40;
+const MAX_PAGES = 10;
+const MARKET_CODES = ["ca_ten_rslt", "ca_ten_sts", "ca_ten_gms", "ca_ten_top"] as const;
+
+export interface BetclicEnv {
+  BETCLIC_LOCALE?: string;
+  BETCLIC_APP_VERSION?: string;
+}
+
+export interface BetclicDetailResult {
+  marketCode: string;
+  markets: BetclicMarket[];
+  error?: string;
+}
+
+function requestHeaders(env: BetclicEnv): Headers {
+  const headers = new Headers({
+    "content-type": "application/grpc-web+proto",
+    accept: "*/*",
+    "x-grpc-web": "1",
+    "x-bg-ref-platform": "DESKTOP",
+    "x-bg-regulation": "PL",
+    "x-bg-ref-brand": "BETCLIC",
+    "x-bg-ref-regulator-zone": "PL",
+    origin: "https://www.betclic.pl",
+    referer: "https://www.betclic.pl/",
+    "accept-language": "pl-PL,pl;q=0.9",
+  });
+  if (env.BETCLIC_APP_VERSION) headers.set("appversion", env.BETCLIC_APP_VERSION);
+  return headers;
+}
+
+async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): Promise<GrpcFrame[]> {
+  const response = await fetch(API_BASE + "/" + SERVICE + "/" + method, {
+    method: "POST",
+    headers: requestHeaders(env),
+    body: grpcFrame(payload),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const raw = new Uint8Array(await response.arrayBuffer());
+  if (!response.ok) {
+    throw new Error("Betclic " + method + " returned HTTP " + response.status + ": " + new TextDecoder().decode(raw.slice(0, 300)));
+  }
+  if (!raw.length) throw new Error("Betclic " + method + " returned an empty gRPC-Web body");
+  const frames = parseGrpcFrames(raw);
+  assertGrpcStatus(frames);
+  return frames;
+}
+
+async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matches: BetclicMatch[]; total: number | null }> {
+  const locale = env.BETCLIC_LOCALE || "pl";
+  const payload = new Uint8Array([
+    ...encodeFieldString(1, "tennis"),
+    ...encodeFieldString(2, locale),
+    ...encodeFieldVarint(4, offset),
+    ...encodeFieldVarint(5, PAGE_SIZE),
+  ]);
+  const frames = await postGrpc(env, "GetMatchesBySportWithNotifications", payload);
+  return parseMatchesResponse(frames);
+}
+
+export async function discoverMatches(
+  env: BetclicEnv,
+  horizonHours = 48,
+): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null }> {
+  const collected = new Map<string, BetclicMatch>();
+  let sourceTotal: number | null = null;
+  let pages = 0;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await getMatchesPage(env, page * PAGE_SIZE);
+    pages++;
+    if (result.total !== null) sourceTotal = result.total;
+    for (const match of result.matches) collected.set(match.id, match);
+    if (!result.matches.length || result.matches.length < PAGE_SIZE ||
+        (sourceTotal !== null && collected.size >= sourceTotal)) break;
+  }
+  return { matches: filterPrematch([...collected.values()], Date.now(), horizonHours), pages, sourceTotal };
+}
+
+export async function fetchMatchMarkets(
+  env: BetclicEnv,
+  matchId: string,
+  includeDefault = true,
+): Promise<BetclicDetailResult[]> {
+  if (!/^\d{6,20}$/.test(matchId)) throw new Error("Invalid Betclic match ID");
+  const locale = env.BETCLIC_LOCALE || "pl";
+  const codes: Array<string | null> = [...(includeDefault ? [null] : []), ...MARKET_CODES];
+  const results: BetclicDetailResult[] = [];
+  for (const code of codes) {
+    const parts = [encodeFieldVarint(1, BigInt(matchId)), encodeFieldString(2, locale)];
+    if (code) parts.push(encodeFieldString(3, code));
+    const payload = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let offset = 0;
+    for (const part of parts) { payload.set(part, offset); offset += part.length; }
+    try {
+      const frames = await postGrpc(env, "GetMatchWithNotification", payload);
+      results.push({
+        marketCode: code ?? "default",
+        markets: parseMatchDetailResponse(frames, code ?? "default"),
+      });
+    } catch (error) {
+      results.push({
+        marketCode: code ?? "default",
+        markets: [],
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return results;
+}
+
+export const BETCLIC_MARKET_CODES = [...MARKET_CODES];
