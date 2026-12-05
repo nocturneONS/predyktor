@@ -317,7 +317,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     }
 
 
-    // BETCLIC PL: prematch-only odds ingestion; disabled until an approved bounded write test.
+    // BETCLIC PL: prematch-only match and market odds; bounded to the next 48 hours.
     if (this.env.BETCLIC_ENABLED === "true") {
       const betclic: ProviderSummary = { provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
       const token = this.env.BETCLIC_SYNC_TOKEN;
