@@ -300,6 +300,7 @@ export default {
           JOIN tennis_event_outcomes AS o ON o.market_id = m.id
           WHERE ep.provider = 'betclic'
             AND e.scheduled_at >= now()
+            AND e.scheduled_at <= now() + interval '48 hours'
             AND m.market_type_id = 'match_winner'
             AND m.market_kind = 'winner'
             AND o.display_status = 'active'
