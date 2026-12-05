@@ -291,9 +291,13 @@ export default {
                           )
                           FROM (
                               SELECT odds, observed_at
-                              FROM betfan_catalog_odds_history
-                              WHERE outcome_id = bo.outcome_id
-                              ORDER BY observed_at DESC
+                              FROM (
+                                  SELECT odds, observed_at,
+                                         lag(odds) OVER (ORDER BY observed_at) AS prior_observed_odds
+                                  FROM betfan_catalog_odds_history
+                                  WHERE outcome_id = bo.outcome_id
+                              ) ordered_history
+                              WHERE prior_observed_odds IS DISTINCT FROM odds
                           ) history_row
                       ), '[]'::jsonb)
                   )
