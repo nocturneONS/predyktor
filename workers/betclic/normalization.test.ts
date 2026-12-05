@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { encodeFieldString, encodeFieldVarint, grpcFrame } from "./protobuf";
+import { encodeFieldString, encodeFieldVarint, encodeVarint } from "./protobuf";
 import { filterPrematch, parseMatchesResponse, parseMatchMessage } from "./normalization";
 
 function fieldBytes(field: number, data: Uint8Array): Uint8Array {
-  return new Uint8Array([...encodeFieldVarint((field << 3) | 2, data.length), ...data]);
+  return new Uint8Array([...encodeVarint((field << 3) | 2), ...encodeVarint(data.length), ...data]);
 }
 
 describe("Betclic response normalization", () => {
