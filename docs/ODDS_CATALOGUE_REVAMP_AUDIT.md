@@ -4,7 +4,7 @@ Status: implementation in progress on `feature/odds-catalogue-full-offer`. No pr
 
 ## Accepted discovery rule
 
-Discover every currently offered, eligible prematch singles event available from each bookmaker's source catalogue, regardless of how far in the future it starts. Exclude events that have started or finished, doubles, ITF, exhibitions, and non-tennis competitions. Do not require a Match Winner market for an event to qualify.
+Discover eligible prematch singles events available from each bookmaker's source catalogue only when their scheduled start is strictly after now and no later than now + 7 days (168 hours). Exclude events that have started or finished, doubles, ITF, exhibitions, and non-tennis competitions. Do not require a Match Winner market for an event to qualify. Enforce the same horizon again during detail fetch/sync revalidation.
 
 Eligible competition scope: ATP, WTA, WTA 125, Challenger, including qualifying draws where the provider exposes them.
 
@@ -12,13 +12,13 @@ Eligible competition scope: ATP, WTA, WTA 125, Challenger, including qualifying 
 
 | Component | Current restriction | Required direction |
 |---|---|---|
-| BETFAN | `discoverCatalog()` restricts event dates to Warsaw today/tomorrow; detail fetch repeats the date restriction. | Remove calendar-day filtering; retain singles and not-started checks. |
-| eFortuna | Discovery calls separate `today,tomorrow` time filters; requires `hasMarkets === true`. | Determine supported all/future catalogue filter before changing upstream query. Event qualification must not depend on Match Winner specifically. |
-| LVBet | Discovery sends `date_to`; normalizer rejects starts outside a supplied horizon; API validates 1–72 hours. | Establish provider's maximum/range semantics, then page or partition discovery without one oversized Worker invocation. Preserve bounded batches (currently max 20 fixtures, orchestrator batches 10). |
-| Superbet | Catalogue is queried with start/end dates; normalizer applies a horizon capped at 72 hours. Tournament IDs are already chunked by 15. | Expand discovery to all currently offered prematch events using bounded date windows and existing tournament chunks. |
-| STS | WebSocket index is normalized with a 48-hour default; detail fetch requires market type 259 (Match Winner) with exactly two outcomes. | Use the current index as the source of offered events; remove the winner-market qualification and retain singles/category/prematch validation. Keep detail batches at max 5. |
-| Betclic | Discovery stops after 10 pages of 20; filtering is capped at 168 hours; sync re-discovers using 48 hours. | Paginate until source total/end-of-feed, use safe page/request limits and bounded sync batches (max 5). |
-| Public API | `/odds` query set exposes winner prices only and several provider queries hard-limit events to the next 48 hours / 500 rows. | Expose the approved market catalogue, not only Match Winner, and return all upcoming offered events. Keep API read-only. |
+| BETFAN | Apply an exact rolling 168-hour horizon to listing and detail fetch; reject missing timestamps, started/live events and events beyond seven days. | Remove calendar-day filtering; retain singles and not-started checks. |
+| eFortuna | Follow time filters advertised by tournament metadata (with a 32-filter safety ceiling); apply exact rolling 168-hour eligibility to discovered fixtures and revalidate before sync. | Determine supported all/future catalogue filter before changing upstream query. Event qualification must not depend on Match Winner specifically. |
+| LVBet | Set `date_to` to now + 168 hours; enforce a hard 1–168-hour API maximum and revalidate every batch against the same window. Preserve bounded batches. | Establish provider's maximum/range semantics, then page or partition discovery without one oversized Worker invocation. Preserve bounded batches (currently max 20 fixtures, orchestrator batches 10). |
+| Superbet | Query a rolling now-to-now+168-hour window; normalizer and detail sync both enforce the seven-day maximum. Tournament IDs remain chunked by 15. Tournament IDs are already chunked by 15. | Expand discovery to all currently offered prematch events using bounded date windows and existing tournament chunks. |
+| STS | WebSocket index and detail revalidation enforce a maximum 168-hour horizon; event eligibility remains independent of Match Winner presence. Keep detail batches at max 5. | Use the current index as the source of offered events; remove the winner-market qualification and retain singles/category/prematch validation. Keep detail batches at max 5. |
+| Betclic | Discovery and sync revalidation both enforce a maximum 168-hour horizon. Pagination remains bounded at 50 pages and fails closed rather than returning a known partial result. | Paginate until source total/end-of-feed, use safe page/request limits and bounded sync batches (max 5). |
+| Public API | `/odds` query set exposes winner prices only and several provider queries hard-limit events to the next 48 hours / 500 rows. | Expose the approved market catalogue, not only Match Winner, and constrain both catalogue and legacy odds responses to scheduled events within the next seven days. Keep API read-only. |
 
 ## Storage and safety observations
 
@@ -47,7 +47,7 @@ BOOST is explicitly excluded from this iteration and can be considered separatel
 
 - Unit tests for each provider's eligibility and market classification.
 - Pagination tests covering more than 10 Betclic pages and partial/empty pages.
-- Tests proving that future events beyond the old horizon are retained, while live/started/finished events and doubles/ITF are rejected.
+- Tests proving that events inside the seven-day window are retained, events beyond it are rejected, and live/started/finished events and doubles/ITF are rejected.
 - Idempotency tests proving repeated sync does not duplicate provider events, markets, outcomes, or odds history when prices are unchanged.
 - Public API contract tests for all supported bookmakers and approved market types.
 - Frontend tests/fixtures proving that missing markets from one bookmaker do not hide the event or other bookmakers' prices.
@@ -61,18 +61,18 @@ Implemented on this feature branch:
 - Applied the allowlist before persistence in BETFAN, eFortuna, LVBet, Betclic, Superbet and STS. BETFAN's separate catalogue now stores only approved markets.
 - Total Games checks both Over and Under independently for each normalized source market. Both prices must be numeric and within inclusive 1.50–2.50; missing or duplicate sides reject that line. Source line/specifiers and provider IDs are retained.
 - STS fixture eligibility no longer depends on market type 259 being present, and started fixtures are excluded strictly (not accepted for a 30-minute grace period). Superbet and eFortuna also reject fixtures whose scheduled start has passed.
-- BETFAN no longer limits discovery to Warsaw today/tomorrow. Its event snapshot omits the unfiltered `games` payload, and its odds history now records only initial prices or actual price changes.
+- All six providers now enforce a rolling 168-hour maximum. BETFAN applies it to both listed and detailed event timestamps; missing timestamps are rejected from catalogue ingestion. Its event snapshot omits the unfiltered `games` payload, and its odds history records only initial prices or actual price changes.
 - eFortuna follows additional time filters explicitly advertised in each tournament's `filters` metadata, with a 32-filter safety ceiling.
-- LVBet and Superbet discovery currently use a 8760-hour (365-day) source-query horizon; their APIs require explicit date bounds and still need a verified continuation/window strategy for offers beyond that horizon. Betclic now follows the complete future match feed without a fixed date horizon, and its sync revalidates IDs against that same full feed. STS uses the complete active-prematch WebSocket index without a fixed future horizon. Betclic pagination remains bounded at 50 pages and fails closed rather than returning a known partial result when the provider's reported total exceeds the fetched count.
+- LVBet and Superbet query explicit provider date bounds ending at now + 168 hours. Betclic filters its paginated feed to the same rolling horizon and revalidates requested IDs during sync. STS filters its active-prematch WebSocket index and revalidates event details against the same seven-day limit. Betclic pagination remains bounded at 50 pages and fails closed rather than returning a known partial result when the provider's reported total exceeds the fetched count.
 - Added read-only `GET /odds/catalogue`, including a BETFAN catalogue-table union, returning provider-neutral approved markets for canonical upcoming events.
 - Frontend now loads that catalogue and renders the available markets from each bookmaker in expanded match details while retaining the existing winner-odds feed.
 
 ### Remaining verification / known limits
 
-- LVBet and Superbet still have a 365-day discovery bound because their upstream APIs require explicit date bounds. Do not claim these two sources are unlimited until their maximum supported date range is verified or a safe date-window continuation workflow is implemented.
+- All six providers now share the same strict 168-hour maximum. LVBet and Superbet use provider date bounds; their normalizers enforce the exact horizon after upstream responses are returned.
 - Betclic's 50-page ceiling is deliberate protection against an unbounded Worker run. If the source reports more than 1000 records, discovery fails closed and needs a continuation/batched pagination design rather than silently syncing a partial list.
-- eFortuna future coverage depends on the time-filter values actually advertised in tournament metadata, with a 32-filter safety ceiling. Discovery recursively follows those advertised filters; if the provider advertises only today/tomorrow, the source does not currently expose a broader filter through this path.
-- Database-backed idempotency tests and public API SQL integration tests against a non-production test database remain outstanding. Provider-normalization contract fixtures, BETFAN odds-history/snapshot tests, API response contract tests and frontend rendering fixtures are now included.
+- eFortuna coverage within seven days depends on the future time-filter values advertised in tournament metadata, with a 32-filter safety ceiling. Discovery recursively follows those advertised filters, and the strict local horizon prevents ingesting anything beyond seven days. If metadata advertises no filters that reach the full seven days, upstream discovery may be incomplete and must be monitored.
+- Added opt-in PostgreSQL integration tests for LVBet and Superbet persistence/idempotency using a disposable test database URL; these still need to be run by CI with a dedicated non-production Neon branch. Public API SQL integration tests against a non-production test database remain outstanding. Provider-normalization fixtures, BETFAN odds-history/snapshot tests, API response contract tests and frontend rendering fixtures are included.
 - Backend validation passed on code commit `e42ab55448e390a09ea61a68f1af33d7d1cafaa2`: TypeScript, all 15 test files / 102 tests, and the public API, LVBet, Superbet and STS Worker validation/dry-run workflows succeeded. The latest audit-document commit does not change application code.
 - Frontend PR checks passed on `8db93f9207938bb3c0459f44542a27e6ca7ef763`: frontend checks, dashboard asset validation, dashboard syntax checks, and 2 catalogue rendering tests.
 - All PR validation jobs succeeded. Production deployment jobs were skipped.
