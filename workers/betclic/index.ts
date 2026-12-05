@@ -51,6 +51,7 @@ export default {
           horizon_hours: hours,
           pages_requested: result.pages,
           source_total: result.sourceTotal,
+          raw_matches: result.rawMatchCount,
           discovered: result.matches.length,
           events: result.matches.map(match => ({
             event_id: match.id,
