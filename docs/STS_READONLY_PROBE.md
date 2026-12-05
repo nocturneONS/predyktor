@@ -17,9 +17,9 @@ Verify from the Cloudflare Workers runtime whether STS accepts a short-lived Web
 
 - WebSocket URL: `wss://www.sts.pl/sbk/api/sbk`
 - Subscription: `{"t":1,"u":[{"s":"i_pl","n":0}]}`
-- Handshake headers: Origin and Referer for `https://www.sts.pl`, plus a browser-like User-Agent.
+- Handshake headers mirrored from the successful Chrome capture: `Origin`, `Pragma: no-cache`, `Sec-GPC: 1`, and the observed Chrome `User-Agent`. The Workers runtime owns the WebSocket protocol headers (`Sec-WebSocket-Key`, `Sec-WebSocket-Version`, extensions, and `Upgrade`); these are not manually forged. The probe intentionally does not send `Referer`, `Accept`, or cookies because they were absent from the supplied successful browser request.
 
-The protocol shape is based on the supplied browser HAR and remains subject to runtime verification from Cloudflare.
+The protocol shape and non-runtime-managed handshake headers are based on the supplied successful browser capture. Runtime connectivity from Cloudflare remains subject to verification.
 
 ## Safety
 
@@ -59,7 +59,7 @@ unset PROBE_TOKEN
 
 1. Cloudflare completes the WebSocket handshake.
 2. STS accepts the `i_pl` subscription.
-3. At least one data frame arrives and is valid JSON.
+3. At least one data frame arrives and is valid JSON. If the upgrade is rejected, the response includes a small allowlist of upstream response headers (`server`, `cf-ray`, `via`, `content-type`, `retry-after`, `x-cache`) to aid diagnosis; it does not expose cookies.
 4. The Worker closes the socket after the bounded capture window.
 5. The response confirms `database_touched=false` and `writes_performed=false`.
 
