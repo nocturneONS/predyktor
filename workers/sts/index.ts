@@ -170,7 +170,7 @@ export default {
         const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
         await client.connect();
         try {
-          let results;
+          let results: Awaited<ReturnType<typeof syncFixtures>>;
           try {
             results = await syncFixtures(client, details, [20261205, 73]);
           } catch (error) {
