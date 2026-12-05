@@ -586,7 +586,7 @@ export default {
         const body = await request.json() as { events?: unknown };
         const refs = validateRefs(body?.events);
         const result = await syncBatch(env, refs);
-        return json({ service: "predyktor-iforbet-ingest", mode: "write", ...result }, result.skipped ? 409 : 200);
+        return json({ service: "predyktor-iforbet-ingest", mode: "write", ...result }, "skipped" in result && result.skipped ? 409 : 200);
       }
       return json({ service: "predyktor-iforbet-ingest", error: "not_found",
         endpoints: ["/health", "/discover", "/preview", "POST /sync"] }, 404);
