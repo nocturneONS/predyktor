@@ -44,6 +44,31 @@ export default {
         });
       }
 
+      if (url.pathname === "/transport") {
+        const started = Date.now();
+        const response = await env.EGRESS.fetch("https://offering.begmedia.com/", {
+          method: "GET",
+          headers: {
+            accept: "*/*",
+            "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+            origin: "https://www.betclic.pl",
+            referer: "https://www.betclic.pl/",
+            "accept-language": "pl-PL",
+          },
+          signal: AbortSignal.timeout(10_000),
+        });
+        const body = await response.text();
+        return json({
+          provider: "betclic",
+          transport_probe: true,
+          status: response.status,
+          ok: response.ok,
+          elapsed_ms: Date.now() - started,
+          headers: Object.fromEntries(["content-type", "server", "via", "x-cache", "x-amz-cf-pop", "x-correlation-id"].map(name => [name, response.headers.get(name)])),
+          body_preview: body.slice(0, 400),
+        });
+      }
+
       if (url.pathname === "/discover") {
         const hours = horizon(url.searchParams.get("horizon_hours"));
         const result = await discoverMatches(env, hours);
@@ -124,7 +149,7 @@ export default {
         });
       }
 
-      return json({ service: SERVICE, error: "not_found", endpoints: ["/health", "/discover", "/preview"] }, 404);
+      return json({ service: SERVICE, error: "not_found", endpoints: ["/health", "/transport", "/discover", "/preview"] }, 404);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(JSON.stringify({ event: "betclic_request_failed", request_id: requestId, path: url.pathname, error: message }));
