@@ -9,6 +9,7 @@ describe("STS tennis normalization", () => {
     expect(nameLookupCandidates("Peniston Ryan")).toEqual(["peniston ryan", "ryan peniston"]);
     expect(nameLookupCandidates("Xilas Ioannis")).toEqual(["xilas ioannis", "ioannis xilas"]);
     expect(nameLookupCandidates("single")).toEqual(["single"]);
+    expect(nameLookupCandidates("Talan Lopatic Luka")).toEqual(["talan lopatic luka", "lopatic luka talan", "luka talan lopatic"]);
   });
 
   it("allows only ATP, WTA, Challenger and WTA 125", () => {
