@@ -161,7 +161,7 @@ export function parseMarkets(payload: unknown, matchId: string): LvbetMarket[] {
 
 export function isAllowedLvbetCompetition(categoryName: unknown, tournamentName: unknown): boolean {
   const normalize = (value: unknown) => String(value ?? "").normalize("NFKD")
-    .replace(/[\\u0300-\\u036f]/g, "").toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, " ").trim();
   const category = normalize(categoryName);
   const tournament = normalize(tournamentName);
