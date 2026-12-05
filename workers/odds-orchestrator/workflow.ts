@@ -337,6 +337,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     } else {
       results.push({ provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
     }
+    }
 
     if (event.payload?.provider === "sts") {
     // STS: allowlisted tennis categories; runs on every orchestration cycle.
