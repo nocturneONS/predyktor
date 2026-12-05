@@ -18,6 +18,8 @@ interface Env {
   SUPERBET_ENABLED?: string;
   IFORBET_WORKER_URL: string;
   IFORBET_ENABLED?: string;
+  STS_WORKER_URL: string;
+  STS_ENABLED?: string;
   ODDS_AGGREGATION: WorkflowBinding;
 }
 const json = (body: unknown, status = 200): Response =>
@@ -62,7 +64,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ service: "predyktor-odds-orchestrator", stage: "durable-provider-ingestion", writes_enabled: isWritesEnabled(env.ENABLE_WRITES), cron_enabled: true, timezone: "Europe/Warsaw", run_slots: [...WARSAW_RUN_SLOTS.entries()].map(([hour, minute]) => ({ hour, minute })), superbet_enabled: env.SUPERBET_ENABLED === "true", iforbet_enabled: env.IFORBET_ENABLED === "true" });
+      return json({ service: "predyktor-odds-orchestrator", stage: "durable-provider-ingestion", writes_enabled: isWritesEnabled(env.ENABLE_WRITES), cron_enabled: true, timezone: "Europe/Warsaw", run_slots: [...WARSAW_RUN_SLOTS.entries()].map(([hour, minute]) => ({ hour, minute })), superbet_enabled: env.SUPERBET_ENABLED === "true", iforbet_enabled: env.IFORBET_ENABLED === "true", sts_enabled: env.STS_ENABLED === "true" });
     }
     if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
     if (url.pathname === "/start" && request.method === "POST") {
