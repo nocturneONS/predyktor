@@ -57,7 +57,6 @@ function readGroup(data: Uint8Array, start: number, expectedField: number): { by
   let offset = start;
   while (offset < data.length) {
     const tagStart = offset;
-    const tagOffset = offset;
     const tag = decodeVarint(data, offset);
     offset = tag.next;
     const fieldNumber = Number(tag.value >> 3n);
@@ -97,6 +96,7 @@ export function decodeProtobuf(data: Uint8Array): ProtoFields {
   const fields: ProtoFields = new Map();
   let offset = 0;
   while (offset < data.length) {
+    const tagOffset = offset;
     const tag = decodeVarint(data, offset);
     offset = tag.next;
     const fieldNumber = Number(tag.value >> 3n);
