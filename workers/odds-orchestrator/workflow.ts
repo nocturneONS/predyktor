@@ -92,8 +92,8 @@ function compactResult(provider: ProviderName, payload: any): any {
   };
 }
 
-export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: string }> {
-  async run(event: WorkflowEvent<{ source?: string }>, step: WorkflowStep) {
+export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: string; provider: ProviderName }> {
+  async run(event: WorkflowEvent<{ source?: string; provider: ProviderName }>, step: WorkflowStep) {
     const provider = event.payload?.provider;
     if (!provider || !["betclic", "betfan", "efortuna", "lvbet", "superbet", "sts"].includes(provider)) {
       throw new Error("A valid provider is required for an isolated ingestion workflow");
@@ -339,9 +339,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     }
 
     if (event.payload?.provider === "sts") {
-    // STS: allowlisted
-    }
- tennis categories; runs on every orchestration cycle.
+    // STS: allowlisted tennis categories; runs on every orchestration cycle.
       const sts: ProviderSummary = { provider: "sts", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
       try {
         const discovery = await step.do("sts-discovery", {
