@@ -66,8 +66,10 @@ export async function resolveCanonicalPlayer(
   let playerId: string | null = null;
   if (input.providerPlayerId) {
     const linked = await client.query(
-      "SELECT player_id FROM tennis_player_provider_ids WHERE provider=$1 AND provider_player_id=$2",
-      [provider, String(input.providerPlayerId)],
+      "SELECT pi.player_id FROM tennis_player_provider_ids pi JOIN tennis_players p ON p.id=pi.player_id " +
+      "WHERE pi.provider=$1 AND pi.provider_player_id=$2 " +
+      "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      [provider, String(input.providerPlayerId), input.createIfMissing !== false],
     );
     if (linked.rowCount) playerId = String(linked.rows[0].player_id);
   }
@@ -112,6 +114,10 @@ export async function resolveCanonicalPlayer(
     );
     if (exactPlayers.length === 1) playerId = exactPlayers[0];
     else if (exactPlayers.length > 1) ambiguousCandidates = exactPlayers;
+  }
+
+  if (input.createIfMissing === false && ambiguousCandidates.length) {
+    throw new Error(`Refusing ambiguous canonical ${provider} player identity for "${name}"`);
   }
 
   if (!playerId && input.createIfMissing !== false) {
