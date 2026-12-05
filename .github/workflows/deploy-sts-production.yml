@@ -83,7 +83,7 @@ jobs:
           set -euo pipefail
           URL="https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/health" | tee /tmp/sts-health.json
-          jq -e '.service == "predyktor-sts-ingest" and .enabled == false and .write_enabled == false and .gateway_vpc_configured == true and .sync_token_configured == true' /tmp/sts-health.json
+          jq -e '.service == "predyktor-sts-ingest" and .enabled == true and .write_enabled == true and .gateway_vpc_configured == true and .sync_token_configured == true' /tmp/sts-health.json
       - name: Verify STS discovery and read-only event preview
         run: |
           set -euo pipefail
@@ -97,4 +97,17 @@ jobs:
           else
             echo "No upcoming whitelisted tennis events in 7-day horizon; detail preview deferred."
           fi
+      - name: Canary sync two verified upcoming fixtures
+        env:
+          STS_SYNC_TOKEN: ${{ secrets.STS_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          URL="https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
+          test -n "$STS_SYNC_TOKEN"
+          curl --retry 3 --retry-delay 2 --retry-all-errors -fsS -X POST \
+            -H "Authorization: Bearer $STS_SYNC_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data '{"event_ids":["f3885354","f3885358"]}' \
+            "$URL/sync" | tee /tmp/sts-sync-canary.json
+          jq -e '.provider == "sts" and .events_saved == 2 and .markets_saved > 0 and .outcomes_saved > 0' /tmp/sts-sync-canary.json
 
