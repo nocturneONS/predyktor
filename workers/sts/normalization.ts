@@ -44,8 +44,8 @@ export function nameLookupCandidates(value: unknown): string[] {
   const normalized = normalizeName(value);
   if (!normalized) return [];
   const parts = normalized.split(" ").filter(Boolean);
-  const reversed = parts.length === 2 ? [...parts].reverse().join(" ") : "";
-  return [...new Set([normalized, reversed].filter(Boolean))];
+  const rotations = parts.map((_, index) => [...parts.slice(index), ...parts.slice(0, index)].join(" "));
+  return [...new Set(rotations)];
 }
 
 const object = (v: unknown): Row => v && typeof v === "object" && !Array.isArray(v) ? v as Row : {};
