@@ -1,6 +1,7 @@
 name = "predyktor-betclic-ingest-staging"
 main = "workers/betclic/index.ts"
 compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [placement]
@@ -14,7 +15,10 @@ remote = true
 [vars]
 BETCLIC_LOCALE = "pl"
 BETCLIC_APP_VERSION = "10.8.1-0"
-BETCLIC_ENABLED = "true"
+PROVIDER_MODE = "preview"
+WRITE_ENABLED = "false"
+BETCLIC_ENABLED = "false"
+BETCLIC_DIAGNOSTICS = "true"
 
 [observability]
 enabled = true
