@@ -1,6 +1,7 @@
 import {
   STS_INDEX_SOCKET_URL,
   buildIndexSubscription,
+  buildEventDetailSubscription,
   buildStsHandshakeHeaders,
   summarizeFrame,
   type StsFrameSummary,
@@ -65,6 +66,8 @@ async function runProbe(
   seconds: number,
   upstreamFetch: typeof fetch = fetch,
   egressMode: "standard" | "gateway_vpc" = "standard",
+  subscription = buildIndexSubscription(),
+  subscriptionLabel = "i_pl",
 ) {
   const started = Date.now();
   const handshake = await upstreamFetch(STS_INDEX_SOCKET_URL, {
@@ -143,14 +146,14 @@ async function runProbe(
   });
 
   try {
-    socket.send(buildIndexSubscription());
+    socket.send(subscription);
     const finishReason = await completed;
     return {
       service: SERVICE,
       provider: "sts",
       probe: "readonly",
       endpoint: "wss://www.sts.pl/sbk/api/sbk",
-      subscription: "i_pl",
+      subscription: subscriptionLabel,
       egress_mode: egressMode,
       handshake_status: handshake.status,
       finish_reason: finishReason,
@@ -191,15 +194,24 @@ export default {
       });
     }
 
-    if (url.pathname === "/probe" || url.pathname === "/probe-vpc") {
+    if (url.pathname === "/probe" || url.pathname === "/probe-vpc" || url.pathname === "/probe-events" || url.pathname === "/probe-events-vpc") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
       if (!env.PROBE_TOKEN) return json({ error: "probe_token_not_configured" }, 503);
       if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
       try {
         const seconds = captureSeconds(url.searchParams.get("capture_seconds"));
-        const useVpcEgress = url.pathname === "/probe-vpc";
+        const useVpcEgress = url.pathname === "/probe-vpc" || url.pathname === "/probe-events-vpc";
+        const isEventProbe = url.pathname === "/probe-events" || url.pathname === "/probe-events-vpc";
         const upstreamFetch = useVpcEgress ? env.EGRESS.fetch.bind(env.EGRESS) : fetch;
-        return json(await runProbe(seconds, upstreamFetch, useVpcEgress ? "gateway_vpc" : "standard"));
+        let subscription = buildIndexSubscription();
+        let subscriptionLabel = "i_pl";
+        if (isEventProbe) {
+          const rawIds = url.searchParams.get("event_ids");
+          const eventIds = rawIds ? rawIds.split(",").map((value) => value.trim()).filter(Boolean) : [];
+          subscription = buildEventDetailSubscription(eventIds);
+          subscriptionLabel = eventIds.map((eventId) => "f_" + eventId + "_pl").join(",");
+        }
+        return json(await runProbe(seconds, upstreamFetch, useVpcEgress ? "gateway_vpc" : "standard", subscription, subscriptionLabel));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(JSON.stringify({
@@ -221,7 +233,7 @@ export default {
     return json({
       service: SERVICE,
       error: "not_found",
-      endpoints: ["/health", "GET /probe (standard egress; Bearer token required)", "GET /probe-vpc (Gateway VPC egress; Bearer token required)"],
+      endpoints: ["/health", "GET /probe (index; standard egress; Bearer token required)", "GET /probe-vpc (index; Gateway VPC egress; Bearer token required)", "GET /probe-events?event_ids=f3864378 (event details; standard egress; Bearer token required)", "GET /probe-events-vpc?event_ids=f3864378 (event details; Gateway VPC egress; Bearer token required)"],
     }, 404);
   },
 };
