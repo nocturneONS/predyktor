@@ -101,6 +101,7 @@ describe("Betclic response normalization", () => {
       { ...base, id: "2", startDatetime: "2027-01-03T01:00:00Z" },
       { ...base, id: "3", startDatetime: "2027-01-01T01:00:00Z", isLive: true },
       { ...base, id: "4", startDatetime: "2026-12-31T23:59:00Z" },
+      { ...base, id: "5", startDatetime: "2027-01-01T02:00:00Z", isLive: null },
     ], now, 48);
     expect(filtered.map(match => match.id)).toEqual(["1"]);
   });
