@@ -189,7 +189,6 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
 export async function syncFixtures(
   client: Client,
   fixtures: Array<{ fixture: BetclicMatch; markets: BetclicMarket[] }>,
-,
   lockKey?: readonly [number, number],
 ): Promise<Row[]> {
   const results: Row[] = [];
