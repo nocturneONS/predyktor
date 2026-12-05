@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   collectGroupIds,
   isUpcomingFixture,
-  normalizeMatch,
+  matchRejectionReasons,\n  normalizeMatch,
   parseMarkets,
   parseMatches,
   parseSportsGroups,
@@ -39,6 +39,20 @@ describe("LVBet response normalization", () => {
     expect(normalizeMatch({ ...match, state: { ...match.state, status: "closed" } })).toBeNull();
     expect(normalizeMatch({ ...match, match_id: "invalid" })).toBeNull();
     expect(normalizeMatch({ ...match, away: ["Weronika Falkowska"] })).toBeNull();
+  });
+
+  it("reports precise reasons for rejected fixtures without changing normalization", () => {
+    const reasons = matchRejectionReasons({
+      ...match,
+      match_id: "bad-id",
+      home: ["Player A / Player B"],
+      state: { is_pre: false, is_live: true, status: "closed", markets_count: 0 },
+    }, Date.parse("2026-12-04T18:00:00Z"), 48 * 60 * 60 * 1000);
+    expect(reasons).toContain("invalid_match_id");
+    expect(reasons).toContain("invalid_or_doubles_participant");
+    expect(reasons).toContain("not_prematch");
+    expect(reasons).toContain("live");
+    expect(reasons).toContain("status_not_open");
   });
 
   it("filters fixtures by a future horizon", () => {
