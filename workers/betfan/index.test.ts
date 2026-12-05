@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   collectEvents, eventStart, isDoubles, isLive, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, warsawDate,
 } from "./index";
-import { matchEvent, selectMarkets } from "./mapping";
+import { matchEvent, selectMarkets, selectUniqueCanonicalEventId } from "./mapping";
 
 describe("BETFAN payload normalization", () => {
   it("normalizes diacritics and punctuation", () => {
@@ -89,5 +89,17 @@ describe("BETFAN prediction and market mapping", () => {
     const event = { games: [{ gameName: "Dokładny wynik", gameType: 42, outcomes: [{ outcomeName: "2:0" }] }] };
     expect(selectMarkets(event, ["Novak Djokovic", "Carlos Alcaraz"], ["p1", "p2"],
       { player_a_id: "p1", player_b_id: "p2", model_favorite_side: "A", best_of: 5 })).toEqual({});
+  });
+});
+
+describe("BETFAN canonical event selection", () => {
+  it("accepts exactly one canonical event candidate", () => {
+    expect(selectUniqueCanonicalEventId([{ id: "canonical-1" }])).toBe("canonical-1");
+  });
+
+  it("rejects missing and ambiguous canonical event candidates", () => {
+    expect(selectUniqueCanonicalEventId([])).toBeNull();
+    expect(selectUniqueCanonicalEventId([{ id: "canonical-1" }, { id: "canonical-2" }])).toBeNull();
+    expect(selectUniqueCanonicalEventId([{ id: "" }])).toBeNull();
   });
 });

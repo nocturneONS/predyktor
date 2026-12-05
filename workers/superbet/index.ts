@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import {
   normalizeFixture,
+  isValidSyncEventRef,
   parseDetailedEvent,
   parseEventList,
   parseMarkets,
@@ -215,22 +216,13 @@ function validateRefs(value: unknown): Array<Row> {
     throw new Error("events must contain 1 to " + MAX_BATCH_SIZE + " event references");
   }
   return value.map((row, index) => {
-    if (!row || typeof row !== "object") throw new Error("invalid_event_reference at index " + index);
-    const id = String(row.event_id ?? "").trim();
-    const categoryId = String(row.category_id ?? "").trim();
-    const tournamentId = String(row.tournament_id ?? "").trim();
-    const categoryName = String(row.category_name ?? "").trim().toLowerCase();
-    const tournamentName = String(row.tournament_name ?? "").trim();
-    if (!/^\d+$/.test(id) || !/^\d+$/.test(categoryId) || !/^\d+$/.test(tournamentId)
-      || !["atp", "wta", "challenger"].includes(categoryName) || !tournamentName) {
-      throw new Error("invalid_event_reference at index " + index);
-    }
+    if (!isValidSyncEventRef(row)) throw new Error("invalid_event_reference at index " + index);
     return {
-      event_id: id,
-      category_id: categoryId,
-      tournament_id: tournamentId,
-      category_name: categoryName,
-      tournament_name: tournamentName,
+      event_id: String(row.event_id).trim(),
+      category_id: String(row.category_id).trim(),
+      tournament_id: String(row.tournament_id).trim(),
+      category_name: String(row.category_name).trim().toLowerCase(),
+      tournament_name: String(row.tournament_name).trim(),
     };
   });
 }
