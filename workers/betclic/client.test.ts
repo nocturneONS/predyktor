@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decompressGrpcFrames, readGrpcResponse } from "./client";
+import { collectPagedMatches, decompressGrpcFrames, readGrpcResponse } from "./client";
 import { decodeProtobuf, encodeFieldString, grpcFrame, tryDecodeString } from "./protobuf";
 
 describe("Betclic streaming gRPC-Web reader", () => {
@@ -32,5 +32,37 @@ describe("Betclic streaming gRPC-Web reader", () => {
     expect(frames).toHaveLength(1);
     expect(tryDecodeString(decodeProtobuf(frames[0].data).get(1)?.[0])).toBe("initial snapshot");
     expect(cancelled).toBe(true);
+  });
+});
+
+describe("Betclic catalogue pagination", () => {
+  it("reads beyond the former ten-page limit and stops on a partial final page", async () => {
+    const result = await collectPagedMatches(async (offset) => {
+      const page = offset / 20;
+      const count = page < 11 ? 20 : 10;
+      return {
+        matches: Array.from({ length: count }, (_, index) => ({ id: String(offset + index) })),
+        total: 230,
+      };
+    });
+    expect(result.pages).toBe(12);
+    expect(result.rawMatchCount).toBe(230);
+    expect(result.matches).toHaveLength(230);
+  });
+
+  it("stops cleanly on an empty page without inventing matches", async () => {
+    const result = await collectPagedMatches(async (offset) => ({
+      matches: offset === 0 ? [{ id: "one" }] : [],
+      total: null,
+    }));
+    expect(result.pages).toBe(2);
+    expect(result.matches.map((item) => item.id)).toEqual(["one"]);
+  });
+
+  it("fails closed when the safe page cap would return a partial source catalogue", async () => {
+    await expect(collectPagedMatches(async (offset) => ({
+      matches: [{ id: String(offset) }],
+      total: 10,
+    }), 1, 3)).rejects.toThrow(/refusing a partial catalogue/);
   });
 });
