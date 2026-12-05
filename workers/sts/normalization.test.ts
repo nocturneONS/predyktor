@@ -54,10 +54,10 @@ describe("STS tennis normalization", () => {
     })).toBeNull();
   });
 
-  it("retains offered events beyond the former 168-hour detail horizon", () => {
+  it("retains future offers beyond one year when present in the source index", () => {
     const fixture = normalizeStsFixture({
       sportId: 3, categoryId: 70, tournamentId: 12, eventId: "f3864378",
-      event: { H: { n: "Player A" }, A: { n: "Player B" }, t: "2027-01-28T01:00:00Z" },
+      event: { H: { n: "Player A" }, A: { n: "Player B" }, t: "2028-01-28T01:00:00Z" },
       now: Date.parse("2027-01-17T00:00:00Z"),
     });
     expect(fixture?.id).toBe("f3864378");
