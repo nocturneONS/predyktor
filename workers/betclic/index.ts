@@ -164,6 +164,7 @@ export default {
         return json({
           provider: "betclic",
           transport_probe: true,
+          host_reachable: true,
           status: response.status,
           ok: response.ok,
           elapsed_ms: Date.now() - started,
@@ -171,7 +172,7 @@ export default {
           body_preview: body.slice(0, 400),
         });
       } catch (error) {
-        return json({ provider: "betclic", transport_probe: true, error: error instanceof Error ? error.message : String(error), elapsed_ms: Date.now() - started }, 502);
+        return json({ provider: "betclic", transport_probe: true, host_reachable: false, error: error instanceof Error ? error.message : String(error), elapsed_ms: Date.now() - started }, 502);
       }
     }
 
