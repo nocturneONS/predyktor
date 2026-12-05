@@ -1,4 +1,5 @@
 name: Bootstrap iForBet orchestrator production configuration
+# One-time isolated deployment: configure the provider token while keeping IFORBET_ENABLED=false.
 
 on:
   push:
