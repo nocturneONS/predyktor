@@ -2,6 +2,7 @@ import { Client } from "pg";
 import {
   collectGroupIds,
   isUpcomingFixture,
+  isAllowedLvbetCompetition,
   matchRejectionReasons,
   normalizeMatch,
   parseMarkets,
@@ -168,11 +169,21 @@ async function discoverFixtures(hours: number, diagnosticNames: string[] = []) {
     fixtures.push(fixture);
   }
   fixtures.sort((a, b) => Date.parse(a.startDatetime) - Date.parse(b.startDatetime));
+  const groupNames = await fetchGroupNames(fixtures);
+  const supportedFixtures = fixtures.filter((fixture) =>
+    isAllowedLvbetCompetition(
+      groupNames.get(fixture.categoryId ?? "") ?? "",
+      groupNames.get(fixture.tournamentId ?? "") ?? "",
+    ),
+  );
+  const unsupportedTour = fixtures.length - supportedFixtures.length;
+  if (unsupportedTour > 0) rejectionReasons.unsupported_tour = unsupportedTour;
   const stats = {
     raw_matches: rawMatches.length,
-    eligible_singles: fixtures.length,
+    eligible_singles: supportedFixtures.length,
     rejected_or_not_upcoming: rejected,
     without_markets: withoutMarkets,
+    unsupported_tour: unsupportedTour,
     rejection_reasons: rejectionReasons,
     horizon_hours: hours,
     date_to: dateTo,
@@ -182,7 +193,7 @@ async function discoverFixtures(hours: number, diagnosticNames: string[] = []) {
     ...stats,
     diagnostic_candidates: diagnosticCandidates,
   }));
-  return { fixtures, stats, diagnosticCandidates };
+  return { fixtures: supportedFixtures, groupNames, stats, diagnosticCandidates };
 }
 
 async function fetchGroupNames(fixtures: LvbetFixture[]): Promise<Map<string, string>> {
@@ -258,7 +269,7 @@ async function runCycle(env: Env, hours: number, offset: number, limit: number) 
       elapsed_ms: Date.now() - started,
     };
   }
-  const groupNames = await fetchGroupNames(batchFixtures);
+  const groupNames = discovered.groupNames;
   const marketResult = await fetchAllMarkets(batchFixtures);
   const fixturesToSync = batchFixtures.filter((fixture) => marketResult.marketsByFixture.has(fixture.id));
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
