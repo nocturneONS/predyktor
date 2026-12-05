@@ -52,7 +52,7 @@ function classify(market: MarketLike): ApprovedMarketKind | null {
   if (/(correct score|exact score|dokladny wynik|dokladny rezultat|wynik dokladny)/.test(label)) return "correct_score";
   if (/(total games|games total|liczba gemow|suma gemow|gemow lacznie|laczna liczba gemow|gem total)/.test(label)) return "total_games";
   if (/(total sets|sets total|liczba setow|suma setow|setow lacznie|laczna liczba setow|set total)/.test(label)) return "total_sets";
-  if (/(match winner|to win the match|zwyciezca meczu|zwyciezca spotkania|wynik meczu|winner of match)/.test(label)) return "match_winner";
+  if (/(match winner|match result|moneyline|1x2|to win the match|to win match|zwyciezca meczu|zwyciezca spotkania|wynik meczu|winner of match)/.test(label)) return "match_winner";
   if (/^winner$/.test(label) || /^zwyciezca$/.test(label)) return "match_winner";
   return null;
 }
