@@ -76,7 +76,7 @@ Implemented on this feature branch:
 - eFortuna future coverage depends on the time-filter values actually advertised in tournament metadata. If the provider advertises only today/tomorrow, the source itself does not currently expose a broader filter through this path.
 - BOOST is not yet surfaced. It must remain absent unless a provider-specific explicit boolean/flag is identified and tested; odds movement or value must never be used as a proxy.
 - Add/complete provider raw-payload contract fixtures, idempotency coverage, public API SQL contract tests against a non-production test database, and a frontend fixture proving a provider missing one market does not hide the event or other providers.
-- Backend CI passed on the latest code commit `cd698e5ed4dab1f328f153c3c531f540b02eb6d1`: TypeScript, all 14 test files / 86 tests, and provider/API Worker validation dry-runs succeeded. A later commit changed this audit document only.
+- Backend validation passed on the latest code commit `5f32aee8ed879b846edb86fc7449f65d0e5584ba`: TypeScript, all 14 test files / 89 tests, and the public API, LVBet, Superbet and STS Worker validation/dry-run workflows succeeded. A later commit changed this audit document only.
 - Frontend PR checks passed: frontend checks, dashboard asset validation, and dashboard syntax checks.
 - Remaining tests are provider raw-payload contract fixtures, idempotency coverage, public API SQL integration tests against a non-production test database, and a frontend mixed-provider fixture.
 
