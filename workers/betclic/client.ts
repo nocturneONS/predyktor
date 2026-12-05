@@ -23,12 +23,13 @@ export interface BetclicDetailResult {
   marketCode: string;
   markets: BetclicMarket[];
   error?: string;
-  diagnostics?: { frameFlags: number[]; frameLengths: number[]; grpcEncoding: string | null };
+  diagnostics?: { frameFlags: number[]; frameLengths: number[]; grpcEncoding: string | null; httpContentEncoding: string | null; firstFrameHex: string | null };
 }
 
 interface BetclicGrpcResponse {
   frames: GrpcFrame[];
   grpcEncoding: string | null;
+  httpContentEncoding: string | null;
 }
 
 function requestHeaders(env: BetclicEnv): Headers {
@@ -136,7 +137,7 @@ async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): P
   const grpcEncoding = response.headers.get("grpc-encoding");
   const frames = await decompressGrpcFrames(await readGrpcResponse(response), grpcEncoding);
   assertGrpcStatus(frames);
-  return { frames, grpcEncoding };
+  return { frames, grpcEncoding, httpContentEncoding: response.headers.get("content-encoding") };
 }
 
 async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matches: BetclicMatch[]; total: number | null }> {
@@ -196,6 +197,8 @@ export async function fetchMatchMarkets(
           frameFlags: grpcResponse.frames.map(frame => frame.flags),
           frameLengths: grpcResponse.frames.map(frame => frame.data.length),
           grpcEncoding: grpcResponse.grpcEncoding,
+          httpContentEncoding: grpcResponse.httpContentEncoding,
+          firstFrameHex: grpcResponse.frames[0] ? Array.from(grpcResponse.frames[0].data.slice(0, 32)).map(byte => byte.toString(16).padStart(2, "0")).join("") : null,
         },
       });
     } catch (error) {
@@ -207,6 +210,8 @@ export async function fetchMatchMarkets(
           frameFlags: grpcResponse.frames.map(frame => frame.flags),
           frameLengths: grpcResponse.frames.map(frame => frame.data.length),
           grpcEncoding: grpcResponse.grpcEncoding,
+          httpContentEncoding: grpcResponse.httpContentEncoding,
+          firstFrameHex: grpcResponse.frames[0] ? Array.from(grpcResponse.frames[0].data.slice(0, 32)).map(byte => byte.toString(16).padStart(2, "0")).join("") : null,
         } : undefined,
       });
     }
