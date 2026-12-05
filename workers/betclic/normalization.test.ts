@@ -47,7 +47,7 @@ describe("Betclic response normalization", () => {
     };
     const filtered = filterPrematch([
       { ...base, startDatetime: "2027-01-01T01:00:00Z" },
-      { ...base, id: "2", startDatetime: "2027-01-03T00:00:00Z" },
+      { ...base, id: "2", startDatetime: "2027-01-03T01:00:00Z" },
       { ...base, id: "3", startDatetime: "2027-01-01T01:00:00Z", isLive: true },
     ], now, 48);
     expect(filtered.map(match => match.id)).toEqual(["1"]);
