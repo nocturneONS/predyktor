@@ -75,10 +75,10 @@ function mergeDetailFrames(frames: Row[]): Row {
   }
   return merged;
 }
-async function discover(env: Env, horizonHours = 48): Promise<StsFixture[]> {
+async function discover(env: Env, horizonHours = 8760): Promise<StsFixture[]> {
   const capture = await socketCapture(env, { t: 1, u: [{ s: "i_pl", n: 0 }] }, 1200);
   const now = Date.now();
-  const horizonMs = Math.max(1, Math.min(168, horizonHours)) * 3600000;
+  const horizonMs = Math.max(1, Math.min(8760, horizonHours)) * 3600000;
   const fixtures = new Map<string, StsFixture>();
   for (const frame of capture.frames) {
     for (const row of parseStsIndexFrame(frame)) {
@@ -112,7 +112,7 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
       }
     }
     if (!sourceRow) continue;
-    const fixtureRef = normalizeStsFixture({ ...sourceRow, now: Date.now(), horizonMs: 168 * 3600000, allowMissingParticipants: true });
+    const fixtureRef = normalizeStsFixture({ ...sourceRow, now: Date.now(), horizonMs: 8760 * 3600000, allowMissingParticipants: true });
     const hint = hints.get(id);
     if (!fixtureRef || classifyStsEvent(sourceRow.sportId, sourceRow.categoryId) !== "match") continue;
     const home = hint?.home || fixtureRef.home;
@@ -143,7 +143,7 @@ export default {
     }
     if (url.pathname === "/discover" && request.method === "GET") {
       try {
-        const events = await discover(env, Number(url.searchParams.get("horizon_hours") ?? 48));
+        const events = await discover(env, Number(url.searchParams.get("horizon_hours") ?? 8760));
         return json({ provider: "sts", discovered: events.length, events: events.map(f => ({ event_id: f.id, start: f.startDatetime, name: f.name, home: f.home, away: f.away, category_id: f.categoryId, category_name: f.categoryName, tournament_id: f.tournamentId, tournament_name: f.tournamentName })) });
       } catch (error) { return json({ error: error instanceof Error ? error.message : String(error) }, 502); }
     }
