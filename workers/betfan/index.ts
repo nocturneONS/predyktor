@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
+import { selectUniqueCanonicalEventId } from "./mapping";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
 
 interface Env {
@@ -363,7 +364,8 @@ async function persistCatalog(env: Env, rows: any[]) {
                    LIMIT 2`,
                   [playerA, playerB, row.start.toISOString()],
                 );
-                if (candidates.rowCount === 1) {
+                const canonicalEventId = selectUniqueCanonicalEventId(candidates.rows);
+                if (canonicalEventId) {
                   const linked = await client.query(
                     `INSERT INTO tennis_event_provider_ids
                      (event_id,provider,provider_event_id,provider_category_id,mapping_method,confidence,is_verified,raw_payload,first_seen_at,last_seen_at)
@@ -372,7 +374,7 @@ async function persistCatalog(env: Env, rows: any[]) {
                        SET last_seen_at=now()
                        WHERE tennis_event_provider_ids.event_id=EXCLUDED.event_id
                      RETURNING event_id`,
-                    [String(candidates.rows[0].id), String(row.eventId), String(row.categoryId),
+                    [canonicalEventId, String(row.eventId), String(row.categoryId),
                       JSON.stringify({ event_name: row.event?.eventName ?? names.join(" - "), tournament: row.tournament ?? row.location ?? null })],
                   );
                   if (linked.rowCount === 1) stats.canonical_events_matched++;
