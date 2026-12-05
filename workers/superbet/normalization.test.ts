@@ -44,20 +44,20 @@ describe("Superbet tournament and fixture normalization", () => {
     expect(fixture?.categoryName).toBe("wta");
   });
 
-  it("retains offered fixtures beyond the former 72-hour horizon", () => {
+  it("rejects offered fixtures beyond the seven-day horizon", () => {
     const catalog = parseTournamentCatalog(catalogPayload);
     const tournamentById = new Map(catalog.tournaments.map((row) => [row.id, row]));
     const fixture = normalizeFixture({ event_id: 67890, fixture: {
       sport_id: 2, category_id: 3, tournament_id: 100,
       utc_date: "2026-12-20T12:00:00Z", event_name: "Player One·Player Two",
-    } }, tournamentById, Date.parse("2026-12-04T12:00:00Z"), 8760 * 60 * 60 * 1000);
-    expect(fixture?.id).toBe("67890");
+    } }, tournamentById, Date.parse("2026-12-04T12:00:00Z"), 168 * 60 * 60 * 1000);
+    expect(fixture).toBeNull();
     const justStarted = normalizeFixture({
       event_id: 67891, fixture: {
         sport_id: 2, category_id: 3, tournament_id: 100,
         utc_date: "2026-12-04T11:59:00Z", event_name: "Player One·Player Two",
       },
-    }, tournamentById, Date.parse("2026-12-04T12:00:00Z"), 8760 * 60 * 60 * 1000);
+    }, tournamentById, Date.parse("2026-12-04T12:00:00Z"), 168 * 60 * 60 * 1000);
     expect(justStarted).toBeNull();
 
   });
