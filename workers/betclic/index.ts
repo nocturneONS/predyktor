@@ -168,7 +168,7 @@ export default {
 
     if (url.pathname === "/discover" && request.method === "GET") {
       try {
-        const horizon = Number(url.searchParams.get("horizon_hours") ?? 48);
+        const horizon = Number(url.searchParams.get("horizon_hours") ?? Number.POSITIVE_INFINITY);
         const discovered = await discoverMatches(env, horizon);
         return json({
           provider: "betclic",
@@ -187,7 +187,7 @@ export default {
     if (url.pathname === "/preview" && request.method === "GET") {
       try {
         const includePast = url.searchParams.get("include_past") === "true";
-        const horizon = Number(url.searchParams.get("horizon_hours") ?? 48);
+        const horizon = Number(url.searchParams.get("horizon_hours") ?? Number.POSITIVE_INFINITY);
         const rawId = url.searchParams.get("event_id");
         const rawIds = url.searchParams.get("event_ids");
         const requestedIds = rawId ? [rawId] : (rawIds ?? "").split(",").map(value => value.trim()).filter(Boolean);
@@ -229,7 +229,7 @@ export default {
       const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
       try {
         await client.connect();
-        const discovered = await discoverMatches(env, 48);
+        const discovered = await discoverMatches(env, Number.POSITIVE_INFINITY);
         const fixtures = eventIds.map(id => discovered.matches.find(fixture => fixture.id === id)).filter((fixture): fixture is BetclicMatch => Boolean(fixture));
         if (fixtures.length !== eventIds.length) {
           return json({ provider: "betclic", error: "one_or_more_events_are_not_upcoming_prematch_fixtures", discovered: fixtures.length, requested: eventIds.length }, 409);
