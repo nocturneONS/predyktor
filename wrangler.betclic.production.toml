@@ -19,9 +19,9 @@ id = "16702b5fd9fa453693895cdb3b3e0a29"
 [vars]
 BETCLIC_LOCALE = "pl"
 BETCLIC_APP_VERSION = "10.8.1-0"
-PROVIDER_MODE = "preview"
-WRITE_ENABLED = "false"
-BETCLIC_ENABLED = "false"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
+BETCLIC_ENABLED = "true"
 BETCLIC_DIAGNOSTICS = "false"
 
 [observability]
