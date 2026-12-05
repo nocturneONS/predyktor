@@ -245,7 +245,7 @@ export default {
           return json({ provider: "betclic", error: "one_or_more_events_are_not_upcoming_prematch_fixtures", discovered: fixtures.length, requested: eventIds.length }, 409);
         }
         const details = await fetchSyncFixtures(env, fixtures);
-        let results;
+        let results: Awaited<ReturnType<typeof syncFixtures>>;
         try {
           results = await syncFixtures(client, details, [20261205, 74]);
         } catch (error) {
