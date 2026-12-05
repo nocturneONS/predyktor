@@ -16,7 +16,7 @@ describe("withAdvisoryXactLock", () => {
 
     expect(result).toEqual({ locked: true, value: "saved" });
     expect(calls[0]).toBe("BEGIN");
-    expect(calls[1]).toContain("pg_try_advisory_xact_lock");
+    expect(calls[1]).toContain("pg_advisory_xact_lock");
     expect(calls.at(-1)).toBe("COMMIT");
   });
 
@@ -25,7 +25,7 @@ describe("withAdvisoryXactLock", () => {
     const client = {
       query: async (sql: string) => {
         calls.push(sql);
-        if (sql.includes("pg_try_advisory_xact_lock")) return { rows: [{ locked: true }] };
+        if (sql.includes("pg_advisory_xact_lock")) return { rows: [{ locked: true }] };
         return { rows: [] };
       },
     } as any;
