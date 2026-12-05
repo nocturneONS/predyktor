@@ -107,7 +107,7 @@ export function normalizeFixture(
   event: Row,
   tournamentById: Map<string, TournamentRef>,
   now = Date.now(),
-  horizonMs = 8760 * 60 * 60 * 1000,
+  horizonMs = 168 * 60 * 60 * 1000,
 ): SuperbetFixture | null {
   const raw = event?.fixture;
   if (!raw || typeof raw !== "object" || String(raw.sport_id) !== "2") return null;
