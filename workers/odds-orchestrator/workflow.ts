@@ -345,13 +345,18 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         });
         betclic.discovered = discovery.events.length;
         betclic.diagnostics = discovery.diagnostics;
-        if (discovery.events.length === 0) {
-          betclic.errors.push(
-            "discovery returned zero eligible fixtures (raw_match_count=" +
-            String(discovery.diagnostics.raw_match_count) +
-            ", source_total=" + String(discovery.diagnostics.source_total) +
-            ", pages=" + String(discovery.diagnostics.pages) + ")",
-          );
+        if (
+          (discovery.diagnostics.raw_match_count !== null && discovery.diagnostics.raw_match_count > 0) ||
+          (discovery.diagnostics.source_total !== null && discovery.diagnostics.source_total > 0)
+        ) {
+          if (discovery.events.length === 0) {
+            betclic.errors.push(
+              "discovery returned zero eligible fixtures despite source matches (raw_match_count=" +
+              String(discovery.diagnostics.raw_match_count) +
+              ", source_total=" + String(discovery.diagnostics.source_total) +
+              ", pages=" + String(discovery.diagnostics.pages) + ")",
+            );
+          }
         }
         for (let offset = 0; offset < discovery.events.length; offset += 5) {
           const eventIds = discovery.events.slice(offset, offset + 5).map((item: any) => String(item.event_id));
