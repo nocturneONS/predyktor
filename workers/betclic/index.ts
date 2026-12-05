@@ -36,6 +36,7 @@ export default {
           regulation: "PL",
           regulator_zone: "PL",
           api_host: "offering.begmedia.com",
+          execution_placement: request.headers.get("cf-placement"),
           methods: ["GetMatchesBySportWithNotifications", "GetMatchWithNotification"],
           market_codes: BETCLIC_MARKET_CODES,
           writes_enabled: false,
