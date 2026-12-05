@@ -146,7 +146,7 @@ export async function syncFixture(
     "last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id," +
     "provider_tournament_id=EXCLUDED.provider_tournament_id,source_url=EXCLUDED.source_url," +
     "raw_payload=EXCLUDED.raw_payload RETURNING id",
-    [eventId, fixture.id, fixture.categoryId, fixture.tournamentId, JSON.stringify(fixture.raw)],
+    [eventId, fixture.id, fixture.categoryId, fixture.tournamentId, JSON.stringify({ ...fixture.raw, H: { n: fixture.home }, A: { n: fixture.away }, category_id: fixture.categoryId, tournament_id: fixture.tournamentId })],
   );
   const providerEventId = String(providerEvent.rows[0].id);
 
