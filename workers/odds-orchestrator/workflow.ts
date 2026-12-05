@@ -127,7 +127,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
               { events: batch },
               420_000,
             );
-            if (payload.prediction_tables_touched !== false || (payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
+            if (payload.skipped || payload.prediction_tables_touched !== false || (payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
               throw new Error("BETFAN detail fetch reported failed or missing events");
             }
             return compactResult("betfan", payload);
@@ -193,6 +193,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
           const result = await step.do(`lvbet-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
             const url = new URL("/sync?horizon_hours=48&offset=" + offset + "&limit=10", this.env.LVBET_WORKER_URL).toString();
             const payload = await writeJsonWithLockRetry(url, this.env.LVBET_SYNC_TOKEN);
+            if (payload.skipped) throw new Error("LVBet batch skipped: " + String(payload.skipped));
             return compactResult("lvbet", payload);
           });
           lvbet.batches_succeeded++;
