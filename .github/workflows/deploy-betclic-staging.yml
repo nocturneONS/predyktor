@@ -63,5 +63,8 @@ jobs:
             jq -e '.provider == "betclic" and .preview_only == true and .writes_performed == false and (.events | length == 1)' /tmp/betclic-preview.json
             jq -r '.events[] | .name as $name | .market_queries[] | [$name, .market_code, (.markets|tostring), (.outcomes|tostring), (.error // "")] | @tsv' /tmp/betclic-preview.json
           else
-            echo "No prematch tennis fixture in the 7-day horizon; detail-market probe deferred."
+            echo "No upcoming prematch tennis fixture in the 7-day horizon; using a past fixture for read-only market parser validation."
+            curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/preview?limit=1&include_past=true" | tee /tmp/betclic-preview-past.json
+            jq -e '.provider == "betclic" and .preview_only == true and .writes_performed == false and (.events | length == 1)' /tmp/betclic-preview-past.json
+            jq -r '.events[] | .name as $name | .market_queries[] | [$name, .market_code, (.markets|tostring), (.outcomes|tostring), (.error // "")] | @tsv' /tmp/betclic-preview-past.json
           fi
