@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeFixture, parseMarkets, parseTournamentCatalog, sortTournamentIds, wholeHourIso } from "./normalization";
+import { isValidSyncEventRef, normalizeFixture, parseMarkets, parseTournamentCatalog, sortTournamentIds, wholeHourIso } from "./normalization";
 
 const catalogPayload = {
   error: false,
@@ -82,5 +82,22 @@ describe("Superbet tournament and fixture normalization", () => {
     expect(markets[0].id).toBe("1003:line-a");
     expect(markets[0].outcomes[0].odds).toBe(1.91);
     expect(markets[0].outcomes[1].odds).toBeNull();
+  });
+});
+
+
+describe("Superbet sync event reference validation", () => {
+  const base = {
+    event_id: "12345", category_id: "205", tournament_id: "300",
+    category_name: "challenger", tournament_name: "Bogota Challenger",
+  };
+
+  it("accepts WTA 125 references returned by discovery", () => {
+    expect(isValidSyncEventRef({ ...base, category_id: "235", tournament_id: "500", category_name: "wta 125", tournament_name: "WTA 125 Example" })).toBe(true);
+  });
+
+  it("continues to reject unsupported categories and malformed IDs", () => {
+    expect(isValidSyncEventRef({ ...base, category_name: "itf" })).toBe(false);
+    expect(isValidSyncEventRef({ ...base, event_id: "event-123" })).toBe(false);
   });
 });
