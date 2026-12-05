@@ -102,7 +102,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
 
     if (event.payload?.provider === "betclic") {
     // Run Betclic first: the Worker subrequest budget is shared across this workflow execution.
-    // BETCLIC PL: prematch-only match and market odds; runs on every orchestration cycle, bounded to 48 hours.
+    // BETCLIC PL: prematch-only match and market odds; runs on every orchestration cycle, bounded to seven days.
       const betclic: ProviderSummary = { provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
       const token = this.env.BETCLIC_SYNC_TOKEN;
       if (!token) {
@@ -219,7 +219,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
 
 
     if (event.payload?.provider === "efortuna") {
-    // eFortuna: discover today's and tomorrow's fixtures, then sync in batches of five.
+    // eFortuna: follow provider-advertised time filters, enforce the seven-day horizon, then sync in batches of five.
     const efortuna: ProviderSummary = { provider: "efortuna", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
     try {
       const fixtures = await step.do("efortuna-discovery", {
@@ -254,7 +254,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
 
 
     if (event.payload?.provider === "lvbet") {
-    // LVBet's sync endpoint re-discovers and selects its own slice by offset/limit.
+    // LVBet re-discovers within the same seven-day horizon and selects its own bounded slice by offset/limit.
     const lvbet: ProviderSummary = { provider: "lvbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
     try {
       const discovery = await step.do("lvbet-discovery", {
@@ -290,7 +290,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
 
 
     if (event.payload?.provider === "superbet") {
-    // Superbet is feature-flagged until its read-only preview and bounded write test are accepted.
+    // Superbet is feature-flagged; discovery and detail revalidation both enforce the seven-day horizon.
     if (this.env.SUPERBET_ENABLED === "true") {
     // ATP, WTA, WTA 125 and Challenger prematch singles, including qualifying; never ITF or live.
     const superbet: ProviderSummary = { provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
