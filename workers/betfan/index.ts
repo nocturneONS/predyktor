@@ -607,7 +607,7 @@ export default {
         error: detail,
         stack: error instanceof Error ? error.stack : undefined,
       }));
-      return json({ error: detail, request_id: requestId }, 502);
+      return json({ error: detail, request_id: requestId }, detail === "sync_lock_busy" ? 409 : 502);
     }
   },
 };
