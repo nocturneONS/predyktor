@@ -23,7 +23,7 @@ export function buildEventDetailSubscription(eventIds: string[]): string {
   if (eventIds.length < 1 || eventIds.length > 5) {
     throw new Error("event_ids must contain between 1 and 5 event IDs");
   }
-  if (eventIds.some((id) => !/^f\\d{5,}$/.test(id))) {
+  if (eventIds.some((id) => !/^f\d{5,}$/.test(id))) {
     throw new Error("event_ids must be STS event IDs such as f3864378");
   }
   return JSON.stringify({ t: 1, u: eventIds.map((id) => ({ s: "f_" + id + "_pl", n: 0 })) });
