@@ -1,46 +1,20 @@
 import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
+import { resolveCanonicalPlayer } from "../shared/player-identity";
 
 type Row = Record<string, any>;
 
-async function upsertPlayerAlias(client: Client, playerId: string, name: string, normalized: string): Promise<void> {
-  await client.query(
-    "INSERT INTO tennis_player_aliases(player_id,alias,normalized_alias,provider,alias_type,confidence,status) " +
-    "VALUES($1,$2,$3,'superbet','display_name',0.95,'confirmed') " +
-    "ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING",
-    [playerId, name, normalized],
-  );
-}
-
 async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string> {
-  const normalized = normalizeName(name);
-  if (!name || !normalized) throw new Error("Superbet fixture participant has no usable name");
-  const aliases = await client.query(
-    "SELECT DISTINCT player_id FROM tennis_player_aliases WHERE normalized_alias=$1 AND status='confirmed'",
-    [normalized],
-  );
-  const candidates = [...new Set(aliases.rows.map((row: Row) => String(row.player_id)))];
-  let playerId: string;
-  if (candidates.length === 1) {
-    playerId = candidates[0];
-  } else {
-    const inserted = await client.query(
-      "INSERT INTO tennis_players(display_name,normalized_name,metadata) VALUES($1,$2,$3::jsonb) RETURNING id",
-      [name, normalized, JSON.stringify({ provisional_identity: candidates.length > 1, source: "superbet" })],
-    );
-    playerId = String(inserted.rows[0].id);
-    if (candidates.length > 1) {
-      await client.query(
-        "INSERT INTO tennis_player_identity_review " +
-        "(observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context) " +
-        "VALUES($1,$2,'superbet',NULL,$3::jsonb,$4::jsonb)",
-        [name, normalized, JSON.stringify(candidates), JSON.stringify(sourceContext)],
-      );
-    }
-  }
-  await upsertPlayerAlias(client, playerId, name, normalized);
-  return playerId;
+  return resolveCanonicalPlayer(client, {
+    name,
+    provider: "superbet",
+    providerName: name,
+    sourceContext,
+    // Existing aliases and canonical names are reused. Unknown names are registered
+    // once and their Superbet spelling is stored as a provider-specific alias.
+    createIfMissing: true,
+  });
 }
 
 const UPSERT_MARKETS_SQL = [
