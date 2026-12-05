@@ -585,7 +585,8 @@ export default {
         if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") return json({ error: "writes_disabled" }, 503);
         const body = await request.json() as { events?: unknown };
         const refs = validateRefs(body?.events);
-        return json({ service: "predyktor-iforbet-ingest", mode: "write", ...(await syncBatch(env, refs)) });
+        const result = await syncBatch(env, refs);
+        return json({ service: "predyktor-iforbet-ingest", mode: "write", ...result }, result.skipped ? 409 : 200);
       }
       return json({ service: "predyktor-iforbet-ingest", error: "not_found",
         endpoints: ["/health", "/discover", "/preview", "POST /sync"] }, 404);
