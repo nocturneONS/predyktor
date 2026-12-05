@@ -28,3 +28,5 @@ jobs:
         run: npx tsc --noEmit
       - name: Worker unit tests
         run: npm test
+      - name: STS probe Wrangler dry run
+        run: npx wrangler deploy --dry-run --config wrangler.sts.probe.toml
