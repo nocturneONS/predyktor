@@ -9,7 +9,7 @@ export interface BetclicMatch {
   id: string;
   name: string;
   startDatetime: string;
-  isLive: boolean;
+  isLive: boolean | null;
   competitionId: string | null;
   competitionName: string | null;
   home: string;
@@ -103,7 +103,7 @@ export function parseMatchMessage(data: Uint8Array): BetclicMatch | null {
   const competition = competitionData ? decodeProtobuf(competitionData) : new Map<number, ProtoValue[]>();
   const competitionId = idString(competition, 1);
   const competitionName = text(competition, [2, 3]);
-  const isLive = integer(fields, 6) !== null && integer(fields, 6) !== 0;
+  // Field 6 is not a verified live-status flag. Known PREMATCH payloads contain value 1.\n  // Keep the status unknown until a separately verified source can classify it.\n  const isLive: boolean | null = null;
 
   return {
     id,
@@ -372,6 +372,6 @@ export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizo
   const horizon = Math.max(1, Math.min(168, horizonHours)) * 60 * 60 * 1000;
   return matches.filter(match => {
     const start = Date.parse(match.startDatetime);
-    return !match.isLive && start >= now && start <= now + horizon;
+    return match.isLive === false && start >= now && start <= now + horizon;
   }).sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
 }
