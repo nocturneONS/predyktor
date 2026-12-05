@@ -50,7 +50,7 @@ function names(value: unknown): string[] {
 export function matchRejectionReasons(
   raw: Row,
   now = Date.now(),
-  horizonMs = 8760 * 60 * 60 * 1000,
+  horizonMs = 168 * 60 * 60 * 1000,
 ): string[] {
   const reasons: string[] = [];
   const id = String(raw?.match_id ?? "").trim();
