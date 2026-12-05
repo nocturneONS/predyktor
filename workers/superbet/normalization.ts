@@ -123,7 +123,7 @@ export function normalizeFixture(
   const startText = String(startValue);
   const start = new Date(startText.includes("T") ? startText : startText.replace(" ", "T") + "Z");
   const startMs = start.getTime();
-  if (!Number.isFinite(startMs) || startMs < now - 30 * 60 * 1000 || startMs > now + horizonMs) return null;
+  if (!Number.isFinite(startMs) || startMs <= now || startMs > now + horizonMs) return null;
 
   const eventName = String(raw.event_name ?? "");
   const participants = eventName.split("·").map((name) => name.trim()).filter(Boolean);
