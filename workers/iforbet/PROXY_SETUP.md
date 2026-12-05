@@ -41,12 +41,10 @@ has **not had an external security audit**. This integration is experimental and
 limited to public, read-only iForBet endpoints. Do not send bookmaker login credentials, cookies,
 or private user data through the free proxy pool.
 
-Databay also documents a separate backconnect gateway at `gw.databay.co:8888`. Its gateway handles
-HTTP CONNECT traffic and rotates exits on new connections; the Databay REST API is the control plane
-for proxy users, quotas, usage and allowlists, not the traffic relay itself. That gateway is not yet
-enabled in this pool because it requires account proxy credentials and a separate secret-backed
-configuration. Its advertised 1 GB trial lasts seven days, requires a card, and automatic top-ups
-must be disabled to avoid later charges.
+
+## Proxy source and scope
+
+This configuration is intended for the individually listed public proxy endpoints from the free Databay proxy list. It does not use the Databay REST API, paid backconnect gateway, account credentials, or rotating gateway hostname. Each endpoint must be tested independently for a complete HTTPS CONNECT tunnel before it is enabled. A successful TCP connection or `CONNECT 200` response alone is not sufficient; verify that TLS to the destination and an HTTPS response both succeed.
 
 ## Rollback
 
