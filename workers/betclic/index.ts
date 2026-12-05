@@ -123,6 +123,7 @@ export default {
             market_queries: queries.map(query => ({
               market_code: query.marketCode,
               error: query.error ?? null,
+              diagnostics: query.diagnostics ?? null,
               markets: query.markets.length,
               outcomes: query.markets.reduce((sum, market) => sum + market.outcomes.length, 0),
               sample: query.markets.slice(0, 12).map(market => ({
