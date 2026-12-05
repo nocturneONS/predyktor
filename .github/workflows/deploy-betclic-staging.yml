@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           npx tsc --noEmit
-          npm test
+          npx vitest run workers/betclic
           npx wrangler deploy --dry-run --config wrangler.betclic.staging.toml
       - name: Deploy isolated read-only Betclic staging Worker
         env:
