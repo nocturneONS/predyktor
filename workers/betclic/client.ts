@@ -160,15 +160,17 @@ export async function collectPagedMatches<T extends { id: string }>(
   const collected = new Map<string, T>();
   let sourceTotal: number | null = null;
   let pages = 0;
+  let lastPageCount = 0;
   for (let page = 0; page < maxPages; page++) {
     const result = await fetchPage(page * pageSize);
     pages++;
     if (result.total !== null) sourceTotal = result.total;
+    lastPageCount = result.matches.length;
     for (const match of result.matches) collected.set(match.id, match);
     if (!result.matches.length || result.matches.length < pageSize ||
         (sourceTotal !== null && collected.size >= sourceTotal)) break;
   }
-  if (pages === maxPages && sourceTotal !== null && collected.size < sourceTotal) {
+  if (pages === maxPages && lastPageCount === pageSize && (sourceTotal === null || collected.size < sourceTotal)) {
     throw new Error(`Betclic discovery pagination cap reached (${pages} pages, ${collected.size}/${sourceTotal} matches); refusing a partial catalogue`);
   }
   return {
