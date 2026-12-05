@@ -72,10 +72,11 @@ async function providerJson(path: string, stage: string): Promise<any> {
       try {
         response = await fetch(API + path, {
           headers: {
-            Accept: "application/json",
+            Accept: "application/json, text/plain, */*",
             "User-Agent": USER_AGENT,
             Origin: API,
-            Referer: API + "/zaklady-bukmacherskie/173",
+            Referer: API + "/",
+            "Cache-Control": "no-cache",
           },
           redirect: "follow",
           signal: AbortSignal.timeout(20_000),
@@ -92,9 +93,14 @@ async function providerJson(path: string, stage: string): Promise<any> {
           elapsed_ms: Date.now() - started,
           content_type: response.headers.get("content-type"),
           retry_after: response.headers.get("retry-after"),
+          server: response.headers.get("server"),
+          cf_ray: response.headers.get("cf-ray"),
+          body_preview: raw.slice(0, 1200),
         }));
         if (!response.ok) {
-          const error = new Error("iForBet HTTP " + response.status + " stage=" + stage + " path=" + path);
+          const error = new Error("iForBet HTTP " + response.status + " stage=" + stage + " path=" + path
+            + " content_type=" + (response.headers.get("content-type") ?? "unknown")
+            + " body=" + raw.slice(0, 500));
           lastError = error;
           if (!RETRYABLE_STATUSES.has(response.status) || attempt === MAX_ATTEMPTS) throw error;
         } else {
