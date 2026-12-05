@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeName, numericOdds, startDate } from "./sync";
-import { isSinglesFixture } from "./index";
+import { isFuturePrematchFixture, isSinglesFixture } from "./index";
 
 describe("eFortuna sync normalization", () => {
   it("normalizes accented player names consistently", () => {
@@ -38,5 +38,16 @@ describe("eFortuna singles fixture eligibility", () => {
   it("rejects doubles encoded in fixture or participant names", () => {
     expect(isSinglesFixture({ name: "A / B - C / D", participants: ["A / B", "C / D"] })).toBe(false);
     expect(isSinglesFixture({ name: "Player A - Player B", participants: [{ participantName: "A / B" }, { participantName: "Player B" }] })).toBe(false);
+  });
+});
+
+
+describe("eFortuna prematch start-time eligibility", () => {
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  it("accepts only valid future fixtures", () => {
+    expect(isFuturePrematchFixture({ startDatetime: "2026-12-06T12:00:00Z" }, now)).toBe(true);
+    expect(isFuturePrematchFixture({ startDatetime: "2026-12-05T11:59:59Z" }, now)).toBe(false);
+    expect(isFuturePrematchFixture({ startDatetime: "invalid" }, now)).toBe(false);
+    expect(isFuturePrematchFixture({}, now)).toBe(false);
   });
 });
