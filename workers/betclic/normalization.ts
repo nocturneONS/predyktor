@@ -9,7 +9,9 @@ export interface BetclicMatch {
   id: string;
   name: string;
   startDatetime: string;
+  /** Legacy compatibility field; Betclic field 6 is not match LIVE status. */
   isLive: boolean;
+  liveStream: boolean | null;
   competitionId: string | null;
   competitionName: string | null;
   home: string;
@@ -103,19 +105,23 @@ export function parseMatchMessage(data: Uint8Array): BetclicMatch | null {
   const competition = competitionData ? decodeProtobuf(competitionData) : new Map<number, ProtoValue[]>();
   const competitionId = idString(competition, 1);
   const competitionName = text(competition, [2, 3]);
-  const isLive = integer(fields, 6) !== null && integer(fields, 6) !== 0;
+  // Betclic protobuf field 6 describes live-stream availability, not whether play has started.
+  const liveStreamValue = integer(fields, 6);
+  const liveStream = liveStreamValue === null ? null : liveStreamValue !== 0;
+  const isLive = false;
 
   return {
     id,
     name: home + " - " + away,
     startDatetime,
     isLive,
+    liveStream,
     competitionId,
     competitionName,
     home,
     away,
     participants: [home, away],
-    raw: { id, raw_name: rawName, competition_id: competitionId, competition_name: competitionName },
+    raw: { id, raw_name: rawName, competition_id: competitionId, competition_name: competitionName, live_stream: liveStream },
   };
 }
 
@@ -372,7 +378,7 @@ export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizo
   const horizon = Math.max(1, Math.min(168, horizonHours)) * 60 * 60 * 1000;
   return matches.filter(match => {
     const start = Date.parse(match.startDatetime);
-    return !match.isLive && start >= now && start <= now + horizon;
+    return Number.isFinite(start) && start > now && start <= now + horizon;
   }).sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
 }
 
