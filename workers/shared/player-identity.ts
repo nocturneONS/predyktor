@@ -7,7 +7,7 @@ export function normalizePlayerIdentityName(value: unknown): string {
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
-function initialSurnameKey(normalized: string): { initial: string; surname: string } | null {
+export function initialSurnameKey(normalized: string): { initial: string; surname: string } | null {
   const parts = normalized.split(" ").filter(Boolean);
   if (parts.length !== 2) return null;
   if (parts[0].length === 1 && parts[1].length > 1) return { initial: parts[0], surname: parts[1] };
@@ -15,7 +15,7 @@ function initialSurnameKey(normalized: string): { initial: string; surname: stri
   return null;
 }
 
-function rotations(normalized: string): string[] {
+export function rotations(normalized: string): string[] {
   const parts = normalized.split(" ").filter(Boolean);
   return [...new Set(parts.map((_, i) => [...parts.slice(i), ...parts.slice(0, i)].join(" ")))];
 }
