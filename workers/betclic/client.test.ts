@@ -66,4 +66,11 @@ describe("Betclic catalogue pagination", () => {
       total: 10,
     }), 1, 3)).rejects.toThrow(/refusing a partial catalogue/);
   });
+
+  it("fails closed when the final capped page is full and source total is unavailable", async () => {
+    await expect(collectPagedMatches(async (offset) => ({
+      matches: Array.from({ length: 20 }, (_, index) => ({ id: String(offset + index) })),
+      total: null,
+    }), 20, 2)).rejects.toThrow(/refusing a partial catalogue/);
+  });
 });
