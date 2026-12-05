@@ -38,14 +38,11 @@ def _participant_fields(participant: Any) -> tuple[str, str | None, str | None]:
 
 def _initial_surname_key(value: str) -> tuple[str, str] | None:
     parts = normalize_player_name(value).split()
-    if len(parts) != 2:
+    initials = [part for part in parts if len(part) == 1]
+    full = [part for part in parts if len(part) > 1]
+    if len(initials) != 1 or not full:
         return None
-    # Provider formats include both "C. Gauff" and "Gauff C.".
-    if len(parts[0]) == 1 and len(parts[1]) > 1:
-        return parts[0], parts[1]
-    if len(parts[1]) == 1 and len(parts[0]) > 1:
-        return parts[1], parts[0]
-    return None
+    return initials[0], " ".join(full)
 
 
 def _name_order_candidates(value: str) -> list[str]:
@@ -56,6 +53,25 @@ def _name_order_candidates(value: str) -> list[str]:
         " ".join(parts[index:] + parts[:index]) for index in range(len(parts))
     ))
 
+
+def _player_name_match_score(observed: str, canonical: str) -> int:
+    source = normalize_player_name(observed).split()
+    target = normalize_player_name(canonical).split()
+    full = [part for part in source if len(part) > 1]
+    initials = [part for part in source if len(part) == 1]
+    if not full or not target:
+        return 0
+    unmatched = list(target)
+    for token in full:
+        if token not in unmatched:
+            return 0
+        unmatched.remove(token)
+    for initial in initials:
+        match = next((token for token in unmatched if token.startswith(initial)), None)
+        if match is None:
+            return 0
+        unmatched.remove(match)
+    return int(len(full) + len(initials) == len(target))
 
 def _initial_surname_candidates(cur, name: str) -> list[str]:
     key = _initial_surname_key(name)
@@ -118,7 +134,7 @@ def upsert_player(
         if len(candidates) == 1:
             player_id = candidates[0]
 
-    if not player_id and not initial_key:
+    if not player_id:
         for candidate_name in _name_order_candidates(display_name):
             cur.execute(
                 """SELECT DISTINCT player_id FROM tennis_player_aliases
@@ -133,16 +149,35 @@ def upsert_player(
             if len(found) > 1 and not candidates:
                 candidates = found
 
-        if not player_id:
+    if not player_id:
+        full_tokens = [part for part in normalized.split() if len(part) > 1]
+        if full_tokens:
             cur.execute(
-                "SELECT id FROM tennis_players WHERE normalized_name=%s",
-                (normalized,),
+                """SELECT id,normalized_name FROM tennis_players
+                   WHERE string_to_array(normalized_name,' ') && %s::text[]
+                   LIMIT 100""",
+                (full_tokens,),
             )
-            found = sorted({str(row["id"]) for row in cur.fetchall()})
-            if len(found) == 1:
-                player_id = found[0]
-            elif len(found) > 1:
-                candidates = found
+            matched = [
+                str(row["id"]) for row in cur.fetchall()
+                if _player_name_match_score(normalized, str(row["normalized_name"])) == 1
+            ]
+            matched = sorted(set(matched))
+            if len(matched) == 1:
+                player_id = matched[0]
+            elif len(matched) > 1:
+                candidates = matched
+
+    if not player_id:
+        cur.execute(
+            "SELECT id FROM tennis_players WHERE normalized_name=%s",
+            (normalized,),
+        )
+        found = sorted({str(row["id"]) for row in cur.fetchall()})
+        if len(found) == 1:
+            player_id = found[0]
+        elif len(found) > 1:
+            candidates = found
 
     if not player_id:
         cur.execute(
