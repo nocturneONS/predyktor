@@ -127,8 +127,8 @@ export default {
     if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
     if (url.pathname === "/start" && request.method === "POST") {
       if (!isWritesEnabled(env.ENABLE_WRITES)) return json({ error: "writes_disabled", message: "Production writes are deliberately disabled until the legacy bookmaker trigger is paused." }, 409);
-      const instances = await startProviderWorkflows(env, "manual", `manual-${Date.now()}`);
-      const result = await startProviderWorkflows(env, "manual", `manual-${Date.now()}`);\n      return json(result, result.instances.length > 0 ? 202 : 502);
+      const result = await startProviderWorkflows(env, "manual", `manual-${Date.now()}`);
+      return json(result, result.instances.length > 0 ? 202 : 502);
     }
     if (url.pathname === "/status" && request.method === "GET") {
       const instanceId = url.searchParams.get("id");
