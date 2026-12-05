@@ -223,7 +223,7 @@ export default {
     }
 
     if (url.pathname === "/sync" && request.method === "POST") {
-      const writesEnabled = env.BETCLIC_ENABLED === "true" && env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
+      const writesEnabled = env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
       if (!writesEnabled) return json({ provider: "betclic", error: "writes_disabled" }, 403);
       if (!auth(request, env)) return json({ provider: "betclic", error: "unauthorized" }, 401);
       if (!env.HYPERDRIVE?.connectionString) return json({ provider: "betclic", error: "database_not_configured" }, 503);
