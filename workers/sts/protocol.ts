@@ -55,7 +55,7 @@ function collectSportTree(root: Record<string, unknown>): Array<{ path: string; 
 }
 
 export function summarizeFrame(text: string, index: number): StsFrameSummary {
-  const lines = text.split("\\n").map((line) => line.trim()).filter(Boolean);
+  const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
   const parsedLines: Record<string, unknown>[] = [];
   let allJson = lines.length > 0;
   for (const line of lines) {
