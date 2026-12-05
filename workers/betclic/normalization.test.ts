@@ -16,6 +16,7 @@ describe("Betclic response normalization", () => {
       ...encodeFieldVarint(1, 987654321),
       ...encodeFieldString(2, "Player One - Player Two"),
       ...encodeFieldString(3, "2027-01-02T12:00:00Z"),
+      ...encodeFieldVarint(6, 1),
       ...fieldBytes(8, competition),
     ]);
     const parsed = parseMatchMessage(match);
@@ -23,6 +24,7 @@ describe("Betclic response normalization", () => {
     expect(parsed?.home).toBe("Player One");
     expect(parsed?.away).toBe("Player Two");
     expect(parsed?.competitionName).toBe("ATP Example");
+    expect(parsed?.isLive).toBeNull();
   });
 
   it("parses the match-list wrapper layout", () => {
