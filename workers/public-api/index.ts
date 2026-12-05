@@ -48,6 +48,7 @@ function inferAllowedTour(event: Pick<OddsEvent, "tournament_name" | "competitio
     .replace(/[^a-z0-9]+/g, " ").trim();
   const tournament = normalize(event.tournament_name);
   const label = normalize(event.competition_label);
+  if (/(exhibition|exhib|legends|showmatch|friendly|ultimate tennis showdown)/.test(tournament + " " + label)) return null;
   let tour: string | null = null;
   if (tournament.includes("challenger") || tournament.startsWith("m atp chall")) tour = "CHALLENGER";
   else if (tournament.includes("wta 125") || tournament.startsWith("k wta")) tour = "WTA_125";
