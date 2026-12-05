@@ -76,7 +76,7 @@ export function classifyStsEvent(sportId: unknown, categoryId: unknown, marketId
 
 export function normalizeStsFixture(input: {
   sportId: unknown; categoryId: unknown; tournamentId: unknown; eventId: unknown;
-  event: unknown; tournament?: unknown; now?: number; horizonMs?: number;
+  event: unknown; tournament?: unknown; now?: number; horizonMs?: number; allowMissingParticipants?: boolean;
 }): StsFixture | null {
   const categoryId = text(input.categoryId);
   const categoryName = STS_ALLOWED_TENNIS_CATEGORIES[categoryId as keyof typeof STS_ALLOWED_TENNIS_CATEGORIES];
@@ -86,7 +86,8 @@ export function normalizeStsFixture(input: {
   if (!/^f\d{5,}$/.test(id)) return null;
   const home = participantName(first(event.H, event.home, event.h));
   const away = participantName(first(event.A, event.away, event.a));
-  if (!home || !away || home.toLowerCase() === away.toLowerCase()) return null;
+  if ((!home || !away) && !input.allowMissingParticipants) return null;
+  if (home && away && home.toLowerCase() === away.toLowerCase()) return null;
   if (/[/,]|\b(doubles|debel)\b/i.test(home + " " + away)) return null;
   const startDatetime = parseStart(event);
   if (!startDatetime) return null;
@@ -97,7 +98,7 @@ export function normalizeStsFixture(input: {
   const tournament = object(input.tournament);
   const tournamentName = text(first(tournament.n, tournament.name, tournament.t, event.tournament_name, categoryName));
   return {
-    id, startDatetime, name: home + " - " + away, participants: [home, away], home, away,
+    id, startDatetime, name: home && away ? home + " - " + away : "", participants: home && away ? [home, away] : [], home, away,
     categoryId, categoryName, tournamentId: text(input.tournamentId), tournamentName, raw: event,
   };
 }
@@ -112,41 +113,54 @@ function getMarketName(market: Row, id: string): string {
  */
 export function parseStsMarkets(frame: unknown, eventId: string): StsMarket[] {
   const root = object(frame);
-  const definitions = object(root.m);
+  const sports = object(object(root.B).S);
+  const tennis = object(sports["3"]);
+  const definitions = object(tennis.m);
   const prices = object(root.P);
-  const grouped = new Map<string, { definition: Row; lineId: string; outcomes: Map<string, Row> }>();
+  const result: StsMarket[] = [];
+  const seen = new Set<string>();
 
   for (const [priceKey, rawPrice] of Object.entries(prices)) {
     const price = object(rawPrice);
-    const fixtureId = text(first(price.f, price.F, price.event_id));
-    if (fixtureId && fixtureId !== eventId) continue;
-    const marketId = text(first(price.m, price.market_id, price.marketId));
-    const outcomeId = text(first(price.o, price.outcome_id, price.outcomeId));
-    const lineId = text(first(price.l, price.line_id, price.lineId)) || "default";
-    if (!marketId || !outcomeId || marketId === STS_OUTRIGHT_MARKET_ID) continue;
-    const definition = object(definitions[marketId]);
-    const key = marketId + ":" + lineId;
-    const group = grouped.get(key) ?? { definition, lineId, outcomes: new Map<string, Row>() };
-    group.outcomes.set(outcomeId, { ...price, _price_key: priceKey });
-    grouped.set(key, group);
-  }
-
-  const result: StsMarket[] = [];
-  for (const [key, group] of grouped) {
-    const marketId = key.split(":")[0];
-    const outcomes = [...group.outcomes.entries()].map(([id, raw]) => {
-      const odd = numericOdds(first(raw.O, raw.odds, raw.price));
-      const outcomeDefinition = object(first(object(group.definition.o)[id], object(group.definition.O)[id]));
-      const name = text(first(raw.on, raw.name, raw.n, raw.N, outcomeDefinition.n, outcomeDefinition.name, outcomeDefinition.t, id));
-      return { id, name, odds: odd, previousOdds: numericOdds(first(raw.pO, raw.previous_odds)), status: text(first(raw.s, raw.status, "1")) || null, raw };
-    }).filter(row => row.name);
-    if (!outcomes.length) continue;
-    const name = getMarketName(group.definition, marketId);
-    result.push({
-      id: key, marketTypeId: marketId, name, label: name, kind: null,
-      specifiers: { line_id: group.lineId === "default" ? null : group.lineId },
-      outcomes, raw: group.definition,
-    });
+    if (text(price.f) !== eventId) continue;
+    const nestedMarkets = object(price.m);
+    for (const [marketId, rawMarket] of Object.entries(nestedMarkets)) {
+      if (marketId === STS_OUTRIGHT_MARKET_ID) continue;
+      const market = object(rawMarket);
+      const lines = object(market.l);
+      for (const [lineId, rawLine] of Object.entries(lines)) {
+        const line = object(rawLine);
+        const rawOutcomes = object(line.o);
+        const outcomes = Object.entries(rawOutcomes).map(([outcomeId, rawOutcome]) => {
+          const outcome = object(rawOutcome);
+          const odds = numericOdds(outcome.O);
+          return {
+            id: outcomeId,
+            name: text(outcome.n) || outcomeId,
+            odds,
+            previousOdds: numericOdds(outcome.pO),
+            status: odds === null ? "suspended" : "1",
+            raw: { ...outcome, event_id: eventId, market_id: marketId, line_id: lineId, price_key: priceKey },
+          };
+        }).filter(outcome => outcome.name);
+        if (!outcomes.length) continue;
+        const id = marketId + ":" + lineId;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const definition = object(definitions[marketId]);
+        const name = text(first(line.n, market.n, definition.n, definition.name)) || "Market " + marketId;
+        result.push({
+          id,
+          marketTypeId: marketId,
+          name,
+          label: name,
+          kind: text(first(line.F, market.F, definition.F)) || null,
+          specifiers: { line_id: lineId, line_label: text(line.F) || null, line_name: text(line.n) || null },
+          outcomes,
+          raw: { price_key: priceKey, market, line, definition },
+        });
+      }
+    }
   }
   return result;
 }
