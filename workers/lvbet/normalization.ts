@@ -50,7 +50,7 @@ function names(value: unknown): string[] {
 export function matchRejectionReasons(
   raw: Row,
   now = Date.now(),
-  horizonMs = 48 * 60 * 60 * 1000,
+  horizonMs = 8760 * 60 * 60 * 1000,
 ): string[] {
   const reasons: string[] = [];
   const id = String(raw?.match_id ?? "").trim();
@@ -173,7 +173,7 @@ export function isAllowedLvbetCompetition(categoryName: unknown, tournamentName:
   return false;
 }
 
-export function isUpcomingFixture(fixture: LvbetFixture, now = Date.now(), horizonMs = 48 * 60 * 60 * 1000): boolean {
+export function isUpcomingFixture(fixture: LvbetFixture, now = Date.now(), horizonMs = 8760 * 60 * 60 * 1000): boolean {
   const start = new Date(fixture.startDatetime).getTime();
   return Number.isFinite(start) && start > now && start <= now + horizonMs;
 }
