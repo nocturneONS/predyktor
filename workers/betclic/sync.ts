@@ -15,7 +15,7 @@ function competitionLabel(value: string | null): string {
 }
 
 async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string> {
-  return resolveCanonicalPlayer(client, { name, provider: "betclic", sourceContext });
+  return resolveCanonicalPlayer(client, { name, provider: "betclic", sourceContext, createIfMissing: false });
 }
 
 const UPSERT_MARKETS_SQL = [
@@ -104,6 +104,8 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
     );
     if (candidates.rowCount === 1) {
       eventId = String(candidates.rows[0].id);
+    } else if (candidates.rowCount > 1) {
+      throw new Error("Betclic fixture matches multiple canonical events; refusing ambiguous event mapping");
     } else {
       const created = await client.query(
         "INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata) " +
