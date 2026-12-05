@@ -19,7 +19,7 @@ describe("shared canonical player resolver", () => {
   it("resolves surname plus initial to the full canonical player before trusting a provisional alias", async () => {
     const client = fakeClient((sql) => {
       if (sql.includes("SELECT player_id FROM tennis_player_provider_ids")) return [];
-      if (sql.includes("SELECT id FROM tennis_players") && sql.includes("split_part")) {
+      if (sql.includes("split_part")) {
         return [{ id: "aliona-canonical" }];
       }
       return [];
