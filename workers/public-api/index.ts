@@ -65,7 +65,10 @@ export default {
           FROM tennis_event_provider_ids ep
           JOIN tennis_events e ON e.id = ep.event_id
           WHERE ep.provider = 'betfan'
-            AND e.scheduled_at >= now()
+            -- Keep recently started fixtures available to the dashboard: provider and
+            -- canonical schedules can differ, and in-play cards remain visible.
+            AND e.scheduled_at >= now() - interval '24 hours'
+            AND e.scheduled_at <= now() + interval '48 hours'
           ORDER BY e.scheduled_at
           LIMIT 500
         `,
