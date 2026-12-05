@@ -299,7 +299,7 @@ async function persistCatalog(env: Env, rows: any[]) {
                 odds: outcome.outcomeOdds,
               })),
             })),
-          );
+          ) as Array<{ source: any }>;
           for (const approved of approvedGames) {
             const game = approved.source;
             const gameId = Number(game.gameId);
