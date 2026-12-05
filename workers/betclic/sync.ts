@@ -103,9 +103,9 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
       "ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz))) LIMIT 2",
       [playerA, playerB, scheduledAt],
     );
-    if (candidates.rowCount === 1) {
+    if (candidates.rows.length === 1) {
       eventId = String(candidates.rows[0].id);
-    } else if (candidates.rowCount > 1) {
+    } else if (candidates.rows.length > 1) {
       throw new Error("Betclic fixture matches multiple canonical events; refusing ambiguous event mapping");
     } else {
       const created = await client.query(
