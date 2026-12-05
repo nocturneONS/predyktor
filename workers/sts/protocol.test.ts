@@ -11,6 +11,7 @@ describe("STS read-only probe protocol", () => {
 
   it("matches the non-runtime-managed headers observed in Chrome", () => {
     expect(buildStsHandshakeHeaders("Chrome UA")).toEqual({
+      Upgrade: "websocket",
       Origin: "https://www.sts.pl",
       Pragma: "no-cache",
       "Sec-GPC": "1",
