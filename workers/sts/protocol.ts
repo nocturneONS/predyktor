@@ -13,6 +13,20 @@ export function buildIndexSubscription(): string {
   return JSON.stringify({ t: 1, u: [{ s: "i_pl", n: 0 }] });
 }
 
+/**
+ * Mirrors the non-runtime-managed headers observed in Chrome's successful
+ * STS WebSocket handshake. Sec-WebSocket-* headers are intentionally omitted:
+ * the Workers runtime owns the WebSocket handshake fields and negotiation.
+ */
+export function buildStsHandshakeHeaders(userAgent: string): Record<string, string> {
+  return {
+    Origin: "https://www.sts.pl",
+    Pragma: "no-cache",
+    "Sec-GPC": "1",
+    "User-Agent": userAgent,
+  };
+}
+
 export function summarizeFrame(text: string, index: number): StsFrameSummary {
   let parsed: unknown;
   let isJson = false;
