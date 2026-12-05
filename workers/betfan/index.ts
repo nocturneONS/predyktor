@@ -276,7 +276,7 @@ async function persistCatalog(env: Env, rows: any[]) {
         console.log(JSON.stringify({ event: "betfan_catalog_event_persist_started", event_id: row.eventId, market_count: Array.isArray(row.event?.games) ? row.event.games.length : 0 }));
         await client.query("BEGIN");
         try {
-          const lock = await client.query("SELECT pg_advisory_xact_lock(20261203, 1)");
+          await client.query("SELECT pg_advisory_xact_lock(20261203, 1)");
           const event = row.event;
           const eventName = event.eventName ?? row.names.join(" - ");
           const tournament = row.tournament ?? row.location;
