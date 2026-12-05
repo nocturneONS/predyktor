@@ -46,15 +46,36 @@ function workflowFor(env: Env, provider: ProviderName): WorkflowBinding {
   };
   return bindings[provider];
 }
+type ProviderStartResult =
+  | { provider: ProviderName; instance_id: string; reused: boolean }
+  | { provider: ProviderName; error: string };
+
 async function startProviderWorkflows(env: Env, source: string, runKey: string) {
-  const instances = await Promise.all(PROVIDERS.map(async (provider) => {
-    const instance = await workflowFor(env, provider).create({
-      id: `odds-${provider}-${runKey}`,
-      params: { source, provider },
-    });
-    return { provider, instance_id: instance.id };
+  // Start providers independently. One binding failure must not hide successful starts.
+  // Deterministic IDs make scheduled retries idempotent: if create reports an existing
+  // instance, retrieve that instance instead of creating a second ingestion run.
+  const results = await Promise.all(PROVIDERS.map(async (provider): Promise<ProviderStartResult> => {
+    const binding = workflowFor(env, provider);
+    const id = `odds-${provider}-${runKey}`;
+    try {
+      const instance = await binding.create({ id, params: { source, provider } });
+      return { provider, instance_id: instance.id, reused: false };
+    } catch (createError) {
+      try {
+        const existing = await binding.get(id);
+        return { provider, instance_id: existing.id, reused: true };
+      } catch {
+        return {
+          provider,
+          error: createError instanceof Error ? createError.message : String(createError),
+        };
+      }
+    }
   }));
-  return instances;
+  return {
+    instances: results.filter((item): item is Extract<ProviderStartResult, { instance_id: string }> => "instance_id" in item),
+    failures: results.filter((item): item is Extract<ProviderStartResult, { error: string }> => "error" in item),
+  };
 }
 
 const WARSAW_RUN_SLOTS = new Map<number, number>([
@@ -83,7 +104,7 @@ async function startScheduledWorkflows(env: Env, scheduledTime: number): Promise
     return;
   }
   const instances = await startProviderWorkflows(env, "cron", String(scheduledTime));
-  console.log(JSON.stringify({ event: "odds_provider_workflows_started", instances, source: "cron", warsaw_hour: hour, warsaw_minute: minute, scheduled_time: scheduledTime }));
+  console.log(JSON.stringify({ event: "odds_provider_workflows_started", ...instances, source: "cron", warsaw_hour: hour, warsaw_minute: minute, scheduled_time: scheduledTime }));
 }
 export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -107,7 +128,7 @@ export default {
     if (url.pathname === "/start" && request.method === "POST") {
       if (!isWritesEnabled(env.ENABLE_WRITES)) return json({ error: "writes_disabled", message: "Production writes are deliberately disabled until the legacy bookmaker trigger is paused." }, 409);
       const instances = await startProviderWorkflows(env, "manual", `manual-${Date.now()}`);
-      return json({ instances }, 202);
+      const result = await startProviderWorkflows(env, "manual", `manual-${Date.now()}`);\n      return json(result, result.instances.length > 0 ? 202 : 502);
     }
     if (url.pathname === "/status" && request.method === "GET") {
       const instanceId = url.searchParams.get("id");
