@@ -131,9 +131,9 @@ export async function loadProxyPool(token: string, ref = "main"): Promise<ProxyP
   }
 }
 
-export function nextProxyEntry(entries: ProxyPoolEntry[], now = Date.now()): ProxyPoolEntry {
-  const enabled = entries.filter((entry) => entry.enabled);
-  if (!enabled.length) throw new Error("iforbet_proxy_pool_empty");
+export function nextProxyEntry(entries: ProxyPoolEntry[], now = Date.now(), excludedIds: ReadonlySet<string> = new Set()): ProxyPoolEntry {
+  const enabled = entries.filter((entry) => entry.enabled && !excludedIds.has(entry.id));
+  if (!enabled.length) throw new Error("iforbet_proxy_pool_exhausted_for_request");
 
   const primary = enabled.filter((entry) => entry.tier === "primary");
   const backup = enabled.filter((entry) => entry.tier === "backup");
