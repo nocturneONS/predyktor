@@ -42,7 +42,7 @@ function json(body: unknown, status = 200): Response {
 
 function inferAllowedTour(event: Pick<OddsEvent, "tournament_name" | "competition_label">): { tour: string; category_id: number } | null {
   const normalize = (value: unknown) => String(value ?? "").normalize("NFKD")
-    .replace(/[\\u0300-\\u036f]/g, "").toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, " ").trim();
   const tournament = normalize(event.tournament_name);
   const label = normalize(event.competition_label);
