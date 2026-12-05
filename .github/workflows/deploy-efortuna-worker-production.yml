@@ -1,13 +1,6 @@
 name: Deploy eFortuna Worker (production)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "workers/efortuna/**"
-      - "workers/shared/**"
-      - "wrangler.efortuna.production.toml"
-      - ".github/workflows/deploy-efortuna-worker-production.yml"
   workflow_dispatch:
     inputs:
       confirm_production:
@@ -25,7 +18,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirm_production == true)
+    if: inputs.confirm_production == true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
