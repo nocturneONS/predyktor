@@ -83,6 +83,41 @@ export async function resolveCanonicalPlayer(
 
   let ambiguousCandidates: string[] = [];
   if (!playerId) {
+    const exactProviderAliases = await candidateIds(
+      client,
+      "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
+      "WHERE a.normalized_alias=$1 AND a.provider=$2 AND a.status='confirmed' " +
+      "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      [normalized, provider, input.createIfMissing !== false],
+    );
+    if (exactProviderAliases.length === 1) playerId = exactProviderAliases[0];
+    else if (exactProviderAliases.length > 1) ambiguousCandidates = exactProviderAliases;
+  }
+
+  if (!playerId && !ambiguousCandidates.length) {
+    const exactAliases = await candidateIds(
+      client,
+      "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
+      "WHERE a.normalized_alias=$1 AND a.status='confirmed' " +
+      "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      [normalized, input.createIfMissing !== false],
+    );
+    if (exactAliases.length === 1) playerId = exactAliases[0];
+    else if (exactAliases.length > 1) ambiguousCandidates = exactAliases;
+  }
+
+  if (!playerId && !ambiguousCandidates.length) {
+    const exactPlayers = await candidateIds(
+      client,
+      "SELECT id FROM tennis_players WHERE normalized_name=$1 " +
+      "AND ($2::boolean OR COALESCE(metadata->>'provisional_identity','false') <> 'true')",
+      [normalized, input.createIfMissing !== false],
+    );
+    if (exactPlayers.length === 1) playerId = exactPlayers[0];
+    else if (exactPlayers.length > 1) ambiguousCandidates = exactPlayers;
+  }
+
+  if (!playerId && !ambiguousCandidates.length) {
     const aliases = await candidateIds(
       client,
       "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
@@ -94,7 +129,7 @@ export async function resolveCanonicalPlayer(
     else if (aliases.length > 1) ambiguousCandidates = aliases;
   }
 
-  if (!playerId) {
+  if (!playerId && !ambiguousCandidates.length) {
     const fullTokens = normalized.split(" ").filter((part) => part.length > 1);
     if (fullTokens.length) {
       const tokenCandidates = await client.query(
@@ -111,16 +146,6 @@ export async function resolveCanonicalPlayer(
       if (unique.length === 1) playerId = unique[0];
       else if (unique.length > 1) ambiguousCandidates = unique;
     }
-  }
-
-  if (!playerId) {
-    const exactPlayers = await candidateIds(
-      client, "SELECT id FROM tennis_players WHERE normalized_name=$1 " +
-        "AND ($2::boolean OR COALESCE(metadata->>'provisional_identity','false') <> 'true')",
-      [normalized, input.createIfMissing !== false],
-    );
-    if (exactPlayers.length === 1) playerId = exactPlayers[0];
-    else if (exactPlayers.length > 1) ambiguousCandidates = exactPlayers;
   }
 
   if (!playerId && input.createIfMissing !== false) {
