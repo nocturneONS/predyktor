@@ -379,7 +379,8 @@ export default {
         const rawLimit = Number(url.searchParams.get("limit") ?? 10);
         if (!Number.isInteger(rawOffset) || rawOffset < 0) return json({ error: "offset must be a non-negative integer" }, 400);
         if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 20) return json({ error: "limit must be an integer from 1 to 20" }, 400);
-        return json(await runCycle(env, hours, rawOffset, rawLimit));
+        const result = await runCycle(env, hours, rawOffset, rawLimit);
+        return json(result, result.skipped ? 409 : 200);
       }
 
       return json({ service: "predyktor-lvbet-ingest", error: "not_found",
