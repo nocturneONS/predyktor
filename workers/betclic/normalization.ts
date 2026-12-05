@@ -375,3 +375,18 @@ export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizo
     return !match.isLive && start >= now && start <= now + horizon;
   }).sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
 }
+
+
+export function inferCompetitionCategory(value: string | null): "ATP" | "WTA" | "WTA_125" | "CHALLENGER" | "ITF" | "TENNIS" {
+  const name = String(value ?? "").toLowerCase();
+  if (name.includes("challenger")) return "CHALLENGER";
+  if (name.includes("wta 125") || name.includes("125")) return "WTA_125";
+  if (name.startsWith("wta") || name.includes(" wta ")) return "WTA";
+  if (name.startsWith("atp") || name.includes(" atp ")) return "ATP";
+  if (name.includes("itf")) return "ITF";
+  return "TENNIS";
+}
+
+export function isAllowedTour(match: BetclicMatch): boolean {
+  return ["ATP", "WTA", "WTA_125", "CHALLENGER"].includes(inferCompetitionCategory(match.competitionName));
+}
