@@ -101,7 +101,7 @@ describe("Betclic response normalization", () => {
     expect(classifyMatchTiming("not-a-date", kickoff)).toBe("unknown");
   });
 
-  it("filters live, past and out-of-horizon matches", () => {
+  it("filters non-upcoming, unknown and out-of-horizon matches", () => {
     const now = Date.parse("2027-01-01T00:00:00Z");
     const base = {
       id: "1", name: "A - B", isLive: false, liveStream: null, competitionId: null, competitionName: null,
@@ -110,9 +110,9 @@ describe("Betclic response normalization", () => {
     const filtered = filterPrematch([
       { ...base, startDatetime: "2027-01-01T01:00:00Z" },
       { ...base, id: "2", startDatetime: "2027-01-03T01:00:00Z" },
-      { ...base, id: "3", startDatetime: "2027-01-01T01:00:00Z", isLive: true },
+      { ...base, id: "3", startDatetime: "2027-01-01T00:10:00Z", isLive: true },
       { ...base, id: "4", startDatetime: "2026-12-31T23:59:00Z" },
-      { ...base, id: "5", startDatetime: "2027-01-01T02:00:00Z", isLive: null },
+      { ...base, id: "5", startDatetime: "not-a-date", isLive: null },
     ], now, 48);
     expect(filtered.map(match => match.id)).toEqual(["1"]);
   });
