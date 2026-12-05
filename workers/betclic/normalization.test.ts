@@ -104,7 +104,7 @@ describe("Betclic response normalization", () => {
   it("filters live, past and out-of-horizon matches", () => {
     const now = Date.parse("2027-01-01T00:00:00Z");
     const base = {
-      id: "1", name: "A - B", isLive: false, competitionId: null, competitionName: null,
+      id: "1", name: "A - B", isLive: false, liveStream: null, competitionId: null, competitionName: null,
       home: "A", away: "B", participants: ["A", "B"], raw: {},
     };
     const filtered = filterPrematch([
