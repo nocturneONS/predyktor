@@ -264,7 +264,7 @@ async function runCycle(env: Env, hours: number, offset: number, limit: number) 
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await client.connect();
-    let synced;
+    let synced: Awaited<ReturnType<typeof syncFixtures>>;
     try {
       synced = await syncFixtures(client, fixturesToSync, marketResult.marketsByFixture, groupNames, [20261204, 42]);
     } catch (error) {
