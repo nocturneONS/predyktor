@@ -80,6 +80,9 @@ export async function refreshMappedOutcomes(
     const seen = new Set<number>();
     if (write) await client.query("BEGIN");
     try {
+      if (write) {
+        await client.query("SELECT pg_advisory_xact_lock(20261203, 1)");
+      }
       for (const outcome of rows) {
         const outcomeId = Number(outcome.outcomeId);
         if (!Number.isSafeInteger(outcomeId)) continue;

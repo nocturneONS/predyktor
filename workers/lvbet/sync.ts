@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
 import { normalizeName, type LvbetFixture, type LvbetMarket } from "./normalization";
 
@@ -142,9 +143,16 @@ export async function syncFixtures(
   fixtures: LvbetFixture[],
   marketsByFixture: Map<string, LvbetMarket[]>,
   groupNames: Map<string, string>,
+  lockKey?: readonly [number, number],
 ): Promise<Row[]> {
   const results: Row[] = [];
   for (const fixture of fixtures) {
+    if (lockKey) {
+      const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, fixture, marketsByFixture.get(fixture.id) ?? [], groupNames));
+      if (!locked.locked) throw new Error("sync_lock_busy");
+      results.push(locked.value as Row);
+      continue;
+    }
     await client.query("BEGIN");
     try {
       results.push(await syncFixture(client, fixture, marketsByFixture.get(fixture.id) ?? [], groupNames));

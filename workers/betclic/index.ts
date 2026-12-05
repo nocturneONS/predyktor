@@ -239,28 +239,28 @@ export default {
       const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
       try {
         await client.connect();
-        const lock = await client.query("SELECT pg_try_advisory_lock(20261205, 74) AS locked");
-        if (!lock.rows[0]?.locked) return json({ provider: "betclic", skipped: "sync_lock_busy" }, 409);
-        try {
-          const discovered = await discoverMatches(env, 48);
-          const fixtures = eventIds.map(id => discovered.matches.find(fixture => fixture.id === id)).filter((fixture): fixture is BetclicMatch => Boolean(fixture));
-          if (fixtures.length !== eventIds.length) {
-            return json({ provider: "betclic", error: "one_or_more_events_are_not_upcoming_prematch_fixtures", discovered: fixtures.length, requested: eventIds.length }, 409);
-          }
-          const details = await fetchSyncFixtures(env, fixtures);
-          const results = await syncFixtures(client, details);
-          return json({
-            provider: "betclic",
-            events_saved: results.length,
-            markets_saved: results.reduce((sum, item) => sum + Number(item.markets_saved || 0), 0),
-            outcomes_saved: results.reduce((sum, item) => sum + Number(item.outcomes_saved || 0), 0),
-            odds_changed: results.reduce((sum, item) => sum + Number(item.odds_changed || 0), 0),
-            results,
-            prediction_tables_touched: false,
-          });
-        } finally {
-          await client.query("SELECT pg_advisory_unlock(20261205, 74)");
+        const discovered = await discoverMatches(env, 48);
+        const fixtures = eventIds.map(id => discovered.matches.find(fixture => fixture.id === id)).filter((fixture): fixture is BetclicMatch => Boolean(fixture));
+        if (fixtures.length !== eventIds.length) {
+          return json({ provider: "betclic", error: "one_or_more_events_are_not_upcoming_prematch_fixtures", discovered: fixtures.length, requested: eventIds.length }, 409);
         }
+        const details = await fetchSyncFixtures(env, fixtures);
+        let results: Awaited<ReturnType<typeof syncFixtures>>;
+        try {
+          results = await syncFixtures(client, details, [20261205, 74]);
+        } catch (error) {
+          if (error instanceof Error && error.message === "sync_lock_busy") return json({ provider: "betclic", skipped: "sync_lock_busy" }, 409);
+          throw error;
+        }
+        return json({
+          provider: "betclic",
+          events_saved: results.length,
+          markets_saved: results.reduce((sum, item) => sum + Number(item.markets_saved || 0), 0),
+          outcomes_saved: results.reduce((sum, item) => sum + Number(item.outcomes_saved || 0), 0),
+          odds_changed: results.reduce((sum, item) => sum + Number(item.odds_changed || 0), 0),
+          results,
+          prediction_tables_touched: false,
+        });
       } catch (error) {
         return json({ provider: "betclic", error: error instanceof Error ? error.message : String(error) }, 502);
       } finally {

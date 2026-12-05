@@ -65,6 +65,20 @@ async function writeJson(url: string, token: string, payload?: unknown, timeoutM
   return result;
 }
 
+async function writeJsonWithLockRetry(url: string, token: string, payload?: unknown, timeoutMs = 360_000): Promise<any> {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await writeJson(url, token, payload, timeoutMs);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const lockBusy = message.includes("HTTP 409") && message.includes("sync_lock_busy");
+      if (!lockBusy || attempt === 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2_000 * attempt));
+    }
+  }
+  throw new Error("sync_lock_retry_exhausted");
+}
+
 function compactResult(provider: ProviderName, payload: any): any {
   if (provider === "betclic") return {
     events_saved: payload.events_saved, markets_saved: payload.markets_saved,
@@ -107,13 +121,13 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         betfan.batches_attempted++;
         try {
           const result = await step.do(`betfan-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "8 minutes" }, async () => {
-            const payload = await writeJson(
+            const payload = await writeJsonWithLockRetry(
               new URL("/odds-sync", this.env.BETFAN_WORKER_URL).toString(),
               this.env.BETFAN_SYNC_TOKEN,
               { events: batch },
               420_000,
             );
-            if (payload.prediction_tables_touched !== false || (payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
+            if (payload.skipped || payload.prediction_tables_touched !== false || (payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
               throw new Error("BETFAN detail fetch reported failed or missing events");
             }
             return compactResult("betfan", payload);
@@ -146,7 +160,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         efortuna.batches_attempted++;
         try {
           const result = await step.do(`efortuna-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
-            const payload = await writeJson(new URL("/sync", this.env.EFORTUNA_WORKER_URL).toString(), this.env.EFORTUNA_SYNC_TOKEN, { fixtures: batch });
+            const payload = await writeJsonWithLockRetry(new URL("/sync", this.env.EFORTUNA_WORKER_URL).toString(), this.env.EFORTUNA_SYNC_TOKEN, { fixtures: batch });
             if (Array.isArray(payload.errors) && payload.errors.length > 0) throw new Error("eFortuna batch reported fixture errors");
             return compactResult("efortuna", payload);
           });
@@ -178,7 +192,8 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         try {
           const result = await step.do(`lvbet-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
             const url = new URL("/sync?horizon_hours=48&offset=" + offset + "&limit=10", this.env.LVBET_WORKER_URL).toString();
-            const payload = await writeJson(url, this.env.LVBET_SYNC_TOKEN);
+            const payload = await writeJsonWithLockRetry(url, this.env.LVBET_SYNC_TOKEN);
+            if (payload.skipped) throw new Error("LVBet batch skipped: " + String(payload.skipped));
             return compactResult("lvbet", payload);
           });
           lvbet.batches_succeeded++;
@@ -217,7 +232,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
             retries: { limit: 0, delay: "1 second" },
             timeout: "7 minutes",
           }, async () => {
-            const payload = await writeJson(
+            const payload = await writeJsonWithLockRetry(
               new URL("/sync", this.env.SUPERBET_WORKER_URL).toString(),
               this.env.SUPERBET_SYNC_TOKEN,
               { events: batch },
@@ -266,7 +281,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
               retries: { limit: 0, delay: "1 second" },
               timeout: "7 minutes",
             }, async () => {
-              const payload = await writeJson(
+              const payload = await writeJsonWithLockRetry(
                 new URL("/sync", this.env.IFORBET_WORKER_URL).toString(),
                 this.env.IFORBET_SYNC_TOKEN,
                 { events: batch },
@@ -308,7 +323,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
           sts.batches_attempted++;
           try {
             await step.do("sts-sync-" + offset, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
-              const payload = await writeJson(new URL("/sync", this.env.STS_WORKER_URL).toString(), this.env.STS_SYNC_TOKEN, { event_ids: eventIds });
+              const payload = await writeJsonWithLockRetry(new URL("/sync", this.env.STS_WORKER_URL).toString(), this.env.STS_SYNC_TOKEN, { event_ids: eventIds });
               if (payload.error || payload.skipped) throw new Error("STS batch was skipped or rejected");
               return { events_saved: payload.events_saved, markets_saved: payload.markets_saved, outcomes_saved: payload.outcomes_saved };
             });
@@ -374,7 +389,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
               retries: { limit: 0, delay: "1 second" },
               timeout: "7 minutes",
             }, async () => {
-              const payload = await writeJson(
+              const payload = await writeJsonWithLockRetry(
                 new URL("/sync", this.env.BETCLIC_WORKER_URL).toString(),
                 token,
                 { event_ids: eventIds },

@@ -251,35 +251,35 @@ async function syncBatch(env: Env, refs: Row[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await client.connect();
-    const lock = await client.query("SELECT pg_try_advisory_lock(20261204, 44) AS locked");
-    if (!lock.rows[0]?.locked) {
-      return { provider: "superbet", skipped: "another_superbet_sync_is_running", batch: { requested: refs.length } };
-    }
+    let synced: Row[];
     try {
-      const synced = await syncFixtures(client, details);
-      const totals = synced.reduce((result, row) => ({
-        events_saved: result.events_saved + 1,
-        markets_saved: result.markets_saved + Number(row.markets_saved ?? 0),
-        outcomes_saved: result.outcomes_saved + Number(row.outcomes_saved ?? 0),
-        odds_changed: result.odds_changed + Number(row.odds_changed ?? 0),
-      }), { events_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 });
-      const result = {
-        provider: "superbet",
-        batch: { requested: refs.length, detailed: details.length },
-        market_fetch: {
-          fixtures_requested: details.length,
-          fixtures_succeeded: details.length,
-          markets: details.reduce((sum, item) => sum + item.markets.length, 0),
-          outcomes: details.reduce((sum, item) => sum + item.markets.reduce((n, market) => n + market.outcomes.length, 0), 0),
-        },
-        persistence: totals,
-        elapsed_ms: Date.now() - started,
-      };
-      console.log(JSON.stringify({ event: "superbet_sync_completed", ...result }));
-      return result;
-    } finally {
-      await client.query("SELECT pg_advisory_unlock(20261204, 44)");
+      synced = await syncFixtures(client, details, [20261204, 44]);
+    } catch (error) {
+      if (error instanceof Error && error.message === "sync_lock_busy") {
+        return { provider: "superbet", skipped: "another_superbet_sync_is_running", batch: { requested: refs.length } };
+      }
+      throw error;
     }
+    const totals = synced.reduce((result, row) => ({
+      events_saved: result.events_saved + 1,
+      markets_saved: result.markets_saved + Number(row.markets_saved ?? 0),
+      outcomes_saved: result.outcomes_saved + Number(row.outcomes_saved ?? 0),
+      odds_changed: result.odds_changed + Number(row.odds_changed ?? 0),
+    }), { events_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 });
+    const result = {
+      provider: "superbet",
+      batch: { requested: refs.length, detailed: details.length },
+      market_fetch: {
+        fixtures_requested: details.length,
+        fixtures_succeeded: details.length,
+        markets: details.reduce((sum, item) => sum + item.markets.length, 0),
+        outcomes: details.reduce((sum, item) => sum + item.markets.reduce((n, market) => n + market.outcomes.length, 0), 0),
+      },
+      persistence: totals,
+      elapsed_ms: Date.now() - started,
+    };
+    console.log(JSON.stringify({ event: "superbet_sync_completed", ...result }));
+    return result;
   } finally {
     await closeDatabaseClient(client, "sync");
   }
@@ -366,7 +366,8 @@ export default {
         if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") return json({ error: "writes_disabled" }, 503);
         const body = await request.json() as { events?: unknown };
         const refs = validateRefs(body?.events);
-        return json({ service: "predyktor-superbet-ingest", mode: "write", ...(await syncBatch(env, refs)) });
+        const result = await syncBatch(env, refs);
+        return json({ service: "predyktor-superbet-ingest", mode: "write", ...result }, "skipped" in result && result.skipped ? 409 : 200);
       }
       return json({ service: "predyktor-superbet-ingest", error: "not_found",
         endpoints: ["/health", "/discover", "/preview", "POST /sync"] }, 404);

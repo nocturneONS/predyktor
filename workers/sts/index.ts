@@ -170,12 +170,14 @@ export default {
         const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
         await client.connect();
         try {
-          const lock = await client.query("SELECT pg_try_advisory_lock(20261205, 73) AS locked");
-          if (!lock.rows[0]?.locked) return json({ provider: "sts", skipped: "sync_lock_busy" }, 409);
+          let results: Awaited<ReturnType<typeof syncFixtures>>;
           try {
-            const results = await syncFixtures(client, details);
-            return json({ provider: "sts", events_saved: results.length, markets_saved: results.reduce((n, r) => n + Number(r.markets_saved || 0), 0), outcomes_saved: results.reduce((n, r) => n + Number(r.outcomes_saved || 0), 0), odds_changed: results.reduce((n, r) => n + Number(r.odds_changed || 0), 0), results });
-          } finally { await client.query("SELECT pg_advisory_unlock(20261205, 73)"); }
+            results = await syncFixtures(client, details, [20261205, 73]);
+          } catch (error) {
+            if (error instanceof Error && error.message === "sync_lock_busy") return json({ provider: "sts", skipped: "sync_lock_busy" }, 409);
+            throw error;
+          }
+          return json({ provider: "sts", events_saved: results.length, markets_saved: results.reduce((n, r) => n + Number(r.markets_saved || 0), 0), outcomes_saved: results.reduce((n, r) => n + Number(r.outcomes_saved || 0), 0), odds_changed: results.reduce((n, r) => n + Number(r.odds_changed || 0), 0), results });
         } finally { await client.end(); }
       } catch (error) { return json({ error: error instanceof Error ? error.message : String(error), provider: "sts" }, 502); }
     }
