@@ -1,0 +1,108 @@
+name: Betclic PL — bounded production one-shot sync
+
+on:
+  push:
+    branches: [feature/betclic-pl-ingestion-clean]
+    paths:
+      - ".github/workflows/betclic-production-one-shot.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-betclic-production-one-shot
+  cancel-in-progress: false
+
+jobs:
+  one_shot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/betclic-pl-ingestion-clean
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Validate code and run Betclic identity tests
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit
+          npx vitest run workers/betclic workers/shared/player-identity.test.ts
+      - name: Perform one guarded production sync, then immediately close write gates
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev"
+          EVENT_ID="1299617537851392"
+          CFG=".wrangler.betclic.production.oneshot.toml"
+          TOKEN=""
+          TOKEN_SET=0
+          WRITE_DEPLOYED=0
+
+          cleanup() {
+            local rc=$?
+            set +e
+            if [ "$WRITE_DEPLOYED" = "1" ]; then
+              sed -i 's/PROVIDER_MODE = "write"/PROVIDER_MODE = "preview"/; s/WRITE_ENABLED = "true"/WRITE_ENABLED = "false"/; s/BETCLIC_ENABLED = "true"/BETCLIC_ENABLED = "false"/' "$CFG"
+              npx wrangler deploy --config "$CFG" >/tmp/betclic-disable-write.log 2>&1
+              DISABLE_RC=$?
+              if [ "$DISABLE_RC" -ne 0 ]; then
+                echo "::error::Failed to restore Betclic production write gates. Inspect /tmp/betclic-disable-write.log immediately."
+                rc=1
+              fi
+            fi
+            if [ "$TOKEN_SET" = "1" ]; then
+              yes | npx wrangler secret delete SYNC_TOKEN --config "$CFG" >/tmp/betclic-delete-token.log 2>&1
+              DELETE_RC=$?
+              if [ "$DELETE_RC" -ne 0 ]; then
+                echo "::warning::Could not delete temporary SYNC_TOKEN; production write gates were restored first."
+              fi
+            fi
+            rm -f "$CFG"
+            if [ "$WRITE_DEPLOYED" = "1" ] && [ "$DISABLE_RC" -eq 0 ]; then
+              curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/health" | tee /tmp/betclic-final-health.json
+              jq -e '.write_enabled == false and .enabled == false and .database_configured == true' /tmp/betclic-final-health.json >/dev/null || rc=1
+            fi
+            exit "$rc"
+          }
+          trap cleanup EXIT INT TERM
+
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          cp wrangler.betclic.production.toml "$CFG"
+          sed -i 's/PROVIDER_MODE = "preview"/PROVIDER_MODE = "write"/; s/WRITE_ENABLED = "false"/WRITE_ENABLED = "true"/; s/BETCLIC_ENABLED = "false"/BETCLIC_ENABLED = "true"/' "$CFG"
+
+          npx wrangler deploy --config "$CFG"
+          WRITE_DEPLOYED=1
+
+          TOKEN="$(openssl rand -hex 32)"
+          printf '%s' "$TOKEN" | npx wrangler secret put SYNC_TOKEN --config "$CFG"
+          TOKEN_SET=1
+
+          curl --retry 4 --retry-delay 2 --retry-all-errors -fsS "$URL/health" | tee /tmp/betclic-write-health.json
+          jq -e '.write_enabled == true and .enabled == true and .database_configured == true and .sync_token_configured == true' /tmp/betclic-write-health.json
+
+          curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" | tee /tmp/betclic-discover.json
+          jq -e --arg id "$EVENT_ID" '[.events[] | select(.event_id == $id and .name == "Mees Rottgering - Sergey Fomin" and .is_live == false)] | length == 1' /tmp/betclic-discover.json
+
+          START="$(jq -r --arg id "$EVENT_ID" '.events[] | select(.event_id == $id) | .start' /tmp/betclic-discover.json)"
+          START_EPOCH="$(date -u -d "$START" +%s)"
+          NOW_EPOCH="$(date -u +%s)"
+          test "$START_EPOCH" -gt "$((NOW_EPOCH + 120))" || { echo "::error::Selected fixture is no longer safely prematch; refusing write."; exit 1; }
+          test "$START_EPOCH" -le "$((NOW_EPOCH + 48*3600))" || { echo "::error::Selected fixture is outside the strict 48-hour horizon."; exit 1; }
+
+          curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/preview?event_id=$EVENT_ID" | tee /tmp/betclic-preview.json
+          jq -e '.preview_only == true and .writes_performed == false and (.events | length == 1) and .events[0].name == "Mees Rottgering - Sergey Fomin" and (.events[0].merged_market_count > 0) and (.events[0].merged_outcome_count > 0) and .events[0].merge_error == null and ([.events[0].market_queries[] | select(.error != null)] | length == 0)' /tmp/betclic-preview.json
+
+          HTTP="$(curl -sS -o /tmp/betclic-sync-result.json -w "%{http_code}" -X POST \
+            -H "content-type: application/json" \
+            -H "authorization: Bearer $TOKEN" \
+            --data "{\"event_ids\":[\"$EVENT_ID\"]}" "$URL/sync")"
+          cat /tmp/betclic-sync-result.json
+          test "$HTTP" = "200" || { echo "::error::Betclic one-shot sync returned HTTP $HTTP"; exit 1; }
+          jq -e '.provider == "betclic" and .events_saved == 1 and (.markets_saved > 0) and (.outcomes_saved > 0) and .prediction_tables_touched == false and (.results | length == 1)' /tmp/betclic-sync-result.json
