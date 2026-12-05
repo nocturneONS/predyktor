@@ -200,7 +200,7 @@ export default {
                     ORDER BY
                       CASE
                         WHEN lower(concat_ws(' ', m.market_name, m.market_type_name))
-                          ~ '(match winner|winner of (the )?match|zwyci[eę]zca meczu|wynik meczu|zwyci[eę]zca spotkania)'
+                          ~ '(match winner|winner of (the )?match|zwyci[eę]zca|wynik meczu)'
                         THEN 0 ELSE 1
                       END,
                       m.updated_at DESC
@@ -222,7 +222,8 @@ export default {
               c.tournament_name,
               jsonb_object_agg(
                   CASE
-                      WHEN lower(trim(o.outcome_name)) = lower(trim(c.home_player)) THEN '1'
+                      WHEN c.home_player <> ''
+                       AND strpos(lower(trim(o.outcome_name)), lower(trim(c.home_player))) > 0 THEN '1'
                       ELSE '2'
                   END,
                   jsonb_build_object(
