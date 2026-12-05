@@ -561,7 +561,7 @@ export default {
         const hours = horizonHours(url.searchParams.get("horizon_hours"));
         const limit = Number(url.searchParams.get("limit") ?? 2);
         if (!Number.isInteger(limit) || limit < 1 || limit > 3) return json({ error: "limit must be 1..3" }, 400);
-        const discovered = await discoverFixtures(hours);
+        const discovered = await discoverFixtures(env, hours);
         const fixtures = [];
         for (const fixture of discovered.fixtures.slice(0, limit)) {
           const event = await fetchEventDetail(env, fixture.id);
