@@ -132,6 +132,8 @@ export default {
         provider: "betclic",
         status: "ok",
         locale: env.BETCLIC_LOCALE || "pl",
+        regulation: "PL",
+        regulator_zone: "PL",
         app_version: env.BETCLIC_APP_VERSION || "10.8.1-0",
         enabled: env.BETCLIC_ENABLED === "true",
         write_enabled: writesEnabled,
