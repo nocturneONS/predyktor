@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { normalizeName, type StsFixture, type StsMarket } from "./normalization";
+import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
 type Row = Record<string, any>;
 
@@ -15,11 +15,19 @@ async function upsertPlayerAlias(client: Client, playerId: string, name: string,
 async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string> {
   const normalized = normalizeName(name);
   if (!name || !normalized) throw new Error("STS fixture participant has no usable name");
+  const lookupNames = nameLookupCandidates(name);
   const aliases = await client.query(
-    "SELECT DISTINCT player_id FROM tennis_player_aliases WHERE normalized_alias=$1 AND status='confirmed'",
-    [normalized],
+    "SELECT DISTINCT player_id FROM tennis_player_aliases WHERE normalized_alias = ANY($1::text[]) AND status='confirmed'",
+    [lookupNames],
   );
-  const candidates = [...new Set(aliases.rows.map((row: Row) => String(row.player_id)))];
+  let candidates = [...new Set(aliases.rows.map((row: Row) => String(row.player_id)))];
+  if (candidates.length === 0) {
+    const players = await client.query(
+      "SELECT id FROM tennis_players WHERE normalized_name = ANY($1::text[])",
+      [lookupNames],
+    );
+    candidates = [...new Set(players.rows.map((row: Row) => String(row.id)))];
+  }
   let playerId: string;
   if (candidates.length === 1) {
     playerId = candidates[0];
