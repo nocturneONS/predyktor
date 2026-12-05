@@ -76,6 +76,15 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://predyktor-public-api.psz3ola4.workers.dev/odds?deploy=$GITHUB_SHA"
-          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL" -o /tmp/odds.json
+          VALID=false
+          for attempt in $(seq 1 12); do
+            curl --retry 2 --retry-delay 2 --retry-all-errors -fsS "$URL&attempt=$attempt" -o /tmp/odds.json || true
+            if jq -e '(.betfan.events | type == "array") and (.betfan.count == (.betfan.events | length)) and (.betfan.events | all(has("provider_event_id") and has("canonical_event_id"))) and (.efortuna.events | type == "array") and (.lvbet.events | type == "array") and (.superbet.events | type == "array") and (.iforbet.events | type == "array") and (.sts.events | type == "array") and (.betclic.events | type == "array") and (.sts.count == (.sts.events | length)) and (.efortuna.count == (.efortuna.events | length)) and (.lvbet.count == (.lvbet.events | length)) and (.superbet.count == (.superbet.events | length)) and (.iforbet.count == (.iforbet.events | length)) and (.betclic.count == (.betclic.events | length))' /tmp/odds.json >/dev/null 2>&1; then
+              VALID=true
+              break
+            fi
+            echo "Odds API schema not propagated yet (attempt $attempt/12)"
+            sleep 5
+          done
           jq '{keys:keys,betfan_count:.betfan.count,efortuna_count:.efortuna.count,lvbet_count:.lvbet.count,superbet_count:.superbet.count,iforbet_count:.iforbet.count,sts_count:.sts.count,betclic_count:.betclic.count,error}' /tmp/odds.json
-          jq -e '(.betfan.events | type == "array") and (.betfan.count == (.betfan.events | length)) and (.betfan.events | all(has("provider_event_id") and has("canonical_event_id"))) and (.efortuna.events | type == "array") and (.lvbet.events | type == "array") and (.superbet.events | type == "array") and (.iforbet.events | type == "array") and (.sts.events | type == "array") and (.betclic.events | type == "array") and (.sts.count == (.sts.events | length)) and (.efortuna.count == (.efortuna.events | length)) and (.lvbet.count == (.lvbet.events | length)) and (.superbet.count == (.superbet.events | length)) and (.iforbet.count == (.iforbet.events | length)) and (.betclic.count == (.betclic.events | length))' /tmp/odds.json
+          test "$VALID" = true || { echo "::error::Public API response is missing BETFAN canonical mappings or provider arrays"; exit 1; }
