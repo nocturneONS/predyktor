@@ -41,11 +41,20 @@ def _initial_surname_key(value: str) -> tuple[str, str] | None:
     if len(parts) != 2:
         return None
     # Provider formats include both "C. Gauff" and "Gauff C.".
-    if len(parts[0]) == 1:
+    if len(parts[0]) == 1 and len(parts[1]) > 1:
         return parts[0], parts[1]
-    if len(parts[1]) == 1:
+    if len(parts[1]) == 1 and len(parts[0]) > 1:
         return parts[1], parts[0]
     return None
+
+
+def _name_order_candidates(value: str) -> list[str]:
+    parts = normalize_player_name(value).split()
+    if not parts:
+        return []
+    return list(dict.fromkeys(
+        " ".join(parts[index:] + parts[:index]) for index in range(len(parts))
+    ))
 
 
 def _initial_surname_candidates(cur, name: str) -> list[str]:
@@ -102,38 +111,77 @@ def upsert_player(
             existing_id = str(row["player_id"])
 
     candidates: list[str] = []
-    if existing_id:
-        player_id = existing_id
-    else:
-        cur.execute(
-            """SELECT DISTINCT player_id FROM tennis_player_aliases
-               WHERE normalized_alias=%s AND status='confirmed'""",
-            (normalized,),
-        )
-        candidates = sorted({str(row["player_id"]) for row in cur.fetchall()})
+    player_id = existing_id
+    initial_key = _initial_surname_key(display_name)
+    if not player_id and initial_key:
+        candidates = _initial_surname_candidates(cur, display_name)
         if len(candidates) == 1:
             player_id = candidates[0]
-        else:
-            if not candidates:
-                candidates = _initial_surname_candidates(cur, display_name)
-            if len(candidates) == 1:
-                player_id = candidates[0]
-            else:
-                cur.execute(
-                    """INSERT INTO tennis_players(display_name, normalized_name, metadata)
-                       VALUES (%s,%s,%s) RETURNING id""",
-                    (display_name, normalized, Jsonb({})),
-                )
-                player_id = str(cur.fetchone()["id"])
-                if len(candidates) > 1:
-                    cur.execute(
-                        """INSERT INTO tennis_player_identity_review
-                           (observed_name, normalized_name, provider, provider_player_id,
-                            candidate_player_ids, source_context)
-                           VALUES (%s,%s,%s,%s,%s,%s)""",
-                        (display_name, normalized, provider, provider_player_id,
-                         Jsonb(candidates), Jsonb(metadata or {})),
-                    )
+
+    if not player_id and not initial_key:
+        for candidate_name in _name_order_candidates(display_name):
+            cur.execute(
+                """SELECT DISTINCT player_id FROM tennis_player_aliases
+                   WHERE normalized_alias=%s AND status='confirmed'""",
+                (candidate_name,),
+            )
+            found = sorted({str(row["player_id"]) for row in cur.fetchall()})
+            if len(found) == 1:
+                player_id = found[0]
+                candidates = []
+                break
+            if len(found) > 1 and not candidates:
+                candidates = found
+
+        if not player_id:
+            cur.execute(
+                "SELECT id FROM tennis_players WHERE normalized_name=%s",
+                (normalized,),
+            )
+            found = sorted({str(row["id"]) for row in cur.fetchall()})
+            if len(found) == 1:
+                player_id = found[0]
+            elif len(found) > 1:
+                candidates = found
+
+    if not player_id:
+        cur.execute(
+            """SELECT id FROM tennis_players
+               WHERE normalized_name=%s
+                 AND metadata->>'source'=%s
+                 AND metadata->>'provisional_identity'='true'
+               ORDER BY created_at LIMIT 1""",
+            (normalized, provider),
+        )
+        row = cur.fetchone()
+        if row:
+            player_id = str(row["id"])
+
+    if not player_id:
+        cur.execute(
+            """INSERT INTO tennis_players(display_name, normalized_name, metadata)
+               VALUES (%s,%s,%s) RETURNING id""",
+            (display_name, normalized,
+             Jsonb({"provisional_identity": bool(candidates), "source": provider})),
+        )
+        player_id = str(cur.fetchone()["id"])
+
+    if candidates:
+        cur.execute(
+            """SELECT id FROM tennis_player_identity_review
+               WHERE provider=%s AND normalized_name=%s AND status='pending'
+               LIMIT 1""",
+            (provider, normalized),
+        )
+        if not cur.fetchone():
+            cur.execute(
+                """INSERT INTO tennis_player_identity_review
+                   (observed_name, normalized_name, provider, provider_player_id,
+                    candidate_player_ids, source_context)
+                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                (display_name, normalized, provider, provider_player_id,
+                 Jsonb(candidates), Jsonb(metadata or {})),
+            )
 
     if provider_player_id:
         cur.execute(
