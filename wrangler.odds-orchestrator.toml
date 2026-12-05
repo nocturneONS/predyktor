@@ -23,3 +23,5 @@ SUPERBET_WORKER_URL = "https://predyktor-superbet-ingest-prod.psz3ola4.workers.d
 SUPERBET_ENABLED = "true"
 IFORBET_WORKER_URL = "https://predyktor-iforbet-ingest-prod.psz3ola4.workers.dev"
 IFORBET_ENABLED = "false"
+STS_WORKER_URL = "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
+STS_ENABLED = "false"
