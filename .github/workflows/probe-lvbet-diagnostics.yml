@@ -1,0 +1,25 @@
+name: Probe LVBet discovery diagnostics
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/probe-lvbet-diagnostics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query LVBet discovery for target players
+        run: |
+          set -euo pipefail
+          URL="https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev/discover?horizon_hours=72&diagnostic_names=Semenistaja,Zolotareva"
+          HTTP_STATUS="$(curl -sS -w '%{http_code}' "$URL" -o /tmp/lvbet-discover.json)"
+          echo "LVBet discovery HTTP status: $HTTP_STATUS"
+          jq '{raw_matches, eligible_singles, rejected_or_not_upcoming, without_markets, rejection_reasons, diagnostic_candidates}' /tmp/lvbet-discover.json
+          test "$HTTP_STATUS" = "200"
