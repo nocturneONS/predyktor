@@ -13,3 +13,6 @@ Returns current prematch match-winner odds and recorded price history for eFortu
 The iForBet query uses the provider's main match-winner market (`gameType=6`, market name `Zwycięzca`) and only active selections (`status=100`) with decimal odds greater than 1. Player names come from the provider event's two participants. The endpoint does not expose live odds or non-match-winner markets.
 
 The dashboard matches provider events to the main fixture by player pair and scheduled time; it does not use provider odds to alter model predictions.
+
+
+Betclic Poland is included in `GET /odds` as `betclic`. The API returns upcoming prematch match-winner prices only, with current and previous prices plus recorded odds history. Discovery and ingestion are limited to a rolling 48-hour horizon.
