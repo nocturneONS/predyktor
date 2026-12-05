@@ -20,6 +20,7 @@ const CATEGORIES = [
   { name: "CHALLENGER", id: 210 },
 ] as const;
 const MIN_REQUEST_INTERVAL_MS = 250;
+const MAX_EVENT_HORIZON_MS = 168 * 60 * 60 * 1000;
 let requestQueue: Promise<void> = Promise.resolve();
 let lastRequestAt = 0;
 
@@ -119,7 +120,13 @@ export function isLive(event: any): boolean {
 }
 
 export function shouldIncludeEventDate(start: Date | null, targetDates: Set<string>): boolean {
-  return start === null || targetDates.has(warsawDate(start));
+  return start !== null && targetDates.has(warsawDate(start)) && isWithinFutureHorizon(start);
+}
+
+export function isWithinFutureHorizon(start: Date | null, now = Date.now()): boolean {
+  if (!start) return false;
+  const timestamp = start.getTime();
+  return Number.isFinite(timestamp) && timestamp > now && timestamp <= now + MAX_EVENT_HORIZON_MS;
 }
 
 function field(event: any, ...keys: string[]): string | null {
@@ -213,7 +220,7 @@ async function discoverCatalog() {
         if (isDoubles(listed, names)) { stats.doubles_skipped++; continue; }
         const start = eventStart(listed);
         stats.date_events++;
-        if ((start && start.getTime() <= Date.now()) || isLive(listed)) {
+        if (!isWithinFutureHorizon(start) || isLive(listed)) {
           stats.started_or_live_skipped++;
           continue;
         }
@@ -245,7 +252,7 @@ async function fetchDetails(discovered: any[]) {
       const names = participants(event).length ? participants(event) : item.names;
       if (isDoubles(event, names) || names.length !== 2) continue;
       const start = eventStart(event) ?? item.start;
-      if ((start && start.getTime() <= Date.now()) || isLive(event) || isLive(item.listed)) {
+      if (!isWithinFutureHorizon(start) || isLive(event) || isLive(item.listed)) {
         stats.started_or_live_skipped++;
         continue;
       }
