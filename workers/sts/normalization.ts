@@ -35,6 +35,11 @@ export interface StsMarket {
   raw: Row;
 }
 
+export function normalizeName(value: unknown): string {
+  return String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+}
+
 const object = (v: unknown): Row => v && typeof v === "object" && !Array.isArray(v) ? v as Row : {};
 const text = (v: unknown): string => v == null ? "" : String(v).trim();
 const first = (...values: unknown[]): unknown => values.find(v => v !== undefined && v !== null && v !== "");
