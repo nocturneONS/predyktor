@@ -102,7 +102,7 @@ describe("Betclic response normalization", () => {
   });
 
   it("allows only ATP, WTA, WTA 125 and Challenger competition labels", () => {
-    const fixture = (competitionName: string) => ({ id: competitionName, name: "A - B", startDatetime: "2027-01-02T12:00:00Z", isLive: false, competitionId: null, competitionName, home: "A", away: "B", participants: ["A", "B"], raw: {} });
+    const fixture = (competitionName: string) => ({ id: competitionName, name: "A - B", startDatetime: "2027-01-02T12:00:00Z", isLive: false, liveStream: null, competitionId: null, competitionName, home: "A", away: "B", participants: ["A", "B"], raw: {} });
     expect(["ATP Example", "WTA Example", "WTA 125 Example", "Nonthaburi Challenger"].map(name => inferCompetitionCategory(name))).toEqual(["ATP", "WTA", "WTA_125", "CHALLENGER"]);
     expect(isAllowedTour(fixture("World Team Tennis"))).toBe(false);
     expect(isAllowedTour(fixture("ITF M15 Example"))).toBe(false);
@@ -111,7 +111,7 @@ describe("Betclic response normalization", () => {
   it("filters by exact scheduled start time and horizon, independent of field 6", () => {
     const now = Date.parse("2027-01-01T00:00:00Z");
     const base = {
-      id: "1", name: "A - B", isLive: false, competitionId: null, competitionName: null,
+      id: "1", name: "A - B", isLive: false, liveStream: null, competitionId: null, competitionName: null,
       home: "A", away: "B", participants: ["A", "B"], raw: {},
     };
     const filtered = filterPrematch([
