@@ -81,7 +81,10 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://predyktor-iforbet-ingest-prod.psz3ola4.workers.dev"
-          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" -o /tmp/iforbet-discovery.json
+          HTTP_STATUS="$(curl --retry 2 --retry-delay 2 --retry-all-errors -sS -w '%{http_code}' "$URL/discover?horizon_hours=48" -o /tmp/iforbet-discovery.json)"
+          echo "iForBet discovery HTTP status: $HTTP_STATUS"
+          cat /tmp/iforbet-discovery.json
+          test "$HTTP_STATUS" = "200" || { echo "::error::iForBet discovery returned HTTP $HTTP_STATUS"; exit 1; }
           jq -e '.service == "predyktor-iforbet-ingest" and (.events | type == "array") and (.eligible_singles == (.events | length)) and (.categories | all(. == "atp" or . == "wta" or . == "wta 125" or . == "challenger"))' /tmp/iforbet-discovery.json
           jq '{categories,category_ids,eligible_singles,rejected_events,horizon_hours}' /tmp/iforbet-discovery.json
       - name: Verify Worker health and NeonDB connectivity
