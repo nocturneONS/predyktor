@@ -61,6 +61,44 @@ function inferAllowedTour(event: Pick<OddsEvent, "tournament_name" | "competitio
   return { tour, category_id };
 }
 
+function normalizePlayerName(value: unknown): string {
+  return String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+}
+
+function sameCanonicalPlayer(observedName: unknown, canonicalName: unknown): boolean {
+  const observed = normalizePlayerName(observedName).split(" ").filter(Boolean);
+  const canonical = normalizePlayerName(canonicalName).split(" ").filter(Boolean);
+  const full = observed.filter((token) => token.length > 1);
+  const initials = observed.filter((token) => token.length === 1);
+  if (!full.length || !canonical.length) return false;
+  const unmatched = [...canonical];
+  for (const token of full) {
+    const index = unmatched.indexOf(token);
+    if (index < 0) return false;
+    unmatched.splice(index, 1);
+  }
+  for (const initial of initials) {
+    const index = unmatched.findIndex((token) => token.startsWith(initial));
+    if (index < 0) return false;
+    unmatched.splice(index, 1);
+  }
+  return full.length + initials.length === canonical.length;
+}
+
+export function orientOddsToCanonicalPlayers(
+  row: Pick<OddsEvent, "home_player" | "away_player" | "odds">,
+  canonical: { home_player: string; away_player: string },
+): OddsEvent["odds"] | null {
+  const direct = sameCanonicalPlayer(row.home_player, canonical.home_player)
+    && sameCanonicalPlayer(row.away_player, canonical.away_player);
+  if (direct) return row.odds;
+  const reversed = sameCanonicalPlayer(row.home_player, canonical.away_player)
+    && sameCanonicalPlayer(row.away_player, canonical.home_player);
+  if (!reversed) return null;
+  return { "1": row.odds["2"], "2": row.odds["1"] };
+}
+
 function normalizeProviderRows(rows: OddsEvent[]): OddsEvent[] {
   return rows.flatMap((row) => {
     if (!row.home_player || !row.away_player) return [];
@@ -605,8 +643,23 @@ export default {
           };
           grouped.set(row.event_id, event);
         }
+        // Provider side 1/2 is not guaranteed to match canonical player_a/player_b.
+        // Re-orient the quote pair by player identity before exposing it to the frontend.
+        const canonicalOdds = orientOddsToCanonicalPlayers(row, { home_player: homePlayer, away_player: awayPlayer });
+        if (!canonicalOdds || !canonicalOdds["1"] || !canonicalOdds["2"]) {
+          console.warn(JSON.stringify({
+            event: "odds_provider_orientation_unresolved",
+            provider: row.provider,
+            event_id: row.event_id,
+            provider_home: row.home_player,
+            provider_away: row.away_player,
+            canonical_home: homePlayer,
+            canonical_away: awayPlayer,
+          }));
+          continue;
+        }
         // Keep every bookmaker's two-sided market and odds history independent.
-        event.bookmakers[row.provider] = { odds: row.odds };
+        event.bookmakers[row.provider] = { odds: canonicalOdds };
       }
 
       const events = [...grouped.values()].sort(
