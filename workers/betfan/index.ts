@@ -30,6 +30,11 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+export function shouldRecordOddsHistory(previousOdds: number | null, currentOdds: number | null): boolean {
+  return currentOdds !== null && Number.isFinite(currentOdds) && currentOdds > 1
+    && (previousOdds === null || !Number.isFinite(previousOdds) || previousOdds !== currentOdds);
+}
+
 export function normalizeOdds(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
@@ -328,19 +333,31 @@ async function persistCatalog(env: Env, rows: any[]) {
               );
               stats.outcomes_saved++;
               if (odds !== null) {
+                const previousCurrent = await client.query(
+                  "SELECT odds FROM betfan_catalog_odds_current WHERE outcome_id=$1",
+                  [outcomeId],
+                );
+                const previousOdds = previousCurrent.rowCount && previousCurrent.rows[0].odds != null
+                  ? Number(previousCurrent.rows[0].odds) : null;
+                const recordHistory = shouldRecordOddsHistory(previousOdds, odds);
                 await client.query(
                   `INSERT INTO betfan_catalog_odds_current(outcome_id,event_id,game_id,odds,observed_at,last_seen_at)
                    VALUES($1,$2,$3,$4,now(),now())
                    ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
-                   odds=EXCLUDED.odds,observed_at=now(),last_seen_at=now()`,
+                   odds=EXCLUDED.odds,
+                   observed_at=CASE WHEN betfan_catalog_odds_current.odds IS DISTINCT FROM EXCLUDED.odds
+                     THEN now() ELSE betfan_catalog_odds_current.observed_at END,
+                   last_seen_at=now()`,
                   [outcomeId,row.eventId,gameId,odds],
                 );
-                await client.query(
-                  "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) VALUES($1,$2,$3,$4,now())",
-                  [outcomeId,row.eventId,gameId,odds],
-                );
+                if (recordHistory) {
+                  await client.query(
+                    "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) VALUES($1,$2,$3,$4,now())",
+                    [outcomeId,row.eventId,gameId,odds],
+                  );
+                  stats.odds_history_rows++;
+                }
                 stats.current_odds_saved++;
-                stats.odds_history_rows++;
               } else {
                 await client.query("DELETE FROM betfan_catalog_odds_current WHERE outcome_id=$1", [outcomeId]);
               }
