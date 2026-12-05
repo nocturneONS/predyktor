@@ -92,6 +92,7 @@ export function isSinglesFixture(fixture: Record<string, any>): boolean {
     ? participant
     : String(participant?.participantName ?? participant?.name ?? participant?.displayName ?? participant?.title ?? ""));
   return participants.length === 2
+    && participantNames.every((name: string) => name.trim().length > 0)
     && !String(fixture.name ?? "").includes("/")
     && !participantNames.some((name: string) => name.includes("/"));
 }
