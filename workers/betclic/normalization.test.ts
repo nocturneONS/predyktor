@@ -25,6 +25,19 @@ describe("Betclic response normalization", () => {
     expect(parsed?.competitionName).toBe("ATP Example");
   });
 
+  it("does not interpret protobuf field 6 as match LIVE status", () => {
+    const match = new Uint8Array([
+      ...encodeFieldVarint(1, 987654322),
+      ...encodeFieldString(2, "Player One - Player Two"),
+      ...encodeFieldString(3, "2027-01-02T12:00:00Z"),
+      ...encodeFieldVarint(6, 1),
+    ]);
+    const parsed = parseMatchMessage(match);
+    expect(parsed?.isLive).toBe(false);
+    expect(parsed?.liveStream).toBe(true);
+    expect(parsed?.raw.live_stream).toBe(true);
+  });
+
   it("parses the match-list wrapper layout", () => {
     const match = new Uint8Array([
       ...encodeFieldVarint(1, 123456),
@@ -89,22 +102,22 @@ describe("Betclic response normalization", () => {
   });
 
   it("allows only ATP, WTA, WTA 125 and Challenger competition labels", () => {
-    const fixture = (competitionName: string) => ({ id: competitionName, name: "A - B", startDatetime: "2027-01-02T12:00:00Z", isLive: false, competitionId: null, competitionName, home: "A", away: "B", participants: ["A", "B"], raw: {} });
+    const fixture = (competitionName: string) => ({ id: competitionName, name: "A - B", startDatetime: "2027-01-02T12:00:00Z", isLive: false, liveStream: null, competitionId: null, competitionName, home: "A", away: "B", participants: ["A", "B"], raw: {} });
     expect(["ATP Example", "WTA Example", "WTA 125 Example", "Nonthaburi Challenger"].map(name => inferCompetitionCategory(name))).toEqual(["ATP", "WTA", "WTA_125", "CHALLENGER"]);
     expect(isAllowedTour(fixture("World Team Tennis"))).toBe(false);
     expect(isAllowedTour(fixture("ITF M15 Example"))).toBe(false);
   });
 
-  it("filters live, past and out-of-horizon matches", () => {
+  it("filters by exact scheduled start time and horizon, independent of field 6", () => {
     const now = Date.parse("2027-01-01T00:00:00Z");
     const base = {
-      id: "1", name: "A - B", isLive: false, competitionId: null, competitionName: null,
+      id: "1", name: "A - B", isLive: false, liveStream: null, competitionId: null, competitionName: null,
       home: "A", away: "B", participants: ["A", "B"], raw: {},
     };
     const filtered = filterPrematch([
       { ...base, startDatetime: "2027-01-01T01:00:00Z" },
       { ...base, id: "2", startDatetime: "2027-01-03T01:00:00Z" },
-      { ...base, id: "3", startDatetime: "2027-01-01T01:00:00Z", isLive: true },
+      { ...base, id: "3", startDatetime: "2027-01-01T00:00:00Z", isLive: true },
       { ...base, id: "4", startDatetime: "2026-12-31T23:59:00Z" },
     ], now, 48);
     expect(filtered.map(match => match.id)).toEqual(["1"]);
