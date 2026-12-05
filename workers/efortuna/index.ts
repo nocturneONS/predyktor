@@ -105,6 +105,7 @@ async function discover(env: Env, timeFilters: string[]) {
     const filter = pendingFilters.shift()!;
     if (processedFilters.has(filter)) continue;
     processedFilters.add(filter);
+    if (processedFilters.size > 32) throw new Error("eFortuna advertised more than 32 time filters; refusing an unbounded discovery run");
     const filterStats = { tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0 };
     const catalogue = await providerJson(env,
       `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
