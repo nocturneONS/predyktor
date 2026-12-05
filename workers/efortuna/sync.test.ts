@@ -44,8 +44,10 @@ describe("eFortuna singles fixture eligibility", () => {
 
 describe("eFortuna prematch start-time eligibility", () => {
   const now = Date.parse("2026-12-05T12:00:00Z");
-  it("accepts only valid future fixtures", () => {
+  it("accepts only future fixtures within seven days", () => {
     expect(isFuturePrematchFixture({ startDatetime: "2026-12-06T12:00:00Z" }, now)).toBe(true);
+    expect(isFuturePrematchFixture({ startDatetime: "2026-12-12T12:00:00Z" }, now)).toBe(true);
+    expect(isFuturePrematchFixture({ startDatetime: "2026-12-13T12:00:01Z" }, now)).toBe(false);
     expect(isFuturePrematchFixture({ startDatetime: "2026-12-05T11:59:59Z" }, now)).toBe(false);
     expect(isFuturePrematchFixture({ startDatetime: "invalid" }, now)).toBe(false);
     expect(isFuturePrematchFixture({}, now)).toBe(false);
