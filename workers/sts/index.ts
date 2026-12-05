@@ -83,7 +83,7 @@ async function discover(env: Env, horizonHours = 48): Promise<StsFixture[]> {
   const fixtures = new Map<string, StsFixture>();
   for (const frame of capture.frames) {
     for (const row of parseStsIndexFrame(frame)) {
-      const fixture = normalizeStsFixture({ ...row, now, horizonMs });
+      const fixture = normalizeStsFixture({ ...row, now, horizonMs, allowMissingParticipants: true });
       if (fixture) fixtures.set(fixture.id, fixture);
     }
   }
@@ -94,18 +94,39 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
   if (eventIds.some(id => !/^f\d{5,}$/.test(id))) throw new Error("Invalid STS event ID");
   const subscription = { t: 1, u: eventIds.map(id => ({ s: "f_" + id + "_pl", n: 0 })) };
   const capture = await socketCapture(env, subscription, 1300);
-  const details = mergeDetailFrames(capture.frames);
-  const indexCapture = await socketCapture(env, { t: 1, u: [{ s: "i_pl", n: 0 }] }, 900);
-  const indexRows = indexCapture.frames.flatMap(frame => parseStsIndexFrame(frame));
   const result: Array<{ fixture: StsFixture; markets: StsMarket[] }> = [];
+
   for (const id of eventIds) {
-    const row = indexRows.find(x => x.eventId === id);
-    if (!row) continue;
-    const fixture = normalizeStsFixture({ ...row, now: Date.now(), horizonMs: 168 * 3600000 });
-    if (!fixture) continue;
-    if (classifyStsEvent(row.sportId, row.categoryId) !== "match") continue;
-    const markets = parseStsMarkets(details, id).filter(m => ALLOWED_MARKETS.has(m.marketTypeId));
-    if (markets.some(m => m.marketTypeId === "259")) result.push({ fixture, markets });
+    let sourceRow: ReturnType<typeof parseStsIndexFrame>[number] | undefined;
+    const marketMap = new Map<string, StsMarket>();
+    for (const frame of capture.frames) {
+      const row = parseStsIndexFrame(frame).find(x => x.eventId === id);
+      if (row) sourceRow = row;
+      for (const market of parseStsMarkets(frame, id)) {
+        const previous = marketMap.get(market.id);
+        if (!previous) marketMap.set(market.id, market);
+        else {
+          const outcomes = new Map([...previous.outcomes, ...market.outcomes].map(outcome => [outcome.id, outcome]));
+          marketMap.set(market.id, { ...market, outcomes: [...outcomes.values()] });
+        }
+      }
+    }
+    if (!sourceRow) continue;
+    const fixtureRef = normalizeStsFixture({ ...sourceRow, now: Date.now(), horizonMs: 168 * 3600000, allowMissingParticipants: true });
+    if (!fixtureRef || classifyStsEvent(sourceRow.sportId, sourceRow.categoryId) !== "match") continue;
+    const markets = [...marketMap.values()].filter(m => ALLOWED_MARKETS.has(m.marketTypeId));
+    const winnerMarket = markets.find(m => m.marketTypeId === "259");
+    if (!winnerMarket || winnerMarket.outcomes.length !== 2) continue;
+    const orderedOutcomes = [...winnerMarket.outcomes].sort((a, b) => {
+      const an = Number(a.id), bn = Number(b.id);
+      return Number.isFinite(an) && Number.isFinite(bn) ? an - bn : a.id.localeCompare(b.id);
+    });
+    const [home, away] = orderedOutcomes.map(outcome => outcome.name);
+    if (!home || !away || /[/,]|\b(doubles|debel)\b/i.test(home + " " + away)) continue;
+    const fixture: StsFixture = {
+      ...fixtureRef, home, away, participants: [home, away], name: home + " - " + away,
+    };
+    result.push({ fixture, markets });
   }
   return result;
 }
