@@ -489,25 +489,94 @@ export default {
         return [];
       });
 
-      const efortuna = normalizeProviderRows(efortunaRows as unknown as OddsEvent[]);
-      const lvbet = normalizeProviderRows(lvbetRows as unknown as OddsEvent[]);
-      const superbet = normalizeProviderRows(superbetRows as unknown as OddsEvent[]);
-      const betclic = normalizeProviderRows(betclicRows as unknown as OddsEvent[]);
-      const iforbet = normalizeProviderRows(iforbetRows as unknown as OddsEvent[]);
-      const sts = normalizeProviderRows(stsRows as unknown as OddsEvent[]);
+      // Canonicalize all provider offers by tennis_events.id. Provider payload names
+      // are intentionally not exposed as display names: the central player registry
+      // is the single source of truth for the dashboard.
+      type ProviderOddsRow = OddsEvent & { provider: string };
+      const providerRows: ProviderOddsRow[] = [
+        ...normalizeProviderRows(efortunaRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "efortuna" })),
+        ...normalizeProviderRows(lvbetRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "lvbet" })),
+        ...normalizeProviderRows(superbetRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "superbet" })),
+        ...normalizeProviderRows(betclicRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "betclic" })),
+        ...normalizeProviderRows(iforbetRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "iforbet" })),
+        ...normalizeProviderRows(stsRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "sts" })),
+      ];
 
-      const betfan = (betfanRows as unknown as Array<{ provider_event_id: string; canonical_event_id: string; event_start: string }>)
-        .filter((row) => row.provider_event_id && row.canonical_event_id);
+      const eventIds = [...new Set(providerRows.map((row) => row.event_id).filter(Boolean))];
+      const canonicalEvents = eventIds.length
+        ? await sql`
+            SELECT
+              e.id::text AS event_id,
+              e.scheduled_at AS event_start,
+              e.tournament_name,
+              e.competition_label,
+              e.player_a_id::text AS player_a_id,
+              e.player_b_id::text AS player_b_id,
+              pa.display_name AS home_player,
+              pb.display_name AS away_player
+            FROM tennis_events e
+            JOIN tennis_players pa ON pa.id = e.player_a_id
+            JOIN tennis_players pb ON pb.id = e.player_b_id
+            WHERE e.id = ANY(${eventIds}::uuid[])
+          `
+        : [];
+
+      const canonicalById = new Map(
+        (canonicalEvents as Array<Record<string, unknown>>).map((row) => [String(row.event_id), row]),
+      );
+      const grouped = new Map<string, {
+        event_id: string;
+        event_start: string;
+        event_name: string;
+        tournament_name: string;
+        competition_label: string;
+        tour?: string;
+        category_id?: number;
+        category_name?: string;
+        home_player: string;
+        away_player: string;
+        player_a_id: string;
+        player_b_id: string;
+        bookmakers: Record<string, { odds: ProviderOddsRow["odds"] }>;
+      }>();
+
+      for (const row of providerRows) {
+        const canonical = canonicalById.get(row.event_id);
+        if (!canonical) continue;
+        const homePlayer = String(canonical.home_player ?? "");
+        const awayPlayer = String(canonical.away_player ?? "");
+        if (!homePlayer || !awayPlayer) continue;
+        let event = grouped.get(row.event_id);
+        if (!event) {
+          event = {
+            event_id: row.event_id,
+            event_start: String(canonical.event_start ?? row.event_start),
+            event_name: homePlayer + " - " + awayPlayer,
+            tournament_name: String(canonical.tournament_name ?? row.tournament_name ?? ""),
+            competition_label: String(canonical.competition_label ?? row.competition_label ?? ""),
+            ...(row.tour ? { tour: row.tour } : {}),
+            ...(row.category_id ? { category_id: row.category_id } : {}),
+            ...(row.category_name ? { category_name: row.category_name } : {}),
+            home_player: homePlayer,
+            away_player: awayPlayer,
+            player_a_id: String(canonical.player_a_id),
+            player_b_id: String(canonical.player_b_id),
+            bookmakers: {},
+          };
+          grouped.set(row.event_id, event);
+        }
+        // Keep every bookmaker's two-sided market and odds history independent.
+        event.bookmakers[row.provider] = { odds: row.odds };
+      }
+
+      const events = [...grouped.values()].sort(
+        (a, b) => new Date(a.event_start).getTime() - new Date(b.event_start).getTime(),
+      );
 
       return json({
         generated_at: new Date().toISOString(),
-        betfan: { count: betfan.length, events: betfan },
-        efortuna: { count: efortuna.length, events: efortuna },
-        lvbet: { count: lvbet.length, events: lvbet },
-        superbet: { count: superbet.length, events: superbet },
-        betclic: { count: betclic.length, events: betclic },
-        iforbet: { count: iforbet.length, events: iforbet },
-        sts: { count: sts.length, events: sts },
+        count: events.length,
+        events,
       });
     } catch (error) {
       console.error("PREDYKTOR public odds API query failed", error);
