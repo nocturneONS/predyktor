@@ -95,7 +95,6 @@ jobs:
           EFORTUNA_SYNC_TOKEN: ${{ secrets.EFORTUNA_SYNC_TOKEN }}
           LVBET_SYNC_TOKEN: ${{ secrets.LVBET_SYNC_TOKEN }}
           SUPERBET_SYNC_TOKEN: ${{ secrets.SUPERBET_SYNC_TOKEN }}
-          IFORBET_SYNC_TOKEN: ${{ secrets.IFORBET_SYNC_TOKEN }}
           STS_SYNC_TOKEN: ${{ secrets.STS_SYNC_TOKEN }}
         run: |
           set -euo pipefail
@@ -106,9 +105,6 @@ jobs:
           printf '%s' "$EFORTUNA_SYNC_TOKEN" | npx wrangler secret put EFORTUNA_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
           printf '%s' "$LVBET_SYNC_TOKEN" | npx wrangler secret put LVBET_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
           printf '%s' "$SUPERBET_SYNC_TOKEN" | npx wrangler secret put SUPERBET_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
-          if [ -n "$IFORBET_SYNC_TOKEN" ]; then
-            printf '%s' "$IFORBET_SYNC_TOKEN" | npx wrangler secret put IFORBET_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
-          fi
           if [ -n "$STS_SYNC_TOKEN" ]; then
             printf '%s' "$STS_SYNC_TOKEN" | npx wrangler secret put STS_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
           fi
