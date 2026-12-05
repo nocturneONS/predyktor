@@ -57,6 +57,7 @@ function readGroup(data: Uint8Array, start: number, expectedField: number): { by
   let offset = start;
   while (offset < data.length) {
     const tagStart = offset;
+    const tagOffset = offset;
     const tag = decodeVarint(data, offset);
     offset = tag.next;
     const fieldNumber = Number(tag.value >> 3n);
@@ -128,7 +129,7 @@ export function decodeProtobuf(data: Uint8Array): ProtoFields {
       value = data.slice(offset, offset + 4);
       offset += 4;
     } else {
-      throw new Error("Unsupported protobuf wire type " + wireType);
+      throw new Error("Unsupported protobuf wire type " + wireType + " at offset " + tagOffset + " (field " + fieldNumber + ", tag 0x" + tag.value.toString(16) + ")");
     }
     const values = fields.get(fieldNumber) ?? [];
     values.push(value);
