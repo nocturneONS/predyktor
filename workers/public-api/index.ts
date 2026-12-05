@@ -12,6 +12,7 @@ interface OddsEvent {
   competition_label: string;
   tour?: string;
   category_id?: number;
+  category_name?: string;
   home_player: string;
   away_player: string;
   odds: Record<string, {
