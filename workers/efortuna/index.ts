@@ -1,5 +1,5 @@
 import { Client } from "pg";
-import { syncFixtures } from "./sync";
+import { startDate, syncFixtures } from "./sync";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -86,6 +86,14 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
   }
 }
 
+export function isFuturePrematchFixture(fixture: Record<string, any>, now = Date.now()): boolean {
+  try {
+    return startDate(fixture.startDatetime).getTime() > now;
+  } catch {
+    return false;
+  }
+}
+
 export function isSinglesFixture(fixture: Record<string, any>): boolean {
   const participants = Array.isArray(fixture.participants) ? fixture.participants : [];
   const participantNames = participants.map((participant: any) => typeof participant === "string"
@@ -103,7 +111,7 @@ async function discover(env: Env, timeFilters: string[]) {
     catalogues: 0, tournamentsSeen: 0, tournamentsQueried: 0,
     tournamentsWithoutMatchFeature: 0, tournamentsMissingFilterMetadata: 0,
     tournamentsFilterMismatch: 0, tournamentsMissingId: 0, doublesTournamentsSkipped: 0,
-    fixturesSeen: 0, fixturesSkipped: 0,
+    fixturesSeen: 0, fixturesSkipped: 0, startedOrPastSkipped: 0,
     categories: Object.fromEntries([...CATEGORIES].map((category) => [category, {
       tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0,
     }])),
@@ -160,6 +168,11 @@ async function discover(env: Env, timeFilters: string[]) {
         stats.categories[category].fixtures_seen++;
         if (!fixture.id || fixture.kind !== "PREMATCH" || fixture.status !== "ACTIVE" ||
             fixture.hasMarkets !== true || !isSinglesFixture(fixture)) {
+          stats.fixturesSkipped++;
+          continue;
+        }
+        if (!isFuturePrematchFixture(fixture)) {
+          stats.startedOrPastSkipped++;
           stats.fixturesSkipped++;
           continue;
         }
