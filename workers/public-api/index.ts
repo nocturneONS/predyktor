@@ -91,16 +91,55 @@ export default {
       const [betfanRows, efortunaRows, lvbetRows, superbetRows, betclicRows] = await Promise.all([
         sql`
           SELECT
-              ep.provider_event_id,
-              e.id::text AS canonical_event_id,
-              e.scheduled_at AS event_start
+              ep.event_id::text AS event_id,
+              e.scheduled_at AS event_start,
+              COALESCE(be.event_name, '') AS event_name,
+              COALESCE(be.team1, '') AS home_player,
+              COALESCE(be.team2, '') AS away_player,
+              COALESCE(e.tournament_name, be.tournament_name, '') AS tournament_name,
+              COALESCE(e.competition_label, '') AS competition_label,
+              jsonb_object_agg(
+                  CASE WHEN lower(trim(bo.outcome_name)) = lower(trim(be.team1)) THEN '1' ELSE '2' END,
+                  jsonb_build_object(
+                      'odds', boc.odds::double precision,
+                      'previous_odds', (
+                          SELECT h.odds::double precision
+                          FROM betfan_catalog_odds_history h
+                          WHERE h.outcome_id = bo.outcome_id AND h.odds <> boc.odds
+                          ORDER BY h.observed_at DESC LIMIT 1
+                      ),
+                      'updated_at', boc.observed_at,
+                      'history', COALESCE((
+                          SELECT jsonb_agg(
+                              jsonb_build_object('odds', history_row.odds::double precision, 'updated_at', history_row.observed_at)
+                              ORDER BY history_row.observed_at DESC
+                          )
+                          FROM (
+                              SELECT odds, observed_at
+                              FROM betfan_catalog_odds_history
+                              WHERE outcome_id = bo.outcome_id
+                              ORDER BY observed_at DESC
+                          ) history_row
+                      ), '[]'::jsonb)
+                  )
+              ) AS odds
           FROM tennis_event_provider_ids ep
           JOIN tennis_events e ON e.id = ep.event_id
+          JOIN betfan_catalog_events be ON be.event_id::text = ep.provider_event_id
+          JOIN betfan_catalog_markets bm ON bm.event_id = be.event_id
+          JOIN betfan_catalog_outcomes bo ON bo.game_id = bm.game_id
+          JOIN betfan_catalog_odds_current boc ON boc.outcome_id = bo.outcome_id
           WHERE ep.provider = 'betfan'
-            -- Keep recently started fixtures available to the dashboard: provider and
-            -- canonical schedules can differ, and in-play cards remain visible.
             AND e.scheduled_at >= now() - interval '24 hours'
             AND e.scheduled_at <= now() + interval '48 hours'
+            AND lower(trim(bm.game_name)) = 'zwycięzca'
+            AND bm.game_type = '6'
+            AND bo.outcome_status = '100'
+            AND boc.odds > 1
+            AND lower(trim(bo.outcome_name)) IN (lower(trim(be.team1)), lower(trim(be.team2)))
+          GROUP BY ep.event_id, e.scheduled_at, be.event_name, be.team1, be.team2,
+                   e.tournament_name, be.tournament_name, e.competition_label
+          HAVING COUNT(DISTINCT lower(trim(bo.outcome_name))) = 2
           ORDER BY e.scheduled_at
           LIMIT 500
         `,
@@ -494,6 +533,7 @@ export default {
       // is the single source of truth for the dashboard.
       type ProviderOddsRow = OddsEvent & { provider: string };
       const providerRows: ProviderOddsRow[] = [
+        ...normalizeProviderRows(betfanRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "betfan" })),
         ...normalizeProviderRows(efortunaRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "efortuna" })),
         ...normalizeProviderRows(lvbetRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "lvbet" })),
         ...normalizeProviderRows(superbetRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "superbet" })),
