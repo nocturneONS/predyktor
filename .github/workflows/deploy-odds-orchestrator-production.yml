@@ -5,10 +5,13 @@ on:
     branches: [main]
     paths:
       - "workers/betfan/**"
+      - "workers/betclic/**"
+      - "workers/shared/player-identity.ts"
       - "workers/odds-orchestrator/**"
       - "workers/sts/**"
       - "wrangler.sts.production.toml"
       - "wrangler.betfan.production.toml"
+      - "wrangler.betclic.production.toml"
       - "wrangler.odds-orchestrator.toml"
       - ".github/workflows/deploy-odds-orchestrator-production.yml"
 
@@ -36,6 +39,7 @@ jobs:
           npx tsc --noEmit
           npm test
           npx wrangler deploy --dry-run --config wrangler.betfan.production.toml
+          npx wrangler deploy --dry-run --config wrangler.betclic.production.toml
           npx wrangler deploy --dry-run --config wrangler.odds-orchestrator.toml
       - name: Deploy BETFAN odds-only endpoint
         env:
@@ -50,6 +54,24 @@ jobs:
           set -euo pipefail
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-betfan-ingest.psz3ola4.workers.dev/health" | tee /tmp/betfan-health.json
           jq -e '.database.connected == true and .mode == "write"' /tmp/betfan-health.json
+      - name: Deploy Betclic PL ingestion Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        run: |
+          set -euo pipefail
+          npx wrangler deploy --config wrangler.betclic.production.toml
+      - name: Create and install shared Betclic sync token
+        id: betclic_token
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        run: |
+          set -euo pipefail
+          TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$TOKEN"
+          printf '%s' "$TOKEN" | npx wrangler secret put SYNC_TOKEN --config wrangler.betclic.production.toml
+          printf '%s' "$TOKEN" | npx wrangler secret put BETCLIC_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
       - name: Deploy orchestrator before updating provider tokens
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -86,4 +108,4 @@ jobs:
         run: |
           set -euo pipefail
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-odds-orchestrator.psz3ola4.workers.dev/health" | tee /tmp/orchestrator-health.json
-          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true and .timezone == "Europe/Warsaw"' /tmp/orchestrator-health.json
+          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true and .timezone == "Europe/Warsaw" and .betclic_enabled == true' /tmp/orchestrator-health.json
