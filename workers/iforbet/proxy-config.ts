@@ -50,7 +50,7 @@ function validateProxyUrl(value: unknown, id: string): string {
     throw new Error("invalid_proxy_url:" + id);
   }
   if (!["http:", "https:", "socks5:", "socks5h:"].includes(url.protocol)
-    || !url.hostname || !url.port || url.username || url.password || url.search || url.hash) {
+    || !url.hostname || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
     throw new Error("invalid_proxy_url:" + id);
   }
   // Proxy destinations are configuration, not arbitrary URLs. Allow public IPv4 endpoints and
