@@ -1,7 +1,7 @@
 import { Client } from "pg";
 import {
   collectGroupIds,
-  isUpcomingFixture,
+  isUpcomingFixture,\n  matchRejectionReasons,
   normalizeMatch,
   parseMarkets,
   parseMatches,
@@ -112,7 +112,7 @@ function horizonHours(value: string | null): number {
   return parsed;
 }
 
-async function discoverFixtures(hours: number) {
+async function discoverFixtures(hours: number, diagnosticNames: string[] = []) {
   const dateTo = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
   const path = "/client-api/v5/matches/?" + new URLSearchParams({
     is_live: "false",
@@ -126,14 +126,42 @@ async function discoverFixtures(hours: number) {
   const fixtures: LvbetFixture[] = [];
   let rejected = 0;
   let withoutMarkets = 0;
+  const rejectionReasons: Record<string, number> = {};
+  const diagnosticCandidates: Array<Record<string, unknown>> = [];
+  const normalizedTargets = diagnosticNames.map((name) => name.toLowerCase()).filter(Boolean);
   for (const raw of rawMatches) {
+    const reasons = matchRejectionReasons(raw, now, hours * 60 * 60 * 1000);
     const fixture = normalizeMatch(raw);
-    if (!fixture || !isUpcomingFixture(fixture, now, hours * 60 * 60 * 1000)) {
+    const namesText = [...(Array.isArray(raw.home) ? raw.home : []), ...(Array.isArray(raw.away) ? raw.away : [])]
+      .map((value: any) => typeof value === "string" ? value : String(value?.name ?? value?.label ?? ""))
+      .join(" ");
+    const isDiagnosticCandidate = normalizedTargets.length > 0 &&
+      normalizedTargets.some((target) => namesText.toLowerCase().includes(target));
+    if (isDiagnosticCandidate && diagnosticCandidates.length < 20) {
+      diagnosticCandidates.push({
+        match_id: String(raw.match_id ?? ""),
+        name: namesText,
+        date: String(raw.date ?? ""),
+        state: {
+          is_pre: raw.state?.is_pre ?? null,
+          is_live: raw.state?.is_live ?? null,
+          status: raw.state?.status ?? null,
+          markets_count: raw.state?.markets_count ?? null,
+        },
+        sports_groups_ids: Array.isArray(raw.sports_groups_ids) ? raw.sports_groups_ids : null,
+        rejection_reasons: reasons,
+      });
+    }
+    if (!fixture || reasons.length > 0) {
       rejected++;
+      for (const reason of reasons.length ? reasons : ["normalization_rejected_without_reason"]) {
+        rejectionReasons[reason] = (rejectionReasons[reason] ?? 0) + 1;
+      }
       continue;
     }
     if (Number(raw.state?.markets_count ?? 0) <= 0) {
       withoutMarkets++;
+      rejectionReasons.without_markets = (rejectionReasons.without_markets ?? 0) + 1;
       continue;
     }
     fixtures.push(fixture);
@@ -144,11 +172,16 @@ async function discoverFixtures(hours: number) {
     eligible_singles: fixtures.length,
     rejected_or_not_upcoming: rejected,
     without_markets: withoutMarkets,
+    rejection_reasons: rejectionReasons,
     horizon_hours: hours,
     date_to: dateTo,
   };
-  console.log(JSON.stringify({ event: "lvbet_discovery_completed", ...stats }));
-  return { fixtures, stats };
+  console.log(JSON.stringify({
+    event: "lvbet_discovery_completed",
+    ...stats,
+    diagnostic_candidates: diagnosticCandidates,
+  }));
+  return { fixtures, stats, diagnosticCandidates };
 }
 
 async function fetchGroupNames(fixtures: LvbetFixture[]): Promise<Map<string, string>> {
@@ -285,8 +318,11 @@ export default {
 
       if (url.pathname === "/discover") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-        const result = await discoverFixtures(horizonHours(url.searchParams.get("horizon_hours")));
+        const diagnosticNames = (url.searchParams.get("diagnostic_names") ?? "")
+          .split(",").map((value) => value.trim().slice(0, 80)).filter(Boolean).slice(0, 4);
+        const result = await discoverFixtures(horizonHours(url.searchParams.get("horizon_hours")), diagnosticNames);
         return json({ service: "predyktor-lvbet-ingest", ...result.stats,
+          diagnostic_candidates: result.diagnosticCandidates,
           fixtures: result.fixtures.map((fixture) => ({
             match_id: fixture.id, date: fixture.startDatetime, home: fixture.home, away: fixture.away,
             category_id: fixture.categoryId, tournament_id: fixture.tournamentId,
