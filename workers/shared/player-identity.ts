@@ -3,8 +3,8 @@ import type { Client } from "pg";
 type Row = Record<string, any>;
 
 export function normalizePlayerIdentityName(value: unknown): string {
-  return String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
 function initialSurnameKey(normalized: string): { initial: string; surname: string } | null {
