@@ -28,3 +28,14 @@ describe("eFortuna provider payload normalization", () => {
     expect(normalizeName("coco-gauff")).toBe("coco gauff");
   });
 });
+
+describe("eFortuna singles fixture eligibility", () => {
+  it("accepts exactly two singles participants", () => {
+    expect(isSinglesFixture({ name: "Player A - Player B", participants: ["Player A", "Player B"] })).toBe(true);
+  });
+
+  it("rejects doubles encoded in fixture or participant names", () => {
+    expect(isSinglesFixture({ name: "A / B - C / D", participants: ["A / B", "C / D"] })).toBe(false);
+    expect(isSinglesFixture({ name: "Player A - Player B", participants: [{ participantName: "A / B" }, { participantName: "Player B" }] })).toBe(false);
+  });
+});
