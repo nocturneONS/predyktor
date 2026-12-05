@@ -81,8 +81,7 @@ export async function refreshMappedOutcomes(
     if (write) await client.query("BEGIN");
     try {
       if (write) {
-        const lock = await client.query("SELECT pg_try_advisory_xact_lock(20261203, 1) AS locked");
-        if (!lock.rows[0]?.locked) throw new Error("sync_lock_busy");
+        const lock = await client.query("SELECT pg_advisory_xact_lock(20261203, 1)");
       }
       for (const outcome of rows) {
         const outcomeId = Number(outcome.outcomeId);
