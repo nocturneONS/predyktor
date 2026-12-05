@@ -9,7 +9,8 @@ Verify from the Cloudflare Workers runtime whether STS accepts a short-lived Web
 ## Endpoints
 
 - `GET /health` — public configuration status; does not contact STS.
-- `GET /probe?capture_seconds=8` — read-only upstream probe; requires `Authorization: Bearer <PROBE_TOKEN>`.
+- `GET /probe?capture_seconds=8` — read-only upstream probe using standard Worker egress; requires `Authorization: Bearer <PROBE_TOKEN>`.
+- `GET /probe-vpc?capture_seconds=8` — same read-only probe routed through the existing PREDYKTOR Gateway VPC egress binding; requires the same bearer token.
 - `capture_seconds` is an integer from 3 to 12. The probe also ends after 1.5 seconds without a new message.
 - At most eight frames are summarized. Each sample is truncated to 1,200 characters.
 
@@ -27,6 +28,7 @@ The protocol shape and non-runtime-managed handshake headers are based on the su
 - No NeonDB connection.
 - No writes or mutations.
 - No cron trigger.
+- The only VPC binding is the existing `EGRESS` network binding used by the iForBet Worker; no private database or internal service is exposed to the probe.
 - No cookies, Authorization header, API keys, or browser session data are sent to STS.
 - The probe token is a Cloudflare Worker secret and must not be committed.
 - The endpoint is not exposed to the orchestrator.
@@ -52,6 +54,8 @@ Run the probe without putting the token in shell history:
 read -s PROBE_TOKEN
 curl -fsS -H "Authorization: Bearer $PROBE_TOKEN" \
   "https://predyktor-sts-probe.<account-subdomain>.workers.dev/probe?capture_seconds=8"
+# Compare with Gateway VPC egress:
+# "https://predyktor-sts-probe.<account-subdomain>.workers.dev/probe-vpc?capture_seconds=8"
 unset PROBE_TOKEN
 ```
 
