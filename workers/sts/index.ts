@@ -13,6 +13,7 @@ interface Env {
   SYNC_TOKEN?: string;
   STS_ENABLED?: string;
 }
+// Production writes are controlled by the explicit Worker flags and central orchestrator flag.
 const SERVICE = "predyktor-sts-ingest";
 const SOCKET_URL = "https://www.sts.pl/sbk/api/sbk";
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
