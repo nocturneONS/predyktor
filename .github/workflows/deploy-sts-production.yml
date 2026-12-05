@@ -50,7 +50,7 @@ jobs:
           npx wrangler deploy --dry-run --config wrangler.odds-orchestrator.toml
 
   deploy_readonly:
-    if: (github.event_name == 'workflow_dispatch' && inputs.confirm_production == true) || github.event_name == 'push' || github.event_name == 'pull_request'
+    if: (github.event_name == 'workflow_dispatch' && inputs.confirm_production == true) || github.event_name == 'push'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -83,7 +83,7 @@ jobs:
           set -euo pipefail
           URL="https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/health" | tee /tmp/sts-health.json
-          jq -e '.service == "predyktor-sts-ingest" and .enabled == false and .write_enabled == false and .gateway_vpc_configured == true and .sync_token_configured == true' /tmp/sts-health.json
+          jq -e '.service == "predyktor-sts-ingest" and .enabled == true and .write_enabled == true and .gateway_vpc_configured == true and .sync_token_configured == true' /tmp/sts-health.json
       - name: Verify STS discovery and read-only event preview
         run: |
           set -euo pipefail
