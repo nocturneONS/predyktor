@@ -280,7 +280,6 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         sts.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
       }
       results.push(sts);
-    }
 
     // BETCLIC PL: prematch-only match and market odds; runs on every orchestration cycle, bounded to 48 hours.
       const betclic: ProviderSummary = { provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
@@ -349,7 +348,6 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         betclic.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
       }
       results.push(betclic);
-    }
 
     const summary = {
       workflow: "predyktor-odds-aggregation",
