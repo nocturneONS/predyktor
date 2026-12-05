@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  collectEvents, eventPayloadWithoutMarkets, eventStart, isDoubles, isLive, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, shouldRecordOddsHistory, warsawDate,
+  collectEvents, eventPayloadWithoutMarkets, eventStart, isDoubles, isLive, isWithinFutureHorizon, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, shouldRecordOddsHistory, warsawDate,
 } from "./index";
 import { matchEvent, selectMarkets, selectUniqueCanonicalEventId } from "./mapping";
 
@@ -40,6 +40,15 @@ describe("BETFAN payload normalization", () => {
     expect(shouldIncludeEventDate(null, dates)).toBe(true);
     expect(shouldIncludeEventDate(new Date("2026-12-03T12:00:00Z"), dates)).toBe(true);
     expect(shouldIncludeEventDate(new Date("2026-12-05T12:00:00Z"), dates)).toBe(false);
+  });
+
+  it("includes only upcoming events within the seven-day horizon", () => {
+    const now = Date.parse("2026-12-05T12:00:00Z");
+    expect(isWithinFutureHorizon(new Date("2026-12-05T12:00:01Z"), now)).toBe(true);
+    expect(isWithinFutureHorizon(new Date("2026-12-12T12:00:00Z"), now)).toBe(true);
+    expect(isWithinFutureHorizon(new Date("2026-12-12T12:00:01Z"), now)).toBe(false);
+    expect(isWithinFutureHorizon(new Date("2026-12-05T12:00:00Z"), now)).toBe(false);
+    expect(isWithinFutureHorizon(null, now)).toBe(false);
   });
 
   it("formats Warsaw calendar dates", () => {
