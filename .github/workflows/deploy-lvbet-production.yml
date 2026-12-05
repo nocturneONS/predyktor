@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: predyktor-lvbet-production
+  group: predyktor-lvbet-production-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
