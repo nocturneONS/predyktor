@@ -50,7 +50,7 @@ jobs:
           npx wrangler deploy --dry-run --config wrangler.odds-orchestrator.toml
 
   deploy_readonly:
-    if: (github.event_name == 'workflow_dispatch' && inputs.confirm_production == true) || github.event_name == 'push'
+    if: (github.event_name == 'workflow_dispatch' && inputs.confirm_production == true) || github.event_name == 'push' || github.event_name == 'pull_request'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
