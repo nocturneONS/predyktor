@@ -253,7 +253,9 @@ function splitLineMarket(market: BetclicMarket): BetclicMarket[] {
   }));
 }
 
-export function normalizeBetclicMarkets(results: BetclicDetailResult[]): BetclicMarket[] {
+export interface BetclicMarketQueryResult { marketCode: string; markets: BetclicMarket[]; error?: string; }
+
+export function normalizeBetclicMarkets(results: BetclicMarketQueryResult[]): BetclicMarket[] {
   const merged = new Map<string, BetclicMarket>();
   for (const result of results) {
     if (result.error) throw new Error("Betclic market category " + result.marketCode + " failed: " + result.error);
