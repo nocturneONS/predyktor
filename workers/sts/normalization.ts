@@ -101,7 +101,7 @@ export function normalizeStsFixture(input: {
   if (!startDatetime) return null;
   const startMs = new Date(startDatetime).getTime();
   const now = input.now ?? Date.now();
-  const horizon = input.horizonMs ?? 48 * 60 * 60 * 1000;
+  const horizon = input.horizonMs ?? 8760 * 60 * 60 * 1000;
   if (startMs < now - 30 * 60 * 1000 || startMs > now + horizon) return null;
   const tournament = object(input.tournament);
   const tournamentName = text(first(tournament.n, tournament.name, tournament.t, event.tournament_name, categoryName));
