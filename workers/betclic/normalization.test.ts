@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeFieldString, encodeFieldVarint, encodeVarint } from "./protobuf";
-import { filterPrematch, parseMatchesResponse, parseMatchMessage } from "./normalization";
+import { filterPrematch, normalizeBetclicMarkets, parseMatchesResponse, parseMatchMessage } from "./normalization";
 
 function fieldBytes(field: number, data: Uint8Array): Uint8Array {
   return new Uint8Array([...encodeVarint((field << 3) | 2), ...encodeVarint(data.length), ...data]);
@@ -37,6 +37,55 @@ describe("Betclic response normalization", () => {
     const parsed = parseMatchesResponse(frames);
     expect(parsed.matches).toHaveLength(1);
     expect(parsed.matches[0].id).toBe("123456");
+  });
+
+  it("splits totals into line-specific markets and merges duplicate categories", () => {
+    const makeMarket = (id: string, code: string) => ({
+      id,
+      marketTypeId: "total_games",
+      name: "Łączna liczba gemów",
+      label: "Łączna liczba gemów",
+      kind: "total",
+      specifiers: { requested_market_code: code },
+      outcomes: [
+        { id: "powyzej-18-5", name: "Powyżej 18,5", odds: 1.8, status: "active", raw: {} },
+        { id: "ponizej-18-5", name: "Poniżej 18,5", odds: 2.0, status: "active", raw: {} },
+        { id: "powyzej-19-5", name: "Powyżej 19,5", odds: 1.9, status: "active", raw: {} },
+        { id: "ponizej-19-5", name: "Poniżej 19,5", odds: 1.9, status: "active", raw: {} },
+      ],
+      raw: {},
+    });
+    const markets = normalizeBetclicMarkets([
+      { marketCode: "default", markets: [makeMarket("default:0", "default")] },
+      { marketCode: "ca_ten_gms", markets: [makeMarket("ca_ten_gms:0", "ca_ten_gms")] },
+    ]);
+    expect(markets).toHaveLength(2);
+    expect(markets.map(market => market.specifiers.line)).toEqual(["18.5", "19.5"]);
+    expect(markets[0].marketTypeId).toBe("total_games");
+    expect(markets[0].outcomes).toHaveLength(2);
+    expect(markets[0].specifiers.requested_market_codes).toEqual(["default", "ca_ten_gms"]);
+  });
+
+  it("splits handicap outcomes by absolute line", () => {
+    const markets = normalizeBetclicMarkets([{
+      marketCode: "ca_ten_gms",
+      markets: [{
+        id: "source:handicap",
+        marketTypeId: "games_handicap",
+        name: "Handicap w gemach",
+        label: "Handicap w gemach",
+        kind: "handicap",
+        specifiers: { requested_market_code: "ca_ten_gms" },
+        outcomes: [
+          { id: "thomas-faurel-4-5", name: "Thomas Faurel (-4,5)", odds: 2.1, status: "active", raw: {} },
+          { id: "geoffrey-blancaneaux-4-5", name: "Geoffrey Blancaneaux (+4.5)", odds: 1.7, status: "active", raw: {} },
+        ],
+        raw: {},
+      }],
+    }]);
+    expect(markets).toHaveLength(1);
+    expect(markets[0].specifiers.line).toBe("4.5");
+    expect(markets[0].outcomes).toHaveLength(2);
   });
 
   it("filters live, past and out-of-horizon matches", () => {
