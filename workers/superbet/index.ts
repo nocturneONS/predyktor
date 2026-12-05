@@ -24,7 +24,7 @@ interface Env {
 
 const API = "https://production-superbet-offer-pl.freetls.fastly.net";
 const SPORT_ID = "2";
-const DEFAULT_HORIZON_HOURS = 48;
+const DEFAULT_HORIZON_HOURS = 168;
 const MAX_BATCH_SIZE = 3;
 const MIN_UPSTREAM_INTERVAL_MS = 350;
 const MAX_ATTEMPTS = 4;
@@ -44,8 +44,8 @@ function json(data: unknown, status = 200): Response {
 function horizonHours(value: string | null): number {
   if (value === null) return DEFAULT_HORIZON_HOURS;
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 8760) {
-    throw new Error("horizon_hours must be an integer from 1 to 8760");
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 168) {
+    throw new Error("horizon_hours must be an integer from 1 to 168");
   }
   return parsed;
 }
@@ -243,7 +243,7 @@ async function syncBatch(env: Env, refs: Row[]) {
   for (const ref of refs) {
     const eventId = String(ref.event_id);
     const event = await fetchEventDetail(env, eventId);
-    const fixture = normalizeFixture(event, tournamentById, Date.now(), 8760 * 60 * 60 * 1000);
+    const fixture = normalizeFixture(event, tournamentById, Date.now(), 168 * 60 * 60 * 1000);
     if (!fixture) throw new Error("Superbet event " + eventId + " failed tennis prematch validation");
     details.push({ fixture, markets: parseMarkets(event, eventId) });
   }
