@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  collectEvents, eventStart, isDoubles, isLive, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, warsawDate,
+  collectEvents, eventStart, isDoubles, isLive, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, shouldRecordOddsHistory, warsawDate,
 } from "./index";
 import { matchEvent, selectMarkets, selectUniqueCanonicalEventId } from "./mapping";
 
@@ -101,5 +101,20 @@ describe("BETFAN canonical event selection", () => {
     expect(selectUniqueCanonicalEventId([])).toBeNull();
     expect(selectUniqueCanonicalEventId([{ id: "canonical-1" }, { id: "canonical-2" }])).toBeNull();
     expect(selectUniqueCanonicalEventId([{ id: "" }])).toBeNull();
+  });
+});
+
+
+describe("BETFAN odds history idempotency", () => {
+  it("records the first valid price and later price changes only", () => {
+    expect(shouldRecordOddsHistory(null, 1.85)).toBe(true);
+    expect(shouldRecordOddsHistory(1.85, 1.85)).toBe(false);
+    expect(shouldRecordOddsHistory(1.85, 1.9)).toBe(true);
+  });
+
+  it("does not record missing, invalid or suspended prices", () => {
+    expect(shouldRecordOddsHistory(null, null)).toBe(false);
+    expect(shouldRecordOddsHistory(1.85, null)).toBe(false);
+    expect(shouldRecordOddsHistory(1.85, 1)).toBe(false);
   });
 });
