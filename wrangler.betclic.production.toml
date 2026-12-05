@@ -21,7 +21,6 @@ BETCLIC_LOCALE = "pl"
 BETCLIC_APP_VERSION = "10.8.1-0"
 PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
-BETCLIC_ENABLED = "true"
 BETCLIC_DIAGNOSTICS = "false"
 
 [observability]
