@@ -76,7 +76,7 @@ async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matche
 export async function discoverMatches(
   env: BetclicEnv,
   horizonHours = 48,
-): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null }> {
+): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number }> {
   const collected = new Map<string, BetclicMatch>();
   let sourceTotal: number | null = null;
   let pages = 0;
