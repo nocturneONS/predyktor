@@ -243,7 +243,7 @@ async function syncBatch(env: Env, refs: Row[]) {
   for (const ref of refs) {
     const eventId = String(ref.event_id);
     const event = await fetchEventDetail(env, eventId);
-    const fixture = normalizeFixture(event, tournamentById, Date.now() - 30 * 60 * 1000, 8760 * 60 * 60 * 1000);
+    const fixture = normalizeFixture(event, tournamentById, Date.now(), 8760 * 60 * 60 * 1000);
     if (!fixture) throw new Error("Superbet event " + eventId + " failed tennis prematch validation");
     details.push({ fixture, markets: parseMarkets(event, eventId) });
   }
