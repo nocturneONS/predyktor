@@ -116,10 +116,6 @@ export async function resolveCanonicalPlayer(
     else if (exactPlayers.length > 1) ambiguousCandidates = exactPlayers;
   }
 
-  if (input.createIfMissing === false && ambiguousCandidates.length) {
-    throw new Error(`Refusing ambiguous canonical ${provider} player identity for "${name}"`);
-  }
-
   if (!playerId && input.createIfMissing !== false) {
     const provisional = await client.query(
       `SELECT id FROM tennis_players
@@ -135,6 +131,17 @@ export async function resolveCanonicalPlayer(
     const reason = ambiguousCandidates.length
       ? "ambiguous canonical player match"
       : "no canonical player match";
+    await client.query(
+      `INSERT INTO tennis_player_identity_review
+       (observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context)
+       SELECT $1,$2,$3,$4,$5::jsonb,$6::jsonb
+       WHERE NOT EXISTS (
+         SELECT 1 FROM tennis_player_identity_review
+         WHERE provider=$3 AND normalized_name=$2 AND status='pending'
+       )`,
+      [name, normalized, provider, input.providerPlayerId ?? null,
+        JSON.stringify(ambiguousCandidates), JSON.stringify({ ...(input.sourceContext ?? {}), reason })],
+    );
     throw new Error(`Refusing to create a provisional ${provider} player identity for "${name}": ${reason}`);
   }
 
