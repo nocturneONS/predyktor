@@ -112,7 +112,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
           retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
           timeout: "3 minutes",
         }, async () => {
-          const payload = await readJson(new URL("/discover?horizon_hours=8760", this.env.BETCLIC_WORKER_URL).toString());
+          const payload = await readJson(new URL("/discover", this.env.BETCLIC_WORKER_URL).toString());
           if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
             throw new Error("Betclic discovery payload is incomplete");
           }
@@ -346,7 +346,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         const discovery = await step.do("sts-discovery", {
           retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, timeout: "3 minutes",
         }, async () => {
-          const payload = await readJson(new URL("/discover?horizon_hours=8760", this.env.STS_WORKER_URL).toString());
+          const payload = await readJson(new URL("/discover", this.env.STS_WORKER_URL).toString());
           if (!Array.isArray(payload.events)) throw new Error("STS discovery payload is incomplete");
           return payload.events;
         });
