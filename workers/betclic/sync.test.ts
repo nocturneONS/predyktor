@@ -21,7 +21,7 @@ function fixture(startDatetime: string): BetclicMatch {
 }
 
 function mockClient() {
-  const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
+  const query = vi.fn(async (_sql: string) => ({ rows: [], rowCount: 0 }));
   return { query, client: { query } as unknown as Client };
 }
 
