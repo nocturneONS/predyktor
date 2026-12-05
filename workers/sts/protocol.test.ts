@@ -37,7 +37,7 @@ describe("STS read-only probe protocol", () => {
     const payload = [
       JSON.stringify({ s: "i_pl", n: 123 }),
       JSON.stringify({ B: { S: { "1": { C: { "2": { T: { "3": {} } } } } } }, P: {}, Y: {} }),
-    ].join("\\n");
+    ].join("\n");
     const summary = summarizeFrame(payload, 3);
 
     expect(summary.json).toBe(true);
