@@ -88,7 +88,8 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
 
 export function isFuturePrematchFixture(fixture: Record<string, any>, now = Date.now()): boolean {
   try {
-    return startDate(fixture.startDatetime).getTime() > now;
+    const start = startDate(fixture.startDatetime).getTime();
+    return Number.isFinite(start) && start > now && start <= now + 168 * 60 * 60 * 1000;
   } catch {
     return false;
   }
@@ -384,7 +385,7 @@ export default {
         for (const fixture of fixtures) {
           if (!fixture || !/^ufo:mtch:[A-Za-z0-9-]+$/.test(String(fixture.id ?? "")) ||
               !Array.isArray(fixture.participants) || fixture.participants.length !== 2 ||
-              !fixture.startDatetime) {
+              !isFuturePrematchFixture(fixture)) {
             return json({ error: "invalid_fixture_payload", fixture_id: fixture?.id ?? null }, 400);
           }
         }
