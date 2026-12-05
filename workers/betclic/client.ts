@@ -168,6 +168,9 @@ export async function discoverMatches(
     if (!result.matches.length || result.matches.length < PAGE_SIZE ||
         (sourceTotal !== null && collected.size >= sourceTotal)) break;
   }
+  if (pages === MAX_PAGES && sourceTotal !== null && collected.size < sourceTotal) {
+    throw new Error(`Betclic discovery pagination cap reached (${pages} pages, ${collected.size}/${sourceTotal} matches); refusing a partial catalogue`);
+  }
   const allMatches = [...collected.values()].sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
   const allowedTourMatches = allMatches.filter(isAllowedTour);
   return { matches: includePast ? allowedTourMatches : filterPrematch(allowedTourMatches, Date.now(), horizonHours), pages, sourceTotal, rawMatchCount: collected.size };
