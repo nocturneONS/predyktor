@@ -88,7 +88,7 @@ export async function discoverMatches(
     if (!result.matches.length || result.matches.length < PAGE_SIZE ||
         (sourceTotal !== null && collected.size >= sourceTotal)) break;
   }
-  return { matches: filterPrematch([...collected.values()], Date.now(), horizonHours), pages, sourceTotal };
+  return { matches: filterPrematch([...collected.values()], Date.now(), horizonHours), pages, sourceTotal, rawMatchCount: collected.size };
 }
 
 export async function fetchMatchMarkets(
