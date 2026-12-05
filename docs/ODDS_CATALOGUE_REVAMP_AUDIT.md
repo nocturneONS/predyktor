@@ -37,13 +37,11 @@ Persist and expose only:
 3. Correct Score.
 4. Total Games: evaluate every offered line independently (there is no fixed line allowlist). Persist a line only when both Over and Under selections exist and each decimal price is within the configurable inclusive range 1.50–2.50. Preserve the exact source line (e.g. 22.5).
 
-BOOST is metadata, not a market: expose it only when the bookmaker explicitly marks the event/offer as boosted. Never infer BOOST from price movement or value.
-
 Market classification must be provider-aware and retain original source IDs/names/specifiers. Unknown or ambiguous markets must be rejected from the public allowlist rather than guessed. Total Games threshold defaults to 1.50–2.50 inclusive on both sides; keep both bounds configurable. Example: line 22.5 with Under 1.65 and Over 2.25 qualifies. A line with either side below 1.50 or above 2.50, or with a missing side, is rejected. Evaluate each line independently; do not constrain the numeric game line itself (e.g. 12.5, 22.5, 35.5).
 
 ## Out of scope
 
-No changes to prediction/ML calculations, settlement, strategy ledger, MTO alerts, prediction exports, or dashboard prediction data. No production deployment, production database migration, destructive operation, or writes against production as part of this branch work.
+BOOST is explicitly excluded from this iteration and can be considered separately later. No changes to prediction/ML calculations, settlement, strategy ledger, MTO alerts, prediction exports, or dashboard prediction data. No production deployment, production database migration, destructive operation, or writes against production as part of this branch work.
 
 ## Verification required before merge
 
@@ -74,11 +72,10 @@ Implemented on this feature branch:
 - The 8760-hour bound is still a one-year upper bound, not a mathematically unlimited horizon. Confirm that each bookmaker's source catalogue exposes its entire active offer within that range before describing discovery as literally unlimited.
 - Betclic's 50-page ceiling is deliberate protection against an unbounded Worker run. If the source reports more than 1000 records, discovery fails closed and needs a continuation/batched pagination design rather than silently syncing a partial list.
 - eFortuna future coverage depends on the time-filter values actually advertised in tournament metadata. If the provider advertises only today/tomorrow, the source itself does not currently expose a broader filter through this path.
-- BOOST is not yet surfaced. It must remain absent unless a provider-specific explicit boolean/flag is identified and tested; odds movement or value must never be used as a proxy.
 - Add/complete provider raw-payload contract fixtures, idempotency coverage, public API SQL contract tests against a non-production test database, and a frontend fixture proving a provider missing one market does not hide the event or other providers.
 - Backend validation passed on the latest code commit `5f32aee8ed879b846edb86fc7449f65d0e5584ba`: TypeScript, all 14 test files / 89 tests, and the public API, LVBet, Superbet and STS Worker validation/dry-run workflows succeeded. A later commit changed this audit document only.
 - Frontend PR checks passed: frontend checks, dashboard asset validation, and dashboard syntax checks.
-- Remaining tests are provider raw-payload contract fixtures, idempotency coverage, public API SQL integration tests against a non-production test database, and a frontend mixed-provider fixture.
+- Added public API response contract tests for mixed bookmakers, unsupported competitions, unsupported markets, and Total Games two-sided price filtering. Remaining tests are provider raw-payload contract fixtures, idempotency coverage, SQL integration tests against a non-production test database, and a frontend mixed-provider fixture.
 
 ## Pull requests and safety
 
