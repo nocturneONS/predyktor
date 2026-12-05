@@ -1,5 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { filterApprovedMarkets } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 type Participant = string | Row;
@@ -47,6 +48,7 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
     throw new Error("Only two-participant singles fixtures are supported");
   }
   const scheduledAt = startDate(fixture.startDatetime);
+markets = filterApprovedMarkets(markets);
   const resolved: string[] = [];
   for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
   if (resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
