@@ -44,8 +44,8 @@ function json(data: unknown, status = 200): Response {
 function horizonHours(value: string | null): number {
   if (value === null) return DEFAULT_HORIZON_HOURS;
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 72) {
-    throw new Error("horizon_hours must be an integer from 1 to 72");
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 8760) {
+    throw new Error("horizon_hours must be an integer from 1 to 8760");
   }
   return parsed;
 }
@@ -243,7 +243,7 @@ async function syncBatch(env: Env, refs: Row[]) {
   for (const ref of refs) {
     const eventId = String(ref.event_id);
     const event = await fetchEventDetail(env, eventId);
-    const fixture = normalizeFixture(event, tournamentById, Date.now() - 30 * 60 * 1000, 72 * 60 * 60 * 1000);
+    const fixture = normalizeFixture(event, tournamentById, Date.now() - 30 * 60 * 1000, 8760 * 60 * 60 * 1000);
     if (!fixture) throw new Error("Superbet event " + eventId + " failed tennis prematch validation");
     details.push({ fixture, markets: parseMarkets(event, eventId) });
   }
