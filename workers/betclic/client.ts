@@ -9,7 +9,7 @@ import {
 
 const API_BASE = "https://offering.begmedia.com/web/offering.access.api";
 const SERVICE = "offering.access.api.MatchService";
-const PAGE_SIZE = 40;
+const PAGE_SIZE = 20;
 const MAX_PAGES = 10;
 const MARKET_CODES = ["ca_ten_rslt", "ca_ten_sts", "ca_ten_gms", "ca_ten_top"] as const;
 
@@ -35,9 +35,13 @@ function requestHeaders(env: BetclicEnv): Headers {
     "x-bg-ref-regulator-zone": "PL",
     origin: "https://www.betclic.pl",
     referer: "https://www.betclic.pl/",
-    "accept-language": "pl-PL,pl;q=0.9",
+    "accept-language": "pl-PL",
+    appversion: env.BETCLIC_APP_VERSION || "10.8.1-0",
+    "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "cache-control": "no-cache",
+    pragma: "no-cache",
+    dnt: "1",
   });
-  if (env.BETCLIC_APP_VERSION) headers.set("appversion", env.BETCLIC_APP_VERSION);
   return headers;
 }
 
@@ -65,8 +69,8 @@ async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matche
   const locale = env.BETCLIC_LOCALE || "pl";
   const payload = new Uint8Array([
     ...encodeFieldString(1, "tennis"),
-    ...encodeFieldString(2, locale),
-    ...encodeFieldVarint(4, offset),
+    ...encodeFieldString(3, locale),
+    ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []),
     ...encodeFieldVarint(5, PAGE_SIZE),
   ]);
   const frames = await postGrpc(env, "GetMatchesBySportWithNotifications", payload);
