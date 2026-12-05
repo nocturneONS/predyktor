@@ -1,0 +1,66 @@
+name: Probe LVBet alias regression fixtures
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/probe-lvbet-alias-regression.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Discover target fixtures and sync matching LVBet batches
+        env:
+          LVBET_SYNC_TOKEN: ${{ secrets.LVBET_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$LVBET_SYNC_TOKEN" || { echo "::error::Missing LVBET_SYNC_TOKEN"; exit 1; }
+          BASE="https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev"
+          curl -fsS "$BASE/discover?horizon_hours=72" -o /tmp/discovery.json
+          echo "Matching fixtures:"
+          jq -r '
+            [.fixtures | to_entries[] |
+              select(
+                (((.value.home | ascii_downcase | contains("aliona falei")) and (.value.away | ascii_downcase | contains("shuai zhang"))) or
+                 ((.value.home | ascii_downcase | contains("shuai zhang")) and (.value.away | ascii_downcase | contains("aliona falei"))) or
+                 ((.value.home | ascii_downcase | contains("laura pigossi")) and (.value.away | ascii_downcase | contains("ipek oz"))) or
+                 ((.value.home | ascii_downcase | contains("ipek oz")) and (.value.away | ascii_downcase | contains("laura pigossi")))
+                )
+              ) | {index:(.key|tonumber),id:.value.id,home:.value.home,away:.value.away}
+            ]' /tmp/discovery.json
+          OFFSETS="$(jq -r '
+            [.fixtures | to_entries[] |
+              select(
+                (((.value.home | ascii_downcase | contains("aliona falei")) and (.value.away | ascii_downcase | contains("shuai zhang"))) or
+                 ((.value.home | ascii_downcase | contains("shuai zhang")) and (.value.away | ascii_downcase | contains("aliona falei"))) or
+                 ((.value.home | ascii_downcase | contains("laura pigossi")) and (.value.away | ascii_downcase | contains("ipek oz"))) or
+                 ((.value.home | ascii_downcase | contains("ipek oz")) and (.value.away | ascii_downcase | contains("laura pigossi")))
+                )
+              ) | (((.key|tonumber)/10|floor)*10)
+            ] | unique | .[]' /tmp/discovery.json)"
+          if [ -z "$OFFSETS" ]; then
+            echo "::warning::Neither target fixture is currently present in LVBet discovery."
+            exit 0
+          fi
+          while IFS= read -r OFFSET; do
+            echo "Syncing LVBet batch offset=$OFFSET limit=10"
+            curl -fsS -X POST -H "Authorization: Bearer $LVBET_SYNC_TOKEN" \
+              "$BASE/sync?horizon_hours=72&offset=$OFFSET&limit=10" -o "/tmp/sync-$OFFSET.json"
+            jq '{provider,discovery,batch,market_fetch,persistence,market_fetch_errors,elapsed_ms,skipped,error}' "/tmp/sync-$OFFSET.json"
+          done <<< "$OFFSETS"
+          curl -fsS "https://predyktor-public-api.psz3ola4.workers.dev/odds" -o /tmp/public-odds.json
+          jq '[
+            .lvbet.events[]? |
+            select(
+              (((.home_player|ascii_downcase|contains("aliona falei")) and (.away_player|ascii_downcase|contains("shuai zhang"))) or
+               ((.home_player|ascii_downcase|contains("shuai zhang")) and (.away_player|ascii_downcase|contains("aliona falei"))) or
+               ((.home_player|ascii_downcase|contains("laura pigossi")) and (.away_player|ascii_downcase|contains("ipek oz"))) or
+               ((.home_player|ascii_downcase|contains("ipek oz")) and (.away_player|ascii_downcase|contains("laura pigossi")))
+              )
+            ) | {event_id,event_start,home_player,away_player,odds}
+          ]' /tmp/public-odds.json
