@@ -14,7 +14,6 @@ interface Env extends BetclicEnv {
   HYPERDRIVE?: { connectionString: string };
   PROVIDER_MODE?: string;
   WRITE_ENABLED?: string;
-  BETCLIC_ENABLED?: string;
   BETCLIC_DIAGNOSTICS?: string;
   SYNC_TOKEN?: string;
 }
@@ -126,7 +125,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/health" && request.method === "GET") {
-      const writesEnabled = env.BETCLIC_ENABLED === "true" && env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
+      const writesEnabled = env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
       return json({
         service: SERVICE,
         provider: "betclic",
@@ -136,7 +135,7 @@ export default {
         regulation: "PL",
         regulator_zone: "PL",
         app_version: env.BETCLIC_APP_VERSION || "10.8.1-0",
-        enabled: env.BETCLIC_ENABLED === "true",
+        enabled: writesEnabled,
         write_enabled: writesEnabled,
         gateway_vpc_configured: Boolean(env.EGRESS),
         database_configured: Boolean(env.HYPERDRIVE?.connectionString),
@@ -224,7 +223,7 @@ export default {
     }
 
     if (url.pathname === "/sync" && request.method === "POST") {
-      const writesEnabled = env.BETCLIC_ENABLED === "true" && env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
+      const writesEnabled = env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
       if (!writesEnabled) return json({ provider: "betclic", error: "writes_disabled" }, 403);
       if (!auth(request, env)) return json({ provider: "betclic", error: "unauthorized" }, 401);
       if (!env.HYPERDRIVE?.connectionString) return json({ provider: "betclic", error: "database_not_configured" }, 503);

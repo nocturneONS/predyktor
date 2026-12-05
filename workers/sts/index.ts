@@ -11,7 +11,6 @@ interface Env {
   PROVIDER_MODE?: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
-  STS_ENABLED?: string;
 }
 // Production writes are controlled by the explicit Worker flags and central orchestrator flag.
 const SERVICE = "predyktor-sts-ingest";
@@ -143,7 +142,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/health") {
-      return json({ service: SERVICE, provider: "sts", status: "ok", enabled: env.STS_ENABLED === "true", write_enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", gateway_vpc_configured: Boolean(env.EGRESS), database_configured: Boolean(env.HYPERDRIVE?.connectionString), sync_token_configured: Boolean(env.SYNC_TOKEN), categories: { "2": "ATP", "5": "WTA", "70": "CHALLENGER", "868": "WTA_125" } });
+      return json({ service: SERVICE, provider: "sts", status: "ok", enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", write_enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", gateway_vpc_configured: Boolean(env.EGRESS), database_configured: Boolean(env.HYPERDRIVE?.connectionString), sync_token_configured: Boolean(env.SYNC_TOKEN), categories: { "2": "ATP", "5": "WTA", "70": "CHALLENGER", "868": "WTA_125" } });
     }
     if (url.pathname === "/discover" && request.method === "GET") {
       try {
@@ -160,7 +159,7 @@ export default {
       const ids = request.method === "GET"
         ? (url.searchParams.get("event_ids") ?? "").split(",").map(x => x.trim()).filter(Boolean)
         : (Array.isArray(body.event_ids) ? body.event_ids.map(String) : []);
-      if (url.pathname === "/sync" && (env.STS_ENABLED !== "true" || env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true")) return json({ error: "writes_disabled", provider: "sts" }, 403);
+      if (url.pathname === "/sync" && (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true")) return json({ error: "writes_disabled", provider: "sts" }, 403);
       try {
         const discovered = ids.length ? ids : (await discover(env, 48)).slice(0, MAX_EVENTS).map(f => f.id);
         const details = await fetchDetails(env, discovered.slice(0, MAX_EVENTS));
