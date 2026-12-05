@@ -379,7 +379,7 @@ async function persistCatalog(env: Env, rows: any[]) {
                   );
                   if (linked.rowCount === 1) stats.canonical_events_matched++;
                   else stats.canonical_mapping_conflicts++;
-                } else if (candidates.rowCount > 1) {
+                } else if (candidates.rows.length > 1) {
                   stats.canonical_events_ambiguous++;
                 } else {
                   stats.canonical_events_unmatched++;
