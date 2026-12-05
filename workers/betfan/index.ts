@@ -272,12 +272,12 @@ async function persistCatalog(env: Env, rows: any[]) {
   const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0, canonical_events_matched: 0, canonical_events_unmatched: 0, canonical_events_ambiguous: 0, canonical_mapping_conflicts: 0 };
   try {
     await client.connect();
-    await client.query("SELECT pg_advisory_lock(20261203, 1)");
-    try {
-      for (const row of rows) {
+    for (const row of rows) {
         console.log(JSON.stringify({ event: "betfan_catalog_event_persist_started", event_id: row.eventId, market_count: Array.isArray(row.event?.games) ? row.event.games.length : 0 }));
         await client.query("BEGIN");
         try {
+          const lock = await client.query("SELECT pg_try_advisory_xact_lock(20261203, 1) AS locked");
+          if (!lock.rows[0]?.locked) throw new Error("sync_lock_busy");
           const event = row.event;
           const eventName = event.eventName ?? row.names.join(" - ");
           const tournament = row.tournament ?? row.location;
@@ -401,9 +401,6 @@ async function persistCatalog(env: Env, rows: any[]) {
           await client.query("ROLLBACK");
           throw error;
         }
-      }
-    } finally {
-      await client.query("SELECT pg_advisory_unlock(20261203, 1)");
     }
     return stats;
   } finally { await client.end(); }
@@ -434,14 +431,9 @@ async function syncBatch(env: Env, refs: any[]) {
   let predictionMapping;
   try {
     await db.connect();
-    await db.query("SELECT pg_advisory_lock(20261203, 1)");
-    try {
-      console.log(JSON.stringify({ event: "betfan_prediction_mapping_started", event_ids: providerEvents.map((row) => row.eventId) }));
-      predictionMapping = await syncSelectedPredictions(db, providerEvents, true);
-      console.log(JSON.stringify({ event: "betfan_prediction_mapping_completed", ...predictionMapping }));
-    } finally {
-      await db.query("SELECT pg_advisory_unlock(20261203, 1)");
-    }
+    console.log(JSON.stringify({ event: "betfan_prediction_mapping_started", event_ids: providerEvents.map((row) => row.eventId) }));
+    predictionMapping = await syncSelectedPredictions(db, providerEvents, true);
+    console.log(JSON.stringify({ event: "betfan_prediction_mapping_completed", ...predictionMapping }));
   } finally {
     await db.end();
   }
@@ -468,15 +460,10 @@ export async function run(env: Env, write: boolean) {
   const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await db.connect();
-    if (write) await db.query("SELECT pg_advisory_lock(20261203, 1)");
     let predictionMapping;
     let mappedOutcomesRefresh;
-    try {
-      predictionMapping = await syncSelectedPredictions(db, providerEvents, write);
-      mappedOutcomesRefresh = await refreshMappedOutcomes(db, providerJson, write);
-    } finally {
-      if (write) await db.query("SELECT pg_advisory_unlock(20261203, 1)");
-    }
+    predictionMapping = await syncSelectedPredictions(db, providerEvents, write);
+    mappedOutcomesRefresh = await refreshMappedOutcomes(db, providerJson, write);
     const totals = {
       ...detailed.stats,
       events_discovered: discovered.events.length,
