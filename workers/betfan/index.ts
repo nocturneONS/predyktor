@@ -120,7 +120,7 @@ export function isLive(event: any): boolean {
 }
 
 export function shouldIncludeEventDate(start: Date | null, targetDates: Set<string>): boolean {
-  return start !== null && targetDates.has(warsawDate(start)) && isWithinFutureHorizon(start);
+  return start === null || targetDates.has(warsawDate(start));
 }
 
 export function isWithinFutureHorizon(start: Date | null, now = Date.now()): boolean {
