@@ -128,14 +128,10 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
     });
     const winnerMarket = markets.find(m => m.marketTypeId === "259");
     if (!winnerMarket || winnerMarket.outcomes.length !== 2) continue;
-    const orderedOutcomes = [...winnerMarket.outcomes].sort((a, b) => {
-      const an = Number(a.id), bn = Number(b.id);
-      return Number.isFinite(an) && Number.isFinite(bn) ? an - bn : a.id.localeCompare(b.id);
-    });
-    const [home, away] = orderedOutcomes.map(outcome => outcome.name);
     if (!home || !away || /[/,]|\b(doubles|debel)\b/i.test(home + " " + away)) continue;
     const fixture: StsFixture = {
-      ...fixtureRef, home, away, participants: [home, away], name: home + " - " + away,
+      ...(hint ?? fixtureRef), ...fixtureRef, home, away, participants: [home, away], name: home + " - " + away,
+      raw: hint?.raw ?? fixtureRef.raw,
     };
     result.push({ fixture, markets });
   }
