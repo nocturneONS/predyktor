@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { classifyApprovedMarket, filterApprovedMarkets } from "./market-catalogue";
+
+describe("approved odds market catalogue", () => {
+  it("keeps match winner and correct score markets", () => {
+    expect(classifyApprovedMarket({ name: "Match Winner" })).toBe("match_winner");
+    expect(classifyApprovedMarket({ name: "Dokładny wynik" })).toBe("correct_score");
+  });
+
+  it("allows only total sets lines 2.5, 3.5 and 4.5", () => {
+    for (const line of ["2.5", "3.5", "4.5"]) {
+      expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line } })).toBe("total_sets");
+    }
+    expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line: "1.5" } })).toBeNull();
+  });
+
+  it("keeps every total games line with both sides in the inclusive odds band", () => {
+    for (const line of ["12.5", "22.5", "35.5"]) {
+      expect(classifyApprovedMarket({
+        name: "Total Games", specifiers: { line },
+        outcomes: [{ name: "Over", odds: 2.5 }, { name: "Under", odds: 1.5 }],
+      })).toBe("total_games");
+    }
+  });
+
+  it("rejects a total games line when either side is absent or outside the odds band", () => {
+    const base = { name: "Total Games", specifiers: { line: "22.5" } };
+    expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 1.8 }] })).toBeNull();
+    expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 1.49 }, { name: "Under", odds: 2.2 }] })).toBeNull();
+    expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 2.2 }, { name: "Under", odds: 2.51 }] })).toBeNull();
+  });
+
+  it("fails closed for unknown markets and preserves approved source records", () => {
+    const winner = { id: "mw-1", name: "Match Winner", outcomes: [] };
+    const total = { id: "tg-22.5", name: "Total Games", specifiers: { line: "22.5" }, outcomes: [
+      { name: "Over", odds: 2.1 }, { name: "Under", odds: 1.8 },
+    ] };
+    const unknown = { id: "x", name: "Player to win first game" };
+    expect(filterApprovedMarkets([winner, total, unknown])).toEqual([winner, total]);
+  });
+});
