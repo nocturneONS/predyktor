@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
-  STS_ALLOWED_TENNIS_CATEGORIES,
+  STS_ALLOWED_TENNIS_CATEGORIES, nameLookupCandidates,
 } from "./normalization";
 
 describe("STS tennis normalization", () => {
+  it("looks up STS names in source order and canonical reversed order", () => {
+    expect(nameLookupCandidates("Peniston Ryan")).toEqual(["peniston ryan", "ryan peniston"]);
+    expect(nameLookupCandidates("Xilas Ioannis")).toEqual(["xilas ioannis", "ioannis xilas"]);
+    expect(nameLookupCandidates("single")).toEqual(["single"]);
+  });
+
   it("allows only ATP, WTA, Challenger and WTA 125", () => {
     expect(Object.keys(STS_ALLOWED_TENNIS_CATEGORIES)).toEqual(["2", "5", "70", "868"]);
     for (const id of ["210", "782", "2490", "2491", "77"]) {
