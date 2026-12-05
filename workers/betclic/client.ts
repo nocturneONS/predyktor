@@ -11,7 +11,7 @@ const API_BASE = "https://offering.begmedia.com/web/offering.access.api";
 const SERVICE = "offering.access.api.MatchService";
 const PAGE_SIZE = 20;
 const MAX_PAGES = 10;
-const MARKET_CODES = ["ca_ten_rslt", "ca_ten_sts", "ca_ten_gms", "ca_ten_top"] as const;
+const MARKET_CODES = ["ca_ten_rslt", "ca_ten_sts", "ca_ten_gms"] as const;
 
 export interface BetclicEnv {
   EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
