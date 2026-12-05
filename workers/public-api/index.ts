@@ -211,8 +211,12 @@ export default {
             WHERE ep.provider = 'superbet'
               AND e.scheduled_at >= now() - interval '24 hours'
               AND e.scheduled_at <= now() + interval '48 hours'
-              AND lower(concat_ws(' ', m.market_name, m.market_type_name))
-                ~ '(match winner|winner of (the )?match|zwyci[eę]zca|wynik meczu)'
+              AND (
+                lower(trim(m.market_name)) IN ('zwycięzca', 'zwyciezca', 'winner')
+                OR lower(trim(m.market_type_name)) IN ('zwycięzca', 'zwyciezca', 'winner')
+                OR lower(concat_ws(' ', m.market_name, m.market_type_name))
+                  ~ '(match winner|winner of (the )?match|zwyci[eę]zca meczu|wynik meczu|zwyci[eę]zca spotkania)'
+              )
           )
           SELECT
               c.event_id::text AS event_id,
