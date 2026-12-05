@@ -257,7 +257,7 @@ export default {
           LEFT JOIN betfan_catalog_outcomes o ON o.game_id = m.game_id
           LEFT JOIN betfan_catalog_odds_current oc ON oc.outcome_id = o.outcome_id
           WHERE e.scheduled_at > now()
-            AND COALESCE(e.status, 'scheduled') NOT IN ('live','in_progress','finished','completed')
+            AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
           ORDER BY event_start, provider, market_name, provider_market_id
         `;
         const output = buildOddsCatalogue(rows as Array<Record<string, any>>);
