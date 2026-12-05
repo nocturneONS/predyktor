@@ -146,6 +146,10 @@ function decodeAt(data: Uint8Array, context: string): ProtoFields {
   }
 }
 
+function tryDecodeAt(data: Uint8Array, context: string): ProtoFields | null {
+  try { return decodeAt(data, context); } catch { return null; }
+}
+
 function parseSelection(data: Uint8Array, context = "selection"): BetclicSelection | null {
   const fields = decodeAt(data, context);
   const name = text(fields, [10, 11, 2, 3]);
@@ -192,22 +196,40 @@ function extractSelections(marketData: Uint8Array, depth = 0, context = "market"
 
 export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCode: string): BetclicMarket[] {
   const markets = new Map<string, BetclicMarket>();
+  let firstDecodeError: string | null = null;
   for (const frame of frames) {
     if ((frame.flags & 0x80) !== 0) continue;
-    const root = decodeProtobuf(frame.data);
+    const root = decodeAt(frame.data, "response.root");
     for (const wrapperData of nested(root, 1)) {
-      const wrapper = decodeProtobuf(wrapperData);
+      const wrapper = tryDecodeAt(wrapperData, "response.wrapper.field1");
+      if (!wrapper) continue;
       for (const matchData of nested(wrapper, 1)) {
-        const match = decodeAt(matchData, "response.match.field1");
+        const match = tryDecodeAt(matchData, "response.match.field1");
+        if (!match) continue;
         let index = 0;
         for (const wrapperData2 of nested(match, 11)) {
-          const marketWrapper = decodeAt(wrapperData2, "response.match.market.field11");
+          const marketWrapper = tryDecodeAt(wrapperData2, "response.match.market.field11");
+          if (!marketWrapper) continue;
           const marketSources = [...nested(marketWrapper, 3), ...nested(marketWrapper, 1)];
           for (const marketData of marketSources) {
-            const marketFields = decodeAt(marketData, "response.market.source");
+            const marketFields = tryDecodeAt(marketData, "response.market.source");
+            if (!marketFields) {
+              if (!firstDecodeError) {
+                try { decodeAt(marketData, "response.market.source"); } catch (error) {
+                  firstDecodeError = error instanceof Error ? error.message : String(error);
+                }
+              }
+              continue;
+            }
             const name = text(marketFields, [2, 3]);
             if (!name) continue;
-            const selections = extractSelections(marketData, 0, "response.market[" + name + "]");
+            let selections: BetclicSelection[];
+            try {
+              selections = extractSelections(marketData, 0, "response.market[" + name + "]");
+            } catch (error) {
+              if (!firstDecodeError) firstDecodeError = error instanceof Error ? error.message : String(error);
+              continue;
+            }
             if (!selections.length) continue;
             const marketId = requestedMarketCode + ":" + String(index++) + ":" + slug(name);
             const suspended = integer(marketFields, 9) === 3;
@@ -231,6 +253,7 @@ export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCod
       }
     }
   }
+  if (!markets.size && firstDecodeError) throw new Error(firstDecodeError);
   return [...markets.values()];
 }
 
