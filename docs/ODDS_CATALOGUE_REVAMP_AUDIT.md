@@ -72,10 +72,10 @@ Implemented on this feature branch:
 - LVBet and Superbet still have a 365-day discovery bound because their upstream APIs require explicit date bounds. Do not claim these two sources are unlimited until their maximum supported date range is verified or a safe date-window continuation workflow is implemented.
 - Betclic's 50-page ceiling is deliberate protection against an unbounded Worker run. If the source reports more than 1000 records, discovery fails closed and needs a continuation/batched pagination design rather than silently syncing a partial list.
 - eFortuna future coverage depends on the time-filter values actually advertised in tournament metadata, with a 32-filter safety ceiling. Discovery recursively follows those advertised filters; if the provider advertises only today/tomorrow, the source does not currently expose a broader filter through this path.
-- Add/complete provider raw-payload contract fixtures, idempotency coverage, public API SQL contract tests against a non-production test database, and a frontend fixture proving a provider missing one market does not hide the event or other providers.
-- Backend validation passed on the latest code commit `5f32aee8ed879b846edb86fc7449f65d0e5584ba`: TypeScript, all 14 test files / 89 tests, and the public API, LVBet, Superbet and STS Worker validation/dry-run workflows succeeded. A later commit changed this audit document only.
-- Frontend PR checks passed: frontend checks, dashboard asset validation, and dashboard syntax checks.
-- Added public API response contract tests for mixed bookmakers, unsupported competitions, unsupported markets, and Total Games two-sided price filtering. Remaining tests are provider raw-payload contract fixtures, idempotency coverage, SQL integration tests against a non-production test database, and a frontend mixed-provider fixture.
+- Database-backed idempotency tests and public API SQL integration tests against a non-production test database remain outstanding. Provider-normalization contract fixtures, BETFAN odds-history/snapshot tests, API response contract tests and frontend rendering fixtures are now included.
+- Backend validation passed on code commit `e42ab55448e390a09ea61a68f1af33d7d1cafaa2`: TypeScript, all 15 test files / 102 tests, and the public API, LVBet, Superbet and STS Worker validation/dry-run workflows succeeded. The latest audit-document commit does not change application code.
+- Frontend PR checks passed on `8db93f9207938bb3c0459f44542a27e6ca7ef763`: frontend checks, dashboard asset validation, dashboard syntax checks, and 2 catalogue rendering tests.
+- All PR validation jobs succeeded. Production deployment jobs were skipped.
 
 ## Pull requests and safety
 
