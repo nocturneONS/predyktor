@@ -112,4 +112,4 @@ jobs:
         run: |
           set -euo pipefail
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-odds-orchestrator.psz3ola4.workers.dev/health" | tee /tmp/orchestrator-health.json
-          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true and .timezone == "Europe/Warsaw" and .betclic_enabled == true' /tmp/orchestrator-health.json
+          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true and .timezone == "Europe/Warsaw" and ((.providers | index("betclic")) != null)' /tmp/orchestrator-health.json
