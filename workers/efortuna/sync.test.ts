@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeName, numericOdds, startDate } from "./sync";
+import { isSinglesFixture } from "./index";
 
 describe("eFortuna sync normalization", () => {
   it("normalizes accented player names consistently", () => {
