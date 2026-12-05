@@ -38,6 +38,12 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 1.8 }] })).toBeNull();
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 1.49 }, { name: "Under", odds: 2.2 }] })).toBeNull();
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 2.2 }, { name: "Under", odds: 2.51 }] })).toBeNull();
+    expect(classifyApprovedMarket({ ...base, outcomes: [
+      { name: "Over", odds: 1.8 }, { name: "Over", odds: 1.9 }, { name: "Under", odds: 2.1 },
+    ] })).toBeNull();
+    expect(classifyApprovedMarket({ ...base, outcomes: [
+      { name: "Over", odds: 1.8 }, { name: "Under", odds: 2.1 }, { name: "Under", odds: 2.2 },
+    ] })).toBeNull();
   });
 
   it("fails closed for unknown markets and preserves approved source records", () => {
