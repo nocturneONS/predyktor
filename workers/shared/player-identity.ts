@@ -96,6 +96,17 @@ export async function resolveCanonicalPlayer(
   }
 
   if (!playerId) {
+    const provisional = await client.query(
+      `SELECT id FROM tennis_players
+       WHERE normalized_name=$1 AND metadata->>'source'=$2
+         AND metadata->>'provisional_identity'='true'
+       ORDER BY created_at LIMIT 1`,
+      [normalized, provider],
+    );
+    if (provisional.rowCount) playerId = String(provisional.rows[0].id);
+  }
+
+  if (!playerId) {
     const inserted = await client.query(
       "INSERT INTO tennis_players(display_name,normalized_name,metadata) VALUES($1,$2,$3::jsonb) RETURNING id",
       [name, normalized, JSON.stringify({
@@ -104,15 +115,20 @@ export async function resolveCanonicalPlayer(
       })],
     );
     playerId = String(inserted.rows[0].id);
-    if (ambiguousCandidates.length) {
-      await client.query(
-        `INSERT INTO tennis_player_identity_review
-         (observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context)
-         VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb)`,
-        [name, normalized, provider, input.providerPlayerId ?? null,
-          JSON.stringify(ambiguousCandidates), JSON.stringify(input.sourceContext ?? {})],
-      );
-    }
+  }
+
+  if (ambiguousCandidates.length) {
+    await client.query(
+      `INSERT INTO tennis_player_identity_review
+       (observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context)
+       SELECT $1,$2,$3,$4,$5::jsonb,$6::jsonb
+       WHERE NOT EXISTS (
+         SELECT 1 FROM tennis_player_identity_review
+         WHERE provider=$3 AND normalized_name=$2 AND status='pending'
+       )`,
+      [name, normalized, provider, input.providerPlayerId ?? null,
+        JSON.stringify(ambiguousCandidates), JSON.stringify(input.sourceContext ?? {})],
+    );
   }
 
   if (input.providerPlayerId) {
