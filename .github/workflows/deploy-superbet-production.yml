@@ -109,7 +109,7 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
-          jq '[.events[] | select(.category_name == "atp" or .category_name == "wta" or .category_name == "challenger") | {event_id,category_id,category_name,tournament_id,tournament_name}] | .[0:1]' /tmp/superbet-discovery.json > /tmp/superbet-sync-body.json
+          jq '[.events[] | select((.category_name | ascii_downcase) == "atp" or (.category_name | ascii_downcase) == "wta" or (.category_name | ascii_downcase) == "challenger") | {event_id,category_id,category_name,tournament_id,tournament_name}] | .[0:1]' /tmp/superbet-discovery.json > /tmp/superbet-sync-body.json
           jq -e 'length == 1' /tmp/superbet-sync-body.json
           HTTP_STATUS="$(curl -sS -w '%{http_code}' -X POST "$URL/sync" -H "Authorization: Bearer $SUPERBET_SYNC_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/superbet-sync-body.json -o /tmp/superbet-sync-result.json)"
           echo "Superbet controlled sync: HTTP $HTTP_STATUS"
