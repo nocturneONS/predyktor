@@ -9,15 +9,36 @@ export function normalizePlayerIdentityName(value: unknown): string {
 
 export function initialSurnameKey(normalized: string): { initial: string; surname: string } | null {
   const parts = normalized.split(" ").filter(Boolean);
-  if (parts.length !== 2) return null;
-  if (parts[0].length === 1 && parts[1].length > 1) return { initial: parts[0], surname: parts[1] };
-  if (parts[1].length === 1 && parts[0].length > 1) return { initial: parts[1], surname: parts[0] };
-  return null;
+  if (parts.length < 2) return null;
+  const initials = parts.filter((part) => part.length === 1);
+  const full = parts.filter((part) => part.length > 1);
+  if (initials.length !== 1 || full.length < 1) return null;
+  return { initial: initials[0], surname: full.join(" ") };
 }
 
 export function rotations(normalized: string): string[] {
   const parts = normalized.split(" ").filter(Boolean);
   return [...new Set(parts.map((_, i) => [...parts.slice(i), ...parts.slice(0, i)].join(" ")))];
+}
+
+export function playerNameMatchScore(observed: string, canonical: string): number {
+  const source = observed.split(" ").filter(Boolean);
+  const target = canonical.split(" ").filter(Boolean);
+  const full = source.filter((part) => part.length > 1);
+  const initials = source.filter((part) => part.length === 1);
+  if (!full.length || !target.length) return 0;
+  const unmatched = [...target];
+  for (const token of full) {
+    const index = unmatched.indexOf(token);
+    if (index < 0) return 0;
+    unmatched.splice(index, 1);
+  }
+  for (const initial of initials) {
+    const index = unmatched.findIndex((token) => token.startsWith(initial));
+    if (index < 0) return 0;
+    unmatched.splice(index, 1);
+  }
+  return full.length + initials.length === target.length ? 1 : 0;
 }
 
 async function candidateIds(client: Client, sql: string, values: unknown[]): Promise<string[]> {
@@ -52,42 +73,34 @@ export async function resolveCanonicalPlayer(
 
   let ambiguousCandidates: string[] = [];
   if (!playerId) {
-    const key = initialSurnameKey(normalized);
-    if (key) {
-      const initials = await candidateIds(
-        client,
-        `SELECT id FROM tennis_players
-         WHERE split_part(normalized_name,' ',array_length(string_to_array(normalized_name,' '),1))=$1
-           AND left(split_part(normalized_name,' ',1),1)=$2`,
-        [key.surname, key.initial],
-      );
-      if (initials.length === 1) playerId = initials[0];
-      else if (initials.length > 1) ambiguousCandidates = initials;
-    }
-  }
-
-  if (!playerId && !initialSurnameKey(normalized)) {
-    const exact = await candidateIds(
+    const aliases = await candidateIds(
       client,
-      "SELECT DISTINCT player_id FROM tennis_player_aliases WHERE normalized_alias=$1 AND status='confirmed'",
-      [normalized],
+      "SELECT DISTINCT player_id FROM tennis_player_aliases WHERE normalized_alias = ANY($1::text[]) AND status='confirmed'",
+      [rotations(normalized)],
     );
-    if (exact.length === 1) playerId = exact[0];
-    else if (exact.length > 1) {
-      ambiguousCandidates = exact;
-      for (const candidate of rotations(normalized).slice(1)) {
-        const rotated = await candidateIds(
-          client,
-          "SELECT DISTINCT player_id FROM tennis_player_aliases WHERE normalized_alias=$1 AND status='confirmed'",
-          [candidate],
-        );
-        if (rotated.length === 1) { playerId = rotated[0]; ambiguousCandidates = []; break; }
-        if (rotated.length > 1 && !ambiguousCandidates.length) ambiguousCandidates = rotated;
-      }
+    if (aliases.length === 1) playerId = aliases[0];
+    else if (aliases.length > 1) ambiguousCandidates = aliases;
+  }
+
+  if (!playerId) {
+    const fullTokens = normalized.split(" ").filter((part) => part.length > 1);
+    if (fullTokens.length) {
+      const tokenCandidates = await client.query(
+        `SELECT id,normalized_name FROM tennis_players
+         WHERE regexp_split_to_array(normalized_name,' ') && $1::text[]
+         LIMIT 100`,
+        [fullTokens],
+      );
+      const matched = tokenCandidates.rows
+        .filter((row: Row) => playerNameMatchScore(normalized, String(row.normalized_name)) === 1)
+        .map((row: Row) => String(row.id));
+      const unique = [...new Set(matched)];
+      if (unique.length === 1) playerId = unique[0];
+      else if (unique.length > 1) ambiguousCandidates = unique;
     }
   }
 
-  if (!playerId && !initialSurnameKey(normalized)) {
+  if (!playerId) {
     const exactPlayers = await candidateIds(
       client, "SELECT id FROM tennis_players WHERE normalized_name=$1", [normalized],
     );
