@@ -264,32 +264,32 @@ async function runCycle(env: Env, hours: number, offset: number, limit: number) 
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await client.connect();
-    const lock = await client.query("SELECT pg_try_advisory_lock(20261204, 42) AS locked");
-    if (!lock.rows[0]?.locked) {
-      return { skipped: "another_lvbet_sync_is_running", discovery: discovered.stats, markets: marketResult.stats };
-    }
+    let synced;
     try {
-      const synced = await syncFixtures(client, fixturesToSync, marketResult.marketsByFixture, groupNames);
-      const totals = synced.reduce((result, row) => ({
-        events_saved: result.events_saved + 1,
-        markets_saved: result.markets_saved + Number(row.markets_saved ?? 0),
-        outcomes_saved: result.outcomes_saved + Number(row.outcomes_saved ?? 0),
-        odds_changed: result.odds_changed + Number(row.odds_changed ?? 0),
-      }), { events_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 });
-      const result = {
-        provider: "lvbet",
-        discovery: discovered.stats,
-        batch: { offset, limit, total_fixtures: discovered.fixtures.length, selected: batchFixtures.length },
-        market_fetch: marketResult.stats,
-        persistence: totals,
-        market_fetch_errors: marketResult.errors.length,
-        elapsed_ms: Date.now() - started,
-      };
-      console.log(JSON.stringify({ event: "lvbet_sync_completed", ...result }));
-      return result;
-    } finally {
-      await client.query("SELECT pg_advisory_unlock(20261204, 42)");
+      synced = await syncFixtures(client, fixturesToSync, marketResult.marketsByFixture, groupNames, [20261204, 42]);
+    } catch (error) {
+      if (error instanceof Error && error.message === "sync_lock_busy") {
+        return { skipped: "another_lvbet_sync_is_running", discovery: discovered.stats, markets: marketResult.stats };
+      }
+      throw error;
     }
+    const totals = synced.reduce((result, row) => ({
+      events_saved: result.events_saved + 1,
+      markets_saved: result.markets_saved + Number(row.markets_saved ?? 0),
+      outcomes_saved: result.outcomes_saved + Number(row.outcomes_saved ?? 0),
+      odds_changed: result.odds_changed + Number(row.odds_changed ?? 0),
+    }), { events_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 });
+    const result = {
+      provider: "lvbet",
+      discovery: discovered.stats,
+      batch: { offset, limit, total_fixtures: discovered.fixtures.length, selected: batchFixtures.length },
+      market_fetch: marketResult.stats,
+      persistence: totals,
+      market_fetch_errors: marketResult.errors.length,
+      elapsed_ms: Date.now() - started,
+    };
+    console.log(JSON.stringify({ event: "lvbet_sync_completed", ...result }));
+    return result;
   } finally {
     await client.end();
   }
