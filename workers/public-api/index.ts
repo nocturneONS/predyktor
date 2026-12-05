@@ -312,7 +312,7 @@ export default {
           JOIN betfan_catalog_odds_current boc ON boc.outcome_id = bo.outcome_id
           WHERE ep.provider = 'betfan'
             AND e.scheduled_at >= now() - interval '24 hours'
-            AND e.scheduled_at <= now() + interval '48 hours'
+            AND e.scheduled_at <= now() + interval '7 days'
             AND lower(trim(bm.game_name)) = 'zwycięzca'
             AND bm.game_type = '6'
             AND bo.outcome_status = '100'
@@ -465,7 +465,7 @@ export default {
             JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
             WHERE ep.provider = 'superbet'
               AND e.scheduled_at >= now() - interval '24 hours'
-              AND e.scheduled_at <= now() + interval '48 hours'
+              AND e.scheduled_at <= now() + interval '7 days'
               AND (
                 lower(trim(m.market_name)) IN ('zwycięzca', 'zwyciezca', 'winner')
                 OR lower(trim(m.market_type_name)) IN ('zwycięzca', 'zwyciezca', 'winner')
@@ -578,7 +578,7 @@ export default {
           JOIN tennis_event_outcomes AS o ON o.market_id = m.id
           WHERE ep.provider = 'betclic'
             AND e.scheduled_at >= now()
-            AND e.scheduled_at <= now() + interval '48 hours'
+            AND e.scheduled_at <= now() + interval '7 days'
             AND m.market_type_id = 'match_winner'
             AND m.market_kind = 'winner'
             AND o.display_status = 'active'
