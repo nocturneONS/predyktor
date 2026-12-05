@@ -159,8 +159,42 @@ export default {
           LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id
           WHERE e.scheduled_at > now()
             AND COALESCE(e.status, 'scheduled') NOT IN ('live','in_progress','finished','completed')
-            AND ep.provider IN ('betfan','efortuna','lvbet','superbet','betclic','sts')
-          ORDER BY e.scheduled_at, ep.provider, m.market_name, m.provider_market_id
+            AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
+          UNION ALL
+          SELECT
+            e.id::text AS event_id,
+            e.scheduled_at AS event_start,
+            COALESCE(e.tournament_name, be.tournament_name, '') AS tournament_name,
+            COALESCE(e.competition_label, '') AS competition_label,
+            pa.display_name AS home_player,
+            pb.display_name AS away_player,
+            'betfan'::text AS provider,
+            be.event_id::text AS provider_event_id,
+            m.game_id::text AS market_id,
+            m.game_id::text AS provider_market_id,
+            m.game_type AS market_type_id,
+            m.game_name AS market_name,
+            m.game_name AS market_type_name,
+            NULL::text AS market_kind,
+            jsonb_build_object('line', m.argument) AS specifiers,
+            o.outcome_id::text AS provider_outcome_id,
+            o.outcome_name,
+            COALESCE(oc.odds, o.odds)::double precision AS odds,
+            NULL::double precision AS previous_odds,
+            o.outcome_status AS display_status,
+            COALESCE(oc.observed_at, o.updated_at) AS updated_at
+          FROM betfan_catalog_events be
+          JOIN tennis_event_provider_ids ep
+            ON ep.provider = 'betfan' AND ep.provider_event_id = be.event_id::text
+          JOIN tennis_events e ON e.id = ep.event_id
+          JOIN tennis_players pa ON pa.id = e.player_a_id
+          JOIN tennis_players pb ON pb.id = e.player_b_id
+          JOIN betfan_catalog_markets m ON m.event_id = be.event_id
+          LEFT JOIN betfan_catalog_outcomes o ON o.game_id = m.game_id
+          LEFT JOIN betfan_catalog_odds_current oc ON oc.outcome_id = o.outcome_id
+          WHERE e.scheduled_at > now()
+            AND COALESCE(e.status, 'scheduled') NOT IN ('live','in_progress','finished','completed')
+          ORDER BY event_start, provider, market_name, provider_market_id
         `;
         const events = new Map<string, any>();
         for (const row of rows as Array<Record<string, any>>) {
