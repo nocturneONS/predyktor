@@ -5,6 +5,7 @@ workers_dev = true
 
 [vars]
 BETCLIC_LOCALE = "pl"
+BETCLIC_APP_VERSION = "10.8.1-0"
 BETCLIC_ENABLED = "true"
 
 [observability]
