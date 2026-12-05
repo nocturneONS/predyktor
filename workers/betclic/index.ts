@@ -197,7 +197,7 @@ export default {
     if (url.pathname === "/preview" && request.method === "GET") {
       try {
         const includePast = url.searchParams.get("include_past") === "true";
-        const horizon = Number(url.searchParams.get("horizon_hours") ?? 168);
+        const horizon = Number(url.searchParams.get("horizon_hours") ?? 48);
         const rawId = url.searchParams.get("event_id");
         const rawIds = url.searchParams.get("event_ids");
         const requestedIds = rawId ? [rawId] : (rawIds ?? "").split(",").map(value => value.trim()).filter(Boolean);
