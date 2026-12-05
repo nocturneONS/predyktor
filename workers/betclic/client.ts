@@ -183,7 +183,7 @@ export async function collectPagedMatches<T extends { id: string }>(
 
 export async function discoverMatches(
   env: BetclicEnv,
-  horizonHours = Number.POSITIVE_INFINITY,
+  horizonHours = 168,
   includePast = false,
 ): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number }> {
   const collected = await collectPagedMatches((offset) => getMatchesPage(env, offset));
