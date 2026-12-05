@@ -30,6 +30,7 @@ type ProviderSummary = {
   batches_succeeded: number;
   postprocess_batches?: number;
   errors: string[];
+  diagnostics?: Record<string, number | null>;
   skipped?: string;
 };
 
@@ -332,11 +333,28 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
           if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
             throw new Error("Betclic discovery payload is incomplete");
           }
-          return payload.events;
+          return {
+            events: payload.events,
+            diagnostics: {
+              pages: Number.isFinite(payload.pages) ? Number(payload.pages) : null,
+              source_total: Number.isFinite(payload.source_total) ? Number(payload.source_total) : null,
+              raw_match_count: Number.isFinite(payload.raw_match_count) ? Number(payload.raw_match_count) : null,
+              eligible_singles: Number(payload.eligible_singles),
+            },
+          };
         });
-        betclic.discovered = discovery.length;
-        for (let offset = 0; offset < discovery.length; offset += 5) {
-          const eventIds = discovery.slice(offset, offset + 5).map((item: any) => String(item.event_id));
+        betclic.discovered = discovery.events.length;
+        betclic.diagnostics = discovery.diagnostics;
+        if (discovery.events.length === 0) {
+          betclic.errors.push(
+            "discovery returned zero eligible fixtures (raw_match_count=" +
+            String(discovery.diagnostics.raw_match_count) +
+            ", source_total=" + String(discovery.diagnostics.source_total) +
+            ", pages=" + String(discovery.diagnostics.pages) + ")",
+          );
+        }
+        for (let offset = 0; offset < discovery.events.length; offset += 5) {
+          const eventIds = discovery.events.slice(offset, offset + 5).map((item: any) => String(item.event_id));
           betclic.batches_attempted++;
           try {
             const result = await step.do("betclic-sync-" + offset, {
