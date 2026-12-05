@@ -57,7 +57,8 @@ async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): P
   });
   const raw = new Uint8Array(await response.arrayBuffer());
   if (!response.ok) {
-    throw new Error("Betclic " + method + " returned HTTP " + response.status + ": " + new TextDecoder().decode(raw.slice(0, 300)));
+    const diagnosticHeaders = Object.fromEntries(["server", "via", "x-cache", "x-amz-cf-pop", "x-amz-cf-id", "x-correlation-id"].map(name => [name, response.headers.get(name)]).filter((entry) => entry[1] !== null));
+    throw new Error("Betclic " + method + " returned HTTP " + response.status + "; headers=" + JSON.stringify(diagnosticHeaders) + "; body=" + new TextDecoder().decode(raw.slice(0, 1200)));
   }
   if (!raw.length) throw new Error("Betclic " + method + " returned an empty gRPC-Web body");
   const frames = parseGrpcFrames(raw);
