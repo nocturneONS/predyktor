@@ -16,10 +16,12 @@ const clients = new Map<string, CachedClient>();
 export async function fetchViaNextProxy(
   githubToken: string,
   input: RequestInfo | URL,
-  init?: RequestInit,
+  init: RequestInit | undefined,
+  attemptedProxyIds: Set<string>,
 ): Promise<{ response: Response; proxyId: string }> {
   const entries = await loadProxyPool(githubToken);
-  const selected = nextProxyEntry(entries);
+  const selected = nextProxyEntry(entries, Date.now(), attemptedProxyIds);
+  attemptedProxyIds.add(selected.id);
   let cached = clients.get(selected.id);
 
   if (cached && cached.url !== selected.url) {
