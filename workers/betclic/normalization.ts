@@ -103,7 +103,9 @@ export function parseMatchMessage(data: Uint8Array): BetclicMatch | null {
   const competition = competitionData ? decodeProtobuf(competitionData) : new Map<number, ProtoValue[]>();
   const competitionId = idString(competition, 1);
   const competitionName = text(competition, [2, 3]);
-  // Field 6 is not a verified live-status flag. Known PREMATCH payloads contain value 1.\n  // Keep the status unknown until a separately verified source can classify it.\n  const isLive: boolean | null = null;
+  // Field 6 is not a verified live-status flag: a confirmed PREMATCH fixture contains value 1.
+  // Keep the status unknown until an independently verified source can classify it.
+  const isLive: boolean | null = null;
 
   return {
     id,
