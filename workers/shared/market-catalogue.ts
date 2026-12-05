@@ -26,7 +26,7 @@ const ALLOWED_TOTAL_SETS_LINES = new Set(["2.5", "3.5", "4.5"]);
 
 function text(value: unknown): string {
   return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/[_-]+/g, " ").replace(/[^a-z0-9.]+/g, " ").trim().replace(/\s+/g, " ");
+    .toLowerCase().replace(/ł/g, "l").replace(/[_-]+/g, " ").replace(/[^a-z0-9.]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
 function marketLabel(market: MarketLike): string {
