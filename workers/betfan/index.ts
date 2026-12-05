@@ -201,7 +201,6 @@ async function discoverCatalog() {
         const names = participants(listed);
         if (isDoubles(listed, names)) { stats.doubles_skipped++; continue; }
         const start = eventStart(listed);
-        const date = start ? warsawDate(start) : null;
         stats.date_events++;
         if ((start && start.getTime() <= Date.now()) || isLive(listed)) {
           stats.started_or_live_skipped++;
