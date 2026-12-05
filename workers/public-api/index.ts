@@ -315,7 +315,10 @@ export default {
         HAVING COUNT(DISTINCT lower(trim(o.outcome_name))) = 2
         ORDER BY e.scheduled_at
         LIMIT 500
-      `;
+      `.catch((error) => {
+        console.error("PREDYKTOR public iForBet odds query failed", error);
+        return [];
+      });
 
       const efortuna = (efortunaRows as unknown as OddsEvent[]).filter(
         (row) => row.home_player && row.away_player,
