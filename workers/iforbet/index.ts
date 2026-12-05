@@ -12,6 +12,7 @@ import {
 } from "./normalization";
 
 interface Env {
+  EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
@@ -23,7 +24,7 @@ const DEFAULT_HORIZON_HOURS = 48;
 const MAX_BATCH_SIZE = 5;
 const MIN_UPSTREAM_INTERVAL_MS = 350;
 const MAX_ATTEMPTS = 4;
-const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const RETRYABLE_STATUSES = new Set([403, 408, 425, 429, 500, 502, 503, 504]);
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 
 let lastUpstreamAt = 0;
@@ -53,11 +54,10 @@ function retryDelay(response: Response | null, attempt: number): number {
     const date = Date.parse(retryAfter);
     if (Number.isFinite(date)) return Math.min(30_000, Math.max(0, date - Date.now()));
   }
-  const base = Math.min(20_000, 1_000 * 2 ** (attempt - 1));
-  return Math.round(base * (0.75 + Math.random() * 0.5));
+  return 5_000 * attempt;
 }
 
-async function providerJson(path: string, stage: string): Promise<any> {
+async function providerJson(env: Env, path: string, stage: string): Promise<any> {
   const previous = upstreamQueue;
   let release!: () => void;
   upstreamQueue = new Promise<void>((resolve) => { release = resolve; });
@@ -70,7 +70,7 @@ async function providerJson(path: string, stage: string): Promise<any> {
       const started = Date.now();
       let response: Response | null = null;
       try {
-        response = await fetch(API + path, {
+        response = await env.EGRESS.fetch(API + path, {
           headers: {
             Accept: "application/json, text/plain, */*",
             "User-Agent": USER_AGENT,
@@ -116,7 +116,7 @@ async function providerJson(path: string, stage: string): Promise<any> {
         lastUpstreamAt = Date.now();
         lastError = error;
         const message = error instanceof Error ? error.message : String(error);
-        const retryable = /HTTP (408|425|429|500|502|503|504)/.test(message)
+        const retryable = /HTTP (403|408|425|429|500|502|503|504)/.test(message)
           || error instanceof Error && (error.name === "TimeoutError" || error.name === "TypeError");
         console.error(JSON.stringify({ event: "iforbet_upstream_exception", stage, path, attempt, error: message }));
         if (!retryable || attempt === MAX_ATTEMPTS) throw error;
@@ -131,9 +131,9 @@ async function providerJson(path: string, stage: string): Promise<any> {
   }
 }
 
-async function discoverFixtures(hours: number) {
+async function discoverFixtures(env: Env, hours: number) {
   const started = Date.now();
-  const catalogPayload = await providerJson("/rest/market/categories", "category_catalog");
+  const catalogPayload = await providerJson(env, "/rest/market/categories", "category_catalog");
   const categories = parseCategories(catalogPayload);
   if (!categories.length) throw new Error("iForBet tennis tour categories were not found");
 
@@ -148,7 +148,7 @@ async function discoverFixtures(hours: number) {
   // ITF, UTR, table tennis, doubles and outright markets are excluded by normalization.
   for (const category of categories) {
     const path = "/rest/market/categories/multi/" + encodeURIComponent(category.id) + "/events?gamesClass=major";
-    const payload = await providerJson(path, "events:" + category.normalizedName);
+    const payload = await providerJson(env, path, "events:" + category.normalizedName);
     const events = parseEventList(payload);
     categoryRequests++;
     rawEvents += events.length;
@@ -179,8 +179,8 @@ async function discoverFixtures(hours: number) {
   return { fixtures, stats };
 }
 
-async function fetchEventDetail(eventId: string): Promise<Row> {
-  const payload = await providerJson("/rest/market/events/" + encodeURIComponent(eventId), "event_detail:" + eventId);
+async function fetchEventDetail(env: Env, eventId: string): Promise<Row> {
+  const payload = await providerJson(env, "/rest/market/events/" + encodeURIComponent(eventId), "event_detail:" + eventId);
   return parseDetailedEvent(payload, eventId);
 }
 
@@ -454,7 +454,7 @@ async function syncBatch(env: Env, refs: Row[]) {
   let marketFetchErrors = 0;
   for (const ref of refs) {
     const eventId = String(ref.event_id);
-    const event = await fetchEventDetail(eventId);
+    const event = await fetchEventDetail(env, eventId);
     const fixture = normalizeFixture(event, Date.now(), 72 * 60 * 60 * 1000);
     if (!fixture || fixture.categoryId !== String(ref.category_id) ||
         fixture.tournamentId !== String(ref.tournament_id) ||
@@ -538,7 +538,7 @@ export default {
       if (url.pathname === "/discover") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         const hours = horizonHours(url.searchParams.get("horizon_hours"));
-        const result = await discoverFixtures(hours);
+        const result = await discoverFixtures(env, hours);
         return json({
           service: "predyktor-iforbet-ingest",
           ...result.stats,
@@ -561,10 +561,10 @@ export default {
         const hours = horizonHours(url.searchParams.get("horizon_hours"));
         const limit = Number(url.searchParams.get("limit") ?? 2);
         if (!Number.isInteger(limit) || limit < 1 || limit > 3) return json({ error: "limit must be 1..3" }, 400);
-        const discovered = await discoverFixtures(hours);
+        const discovered = await discoverFixtures(env, hours);
         const fixtures = [];
         for (const fixture of discovered.fixtures.slice(0, limit)) {
-          const event = await fetchEventDetail(fixture.id);
+          const event = await fetchEventDetail(env, fixture.id);
           const markets = parseMarkets(event);
           fixtures.push({
             event_id: fixture.id,
