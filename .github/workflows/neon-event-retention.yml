@@ -1,0 +1,61 @@
+name: Neon event retention
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-event-retention-production
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete events older than 72 hours
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Preview and delete expired events
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NEON_DATABASE_URL:-}" ]; then
+            echo "::error::NEON_DATABASE_URL secret is missing"
+            exit 1
+          fi
+
+          psql "$NEON_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+
+          SELECT
+            COUNT(*) AS expired_events_to_delete,
+            MIN(created_at) AS oldest_created_at,
+            MAX(created_at) AS newest_created_at
+          FROM public.tennis_events
+          WHERE created_at < now() - interval '72 hours';
+
+          WITH deleted AS (
+            DELETE FROM public.tennis_events
+            WHERE created_at < now() - interval '72 hours'
+            RETURNING id
+          )
+          SELECT COUNT(*) AS deleted_events FROM deleted;
+
+          COMMIT;
+
+          SELECT
+            COUNT(*) AS remaining_events,
+            COUNT(*) FILTER (
+              WHERE created_at < now() - interval '72 hours'
+            ) AS expired_events_remaining
+          FROM public.tennis_events;
+          SQL
