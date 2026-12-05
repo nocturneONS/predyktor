@@ -63,11 +63,11 @@ describe("strict canonical player resolution", () => {
     })).rejects.toThrow(/ambiguous canonical player match/);
 
     expect(reviewInsert).toHaveLength(1);
-    expect(reviewInsert[0][4]).toEqual([
+    expect(JSON.parse(String(reviewInsert[0][4]))).toEqual([
       "4190dcef-0b1f-4fb8-beab-e7475ad8e65a",
       "8e4e5efb-2319-4353-8e0f-a6351f631152",
     ]);
-    expect(reviewInsert[0][5]).toMatchObject({
+    expect(JSON.parse(String(reviewInsert[0][5]))).toMatchObject({
       betfan_event_id: "43920334",
       reason: "ambiguous canonical player match",
     });
