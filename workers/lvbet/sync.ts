@@ -143,7 +143,6 @@ export async function syncFixtures(
   fixtures: LvbetFixture[],
   marketsByFixture: Map<string, LvbetMarket[]>,
   groupNames: Map<string, string>,
-,
   lockKey?: readonly [number, number],
 ): Promise<Row[]> {
   const results: Row[] = [];
