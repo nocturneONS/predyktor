@@ -44,3 +44,16 @@ jobs:
           jq '{provider, discovery, batch, market_fetch, persistence, market_fetch_errors, elapsed_ms, skipped, error}' /tmp/lvbet-sync.json
           test "$HTTP_STATUS" = "200"
           jq -e '.persistence.events_saved > 0 and .market_fetch.failed == 0' /tmp/lvbet-sync.json
+      - name: Verify public odds API exposes LVBet target
+        run: |
+          set -euo pipefail
+          curl -fsS "https://predyktor-public-api.psz3ola4.workers.dev/odds" -o /tmp/public-odds.json
+          jq '{
+            lvbet_count: (.lvbet.count // (.lvbet.events | length)),
+            target: [
+              .lvbet.events[]?
+              | select((.home_player | ascii_downcase | contains("darja semenistaja")) and (.away_player | ascii_downcase | contains("anastasia zolotareva")))
+              | {event_id, event_start, home_player, away_player, odds}
+            ]
+          }' /tmp/public-odds.json
+          jq -e '[.lvbet.events[]? | select((.home_player | ascii_downcase | contains("darja semenistaja")) and (.away_player | ascii_downcase | contains("anastasia zolotareva")))] | length > 0' /tmp/public-odds.json
