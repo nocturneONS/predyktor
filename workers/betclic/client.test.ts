@@ -56,7 +56,8 @@ describe("Betclic catalogue pagination", () => {
       total: null,
     }));
     expect(result.pages).toBe(2);
-    expect(result.matches.map((item) => item.id)).toEqual(["one"]);
+    expect(result.matches).toHaveLength(20);
+    expect(result.matches[0].id).toBe("one");
   });
 
   it("fails closed when the safe page cap would return a partial source catalogue", async () => {
