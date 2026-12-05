@@ -20,8 +20,13 @@ export type MarketLike = {
 
 export type ApprovedMarketKind = "match_winner" | "total_sets" | "correct_score" | "total_games";
 
-const MIN_TOTAL_GAMES_ODDS = 1.5;
-const MAX_TOTAL_GAMES_ODDS = 2.5;
+export const DEFAULT_MIN_TOTAL_GAMES_ODDS = 1.5;
+export const DEFAULT_MAX_TOTAL_GAMES_ODDS = 2.5;
+
+export type MarketCatalogueOptions = {
+  minTotalGamesOdds?: number;
+  maxTotalGamesOdds?: number;
+};
 const ALLOWED_TOTAL_SETS_LINES = new Set(["2.5", "3.5", "4.5"]);
 
 function text(value: unknown): string {
@@ -71,7 +76,7 @@ function odds(outcome: MarketOutcomeLike): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function hasValidTotalGamesPair(market: MarketLike): boolean {
+function hasValidTotalGamesPair(market: MarketLike, minOdds: number, maxOdds: number): boolean {
   const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
   const over = outcomes.filter(item => side(item.name ?? item.outcome_name) === "over");
   const under = outcomes.filter(item => side(item.name ?? item.outcome_name) === "under");
@@ -79,19 +84,22 @@ function hasValidTotalGamesPair(market: MarketLike): boolean {
   const overOdds = odds(over[0]);
   const underOdds = odds(under[0]);
   return overOdds !== null && underOdds !== null
-    && overOdds >= MIN_TOTAL_GAMES_ODDS && overOdds <= MAX_TOTAL_GAMES_ODDS
-    && underOdds >= MIN_TOTAL_GAMES_ODDS && underOdds <= MAX_TOTAL_GAMES_ODDS;
+    && overOdds >= minOdds && overOdds <= maxOdds
+    && underOdds >= minOdds && underOdds <= maxOdds;
 }
 
-export function classifyApprovedMarket(market: MarketLike): ApprovedMarketKind | null {
+export function classifyApprovedMarket(market: MarketLike, options: MarketCatalogueOptions = {}): ApprovedMarketKind | null {
+  const minOdds = options.minTotalGamesOdds ?? DEFAULT_MIN_TOTAL_GAMES_ODDS;
+  const maxOdds = options.maxTotalGamesOdds ?? DEFAULT_MAX_TOTAL_GAMES_ODDS;
+  if (!Number.isFinite(minOdds) || !Number.isFinite(maxOdds) || minOdds > maxOdds) return null;
   const kind = classify(market);
   if (!kind) return null;
   if (kind === "total_sets" && !ALLOWED_TOTAL_SETS_LINES.has(lineValue(market) ?? "")) return null;
-  if (kind === "total_games" && !hasValidTotalGamesPair(market)) return null;
+  if (kind === "total_games" && !hasValidTotalGamesPair(market, minOdds, maxOdds)) return null;
   return kind;
 }
 
 /** Fail-closed allowlist shared by all provider persistence paths. Source IDs, names and specifiers are preserved. */
-export function filterApprovedMarkets<T extends MarketLike>(markets: T[]): T[] {
-  return (Array.isArray(markets) ? markets : []).filter(market => classifyApprovedMarket(market) !== null);
+export function filterApprovedMarkets<T extends MarketLike>(markets: T[], options: MarketCatalogueOptions = {}): T[] {
+  return (Array.isArray(markets) ? markets : []).filter(market => classifyApprovedMarket(market, options) !== null);
 }
