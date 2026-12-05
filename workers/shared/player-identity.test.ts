@@ -5,6 +5,9 @@ describe("shared player identity name matching", () => {
   it("normalizes accents, punctuation and whitespace", () => {
     expect(normalizePlayerIdentityName("  Jiří   Lehečka ")).toBe("jiri lehecka");
     expect(normalizePlayerIdentityName("Falei A.")).toBe("falei a");
+    expect(normalizePlayerIdentityName("Đoković")).toBe("djokovic");
+    expect(normalizePlayerIdentityName("Łukasz Kubot")).toBe("lukasz kubot");
+    expect(normalizePlayerIdentityName("Jørgen")).toBe("jorgen");
   });
 
   it("recognizes surname plus initial in either provider order", () => {
