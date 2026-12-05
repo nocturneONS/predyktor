@@ -5,11 +5,14 @@ import {
 
 export type Row = Record<string, unknown>;
 
+export type BetclicTimingStatus = "upcoming" | "in_play" | "past" | "unknown";
+
 export interface BetclicMatch {
   id: string;
   name: string;
   startDatetime: string;
   isLive: boolean | null;
+  liveStream: boolean | null;
   competitionId: string | null;
   competitionName: string | null;
   home: string;
@@ -74,6 +77,26 @@ function slug(value: string): string {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "unknown";
 }
 
+/**
+ * Betclic field 6 is a live-stream/offer flag, not the fixture's match state.
+ * Estimate timing from kickoff as documented by egnonisse/betclic-agent.
+ * A 15-minute early-start guard is deliberately conservative for tennis.
+ */
+export function classifyMatchTiming(
+  startDatetime: string,
+  now = Date.now(),
+  matchDurationHours = 3,
+  earlyStartMinutes = 15,
+): BetclicTimingStatus {
+  const start = Date.parse(startDatetime);
+  if (!Number.isFinite(start)) return "unknown";
+  const earlyStartGuard = Math.max(0, earlyStartMinutes) * 60 * 1000;
+  const duration = Math.max(1, Math.min(6, matchDurationHours)) * 60 * 60 * 1000;
+  if (now < start - earlyStartGuard) return "upcoming";
+  if (now < start + duration) return "in_play";
+  return "past";
+}
+
 export function parseMatchMessage(data: Uint8Array): BetclicMatch | null {
   const fields = decodeProtobuf(data);
   const id = idString(fields, 1);
@@ -103,21 +126,24 @@ export function parseMatchMessage(data: Uint8Array): BetclicMatch | null {
   const competition = competitionData ? decodeProtobuf(competitionData) : new Map<number, ProtoValue[]>();
   const competitionId = idString(competition, 1);
   const competitionName = text(competition, [2, 3]);
-  // Field 6 is not a verified live-status flag: a confirmed PREMATCH fixture contains value 1.
-  // Keep the status unknown until an independently verified source can classify it.
-  const isLive: boolean | null = null;
+  // Field 6 describes live-stream availability, not whether play has started.
+  const field6 = integer(fields, 6);
+  const liveStream = field6 === 0 || field6 === 1 ? field6 === 1 : null;
+  const timingStatus = classifyMatchTiming(startDatetime);
+  const isLive: boolean | null = timingStatus === "unknown" ? null : timingStatus === "in_play";
 
   return {
     id,
     name: home + " - " + away,
     startDatetime,
     isLive,
+    liveStream,
     competitionId,
     competitionName,
     home,
     away,
     participants: [home, away],
-    raw: { id, raw_name: rawName, competition_id: competitionId, competition_name: competitionName },
+    raw: { id, raw_name: rawName, competition_id: competitionId, competition_name: competitionName, live_stream: liveStream, timing_status: timingStatus },
   };
 }
 
@@ -374,6 +400,6 @@ export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizo
   const horizon = Math.max(1, Math.min(168, horizonHours)) * 60 * 60 * 1000;
   return matches.filter(match => {
     const start = Date.parse(match.startDatetime);
-    return match.isLive === false && start >= now && start <= now + horizon;
+    return classifyMatchTiming(match.startDatetime, now) === "upcoming" && start >= now && start <= now + horizon;
   }).sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
 }
