@@ -35,11 +35,11 @@ Persist and expose only:
 1. Match Winner.
 2. Total Sets at supported lines 2.5, 3.5, and 4.5, where offered and applicable.
 3. Correct Score.
-4. The explicitly selected Total Games line pairs from the product specification.
+4. Total Games: evaluate every offered line independently (there is no fixed line allowlist). Persist a line only when both Over and Under selections exist and each decimal price is within the configurable inclusive range 1.50–2.50. Preserve the exact source line (e.g. 22.5).
 
 BOOST is metadata, not a market: expose it only when the bookmaker explicitly marks the event/offer as boosted. Never infer BOOST from price movement or value.
 
-Market classification must be provider-aware and retain original source IDs/names/specifiers. Unknown or ambiguous markets must be rejected from the public allowlist rather than guessed. The precise Total Games line-pair allowlist must be encoded from the source specification before enabling writes.
+Market classification must be provider-aware and retain original source IDs/names/specifiers. Unknown or ambiguous markets must be rejected from the public allowlist rather than guessed. Total Games threshold defaults to 1.50–2.50 inclusive on both sides; keep both bounds configurable. Example: line 22.5 with Under 1.65 and Over 2.25 qualifies. A line with either side below 1.50 or above 2.50, or with a missing side, is rejected. Evaluate each line independently; do not constrain the numeric game line itself (e.g. 12.5, 22.5, 35.5).
 
 ## Out of scope
 
