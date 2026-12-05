@@ -2,7 +2,7 @@ name: PREDYKTOR production pipeline
 
 on:
   schedule:
-    - cron: "0 0,12 * * *"
+    - cron: "15 */4 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -51,6 +51,29 @@ jobs:
           MOVIODDS_API_KEY: ${{ secrets.MOVIODDS_API_KEY }}
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
         run: python scripts/run_pipeline.py
+      - name: Validate dashboard export freshness and consistency
+        run: |
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          root = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", Path(os.environ["RUNNER_TEMP"]) / "predyktor-export" / "data"))
+          required = ("predictions.json", "stats.json", "unsettled.json", "settled.json", "strategies.json", "betfan-upcoming.json")
+          missing = [name for name in required if not (root / name).is_file()]
+          if missing:
+              raise SystemExit(f"Missing dashboard exports: {missing}")
+          payloads = {name: json.loads((root / name).read_text(encoding="utf-8")) for name in required}
+          stamps = {name: payload.get("generated_at") for name, payload in payloads.items() if name != "strategies.json"}
+          if any(not stamp for stamp in stamps.values()):
+              raise SystemExit(f"Missing generated_at timestamp: {stamps}")
+          if len(set(stamps.values())) != 1:
+              raise SystemExit(f"Dashboard export timestamps differ: {stamps}")
+          generated = datetime.fromisoformat(next(iter(stamps.values())).replace("Z", "+00:00"))
+          age = (datetime.now(timezone.utc) - generated.astimezone(timezone.utc)).total_seconds()
+          if age < -300 or age > 1800:
+              raise SystemExit(f"Dashboard export timestamp is outside allowed window: age_seconds={age:.0f}")
+          print(f"Dashboard export validated: {len(required)} files, generated_at={next(iter(stamps.values()))}")
+          PY
       - name: Publish dashboard data to public repository
         env:
           PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
