@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSurnameKey, normalizePlayerIdentityName, resolveCanonicalPlayer, rotations } from "./player-identity";
+import { initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations } from "./player-identity";
 
 describe("shared player identity name matching", () => {
   it("normalizes accents, punctuation and whitespace", () => {
@@ -14,6 +14,21 @@ describe("shared player identity name matching", () => {
     expect(initialSurnameKey(normalizePlayerIdentityName("Falei A."))).toEqual({ initial: "a", surname: "falei" });
     expect(initialSurnameKey(normalizePlayerIdentityName("Oz I."))).toEqual({ initial: "i", surname: "oz" });
     expect(initialSurnameKey(normalizePlayerIdentityName("Coco Gauff"))).toBeNull();
+  });
+
+  it("matches bookmaker surname-initial aliases to the full canonical name", () => {
+    expect(playerNameMatchScore(
+      normalizePlayerIdentityName("Simundza J."),
+      normalizePlayerIdentityName("Josip Simundza"),
+    )).toBe(1);
+    expect(playerNameMatchScore(
+      normalizePlayerIdentityName("Josip Simundza"),
+      normalizePlayerIdentityName("Simundza J."),
+    )).toBe(1);
+    expect(playerNameMatchScore(
+      normalizePlayerIdentityName("Pantaratorn K."),
+      normalizePlayerIdentityName("Kunan Pantaratorn"),
+    )).toBe(1);
   });
 
   it("generates alternate full-name orders without duplicates", () => {
