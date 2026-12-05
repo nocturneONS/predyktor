@@ -149,8 +149,12 @@ async function discover(env: Env, timeFilters: string[]) {
         stats.categories[category].fixtures_seen++;
         const participants = fixture.participants ?? [];
         const fixtureName = String(fixture.name ?? "");
+        const participantNames = participants.map((participant: any) => typeof participant === "string"
+          ? participant
+          : String(participant?.participantName ?? participant?.name ?? participant?.displayName ?? participant?.title ?? ""));
         if (!fixture.id || fixture.kind !== "PREMATCH" || fixture.status !== "ACTIVE" ||
-            fixture.hasMarkets !== true || participants.length !== 2 || fixtureName.includes("/")) {
+            fixture.hasMarkets !== true || participants.length !== 2 || fixtureName.includes("/") ||
+            participantNames.some((name: string) => name.includes("/"))) {
           stats.fixturesSkipped++;
           continue;
         }
