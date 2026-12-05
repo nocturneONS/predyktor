@@ -75,10 +75,10 @@ function mergeDetailFrames(frames: Row[]): Row {
   }
   return merged;
 }
-async function discover(env: Env, horizonHours = 8760): Promise<StsFixture[]> {
+async function discover(env: Env, horizonHours = Number.POSITIVE_INFINITY): Promise<StsFixture[]> {
   const capture = await socketCapture(env, { t: 1, u: [{ s: "i_pl", n: 0 }] }, 1200);
   const now = Date.now();
-  const horizonMs = Math.max(1, Math.min(8760, horizonHours)) * 3600000;
+  const horizonMs = Number.isFinite(horizonHours) ? Math.max(1, horizonHours) * 3600000 : Number.POSITIVE_INFINITY;
   const fixtures = new Map<string, StsFixture>();
   for (const frame of capture.frames) {
     for (const row of parseStsIndexFrame(frame)) {
@@ -91,7 +91,7 @@ async function discover(env: Env, horizonHours = 8760): Promise<StsFixture[]> {
 async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixture: StsFixture; markets: StsMarket[] }>> {
   if (!eventIds.length || eventIds.length > MAX_EVENTS) throw new Error("event_ids must contain 1 to 5 IDs");
   if (eventIds.some(id => !/^f\d{5,}$/.test(id))) throw new Error("Invalid STS event ID");
-  const hints = new Map((await discover(env, 8760)).map(fixture => [fixture.id, fixture]));
+  const hints = new Map((await discover(env)).map(fixture => [fixture.id, fixture]));
   const subscription = { t: 1, u: eventIds.map(id => ({ s: "f_" + id + "_pl", n: 0 })) };
   const capture = await socketCapture(env, subscription, 1300);
   const result: Array<{ fixture: StsFixture; markets: StsMarket[] }> = [];
@@ -112,7 +112,7 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
       }
     }
     if (!sourceRow) continue;
-    const fixtureRef = normalizeStsFixture({ ...sourceRow, now: Date.now(), horizonMs: 8760 * 3600000, allowMissingParticipants: true });
+    const fixtureRef = normalizeStsFixture({ ...sourceRow, now: Date.now(), horizonMs: Number.POSITIVE_INFINITY, allowMissingParticipants: true });
     const hint = hints.get(id);
     if (!fixtureRef || classifyStsEvent(sourceRow.sportId, sourceRow.categoryId) !== "match") continue;
     const home = hint?.home || fixtureRef.home;
@@ -143,7 +143,7 @@ export default {
     }
     if (url.pathname === "/discover" && request.method === "GET") {
       try {
-        const events = await discover(env, Number(url.searchParams.get("horizon_hours") ?? 8760));
+        const events = await discover(env, Number(url.searchParams.get("horizon_hours") ?? Number.POSITIVE_INFINITY));
         return json({ provider: "sts", discovered: events.length, events: events.map(f => ({ event_id: f.id, start: f.startDatetime, name: f.name, home: f.home, away: f.away, category_id: f.categoryId, category_name: f.categoryName, tournament_id: f.tournamentId, tournament_name: f.tournamentName })) });
       } catch (error) { return json({ error: error instanceof Error ? error.message : String(error) }, 502); }
     }
@@ -158,7 +158,7 @@ export default {
         : (Array.isArray(body.event_ids) ? body.event_ids.map(String) : []);
       if (url.pathname === "/sync" && (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true")) return json({ error: "writes_disabled", provider: "sts" }, 403);
       try {
-        const discovered = ids.length ? ids : (await discover(env, 48)).slice(0, MAX_EVENTS).map(f => f.id);
+        const discovered = ids.length ? ids : (await discover(env)).slice(0, MAX_EVENTS).map(f => f.id);
         const details = await fetchDetails(env, discovered.slice(0, MAX_EVENTS));
         const preview = details.map(x => ({ event_id: x.fixture.id, event_name: x.fixture.name, category: x.fixture.categoryName, tournament: x.fixture.tournamentName, markets: x.markets.map(m => ({ id: m.marketTypeId, name: m.name, outcomes: m.outcomes.map(o => ({ name: o.name, odds: o.odds })) })) }));
         if (url.pathname === "/preview") return json({ provider: "sts", preview_only: true, events: preview, writes_performed: false });
