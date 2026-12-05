@@ -37,5 +37,39 @@ describe("strict canonical player resolution", () => {
 
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_aliases"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
+  });
+
+  it("persists ambiguous canonical candidates for manual review before refusing the match", async () => {
+    const reviewInsert: unknown[][] = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        if (sql.includes("SELECT DISTINCT a.player_id")) {
+          return { rows: [
+            { player_id: "4190dcef-0b1f-4fb8-beab-e7475ad8e65a" },
+            { player_id: "8e4e5efb-2319-4353-8e0f-a6351f631152" },
+          ], rowCount: 2 };
+        }
+        if (sql.includes("INSERT INTO tennis_player_identity_review")) reviewInsert.push(values);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Yan Cheng Chen",
+      provider: "betfan",
+      createIfMissing: false,
+      sourceContext: { betfan_event_id: "43920334" },
+    })).rejects.toThrow(/ambiguous canonical player match/);
+
+    expect(reviewInsert).toHaveLength(1);
+    expect(reviewInsert[0][4]).toEqual([
+      "4190dcef-0b1f-4fb8-beab-e7475ad8e65a",
+      "8e4e5efb-2319-4353-8e0f-a6351f631152",
+    ]);
+    expect(reviewInsert[0][5]).toMatchObject({
+      betfan_event_id: "43920334",
+      reason: "ambiguous canonical player match",
+    });
   });
 });
