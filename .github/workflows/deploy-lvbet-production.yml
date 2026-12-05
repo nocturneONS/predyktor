@@ -1,6 +1,13 @@
 name: Deploy LVBet provider Worker (production)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "workers/lvbet/**"
+      - "workers/shared/**"
+      - "wrangler.lvbet.production.toml"
+      - ".github/workflows/deploy-lvbet-production.yml"
   pull_request:
     branches: [main]
     paths:
@@ -41,7 +48,7 @@ jobs:
           npx wrangler deploy --dry-run --config wrangler.lvbet.production.toml
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && inputs.confirm_production == true
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirm_production == true)
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 15
