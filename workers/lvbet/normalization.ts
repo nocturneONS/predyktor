@@ -47,6 +47,39 @@ function names(value: unknown): string[] {
     String((item as Row)?.name ?? (item as Row)?.label ?? "").trim()).filter(Boolean);
 }
 
+export function matchRejectionReasons(
+  raw: Row,
+  now = Date.now(),
+  horizonMs = 48 * 60 * 60 * 1000,
+): string[] {
+  const reasons: string[] = [];
+  const id = String(raw?.match_id ?? "").trim();
+  const homeNames = names(raw?.home);
+  const awayNames = names(raw?.away);
+  const date = String(raw?.date ?? "").trim();
+  const start = new Date(date);
+  const state = raw?.state ?? {};
+  if (!/^bc:[A-Za-z0-9_-]+$/.test(id)) reasons.push("invalid_match_id");
+  if (homeNames.length !== 1) reasons.push("home_participant_count_not_one");
+  if (awayNames.length !== 1) reasons.push("away_participant_count_not_one");
+  if (!Number.isFinite(start.getTime())) reasons.push("invalid_date");
+  if (!Array.isArray(raw?.sports_groups_ids)) reasons.push("missing_sports_groups_ids");
+  if (state.is_pre !== true) reasons.push("not_prematch");
+  if (state.is_live === true) reasons.push("live");
+  if (String(state.status ?? "").toLowerCase() !== "open") reasons.push("status_not_open");
+  if (homeNames.length === 1 && awayNames.length === 1) {
+    const home = homeNames[0];
+    const away = awayNames[0];
+    if (!home || !away || home.includes("/") || away.includes("/")) reasons.push("invalid_or_doubles_participant");
+    else if (normalizeName(home) === normalizeName(away)) reasons.push("same_participant");
+  }
+  if (Number.isFinite(start.getTime()) &&
+      (start.getTime() <= now || start.getTime() > now + horizonMs)) {
+    reasons.push("outside_upcoming_horizon");
+  }
+  return reasons;
+}
+
 export function normalizeMatch(raw: Row): LvbetFixture | null {
   const id = String(raw?.match_id ?? "").trim();
   const homeNames = names(raw?.home);
