@@ -42,6 +42,14 @@ function requestHeaders(env: BetclicEnv): Headers {
     "cache-control": "no-cache",
     pragma: "no-cache",
     dnt: "1",
+    "sec-ch-ua": '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"' ,
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Linux"' ,
+    "sec-fetch-dest": "empty",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-site": "cross-site",
+    "sec-gpc": "1",
+    priority: "u=1, i",
   });
   return headers;
 }
