@@ -199,7 +199,7 @@ function marketIdentity(name: string, outcomes: BetclicSelection[]): { id: strin
   if (key === "zwyciezca-meczu") return { id: "match_winner", kind: "winner", specifiers: {} };
   if (key === "aczna-liczba-gemow" || key === "laczna-liczba-gemow") return { id: "total_games", kind: "total", specifiers: {} };
   if (key.includes("suma-gemow")) {
-    return { id: "player_total_games", kind: "player_total", specifiers: { player: name.replace(/\\s+suma gemów$/i, "").trim() } };
+    return { id: "player_total_games", kind: "player_total", specifiers: { player: name.replace(/\s+suma gemów$/i, "").trim() } };
   }
   if (key.includes("parzysta-nieparzysta")) return { id: "total_games_odd_even", kind: "odd_even", specifiers: {} };
   if (key === "handicap-w-gemach") return { id: "games_handicap", kind: "handicap", specifiers: {} };
@@ -207,13 +207,13 @@ function marketIdentity(name: string, outcomes: BetclicSelection[]): { id: strin
   if (key === "wynik-w-setach") return { id: "exact_set_score", kind: "correct_score", specifiers: {} };
   if (key === "zwyciezca-seta") return { id: "set_winner", kind: "winner", specifiers: {} };
   if (key === "liczba-setow") {
-    const hasLine = outcomes.some(outcome => /^(powyżej|poniżej)\\s+\\d+(?:[,.]\\d+)?$/i.test(outcome.name));
+    const hasLine = outcomes.some(outcome => /^(powyżej|poniżej)\s+\d+(?:[,.]\d+)?$/i.test(outcome.name));
     return { id: hasLine ? "total_sets" : "total_sets_exact", kind: hasLine ? "total" : "result", specifiers: {} };
   }
   if (key.startsWith("dok-adny-wynik") || key.startsWith("dokladny-wynik")) return { id: "set_correct_score", kind: "correct_score", specifiers: {} };
   if (key.includes("wygra") && key.includes("zwyciezca-meczu")) return { id: "set_match_winner_combo", kind: "combination", specifiers: {} };
   if (key.endsWith("wygra-seta")) {
-    return { id: "player_to_win_set", kind: "player_prop", specifiers: { player: name.replace(/\\s+wygra seta$/i, "").trim() } };
+    return { id: "player_to_win_set", kind: "player_prop", specifiers: { player: name.replace(/\s+wygra seta$/i, "").trim() } };
   }
   return { id: "other:" + key, kind: "other", specifiers: {} };
 }
@@ -225,7 +225,7 @@ function splitLineMarket(market: BetclicMarket): BetclicMarket[] {
 
   if (totalTypes.has(market.marketTypeId)) {
     for (const outcome of market.outcomes) {
-      const match = /^(Powyżej|Poniżej)\\s+(\\d+(?:[,.]\\d+)?)$/i.exec(outcome.name);
+      const match = /^(Powyżej|Poniżej)\s+(\d+(?:[,.]\d+)?)$/i.exec(outcome.name);
       if (!match) continue;
       const line = String(Number(match[2].replace(",", ".")));
       const bucket = groups.get(line) ?? [];
@@ -234,7 +234,7 @@ function splitLineMarket(market: BetclicMarket): BetclicMarket[] {
     }
   } else if (handicapTypes.has(market.marketTypeId)) {
     for (const outcome of market.outcomes) {
-      const match = /^(.+?)\\s*\\(([+-]?\\d+(?:[,.]\\d+)?)\\)$/.exec(outcome.name);
+      const match = /^(.+?)\s*\(([+-]?\d+(?:[,.]\d+)?)\)$/.exec(outcome.name);
       if (!match) continue;
       const line = String(Math.abs(Number(match[2].replace(",", "."))));
       const bucket = groups.get(line) ?? [];
