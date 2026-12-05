@@ -17,7 +17,7 @@ Verify from the Cloudflare Workers runtime whether STS accepts a short-lived Web
 
 - WebSocket URL: `wss://www.sts.pl/sbk/api/sbk`
 - Subscription: `{"t":1,"u":[{"s":"i_pl","n":0}]}`
-- Handshake headers mirrored from the successful Chrome capture: `Origin`, `Pragma: no-cache`, `Sec-GPC: 1`, and the observed Chrome `User-Agent`. The Workers runtime owns the WebSocket protocol headers (`Sec-WebSocket-Key`, `Sec-WebSocket-Version`, extensions, and `Upgrade`); these are not manually forged. The probe intentionally does not send `Referer`, `Accept`, or cookies because they were absent from the supplied successful browser request.
+- Handshake headers mirrored from the successful Chrome capture: `Upgrade: websocket`, `Origin`, `Pragma: no-cache`, `Sec-GPC: 1`, and the observed Chrome `User-Agent`. The Workers runtime generates the handshake key, version, and negotiated extensions; the probe explicitly requests the WebSocket upgrade. The probe intentionally does not send `Referer`, `Accept`, or cookies because they were absent from the supplied successful browser request.
 
 The protocol shape and non-runtime-managed handshake headers are based on the supplied successful browser capture. Runtime connectivity from Cloudflare remains subject to verification.
 
