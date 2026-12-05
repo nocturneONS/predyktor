@@ -94,8 +94,13 @@ function compactResult(provider: ProviderName, payload: any): any {
 
 export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: string }> {
   async run(event: WorkflowEvent<{ source?: string }>, step: WorkflowStep) {
+    const provider = event.payload?.provider;
+    if (!provider || !["betclic", "betfan", "efortuna", "lvbet", "superbet", "sts"].includes(provider)) {
+      throw new Error("A valid provider is required for an isolated ingestion workflow");
+    }
     const results: ProviderSummary[] = [];
 
+    if (event.payload?.provider === "betclic") {
     // Run Betclic first: the Worker subrequest budget is shared across this workflow execution.
     // BETCLIC PL: prematch-only match and market odds; runs on every orchestration cycle, bounded to 48 hours.
       const betclic: ProviderSummary = { provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
@@ -164,8 +169,11 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         betclic.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
       }
       results.push(betclic);
+    }
 
 
+
+    if (event.payload?.provider === "betfan") {
     // BETFAN: odds-only catalogue discovery and persistence; never touch prediction mappings.
     const betfan: ProviderSummary = { provider: "betfan", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
     try {
@@ -207,7 +215,10 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       betfan.errors.push(`discovery: ${error instanceof Error ? error.message : String(error)}`);
     }
     results.push(betfan);
+    }
 
+
+    if (event.payload?.provider === "efortuna") {
     // eFortuna: discover today's and tomorrow's fixtures, then sync in batches of five.
     const efortuna: ProviderSummary = { provider: "efortuna", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
     try {
@@ -239,7 +250,10 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       efortuna.errors.push(`discovery: ${error instanceof Error ? error.message : String(error)}`);
     }
     results.push(efortuna);
+    }
 
+
+    if (event.payload?.provider === "lvbet") {
     // LVBet's sync endpoint re-discovers and selects its own slice by offset/limit.
     const lvbet: ProviderSummary = { provider: "lvbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
     try {
@@ -271,8 +285,11 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       lvbet.errors.push(`discovery: ${error instanceof Error ? error.message : String(error)}`);
     }
     results.push(lvbet);
+    }
 
 
+
+    if (event.payload?.provider === "superbet") {
     // Superbet is feature-flagged until its read-only preview and bounded write test are accepted.
     if (this.env.SUPERBET_ENABLED === "true") {
     // ATP, WTA, WTA 125 and Challenger prematch singles, including qualifying; never ITF or live.
@@ -321,7 +338,10 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       results.push({ provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
     }
 
-    // STS: allowlisted tennis categories; runs on every orchestration cycle.
+    if (event.payload?.provider === "sts") {
+    // STS: allowlisted
+    }
+ tennis categories; runs on every orchestration cycle.
       const sts: ProviderSummary = { provider: "sts", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
       try {
         const discovery = await step.do("sts-discovery", {
@@ -350,11 +370,14 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         sts.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
       }
       results.push(sts);
+    }
+
 
 
 
     const summary = {
-      workflow: "predyktor-odds-aggregation",
+      workflow: "predyktor-odds-provider-ingestion",
+      provider,
       instance_id: event.instanceId,
       source: event.payload?.source ?? (event.schedule ? "cloudflare-schedule" : "manual"),
       started_at: event.timestamp.toISOString(),
