@@ -56,7 +56,19 @@ export default {
 
     try {
       const sql = neon(env.NEON_DATABASE_URL);
-      const [efortunaRows, lvbetRows, superbetRows, betclicRows] = await Promise.all([
+      const [betfanRows, efortunaRows, lvbetRows, superbetRows, betclicRows] = await Promise.all([
+        sql`
+          SELECT
+              ep.provider_event_id,
+              e.id::text AS canonical_event_id,
+              e.scheduled_at AS event_start
+          FROM tennis_event_provider_ids ep
+          JOIN tennis_events e ON e.id = ep.event_id
+          WHERE ep.provider = 'betfan'
+            AND e.scheduled_at >= now()
+          ORDER BY e.scheduled_at
+          LIMIT 500
+        `,
         sql`
           SELECT
               e.id::text AS event_id,
@@ -448,8 +460,12 @@ export default {
         (row) => row.home_player && row.away_player,
       );
 
+      const betfan = (betfanRows as unknown as Array<{ provider_event_id: string; canonical_event_id: string; event_start: string }>)
+        .filter((row) => row.provider_event_id && row.canonical_event_id);
+
       return json({
         generated_at: new Date().toISOString(),
+        betfan: { count: betfan.length, events: betfan },
         efortuna: { count: efortuna.length, events: efortuna },
         lvbet: { count: lvbet.length, events: lvbet },
         superbet: { count: superbet.length, events: superbet },
