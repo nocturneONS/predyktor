@@ -8,6 +8,7 @@ import {
 
 interface Env {
   PROBE_TOKEN?: string;
+  EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
 }
 
 const SERVICE = "predyktor-sts-probe";
@@ -60,9 +61,13 @@ async function frameText(data: unknown): Promise<string> {
   return String(data);
 }
 
-async function runProbe(seconds: number) {
+async function runProbe(
+  seconds: number,
+  upstreamFetch: typeof fetch = fetch,
+  egressMode: "standard" | "gateway_vpc" = "standard",
+) {
   const started = Date.now();
-  const handshake = await fetch(STS_INDEX_SOCKET_URL, {
+  const handshake = await upstreamFetch(STS_INDEX_SOCKET_URL, {
     headers: buildStsHandshakeHeaders(USER_AGENT),
     signal: AbortSignal.timeout(10_000),
   });
@@ -146,6 +151,7 @@ async function runProbe(seconds: number) {
       probe: "readonly",
       endpoint: "wss://www.sts.pl/sbk/api/sbk",
       subscription: "i_pl",
+      egress_mode: egressMode,
       handshake_status: handshake.status,
       finish_reason: finishReason,
       messages,
@@ -185,13 +191,15 @@ export default {
       });
     }
 
-    if (url.pathname === "/probe") {
+    if (url.pathname === "/probe" || url.pathname === "/probe-vpc") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
       if (!env.PROBE_TOKEN) return json({ error: "probe_token_not_configured" }, 503);
       if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
       try {
         const seconds = captureSeconds(url.searchParams.get("capture_seconds"));
-        return json(await runProbe(seconds));
+        const useVpcEgress = url.pathname === "/probe-vpc";
+        const upstreamFetch = useVpcEgress ? env.EGRESS.fetch.bind(env.EGRESS) : fetch;
+        return json(await runProbe(seconds, upstreamFetch, useVpcEgress ? "gateway_vpc" : "standard"));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(JSON.stringify({
@@ -213,7 +221,7 @@ export default {
     return json({
       service: SERVICE,
       error: "not_found",
-      endpoints: ["/health", "GET /probe (Bearer token required)"],
+      endpoints: ["/health", "GET /probe (standard egress; Bearer token required)", "GET /probe-vpc (Gateway VPC egress; Bearer token required)"],
     }, 404);
   },
 };
