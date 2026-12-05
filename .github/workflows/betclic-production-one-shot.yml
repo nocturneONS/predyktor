@@ -58,7 +58,7 @@ jobs:
               fi
             fi
             if [ "$TOKEN_SET" = "1" ]; then
-              yes | npx wrangler secret delete SYNC_TOKEN --config "$CFG" >/tmp/betclic-delete-token.log 2>&1
+              printf 'y\n' | npx wrangler secret delete SYNC_TOKEN --config "$CFG" >/tmp/betclic-delete-token.log 2>&1
               DELETE_RC=$?
               if [ "$DELETE_RC" -ne 0 ]; then
                 echo "::warning::Could not delete temporary SYNC_TOKEN; production write gates were restored first."
@@ -67,7 +67,7 @@ jobs:
             rm -f "$CFG"
             if [ "$WRITE_DEPLOYED" = "1" ] && [ "$DISABLE_RC" -eq 0 ]; then
               curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/health" | tee /tmp/betclic-final-health.json
-              jq -e '.write_enabled == false and .enabled == false and .database_configured == true' /tmp/betclic-final-health.json >/dev/null || rc=1
+              jq -e '.write_enabled == false and .enabled == false and .database_configured == true and .sync_token_configured == false' /tmp/betclic-final-health.json >/dev/null || rc=1
             fi
             exit "$rc"
           }
@@ -84,8 +84,16 @@ jobs:
           printf '%s' "$TOKEN" | npx wrangler secret put SYNC_TOKEN --config "$CFG"
           TOKEN_SET=1
 
-          curl --retry 4 --retry-delay 2 --retry-all-errors -fsS "$URL/health" | tee /tmp/betclic-write-health.json
-          jq -e '.write_enabled == true and .enabled == true and .database_configured == true and .sync_token_configured == true' /tmp/betclic-write-health.json
+          READY=0
+          for attempt in $(seq 1 10); do
+            if curl -fsS "$URL/health" | tee /tmp/betclic-write-health.json | jq -e '.write_enabled == true and .enabled == true and .database_configured == true and .sync_token_configured == true' >/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+          test "$READY" = "1" || { echo "::error::Worker did not expose the temporary sync token after secret upload."; exit 1; }
+          cat /tmp/betclic-write-health.json
 
           curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" | tee /tmp/betclic-discover.json
           jq -e --arg id "$EVENT_ID" '[.events[] | select(.event_id == $id and .name == "Mees Rottgering - Sergey Fomin" and .is_live == false)] | length == 1' /tmp/betclic-discover.json
