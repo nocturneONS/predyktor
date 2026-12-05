@@ -5,6 +5,7 @@ on:
     branches: [main, feature/sts-production-integration]
     paths:
       - "workers/sts/**"
+      - "workers/shared/**"
       - "wrangler.sts.production.toml"
       - ".github/workflows/deploy-sts-production.yml"
   pull_request:
