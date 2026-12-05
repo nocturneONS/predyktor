@@ -54,7 +54,7 @@ jobs:
           curl --retry 2 --retry-delay 2 --retry-all-errors -fsS "$URL/transport" | tee /tmp/betclic-transport.json
           jq -e '.provider == "betclic" and .transport_probe == true and (.status | type == "number")' /tmp/betclic-transport.json
           curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/discover?horizon_hours=168" | tee /tmp/betclic-discover.json
-          jq -e '.provider == "betclic" and (.events | type == "array") and (.pages_requested | type == "number") and (.raw_matches | type == "number") and ((.source_total == null) or (.source_total == 0) or (.raw_matches > 0))' /tmp/betclic-discover.json
+          jq -e '.provider == "betclic" and (.events | type == "array") and (.pages | type == "number") and (.raw_match_count | type == "number") and ((.source_total == null) or (.source_total == 0) or (.raw_match_count > 0))' /tmp/betclic-discover.json
           COUNT="$(jq '.events | length' /tmp/betclic-discover.json)"
           echo "Betclic PL discovered events: $COUNT"
           if [ "$COUNT" -gt 0 ]; then
