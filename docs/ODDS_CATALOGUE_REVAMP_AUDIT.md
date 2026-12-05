@@ -60,18 +60,18 @@ Implemented on this feature branch:
 - Added `workers/shared/market-catalogue.ts` as a fail-closed shared allowlist. It recognizes Match Winner aliases, Total Sets at 2.5/3.5/4.5, Correct Score, and Total Games.
 - Applied the allowlist before persistence in BETFAN, eFortuna, LVBet, Betclic, Superbet and STS. BETFAN's separate catalogue now stores only approved markets.
 - Total Games checks both Over and Under independently for each normalized source market. Both prices must be numeric and within inclusive 1.50–2.50; missing or duplicate sides reject that line. Source line/specifiers and provider IDs are retained.
-- STS fixture eligibility no longer depends on market type 259 being present.
-- BETFAN no longer limits discovery to Warsaw today/tomorrow.
+- STS fixture eligibility no longer depends on market type 259 being present, and started fixtures are excluded strictly (not accepted for a 30-minute grace period). Superbet and eFortuna also reject fixtures whose scheduled start has passed.
+- BETFAN no longer limits discovery to Warsaw today/tomorrow. Its event snapshot omits the unfiltered `games` payload, and its odds history now records only initial prices or actual price changes.
 - eFortuna follows additional time filters explicitly advertised in each tournament's `filters` metadata, with a 32-filter safety ceiling.
-- LVBet, Superbet, STS and Betclic discovery requests/normalizers now accept up to 8760 hours (365 days); the orchestrator requests that horizon. Betclic pagination was raised from 10 to 50 pages and fails closed rather than returning a known partial result when the provider's reported total exceeds the fetched count.
+- LVBet and Superbet discovery currently use a 8760-hour (365-day) source-query horizon; their APIs require explicit date bounds and still need a verified continuation/window strategy for offers beyond that horizon. Betclic now follows the complete future match feed without a fixed date horizon, and its sync revalidates IDs against that same full feed. STS uses the complete active-prematch WebSocket index without a fixed future horizon. Betclic pagination remains bounded at 50 pages and fails closed rather than returning a known partial result when the provider's reported total exceeds the fetched count.
 - Added read-only `GET /odds/catalogue`, including a BETFAN catalogue-table union, returning provider-neutral approved markets for canonical upcoming events.
 - Frontend now loads that catalogue and renders the available markets from each bookmaker in expanded match details while retaining the existing winner-odds feed.
 
 ### Remaining verification / known limits
 
-- The 8760-hour bound is still a one-year upper bound, not a mathematically unlimited horizon. Confirm that each bookmaker's source catalogue exposes its entire active offer within that range before describing discovery as literally unlimited.
+- LVBet and Superbet still have a 365-day discovery bound because their upstream APIs require explicit date bounds. Do not claim these two sources are unlimited until their maximum supported date range is verified or a safe date-window continuation workflow is implemented.
 - Betclic's 50-page ceiling is deliberate protection against an unbounded Worker run. If the source reports more than 1000 records, discovery fails closed and needs a continuation/batched pagination design rather than silently syncing a partial list.
-- eFortuna future coverage depends on the time-filter values actually advertised in tournament metadata. If the provider advertises only today/tomorrow, the source itself does not currently expose a broader filter through this path.
+- eFortuna future coverage depends on the time-filter values actually advertised in tournament metadata, with a 32-filter safety ceiling. Discovery recursively follows those advertised filters; if the provider advertises only today/tomorrow, the source does not currently expose a broader filter through this path.
 - Add/complete provider raw-payload contract fixtures, idempotency coverage, public API SQL contract tests against a non-production test database, and a frontend fixture proving a provider missing one market does not hide the event or other providers.
 - Backend validation passed on the latest code commit `5f32aee8ed879b846edb86fc7449f65d0e5584ba`: TypeScript, all 14 test files / 89 tests, and the public API, LVBet, Superbet and STS Worker validation/dry-run workflows succeeded. A later commit changed this audit document only.
 - Frontend PR checks passed: frontend checks, dashboard asset validation, and dashboard syntax checks.
