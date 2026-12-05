@@ -22,12 +22,12 @@ describe("shared player identity name matching", () => {
       normalizePlayerIdentityName("Josip Simundza"),
     )).toBe(1);
     expect(playerNameMatchScore(
-      normalizePlayerIdentityName("Josip Simundza"),
-      normalizePlayerIdentityName("Simundza J."),
-    )).toBe(1);
-    expect(playerNameMatchScore(
       normalizePlayerIdentityName("Pantaratorn K."),
       normalizePlayerIdentityName("Kunan Pantaratorn"),
+    )).toBe(1);
+    expect(playerNameMatchScore(
+      normalizePlayerIdentityName("J. Simundza"),
+      normalizePlayerIdentityName("Josip Simundza"),
     )).toBe(1);
   });
 
