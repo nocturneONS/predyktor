@@ -8,14 +8,7 @@ export async function withAdvisoryXactLock<T>(
 ): Promise<{ locked: boolean; value?: T }> {
   await client.query("BEGIN");
   try {
-    const result = await client.query(
-      "SELECT pg_try_advisory_xact_lock($1, $2) AS locked",
-      [key1, key2],
-    );
-    if (!result.rows[0]?.locked) {
-      await client.query("ROLLBACK");
-      return { locked: false };
-    }
+    await client.query("SELECT pg_advisory_xact_lock($1, $2)", [key1, key2]);
     const value = await operation();
     await client.query("COMMIT");
     return { locked: true, value };
