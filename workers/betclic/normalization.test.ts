@@ -101,6 +101,12 @@ describe("Betclic response normalization", () => {
     expect(markets[0].outcomes).toHaveLength(2);
   });
 
+  it("retains future offers well beyond the previous 48-hour horizon", () => {
+    const now = Date.parse("2027-01-01T00:00:00Z");
+    const future = { id: "far-future", name: "A - B", startDatetime: "2027-01-20T12:00:00Z", isLive: false, liveStream: null, competitionId: null, competitionName: "ATP Example", home: "A", away: "B", participants: ["A", "B"], raw: {} };
+    expect(filterPrematch([future], now, 8760).map(match => match.id)).toEqual(["far-future"]);
+  });
+
   it("allows only ATP, WTA, WTA 125 and Challenger competition labels", () => {
     const fixture = (competitionName: string) => ({ id: competitionName, name: "A - B", startDatetime: "2027-01-02T12:00:00Z", isLive: false, liveStream: null, competitionId: null, competitionName, home: "A", away: "B", participants: ["A", "B"], raw: {} });
     expect(["ATP Example", "WTA Example", "WTA 125 Example", "Nonthaburi Challenger"].map(name => inferCompetitionCategory(name))).toEqual(["ATP", "WTA", "WTA_125", "CHALLENGER"]);
