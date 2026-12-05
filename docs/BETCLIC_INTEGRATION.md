@@ -4,7 +4,7 @@
 
 The Betclic PL gRPC-Web client is implemented in TypeScript in `workers/betclic/`. A dedicated staging Worker has successfully reached `offering.begmedia.com`, discovered tennis events, fetched real match details, and decoded Polish market names, selections, and decimal odds.
 
-The latest staging run found 2 upcoming singles fixtures among 30 raw tennis records across 2 pages. It previewed Thomas Faurel–Geoffrey Blancaneaux (Chisinau 2 Challenger) before match start. The combined preview returned 27 normalized markets and 70 outcomes for that fixture. The category query results were:
+An earlier staging run found 2 upcoming singles fixtures among 30 raw tennis records across 2 pages. It previewed Thomas Faurel–Geoffrey Blancaneaux (Chisinau 2 Challenger) before match start. That preview returned 27 normalized markets and 70 outcomes. The category query results were:
 
 | Query | Markets | Selections |
 |---|---:|---:|
@@ -15,7 +15,7 @@ The latest staging run found 2 upcoming singles fixtures among 30 raw tennis rec
 
 The `ca_ten_top` query duplicated the default bundle, so it is not included in the production request set. Market categories are merged and duplicate markets are deduplicated. Totals and handicaps are split into line-specific markets so that their line can be stored in `specifiers`.
 
-The production discovery filter excludes past-started and live matches. The staging workflow now verifies a future prematch fixture when one is available and falls back to a past fixture only for parser diagnostics. The staging `POST /sync` gate was also tested and returned `403 writes_disabled`; no odds or event rows were written.
+In the 5 December staging run, `/discover?horizon_hours=168` returned no future fixtures at that time. The read-only fallback preview fetched Sofia Camila Rojas–Iva Marinkovic (ITF W15 Monastir) and decoded 2 normalized markets / 4 outcomes; all four market-category requests completed without errors. This verifies a live Betclic PL match-detail response, but the fallback fixture had a reduced market set and does not establish full market coverage. The production discovery filter excludes past-started and live matches. The staging `POST /sync` gate was tested separately and returned `403 writes_disabled`; no odds or event rows were written.
 
 ## Protocol and Poland configuration
 
@@ -38,7 +38,7 @@ The protobuf decoder supports legacy group wire types as well as compressed gRPC
 ## Worker endpoints
 
 - `GET /health` — locale, app version, VPC, database, and write-gate status.
-- `GET /transport` — staging-only outbound connectivity diagnostic.
+- `GET /transport` — staging-only egress diagnostic. The Betclic host responds at its root path with HTTP 404; this only confirms host reachability, not API health. `/discover` and `/preview` exercise valid gRPC-Web methods.
 - `GET /discover?horizon_hours=48` — paginated singles discovery; upcoming prematch fixtures only.
 - `GET /preview?limit=1` — read-only market preview.
 - `GET /preview?limit=1&include_past=true` — read-only parser validation when the feed has no upcoming fixture.
@@ -59,7 +59,7 @@ The market category codes are treated as opaque API identifiers. The normalized 
 
 ## Remaining acceptance checks before enabling production writes
 
-1. Confirm a future prematch fixture appears in `/discover` and is not live.
+1. Repeat the future-prematch check when the feed has an upcoming fixture; the 5 December run had none inside the 7-day horizon.
 2. Confirm merged market IDs and line specifiers remain stable across repeated previews.
 3. Deploy the production Worker in read-only mode and verify `/health` and `/discover`.
 4. Configure the Betclic sync token, then run one explicitly approved bounded write test.
