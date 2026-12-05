@@ -9,7 +9,8 @@
   },
   "dependencies": {
     "pg": "^8.16.3",
-    "@neondatabase/serverless": "^1.0.1"
+    "@neondatabase/serverless": "^1.0.1",
+    "tunnelfetch": "1.13.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",

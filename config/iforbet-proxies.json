@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "proxies": [
+    { "id": "pl-primary-01", "url": "https://151.115.54.133:443", "tier": "primary", "enabled": true },
+    { "id": "pl-primary-02", "url": "https://151.115.78.51:443", "tier": "primary", "enabled": true },
+    { "id": "pl-primary-03", "url": "https://213.241.124.228:443", "tier": "primary", "enabled": true },
+    { "id": "pl-primary-04", "url": "https://151.115.97.100:443", "tier": "primary", "enabled": true },
+    { "id": "pl-primary-05", "url": "https://193.176.40.123:443", "tier": "primary", "enabled": true },
+    { "id": "pl-primary-06", "url": "https://151.115.101.188:443", "tier": "primary", "enabled": true },
+    { "id": "pl-backup-01", "url": "https://193.25.2.239:443", "tier": "backup", "enabled": true },
+    { "id": "pl-backup-02", "url": "https://91.92.250.33:443", "tier": "backup", "enabled": true },
+    { "id": "pl-backup-03", "url": "https://79.188.239.45:8443", "tier": "backup", "enabled": true }
+  ]
+}
