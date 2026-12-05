@@ -42,10 +42,13 @@ function requestHeaders(env: BetclicEnv): Headers {
 }
 
 async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): Promise<GrpcFrame[]> {
+  const framed = grpcFrame(payload);
+  const requestBody = new ArrayBuffer(framed.length);
+  new Uint8Array(requestBody).set(framed);
   const response = await fetch(API_BASE + "/" + SERVICE + "/" + method, {
     method: "POST",
     headers: requestHeaders(env),
-    body: grpcFrame(payload),
+    body: requestBody,
     signal: AbortSignal.timeout(15_000),
   });
   const raw = new Uint8Array(await response.arrayBuffer());
