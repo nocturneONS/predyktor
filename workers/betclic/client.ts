@@ -54,7 +54,7 @@ function requestHeaders(env: BetclicEnv): Headers {
   return headers;
 }
 
-async function readGrpcResponse(response: Response): Promise<GrpcFrame[]> {
+export async function readGrpcResponse(response: Response): Promise<GrpcFrame[]> {
   const reader = response.body?.getReader();
   if (!reader) return parseGrpcFrames(new Uint8Array(await response.arrayBuffer()));
 
