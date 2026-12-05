@@ -15,6 +15,14 @@ function competitionLabel(value: string | null): string {
   return "TENNIS";
 }
 
+function assertPrematchStart(startDatetime: string): Date {
+  const scheduledAt = new Date(startDatetime);
+  if (!Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
+    throw new Error("Betclic fixture is not upcoming");
+  }
+  return scheduledAt;
+}
+
 // Betclic ingestion is fail-closed: only an unambiguous existing canonical player may be linked.
 async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string> {
   return resolveCanonicalPlayer(client, { name, provider: "betclic", sourceContext, createIfMissing: false });
@@ -77,11 +85,8 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   if (!fixture?.id || !fixture.home || !fixture.away || fixture.participants.length !== 2) {
     throw new Error("Only two-participant Betclic tennis singles fixtures are supported");
   }
-  // PREMATCH is determined exclusively by the current scheduled start time; protobuf field 6 is live-stream metadata.
-  const scheduledAt = new Date(fixture.startDatetime);
-  if (!Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
-    throw new Error("Betclic fixture is not upcoming");
-  }
+  // PREMATCH is determined exclusively by the exact scheduled start time; protobuf field 6 is live-stream metadata.
+  const scheduledAt = assertPrematchStart(fixture.startDatetime);
   if (!markets.length) throw new Error("Betclic fixture has no normalized markets");
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
@@ -90,6 +95,8 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   const [playerA, playerB] = [homePlayer, awayPlayer].sort();
   const label = competitionLabel(fixture.competitionName);
 
+  // Player resolution can take time; re-check the exact boundary before beginning database writes.
+  assertPrematchStart(fixture.startDatetime);
   const existing = await client.query(
     "SELECT event_id FROM tennis_event_provider_ids WHERE provider='betclic' AND provider_event_id=$1",
     [fixture.id],
@@ -109,6 +116,7 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
     } else if (candidates.rows.length > 1) {
       throw new Error("Betclic fixture matches multiple canonical events; refusing ambiguous event mapping");
     } else {
+      assertPrematchStart(fixture.startDatetime);
       const created = await client.query(
         "INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata) " +
         "VALUES($1,$2,$3,$4,$5,'scheduled',$6::jsonb) RETURNING id",
@@ -119,6 +127,7 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
     }
   }
 
+  assertPrematchStart(fixture.startDatetime);
   const providerEvent = await client.query(
     "INSERT INTO tennis_event_provider_ids " +
     "(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at) " +
@@ -132,6 +141,7 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   );
   const providerEventId = String(providerEvent.rows[0].id);
 
+  assertPrematchStart(fixture.startDatetime);
   await client.query(
     "UPDATE tennis_events SET scheduled_at=$1,tournament_name=COALESCE($2,tournament_name)," +
     "competition_label=COALESCE($3,competition_label),updated_at=now() WHERE id=$4",
@@ -147,6 +157,7 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
     specifiers: market.specifiers,
     raw_payload: market.raw,
   }));
+  assertPrematchStart(fixture.startDatetime);
   const savedMarkets = await client.query(UPSERT_MARKETS_SQL, [providerEventId, JSON.stringify(marketRows)]);
   const marketIds = new Map<string, string>(
     savedMarkets.rows.map((row: Row) => [String(row.provider_market_id), String(row.id)] as [string, string]),
@@ -173,7 +184,7 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
     outcomeRows.map((row) => [String(row.market_id) + ":" + String(row.provider_outcome_id), row]),
   ).values()];
   const history = uniqueOutcomes.length
-    ? await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)])
+    ? (assertPrematchStart(fixture.startDatetime), await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)]))
     : { rowCount: 0 };
 
   return {
