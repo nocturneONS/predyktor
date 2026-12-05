@@ -4,7 +4,7 @@
 
 The first implementation is a read-only Cloudflare Worker in the PREDYKTOR repository. It does not write to NeonDB and is not connected to the production Odds Orchestrator yet.
 
-The implementation ports the gRPC-Web framing, manual protobuf encoding/decoding, and the two MatchService calls used by TapsHTS/betclic-api:
+The implementation ports the gRPC-Web framing, manual protobuf encoding/decoding, and the two MatchService calls used by TapsHTS/betclic-api. Unlike the Python library, the Worker reads the first complete data frame and cancels the long-lived notification stream instead of waiting for the server to close it. The HAR shows a GetMatchWithNotification request remaining open for about 104 seconds, so waiting for response.arrayBuffer() is unsuitable for a scheduled ingestion Worker:
 
 - GetMatchesBySportWithNotifications
 - GetMatchWithNotification
