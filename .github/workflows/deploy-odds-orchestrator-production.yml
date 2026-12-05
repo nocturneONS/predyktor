@@ -6,6 +6,8 @@ on:
     paths:
       - "workers/betfan/**"
       - "workers/odds-orchestrator/**"
+      - "workers/sts/**"
+      - "wrangler.sts.production.toml"
       - "wrangler.betfan.production.toml"
       - "wrangler.odds-orchestrator.toml"
       - ".github/workflows/deploy-odds-orchestrator-production.yml"
@@ -64,6 +66,7 @@ jobs:
           LVBET_SYNC_TOKEN: ${{ secrets.LVBET_SYNC_TOKEN }}
           SUPERBET_SYNC_TOKEN: ${{ secrets.SUPERBET_SYNC_TOKEN }}
           IFORBET_SYNC_TOKEN: ${{ secrets.IFORBET_SYNC_TOKEN }}
+          STS_SYNC_TOKEN: ${{ secrets.STS_SYNC_TOKEN }}
         run: |
           set -euo pipefail
           for name in BETFAN_SYNC_TOKEN EFORTUNA_SYNC_TOKEN LVBET_SYNC_TOKEN SUPERBET_SYNC_TOKEN; do
@@ -75,6 +78,9 @@ jobs:
           printf '%s' "$SUPERBET_SYNC_TOKEN" | npx wrangler secret put SUPERBET_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
           if [ -n "$IFORBET_SYNC_TOKEN" ]; then
             printf '%s' "$IFORBET_SYNC_TOKEN" | npx wrangler secret put IFORBET_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
+          fi
+          if [ -n "$STS_SYNC_TOKEN" ]; then
+            printf '%s' "$STS_SYNC_TOKEN" | npx wrangler secret put STS_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
           fi
       - name: Verify orchestrator safety gate
         run: |
