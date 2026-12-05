@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeFieldString, encodeFieldVarint, encodeVarint } from "./protobuf";
-import { filterPrematch, normalizeBetclicMarkets, parseMatchesResponse, parseMatchMessage } from "./normalization";
+import { classifyMatchTiming, filterPrematch, normalizeBetclicMarkets, parseMatchesResponse, parseMatchMessage } from "./normalization";
 
 function fieldBytes(field: number, data: Uint8Array): Uint8Array {
   return new Uint8Array([...encodeVarint((field << 3) | 2), ...encodeVarint(data.length), ...data]);
@@ -24,7 +24,9 @@ describe("Betclic response normalization", () => {
     expect(parsed?.home).toBe("Player One");
     expect(parsed?.away).toBe("Player Two");
     expect(parsed?.competitionName).toBe("ATP Example");
-    expect(parsed?.isLive).toBeNull();
+    expect(parsed?.isLive).toBe(false);
+    expect(parsed?.liveStream).toBe(true);
+    expect(parsed?.raw.live_stream).toBe(true);
   });
 
   it("parses the match-list wrapper layout", () => {
@@ -88,6 +90,15 @@ describe("Betclic response normalization", () => {
     expect(markets).toHaveLength(1);
     expect(markets[0].specifiers.line).toBe("4.5");
     expect(markets[0].outcomes).toHaveLength(2);
+  });
+
+  it("classifies timing independently from Betclic's live-stream flag", () => {
+    const kickoff = Date.parse("2027-01-01T12:00:00Z");
+    expect(classifyMatchTiming("2027-01-01T12:00:00Z", kickoff - 16 * 60_000)).toBe("upcoming");
+    expect(classifyMatchTiming("2027-01-01T12:00:00Z", kickoff - 14 * 60_000)).toBe("in_play");
+    expect(classifyMatchTiming("2027-01-01T12:00:00Z", kickoff + 2 * 60 * 60_000)).toBe("in_play");
+    expect(classifyMatchTiming("2027-01-01T12:00:00Z", kickoff + 3 * 60 * 60_000)).toBe("past");
+    expect(classifyMatchTiming("not-a-date", kickoff)).toBe("unknown");
   });
 
   it("filters live, past and out-of-horizon matches", () => {
