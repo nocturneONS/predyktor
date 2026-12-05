@@ -100,15 +100,16 @@ export default {
       if (url.pathname === "/preview") {
         const hours = horizon(url.searchParams.get("horizon_hours"));
         const rawId = url.searchParams.get("event_id");
+        const includePast = url.searchParams.get("include_past") === "true";
         const limit = Number(url.searchParams.get("limit") ?? 1);
         if (!Number.isInteger(limit) || limit < 1 || limit > 3) return json({ error: "limit must be 1..3" }, 400);
         let matches;
         if (rawId) {
-          const discovered = await discoverMatches(env, 168);
+          const discovered = await discoverMatches(env, 168, true);
           matches = discovered.matches.filter(match => match.id === rawId);
           if (!matches.length) return json({ service: SERVICE, error: "event_not_found_in_current_tennis_feed", event_id: rawId }, 404);
         } else {
-          matches = (await discoverMatches(env, hours)).matches.slice(0, limit);
+          matches = (await discoverMatches(env, hours, includePast)).matches.slice(0, limit);
         }
 
         const events = [];
