@@ -152,28 +152,45 @@ async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matche
   return parseMatchesResponse(response.frames);
 }
 
+export async function collectPagedMatches<T extends { id: string }>(
+  fetchPage: (offset: number) => Promise<{ matches: T[]; total: number | null }>,
+  pageSize = PAGE_SIZE,
+  maxPages = MAX_PAGES,
+): Promise<{ matches: T[]; pages: number; sourceTotal: number | null; rawMatchCount: number }> {
+  const collected = new Map<string, T>();
+  let sourceTotal: number | null = null;
+  let pages = 0;
+  for (let page = 0; page < maxPages; page++) {
+    const result = await fetchPage(page * pageSize);
+    pages++;
+    if (result.total !== null) sourceTotal = result.total;
+    for (const match of result.matches) collected.set(match.id, match);
+    if (!result.matches.length || result.matches.length < pageSize ||
+        (sourceTotal !== null && collected.size >= sourceTotal)) break;
+  }
+  if (pages === maxPages && sourceTotal !== null && collected.size < sourceTotal) {
+    throw new Error(`Betclic discovery pagination cap reached (${pages} pages, ${collected.size}/${sourceTotal} matches); refusing a partial catalogue`);
+  }
+  return {
+    matches: [...collected.values()],
+    pages,
+    sourceTotal,
+    rawMatchCount: collected.size,
+  };
+}
+
 export async function discoverMatches(
   env: BetclicEnv,
   horizonHours = 8760,
   includePast = false,
 ): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number }> {
-  const collected = new Map<string, BetclicMatch>();
-  let sourceTotal: number | null = null;
-  let pages = 0;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const result = await getMatchesPage(env, page * PAGE_SIZE);
-    pages++;
-    if (result.total !== null) sourceTotal = result.total;
-    for (const match of result.matches) collected.set(match.id, match);
-    if (!result.matches.length || result.matches.length < PAGE_SIZE ||
-        (sourceTotal !== null && collected.size >= sourceTotal)) break;
-  }
-  if (pages === MAX_PAGES && sourceTotal !== null && collected.size < sourceTotal) {
-    throw new Error(`Betclic discovery pagination cap reached (${pages} pages, ${collected.size}/${sourceTotal} matches); refusing a partial catalogue`);
-  }
-  const allMatches = [...collected.values()].sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
+  const collected = await collectPagedMatches((offset) => getMatchesPage(env, offset));
+  const allMatches = collected.matches.sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
   const allowedTourMatches = allMatches.filter(isAllowedTour);
-  return { matches: includePast ? allowedTourMatches : filterPrematch(allowedTourMatches, Date.now(), horizonHours), pages, sourceTotal, rawMatchCount: collected.size };
+  return {
+    ...collected,
+    matches: includePast ? allowedTourMatches : filterPrematch(allowedTourMatches, Date.now(), horizonHours),
+  };
 }
 
 export async function fetchMatchMarkets(
