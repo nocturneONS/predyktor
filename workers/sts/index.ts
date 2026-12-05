@@ -16,7 +16,6 @@ interface Env {
 const SERVICE = "predyktor-sts-ingest";
 const SOCKET_URL = "https://www.sts.pl/sbk/api/sbk";
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
-const ALLOWED_MARKETS = new Set(["259", "262", "265", "268", "271", "274", "282", "285", "293", "299"]);
 const MAX_EVENTS = 5;
 
 function json(data: unknown, status = 200): Response {
