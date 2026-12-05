@@ -30,6 +30,12 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+export function eventPayloadWithoutMarkets(event: Record<string, any>): Record<string, any> {
+  const payload = { ...event };
+  delete payload.games;
+  return payload;
+}
+
 export function shouldRecordOddsHistory(previousOdds: number | null, currentOdds: number | null): boolean {
   return currentOdds !== null && Number.isFinite(currentOdds) && currentOdds > 1
     && (previousOdds === null || !Number.isFinite(previousOdds) || previousOdds !== currentOdds);
@@ -294,8 +300,7 @@ async function persistCatalog(env: Env, rows: any[]) {
               })),
             })),
           ) as Array<{ source: any }>;
-          const eventPayload = { ...event };
-          delete eventPayload.games;
+          const eventPayload = eventPayloadWithoutMarkets(event);
           await client.query(
             `INSERT INTO betfan_catalog_events
              (event_id,category_id,event_name,event_start,event_date,participants,team1,team2,tournament_name,location,raw_payload,first_seen_at,last_seen_at)
