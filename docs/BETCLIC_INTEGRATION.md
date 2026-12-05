@@ -1,55 +1,66 @@
-# Betclic Poland integration — read-only validation stage
+# Betclic Poland integration — staging validated, production writes gated
 
-## Status
+## Current status
 
-The first implementation is a read-only Cloudflare Worker in the PREDYKTOR repository. It does not write to NeonDB and is not connected to the production Odds Orchestrator yet.
+The Betclic PL gRPC-Web client is implemented in TypeScript in `workers/betclic/`. A dedicated staging Worker has successfully reached `offering.begmedia.com`, discovered tennis events, fetched real match details, and decoded Polish market names, selections, and decimal odds.
 
-The implementation ports the gRPC-Web framing, manual protobuf encoding/decoding, and the two MatchService calls used by TapsHTS/betclic-api. Unlike the Python library, the Worker reads the first complete data frame and cancels the long-lived notification stream instead of waiting for the server to close it. The HAR shows a GetMatchWithNotification request remaining open for about 104 seconds, so waiting for response.arrayBuffer() is unsuitable for a scheduled ingestion Worker:
+The first live market probe returned these category results for one ITF singles fixture:
 
-- GetMatchesBySportWithNotifications
-- GetMatchWithNotification
+| Query | Markets | Selections |
+|---|---:|---:|
+| default | 7 | 28 |
+| `ca_ten_rslt` | 4 | 12 |
+| `ca_ten_sts` | 7 | 28 |
+| `ca_ten_gms` | 5 | 34 |
 
-## Poland configuration
+The `ca_ten_top` query duplicated the default bundle, so it is not included in the production request set. Market categories are merged and duplicate markets are deduplicated. Totals and handicaps are split into line-specific markets so that their line can be stored in `specifiers`.
 
-The client uses the Polish site context:
+The live test fixture had already started when it was inspected. The production discovery filter now excludes past-started and live matches; the staging preview can explicitly include past fixtures only for parser diagnostics. No odds were written during these tests.
 
-- API host: offering.begmedia.com
-- Origin and Referer: https://www.betclic.pl
-- x-bg-regulation: PL
-- x-bg-ref-regulator-zone: PL
-- Accept-Language: pl-PL,pl;q=0.9
-- protobuf locale: pl
+## Protocol and Poland configuration
 
-The optional appversion header is not fabricated. It can be supplied through BETCLIC_APP_VERSION after the exact value is confirmed from a successful browser request.
+- API host: `https://offering.begmedia.com`
+- Service: `offering.access.api.MatchService`
+- Methods:
+  - `GetMatchesBySportWithNotifications`
+  - `GetMatchWithNotification`
+- Transport: gRPC-Web with protobuf framing.
+- Origin and Referer: `https://www.betclic.pl`
+- Regulation and regulator zone: `PL`
+- Locale: `pl`
+- Accept-Language: `pl-PL,pl;q=0.9`
+- App version: `10.8.1-0`, confirmed from the successful browser request in the supplied HAR.
 
-## Read-only endpoints
+The Worker reads the first complete gRPC-Web data frame and cancels the long-lived notification stream. The HAR showed a `GetMatchWithNotification` request remaining open for about 104 seconds; waiting for `response.arrayBuffer()` would stall scheduled ingestion.
 
-- GET /health — worker and PL configuration.
-- GET /discover?horizon_hours=48 — paginated tennis match discovery, prematch only.
-- GET /preview?limit=1 — fetches details for up to three discovered matches and tests the default market bundle plus the observed category filters:
-  - ca_ten_rslt
-  - ca_ten_sts
-  - ca_ten_gms
-  - ca_ten_top
+The protobuf decoder supports legacy group wire types as well as compressed gRPC-Web frames. The client also records frame diagnostics in staging previews.
 
-The filter names are treated as opaque API codes. Their exact market semantics have not yet been confirmed.
+## Worker endpoints
 
-The staging Worker is pinned to Cloudflare placement region aws:eu-central-1 and uses the existing PREDYKTOR VPC network binding EGRESS (cf1:network) for outbound HTTP. This tests whether the previous direct Worker egress path was being blocked. This tests whether the previous 403 was caused by the US execution location observed in the first run; the production placement decision is still open.
+- `GET /health` — locale, app version, VPC, database, and write-gate status.
+- `GET /transport` — staging-only outbound connectivity diagnostic.
+- `GET /discover?horizon_hours=48` — paginated singles discovery; upcoming prematch fixtures only.
+- `GET /preview?limit=1` — read-only market preview.
+- `GET /preview?limit=1&include_past=true` — read-only parser validation when the feed has no upcoming fixture.
+- `POST /sync` — implemented, but returns `403 writes_disabled` unless all Worker write flags are explicitly enabled. It also requires a bearer token and Hyperdrive.
 
-## Safety boundary
+The market category codes are treated as opaque API identifiers. The normalized market type IDs are PREDYKTOR-owned semantic identifiers such as `match_winner`, `total_games`, `games_handicap`, `total_sets`, and `exact_set_score`.
 
-- No database binding.
-- No /sync endpoint.
-- No prediction, ML, settlement, or strategy-ledger writes.
-- No Cron Trigger; the existing PREDYKTOR Odds Orchestrator remains the only scheduler.
-- This staging Worker is intentionally separate from production.
+## PREDYKTOR integration and safety
 
-## Acceptance criteria before persistence integration
+- The Betclic adapter writes only odds/event-provider data through the existing canonical tennis event tables.
+- Player resolution uses the shared `resolveCanonicalPlayer` identity layer.
+- It does not touch predictions, ML, settlement, strategy ledger, or dashboard prediction exports.
+- The production Worker config uses the existing Hyperdrive binding and VPC EGRESS network, but has `PROVIDER_MODE=preview`, `WRITE_ENABLED=false`, and `BETCLIC_ENABLED=false`.
+- The central Odds Orchestrator has a Betclic provider block, but `BETCLIC_ENABLED=false`; it will skip Betclic.
+- The staging Worker has no Hyperdrive binding and is configured read-only.
+- No production Betclic Worker deployment or Betclic database write has been performed.
+- The existing central Odds Orchestrator remains the only scheduler.
 
-1. /health confirms PL locale/regulation.
-2. /discover returns a valid event array, or a clear empty feed without a protocol error.
-3. At least one real event can be fetched through GetMatchWithNotification.
-4. Preview shows player names, market labels, selections, and decimal odds for the main winner market.
-5. The same match and market identifiers remain stable across repeated previews.
+## Remaining acceptance checks before enabling production writes
 
-Only after these checks should we add database persistence, provider mapping, and the feature-flagged Odds Orchestrator integration.
+1. Confirm a future prematch fixture appears in `/discover` and is not live.
+2. Confirm merged market IDs and line specifiers remain stable across repeated previews.
+3. Deploy the production Worker in read-only mode and verify `/health` and `/discover`.
+4. Configure the Betclic sync token, then run one explicitly approved bounded write test.
+5. Enable `BETCLIC_ENABLED` in the orchestrator only after the bounded write is verified.
