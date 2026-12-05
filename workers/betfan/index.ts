@@ -282,17 +282,6 @@ async function persistCatalog(env: Env, rows: any[]) {
           const event = row.event;
           const eventName = event.eventName ?? row.names.join(" - ");
           const tournament = row.tournament ?? row.location;
-          await client.query(
-            `INSERT INTO betfan_catalog_events
-             (event_id,category_id,event_name,event_start,event_date,participants,team1,team2,tournament_name,location,raw_payload,first_seen_at,last_seen_at)
-             VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,now(),now())
-             ON CONFLICT(event_id) DO UPDATE SET category_id=EXCLUDED.category_id,event_name=EXCLUDED.event_name,
-             event_start=EXCLUDED.event_start,event_date=EXCLUDED.event_date,participants=EXCLUDED.participants,
-             team1=EXCLUDED.team1,team2=EXCLUDED.team2,tournament_name=COALESCE(EXCLUDED.tournament_name,betfan_catalog_events.tournament_name),
-             location=COALESCE(EXCLUDED.location,betfan_catalog_events.location),raw_payload=EXCLUDED.raw_payload,last_seen_at=now()`,
-            [row.eventId,row.categoryId,eventName,row.start,row.eventDate,JSON.stringify(row.names),row.names[0],row.names[1],tournament,row.location,JSON.stringify(event)],
-          );
-          stats.events_saved++;
           const approvedGames = filterApprovedMarkets(
             (Array.isArray(event.games) ? event.games : []).map((game: any) => ({
               source: game,
@@ -305,6 +294,19 @@ async function persistCatalog(env: Env, rows: any[]) {
               })),
             })),
           ) as Array<{ source: any }>;
+          const eventPayload = { ...event };
+          delete eventPayload.games;
+          await client.query(
+            `INSERT INTO betfan_catalog_events
+             (event_id,category_id,event_name,event_start,event_date,participants,team1,team2,tournament_name,location,raw_payload,first_seen_at,last_seen_at)
+             VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,now(),now())
+             ON CONFLICT(event_id) DO UPDATE SET category_id=EXCLUDED.category_id,event_name=EXCLUDED.event_name,
+             event_start=EXCLUDED.event_start,event_date=EXCLUDED.event_date,participants=EXCLUDED.participants,
+             team1=EXCLUDED.team1,team2=EXCLUDED.team2,tournament_name=COALESCE(EXCLUDED.tournament_name,betfan_catalog_events.tournament_name),
+             location=COALESCE(EXCLUDED.location,betfan_catalog_events.location),raw_payload=EXCLUDED.raw_payload,last_seen_at=now()`,
+            [row.eventId,row.categoryId,eventName,row.start,row.eventDate,JSON.stringify(row.names),row.names[0],row.names[1],tournament,row.location,JSON.stringify(eventPayload)],
+          );
+          stats.events_saved++;
           for (const approved of approvedGames) {
             const game = approved.source;
             const gameId = Number(game.gameId);
