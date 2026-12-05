@@ -58,7 +58,7 @@ export async function readGrpcResponse(response: Response): Promise<GrpcFrame[]>
   const reader = response.body?.getReader();
   if (!reader) return parseGrpcFrames(new Uint8Array(await response.arrayBuffer()));
 
-  let pending = new Uint8Array(0);
+  let pending: Uint8Array = new Uint8Array(0);
   const frames: GrpcFrame[] = [];
   try {
     while (true) {
