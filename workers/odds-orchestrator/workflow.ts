@@ -92,195 +92,16 @@ function compactResult(provider: ProviderName, payload: any): any {
   };
 }
 
-export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: string }> {
-  async run(event: WorkflowEvent<{ source?: string }>, step: WorkflowStep) {
+export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: string; provider: ProviderName }> {
+  async run(event: WorkflowEvent<{ source?: string; provider: ProviderName }>, step: WorkflowStep) {
+    const provider = event.payload?.provider;
+    if (!provider || !["betclic", "betfan", "efortuna", "lvbet", "superbet", "sts"].includes(provider)) {
+      throw new Error("A valid provider is required for an isolated ingestion workflow");
+    }
     const results: ProviderSummary[] = [];
 
-    // BETFAN: odds-only catalogue discovery and persistence; never touch prediction mappings.
-    const betfan: ProviderSummary = { provider: "betfan", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
-    try {
-      const discovery = await step.do("betfan-discovery", {
-        retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
-        timeout: "3 minutes",
-      }, async () => {
-        const payload = await readJson(new URL("/discover", this.env.BETFAN_WORKER_URL).toString());
-        if (!Array.isArray(payload.events) || payload.discovery?.category_failures > 0) throw new Error("BETFAN discovery was incomplete");
-        return payload.events;
-      });
-      betfan.discovered = discovery.length;
-      // Keep each sequential BETFAN detail-fetch batch below the provider Worker request budget.
-      // Five events can exceed the 6-minute worker-to-worker fetch timeout when upstream retries fire.
-      const betfanBatchSize = 3;
-      for (let offset = 0; offset < discovery.length; offset += betfanBatchSize) {
-        const batch = discovery.slice(offset, offset + betfanBatchSize);
-        betfan.batches_attempted++;
-        try {
-          const result = await step.do(`betfan-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "8 minutes" }, async () => {
-            const payload = await writeJsonWithLockRetry(
-              new URL("/odds-sync", this.env.BETFAN_WORKER_URL).toString(),
-              this.env.BETFAN_SYNC_TOKEN,
-              { events: batch },
-              420_000,
-            );
-            if (payload.skipped || payload.prediction_tables_touched !== false || (payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
-              throw new Error("BETFAN detail fetch reported failed or missing events");
-            }
-            return compactResult("betfan", payload);
-          });
-          betfan.batches_succeeded++;
-          console.log(JSON.stringify({ event: "odds_batch_completed", provider: "betfan", offset, result }));
-        } catch (error) {
-          betfan.errors.push(`batch offset ${offset}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-    } catch (error) {
-      betfan.errors.push(`discovery: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    results.push(betfan);
-
-    // eFortuna: discover today's and tomorrow's fixtures, then sync in batches of five.
-    const efortuna: ProviderSummary = { provider: "efortuna", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
-    try {
-      const fixtures = await step.do("efortuna-discovery", {
-        retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
-        timeout: "8 minutes",
-      }, async () => {
-        const payload = await readJson(new URL("/discover?time_filters=today,tomorrow", this.env.EFORTUNA_WORKER_URL).toString(), 480_000);
-        if (!Array.isArray(payload.fixtures) || !Number.isFinite(payload.fixtures_discovered)) throw new Error("eFortuna discovery payload is incomplete");
-        return payload.fixtures;
-      });
-      efortuna.discovered = fixtures.length;
-      for (let offset = 0; offset < fixtures.length; offset += 5) {
-        const batch = fixtures.slice(offset, offset + 5);
-        efortuna.batches_attempted++;
-        try {
-          const result = await step.do(`efortuna-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
-            const payload = await writeJsonWithLockRetry(new URL("/sync", this.env.EFORTUNA_WORKER_URL).toString(), this.env.EFORTUNA_SYNC_TOKEN, { fixtures: batch });
-            if (Array.isArray(payload.errors) && payload.errors.length > 0) throw new Error("eFortuna batch reported fixture errors");
-            return compactResult("efortuna", payload);
-          });
-          efortuna.batches_succeeded++;
-          console.log(JSON.stringify({ event: "odds_batch_completed", provider: "efortuna", offset, result }));
-        } catch (error) {
-          efortuna.errors.push(`batch offset ${offset}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-    } catch (error) {
-      efortuna.errors.push(`discovery: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    results.push(efortuna);
-
-    // LVBet's sync endpoint re-discovers and selects its own slice by offset/limit.
-    const lvbet: ProviderSummary = { provider: "lvbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
-    try {
-      const discovery = await step.do("lvbet-discovery", {
-        retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
-        timeout: "3 minutes",
-      }, async () => {
-        const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.LVBET_WORKER_URL).toString());
-        if (!Number.isFinite(payload.eligible_singles)) throw new Error("LVBet discovery payload is incomplete");
-        return { eligible_singles: Number(payload.eligible_singles) };
-      });
-      lvbet.discovered = discovery.eligible_singles;
-      for (let offset = 0; offset < discovery.eligible_singles; offset += 10) {
-        lvbet.batches_attempted++;
-        try {
-          const result = await step.do(`lvbet-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
-            const url = new URL("/sync?horizon_hours=48&offset=" + offset + "&limit=10", this.env.LVBET_WORKER_URL).toString();
-            const payload = await writeJsonWithLockRetry(url, this.env.LVBET_SYNC_TOKEN);
-            if (payload.skipped) throw new Error("LVBet batch skipped: " + String(payload.skipped));
-            return compactResult("lvbet", payload);
-          });
-          lvbet.batches_succeeded++;
-          console.log(JSON.stringify({ event: "odds_batch_completed", provider: "lvbet", offset, result }));
-        } catch (error) {
-          lvbet.errors.push(`batch offset ${offset}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-    } catch (error) {
-      lvbet.errors.push(`discovery: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    results.push(lvbet);
-
-
-    // Superbet is feature-flagged until its read-only preview and bounded write test are accepted.
-    if (this.env.SUPERBET_ENABLED === "true") {
-    // ATP, WTA, WTA 125 and Challenger prematch singles, including qualifying; never ITF or live.
-    const superbet: ProviderSummary = { provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
-    try {
-      const discovery = await step.do("superbet-discovery", {
-        retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
-        timeout: "3 minutes",
-      }, async () => {
-        const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.SUPERBET_WORKER_URL).toString());
-        if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
-          throw new Error("Superbet discovery payload is incomplete");
-        }
-        return { events: payload.events, eligible_singles: Number(payload.eligible_singles) };
-      });
-      superbet.discovered = discovery.events.length;
-      for (let offset = 0; offset < discovery.events.length; offset += 3) {
-        const batch = discovery.events.slice(offset, offset + 3);
-        superbet.batches_attempted++;
-        try {
-          const result = await step.do("superbet-sync-" + offset, {
-            retries: { limit: 0, delay: "1 second" },
-            timeout: "7 minutes",
-          }, async () => {
-            const payload = await writeJsonWithLockRetry(
-              new URL("/sync", this.env.SUPERBET_WORKER_URL).toString(),
-              this.env.SUPERBET_SYNC_TOKEN,
-              { events: batch },
-            );
-            if (payload.skipped || (Array.isArray(payload.errors) && payload.errors.length > 0)) {
-              throw new Error("Superbet batch did not complete successfully");
-            }
-            return compactResult("superbet", payload);
-          });
-          superbet.batches_succeeded++;
-          console.log(JSON.stringify({ event: "odds_batch_completed", provider: "superbet", offset, result }));
-        } catch (error) {
-          superbet.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
-        }
-      }
-    } catch (error) {
-      superbet.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
-    }
-    results.push(superbet);
-    } else {
-      results.push({ provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
-    }
-
-    // STS: allowlisted tennis categories; runs on every orchestration cycle.
-      const sts: ProviderSummary = { provider: "sts", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
-      try {
-        const discovery = await step.do("sts-discovery", {
-          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, timeout: "3 minutes",
-        }, async () => {
-          const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.STS_WORKER_URL).toString());
-          if (!Array.isArray(payload.events)) throw new Error("STS discovery payload is incomplete");
-          return payload.events;
-        });
-        sts.discovered = discovery.length;
-        for (let offset = 0; offset < discovery.length; offset += 5) {
-          const eventIds = discovery.slice(offset, offset + 5).map((item: any) => String(item.event_id));
-          sts.batches_attempted++;
-          try {
-            await step.do("sts-sync-" + offset, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
-              const payload = await writeJsonWithLockRetry(new URL("/sync", this.env.STS_WORKER_URL).toString(), this.env.STS_SYNC_TOKEN, { event_ids: eventIds });
-              if (payload.error || payload.skipped) throw new Error("STS batch was skipped or rejected");
-              return { events_saved: payload.events_saved, markets_saved: payload.markets_saved, outcomes_saved: payload.outcomes_saved };
-            });
-            sts.batches_succeeded++;
-          } catch (error) {
-            sts.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
-          }
-        }
-      } catch (error) {
-        sts.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
-      }
-      results.push(sts);
-
+    if (event.payload?.provider === "betclic") {
+    // Run Betclic first: the Worker subrequest budget is shared across this workflow execution.
     // BETCLIC PL: prematch-only match and market odds; runs on every orchestration cycle, bounded to 48 hours.
       const betclic: ProviderSummary = { provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
       const token = this.env.BETCLIC_SYNC_TOKEN;
@@ -348,9 +169,214 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         betclic.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
       }
       results.push(betclic);
+    }
+
+
+
+    if (event.payload?.provider === "betfan") {
+    // BETFAN: odds-only catalogue discovery and persistence; never touch prediction mappings.
+    const betfan: ProviderSummary = { provider: "betfan", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
+    try {
+      const discovery = await step.do("betfan-discovery", {
+        retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
+        timeout: "3 minutes",
+      }, async () => {
+        const payload = await readJson(new URL("/discover", this.env.BETFAN_WORKER_URL).toString());
+        if (!Array.isArray(payload.events) || payload.discovery?.category_failures > 0) throw new Error("BETFAN discovery was incomplete");
+        return payload.events;
+      });
+      betfan.discovered = discovery.length;
+      // Keep each sequential BETFAN detail-fetch batch below the provider Worker request budget.
+      // Five events can exceed the 6-minute worker-to-worker fetch timeout when upstream retries fire.
+      const betfanBatchSize = 3;
+      for (let offset = 0; offset < discovery.length; offset += betfanBatchSize) {
+        const batch = discovery.slice(offset, offset + betfanBatchSize);
+        betfan.batches_attempted++;
+        try {
+          const result = await step.do(`betfan-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "8 minutes" }, async () => {
+            const payload = await writeJsonWithLockRetry(
+              new URL("/odds-sync", this.env.BETFAN_WORKER_URL).toString(),
+              this.env.BETFAN_SYNC_TOKEN,
+              { events: batch },
+              420_000,
+            );
+            if (payload.skipped || payload.prediction_tables_touched !== false || (payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
+              throw new Error("BETFAN detail fetch reported failed or missing events");
+            }
+            return compactResult("betfan", payload);
+          });
+          betfan.batches_succeeded++;
+          console.log(JSON.stringify({ event: "odds_batch_completed", provider: "betfan", offset, result }));
+        } catch (error) {
+          betfan.errors.push(`batch offset ${offset}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    } catch (error) {
+      betfan.errors.push(`discovery: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    results.push(betfan);
+    }
+
+
+    if (event.payload?.provider === "efortuna") {
+    // eFortuna: discover today's and tomorrow's fixtures, then sync in batches of five.
+    const efortuna: ProviderSummary = { provider: "efortuna", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
+    try {
+      const fixtures = await step.do("efortuna-discovery", {
+        retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
+        timeout: "8 minutes",
+      }, async () => {
+        const payload = await readJson(new URL("/discover?time_filters=today,tomorrow", this.env.EFORTUNA_WORKER_URL).toString(), 480_000);
+        if (!Array.isArray(payload.fixtures) || !Number.isFinite(payload.fixtures_discovered)) throw new Error("eFortuna discovery payload is incomplete");
+        return payload.fixtures;
+      });
+      efortuna.discovered = fixtures.length;
+      for (let offset = 0; offset < fixtures.length; offset += 5) {
+        const batch = fixtures.slice(offset, offset + 5);
+        efortuna.batches_attempted++;
+        try {
+          const result = await step.do(`efortuna-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
+            const payload = await writeJsonWithLockRetry(new URL("/sync", this.env.EFORTUNA_WORKER_URL).toString(), this.env.EFORTUNA_SYNC_TOKEN, { fixtures: batch });
+            if (Array.isArray(payload.errors) && payload.errors.length > 0) throw new Error("eFortuna batch reported fixture errors");
+            return compactResult("efortuna", payload);
+          });
+          efortuna.batches_succeeded++;
+          console.log(JSON.stringify({ event: "odds_batch_completed", provider: "efortuna", offset, result }));
+        } catch (error) {
+          efortuna.errors.push(`batch offset ${offset}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    } catch (error) {
+      efortuna.errors.push(`discovery: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    results.push(efortuna);
+    }
+
+
+    if (event.payload?.provider === "lvbet") {
+    // LVBet's sync endpoint re-discovers and selects its own slice by offset/limit.
+    const lvbet: ProviderSummary = { provider: "lvbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
+    try {
+      const discovery = await step.do("lvbet-discovery", {
+        retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
+        timeout: "3 minutes",
+      }, async () => {
+        const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.LVBET_WORKER_URL).toString());
+        if (!Number.isFinite(payload.eligible_singles)) throw new Error("LVBet discovery payload is incomplete");
+        return { eligible_singles: Number(payload.eligible_singles) };
+      });
+      lvbet.discovered = discovery.eligible_singles;
+      for (let offset = 0; offset < discovery.eligible_singles; offset += 10) {
+        lvbet.batches_attempted++;
+        try {
+          const result = await step.do(`lvbet-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
+            const url = new URL("/sync?horizon_hours=48&offset=" + offset + "&limit=10", this.env.LVBET_WORKER_URL).toString();
+            const payload = await writeJsonWithLockRetry(url, this.env.LVBET_SYNC_TOKEN);
+            if (payload.skipped) throw new Error("LVBet batch skipped: " + String(payload.skipped));
+            return compactResult("lvbet", payload);
+          });
+          lvbet.batches_succeeded++;
+          console.log(JSON.stringify({ event: "odds_batch_completed", provider: "lvbet", offset, result }));
+        } catch (error) {
+          lvbet.errors.push(`batch offset ${offset}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    } catch (error) {
+      lvbet.errors.push(`discovery: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    results.push(lvbet);
+    }
+
+
+
+    if (event.payload?.provider === "superbet") {
+    // Superbet is feature-flagged until its read-only preview and bounded write test are accepted.
+    if (this.env.SUPERBET_ENABLED === "true") {
+    // ATP, WTA, WTA 125 and Challenger prematch singles, including qualifying; never ITF or live.
+    const superbet: ProviderSummary = { provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
+    try {
+      const discovery = await step.do("superbet-discovery", {
+        retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
+        timeout: "3 minutes",
+      }, async () => {
+        const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.SUPERBET_WORKER_URL).toString());
+        if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
+          throw new Error("Superbet discovery payload is incomplete");
+        }
+        return { events: payload.events, eligible_singles: Number(payload.eligible_singles) };
+      });
+      superbet.discovered = discovery.events.length;
+      for (let offset = 0; offset < discovery.events.length; offset += 3) {
+        const batch = discovery.events.slice(offset, offset + 3);
+        superbet.batches_attempted++;
+        try {
+          const result = await step.do("superbet-sync-" + offset, {
+            retries: { limit: 0, delay: "1 second" },
+            timeout: "7 minutes",
+          }, async () => {
+            const payload = await writeJsonWithLockRetry(
+              new URL("/sync", this.env.SUPERBET_WORKER_URL).toString(),
+              this.env.SUPERBET_SYNC_TOKEN,
+              { events: batch },
+            );
+            if (payload.skipped || (Array.isArray(payload.errors) && payload.errors.length > 0)) {
+              throw new Error("Superbet batch did not complete successfully");
+            }
+            return compactResult("superbet", payload);
+          });
+          superbet.batches_succeeded++;
+          console.log(JSON.stringify({ event: "odds_batch_completed", provider: "superbet", offset, result }));
+        } catch (error) {
+          superbet.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
+        }
+      }
+    } catch (error) {
+      superbet.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
+    }
+    results.push(superbet);
+    } else {
+      results.push({ provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
+    }
+    }
+
+    if (event.payload?.provider === "sts") {
+    // STS: allowlisted tennis categories; runs on every orchestration cycle.
+      const sts: ProviderSummary = { provider: "sts", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
+      try {
+        const discovery = await step.do("sts-discovery", {
+          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, timeout: "3 minutes",
+        }, async () => {
+          const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.STS_WORKER_URL).toString());
+          if (!Array.isArray(payload.events)) throw new Error("STS discovery payload is incomplete");
+          return payload.events;
+        });
+        sts.discovered = discovery.length;
+        for (let offset = 0; offset < discovery.length; offset += 5) {
+          const eventIds = discovery.slice(offset, offset + 5).map((item: any) => String(item.event_id));
+          sts.batches_attempted++;
+          try {
+            await step.do("sts-sync-" + offset, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
+              const payload = await writeJsonWithLockRetry(new URL("/sync", this.env.STS_WORKER_URL).toString(), this.env.STS_SYNC_TOKEN, { event_ids: eventIds });
+              if (payload.error || payload.skipped) throw new Error("STS batch was skipped or rejected");
+              return { events_saved: payload.events_saved, markets_saved: payload.markets_saved, outcomes_saved: payload.outcomes_saved };
+            });
+            sts.batches_succeeded++;
+          } catch (error) {
+            sts.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
+          }
+        }
+      } catch (error) {
+        sts.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
+      }
+      results.push(sts);
+    }
+
+
+
 
     const summary = {
-      workflow: "predyktor-odds-aggregation",
+      workflow: "predyktor-odds-provider-ingestion",
+      provider,
       instance_id: event.instanceId,
       source: event.payload?.source ?? (event.schedule ? "cloudflare-schedule" : "manual"),
       started_at: event.timestamp.toISOString(),

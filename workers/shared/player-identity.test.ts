@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSurnameKey, normalizePlayerIdentityName, resolveCanonicalPlayer, rotations } from "./player-identity";
+import { initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations } from "./player-identity";
 
 describe("shared player identity name matching", () => {
   it("normalizes accents, punctuation and whitespace", () => {
@@ -14,6 +14,21 @@ describe("shared player identity name matching", () => {
     expect(initialSurnameKey(normalizePlayerIdentityName("Falei A."))).toEqual({ initial: "a", surname: "falei" });
     expect(initialSurnameKey(normalizePlayerIdentityName("Oz I."))).toEqual({ initial: "i", surname: "oz" });
     expect(initialSurnameKey(normalizePlayerIdentityName("Coco Gauff"))).toBeNull();
+  });
+
+  it("matches bookmaker surname-initial aliases to the full canonical name", () => {
+    expect(playerNameMatchScore(
+      normalizePlayerIdentityName("Simundza J."),
+      normalizePlayerIdentityName("Josip Simundza"),
+    )).toBe(1);
+    expect(playerNameMatchScore(
+      normalizePlayerIdentityName("Pantaratorn K."),
+      normalizePlayerIdentityName("Kunan Pantaratorn"),
+    )).toBe(1);
+    expect(playerNameMatchScore(
+      normalizePlayerIdentityName("J. Simundza"),
+      normalizePlayerIdentityName("Josip Simundza"),
+    )).toBe(1);
   });
 
   it("generates alternate full-name orders without duplicates", () => {
@@ -40,6 +55,24 @@ describe("strict canonical player resolution", () => {
 
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_aliases"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
+  });
+
+  it("refuses to create an unresolved abbreviated player even when creation is normally allowed", async () => {
+    const calls: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        calls.push(sql);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Simundza J.",
+      provider: "superbet",
+    })).rejects.toThrow(/Refusing to create a provisional superbet player identity/);
+
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
   });
 
