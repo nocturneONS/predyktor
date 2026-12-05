@@ -14,6 +14,7 @@ const MAX_PAGES = 10;
 const MARKET_CODES = ["ca_ten_rslt", "ca_ten_sts", "ca_ten_gms", "ca_ten_top"] as const;
 
 export interface BetclicEnv {
+  EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   BETCLIC_LOCALE?: string;
   BETCLIC_APP_VERSION?: string;
 }
@@ -49,7 +50,7 @@ async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): P
   const framed = grpcFrame(payload);
   const requestBody = new ArrayBuffer(framed.length);
   new Uint8Array(requestBody).set(framed);
-  const response = await fetch(API_BASE + "/" + SERVICE + "/" + method, {
+  const response = await env.EGRESS.fetch(API_BASE + "/" + SERVICE + "/" + method, {
     method: "POST",
     headers: requestHeaders(env),
     body: requestBody,
