@@ -178,7 +178,6 @@ export async function syncFixture(
 export async function syncFixtures(
   client: Client,
   fixtures: Array<{ fixture: StsFixture; markets: StsMarket[] }>,
-,
   lockKey?: readonly [number, number],
 ): Promise<Row[]> {
   const results: Row[] = [];
