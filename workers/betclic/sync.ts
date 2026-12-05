@@ -1,6 +1,7 @@
 import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { filterApprovedMarkets } from "../shared/market-catalogue";
 import type { BetclicMatch, BetclicMarket } from "./normalization";
 
 type Row = Record<string, any>;
@@ -83,6 +84,8 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
     throw new Error("Betclic fixture is not upcoming");
   }
   if (!markets.length) throw new Error("Betclic fixture has no normalized markets");
+markets = filterApprovedMarkets(markets);
+  if (!markets.length) throw new Error("Betclic fixture has no approved catalogue markets");
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
   const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
