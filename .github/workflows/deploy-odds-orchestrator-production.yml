@@ -79,7 +79,7 @@ jobs:
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/health" | tee /tmp/betclic-health.json
           jq -e '.service == "predyktor-betclic-ingest" and .enabled == true and .write_enabled == true and .database_configured == true and .sync_token_configured == true' /tmp/betclic-health.json
           curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" | tee /tmp/betclic-discover.json
-          jq -e '.provider == "betclic" and (.events | type == "array") and (.events | length <= 5)' /tmp/betclic-discover.json
+          jq -e '.provider == "betclic" and (.events | type == "array") and (.events | all(.category_name == "ATP" or .category_name == "WTA" or .category_name == "WTA_125" or .category_name == "CHALLENGER"))' /tmp/betclic-discover.json
       - name: Deploy orchestrator before updating provider tokens
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
