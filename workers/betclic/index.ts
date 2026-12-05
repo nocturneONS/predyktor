@@ -43,6 +43,16 @@ function auth(request: Request, env: Env): boolean {
   return diff === 0;
 }
 
+function inferCategory(value: string | null): string {
+  const name = String(value ?? "").toLowerCase();
+  if (name.includes("challenger")) return "CHALLENGER";
+  if (name.includes("wta 125") || name.includes("125")) return "WTA_125";
+  if (name.startsWith("wta") || name.includes(" wta ")) return "WTA";
+  if (name.startsWith("atp") || name.includes(" atp ")) return "ATP";
+  if (name.includes("itf")) return "ITF";
+  return "TENNIS";
+}
+
 function publicFixture(fixture: BetclicMatch): Row {
   return {
     event_id: fixture.id,
@@ -50,7 +60,7 @@ function publicFixture(fixture: BetclicMatch): Row {
     name: fixture.name,
     home: fixture.home,
     away: fixture.away,
-    category_name: fixture.categoryName,
+    category_name: inferCategory(fixture.competitionName),
     tournament_id: fixture.competitionId,
     tournament_name: fixture.competitionName,
     is_live: fixture.isLive,
