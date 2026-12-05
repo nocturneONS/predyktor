@@ -135,7 +135,7 @@ export default {
         regulation: "PL",
         regulator_zone: "PL",
         app_version: env.BETCLIC_APP_VERSION || "10.8.1-0",
-        enabled: env.BETCLIC_ENABLED === "true",
+        enabled: writesEnabled,
         write_enabled: writesEnabled,
         gateway_vpc_configured: Boolean(env.EGRESS),
         database_configured: Boolean(env.HYPERDRIVE?.connectionString),
