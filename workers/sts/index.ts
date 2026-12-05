@@ -1,7 +1,7 @@
 import { Client } from "pg";
 import {
   classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
-  type Row, type StsFixture, type StsMarket,
+  type StsFixture, type StsMarket,
 } from "./normalization";
 import { syncFixtures } from "./sync";
 
@@ -103,8 +103,7 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
     if (!row) continue;
     const fixture = normalizeStsFixture({ ...row, now: Date.now(), horizonMs: 168 * 3600000 });
     if (!fixture) continue;
-    const marketIds = Object.keys(obj(details.m));
-    if (classifyStsEvent(row.sportId, row.categoryId, marketIds) !== "match") continue;
+    if (classifyStsEvent(row.sportId, row.categoryId) !== "match") continue;
     const markets = parseStsMarkets(details, id).filter(m => ALLOWED_MARKETS.has(m.marketTypeId));
     if (markets.some(m => m.marketTypeId === "259")) result.push({ fixture, markets });
   }
