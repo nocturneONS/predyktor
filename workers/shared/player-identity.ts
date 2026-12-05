@@ -3,7 +3,14 @@ import type { Client } from "pg";
 type Row = Record<string, any>;
 
 export function normalizePlayerIdentityName(value: unknown): string {
-  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+  const latinVariants: Record<string, string> = {
+    "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l",
+    "đ": "dj", "ð": "d", "þ": "th", "ı": "i", "ħ": "h", "ŋ": "n",
+  };
+  return String(value ?? "")
+    .replace(/[ßẞæÆœŒøØłŁđĐðÐþÞıİħĦŋŊ]/g, (char) =>
+      latinVariants[char] ?? latinVariants[char.toLowerCase()] ?? char)
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
