@@ -1,4 +1,5 @@
 import { Client } from "pg";
+import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import {
   normalizeFixture,
   normalizeName,
@@ -473,44 +474,34 @@ async function syncBatch(env: Env, refs: Row[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await client.connect();
-    const lock = await client.query("SELECT pg_try_advisory_lock(20261204, 45) AS locked");
-    if (!lock.rows[0]?.locked) {
-      return { provider: "iforbet", skipped: "another_iforbet_sync_is_running", batch: { requested: refs.length } };
-    }
-    try {
-      const totals = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
-      for (const item of details) {
-        await client.query("BEGIN");
-        try {
-          const row = await syncFixture(client, item.fixture, item.markets);
-          totals.events_saved++;
-          totals.markets_saved += Number(row.markets_saved ?? 0);
-          totals.outcomes_saved += Number(row.outcomes_saved ?? 0);
-          totals.odds_changed += Number(row.odds_changed ?? 0);
-          await client.query("COMMIT");
-        } catch (error) {
-          await client.query("ROLLBACK");
-          throw error;
-        }
+    const totals = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+    for (const item of details) {
+      const locked = await withAdvisoryXactLock(client, 20261204, 45, async () =>
+        syncFixture(client, item.fixture, item.markets));
+      if (!locked.locked) {
+        return { provider: "iforbet", skipped: "another_iforbet_sync_is_running", batch: { requested: refs.length } };
       }
-      const result = {
-        provider: "iforbet",
-        batch: { requested: refs.length, detailed: details.length },
-        market_fetch: {
-          fixtures_requested: refs.length,
-          fixtures_succeeded: details.length,
-          markets: details.reduce((sum, item) => sum + item.markets.length, 0),
-          outcomes: details.reduce((sum, item) => sum + item.markets.reduce((n, market) => n + market.outcomes.length, 0), 0),
-          errors: marketFetchErrors,
-        },
-        persistence: totals,
-        elapsed_ms: Date.now() - started,
-      };
-      console.log(JSON.stringify({ event: "iforbet_sync_completed", ...result }));
-      return result;
-    } finally {
-      await client.query("SELECT pg_advisory_unlock(20261204, 45)");
+      const row = locked.value as Row;
+      totals.events_saved++;
+      totals.markets_saved += Number(row.markets_saved ?? 0);
+      totals.outcomes_saved += Number(row.outcomes_saved ?? 0);
+      totals.odds_changed += Number(row.odds_changed ?? 0);
     }
+    const result = {
+      provider: "iforbet",
+      batch: { requested: refs.length, detailed: details.length },
+      market_fetch: {
+        fixtures_requested: refs.length,
+        fixtures_succeeded: details.length,
+        markets: details.reduce((sum, item) => sum + item.markets.length, 0),
+        outcomes: details.reduce((n, item) => n + item.markets.reduce((m, market) => m + market.outcomes.length, 0), 0),
+        errors: marketFetchErrors,
+      },
+      persistence: totals,
+      elapsed_ms: Date.now() - started,
+    };
+    console.log(JSON.stringify({ event: "iforbet_sync_completed", ...result }));
+    return result;
   } finally {
     await closeDatabaseClient(client, "sync");
   }
