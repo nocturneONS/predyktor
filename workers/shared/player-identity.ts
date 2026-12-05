@@ -55,6 +55,7 @@ export async function resolveCanonicalPlayer(
     providerName?: string | null;
     providerSlug?: string | null;
     sourceContext?: Row;
+    createIfMissing?: boolean;
   },
 ): Promise<string> {
   const name = String(input.name ?? "").trim();
@@ -65,8 +66,10 @@ export async function resolveCanonicalPlayer(
   let playerId: string | null = null;
   if (input.providerPlayerId) {
     const linked = await client.query(
-      "SELECT player_id FROM tennis_player_provider_ids WHERE provider=$1 AND provider_player_id=$2",
-      [provider, String(input.providerPlayerId)],
+      "SELECT pi.player_id FROM tennis_player_provider_ids pi JOIN tennis_players p ON p.id=pi.player_id " +
+      "WHERE pi.provider=$1 AND pi.provider_player_id=$2 " +
+      "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      [provider, String(input.providerPlayerId), input.createIfMissing !== false],
     );
     if (linked.rowCount) playerId = String(linked.rows[0].player_id);
   }
@@ -75,8 +78,10 @@ export async function resolveCanonicalPlayer(
   if (!playerId) {
     const aliases = await candidateIds(
       client,
-      "SELECT DISTINCT player_id FROM tennis_player_aliases WHERE normalized_alias = ANY($1::text[]) AND status='confirmed'",
-      [rotations(normalized)],
+      "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
+      "WHERE a.normalized_alias = ANY($1::text[]) AND a.status='confirmed' " +
+      "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      [rotations(normalized), input.createIfMissing !== false],
     );
     if (aliases.length === 1) playerId = aliases[0];
     else if (aliases.length > 1) ambiguousCandidates = aliases;
@@ -88,8 +93,9 @@ export async function resolveCanonicalPlayer(
       const tokenCandidates = await client.query(
         `SELECT id,normalized_name FROM tennis_players
          WHERE regexp_split_to_array(normalized_name,' ') && $1::text[]
+           AND ($2::boolean OR COALESCE(metadata->>'provisional_identity','false') <> 'true')
          LIMIT 100`,
-        [fullTokens],
+        [fullTokens, input.createIfMissing !== false],
       );
       const matched = tokenCandidates.rows
         .filter((row: Row) => playerNameMatchScore(normalized, String(row.normalized_name)) === 1)
@@ -102,13 +108,19 @@ export async function resolveCanonicalPlayer(
 
   if (!playerId) {
     const exactPlayers = await candidateIds(
-      client, "SELECT id FROM tennis_players WHERE normalized_name=$1", [normalized],
+      client, "SELECT id FROM tennis_players WHERE normalized_name=$1 " +
+        "AND ($2::boolean OR COALESCE(metadata->>'provisional_identity','false') <> 'true')",
+      [normalized, input.createIfMissing !== false],
     );
     if (exactPlayers.length === 1) playerId = exactPlayers[0];
     else if (exactPlayers.length > 1) ambiguousCandidates = exactPlayers;
   }
 
-  if (!playerId) {
+  if (input.createIfMissing === false && ambiguousCandidates.length) {
+    throw new Error(`Refusing ambiguous canonical ${provider} player identity for "${name}"`);
+  }
+
+  if (!playerId && input.createIfMissing !== false) {
     const provisional = await client.query(
       `SELECT id FROM tennis_players
        WHERE normalized_name=$1 AND metadata->>'source'=$2
@@ -117,6 +129,13 @@ export async function resolveCanonicalPlayer(
       [normalized, provider],
     );
     if (provisional.rowCount) playerId = String(provisional.rows[0].id);
+  }
+
+  if (!playerId && input.createIfMissing === false) {
+    const reason = ambiguousCandidates.length
+      ? "ambiguous canonical player match"
+      : "no canonical player match";
+    throw new Error(`Refusing to create a provisional ${provider} player identity for "${name}": ${reason}`);
   }
 
   if (!playerId) {

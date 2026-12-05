@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSurnameKey, normalizePlayerIdentityName, rotations } from "./player-identity";
+import { initialSurnameKey, normalizePlayerIdentityName, resolveCanonicalPlayer, rotations } from "./player-identity";
 
 describe("shared player identity name matching", () => {
   it("normalizes accents, punctuation and whitespace", () => {
@@ -15,5 +15,27 @@ describe("shared player identity name matching", () => {
 
   it("generates alternate full-name orders without duplicates", () => {
     expect(rotations(normalizePlayerIdentityName("Zhang Shuai"))).toEqual(["zhang shuai", "shuai zhang"]);
+  });
+});
+
+
+describe("strict canonical player resolution", () => {
+  it("refuses to create an unknown provider player when createIfMissing is false", async () => {
+    const calls: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        calls.push(sql);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Unknown Betclic Player",
+      provider: "betclic",
+      createIfMissing: false,
+    })).rejects.toThrow(/Refusing to create a provisional betclic player identity/);
+
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_aliases"))).toBe(false);
   });
 });

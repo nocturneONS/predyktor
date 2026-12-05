@@ -1,6 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 
-type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "iforbet" | "sts";
+type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "iforbet" | "sts" | "betclic";
 
 interface Env {
   BETFAN_WORKER_URL: string;
@@ -18,6 +18,9 @@ interface Env {
   STS_WORKER_URL: string;
   STS_SYNC_TOKEN: string;
   STS_ENABLED?: string;
+  BETCLIC_WORKER_URL: string;
+  BETCLIC_SYNC_TOKEN?: string;
+  BETCLIC_ENABLED?: string;
 }
 
 type ProviderSummary = {
@@ -62,6 +65,11 @@ async function writeJson(url: string, token: string, payload?: unknown, timeoutM
 }
 
 function compactResult(provider: ProviderName, payload: any): any {
+  if (provider === "betclic") return {
+    events_saved: payload.events_saved, markets_saved: payload.markets_saved,
+    outcomes_saved: payload.outcomes_saved, odds_changed: payload.odds_changed,
+    prediction_tables_touched: payload.prediction_tables_touched,
+  };
   if (provider === "betfan") return {
     batch: payload.batch, detail_fetch: payload.detail_fetch,
     catalog_persistence: payload.catalog_persistence,
@@ -306,6 +314,57 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       results.push(sts);
     } else {
       results.push({ provider: "sts", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
+    }
+
+
+    // BETCLIC PL: prematch-only odds ingestion; disabled until an approved bounded write test.
+    if (this.env.BETCLIC_ENABLED === "true") {
+      const betclic: ProviderSummary = { provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [] };
+      const token = this.env.BETCLIC_SYNC_TOKEN;
+      if (!token) {
+        betclic.errors.push("BETCLIC_SYNC_TOKEN is not configured");
+      } else try {
+        const discovery = await step.do("betclic-discovery", {
+          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
+          timeout: "3 minutes",
+        }, async () => {
+          const payload = await readJson(new URL("/discover?horizon_hours=48", this.env.BETCLIC_WORKER_URL).toString());
+          if (!Array.isArray(payload.events) || !Number.isFinite(payload.eligible_singles)) {
+            throw new Error("Betclic discovery payload is incomplete");
+          }
+          return payload.events;
+        });
+        betclic.discovered = discovery.length;
+        for (let offset = 0; offset < discovery.length; offset += 5) {
+          const eventIds = discovery.slice(offset, offset + 5).map((item: any) => String(item.event_id));
+          betclic.batches_attempted++;
+          try {
+            const result = await step.do("betclic-sync-" + offset, {
+              retries: { limit: 0, delay: "1 second" },
+              timeout: "7 minutes",
+            }, async () => {
+              const payload = await writeJson(
+                new URL("/sync", this.env.BETCLIC_WORKER_URL).toString(),
+                token,
+                { event_ids: eventIds },
+              );
+              if (payload.error || payload.skipped || payload.prediction_tables_touched !== false) {
+                throw new Error("Betclic batch was skipped, rejected, or touched prediction tables");
+              }
+              return compactResult("betclic", payload);
+            });
+            betclic.batches_succeeded++;
+            console.log(JSON.stringify({ event: "odds_batch_completed", provider: "betclic", offset, result }));
+          } catch (error) {
+            betclic.errors.push("batch offset " + offset + ": " + (error instanceof Error ? error.message : String(error)));
+          }
+        }
+      } catch (error) {
+        betclic.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
+      }
+      results.push(betclic);
+    } else {
+      results.push({ provider: "betclic", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
     }
 
     const summary = {
