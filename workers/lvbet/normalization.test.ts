@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   collectGroupIds,
   isUpcomingFixture,
+  isAllowedLvbetCompetition,
   matchRejectionReasons,
   normalizeMatch,
   parseMarkets,
@@ -54,6 +55,16 @@ describe("LVBet response normalization", () => {
     expect(reasons).toContain("not_prematch");
     expect(reasons).toContain("live");
     expect(reasons).toContain("status_not_open");
+  });
+
+  it("allows only ATP, WTA, WTA 125 and Challenger groups", () => {
+    expect(isAllowedLvbetCompetition("Challenger", "Nonthaburi")).toBe(true);
+    expect(isAllowedLvbetCompetition("Grecja", "ATP Challenger Hersonissos - korty twarde")).toBe(true);
+    expect(isAllowedLvbetCompetition("Ekwador", "WTA Quito - korty ziemne")).toBe(true);
+    expect(isAllowedLvbetCompetition("WTA 125", "Quito")).toBe(true);
+    expect(isAllowedLvbetCompetition("ITF", "Barueri")).toBe(false);
+    expect(isAllowedLvbetCompetition("UTR", "UTR Pro Tennis Series")).toBe(false);
+    expect(isAllowedLvbetCompetition("Grecja", "Hersonissos")).toBe(false);
   });
 
   it("filters fixtures by a future horizon", () => {
