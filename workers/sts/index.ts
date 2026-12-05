@@ -1,0 +1,153 @@
+import { Client } from "pg";
+import {
+  classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
+  type Row, type StsFixture, type StsMarket,
+} from "./normalization";
+import { syncFixtures } from "./sync";
+
+interface Env {
+  HYPERDRIVE: { connectionString: string };
+  EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
+  PROVIDER_MODE?: string;
+  WRITE_ENABLED?: string;
+  SYNC_TOKEN?: string;
+  STS_ENABLED?: string;
+}
+const SERVICE = "predyktor-sts-ingest";
+const SOCKET_URL = "https://www.sts.pl/sbk/api/sbk";
+const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+const ALLOWED_MARKETS = new Set(["259", "262", "265", "268", "271", "274", "282", "285", "293", "299"]);
+const MAX_EVENTS = 5;
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+}
+function obj(v: unknown): Row { return v && typeof v === "object" && !Array.isArray(v) ? v as Row : {}; }
+function auth(request: Request, env: Env): boolean {
+  const expected = env.SYNC_TOKEN ?? "";
+  const supplied = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!expected || supplied.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
+  return diff === 0;
+}
+async function socketCapture(env: Env, subscription: unknown, idleMs = 1800): Promise<{ frames: Row[]; status: number }> {
+  const response = await env.EGRESS.fetch(SOCKET_URL, {
+    headers: { Upgrade: "websocket", Origin: "https://www.sts.pl", Pragma: "no-cache", "Sec-GPC": "1", "User-Agent": USER_AGENT },
+    signal: AbortSignal.timeout(15000),
+  });
+  const socket = response.webSocket;
+  if (!socket) throw new Error("STS WebSocket upgrade failed: HTTP " + response.status);
+  socket.accept();
+  const frames: Row[] = [];
+  let done!: () => void;
+  const completed = new Promise<void>(resolve => { done = resolve; });
+  let timer: ReturnType<typeof setTimeout>;
+  const finish = () => { clearTimeout(timer); done(); };
+  timer = setTimeout(finish, 10000);
+  socket.addEventListener("message", event => {
+    void (async () => {
+      let raw = "";
+      if (typeof event.data === "string") raw = event.data;
+      else if (event.data instanceof ArrayBuffer) raw = new TextDecoder().decode(event.data);
+      else if (event.data instanceof Blob) raw = await event.data.text();
+      for (const line of raw.split("\n").map(x => x.trim()).filter(Boolean)) {
+        try { const parsed = JSON.parse(line); if (parsed && typeof parsed === "object") frames.push(parsed); } catch { /* ignore non-JSON keepalive */ }
+      }
+      clearTimeout(timer);
+      timer = setTimeout(finish, idleMs);
+    })();
+  });
+  socket.addEventListener("close", finish);
+  socket.addEventListener("error", finish);
+  try {
+    socket.send(JSON.stringify(subscription));
+    await completed;
+  } finally {
+    try { if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) socket.close(1000, "capture complete"); } catch { /* already closed */ }
+  }
+  return { frames, status: response.status };
+}
+function mergeDetailFrames(frames: Row[]): Row {
+  const merged: Row = { m: {}, P: {} };
+  for (const frame of frames) {
+    Object.assign(merged.m, obj(frame.m));
+    Object.assign(merged.P, obj(frame.P));
+  }
+  return merged;
+}
+async function discover(env: Env, horizonHours = 48): Promise<StsFixture[]> {
+  const capture = await socketCapture(env, { t: 1, u: [{ s: "i_pl", n: 0 }] }, 1200);
+  const now = Date.now();
+  const horizonMs = Math.max(1, Math.min(168, horizonHours)) * 3600000;
+  const fixtures = new Map<string, StsFixture>();
+  for (const frame of capture.frames) {
+    for (const row of parseStsIndexFrame(frame)) {
+      const fixture = normalizeStsFixture({ ...row, now, horizonMs });
+      if (fixture) fixtures.set(fixture.id, fixture);
+    }
+  }
+  return [...fixtures.values()].sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
+}
+async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixture: StsFixture; markets: StsMarket[] }>> {
+  if (!eventIds.length || eventIds.length > MAX_EVENTS) throw new Error("event_ids must contain 1 to 5 IDs");
+  if (eventIds.some(id => !/^f\d{5,}$/.test(id))) throw new Error("Invalid STS event ID");
+  const subscription = { t: 1, u: eventIds.map(id => ({ s: "f_" + id + "_pl", n: 0 })) };
+  const capture = await socketCapture(env, subscription, 1300);
+  const details = mergeDetailFrames(capture.frames);
+  const indexCapture = await socketCapture(env, { t: 1, u: [{ s: "i_pl", n: 0 }] }, 900);
+  const indexRows = indexCapture.frames.flatMap(frame => parseStsIndexFrame(frame));
+  const result: Array<{ fixture: StsFixture; markets: StsMarket[] }> = [];
+  for (const id of eventIds) {
+    const row = indexRows.find(x => x.eventId === id);
+    if (!row) continue;
+    const fixture = normalizeStsFixture({ ...row, now: Date.now(), horizonMs: 168 * 3600000 });
+    if (!fixture) continue;
+    const marketIds = Object.keys(obj(details.m));
+    if (classifyStsEvent(row.sportId, row.categoryId, marketIds) !== "match") continue;
+    const markets = parseStsMarkets(details, id).filter(m => ALLOWED_MARKETS.has(m.marketTypeId));
+    if (markets.some(m => m.marketTypeId === "259")) result.push({ fixture, markets });
+  }
+  return result;
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/health") {
+      return json({ service: SERVICE, provider: "sts", status: "ok", enabled: env.STS_ENABLED === "true", write_enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", gateway_vpc_configured: Boolean(env.EGRESS), database_configured: Boolean(env.HYPERDRIVE?.connectionString), sync_token_configured: Boolean(env.SYNC_TOKEN), categories: { "2": "ATP", "5": "WTA", "70": "CHALLENGER", "868": "WTA_125" } });
+    }
+    if (url.pathname === "/discover" && request.method === "GET") {
+      try {
+        const events = await discover(env, Number(url.searchParams.get("horizon_hours") ?? 48));
+        return json({ provider: "sts", discovered: events.length, events: events.map(f => ({ event_id: f.id, start: f.startDatetime, name: f.name, home: f.home, away: f.away, category_id: f.categoryId, category_name: f.categoryName, tournament_id: f.tournamentId, tournament_name: f.tournamentName })) });
+      } catch (error) { return json({ error: error instanceof Error ? error.message : String(error) }, 502); }
+    }
+    if ((url.pathname === "/preview" || url.pathname === "/sync") && request.method === "POST") {
+      if (!auth(request, env)) return json({ error: "unauthorized" }, 401);
+      let body: Row = {};
+      try { body = obj(await request.json()); } catch { return json({ error: "invalid_json" }, 400); }
+      const ids = Array.isArray(body.event_ids) ? body.event_ids.map(String) : [];
+      if (url.pathname === "/sync" && (env.STS_ENABLED !== "true" || env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true")) return json({ error: "writes_disabled", provider: "sts" }, 403);
+      try {
+        const discovered = ids.length ? ids : (await discover(env, 48)).slice(0, MAX_EVENTS).map(f => f.id);
+        const details = await fetchDetails(env, discovered.slice(0, MAX_EVENTS));
+        const preview = details.map(x => ({ event_id: x.fixture.id, event_name: x.fixture.name, category: x.fixture.categoryName, tournament: x.fixture.tournamentName, markets: x.markets.map(m => ({ id: m.marketTypeId, name: m.name, outcomes: m.outcomes.map(o => ({ name: o.name, odds: o.odds })) })) }));
+        if (url.pathname === "/preview") return json({ provider: "sts", preview_only: true, events: preview, writes_performed: false });
+        if (!details.length) return json({ provider: "sts", skipped: "no_valid_match_details", events_saved: 0, markets_saved: 0, outcomes_saved: 0 });
+        const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+        await client.connect();
+        try {
+          const lock = await client.query("SELECT pg_try_advisory_lock(20261205, 73) AS locked");
+          if (!lock.rows[0]?.locked) return json({ provider: "sts", skipped: "sync_lock_busy" }, 409);
+          try {
+            const results = await syncFixtures(client, details);
+            return json({ provider: "sts", events_saved: results.length, markets_saved: results.reduce((n, r) => n + Number(r.markets_saved || 0), 0), outcomes_saved: results.reduce((n, r) => n + Number(r.outcomes_saved || 0), 0), odds_changed: results.reduce((n, r) => n + Number(r.odds_changed || 0), 0), results });
+          } finally { await client.query("SELECT pg_advisory_unlock(20261205, 73)"); }
+        } finally { await client.end(); }
+      } catch (error) { return json({ error: error instanceof Error ? error.message : String(error), provider: "sts" }, 502); }
+    }
+    return json({ error: "not_found", service: SERVICE }, 404);
+  },
+  async scheduled(): Promise<void> { /* Central odds orchestrator is the only scheduler. */ },
+};
