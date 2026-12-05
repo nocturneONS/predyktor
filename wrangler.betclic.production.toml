@@ -1,0 +1,35 @@
+name = "predyktor-betclic-ingest-prod"
+main = "workers/betclic/index.ts"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "16702b5fd9fa453693895cdb3b3e0a29"
+
+[vars]
+BETCLIC_LOCALE = "pl"
+BETCLIC_APP_VERSION = "10.8.1-0"
+PROVIDER_MODE = "preview"
+WRITE_ENABLED = "false"
+BETCLIC_ENABLED = "false"
+BETCLIC_DIAGNOSTICS = "false"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
