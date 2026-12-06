@@ -153,6 +153,7 @@ export type MarketCatalogueSummary = {
   outcomes_received: number;
   outcomes_approved: number;
   outcomes_rejected: number;
+  total_games_odds_band: { min: number; max: number };
   rejected_by_reason: Record<string, number>;
   by_kind: Record<ApprovedMarketKind, MarketCatalogueKindSummary>;
 };
@@ -168,7 +169,7 @@ function emptyKindSummary(): MarketCatalogueKindSummary {
   return { received: 0, approved: 0, rejected: 0, outcomes_received: 0, outcomes_approved: 0 };
 }
 
-export function emptyMarketCatalogueSummary(): MarketCatalogueSummary {
+export function emptyMarketCatalogueSummary(options: MarketCatalogueOptions = {}): MarketCatalogueSummary {
   return {
     received: 0,
     approved: 0,
@@ -177,6 +178,10 @@ export function emptyMarketCatalogueSummary(): MarketCatalogueSummary {
     outcomes_received: 0,
     outcomes_approved: 0,
     outcomes_rejected: 0,
+    total_games_odds_band: {
+      min: options.minTotalGamesOdds ?? DEFAULT_MIN_TOTAL_GAMES_ODDS,
+      max: options.maxTotalGamesOdds ?? DEFAULT_MAX_TOTAL_GAMES_ODDS,
+    },
     rejected_by_reason: {},
     by_kind: {
       match_winner: emptyKindSummary(),
@@ -192,7 +197,7 @@ export function summarizeMarketCatalogue(
   markets: MarketLike[],
   options: MarketCatalogueOptions = {},
 ): MarketCatalogueSummary {
-  const summary = emptyMarketCatalogueSummary();
+  const summary = emptyMarketCatalogueSummary(options);
   for (const market of Array.isArray(markets) ? markets : []) {
     const outcomeCount = Array.isArray(market?.outcomes) ? market.outcomes.length : 0;
     const kind = classify(market);
@@ -236,6 +241,7 @@ export function mergeMarketCatalogueSummaries(
   summaries: Array<MarketCatalogueSummary | null | undefined>,
 ): MarketCatalogueSummary {
   const merged = emptyMarketCatalogueSummary();
+  let oddsBandInitialized = false;
   for (const item of summaries) {
     if (!item) continue;
     merged.received += item.received;
@@ -244,6 +250,10 @@ export function mergeMarketCatalogueSummaries(
     merged.unrecognized += item.unrecognized;
     merged.outcomes_received += item.outcomes_received;
     merged.outcomes_approved += item.outcomes_approved;
+    if (!oddsBandInitialized && item.total_games_odds_band) {
+      merged.total_games_odds_band = { ...item.total_games_odds_band };
+      oddsBandInitialized = true;
+    }
     for (const [reason, count] of Object.entries(item.rejected_by_reason ?? {})) {
       merged.rejected_by_reason[reason] = (merged.rejected_by_reason[reason] ?? 0) + count;
     }
