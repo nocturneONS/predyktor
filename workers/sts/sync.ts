@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets } from "../shared/market-catalogue";
+import { filterApprovedMarkets, summarizeMarketCatalogue } from "../shared/market-catalogue";
 import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
 type Row = Record<string, any>;
@@ -74,6 +74,7 @@ export async function syncFixture(
     throw new Error("Only two-participant STS singles fixtures are supported");
   }
   const scheduledAt = new Date(fixture.startDatetime);
+const marketDiagnostics = summarizeMarketCatalogue(markets);
 markets = filterApprovedMarkets(markets);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("STS fixture has invalid date");
 
@@ -171,6 +172,8 @@ markets = filterApprovedMarkets(markets);
     provider: "sts",
     provider_event_id: fixture.id,
     event_id: eventId,
+    market_diagnostics: marketDiagnostics,
+
     markets_saved: marketRows.length,
     outcomes_saved: uniqueOutcomes.length,
     odds_changed: Number(history.rowCount ?? 0),
