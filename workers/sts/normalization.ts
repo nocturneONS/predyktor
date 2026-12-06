@@ -105,7 +105,7 @@ export function normalizeStsFixture(input: {
   if (startMs <= now || startMs > now + horizon) return null;
   const tournament = object(input.tournament);
   const tournamentName = text(first(tournament.n, tournament.name, tournament.t, event.tournament_name, categoryName));
-  if (/(^|\\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\\b|$)/i.test(tournamentName)) return null;
+  if (/(^|\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\b|$)/i.test(tournamentName)) return null;
   return {
     id, startDatetime, name: home && away ? home + " - " + away : "", participants: home && away ? [home, away] : [], home, away,
     categoryId, categoryName, tournamentId: text(input.tournamentId), tournamentName, raw: event,
