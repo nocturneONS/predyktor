@@ -107,3 +107,105 @@ Uruchomienie z GitHub Actions jest dostępne przez workflow
 `.github/workflows/efortuna-fixture-refresh.yml` (Run workflow → podaj
 `fixture_slug`, opcjonalnie `source_url`). Workflow zapisuje kursy i historię
 do wspólnych tabel TENIS; nie publikuje jeszcze osobnego eksportu frontendu.
+
+
+## Reguły ciągłe — obowiązują przy każdym imporcie i odświeżeniu
+
+Powyższe zasady nie są procedurą jednorazowego backfillu. Są niezmiennikami rejestru,
+które muszą być zachowane przez każdy adapter providera, synchronizację wydarzeń,
+odświeżenie kursów, pipeline predykcyjny i każdą przyszłą migrację:
+
+1. **Jeden aktywny profil kanoniczny na rozpoznaną osobę.** Profile po scaleniu
+   pozostają jako tombstones z `merged_into_player_id`; nie mogą być wybierane
+   przez resolver ani ponownie otrzymywać nowych ID providera.
+2. **Pełny zestaw tokenów jest niezależny od kolejności.** Każdy token i jego
+   krotność muszą się zgadzać. Inicjały, skróty, podobieństwo tekstowe i częściowe
+   nazwiska mogą generować kandydatów do przeglądu, ale nigdy automatyczne linki.
+3. **Wiele profili o tym samym podpisie oznacza konflikt.** Resolver nie wybiera
+   najstarszego, pierwszego ani najbardziej podobnego profilu. Zwraca konflikt
+   i blokuje predykcję do czasu jawnego rozstrzygnięcia.
+4. **Nowe źródła korzystają z tego samego resolvera.** Nie wolno implementować
+   osobnego, luźniejszego dopasowania w adapterze konkretnego bukmachera.
+5. **Każde powiązanie archiwalne ma namespace źródła i touru.** Surowy
+   archive ID bez kontekstu nie jest globalną tożsamością. Sezon i plik pozostają
+   w dowodzie wystąpienia, natomiast provider ID jest mapowany w stabilnym
+   namespace źródło/tour, aby identyczne ID ATP i WTA nie kolidowały.
+6. **Brak danych jest potwierdzany tylko kompletnym skanem.** Nieczytelny,
+   brakujący lub nieznany plik uniemożliwia status `NOT_FOUND_IN_ARCHIVE`.
+7. **Scalanie jest transakcyjne i audytowalne.** Przed zmianą system sprawdza
+   wszystkie klucze obce, kolizje identyfikatorów providerów i mecze, które
+   po zmianie stałyby się meczami zawodnika z samym sobą. Wszystkie referencje
+   są przepinane w jednej transakcji; profil źródłowy pozostaje tombstone.
+8. **Scalenie wymaga niezależnych dowodów.** Zgodność nazw nie wystarcza.
+   Operacja wymaga jawnego zatwierdzenia przez człowieka, wskazania dokładnych
+   UUID profilu pozostającego i scalonego oraz co najmniej dwóch niezależnych klas
+   dowodów z referencjami (np. oficjalny profil i data urodzenia). Approval jest
+   związany z konkretną parą UUID i nie może być użyty dla innej pary. Brak
+   dowodów oznacza tylko raport dry-run.
+9. **Testy są częścią każdej zmiany.** CI uruchamia testy resolvera, audytu CSV
+   i mechanizmu scalania dla zmian w rejestrze, migracjach i pipeline.
+
+### Trwałe scalanie duplikatów
+
+`src/player_identity_merge.py` udostępnia:
+- `plan_player_identity_merge` — read-only preflight, wykrywa konflikty i
+  dynamicznie odczytuje wszystkie pojedyncze klucze obce do `tennis_players.id`;
+- `merge_player_identity` — domyślnie wyłącznie dry-run; zapis wymaga
+  `apply=True` i obiektu zatwierdzenia z dowodami;
+- `scripts/merge_player_identities.py` — CLI dla pojedynczej pary; domyślnie
+  wykonuje podgląd, a zapis wymaga jawnych flag `--apply` i `--approval-json`;
+- `scripts/preview_player_identity_merges.py` — read-only preflight wszystkich
+  kandydatów z pliku JSON, bez możliwości wykonania zapisu.
+
+Scalenie nigdy nie usuwa profilu źródłowego. Przenosi powiązania dostawców,
+aliasy i referencje wydarzeń, aktualizuje kolejkę weryfikacji, zachowuje
+uzupełniające się dane profilu i zapisuje pełny ślad w
+`tennis_player_identity_merges`. Jeśli nie da się bezpiecznie przenieść
+wszystkich referencji, cała transakcja musi zostać wycofana.
+
+### Kandydaci z audytu 6 grudnia 2026
+
+Poniższe pary są **kandydatami do weryfikacji**, a nie automatycznymi instrukcjami
+scalenia:
+- Brandon Perez / Perez Brandon — archive ID `P0D4`
+- Karan Singh / Singh Karan — archive ID `S0RI`
+- Leonardo Rossi / Rossi Leonardo — archive ID `R0H6`
+- Pavel Lagutin / Lagutin Pavel — archive ID `L0N0`
+
+Każda para wymaga sprawdzenia niezależnych identyfikatorów lub wiarygodnych
+danych biograficznych. Dopiero po uzupełnieniu dowodów można przygotować plik
+approval JSON i uruchomić kontrolowany merge. Nie wykonujemy scalenia wyłącznie
+na podstawie kolejności imion i nazwisk.
+
+
+Przykładowy plik zatwierdzenia (wartości dowodów muszą pochodzić z rzeczywistej
+weryfikacji, nie z samej zgodności nazw):
+
+```json
+{
+  "reviewer": "reviewer-id",
+  "reason": "Identity confirmed from independent authoritative records",
+  "survivor_player_id": "UUID-OF-CANONICAL-PROFILE",
+  "merged_player_id": "UUID-OF-DUPLICATE-PROFILE",
+  "evidence": [
+    {
+      "kind": "official_player_profile",
+      "reference": "URL-TO-OFFICIAL-PROFILE"
+    },
+    {
+      "kind": "birth_date",
+      "reference": "SOURCE-AND-VERIFIED-DATE"
+    }
+  ]
+}
+```
+
+Podgląd bez zmian:
+`python scripts/merge_player_identities.py --survivor UUID_A --duplicate UUID_B`
+
+Zapis jest osobną, świadomą operacją:
+`python scripts/merge_player_identities.py --survivor UUID_A --duplicate UUID_B --approval-json approval.json --apply`
+
+
+Zbiorczy podgląd czterech kandydatów z audytu (po zastosowaniu migracji):
+`python scripts/preview_player_identity_merges.py --candidate-file reports/player-identity-merge-candidates.json`

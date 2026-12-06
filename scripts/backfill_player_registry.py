@@ -21,6 +21,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from src.player_registry import upsert_player
+from src.archive_presence_audit import audit_player_presence, scan_archive_csvs
 
 ARCHIVE_DIRS = ("ATP", "WTA", "Challanger", "Qualify")
 LOG = logging.getLogger("predyktor.player_registry.backfill")
@@ -72,7 +73,10 @@ def collect_archive_players() -> tuple[dict[str, dict], dict[str, dict[str, set[
                             if not player_id or not name:
                                 continue
                             normalized = normalize_name(name)
-                            item = players.setdefault(player_id, {
+                            archive_key = f"{tours[0]}:{player_id}"
+                            item = players.setdefault(archive_key, {
+                                "archive_player_id": player_id,
+                                "tour": tours[0],
                                 "name": name, "normalized_names": set(),
                                 "country_code": None, "handedness": None,
                                 "height_cm": None, "sources": set(),
@@ -148,20 +152,29 @@ def _safe_json(value: Any) -> Any:
 def load_registry_snapshot(conn) -> dict:
     with conn.cursor() as cur:
         cur.execute("""
-            SELECT id::text AS id, display_name, normalized_name, metadata
+            SELECT id::text AS id, display_name, normalized_name,
+                   birth_date::text AS birth_date, country_code, handedness,
+                   height_cm, profile_url, is_verified, metadata
             FROM tennis_players
+            WHERE to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
         """)
         players = cur.fetchall()
         cur.execute("""
-            SELECT player_id::text AS player_id, provider_player_id
-            FROM tennis_player_provider_ids
-            WHERE provider='predyktor_archive'
+            SELECT pi.player_id::text AS player_id, pi.provider,
+                   pi.provider_player_id
+            FROM tennis_player_provider_ids pi
+            JOIN tennis_players p ON p.id=pi.player_id
+            WHERE (pi.provider='predyktor_archive'
+                   OR pi.provider LIKE 'predyktor_archive:%')
+              AND to_jsonb(p)->>'merged_into_player_id' IS NULL
         """)
         provider_ids = cur.fetchall()
         cur.execute("""
-            SELECT player_id::text AS player_id, alias, normalized_alias,
-                   alias_type, confidence, status
-            FROM tennis_player_aliases
+            SELECT a.player_id::text AS player_id, a.alias, a.normalized_alias,
+                   a.alias_type, a.confidence, a.status
+            FROM tennis_player_aliases a
+            JOIN tennis_players p ON p.id=a.player_id
+            WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
         """)
         aliases = cur.fetchall()
         cur.execute("""
@@ -180,12 +193,13 @@ def load_registry_snapshot(conn) -> dict:
         active_events = cur.fetchall()
 
     player_by_id = {row["id"]: row for row in players}
-    provider_by_id: dict[str, set[str]] = defaultdict(set)
-    archive_id_to_players: dict[str, set[str]] = defaultdict(set)
+    provider_by_id: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    archive_id_to_players: dict[tuple[str, str], set[str]] = defaultdict(set)
     for row in provider_ids:
+        provider = str(row["provider"])
         provider_id = str(row["provider_player_id"])
-        provider_by_id[row["player_id"]].add(provider_id)
-        archive_id_to_players[provider_id].add(row["player_id"])
+        provider_by_id[row["player_id"]].add((provider, provider_id))
+        archive_id_to_players[(provider, provider_id)].add(row["player_id"])
 
     aliases_by_player: dict[str, list[dict]] = defaultdict(list)
     for row in aliases:
@@ -207,7 +221,19 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
     players_by_id = snapshot["player_by_id"]
     aliases_by_player = snapshot["aliases_by_player"]
 
-    direct = sorted(snapshot["archive_id_to_players"].get(archive_id, set()))
+    tour = str(item.get("tour") or "ATP")
+    archive_id = str(item.get("archive_player_id") or archive_id)
+    namespace = f"predyktor_archive:{tour}"
+    direct = sorted(snapshot["archive_id_to_players"].get((namespace, archive_id), set()))
+    legacy_direct = snapshot["archive_id_to_players"].get(("predyktor_archive", archive_id), set())
+    signature = exact_name_token_signature(name)
+    verified_legacy = {
+        owner_id for owner_id in legacy_direct
+        if signature and exact_name_token_signature(
+            players_by_id.get(owner_id, {}).get("normalized_name") or ""
+        ) == signature
+    }
+    direct = sorted(set(direct) | verified_legacy)
     if len(direct) == 1:
         linked_player = players_by_id.get(direct[0])
         if linked_player and not _has_initial(linked_player.get("normalized_name") or ""):
@@ -222,43 +248,46 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
     initial_key = _initial_surname_key(name)
     if initial_key:
         initial, surname = initial_key
+        full_tokens = surname.split()
         for player in snapshot["players"]:
             parts = normalize_name(player.get("normalized_name") or "").split()
-            if len(parts) >= 2 and parts[-1] == surname and parts[0][:1] == initial:
+            remaining = list(parts)
+            for token in full_tokens:
+                if token in remaining:
+                    remaining.remove(token)
+                else:
+                    remaining = []
+                    break
+            if remaining and any(token.startswith(initial) for token in remaining):
                 candidates.add(player["id"])
-        if len(candidates) == 1:
-            player_id = next(iter(candidates))
-            return {"status": "would_link", "method": "initial_surname_unique",
-                    "canonical_player_id": player_id,
-                    "canonical_name": players_by_id[player_id].get("display_name")}
+        # Initials remain review-only even when there is a single candidate.
 
-    # Mirror upsert_player's confirmed-alias rotation matching.
-    for candidate_name in _name_order_candidates(name):
-        found = set()
-        for player_id, aliases in aliases_by_player.items():
-            canonical = players_by_id.get(player_id, {})
-            if _has_initial(canonical.get("normalized_name") or ""):
-                continue
-            if any(a.get("status") == "confirmed"
-                   and a.get("normalized_alias") == candidate_name
-                   for a in aliases):
-                found.add(player_id)
-        if len(found) == 1:
-            player_id = next(iter(found))
-            return {"status": "would_link", "method": "confirmed_alias",
-                    "canonical_player_id": player_id,
-                    "canonical_name": players_by_id[player_id].get("display_name")}
-        if len(found) > 1 and not candidates:
-            candidates.update(found)
+    # Initials are review-only even if a short alias happens to exist.
+    if not _has_initial(name):
+        for candidate_name in _name_order_candidates(name):
+            found = set()
+            for player_id, aliases in aliases_by_player.items():
+                canonical = players_by_id.get(player_id, {})
+                if _has_initial(canonical.get("normalized_name") or ""):
+                    continue
+                if any(a.get("status") == "confirmed"
+                       and a.get("normalized_alias") == candidate_name
+                       for a in aliases):
+                    found.add(player_id)
+            if len(found) == 1:
+                player_id = next(iter(found))
+                return {"status": "would_link", "method": "confirmed_alias",
+                        "canonical_player_id": player_id,
+                        "canonical_name": players_by_id[player_id].get("display_name")}
+            if len(found) > 1 and not candidates:
+                candidates.update(found)
 
     if not candidates:
-        full_tokens = [part for part in normalized.split() if len(part) > 1]
-        if full_tokens:
+        signature = exact_name_token_signature(normalized)
+        if signature:
             for player in snapshot["players"]:
                 canonical = player.get("normalized_name") or ""
-                if _has_initial(canonical):
-                    continue
-                if set(full_tokens).intersection(canonical.split()) and _player_name_match_score(normalized, canonical):
+                if not _has_initial(canonical) and exact_name_token_signature(canonical) == signature:
                     candidates.add(player["id"])
             if len(candidates) == 1:
                 player_id = next(iter(candidates))
@@ -282,7 +311,7 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
         provisional = [
             p["id"] for p in snapshot["players"]
             if p.get("normalized_name") == normalized
-            and (p.get("metadata") or {}).get("source") == "predyktor_archive"
+            and (p.get("metadata") or {}).get("source") in ("predyktor_archive", f"predyktor_archive:{tour}")
             and str((p.get("metadata") or {}).get("provisional_identity", "")).lower() == "true"
         ]
         if provisional:
@@ -309,7 +338,8 @@ def build_archive_backfill_report(players: dict[str, dict], snapshot: dict) -> d
         totals[resolution["status"]] += 1
         method_counts[resolution["method"]] += 1
         classifications.append({
-            "archive_player_id": archive_id,
+            "archive_player_id": item.get("archive_player_id", archive_id),
+            "archive_tour": item.get("tour"),
             "archive_name": item["name"],
             "archive_sources": sorted(item["sources"]),
             "observed_name_variants": sorted(item["normalized_names"]),
@@ -323,6 +353,7 @@ def build_archive_backfill_report(players: dict[str, dict], snapshot: dict) -> d
     return {
         "summary": {
             "archive_unique_players": len(players),
+            "archive_unique_player_tour_ids": len(players),
             "already_linked": totals["already_linked"],
             "would_link": totals["would_link"],
             "would_create": totals["would_create"],
@@ -336,8 +367,10 @@ def build_archive_backfill_report(players: dict[str, dict], snapshot: dict) -> d
     }
 
 
-def _event_tour(label: str | None) -> str | None:
-    value = str(label or "").casefold()
+def _event_tour(label: str | None, tournament_name: str | None = None) -> str | None:
+    # Provider competition_label may contain only a country/region. The
+    # tournament name is the fallback source for the actual tennis tour.
+    value = f"{label or ''} {tournament_name or ''}".casefold()
     if "wta" in value:
         return "WTA"
     if "challenger" in value or "atp" in value:
@@ -345,7 +378,7 @@ def _event_tour(label: str | None) -> str | None:
     return None
 
 
-def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
+def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_scan: dict | None = None) -> dict:
     players_by_id = snapshot["player_by_id"]
     provider_by_id = snapshot["provider_by_id"]
     archive_id_to_players = snapshot["archive_id_to_players"]
@@ -374,18 +407,33 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
         status = "missing_archive_mapping"
         method = "no_unique_archive_id"
         candidates: set[str] = set()
+        identity_owner_candidates: list[dict] = []
+        tours = {_event_tour(e.get("competition_label"), e.get("tournament")) for e in active["events"]}
+        tours.discard(None)
 
         if str(metadata.get("provisional_identity", "false")).lower() == "true":
             status, method = "excluded_provisional", "provisional_identity"
         else:
-            direct_ids = set(provider_by_id.get(player_id, set()))
-            tours = {_event_tour(e.get("competition_label")) for e in active["events"]}
+            direct_provider_ids = set(provider_by_id.get(player_id, set()))
+            tours = {_event_tour(e.get("competition_label"), e.get("tournament")) for e in active["events"]}
             tours.discard(None)
             selected_direct: set[str] = set()
             selected_exact: set[str] = set()
             selected_token: set[str] = set()
-            identity_conflicts: set[str] = set()
+            identity_conflicts: dict[str, set[str]] = defaultdict(set)
             ambiguous = False
+
+            current_signature = exact_name_token_signature(player.get("normalized_name") or "")
+            def archive_owners_for(archive_id: str, tour: str) -> set[str]:
+                scoped = archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
+                legacy = archive_id_to_players.get(("predyktor_archive", archive_id), set())
+                verified_legacy = {
+                    owner_id for owner_id in legacy
+                    if current_signature and exact_name_token_signature(
+                        players_by_id.get(owner_id, {}).get("normalized_name") or ""
+                    ) == current_signature
+                }
+                return set(scoped) | verified_legacy
 
             alias_values = [player.get("normalized_name")]
             alias_values.extend(
@@ -398,6 +446,20 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
             for tour in tours:
                 index = indexes.get(tour, {})
                 archive_ids = {value for values in index.values() for value in values}
+                direct_ids = {
+                    provider_id for provider, provider_id in direct_provider_ids
+                    if provider == f"predyktor_archive:{tour}"
+                }
+                for provider, provider_id in direct_provider_ids:
+                    if provider == "predyktor_archive":
+                        legacy_owners = archive_id_to_players.get(("predyktor_archive", provider_id), set())
+                        if any(
+                            current_signature and exact_name_token_signature(
+                                players_by_id.get(owner_id, {}).get("normalized_name") or ""
+                            ) == current_signature
+                            for owner_id in legacy_owners
+                        ):
+                            direct_ids.add(provider_id)
                 direct = direct_ids.intersection(archive_ids)
                 exact_alias_ids: set[str] = set()
                 token_alias_ids: set[str] = set()
@@ -420,9 +482,9 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
                         candidates.update(direct)
                         continue
                     archive_id = next(iter(direct))
-                    owners = archive_id_to_players.get(archive_id, set())
+                    owners = archive_owners_for(archive_id, tour)
                     if owners and owners != {player_id}:
-                        identity_conflicts.add(archive_id)
+                        identity_conflicts[archive_id].update(owners)
                     else:
                         selected_direct.add(archive_id)
                     continue
@@ -433,9 +495,9 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
                         candidates.update(exact_alias_ids)
                         continue
                     archive_id = next(iter(exact_alias_ids))
-                    owners = archive_id_to_players.get(archive_id, set())
+                    owners = archive_owners_for(archive_id, tour)
                     if owners and owners != {player_id}:
-                        identity_conflicts.add(archive_id)
+                        identity_conflicts[archive_id].update(owners)
                     else:
                         selected_exact.add(archive_id)
                     continue
@@ -446,9 +508,9 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
                         candidates.update(token_alias_ids)
                         continue
                     archive_id = next(iter(token_alias_ids))
-                    owners = archive_id_to_players.get(archive_id, set())
+                    owners = archive_owners_for(archive_id, tour)
                     if owners and owners != {player_id}:
-                        identity_conflicts.add(archive_id)
+                        identity_conflicts[archive_id].update(owners)
                     else:
                         selected_token.add(archive_id)
 
@@ -457,8 +519,53 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
                 status, method, candidates = (
                     "identity_conflict",
                     "archive_id_claimed_by_other_canonical_profile",
-                    identity_conflicts,
+                    set(identity_conflicts),
                 )
+                current_signature = exact_name_token_signature(player.get("normalized_name") or "")
+                if current_signature:
+                    for archive_id in sorted(identity_conflicts):
+                        for owner_id in sorted(identity_conflicts[archive_id]):
+                            owner = players_by_id.get(owner_id) or {}
+                            owner_signature = exact_name_token_signature(owner.get("normalized_name") or "")
+                            if owner_id != player_id and owner_signature == current_signature:
+                                identity_owner_candidates.append({
+                                    "archive_player_id": archive_id,
+                                    "canonical_player_id": owner_id,
+                                    "canonical_name": owner.get("display_name"),
+                                    "match_rule": "exact_full_token_set",
+                                })
+                if len(identity_owner_candidates) == 1:
+                    method = "duplicate_canonical_profile_exact_token_order"
+                    for candidate in identity_owner_candidates:
+                        owner = players_by_id.get(candidate["canonical_player_id"]) or {}
+                        candidate["active_profile_evidence"] = {
+                            "player_id": player_id,
+                            "display_name": player.get("display_name"),
+                            "birth_date": player.get("birth_date"),
+                            "country_code": player.get("country_code"),
+                            "handedness": player.get("handedness"),
+                            "height_cm": player.get("height_cm"),
+                            "profile_url": player.get("profile_url"),
+                            "is_verified": player.get("is_verified"),
+                            "provider_ids": sorted(
+                                f"{provider}:{provider_id}"
+                                for provider, provider_id in provider_by_id.get(player_id, set())
+                            ),
+                        }
+                        candidate["canonical_profile_evidence"] = {
+                            "player_id": owner.get("id"),
+                            "display_name": owner.get("display_name"),
+                            "birth_date": owner.get("birth_date"),
+                            "country_code": owner.get("country_code"),
+                            "handedness": owner.get("handedness"),
+                            "height_cm": owner.get("height_cm"),
+                            "profile_url": owner.get("profile_url"),
+                            "is_verified": owner.get("is_verified"),
+                            "provider_ids": sorted(
+                                f"{provider}:{provider_id}"
+                                for provider, provider_id in provider_by_id.get(candidate["canonical_player_id"], set())
+                            ),
+                        }
             elif ambiguous or len(selected) > 1:
                 status, method = "ambiguous", "tour_scoped_archive_alias"
                 candidates.update(selected)
@@ -474,9 +581,38 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
             elif not ambiguous:
                 status, method = "missing_archive_mapping", "no_unique_archive_id"
 
+        presence = None
+        if presence_scan is not None:
+            names = [player.get("display_name"), player.get("normalized_name")]
+            names.extend(
+                a.get("alias") or a.get("normalized_alias")
+                for a in aliases_by_player.get(player_id, [])
+                if a.get("status") == "confirmed"
+            )
+            presence = audit_player_presence(presence_scan, names, tours)
+            if status == "resolved":
+                status = "FOUND_AND_MATCHED"
+            elif status in ("identity_conflict", "ambiguous"):
+                # Preserve the stronger identity safety classification.
+                pass
+            elif presence["status"] == "FOUND_IN_ARCHIVE":
+                status = "FOUND_BUT_UNMATCHED"
+            elif presence["status"] == "POSSIBLE_ARCHIVE_MATCH":
+                status = "ambiguous"
+                method = "possible_archive_name_variant_requires_review"
+            elif presence["status"] == "INSUFFICIENT_NAME_SIGNAL":
+                status = "ambiguous"
+                method = "insufficient_name_signal_requires_review"
+            elif presence["status"] == "NOT_FOUND_IN_ARCHIVE":
+                status = "NOT_FOUND_IN_ARCHIVE"
+            else:
+                status = "ARCHIVE_SCAN_INCOMPLETE"
+
         player_results.append({
             **active,
             "status": status,
+            "presence_audit": presence,
+            "candidate_canonical_profiles": identity_owner_candidates,
             "method": method,
             "candidate_archive_ids": sorted(candidates),
         })
@@ -484,24 +620,40 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
     # Two canonical profiles must not resolve to the same archive ID through aliases.
     alias_owners: dict[str, set[str]] = defaultdict(set)
     for player in player_results:
-        if player["status"] == "resolved" and player["method"] != "direct_provider_id":
+        if player["status"] in ("resolved", "FOUND_AND_MATCHED") and player["method"] != "direct_provider_id":
             for archive_id in player["candidate_archive_ids"]:
                 alias_owners[archive_id].add(player["player_id"])
     for player in player_results:
-        if player["status"] != "resolved" or player["method"] == "direct_provider_id":
+        if player["status"] not in ("resolved", "FOUND_AND_MATCHED") or player["method"] == "direct_provider_id":
             continue
         archive_id = player["candidate_archive_ids"][0]
         if len(alias_owners[archive_id]) > 1:
             player["status"] = "ambiguous"
             player["method"] = "duplicate_canonical_alias_claim"
+            current = players_by_id.get(player["player_id"], {})
+            signature = exact_name_token_signature(current.get("normalized_name") or "")
+            if signature:
+                duplicate_profiles = []
+                for owner_id in sorted(alias_owners[archive_id] - {player["player_id"]}):
+                    owner = players_by_id.get(owner_id) or {}
+                    if exact_name_token_signature(owner.get("normalized_name") or "") == signature:
+                        duplicate_profiles.append({
+                            "archive_player_id": archive_id,
+                            "canonical_player_id": owner_id,
+                            "canonical_name": owner.get("display_name"),
+                            "match_rule": "exact_full_token_set",
+                        })
+                if len(duplicate_profiles) == 1:
+                    player["method"] = "duplicate_canonical_profile_exact_token_order"
+                    player["candidate_canonical_profiles"] = duplicate_profiles
 
     result_by_id = {p["player_id"]: p for p in player_results}
-    missing = [p for p in player_results if p["status"] != "resolved"]
+    missing = [p for p in player_results if p["status"] not in ("resolved", "FOUND_AND_MATCHED")]
     missing_events = []
     for event in snapshot["active_events"]:
         a = result_by_id.get(event.get("player_a_id"))
         b = result_by_id.get(event.get("player_b_id"))
-        if not a or not b or a["status"] != "resolved" or b["status"] != "resolved":
+        if not a or not b or a["status"] not in ("resolved", "FOUND_AND_MATCHED") or b["status"] not in ("resolved", "FOUND_AND_MATCHED"):
             missing_events.append({
                 "event_id": event["event_id"],
                 "scheduled_at": event["scheduled_at"],
@@ -530,7 +682,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
     }
 
 
-def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: Path) -> int:
+def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: Path, presence_scan: dict | None = None) -> int:
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not dsn:
         raise RuntimeError("Missing NEON_DATABASE_URL")
@@ -539,13 +691,21 @@ def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: 
             conn.execute("SET TRANSACTION READ ONLY")
             snapshot = load_registry_snapshot(conn)
             archive_report = build_archive_backfill_report(players, snapshot)
-            active_report = build_active_event_coverage_report(snapshot, indexes)
+            active_report = build_active_event_coverage_report(snapshot, indexes, presence_scan)
 
     report = {
         "generated_at": datetime.now().astimezone().isoformat(),
         "mode": "read_only_dry_run",
         "database_mutations": False,
+        "archive_scan": presence_scan.get("summary") if presence_scan else None,
+        "archive_scan_manifest": presence_scan.get("manifest") if presence_scan else None,
         "interpretation": {
+            "FOUND_AND_MATCHED": "The player occurs in the relevant CSV archive and resolves to one canonical identity.",
+            "FOUND_BUT_UNMATCHED": "The player occurs in the CSV archive, but the current identity matcher cannot safely resolve it; prediction is blocked.",
+            "NOT_FOUND_IN_ARCHIVE": "No exact, full-token-order or high-similarity review candidate was found after every expected archive CSV was scanned successfully. This is absence under the current known-name search rules, not proof against an unknown alias or transliteration.",
+            "POSSIBLE_ARCHIVE_MATCH": "A high-similarity archive-name candidate exists; it is for manual review only and is never auto-linked.",
+            "INSUFFICIENT_NAME_SIGNAL": "The available name is too abbreviated to conclude that the player is absent.",
+            "ARCHIVE_SCAN_INCOMPLETE": "At least one expected archive folder/file could not be fully scanned; absence cannot be concluded.",
             "ambiguous": "The existing upsert path creates a separate provisional identity and a pending review record; it does not merge candidate profiles.",
             "unresolved": "Abbreviated names without a unique candidate are skipped by the existing upsert path.",
             "would_create": "The existing upsert path would create a new canonical player profile.",
@@ -577,10 +737,11 @@ def main() -> int:
     args = parser.parse_args()
     players, indexes = collect_archive_players()
     if not args.apply:
+        presence_scan = scan_archive_csvs(ROOT)
         report_path = Path(args.report_json)
         if not report_path.is_absolute():
             report_path = ROOT / report_path
-        return run_read_only_dry_run(players, indexes, report_path)
+        return run_read_only_dry_run(players, indexes, report_path, presence_scan)
 
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not dsn:
@@ -590,8 +751,8 @@ def main() -> int:
         with conn.cursor() as cur:
             for index, (source_id, item) in enumerate(players.items(), 1):
                 player_id = upsert_player(
-                    cur, item["name"], provider="predyktor_archive",
-                    provider_player_id=source_id, provider_name=item["name"],
+                    cur, item["name"], provider=f"predyktor_archive:{item['tour']}",
+                    provider_player_id=item.get("archive_player_id", source_id), provider_name=item["name"],
                     metadata={"archive_sources": sorted(item["sources"])},
                 )
                 if not player_id:

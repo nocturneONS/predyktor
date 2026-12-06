@@ -45,6 +45,19 @@ def _initial_surname_key(value: str) -> tuple[str, str] | None:
     return initials[0], " ".join(full)
 
 
+def _full_name_token_signature(value: object) -> tuple[str, ...] | None:
+    tokens = normalize_player_name(value).split()
+    if len(tokens) < 2 or any(len(token) < 2 for token in tokens):
+        return None
+    return tuple(sorted(tokens))
+
+
+def _same_full_name_token_set(left: object, right: object) -> bool:
+    left_signature = _full_name_token_signature(left)
+    right_signature = _full_name_token_signature(right)
+    return bool(left_signature and left_signature == right_signature)
+
+
 def _name_order_candidates(value: str) -> list[str]:
     parts = normalize_player_name(value).split()
     if not parts:
@@ -78,16 +91,27 @@ def _initial_surname_candidates(cur, name: str) -> list[str]:
     if not key:
         return []
     initial, surname = key
+    full_tokens = surname.split()
     cur.execute(
         """SELECT id, normalized_name FROM tennis_players
-           WHERE split_part(normalized_name, ' ',
-                 array_length(string_to_array(normalized_name, ' '), 1))=%s""",
-        (surname,),
+           WHERE to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
+             AND ARRAY(
+               SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
+               ORDER BY token
+             ) @> %s::text[]""",
+        (full_tokens,),
     )
     candidates = []
     for row in cur.fetchall():
         parts = str(row["normalized_name"] or "").split()
-        if len(parts) >= 2 and parts[0][:1] == initial:
+        remaining = list(parts)
+        for token in full_tokens:
+            if token in remaining:
+                remaining.remove(token)
+            else:
+                remaining = []
+                break
+        if remaining and any(token.startswith(initial) for token in remaining):
             candidates.append(str(row["id"]))
     return sorted(set(candidates))
 
@@ -119,8 +143,8 @@ def upsert_player(
     # providers cannot create "First Last" and "Last First" as separate players.
     name_parts = normalized.split()
     lock_keys = sorted({
-        " ".join(name_parts[index:] + name_parts[:index])
-        for index in range(len(name_parts))
+        *(" ".join(name_parts[index:] + name_parts[:index]) for index in range(len(name_parts))),
+        " ".join(sorted(name_parts)),
     })
     for lock_key in lock_keys:
         cur.execute(
@@ -132,7 +156,8 @@ def upsert_player(
     stale_existing_id = None
     if provider_player_id:
         cur.execute(
-            """SELECT pi.player_id, p.normalized_name
+            """SELECT pi.player_id, p.normalized_name,
+                      to_jsonb(p)->>'merged_into_player_id' AS merged_into_player_id
                FROM tennis_player_provider_ids pi
                JOIN tennis_players p ON p.id=pi.player_id
                WHERE pi.provider=%s AND pi.provider_player_id=%s""",
@@ -141,26 +166,86 @@ def upsert_player(
         row = cur.fetchone()
         if row:
             linked_id = str(row["player_id"])
-            linked_name = str(row["normalized_name"] or "")
-            if any(len(part) == 1 for part in linked_name.split()):
-                stale_existing_id = linked_id
+            merged_into = row.get("merged_into_player_id")
+            if merged_into:
+                cur.execute(
+                    """SELECT id FROM tennis_players
+                       WHERE id=%s::uuid
+                         AND to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL""",
+                    (str(merged_into),),
+                )
+                canonical = cur.fetchone()
+                if canonical:
+                    existing_id = str(canonical["id"])
+                    stale_existing_id = linked_id
             else:
-                existing_id = linked_id
+                linked_name = str(row["normalized_name"] or "")
+                if any(len(part) == 1 for part in linked_name.split()):
+                    stale_existing_id = linked_id
+                else:
+                    existing_id = linked_id
+
+        # Legacy archive IDs were stored without a tour namespace. Reuse one
+        # only when the complete token set independently confirms the same
+        # player; otherwise ignore it and resolve in the new tour namespace.
+        if not existing_id and provider.startswith("predyktor_archive:"):
+            cur.execute(
+                """SELECT pi.player_id, p.normalized_name
+                   FROM tennis_player_provider_ids pi
+                   JOIN tennis_players p ON p.id=pi.player_id
+                   WHERE pi.provider='predyktor_archive'
+                     AND pi.provider_player_id=%s
+                     AND to_jsonb(p)->>'merged_into_player_id' IS NULL""",
+                (str(provider_player_id),),
+            )
+            legacy = cur.fetchone()
+            if legacy and _same_full_name_token_set(display_name, legacy.get("normalized_name")):
+                existing_id = str(legacy["player_id"])
 
     candidates: list[str] = []
     player_id = existing_id
     initial_key = _initial_surname_key(display_name)
     if not player_id and initial_key:
         candidates = _initial_surname_candidates(cur, display_name)
-        if len(candidates) == 1:
-            player_id = candidates[0]
+        # Initial/surname evidence is candidate generation only. Even a single
+        # result is not sufficient to auto-assign a canonical identity.
 
     if not player_id:
+        signature = _full_name_token_signature(display_name)
+        if signature:
+            cur.execute(
+                """SELECT id FROM tennis_players
+                   WHERE to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
+                     AND ARRAY(
+                       SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
+                       ORDER BY token
+                     ) = %s::text[]
+                   UNION
+                   SELECT a.player_id AS id
+                   FROM tennis_player_aliases a
+                   JOIN tennis_players p ON p.id=a.player_id
+                   WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+                     AND a.status='confirmed'
+                     AND ARRAY(
+                       SELECT token FROM unnest(string_to_array(a.normalized_alias,' ')) AS t(token)
+                       ORDER BY token
+                     ) = %s::text[]""",
+                (list(signature), list(signature)),
+            )
+            found = sorted({str(row["id"]) for row in cur.fetchall()})
+            if len(found) == 1:
+                player_id = found[0]
+                candidates = []
+            elif len(found) > 1:
+                candidates = found
+
+    if not player_id and not candidates and not initial_key:
         for candidate_name in _name_order_candidates(display_name):
             cur.execute(
                 """SELECT DISTINCT a.player_id FROM tennis_player_aliases a
                    JOIN tennis_players p ON p.id=a.player_id
                    WHERE a.normalized_alias=%s AND a.status='confirmed'
+                     AND to_jsonb(p)->>'merged_into_player_id' IS NULL
                      AND NOT EXISTS (
                        SELECT 1 FROM unnest(string_to_array(p.normalized_name,' ')) AS tokens(token)
                        WHERE length(token)=1
@@ -175,33 +260,11 @@ def upsert_player(
             if len(found) > 1 and not candidates:
                 candidates = found
 
-    if not player_id:
-        full_tokens = [part for part in normalized.split() if len(part) > 1]
-        if full_tokens:
-            cur.execute(
-                """SELECT id,normalized_name FROM tennis_players
-                   WHERE string_to_array(normalized_name,' ') && %s::text[]
-                     AND NOT EXISTS (
-                       SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
-                       WHERE length(token)=1
-                     )
-                   LIMIT 100""",
-                (full_tokens,),
-            )
-            matched = [
-                str(row["id"]) for row in cur.fetchall()
-                if _player_name_match_score(normalized, str(row["normalized_name"])) == 1
-            ]
-            matched = sorted(set(matched))
-            if len(matched) == 1:
-                player_id = matched[0]
-            elif len(matched) > 1:
-                candidates = matched
-
-    if not player_id:
+    if not player_id and not candidates:
         cur.execute(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
+                 AND to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
                  AND NOT EXISTS (
                    SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
@@ -222,6 +285,7 @@ def upsert_player(
                    SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
                  )
+                 AND to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
                  AND metadata->>'source'=%s
                  AND metadata->>'provisional_identity'='true'
                ORDER BY created_at LIMIT 1""",
@@ -364,27 +428,39 @@ def register_event_players(cur, event: dict, *, provider: str) -> list[str]:
     return registered
 
 
-def sync_prediction_players(cur) -> int:
-    """Seed/update identities already present in active prediction rows.
+def _archive_tour_namespace(value: object) -> str | None:
+    tour = str(value or "").casefold()
+    if "wta" in tour:
+        return "WTA"
+    if "atp" in tour or "challenger" in tour or "qualify" in tour:
+        return "ATP"
+    return None
 
-    player_a_id/player_b_id are legacy canonical source IDs, not tour labels.
-    They are retained as provider IDs under a stable internal source namespace.
+
+def sync_prediction_players(cur) -> int:
+    """Seed/update prediction identities under stable source-and-tour namespaces.
+
+    Legacy unscoped provider IDs are reused only after exact full-token identity
+    confirmation; new mappings are always written to ATP or WTA namespaces.
     """
     cur.execute(
-        """SELECT player_a AS name, player_a_id AS player_id FROM predictions
+        """SELECT player_a AS name, player_a_id AS player_id, tour FROM predictions
            WHERE player_a IS NOT NULL AND player_a_id IS NOT NULL
            UNION
-           SELECT player_b AS name, player_b_id AS player_id FROM predictions
+           SELECT player_b AS name, player_b_id AS player_id, tour FROM predictions
            WHERE player_b IS NOT NULL AND player_b_id IS NOT NULL"""
     )
     rows = cur.fetchall()
     count = 0
     for row in rows:
+        archive_tour = _archive_tour_namespace(row.get("tour"))
+        if not archive_tour:
+            continue
         if upsert_player(
-            cur, row["name"], provider="predyktor_archive",
+            cur, row["name"], provider=f"predyktor_archive:{archive_tour}",
             provider_player_id=str(row["player_id"]),
             provider_name=row["name"],
-            metadata={"origin": "predictions"},
+            metadata={"origin": "predictions", "archive_tour": archive_tour},
         ):
             count += 1
     return count

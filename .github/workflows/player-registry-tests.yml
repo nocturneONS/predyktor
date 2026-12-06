@@ -1,0 +1,77 @@
+name: PREDYKTOR player registry tests
+
+on:
+  push:
+    branches:
+      - main
+      - feat/player-registry-csv-presence-audit
+    paths:
+      - "src/archive_presence_audit.py"
+      - "src/player_identity_merge.py"
+      - "src/player_registry.py"
+      - "src/neon_events.py"
+      - "scripts/backfill_player_registry.py"
+      - "scripts/merge_player_identities.py"
+      - "scripts/preview_player_identity_merges.py"
+      - "reports/player-identity-merge-candidates.json"
+      - "db/migrations/**"
+      - "db/schema.sql"
+      - "docs/TENNIS_PLAYER_REGISTRY.md"
+      - "tests/test_archive_presence_audit.py"
+      - "tests/test_player_identity_merge.py"
+      - "tests/test_player_registry.py"
+      - "tests/test_player_registry_backfill_dry_run.py"
+      - "tests/test_archive_player_resolution.py"
+      - "tests/test_neon_events.py"
+      - ".github/workflows/player-registry-tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/archive_presence_audit.py"
+      - "src/player_identity_merge.py"
+      - "src/player_registry.py"
+      - "src/neon_events.py"
+      - "scripts/backfill_player_registry.py"
+      - "scripts/merge_player_identities.py"
+      - "scripts/preview_player_identity_merges.py"
+      - "reports/player-identity-merge-candidates.json"
+      - "db/migrations/**"
+      - "db/schema.sql"
+      - "docs/TENNIS_PLAYER_REGISTRY.md"
+      - "tests/test_archive_presence_audit.py"
+      - "tests/test_player_identity_merge.py"
+      - "tests/test_player_registry.py"
+      - "tests/test_player_registry_backfill_dry_run.py"
+      - "tests/test_archive_player_resolution.py"
+      - "tests/test_neon_events.py"
+      - ".github/workflows/player-registry-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  identity-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m pip install --disable-pip-version-check pytest
+      - name: Compile player registry modules
+        run: python -m compileall -q src scripts
+      - name: Run identity and archive presence regressions
+        run: |
+          python -m pytest -q \
+            tests/test_archive_presence_audit.py \
+            tests/test_player_identity_merge.py \
+            tests/test_player_registry.py \
+            tests/test_neon_events.py \
+            tests/test_player_registry_backfill_dry_run.py \
+            tests/test_archive_player_resolution.py
