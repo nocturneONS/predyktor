@@ -4,7 +4,10 @@ on:
   push:
     branches: [main]
     paths:
-      - "workers/odds-orchestrator/**"
+      - "workers/odds-orchestrator/batch-workflow.ts"
+      - "workers/odds-orchestrator/index.ts"
+      - "workers/odds-orchestrator/safety.ts"
+      - "workers/odds-orchestrator/workflow.ts"
       - "wrangler.odds-orchestrator.toml"
       - "package.json"
       - "package-lock.json"

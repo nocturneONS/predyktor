@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "workers/sts/**"
+      - "workers/sts/index.ts"
+      - "workers/sts/normalization.ts"
+      - "workers/sts/sync.ts"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.sts.production.toml"
       - "package.json"
@@ -12,7 +14,9 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "workers/sts/**"
+      - "workers/sts/index.ts"
+      - "workers/sts/normalization.ts"
+      - "workers/sts/sync.ts"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.sts.production.toml"
       - "package.json"

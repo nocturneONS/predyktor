@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "workers/lvbet/**"
+      - "workers/lvbet/index.ts"
+      - "workers/lvbet/normalization.ts"
+      - "workers/lvbet/sync.ts"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.lvbet.production.toml"
       - "package.json"
@@ -12,7 +14,9 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "workers/lvbet/**"
+      - "workers/lvbet/index.ts"
+      - "workers/lvbet/normalization.ts"
+      - "workers/lvbet/sync.ts"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.lvbet.production.toml"
       - "package.json"

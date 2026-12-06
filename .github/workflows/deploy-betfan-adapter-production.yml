@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "workers/betfan/**"
+      - "workers/betfan/index.ts"
+      - "workers/betfan/mapping.ts"
       - "workers/shared/market-catalogue.ts"
       - "workers/shared/player-identity.ts"
       - "workers/shared/canonical-event-db.ts"
