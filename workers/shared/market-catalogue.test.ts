@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyApprovedMarket, filterApprovedMarkets, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
 
 describe("approved odds market catalogue", () => {
   it("keeps match winner and correct score markets", () => {
@@ -32,6 +32,24 @@ describe("approved odds market catalogue", () => {
         outcomes: [{ name: "Over", odds: 2.5 }, { name: "Under", odds: 1.5 }],
       })).toBe("total_games");
     }
+  });
+
+  it("reads Total Games odds thresholds from runtime environment bindings", () => {
+    expect(marketCatalogueOptionsFromEnv({})).toEqual({ minTotalGamesOdds: 1.5, maxTotalGamesOdds: 2.5 });
+    expect(marketCatalogueOptionsFromEnv({ TOTAL_GAMES_MIN_ODDS: "1.65", TOTAL_GAMES_MAX_ODDS: "2.45" }))
+      .toEqual({ minTotalGamesOdds: 1.65, maxTotalGamesOdds: 2.45 });
+    expect(() => marketCatalogueOptionsFromEnv({ TOTAL_GAMES_MIN_ODDS: "2.6", TOTAL_GAMES_MAX_ODDS: "2.5" }))
+      .toThrow("must not exceed");
+    expect(() => marketCatalogueOptionsFromEnv({ TOTAL_GAMES_MIN_ODDS: "not-a-price" }))
+      .toThrow("finite decimal odds");
+  });
+
+  it("recognizes provider-specific longName outcomes for Total Games pairs", () => {
+    expect(classifyApprovedMarket({
+      name: "Total Games",
+      line: "22.5",
+      outcomes: [{ longName: "Over 22.5", odds: 1.85 }, { longName: "Under 22.5", odds: 2.15 }],
+    })).toBe("total_games");
   });
 
   it("supports configurable inclusive Total Games odds bounds", () => {
