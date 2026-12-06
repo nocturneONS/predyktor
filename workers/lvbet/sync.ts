@@ -42,6 +42,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     provider: "lvbet",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
+    playerNames: [fixture.home, fixture.away],
     scheduledAt,
     tournamentName: tournamentName ?? null,
     competitionLabel: categoryName ?? null,
