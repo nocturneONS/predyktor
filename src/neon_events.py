@@ -304,9 +304,12 @@ def create_predictions_from_neondb(
     events = load_upcoming_events(conn)
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT provider_match_id FROM predictions WHERE provider='tennis_events'"
+            """SELECT canonical_event_id::text AS event_id FROM prediction_event_locks
+               UNION
+               SELECT provider_match_id AS event_id FROM predictions
+               WHERE provider='tennis_events'"""
         )
-        existing = {str(row["provider_match_id"]) for row in cur.fetchall()}
+        existing = {str(row["event_id"]) for row in cur.fetchall()}
 
     counts: dict[str, int] = defaultdict(int)
     inserted = 0
@@ -362,6 +365,30 @@ def create_predictions_from_neondb(
             for name in ("australian open", "roland garros", "wimbledon", "us open")
         ) else 3
 
+        observed_at = selected["first_odds_observed_at"]
+        if isinstance(observed_at, str):
+            observed_at = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO prediction_event_locks (
+                       canonical_event_id,odds_bookmaker,first_odds_market_id,
+                       outcome_id_a,outcome_id_b,first_odds_a,first_odds_b,first_odds_observed_at
+                   ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                   ON CONFLICT(canonical_event_id) DO NOTHING
+                   RETURNING canonical_event_id""",
+                (
+                    event_id, selected["bookmaker"], selected["market_id"],
+                    selected["outcome_id_a"], selected["outcome_id_b"],
+                    selected["odds_a"], selected["odds_b"], observed_at,
+                ),
+            )
+            lock_acquired = cur.fetchone() is not None
+        if not lock_acquired:
+            conn.commit()
+            existing.add(event_id)
+            counts["already_predicted"] += 1
+            continue
+
         try:
             result = predict_match(
                 tour="ATP" if tour == "CHALLENGER" else tour,
@@ -379,6 +406,7 @@ def create_predictions_from_neondb(
                 indoor=str((event.get("event_metadata") or {}).get("indoor") or ""),
             )
         except Exception as exc:
+            conn.rollback()
             counts["prediction_error"] += 1
             LOG.exception("Prediction failed for canonical event %s: %s", event_id, exc)
             continue
@@ -434,12 +462,20 @@ def create_predictions_from_neondb(
                     Jsonb(source_payload),
                 ),
             )
-            if cur.fetchone():
+            prediction_row = cur.fetchone()
+            if prediction_row:
+                cur.execute(
+                    "UPDATE prediction_event_locks SET prediction_id=%s WHERE canonical_event_id=%s",
+                    (prediction_row["id"], event_id),
+                )
                 inserted += 1
                 existing.add(event_id)
                 counts["analyzed"] += 1
             else:
+                conn.rollback()
                 counts["duplicate_race"] += 1
+                existing.add(event_id)
+                continue
         conn.commit()
 
     counts["upcoming_events"] = len(events)
