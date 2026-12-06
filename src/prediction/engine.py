@@ -2,6 +2,7 @@
 from __future__ import annotations
 import csv, math, pickle
 from collections import defaultdict
+from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
 from .feature_engineering import ROOT, parse_date
@@ -36,6 +37,7 @@ def transform(row, prep):
         x.append(1.0 if not value or value not in choices else 0.0)
     return x
 
+@lru_cache(maxsize=2)
 def load_model(tour):
     path=ROOT/"models"/f"{tour.lower()}_model.pkl"
     with path.open("rb") as f: artifact=pickle.load(f)
@@ -111,6 +113,15 @@ class History:
         x.update(competition_level=level,surface=surface or "",indoor=indoor or "",round=round_name or "",best_of=str(best_of or 3))
         return x
 
+
+@lru_cache(maxsize=4)
+def _history_for(tour: str, day):
+    """Reuse the chronological history snapshot for events sharing the same match date."""
+    history = History()
+    history.replay(tour, day)
+    return history
+
+
 def market_probabilities(odds_a,odds_b):
     oa,ob=float(odds_a),float(odds_b)
     if oa<=1 or ob<=1: raise ValueError("Decimal odds must be greater than 1.0")
@@ -128,7 +139,7 @@ def predict_match(*,tour,player_a_id,player_b_id,player_a,player_b,surface,level
         player_a,player_b=player_b,player_a
         odds_a,odds_b=odds_b,odds_a
     a,b=str(player_a_id),str(player_b_id)
-    history=History(); history.replay(tour,day)
+    history=_history_for(tour,day)
     features=history.features(a,b,surface,level,day,round_name,best_of,indoor)
     artifact=load_model(tour); vector=transform(features,artifact["preprocessor"])
     model=artifact["model"]; p_a=_sigmoid(model["bias"]+sum(w*v for w,v in zip(model["weights"],vector)))
