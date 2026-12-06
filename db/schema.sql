@@ -390,13 +390,6 @@ CREATE TRIGGER betfan_catalog_odds_history_keep_first
     BEFORE INSERT ON betfan_catalog_odds_history
     FOR EACH ROW EXECUTE FUNCTION public.keep_first_odds_history_snapshot();
 
--- Retire the simulated strategy betting ledger. Strategy rules now generate picks only;
--- no stake, progression, bankroll or result records are maintained.
-DROP TABLE IF EXISTS strategy_bets;
-DROP TABLE IF EXISTS strategy_paths;
-DROP TABLE IF EXISTS strategy_accounts;
-
-
 -- Persistent idempotency guard: survives cleanup of expired prediction rows.
 CREATE TABLE IF NOT EXISTS prediction_event_locks (
     canonical_event_id UUID PRIMARY KEY,
