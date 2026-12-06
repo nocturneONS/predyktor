@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextualPlayerNameScore, initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations, tryResolveCanonicalPlayer } from "./player-identity";
+import { contextualPlayerNameScore, fullNameTokenSignature, initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations, tryResolveCanonicalPlayer } from "./player-identity";
 
 describe("shared player identity name matching", () => {
   it("normalizes accents, punctuation and whitespace", () => {
@@ -314,5 +314,68 @@ describe("safe canonical player resolution", () => {
       provider: "betclic",
       createIfMissing: false,
     })).rejects.toThrow("database connection lost");
+  });
+});
+
+
+describe("continuous exact full-name duplicate reconciliation", () => {
+  it("automatically merges all active profiles with the same complete token set before provider resolution", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({ sql, values });
+        if (sql.includes("FROM tennis_players p") && sql.includes("ARRAY(")) {
+          return { rows: [{ id: "archive-canonical" }, { id: "efortuna-duplicate" }], rowCount: 2 };
+        }
+        if (sql.includes("to_regprocedure('public.merge_exact_name_player_duplicates")) {
+          return { rows: [{ available: true }], rowCount: 1 };
+        }
+        if (sql.includes("SELECT public.merge_exact_name_player_duplicates")) {
+          return { rows: [{ player_id: "archive-canonical" }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    expect(fullNameTokenSignature("Karan Singh")).toBe("karan singh");
+    expect(fullNameTokenSignature("Singh Karan")).toBe("karan singh");
+    expect(fullNameTokenSignature("K. Singh")).toBeNull();
+
+    const resolved = await resolveCanonicalPlayer(client, {
+      name: "Singh Karan",
+      provider: "efortuna",
+      providerPlayerId: "ef-123",
+      createIfMissing: false,
+    });
+
+    expect(resolved).toBe("archive-canonical");
+    const mergeCall = calls.find(({ sql }) => sql.includes("SELECT public.merge_exact_name_player_duplicates"));
+    expect(mergeCall?.values[0]).toEqual(["archive-canonical", "efortuna-duplicate"]);
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(false);
+  });
+
+  it("fails closed and records review when duplicate profiles exist before merge migration is installed", async () => {
+    const calls: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        calls.push(sql);
+        if (sql.includes("FROM tennis_players p") && sql.includes("ARRAY(")) {
+          return { rows: [{ id: "profile-a" }, { id: "profile-b" }], rowCount: 2 };
+        }
+        if (sql.includes("to_regprocedure('public.merge_exact_name_player_duplicates")) {
+          return { rows: [{ available: false }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Perez Brandon",
+      provider: "efortuna",
+      createIfMissing: false,
+    })).rejects.toThrow(/exact full-name duplicate profiles require the merge-guard migration/);
+
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
   });
 });
