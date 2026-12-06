@@ -88,7 +88,6 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   // below is still upserted, while the empty market batch stores no odds rows.
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
-const approvedOutcomeKeys = new Set(markets.flatMap((market) => (market.outcomes ?? []).map((outcome) => String(market.id) + ":" + String(outcome.id))));
   markets = filterApprovedMarkets(markets, fixtureOptions);
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
