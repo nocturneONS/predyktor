@@ -151,7 +151,8 @@ export function parseDetailedEvent(payload: unknown, eventId: string): Row {
   const events = parseEventList(payload);
   const event = events.find((row) => String(row.event_id) === eventId);
   if (!event) throw new Error("Superbet detail response did not contain event " + eventId);
-  if (!Array.isArray(event.markets)) throw new Error("Superbet event " + eventId + " has no markets array");
+  // An eligible fixture remains persistable when Superbet omits the markets field entirely.
+  if (!Array.isArray(event.markets)) return { ...event, markets: [] };
   return event;
 }
 
