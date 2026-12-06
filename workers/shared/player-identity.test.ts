@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations } from "./player-identity";
+import { initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations, tryResolveCanonicalPlayer } from "./player-identity";
 
 describe("shared player identity name matching", () => {
   it("normalizes accents, punctuation and whitespace", () => {
@@ -175,5 +175,37 @@ describe("strict canonical player resolution", () => {
       betfan_event_id: "43920334",
       reason: "ambiguous canonical player match",
     });
+  });
+});
+
+
+describe("safe canonical player resolution", () => {
+  it("returns null for an explicitly unresolved identity and preserves the review record", async () => {
+    const calls: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        calls.push(sql);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+    const result = await tryResolveCanonicalPlayer(client, {
+      name: "Unlisted Player",
+      provider: "betclic",
+      createIfMissing: false,
+    });
+    expect(result).toBeNull();
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+  });
+
+  it("does not swallow database errors", async () => {
+    const client = {
+      query: async () => { throw new Error("database connection lost"); },
+    } as any;
+    await expect(tryResolveCanonicalPlayer(client, {
+      name: "Known Player",
+      provider: "betclic",
+      createIfMissing: false,
+    })).rejects.toThrow("database connection lost");
   });
 });
