@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
+import { filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 type Participant = string | Row;
@@ -49,8 +49,9 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   }
   const scheduledAt = startDate(fixture.startDatetime);
   if (scheduledAt.getTime() <= Date.now()) throw new Error("eFortuna fixture is not upcoming");
-  const marketDiagnostics = summarizeMarketCatalogue(markets, options);
-  markets = filterApprovedMarkets(markets, options);
+  const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
+const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+  markets = filterApprovedMarkets(markets, fixtureOptions);
   const resolved: string[] = [];
   for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
   if (resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
