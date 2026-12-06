@@ -334,6 +334,7 @@ def create_predictions_from_neondb(
     classify_match: Callable[[dict], tuple[str, str] | None],
     resolve_surface: Callable[[dict, str, str], str | None],
     resolve_player: Callable[[dict[str, set[str]], str], str | None],
+    canonical_archive_ids: dict[str, dict[str, str]] | None = None,
     predict_match: Callable[..., dict] | None = None,
     now: datetime | None = None,
 ) -> dict:
@@ -393,8 +394,19 @@ def create_predictions_from_neondb(
             continue
 
         player_index_tour = "ATP" if tour == "CHALLENGER" else tour
-        player_a_id = resolve_player(indexes[player_index_tour], event["player_a"])
-        player_b_id = resolve_player(indexes[player_index_tour], event["player_b"])
+        canonical_index = (canonical_archive_ids or {}).get(player_index_tour, {})
+        canonical_a_id = str(event.get("canonical_player_a_id") or "")
+        canonical_b_id = str(event.get("canonical_player_b_id") or "")
+        player_a_id = canonical_index.get(canonical_a_id) or resolve_player(
+            indexes[player_index_tour], event["player_a"]
+        )
+        player_b_id = canonical_index.get(canonical_b_id) or resolve_player(
+            indexes[player_index_tour], event["player_b"]
+        )
+        if canonical_index.get(canonical_a_id):
+            counts["canonical_registry_archive_id_match"] += 1
+        if canonical_index.get(canonical_b_id):
+            counts["canonical_registry_archive_id_match"] += 1
         if not player_a_id or not player_b_id or player_a_id == player_b_id:
             counts["full_name_not_found_exactly_in_archive"] += 1
             continue
