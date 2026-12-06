@@ -538,6 +538,22 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
         if len(alias_owners[archive_id]) > 1:
             player["status"] = "ambiguous"
             player["method"] = "duplicate_canonical_alias_claim"
+            current = players_by_id.get(player["player_id"], {})
+            signature = exact_name_token_signature(current.get("normalized_name") or "")
+            if signature:
+                duplicate_profiles = []
+                for owner_id in sorted(alias_owners[archive_id] - {player["player_id"]}):
+                    owner = players_by_id.get(owner_id) or {}
+                    if exact_name_token_signature(owner.get("normalized_name") or "") == signature:
+                        duplicate_profiles.append({
+                            "archive_player_id": archive_id,
+                            "canonical_player_id": owner_id,
+                            "canonical_name": owner.get("display_name"),
+                            "match_rule": "exact_full_token_set",
+                        })
+                if len(duplicate_profiles) == 1:
+                    player["method"] = "duplicate_canonical_profile_exact_token_order"
+                    player["candidate_canonical_profiles"] = duplicate_profiles
 
     result_by_id = {p["player_id"]: p for p in player_results}
     missing = [p for p in player_results if p["status"] not in ("resolved", "FOUND_AND_MATCHED")]
