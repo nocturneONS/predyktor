@@ -34,6 +34,24 @@ const candidate = {
 };
 
 describe("canonical event database resolver", () => {
+  it("uses an inclusive 35-minute candidate window for both two-player and one-player lookups", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) return { rows: [candidate], rowCount: 1 };
+      throw new Error("Unexpected SQL: " + sql);
+    });
+
+    await resolveOrCreateCanonicalEvent(client, base);
+    await resolveOrCreateCanonicalEvent(client, { ...base, playerIds: ["player-a", null] });
+
+    const eventQueries = calls.filter(({ sql }) => sql.includes("FROM tennis_events"));
+    expect(eventQueries).toHaveLength(2);
+    for (const { sql } of eventQueries) {
+      expect(sql).toContain("interval '35 minutes'");
+      expect(sql).not.toContain("interval '30 minutes'");
+    }
+  });
+
   it("infers an unknown opponent from exactly one compatible event", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
