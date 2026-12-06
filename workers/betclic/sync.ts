@@ -45,7 +45,7 @@ const UPSERT_MARKETS_SQL = [
 const UPSERT_OUTCOMES_SQL = [
   "WITH input AS (",
   "  SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(",
-  "    market_id bigint, provider_outcome_id text, outcome_name text, odds numeric,",
+  "    market_id bigint, approved_selection boolean, provider_outcome_id text, outcome_name text, odds numeric,",
   "    previous_odds numeric, display_status text, raw_payload jsonb",
   "  )",
   "), existing AS (",
@@ -55,12 +55,12 @@ const UPSERT_OUTCOMES_SQL = [
   "    ON o.market_id=i.market_id AND o.provider_outcome_id=i.provider_outcome_id",
   "), upserted AS (",
   "  INSERT INTO tennis_event_outcomes",
-  "    (market_id,provider_outcome_id,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)",
-  "  SELECT market_id,provider_outcome_id,outcome_name,odds,previous_odds,display_status,",
+  "    (market_id,provider_outcome_id,approved_selection,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)",
+  "  SELECT market_id,provider_outcome_id,approved_selection,outcome_name,odds,previous_odds,display_status,",
   "         COALESCE(raw_payload,'{}'::jsonb),now()",
   "  FROM input",
   "  ON CONFLICT(market_id,provider_outcome_id) DO UPDATE SET",
-  "    outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,",
+  "    approved_selection=EXCLUDED.approved_selection,outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,",
   "    display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()",
   "  RETURNING id,market_id,provider_outcome_id,odds",
   "), changed AS (",
@@ -88,6 +88,7 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   // below is still upserted, while the empty market batch stores no odds rows.
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+const approvedOutcomeKeys = new Set(markets.flatMap((market) => (market.outcomes ?? []).map((outcome) => String(market.id) + ":" + String(outcome.id))));
   markets = filterApprovedMarkets(markets, fixtureOptions);
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
@@ -137,6 +138,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
       JSON.stringify({ ...fixture.raw, home: fixture.home, away: fixture.away, competition_id: fixture.competitionId, competition_name: fixture.competitionName })],
   );
   const providerEventId = String(providerEvent.rows[0].id);
+  await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
 
   await client.query(
     "UPDATE tennis_events SET scheduled_at=$1,tournament_name=COALESCE($2,tournament_name)," +
@@ -168,6 +170,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     for (const outcome of market.outcomes) {
       outcomeRows.push({
         market_id: marketId,
+        approved_selection: true,
         provider_outcome_id: outcome.id,
         outcome_name: outcome.name,
         odds: outcome.odds !== null && outcome.odds > 1 ? outcome.odds : null,
