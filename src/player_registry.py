@@ -156,21 +156,34 @@ def upsert_player(
     stale_existing_id = None
     if provider_player_id:
         cur.execute(
-            """SELECT pi.player_id, p.normalized_name
+            """SELECT pi.player_id, p.normalized_name,
+                      to_jsonb(p)->>'merged_into_player_id' AS merged_into_player_id
                FROM tennis_player_provider_ids pi
                JOIN tennis_players p ON p.id=pi.player_id
-               WHERE pi.provider=%s AND pi.provider_player_id=%s
-                 AND to_jsonb(p)->>'merged_into_player_id' IS NULL""",
+               WHERE pi.provider=%s AND pi.provider_player_id=%s""",
             (provider, str(provider_player_id)),
         )
         row = cur.fetchone()
         if row:
             linked_id = str(row["player_id"])
-            linked_name = str(row["normalized_name"] or "")
-            if any(len(part) == 1 for part in linked_name.split()):
-                stale_existing_id = linked_id
+            merged_into = row.get("merged_into_player_id")
+            if merged_into:
+                cur.execute(
+                    """SELECT id FROM tennis_players
+                       WHERE id=%s::uuid
+                         AND to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL""",
+                    (str(merged_into),),
+                )
+                canonical = cur.fetchone()
+                if canonical:
+                    existing_id = str(canonical["id"])
+                    stale_existing_id = linked_id
             else:
-                existing_id = linked_id
+                linked_name = str(row["normalized_name"] or "")
+                if any(len(part) == 1 for part in linked_name.split()):
+                    stale_existing_id = linked_id
+                else:
+                    existing_id = linked_id
 
         # Legacy archive IDs were stored without a tour namespace. Reuse one
         # only when the complete token set independently confirms the same
