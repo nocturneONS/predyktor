@@ -31,6 +31,8 @@ const candidate = {
   scheduled_at: new Date("2026-12-06T10:01:00.000Z"),
   tournament_name: "Soma Bay Challenger",
   competition_label: "ATP Challenger",
+  player_a_name: "Known Player",
+  player_b_name: "Opponent Name",
 };
 
 describe("canonical event database resolver", () => {
@@ -42,7 +44,7 @@ describe("canonical event database resolver", () => {
     });
 
     await resolveOrCreateCanonicalEvent(client, base);
-    await resolveOrCreateCanonicalEvent(client, { ...base, playerIds: ["player-a", null] });
+    await resolveOrCreateCanonicalEvent(client, { ...base, playerIds: ["player-a", null], playerNames: ["Known Player", "Opponent Name"] });
 
     const eventQueries = calls.filter(({ sql }) => sql.includes("FROM tennis_events"));
     expect(eventQueries).toHaveLength(2);
@@ -59,10 +61,106 @@ describe("canonical event database resolver", () => {
       throw new Error("Unexpected SQL: " + sql);
     });
     const result = await resolveOrCreateCanonicalEvent(client, {
-      ...base, playerIds: ["player-a", null],
+      ...base, playerIds: ["player-a", null], playerNames: ["Known Player", "Opponent Name"],
     });
     expect(result).toEqual({ eventId: "event-1", method: "one_player_context" });
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
+
+  it("fails closed when the known player's opponent name does not match the candidate event", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) {
+        return { rows: [{
+          ...candidate,
+          player_a_name: "Filip Pieczonka",
+          player_b_name: "John Hallquist Lithen",
+          tournament_name: "Kopenhaga (DNK) - kwalifikacje",
+          competition_label: "challenger",
+        }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      playerIds: ["player-a", null],
+      playerNames: ["Filip Pieczonka", "S Mert Ozdemir"],
+      tournamentName: "Kopenhaga (DNK) - kwalifikacje",
+      competitionLabel: "challenger",
+    })).rejects.toThrow("canonical_event_insufficient_identity");
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
+
+  it("allows reordered opponent names only when at least two meaningful tokens match", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) {
+        return { rows: [{
+          ...candidate,
+          player_a_name: "Remondy Pagotto Victor Hugo",
+          player_b_name: "Marcelo Zormann Da Silva",
+          tournament_name: "Rio de Janeiro, kwalifikacje",
+          competition_label: "challenger",
+        }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      playerIds: ["player-a", null],
+      playerNames: ["Remondy Pagotto Victor Hugo", "Zormann Marcelo"],
+      tournamentName: "Rio de Janeiro, kwalifikacje",
+      competitionLabel: "challenger",
+    });
+    expect(result).toEqual({ eventId: "event-1", method: "one_player_context" });
+  });
+
+  it("fails closed when the known player's opponent name does not match the candidate event", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) {
+        return { rows: [{
+          ...candidate,
+          player_a_name: "Filip Pieczonka",
+          player_b_name: "John Hallquist Lithen",
+          tournament_name: "Kopenhaga (DNK) - kwalifikacje",
+          competition_label: "challenger",
+        }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      playerIds: ["player-a", null],
+      playerNames: ["Filip Pieczonka", "S Mert Ozdemir"],
+      tournamentName: "Kopenhaga (DNK) - kwalifikacje",
+      competitionLabel: "challenger",
+    })).rejects.toThrow("canonical_event_insufficient_identity");
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
+
+  it("allows reordered opponent names only when at least two meaningful tokens match", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) {
+        return { rows: [{
+          ...candidate,
+          player_a_name: "Remondy Pagotto Victor Hugo",
+          player_b_name: "Marcelo Zormann Da Silva",
+          tournament_name: "Rio de Janeiro, kwalifikacje",
+          competition_label: "challenger",
+        }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      playerIds: ["player-a", null],
+      playerNames: ["Remondy Pagotto Victor Hugo", "Zormann Marcelo"],
+      tournamentName: "Rio de Janeiro, kwalifikacje",
+      competitionLabel: "challenger",
+    });
+    expect(result).toEqual({ eventId: "event-1", method: "one_player_context" });
   });
 
   it("matches a unique two-player event despite localized tournament labels", async () => {
@@ -92,6 +190,7 @@ describe("canonical event database resolver", () => {
     await expect(resolveOrCreateCanonicalEvent(client, {
       ...base,
       playerIds: ["player-a", null],
+      playerNames: ["Known Player", "Opponent Name"],
       tournamentName: "Monastir (TUN) - kwalifikacje",
     })).rejects.toThrow("canonical_event_insufficient_identity");
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);

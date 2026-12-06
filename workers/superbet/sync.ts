@@ -107,6 +107,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     provider: "superbet",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
+    playerNames: [fixture.home, fixture.away],
     scheduledAt,
     tournamentName: fixture.tournamentName ?? null,
     competitionLabel: fixture.categoryName ?? null,
