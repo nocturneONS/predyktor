@@ -149,15 +149,15 @@ def audit_player_presence(
         item["source_file"], item["row_number"], item["side"]
     ))
     candidate_matches = []
+    target_signatures = {
+        " ".join(sorted(normalize_archive_name(name).split()))
+        for name in names
+        if len(normalize_archive_name(name).split()) >= 2
+        and all(len(token) > 1 for token in normalize_archive_name(name).split())
+    }
     if not evidence:
         # Fuzzy comparison is strictly a high-recall review aid. It can never
         # produce an automatic identity link or a FOUND_IN_ARCHIVE assertion.
-        target_signatures = {
-            " ".join(sorted(normalize_archive_name(name).split()))
-            for name in names
-            if len(normalize_archive_name(name).split()) >= 2
-            and all(len(token) > 1 for token in normalize_archive_name(name).split())
-        }
         unique_archive_names: dict[str, dict] = {}
         for record in scan.get("records", []):
             if allowed_tours and record["tour"] not in allowed_tours:
@@ -192,6 +192,8 @@ def audit_player_presence(
         status = "FOUND_IN_ARCHIVE"
     elif candidate_matches:
         status = "POSSIBLE_ARCHIVE_MATCH"
+    elif not target_signatures:
+        status = "INSUFFICIENT_NAME_SIGNAL"
     elif scan.get("complete"):
         status = "NOT_FOUND_IN_ARCHIVE"
     else:
@@ -201,6 +203,7 @@ def audit_player_presence(
         "scan_complete": bool(scan.get("complete")),
         "occurrences": evidence,
         "candidate_matches": candidate_matches,
+        "searchable_name_signals": sorted(target_signatures),
         "candidate_archive_ids": sorted({item["archive_player_id"] for item in evidence}),
         "candidate_archive_keys": sorted({item["archive_identity_key"] for item in evidence}),
     }
