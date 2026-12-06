@@ -1,19 +1,20 @@
 # Production duplicate-event merge audit (2026-12-06)
 
-## Scope and safety
+## Scope and policy
 
-This report covers seven duplicate candidates in the production Neon database for 2026-12-04. It is an audit and migration plan only.
+Production Neon audit and approved merge for seven duplicate tennis events on 2026-12-04.
 
-- No production rows were changed.
-- No event was merged or deleted.
-- No provider mapping was reassigned.
-- The branch/PR remains unmerged; deployment jobs for commit `749a7f6a751eb43c2dba19cc14e5761344baa63b` were skipped.
+- Matching time window is now **up to and including 35 minutes** for this audited player-pair/tournament-context rule.
+- Candidate search at the 35-minute limit returned exactly these seven pairs; no additional cross-provider pair was found in the audited date range.
+- The user explicitly approved retaining the eFortuna event as survivor and merging all seven pairs, including Ipek Oz – Julia Riera at 30 minutes.
+- All seven merges were executed atomically in one transaction.
+- No historical backfill or Worker deployment was performed.
 
-## Candidate pairs
+## Merged pairs
 
-The proposed survivor is the eFortuna event in each pair because it is the earlier-created record in all seven cases. This is a proposed deterministic choice, not a claim that eFortuna is intrinsically more authoritative. Its scheduled time and event metadata would remain unchanged.
+The eFortuna event was retained in each case (it was the earlier-created record). Its scheduled time and metadata remain unchanged. The LVBet provider mapping was moved to the survivor, preserving provider IDs, provider metadata, raw payload, confidence, verification flag, source URL, and seen timestamps. Only `event_id` and `mapping_method` were changed on the moved mapping.
 
-| Match | eFortuna survivor event | LVBet duplicate event | Time delta |
+| Match | Retained canonical event | Removed duplicate event | Time delta |
 |---|---|---|---:|
 | Gavin Young – Daniel Siniakov | `d69cd62a-0336-48c0-ad60-acdb9e8b714d` (11:30Z) | `eca52a85-fd15-43f1-af80-caad86b631fd` (11:40Z) | 10 min |
 | Filip Misolic – Hazem Naw | `94c47596-de70-4c90-ab06-212547daee0c` (11:30Z) | `1e58ffd5-5a87-4a1e-83a4-37469cabbec0` (11:45Z) | 15 min |
@@ -23,9 +24,31 @@ The proposed survivor is the eFortuna event in each pair because it is the earli
 | Ipek Oz – Julia Riera | `fac54320-77b3-486b-94b2-13b9a78d5745` (16:10Z) | `76f84ee3-7ec9-435e-a323-0e7208e9c1f2` (16:40Z) | 30 min |
 | Teodora Kostovic – Weronika Falkowska | `f152b2cd-1f53-4042-a655-8d6c32134edf` (18:40Z) | `f54becd3-d27a-4612-be53-a8ce258d9010` (19:00Z) | 20 min |
 
-Each event currently has one mapping: eFortuna on the proposed survivor and LVBet on the proposed duplicate. All seven have the same unordered canonical player pair. Tournament labels are compatible after removing court/surface and promotional text. The competition labels that contain only a country (e.g. Slovakia, Egypt, Greece, France) are unknown category metadata, not a category conflict.
+## Transaction and rollback audit
 
-**Special review:** Ipek Oz – Julia Riera is exactly on the 30-minute matching boundary. Keep this pair separately reviewable and do not include it in an unattended merge batch.
+Batch ID: `a2a4a9e7-5e8a-4f15-9c2a-202612060001`
+
+A durable audit table, `public.tennis_event_merge_audit`, was created. For every merge it stores:
+- survivor and removed event UUIDs;
+- full JSON snapshots of both event rows before the merge;
+- full JSON snapshots of both provider mapping rows before the merge;
+- match label, merge rule, batch ID and timestamp.
+
+The migration locked event and mapping rows, checked player identity, status, time delta (<=35 minutes), expected provider ownership and provider collision, wrote the audit snapshot, moved the LVBet mapping, and only then deleted the duplicate. Any failed assertion would have rolled back the entire transaction.
+
+## Post-merge verification
+
+All seven pairs passed post-merge checks:
+- each retained event has exactly two mappings: `efortuna` and `lvbet`;
+- each moved LVBet mapping carries `mapping_method = canonical_event_merge_audit_2026_12_06`;
+- all seven removed event UUIDs are absent from `tennis_events`;
+- all seven audit snapshots are present.
+
+Global production counts after the transaction:
+- provider mapping rows: **671** (unchanged);
+- distinct events with provider mappings: **310** (down from 317);
+- orphan provider mappings: **0**;
+- audited merges in this batch: **7**.
 
 ## Database constraints inspected
 
@@ -33,33 +56,13 @@ Each event currently has one mapping: eFortuna on the proposed survivor and LVBe
 - `tennis_event_provider_ids.event_id` references `tennis_events.id` with `ON DELETE CASCADE`.
 - `tennis_event_provider_ids` has unique `(provider, provider_event_id)`.
 - The only foreign key referencing `tennis_events` found in `information_schema` is `tennis_event_provider_ids.event_id`.
-- No unique constraint prevents multiple providers mapping to one canonical event.
-- Mapping columns include `provider`, `provider_event_id`, `mapping_method`, `confidence`, `is_verified`, `first_seen_at`, `last_seen_at`, and provider metadata fields.
 
-## Required transaction protocol (not executed)
+## Rollback
 
-For each approved pair:
+The pre-merge event and mapping records are preserved in `tennis_event_merge_audit`. A rollback can recreate each removed event with its original UUID and restore its LVBet mapping from the JSON snapshots. Do not delete the audit records.
 
-1. Acquire transaction-scoped advisory locks for both event UUIDs in deterministic sorted order.
-2. Re-read both events and their mappings under row locks.
-3. Assert that both events still exist, their unordered player IDs match, and scheduled times remain within the approved threshold.
-4. Assert that the survivor has no mapping from the same provider as the duplicate mapping.
-5. Copy/repoint the duplicate's provider mapping to the survivor, preserving its provider IDs, category/tournament IDs, slug, source URL, raw payload, confidence, verification flag, and seen timestamps. Set `mapping_method` to an explicit audited merge value (e.g. `canonical_event_merge_audit_2026_12_06`).
-6. Verify that both provider mappings now point to the survivor and that no mapping remains on the duplicate.
-7. Delete the duplicate event only after the mapping has been moved and all assertions pass.
-8. Verify final row counts and mapping uniqueness before commit.
+## Remaining work
 
-Any failed assertion must raise an exception and roll back the entire transaction. The batch should be atomic per pair or use a savepoint per pair, with a durable audit record outside the deleted event row.
-
-## Rollback requirements
-
-Before any write, export both event rows and all their provider mapping rows for every pair. A rollback must recreate the deleted event with its original UUID and restore the LVBet mapping to that UUID. Do not rely on reconstructing raw payload or provider metadata from current feeds.
-
-## Remaining gate before execution
-
-- Reconfirm candidate event rows and mappings immediately before the write.
-- Review the Quito boundary pair independently.
-- Confirm the proposed eFortuna-survivor policy and the choice to retain its scheduled time/metadata.
-- Obtain explicit authorization to modify production Neon data.
-
-Until those gates are satisfied, this document is the plan only; it is not an executable migration and no production write should be run.
+- Apply the **35-minute inclusive threshold** consistently in the shared event resolver and tests, then run CI.
+- Review other dates for candidate duplicates using the same fail-closed player-pair and tournament-context rules.
+- No PR merge or production Worker deployment has been performed.
