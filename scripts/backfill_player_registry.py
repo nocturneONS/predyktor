@@ -822,7 +822,17 @@ def build_merge_candidate_evidence_report(snapshot: dict, candidate_path: Path) 
             "cross_provider_event_correlation_count": len(event_correlations),
             "corroboration_level": (
                 "cross_provider_same_opponent_event"
-                if event_correlations else "name_only_no_event_corroboration"
+                if event_correlations else
+                "single_provider_event_only"
+                if duplicate and duplicate.get("upcoming_events") else
+                "name_only_no_event_corroboration"
+            ),
+            "manual_review_recommendation": (
+                "Verify official player profile and tournament draw before any approval; cross-provider event records corroborate the same opponent."
+                if event_correlations else
+                "Verify the single-provider event against an official tournament draw; do not merge on name alone."
+                if duplicate and duplicate.get("upcoming_events") else
+                "Name-only candidate. Keep profiles separate until independent identity evidence is available."
             ),
             "matching_biographical_fields": matching,
             "conflicting_biographical_fields": conflicts,
