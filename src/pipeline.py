@@ -1,37 +1,28 @@
-"""Production prediction pipeline: MoviOdds -> frozen model -> NeonDB -> public dashboard."""
+"""Production prediction pipeline: NeonDB fixtures and first odds -> frozen model -> public dashboard."""
 from __future__ import annotations
 
 import csv
-import gzip
 import json
 import logging
 import os
 import re
 import sys
-import time
 import unicodedata
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from src.strategy_ledger import export_strategy_data
-from src.betfan import sync_daily_catalog, sync_selected_predictions
-from src.player_registry import upsert_player
+from src.neon_events import create_predictions_from_neondb
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
 ARCHIVE = ROOT / "archiwum"
-MOVIODDS_BASE = "https://moviodds.com"
-PROVIDER = "moviodds"
-MATCH_WIN_GROUP = "83"
 LOG = logging.getLogger("predyktor")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%SZ")
 
@@ -53,66 +44,6 @@ def env_required(name: str) -> str:
     if not value:
         raise RuntimeError(f"Missing required environment variable: {name}")
     return value
-
-
-def http_json(path: str, params: dict[str, str] | None = None) -> dict:
-    url = MOVIODDS_BASE + path
-    if params:
-        url += "?" + urlencode(params)
-    headers = {
-        "Accept": "application/json",
-        "Accept-Encoding": "gzip",
-        "User-Agent": "PREDYKTOR/1.0",
-    }
-    api_key = os.environ.get("MOVIODDS_API_KEY", "").strip()
-    if api_key:
-        headers["X-API-Key"] = api_key
-    request = Request(url, headers=headers)
-    for attempt in range(3):
-        try:
-            with urlopen(request, timeout=120) as response:
-                body = response.read()
-                if response.headers.get("Content-Encoding", "").lower() == "gzip":
-                    body = gzip.decompress(body)
-            payload = json.loads(body.decode("utf-8"))
-            if not isinstance(payload, dict):
-                raise RuntimeError(f"MoviOdds {path} returned a non-object JSON payload")
-            if payload.get("warming"):
-                if attempt < 2:
-                    LOG.warning("MoviOdds board is warming; retry in 30 seconds")
-                    time.sleep(30)
-                    continue
-                raise RuntimeError("MoviOdds board remained in warming state")
-            return payload
-        except HTTPError as exc:
-            detail = exc.read(1000).decode("utf-8", "replace")
-            raise RuntimeError(f"MoviOdds HTTP {exc.code} for {path}: {detail}") from exc
-        except URLError as exc:
-            if attempt < 2:
-                LOG.warning("MoviOdds connection failed (%s); retry in 15 seconds", exc)
-                time.sleep(15)
-                continue
-            raise RuntimeError(f"MoviOdds connection failed: {exc}") from exc
-        except (UnicodeError, json.JSONDecodeError) as exc:
-            raise RuntimeError(f"MoviOdds returned invalid JSON for {path}") from exc
-    raise RuntimeError(f"Unable to retrieve MoviOdds {path}")
-
-
-def refresh_current_archives() -> list[str]:
-    """Refresh only this season; retain the last known-good file on source errors."""
-    import subprocess
-    script = ROOT / "scripts" / "update_archives.py"
-    if not script.exists():
-        LOG.warning("No archive updater present; using committed archives")
-        return []
-    result = subprocess.run([sys.executable, str(script)], cwd=ROOT, text=True, capture_output=True)
-    if result.stdout:
-        LOG.info("%s", result.stdout.strip())
-    if result.stderr:
-        LOG.warning("%s", result.stderr.strip())
-    if result.returncode:
-        raise RuntimeError("Current-season archive refresh failed without a safe fallback")
-    return [line for line in result.stderr.splitlines() if "[WARN]" in line]
 
 
 def build_training_tables() -> None:
@@ -162,52 +93,6 @@ def classify_match(match: dict) -> tuple[str, str] | None:
     return None
 
 
-def quote_is_suspended(quote: dict) -> bool:
-    value = quote.get("suspended")
-    return value is True or str(value).casefold() in ("1", "true", "yes")
-
-
-def match_odds(match: dict) -> tuple[float, float] | None:
-    group_status = match.get("group_status") or {}
-    status = group_status.get(MATCH_WIN_GROUP) or group_status.get(83) or {}
-    if status.get("stale") is True:
-        return None
-    home, away = normalize_name(match.get("home")), normalize_name(match.get("away"))
-    prices: dict[str, tuple[datetime, float]] = {}
-    for quote in match.get("quotes") or []:
-        if str(quote.get("group_id")) != MATCH_WIN_GROUP or quote_is_suspended(quote):
-            continue
-        label = normalize_name(quote.get("label"))
-        if label not in (home, away):
-            continue
-        try:
-            odds = float(quote.get("odds_dec"))
-        except (TypeError, ValueError):
-            continue
-        if odds <= 1.0:
-            continue
-        stamp = quote.get("ts")
-        try:
-            ts = datetime.fromisoformat(str(stamp).replace("Z", "+00:00")) if stamp else datetime.min.replace(tzinfo=timezone.utc)
-        except ValueError:
-            ts = datetime.min.replace(tzinfo=timezone.utc)
-        if label not in prices or ts > prices[label][0]:
-            prices[label] = (ts, odds)
-    if home not in prices or away not in prices:
-        return None
-    return prices[home][1], prices[away][1]
-
-
-def parse_kickoff(value: object) -> datetime | None:
-    try:
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
-    except (TypeError, ValueError):
-        return None
-
-
 def resolve_player(index: dict[str, set[str]], name: str) -> str | None:
     candidates = index.get(normalize_name(name), set())
     return next(iter(candidates)) if len(candidates) == 1 else None
@@ -245,127 +130,132 @@ def connect_db():
     return psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30)
 
 
+def split_sql_statements(script: str) -> list[str]:
+    """Split SQL at top-level semicolons without breaking dollar-quoted functions."""
+    statements: list[str] = []
+    current: list[str] = []
+    index = 0
+    single_quoted = False
+    double_quoted = False
+    line_comment = False
+    block_depth = 0
+    dollar_tag: str | None = None
+
+    while index < len(script):
+        if line_comment:
+            char = script[index]
+            current.append(char)
+            index += 1
+            if char == "\n":
+                line_comment = False
+            continue
+        if block_depth:
+            if script.startswith("/*", index):
+                current.append("/*")
+                index += 2
+                block_depth += 1
+            elif script.startswith("*/", index):
+                current.append("*/")
+                index += 2
+                block_depth -= 1
+            else:
+                current.append(script[index])
+                index += 1
+            continue
+        if dollar_tag:
+            if script.startswith(dollar_tag, index):
+                current.append(dollar_tag)
+                index += len(dollar_tag)
+                dollar_tag = None
+            else:
+                current.append(script[index])
+                index += 1
+            continue
+
+        char = script[index]
+        next_char = script[index + 1] if index + 1 < len(script) else ""
+        if single_quoted:
+            current.append(char)
+            index += 1
+            if char == "'" and next_char == "'":
+                current.append(next_char)
+                index += 1
+            elif char == "'":
+                single_quoted = False
+            continue
+        if double_quoted:
+            current.append(char)
+            index += 1
+            if char == '"' and next_char == '"':
+                current.append(next_char)
+                index += 1
+            elif char == '"':
+                double_quoted = False
+            continue
+
+        if char == "-" and next_char == "-":
+            current.append("--")
+            index += 2
+            line_comment = True
+            continue
+        if char == "/" and next_char == "*":
+            current.append("/*")
+            index += 2
+            block_depth = 1
+            continue
+        if char == "'":
+            current.append(char)
+            index += 1
+            single_quoted = True
+            continue
+        if char == '"':
+            current.append(char)
+            index += 1
+            double_quoted = True
+            continue
+        if char == "$":
+            match = re.match(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$", script[index:])
+            if match:
+                dollar_tag = match.group(0)
+                current.append(dollar_tag)
+                index += len(dollar_tag)
+                continue
+        if char == ";":
+            statement = "".join(current).strip()
+            if statement:
+                statements.append(statement)
+            current = []
+            index += 1
+            continue
+        current.append(char)
+        index += 1
+
+    tail = "".join(current).strip()
+    if tail:
+        statements.append(tail)
+    return statements
+
+
 def ensure_schema(conn) -> None:
     schema = ROOT / "db" / "schema.sql"
     if not schema.exists():
         raise RuntimeError("db/schema.sql is missing")
+    statements = split_sql_statements(schema.read_text(encoding="utf-8"))
     with conn.cursor() as cur:
-        for statement in schema.read_text(encoding="utf-8").split(";"):
-            if statement.strip():
-                cur.execute(statement)
+        for statement in statements:
+            cur.execute(statement)
 
 
-def get_existing_ids(conn) -> set[str]:
-    with conn.cursor() as cur:
-        cur.execute("SELECT provider_match_id FROM predictions WHERE provider=%s", (PROVIDER,))
-        return {str(row["provider_match_id"]) for row in cur.fetchall()}
-
-
-def create_predictions(conn, board: dict, indexes: dict[str, dict[str, set[str]]]) -> dict:
-    matches = board.get("matches")
-    if not isinstance(matches, list):
-        raise RuntimeError("MoviOdds /odds response has no matches[] array")
-    existing = get_existing_ids(conn)
-    counts = Counter()
-    inserted = 0
-    from src.prediction.engine import predict_match
-
-    for match in matches:
-        if str(match.get("sport") or "tennis").casefold() != "tennis":
-            counts["other_sport"] += 1
-            continue
-        if match.get("in_play") is True:
-            counts["in_play"] += 1
-            continue
-        fixture_id = str(match.get("id") or "").strip()
-        if not fixture_id:
-            counts["missing_id"] += 1
-            continue
-        if fixture_id in existing:
-            counts["already_analyzed"] += 1
-            continue
-        classified = classify_match(match)
-        if not classified:
-            counts["excluded_competition_or_doubles"] += 1
-            continue
-        tour, level = classified
-        odds = match_odds(match)
-        if not odds:
-            counts["missing_or_stale_two_way_odds"] += 1
-            continue
-        kickoff = parse_kickoff(match.get("kickoff_utc"))
-        if not kickoff or kickoff <= utc_now():
-            counts["missing_or_past_kickoff"] += 1
-            continue
-        home, away = str(match.get("home") or "").strip(), str(match.get("away") or "").strip()
-        # Challenger uses the ATP player universe and the ATP model.
-        player_index_tour = "ATP" if tour == "CHALLENGER" else tour
-        player_a_id = resolve_player(indexes[player_index_tour], home)
-        player_b_id = resolve_player(indexes[player_index_tour], away)
-        if not player_a_id or not player_b_id or player_a_id == player_b_id:
-            counts["unmatched_or_ambiguous_player"] += 1
-            continue
-        league = str(match.get("league") or "")
-        surface = resolve_surface(match, tour, league)
-        best_of = 5 if tour == "ATP" and any(x in league.casefold() for x in ("australian open", "roland garros", "wimbledon", "us open")) else 3
-        try:
-            result = predict_match(
-                tour="ATP" if tour == "CHALLENGER" else tour,
-                player_a_id=player_a_id, player_b_id=player_b_id,
-                player_a=home, player_b=away, surface=surface,
-                level=level, match_date=kickoff.date().isoformat(),
-                odds_a=odds[0], odds_b=odds[1], best_of=best_of,
-                round_name=str(match.get("round") or ""),
-                indoor=str(match.get("indoor") or ""),
-            )
-        except Exception as exc:
-            counts["prediction_error"] += 1
-            LOG.exception("Prediction failed for fixture %s: %s", fixture_id, exc)
-            continue
-
-        analysis = result.get("market_analysis") or {}
-        model_fav = "A" if result["model_probability_a"] >= result["model_probability_b"] else "B"
-        market_fav = analysis.get("market_favorite_side") or ("A" if result["market_probability_a"] >= result["market_probability_b"] else "B")
-        with conn.cursor() as cur:
-            cur.execute(
-                """INSERT INTO predictions (
-                    provider,provider_match_id,tour,competition_level,league,tourney_name,kickoff_utc,
-                    player_a,player_b,player_a_id,player_b_id,surface,round,best_of,odds_a,odds_b,
-                    model_probability_a,model_probability_b,market_probability_a,market_probability_b,
-                    edge_a,edge_b,model_favorite_side,market_favorite_side,market_analysis,features,source_payload
-                ) VALUES (
-                    %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
-                ) ON CONFLICT(provider,provider_match_id) DO NOTHING RETURNING id""",
-                (
-                    PROVIDER, fixture_id, tour, level, league, league, kickoff,
-                    result["player_a"], result["player_b"], result["player_a_id"], result["player_b_id"],
-                    surface, result.get("round"), best_of, result["odds_a"], result["odds_b"],
-                    result["model_probability_a"], result["model_probability_b"],
-                    result["market_probability_a"], result["market_probability_b"],
-                    result["edge_a"], result["edge_b"], model_fav, market_fav,
-                    Jsonb(result.get("market_analysis") or {}), Jsonb(result.get("features") or {}),
-                    Jsonb({"id": fixture_id, "league": league, "kickoff_utc": match.get("kickoff_utc"),
-                           "home": home, "away": away, "sport": match.get("sport"), "quotes": match.get("quotes") or []}),
-                ),
-            )
-            if cur.fetchone():
-                # Keep the canonical tennis identity registry current as soon as
-                # a new MoviOdds fixture is converted into a prediction.
-                upsert_player(cur, result["player_a"], provider="predyktor_archive",
-                              provider_player_id=str(result["player_a_id"]),
-                              provider_name=result["player_a"],
-                              metadata={"origin": "moviodds_prediction"})
-                upsert_player(cur, result["player_b"], provider="predyktor_archive",
-                              provider_player_id=str(result["player_b_id"]),
-                              provider_name=result["player_b"],
-                              metadata={"origin": "moviodds_prediction"})
-                inserted += 1
-                existing.add(fixture_id)
-                counts["analyzed"] += 1
-            else:
-                counts["duplicate_race"] += 1
-        conn.commit()
-    return {"board_matches": len(matches), "inserted": inserted, "counts": dict(counts)}
+def create_predictions(conn, indexes: dict[str, dict[str, set[str]]]) -> dict:
+    """Create one prediction per canonical NeonDB event using immutable first odds."""
+    return create_predictions_from_neondb(
+        conn,
+        indexes,
+        classify_match=classify_match,
+        resolve_surface=resolve_surface,
+        resolve_player=resolve_player,
+        now=utc_now(),
+    )
 
 
 def parse_tennis_score(score: object) -> tuple[int, int] | None:
@@ -398,6 +288,17 @@ def is_regular_completed_prediction(row: dict) -> bool:
             row.get("set_score_a"), row.get("set_score_b"), row.get("best_of", 3)
         )
     )
+
+
+def parse_kickoff(value: object) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 def should_delete_prediction(row: dict, now: datetime | None = None) -> bool:
@@ -762,7 +663,11 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     def iso(value):
         return value.isoformat() if hasattr(value, "isoformat") else value
     def clean(row):
-        return {key: iso(value) for key, value in row.items() if key not in ("source_payload", "features")}
+        item = {key: iso(value) for key, value in row.items() if key not in ("source_payload", "features")}
+        source = row.get("source_payload") or {}
+        item["odds_bookmaker"] = source.get("odds_bookmaker")
+        item["first_odds_observed_at"] = source.get("first_odds_observed_at")
+        return item
     unsettled_rows = []
     for row in unresolved:
         item = clean(row)
@@ -776,91 +681,9 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         pending_rows.append(item)
     settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)]
     strategy_payload = export_strategy_data(conn, mto_alerts)
-    # Independent BETFAN fixtures feed the public upcoming board; this does not
-    # depend on whether PREDYKTOR generated a prediction for the match.
-    with conn.cursor() as cur:
-        cur.execute("""
-            SELECT e.event_id, e.category_id, e.event_name, e.event_start, e.event_date,
-                   e.participants, e.team1, e.team2, e.tournament_name, e.location,
-                   COALESCE(jsonb_agg(
-                     jsonb_build_object(
-                       'game_id', m.game_id, 'game_name', m.game_name,
-                       'game_type', m.game_type, 'argument', m.argument,
-                       'status', m.market_status,
-                       'outcomes', COALESCE((
-                         SELECT jsonb_agg(jsonb_build_object(
-                           'outcome_id', o.outcome_id, 'name', o.outcome_name,
-                           'status', o.outcome_status, 'odds', cc.odds,
-                           'observed_at', cc.observed_at,
-                           'history', COALESCE((
-                             SELECT jsonb_agg(jsonb_build_object(
-                               'odds', h.odds, 'observed_at', h.observed_at
-                             ) ORDER BY h.observed_at DESC)
-                             FROM betfan_catalog_odds_history h
-                             WHERE h.outcome_id=o.outcome_id
-                           ), '[]'::jsonb)
-                         ) ORDER BY o.outcome_id)
-                         FROM betfan_catalog_outcomes o
-                         LEFT JOIN betfan_catalog_odds_current cc ON cc.outcome_id=o.outcome_id
-                         WHERE o.game_id=m.game_id
-                       ), '[]'::jsonb)
-                     ) ORDER BY m.game_id
-                   ) FILTER (WHERE m.game_id IS NOT NULL), '[]'::jsonb) AS markets
-            FROM betfan_catalog_events e
-            LEFT JOIN betfan_catalog_markets m ON m.event_id=e.event_id
-            WHERE e.event_date >= (now() AT TIME ZONE 'Europe/Warsaw')::date
-              AND e.event_date <= (now() AT TIME ZONE 'Europe/Warsaw')::date + 1
-              AND e.event_start IS NOT NULL
-              AND e.event_start > now()
-              AND COALESCE(e.raw_payload->>'isLive', 'false') NOT IN ('true', '1')
-            GROUP BY e.event_id
-            ORDER BY e.event_start NULLS LAST, e.category_id, e.event_name
-        """)
-        catalog_rows = cur.fetchall()
-    category_labels = {396: "ATP", 399: "WTA", 1238: "WTA 125", 210: "Challenger"}
+    # Compatibility artifact only. Canonical fixtures and live bookmaker odds
+    # are served directly from NeonDB by predyktor-public-api.
     upcoming_events = []
-    for event in catalog_rows:
-        participants = event.get("participants") or []
-        if not isinstance(participants, list) or len(participants) != 2:
-            continue
-        if any("/" in str(name) for name in participants):
-            continue
-        markets = event.get("markets") or []
-        main_odds = {"winner_a": None, "winner_b": None}
-        for market in markets:
-            market_name = str(market.get("game_name") or "").casefold()
-            if not any(token in market_name for token in ("zwyci", "winner", "match result", "wynik meczu")):
-                continue
-            for outcome in market.get("outcomes") or []:
-                outcome_name = normalize_name(outcome.get("name"))
-                odds_value = outcome.get("odds")
-                if odds_value is None:
-                    continue
-                if outcome_name == normalize_name(participants[0]):
-                    main_odds["winner_a"] = float(odds_value)
-                elif outcome_name == normalize_name(participants[1]):
-                    main_odds["winner_b"] = float(odds_value)
-            if all(main_odds.values()):
-                break
-        event_start = event.get("event_start")
-        event_date = event.get("event_date")
-        upcoming_events.append({
-            "event_id": event["event_id"],
-            "category_id": event["category_id"],
-            "category_name": category_labels.get(event["category_id"], "Tenis"),
-            "tour": category_labels.get(event["category_id"], "Tenis"),
-            "event_name": event.get("event_name"),
-            "tournament_name": event.get("tournament_name") or event.get("location") or category_labels.get(event["category_id"], "Tenis"),
-            "location": event.get("location"),
-            "country": event.get("country"),
-            "team1": event.get("team1") or participants[0],
-            "team2": event.get("team2") or participants[1],
-            "event_start": event_start.isoformat() if hasattr(event_start, "isoformat") else event_start,
-            "event_date": event_date.isoformat() if hasattr(event_date, "isoformat") else event_date,
-            "participants": participants,
-            "main_odds": main_odds,
-            "markets": markets,
-        })
     generated = utc_now().isoformat()
     total = len(rows)
     stats_payload = {
@@ -886,8 +709,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "pending": len(pending),
         "settled": len(settled),
         "unsettled": len(unresolved),
-        "betfan_upcoming_events": len(upcoming_events),
-        "betfan_upcoming_markets": sum(len(e.get("markets") or []) for e in upcoming_events),
+        "static_upcoming_events": len(upcoming_events),
         "mto_alerts": len(mto_alerts),
         "strategy_picks": sum(len(items) for items in strategy_payload.get("allocations", {}).values()),
     }
@@ -902,54 +724,29 @@ def main() -> int:
                 run_id = cur.fetchone()["id"]
             conn.commit()
 
-            # The workflow refreshes and commits source archives before this job.
-            warnings = []
             build_training_tables()
             indexes = {tour: build_player_index(tour) for tour in ("ATP", "WTA")}
-            try:
-                board = http_json("/odds", {"sport": "tennis"})
-            except Exception as exc:
-                try:
-                    mto_alerts = refresh_mto_alerts(conn)
-                except Exception as mto_exc:
-                    mto_alerts = {}
-                    LOG.warning("MTO source unavailable; current strategy picks will not receive MTO exclusions: %s", mto_exc)
-                try:
-                    betfan_catalog = sync_daily_catalog(conn)
-                    betfan = sync_selected_predictions(conn, only_unmapped=True)
-                except Exception as betfan_exc:
-                    conn.rollback()
-                    betfan_catalog = {"error": str(betfan_exc)}
-                    betfan = {"error": str(betfan_exc)}
-                    LOG.warning("BETFAN catalog/discovery failed; existing snapshots remain available: %s", betfan_exc)
-                cleanup = cleanup_expired_predictions(conn)
-                website = export_website_data(conn, mto_alerts)
-                metrics = {"cleanup": cleanup, "betfan_catalog": betfan_catalog, "betfan": betfan, "moviodds_error": str(exc), "website": website, "archive_warnings": warnings}
-                with conn.cursor() as cur:
-                    cur.execute("UPDATE prediction_runs SET status='partial',finished_at=now(),metrics=%s,error=%s WHERE id=%s",
-                                (Jsonb(metrics), str(exc)[:4000], run_id))
-                conn.commit()
-                LOG.error("MoviOdds unavailable; existing data exported but pipeline cannot succeed: %s", exc)
-                return 1
-            prediction = create_predictions(conn, board, indexes)
-            try:
-                betfan_catalog = sync_daily_catalog(conn)
-                betfan = sync_selected_predictions(conn)
-            except Exception as betfan_exc:
-                conn.rollback()
-                betfan_catalog = {"error": str(betfan_exc)}
-                betfan = {"error": str(betfan_exc)}
-                LOG.warning("BETFAN catalog/discovery failed; strategy picks requiring new quotes will be skipped: %s", betfan_exc)
+            prediction = create_predictions(conn, indexes)
+
             try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
                 mto_alerts = {}
                 LOG.warning("MTO source unavailable; predictions exported without medical flags: %s", exc)
+
             cleanup = cleanup_expired_predictions(conn)
             website = export_website_data(conn, mto_alerts)
-            metrics = {"prediction": prediction, "betfan_catalog": betfan_catalog, "betfan": betfan, "cleanup": cleanup, "mto": {"matched_players": len(mto_alerts)}, "website": website, "archive_warnings": warnings}
+            metrics = {
+                "prediction": prediction,
+                "cleanup": cleanup,
+                "mto": {"matched_players": len(mto_alerts)},
+                "website": website,
+            }
             with conn.cursor() as cur:
-                cur.execute("UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s", (Jsonb(metrics),run_id))
+                cur.execute(
+                    "UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s",
+                    (Jsonb(metrics), run_id),
+                )
             conn.commit()
             LOG.info("Pipeline succeeded: %s", json.dumps(metrics, ensure_ascii=False))
             return 0
@@ -957,7 +754,10 @@ def main() -> int:
             conn.rollback()
             if run_id is not None:
                 with conn.cursor() as cur:
-                    cur.execute("UPDATE prediction_runs SET status='failed',finished_at=now(),error=%s WHERE id=%s", (str(exc)[:4000],run_id))
+                    cur.execute(
+                        "UPDATE prediction_runs SET status='failed',finished_at=now(),error=%s WHERE id=%s",
+                        (str(exc)[:4000], run_id),
+                    )
                 conn.commit()
             LOG.exception("Pipeline failed: %s", exc)
             return 1
