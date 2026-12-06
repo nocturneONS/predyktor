@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
+import { filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import type { BetclicMatch, BetclicMarket } from "./normalization";
 
 type Row = Record<string, any>;
@@ -86,8 +86,9 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   // A qualifying fixture must be persisted even when the bookmaker exposes no approved markets.
   // The shared filter is intentionally allowed to produce an empty list; the event/provider mapping
   // below is still upserted, while the empty market batch stores no odds rows.
-  const marketDiagnostics = summarizeMarketCatalogue(markets, options);
-  markets = filterApprovedMarkets(markets, options);
+  const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
+const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+  markets = filterApprovedMarkets(markets, fixtureOptions);
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
   const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
