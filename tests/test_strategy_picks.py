@@ -17,8 +17,8 @@ def row(**overrides):
         "model_probability_b": 0.40,
         "market_probability_a": 0.50,
         "market_probability_b": 0.50,
-        "betfan_odds": {
-            "hades": {"odds": 2.45, "market": "sets_over_2_5", "selection": "Powyżej 2.5", "updated_at": "2026-12-03T08:00:00+00:00"},
+        "strategy_odds": {
+            "hades": {"odds": 2.45, "market": "sets_over_2_5", "selection": "Powyżej 2.5", "updated_at": "2026-12-03T08:00:00+00:00", "source": "sts"},
             "zeus": {"odds": 1.95, "market": "exact_score_2_0", "selection": "2:0", "updated_at": "2026-12-03T08:00:00+00:00"},
             "hera": {"odds": 1.38, "market": "match_winner", "selection": "Player A", "updated_at": "2026-12-03T08:00:00+00:00"},
         },
@@ -31,7 +31,7 @@ class StrategyPickRulesTest(unittest.TestCase):
     def test_hades_keeps_original_edge_band_and_requires_betfan_quote(self):
         self.assertIsNotNone(candidate_for("hades", row()))
         self.assertIsNone(candidate_for("hades", row(model_probability_a=0.65)))
-        self.assertIsNone(candidate_for("hades", row(betfan_odds={})))
+        self.assertIsNone(candidate_for("hades", row(strategy_odds={})))
         self.assertIsNone(candidate_for("hades", row(model_favorite_side="B", market_favorite_side="B")))
 
     def test_zeus_keeps_original_edge_band_and_only_bo3(self):
@@ -43,7 +43,7 @@ class StrategyPickRulesTest(unittest.TestCase):
     def test_hera_keeps_original_edge_band_and_requires_quote(self):
         self.assertIsNotNone(candidate_for("hera", row()))
         self.assertIsNone(candidate_for("hera", row(model_probability_a=0.80, model_probability_b=0.20)))
-        self.assertIsNone(candidate_for("hera", row(betfan_odds={})))
+        self.assertIsNone(candidate_for("hera", row(strategy_odds={})))
 
     def test_picks_have_odds_but_never_stakes_or_bankroll_fields(self):
         result = generate_strategy_picks([row()])
