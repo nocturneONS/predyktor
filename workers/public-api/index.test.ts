@@ -76,7 +76,9 @@ describe("provider-neutral odds catalogue contract", () => {
     ];
     const events = buildOddsCatalogue(rows);
     expect(events).toHaveLength(2);
-    expect(events.find((event: any) => event.event_id === "unsupported-1").bookmakers.sts.markets).toEqual([]);
-    expect(events.find((event: any) => event.event_id === "no-market-1").bookmakers.lvbet.markets).toEqual([]);
+    const unsupported = events.find((event: any) => event.event_id === "unsupported-1")!;
+    const noMarket = events.find((event: any) => event.event_id === "no-market-1")!;
+    expect(unsupported.bookmakers.sts.markets).toEqual([]);
+    expect(noMarket.bookmakers.lvbet.markets).toEqual([]);
   });
 });
