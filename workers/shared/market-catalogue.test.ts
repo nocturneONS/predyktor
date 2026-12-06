@@ -3,11 +3,13 @@ import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsFo
 
 describe("approved odds market catalogue", () => {
   it("keeps match winner and correct score markets", () => {
-    expect(classifyApprovedMarket({ name: "Match Winner" })).toBe("match_winner");
-    expect(classifyApprovedMarket({ name: "Moneyline" })).toBe("match_winner");
-    expect(classifyApprovedMarket({ name: "1X2" })).toBe("match_winner");
-    expect(classifyApprovedMarket({ name: "To Win" })).toBe("match_winner");
-    expect(classifyApprovedMarket({ name: "Game Winner" })).toBe("match_winner");
+    const winnerOutcomes = [{ name: "Katie Boulter" }, { name: "Player B" }];
+    expect(classifyApprovedMarket({ name: "Match Winner", outcomes: winnerOutcomes })).toBe("match_winner");
+    expect(classifyApprovedMarket({ name: "Moneyline", outcomes: winnerOutcomes })).toBe("match_winner");
+    expect(classifyApprovedMarket({ name: "1X2", outcomes: winnerOutcomes })).toBe("match_winner");
+    expect(classifyApprovedMarket({ name: "To Win", outcomes: winnerOutcomes })).toBe("match_winner");
+    expect(classifyApprovedMarket({ name: "Game Winner", outcomes: winnerOutcomes })).toBe("match_winner");
+    expect(classifyApprovedMarket({ name: "Match Winner", outcomes: [{ name: "Player A" }, { name: "Draw" }] })).toBeNull();
     expect(classifyApprovedMarket({ name: "Dokładny wynik" })).toBeNull();
     expect(classifyApprovedMarket({ name: "Dokładny wynik meczu", outcomes: [{ name: "2:0" }] })).toBe("correct_score");
     expect(classifyApprovedMarket({ name: "Wynik w setach", kind: "correct_score", outcomes: [{ name: "2:1" }] })).toBe("correct_score");
@@ -22,9 +24,10 @@ describe("approved odds market catalogue", () => {
 
   it("allows only total sets lines 2.5, 3.5 and 4.5", () => {
     for (const line of ["2.5", "3.5", "4.5"]) {
-      expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line } })).toBe("total_sets");
+      expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line }, outcomes: [{ name: "Over" }, { name: "Under" }] })).toBe("total_sets");
     }
-    expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line: "1.5" } })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line: "1.5" }, outcomes: [{ name: "Over" }, { name: "Under" }] })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line: "2.5" }, outcomes: [{ name: "Over" }] })).toBeNull();
   });
 
   it("keeps every total games line with both sides in the inclusive odds band", () => {
@@ -146,7 +149,7 @@ describe("approved odds market catalogue", () => {
   });
 
   it("fails closed for unknown markets and preserves approved source records", () => {
-    const winner = { id: "mw-1", name: "Match Winner", outcomes: [] };
+    const winner = { id: "mw-1", name: "Match Winner", outcomes: [{ name: "Player A" }, { name: "Player B" }] };
     const total = { id: "tg-22.5", name: "Total Games", specifiers: { line: "22.5" }, outcomes: [
       { name: "Over", odds: 2.1 }, { name: "Under", odds: 1.8 },
     ] };
