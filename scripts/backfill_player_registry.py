@@ -163,9 +163,11 @@ def load_registry_snapshot(conn) -> dict:
         """)
         provider_ids = cur.fetchall()
         cur.execute("""
-            SELECT player_id::text AS player_id, alias, normalized_alias,
-                   alias_type, confidence, status
-            FROM tennis_player_aliases
+            SELECT a.player_id::text AS player_id, a.alias, a.normalized_alias,
+                   a.alias_type, a.confidence, a.status
+            FROM tennis_player_aliases a
+            JOIN tennis_players p ON p.id=a.player_id
+            WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
         """)
         aliases = cur.fetchall()
         cur.execute("""
