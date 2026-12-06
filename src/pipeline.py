@@ -1,4 +1,4 @@
-"""Production prediction pipeline: MoviOdds -> frozen model -> NeonDB -> public dashboard."""
+"""Production prediction pipeline: NeonDB fixtures and first odds -> frozen model -> public dashboard."""
 from __future__ import annotations
 
 import csv
@@ -19,7 +19,6 @@ from psycopg.types.json import Jsonb
 
 from src.strategy_ledger import export_strategy_data
 from src.neon_events import create_predictions_from_neondb
-from src.player_registry import upsert_player
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
@@ -92,52 +91,6 @@ def classify_match(match: dict) -> tuple[str, str] | None:
     if re.search(r"\batp\b", value):
         return "ATP", "ATP_TOUR"
     return None
-
-
-def quote_is_suspended(quote: dict) -> bool:
-    value = quote.get("suspended")
-    return value is True or str(value).casefold() in ("1", "true", "yes")
-
-
-def match_odds(match: dict) -> tuple[float, float] | None:
-    group_status = match.get("group_status") or {}
-    status = group_status.get(MATCH_WIN_GROUP) or group_status.get(83) or {}
-    if status.get("stale") is True:
-        return None
-    home, away = normalize_name(match.get("home")), normalize_name(match.get("away"))
-    prices: dict[str, tuple[datetime, float]] = {}
-    for quote in match.get("quotes") or []:
-        if str(quote.get("group_id")) != MATCH_WIN_GROUP or quote_is_suspended(quote):
-            continue
-        label = normalize_name(quote.get("label"))
-        if label not in (home, away):
-            continue
-        try:
-            odds = float(quote.get("odds_dec"))
-        except (TypeError, ValueError):
-            continue
-        if odds <= 1.0:
-            continue
-        stamp = quote.get("ts")
-        try:
-            ts = datetime.fromisoformat(str(stamp).replace("Z", "+00:00")) if stamp else datetime.min.replace(tzinfo=timezone.utc)
-        except ValueError:
-            ts = datetime.min.replace(tzinfo=timezone.utc)
-        if label not in prices or ts > prices[label][0]:
-            prices[label] = (ts, odds)
-    if home not in prices or away not in prices:
-        return None
-    return prices[home][1], prices[away][1]
-
-
-def parse_kickoff(value: object) -> datetime | None:
-    try:
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
-    except (TypeError, ValueError):
-        return None
 
 
 def resolve_player(index: dict[str, set[str]], name: str) -> str | None:
