@@ -1,5 +1,4 @@
 import unittest
-import re
 from pathlib import Path
 
 from src.neon_events import is_full_player_name, select_first_odds
@@ -138,13 +137,10 @@ class FirstOddsSelectionTests(unittest.TestCase):
 class PredictionInsertSqlTests(unittest.TestCase):
     def test_insert_placeholder_count_matches_bound_values(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "neon_events.py").read_text(encoding="utf-8")
-        match = re.search(
-            r'"""(INSERT INTO predictions \\(.*?ON CONFLICT\\(provider,provider_match_id\\) DO NOTHING RETURNING id)"""',
-            source,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(match)
-        self.assertEqual(match.group(1).count("%s"), 26)
+        start = source.index('"""INSERT INTO predictions (')
+        end = source.index('"""', start + 3)
+        query = source[start + 3:end]
+        self.assertEqual(query.count("%s"), 26)
 
 
 if __name__ == "__main__":
