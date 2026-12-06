@@ -7,6 +7,7 @@ on:
       - "workers/**"
       - "wrangler*.toml"
       - "package.json"
+      - "package-lock.json"
       - "tsconfig.json"
       - ".github/workflows/workers-ci.yml"
   pull_request:
