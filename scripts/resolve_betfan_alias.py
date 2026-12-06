@@ -9,6 +9,20 @@ import psycopg
 from psycopg.rows import dict_row
 
 
+def canonical_name_from_registry(cur, player_id: str) -> str | None:
+    """Resolve an active canonical profile name without depending on predictions."""
+    cur.execute(
+        """SELECT display_name AS canonical_name
+           FROM tennis_players
+           WHERE id::text=%s AND merged_into_player_id IS NULL
+           ORDER BY display_name
+           LIMIT 1""",
+        (player_id,),
+    )
+    player = cur.fetchone()
+    return player["canonical_name"] if player else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Confirm or reject a pending BETFAN player alias.")
     parser.add_argument("--review-id", type=int, required=True)
@@ -54,18 +68,9 @@ def main() -> int:
                     if canonical_name:
                         break
                 if not canonical_name:
-                    cur.execute(
-                        """SELECT canonical_name FROM (
-                             SELECT player_a_id AS player_id, player_a AS canonical_name FROM predictions
-                             UNION
-                             SELECT player_b_id AS player_id, player_b AS canonical_name FROM predictions
-                           ) players WHERE player_id=%s ORDER BY canonical_name LIMIT 1""",
-                        (args.player_id,),
-                    )
-                    player = cur.fetchone()
-                    canonical_name = player["canonical_name"] if player else None
+                    canonical_name = canonical_name_from_registry(cur, args.player_id)
                 if not canonical_name:
-                    raise RuntimeError(f"Player ID {args.player_id} is not present in player archives or prediction history")
+                    raise RuntimeError(f"Player ID {args.player_id} is not present in player archives or the active canonical player registry")
                 cur.execute(
                     """INSERT INTO betfan_player_aliases(alias_norm,alias_display,player_id,
                            canonical_name,source,status,confidence)
