@@ -17,7 +17,7 @@ This repository uses separate GitHub Actions deployment workflows for each produ
 
 The shared `workers/shared/market-catalogue.ts` module is imported by all provider adapters and the public API, so changing it intentionally deploys those consumers. BETFAN additionally imports `player-identity.ts` and `canonical-event-db.ts`, which transitively import `event-identity.ts`; those identity changes deploy BETFAN only.
 
-Root dependency manifest/lock changes (`package.json`, `package-lock.json`) trigger the affected Worker deployment workflows because every Worker build installs from the root package manifest. Other files under `workers/shared/**`, including tests, do not trigger production deployment unless they are added as an actual runtime dependency of a Worker.
+Root dependency manifest/lock changes (`package.json`, `package-lock.json`) trigger the affected Worker deployment workflows because every Worker build installs from the root package manifest. Workflow-definition changes are validated by Workers CI but do not trigger a production Worker deployment. Other files under `workers/shared/**`, including tests, do not trigger production deployment unless they are added as an actual runtime dependency of a Worker.
 
 ## Orchestration and secrets
 
