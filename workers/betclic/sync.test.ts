@@ -7,9 +7,18 @@ vi.mock("../shared/player-identity", () => ({
   ),
 }));
 
-import { syncFixture } from "./sync";
+import { competitionLabel, syncFixture } from "./sync";
 
 describe("Betclic fixture persistence", () => {
+
+  it("classifies WTA 125 by its WTA category instead of any occurrence of 125", () => {
+    expect(competitionLabel("WTA 125 Angers")).toBe("WTA_125");
+    expect(competitionLabel("WTA-125X")).toBe("WTA_125");
+    expect(competitionLabel("ATP Challenger 125")).toBe("CHALLENGER");
+    expect(competitionLabel("ATP 125")).toBe("ATP");
+  });
+
+
   beforeEach(() => vi.clearAllMocks());
 
   it("persists an eligible event when the provider offers no approved markets", async () => {
