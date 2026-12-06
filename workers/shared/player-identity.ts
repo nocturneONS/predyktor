@@ -15,6 +15,20 @@ export function normalizePlayerIdentityName(value: unknown): string {
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
+/**
+ * Betfan appends country/year disambiguators to otherwise complete player
+ * names (for example "Karan (IND) Singh" and "Kenta (2004) Miyoshi").
+ * Remove only uppercase 2-3 letter tags and four-digit years, and only for
+ * exact identity lookup. The original provider spelling is retained as alias.
+ */
+export function normalizeProviderPlayerIdentityName(value: unknown, provider: string): string {
+  const source = String(value ?? "");
+  const identitySource = provider.trim().toLowerCase() === "betfan"
+    ? source.replace(/\s*\((?:[A-Z]{2,3}|\d{4})\)\s*/g, " ")
+    : source;
+  return normalizePlayerIdentityName(identitySource);
+}
+
 /** Complete, order-independent name identity. Repetitions are preserved; initials are rejected. */
 export function fullNameTokenSignature(value: unknown): string | null {
   const tokens = normalizePlayerIdentityName(value).split(" ").filter(Boolean);
@@ -116,8 +130,8 @@ export async function resolveCanonicalPlayer(
   },
 ): Promise<string> {
   const name = String(input.name ?? "").trim();
-  const normalized = normalizePlayerIdentityName(name);
   const provider = String(input.provider ?? "").trim().toLowerCase();
+  const normalized = normalizeProviderPlayerIdentityName(name, provider);
   if (!name || !normalized || !provider) throw new Error("Player identity requires name and provider");
   // An unresolved abbreviated name must never become a canonical/provisional player:
   // a later full-name feed could otherwise create a second record for the same person.

@@ -383,3 +383,27 @@ describe("continuous exact full-name duplicate reconciliation", () => {
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
   });
 });
+
+
+describe("Betfan provider player-name disambiguators", () => {
+  it("removes an uppercase country tag before exact identity lookup", async () => {
+    const { normalizeProviderPlayerIdentityName } = await import("./player-identity");
+    expect(normalizeProviderPlayerIdentityName("Karan (IND) Singh", "betfan")).toBe("karan singh");
+  });
+
+  it("removes a four-digit birth year before exact identity lookup", async () => {
+    const { normalizeProviderPlayerIdentityName } = await import("./player-identity");
+    expect(normalizeProviderPlayerIdentityName("Kenta (2004) Miyoshi", "betfan")).toBe("kenta miyoshi");
+  });
+
+  it("does not apply Betfan-specific metadata stripping to other providers", async () => {
+    const { normalizeProviderPlayerIdentityName } = await import("./player-identity");
+    expect(normalizeProviderPlayerIdentityName("Karan (IND) Singh", "sts")).toBe("karan ind singh");
+  });
+
+  it("preserves mixed-case and ordinary parenthetical name parts", async () => {
+    const { normalizeProviderPlayerIdentityName } = await import("./player-identity");
+    expect(normalizeProviderPlayerIdentityName("Karan (Ind) Singh", "betfan")).toBe("karan ind singh");
+    expect(normalizeProviderPlayerIdentityName("Karan (Jr) Singh", "betfan")).toBe("karan jr singh");
+  });
+});
