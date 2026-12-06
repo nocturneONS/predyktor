@@ -63,6 +63,20 @@ jobs:
           set -euo pipefail
           python -m compileall -q src scripts
           python scripts/backfill_player_registry.py --dry-run --report-json reports/player-registry-dry-run.json
+      - name: Preview exact-name order duplicate groups (read-only)
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          python scripts/reconcile_exact_name_player_duplicates.py \
+            --report-json reports/exact-name-duplicate-reconciliation.json
+      - name: Upload exact-name duplicate preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: exact-name-duplicate-reconciliation-preview
+          path: reports/exact-name-duplicate-reconciliation.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload read-only dry-run report
         uses: actions/upload-artifact@v4
         with:
