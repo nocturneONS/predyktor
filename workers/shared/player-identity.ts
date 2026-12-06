@@ -24,7 +24,7 @@ export function normalizePlayerIdentityName(value: unknown): string {
 export function normalizeProviderPlayerIdentityName(value: unknown, provider: string): string {
   const source = String(value ?? "");
   const identitySource = provider.trim().toLowerCase() === "betfan"
-    ? source.replace(/\\s*\\((?:[A-Z]{2,3}|\\d{4})\\)\\s*/g, " ")
+    ? source.replace(/\s*\((?:[A-Z]{2,3}|\d{4})\)\s*/g, " ")
     : source;
   return normalizePlayerIdentityName(identitySource);
 }
