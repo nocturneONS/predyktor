@@ -341,6 +341,8 @@ export default {
           fixtures: result.fixtures.map((fixture) => ({
             match_id: fixture.id, date: fixture.startDatetime, home: fixture.home, away: fixture.away,
             category_id: fixture.categoryId, tournament_id: fixture.tournamentId,
+            category_name: result.groupNames.get(fixture.categoryId ?? "") ?? null,
+            tournament_name: result.groupNames.get(fixture.tournamentId ?? "") ?? null,
             markets_count: Number(fixture.raw.state?.markets_count ?? 0),
           })) });
       }
