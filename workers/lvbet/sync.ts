@@ -115,7 +115,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
       const oldOdds = old.rowCount && old.rows[0].odds != null ? Number(old.rows[0].odds) : null;
       if (odds !== null && (oldOdds === null || oldOdds !== odds)) {
         await client.query(
-          "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at) VALUES($1,$2,now())",
+          "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at) VALUES($1,$2,now()) ON CONFLICT(outcome_id) DO NOTHING",
           [outcomeId, odds],
         );
         oddsChanged++;
