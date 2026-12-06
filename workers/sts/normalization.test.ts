@@ -44,6 +44,12 @@ describe("STS tennis normalization", () => {
     });
     expect(fixture?.categoryName).toBe("CHALLENGER");
     expect(normalizeStsFixture({
+      sportId: 3, categoryId: 2, tournamentId: 12, eventId: "f3864379",
+      tournament: { n: "ATP Futures M15" },
+      event: { H: { n: "Player A" }, A: { n: "Player B" }, t: "2027-01-18T01:00:00Z" },
+      now: Date.parse("2027-01-17T00:00:00Z"),
+    })).toBeNull();
+    expect(normalizeStsFixture({
       sportId: 3, categoryId: 70, tournamentId: 12, eventId: "f3864378",
       event: { H: { n: "Player A" }, A: { n: "Player B" }, t: "2027-01-17T11:59:00Z" },
       now: Date.parse("2027-01-17T12:00:00Z"),
