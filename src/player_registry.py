@@ -196,7 +196,19 @@ def upsert_player(
             )
             merged = cur.fetchone()
             if not merged or not merged.get("player_id"):
-                raise RuntimeError("Exact full-name duplicate reconciliation returned no canonical player ID")
+                cur.execute(
+                    """INSERT INTO tennis_player_identity_review
+                       (observed_name, normalized_name, provider, provider_player_id,
+                        candidate_player_ids, source_context)
+                       VALUES (%s,%s,%s,%s,%s,%s)""",
+                    (display_name, normalized, provider, provider_player_id,
+                     Jsonb(exact_token_ids), Jsonb({
+                         **(metadata or {}),
+                         "reason": "exact_full_name_merge_preflight_blocked",
+                         "rule": "exact_full_name_token_set_v1",
+                     })),
+                )
+                return None
             auto_merged_id = str(merged["player_id"])
 
     existing_id = None
