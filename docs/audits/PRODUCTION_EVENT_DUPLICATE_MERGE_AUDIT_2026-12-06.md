@@ -61,8 +61,33 @@ Global production counts after the transaction:
 
 The pre-merge event and mapping records are preserved in `tennis_event_merge_audit`. A rollback can recreate each removed event with its original UUID and restore its LVBet mapping from the JSON snapshots. Do not delete the audit records.
 
-## Remaining work
 
-- Apply the **35-minute inclusive threshold** consistently in the shared event resolver and tests, then run CI.
-- Review other dates for candidate duplicates using the same fail-closed player-pair and tournament-context rules.
-- No PR merge or production Worker deployment has been performed.
+## Full-database audit and additional merge (2026-12-06)
+
+A read-only scan of all currently mapped events searched cross-provider records with the same unordered canonical player pair and scheduled-time difference <=35 minutes. Candidate pairs were then checked for event status and tournament context. The scan found one additional qualifying duplicate pair:
+
+| Match | Retained canonical event | Removed duplicate event | Time delta |
+|---|---|---|---:|
+| Anastasia Zolotareva – Darja Semenistaja | `716472f6-d6a4-471f-a232-e502f43f506d` (17:45Z; eFortuna + STS) | `dc42dd17-ca62-460a-896b-478c3ab2dc62` (17:10Z; LVBet) | 35 min |
+
+Both rows have the same canonical player UUID pair, scheduled status, and Quito tournament context (one provider's competition label is `WTA_125`, the other's is country metadata `Ekwador`). The LVBet mapping was moved to the eFortuna/STS event, then the duplicate event row was deleted in a guarded transaction.
+
+Additional batch ID: `b7c3d6a1-6f4a-4c89-9d6b-202612060001`.
+The audit table contains the full pre-merge event and mapping snapshots for this eighth merge as well.
+
+Post-merge verification for this pair: the retained event has exactly three mappings (`efortuna`, `sts`, `lvbet`), the removed event UUID no longer exists, and the moved LVBet mapping is marked `canonical_event_merge_audit_2026_12_06`.
+
+The full scan returned no other candidate pairs satisfying same player pair and <=35-minute time delta across distinct providers. This is a conservative candidate audit; it does not assert that every possible provider feed identity variation has been discovered.
+
+Updated production totals after eight merges:
+- provider mapping rows: **671** (unchanged);
+- distinct events with provider mappings: **309** (down from 317 before the seven-pair batch);
+- orphan provider mappings: **0**;
+- audited merges in the two batches: **8**.
+
+## Resolver and CI status
+
+- The shared resolver uses an inclusive **35-minute** window for both two-player and one-player candidate searches.
+- Cloudflare Workers CI passed for head commit `c6db04f44ee913887dba0f7d90efd0891cad7d6e`.
+- Superbet, LVBet, and STS PR workflow validation jobs completed successfully. Their deployment jobs were skipped because the event was `pull_request`; no production Worker was deployed by those runs.
+- PR #100 is ready to merge after the final merge operation. Production deployment will be verified separately after merge.
