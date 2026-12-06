@@ -173,7 +173,12 @@ export function marketCatalogueOptionsForFixture(
     const match = String(candidate ?? "").match(/(?:best\s*of|bo)?\s*(3|5)/i);
     if (match) return { ...options, bestOf: Number(match[1]) as 3 | 5 };
   }
-  return options;
+  const tour = String(row.categoryName ?? row.category_name ?? row.category ?? row.competitionName ?? "").toLowerCase();
+  const tournament = String(row.tournamentName ?? row.tournament_name ?? row.competitionName ?? "").toLowerCase();
+  const grandSlam = /australian open|roland garros|french open|wimbledon|us open/.test(tournament);
+  const qualifying = /qualif|qualification|qualifying/.test(tournament);
+  if (grandSlam && !qualifying && /\batp\b/.test(tour)) return { ...options, bestOf: 5 };
+  return { ...options, bestOf: 3 };
 }
 
 function outcomeLineValue(outcome: MarketOutcomeLike): string | null {
