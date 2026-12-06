@@ -1,4 +1,5 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+import { providerFailureMessage } from "./result-contract";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
 
@@ -565,6 +566,10 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       excluded: ["predictions", "ML", "settlement", "strategy_ledger", "MTO_alerts", "dashboard_predictions_export"],
     };
     console.log(JSON.stringify({ event: "odds_aggregation_completed", ...summary }));
+    const failures = results.map((item) => providerFailureMessage(item)).filter((message): message is string => Boolean(message));
+    if (failures.length > 0) {
+      throw new Error(failures.join(" || "));
+    }
     return summary;
   }
 }
