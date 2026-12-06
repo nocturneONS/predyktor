@@ -341,7 +341,7 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("interval '4 hours'"))).toBe(false);
   });
 
-  it("resolves a canonical event from a shared Sportradar/Betradar ID before player-name matching", async () => {
+  it("resolves a shared Sportradar/Betradar ID only after the canonical player pair matches", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("raw_payload->>'betradar_id'")) {
         return { rows: [{ id: "event-external", player_a_id: "player-a", player_b_id: "player-b" }], rowCount: 1 };
@@ -421,6 +421,7 @@ describe("canonical event database resolver", () => {
       providerEventId: "sts-fixture-1",
       externalEventId: "77533846",
       scheduledAt: base.scheduledAt,
+      playerIds: ["player-a", "player-b"],
     })).rejects.toThrow("canonical_event_external_id_ambiguous");
   });
 
