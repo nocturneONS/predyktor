@@ -146,6 +146,7 @@ export async function resolveCanonicalPlayer(
   }
 
   let ambiguousCandidates: string[] = [];
+  let contextualPlayerId: string | null = null;
   if (!playerId) {
     const exactProviderAliases = await candidateIds(
       client,
@@ -245,6 +246,7 @@ export async function resolveCanonicalPlayer(
       const ranked = [...scores.entries()].filter(([, score]) => score >= 0.70).sort((a, b) => b[1] - a[1]);
       if (ranked.length && (ranked.length === 1 || ranked[0][1] - ranked[1][1] >= 0.15)) {
         playerId = ranked[0][0];
+        contextualPlayerId = playerId;
         ambiguousCandidates = [];
       } else if (ranked.length) {
         ambiguousCandidates = ranked.filter(([, score]) => ranked[0][1] - score < 0.15).map(([id]) => id);
@@ -343,13 +345,17 @@ export async function resolveCanonicalPlayer(
     if (linked.rowCount) playerId = String(linked.rows[0].player_id);
   }
 
-  await client.query(
-    `INSERT INTO tennis_player_aliases
-     (player_id,alias,normalized_alias,provider,alias_type,confidence,status)
-     VALUES($1,$2,$3,$4,'display_name',0.95,'confirmed')
-     ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
-    [playerId, name, normalized, provider],
-  );
+  // Context-only matches must not become globally reusable aliases: the same
+  // short spelling could refer to another player in a different fixture.
+  if (!contextualPlayerId) {
+    await client.query(
+      `INSERT INTO tennis_player_aliases
+       (player_id,alias,normalized_alias,provider,alias_type,confidence,status)
+       VALUES($1,$2,$3,$4,'display_name',0.95,'confirmed')
+       ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
+      [playerId, name, normalized, provider],
+    );
+  }
   if (input.providerSlug) {
     const slug = String(input.providerSlug);
     const slugNormalized = normalizePlayerIdentityName(slug.replace(/-/g, " "));
