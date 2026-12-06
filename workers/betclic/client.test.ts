@@ -74,7 +74,7 @@ describe("Betclic catalogue pagination", () => {
     });
     const first = await collectPagedMatches(fetchPage, 1, 2, 0, true);
     expect(first).toMatchObject({ rawMatchCount: 2, hasMore: true, nextOffset: 2 });
-    const second = await collectPagedMatches(fetchPage, 1, 2, first.nextOffset, true);
+    const second = await collectPagedMatches(fetchPage, 1, 1, first.nextOffset, true);
     expect(second).toMatchObject({ rawMatchCount: 1, hasMore: false, nextOffset: 3 });
     expect([...first.matches, ...second.matches].map((item) => item.id)).toEqual(["0", "1", "2"]);
   });
