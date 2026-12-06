@@ -250,13 +250,11 @@ async function syncBatch(env: Env, fixtures: any[]) {
   for (const fixture of fixtures) {
     const fixtureId = String(fixture.id);
     try {
-      const markets = await fetchMarkets(env,fixtureId);
+      const markets = await fetchMarkets(env, fixtureId);
       stats.fetched++;
-      if (!markets.length) {
-        stats.without_markets++;
-        continue;
-      }
+      // Persist the fixture even when the bookmaker currently has no approved markets.
       marketsByFixture.set(fixtureId, markets);
+      if (!markets.length) stats.without_markets++;
       stats.markets += markets.length;
       stats.outcomes += markets.reduce((total, market) => total + (market.outcomes?.length ?? 0), 0);
     } catch (error) {
@@ -264,11 +262,12 @@ async function syncBatch(env: Env, fixtures: any[]) {
       const message = error instanceof Error ? error.message : String(error);
       errors.push({ fixture_id: fixtureId, error: message });
       console.error(JSON.stringify({ event: "efortuna_batch_market_failed", fixture_id: fixtureId, error: message }));
-      if (/HTTP (403|429)/.test(message)) throw error;
+      // A market endpoint failure must not discard an otherwise eligible match.
+      marketsByFixture.set(fixtureId, []);
     }
   }
 
-  const fixturesToSync = fixtures.filter((fixture) => marketsByFixture.has(String(fixture.id)));
+  const fixturesToSync = fixtures;
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   const persisted: any[] = [];
   try {
