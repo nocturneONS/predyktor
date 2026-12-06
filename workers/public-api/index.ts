@@ -224,7 +224,7 @@ export default {
           JOIN tennis_players pb ON pb.id = e.player_b_id
           JOIN tennis_event_provider_ids ep ON ep.event_id = e.id
           LEFT JOIN tennis_event_markets m ON m.event_provider_id = ep.id
-          LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id
+          LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true AND o.approved_selection = true
           WHERE e.scheduled_at > now()
             AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
@@ -261,7 +261,7 @@ export default {
           JOIN tennis_players pa ON pa.id = e.player_a_id
           JOIN tennis_players pb ON pb.id = e.player_b_id
           LEFT JOIN betfan_catalog_markets m ON m.event_id = be.event_id
-          LEFT JOIN betfan_catalog_outcomes o ON o.game_id = m.game_id
+          LEFT JOIN betfan_catalog_outcomes o ON o.game_id = m.game_id AND o.approved_selection = true
           LEFT JOIN betfan_catalog_odds_current oc ON oc.outcome_id = o.outcome_id
           WHERE e.scheduled_at > now()
             AND e.scheduled_at <= now() + interval '7 days'
@@ -315,7 +315,7 @@ export default {
           JOIN tennis_events e ON e.id = ep.event_id
           JOIN betfan_catalog_events be ON be.event_id::text = ep.provider_event_id
           JOIN betfan_catalog_markets bm ON bm.event_id = be.event_id
-          JOIN betfan_catalog_outcomes bo ON bo.game_id = bm.game_id
+          JOIN betfan_catalog_outcomes bo ON bo.game_id = bm.game_id AND bo.approved_selection = true
           JOIN betfan_catalog_odds_current boc ON boc.outcome_id = bo.outcome_id
           WHERE ep.provider = 'betfan'
             AND bm.approved_market_kind = 'match_winner'
@@ -374,7 +374,7 @@ export default {
           FROM tennis_event_provider_ids ep
           JOIN tennis_events e ON e.id = ep.event_id
           JOIN tennis_event_markets m ON m.event_provider_id = ep.id
-          JOIN tennis_event_outcomes o ON o.market_id = m.id
+          JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
           WHERE ep.provider = 'efortuna'
             AND m.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now()
@@ -433,7 +433,7 @@ export default {
           FROM tennis_event_provider_ids AS ep
           JOIN tennis_events AS e ON e.id = ep.event_id
           JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
-          JOIN tennis_event_outcomes AS o ON o.market_id = m.id
+          JOIN tennis_event_outcomes AS o ON o.market_id = m.id AND o.approved_selection = true
           WHERE ep.provider = 'lvbet'
             AND m.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now()
@@ -526,7 +526,7 @@ export default {
                   )
               ) AS odds
           FROM candidate_markets AS c
-          JOIN tennis_event_outcomes AS o ON o.market_id = c.market_id
+          JOIN tennis_event_outcomes AS o ON o.market_id = c.market_id AND o.approved_selection = true
           WHERE c.market_rank = 1
             AND c.home_player <> ''
             AND c.away_player <> ''
@@ -586,7 +586,7 @@ export default {
           FROM tennis_event_provider_ids AS ep
           JOIN tennis_events AS e ON e.id = ep.event_id
           JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
-          JOIN tennis_event_outcomes AS o ON o.market_id = m.id
+          JOIN tennis_event_outcomes AS o ON o.market_id = m.id AND o.approved_selection = true
           WHERE ep.provider = 'betclic'
             AND m.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now()
@@ -652,7 +652,7 @@ export default {
         FROM tennis_event_provider_ids AS ep
         JOIN tennis_events AS e ON e.id = ep.event_id
         JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
-        JOIN tennis_event_outcomes AS o ON o.market_id = m.id
+        JOIN tennis_event_outcomes AS o ON o.market_id = m.id AND o.approved_selection = true
         WHERE ep.provider = 'iforbet'
           AND e.scheduled_at >= now()
           AND m.market_type_id = '6'
@@ -702,7 +702,7 @@ export default {
         FROM tennis_event_provider_ids ep
         JOIN tennis_events e ON e.id = ep.event_id
         JOIN tennis_event_markets m ON m.event_provider_id = ep.id
-        JOIN tennis_event_outcomes o ON o.market_id = m.id
+        JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
         WHERE ep.provider = 'sts'
             AND m.approved_market_kind = 'match_winner'
           AND e.scheduled_at >= now()
