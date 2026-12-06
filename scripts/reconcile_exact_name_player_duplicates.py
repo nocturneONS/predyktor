@@ -51,6 +51,10 @@ def main() -> int:
         action="store_true",
         help="Merge every eligible name-order duplicate group in one transaction. Default is read-only.",
     )
+    parser.add_argument(
+        "--report-json",
+        help="Optional path for a machine-readable report.",
+    )
     args = parser.parse_args()
 
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
@@ -76,7 +80,8 @@ def main() -> int:
                            AS merge_function_ready"""
                 )
                 schema = cur.fetchone()
-                if not all(schema.values()):
+                migration_ready = all(schema.values())
+                if args.apply and not migration_ready:
                     raise RuntimeError(
                         "The exact-name merge-guard migration is not fully installed. "
                         "No profiles were changed."
@@ -98,20 +103,32 @@ def main() -> int:
                             "SELECT public.merge_exact_name_player_duplicates(%s::uuid[]) AS survivor_player_id",
                             (group["player_ids"],),
                         )
-                        result["status"] = "merged"
-                        result["survivor_player_id"] = str(cur.fetchone()["survivor_player_id"])
+                        survivor_id = cur.fetchone()["survivor_player_id"]
+                        if survivor_id:
+                            result["status"] = "merged"
+                            result["survivor_player_id"] = str(survivor_id)
+                        else:
+                            result["status"] = "blocked"
+                            result["reason"] = "exact-name merge preflight blocked by identity or schema conflicts"
                     else:
                         result["status"] = "would_merge"
                     results.append(result)
 
-    print(json.dumps({
+    report = {
         "mode": "apply" if args.apply else "read_only_dry_run",
         "automatic_rule": "exact_full_name_token_set_v1",
         "database_mutations": bool(args.apply),
+        "merge_guard_migration_ready": migration_ready,
         "groups_found": len(results),
         "profiles_eligible": sum(item["profile_count"] for item in results),
         "results": results,
-    }, ensure_ascii=False, indent=2, default=str))
+    }
+    rendered = json.dumps(report, ensure_ascii=False, indent=2, default=str)
+    if args.report_json:
+        report_path = Path(args.report_json)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(rendered + "\\n", encoding="utf-8")
+    print(rendered)
     return 0
 
 
