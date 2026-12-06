@@ -652,7 +652,7 @@ export default {
         FROM tennis_event_provider_ids AS ep
         JOIN tennis_events AS e ON e.id = ep.event_id
         JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
-        JOIN tennis_event_outcomes AS o ON o.market_id = m.id AND o.approved_selection = true
+        JOIN tennis_event_outcomes AS o ON o.market_id = m.id
         WHERE ep.provider = 'iforbet'
           AND e.scheduled_at >= now()
           AND m.market_type_id = '6'
