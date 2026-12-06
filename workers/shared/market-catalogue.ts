@@ -93,7 +93,12 @@ function lineValue(market: MarketLike): string | null {
     if (match) return match[1];
   }
   const match = marketLabel(market).match(/(?:^|[^0-9])(\d{1,2}\.\d+)(?:$|[^0-9])/);
-  return match?.[1] ?? null;
+  if (match) return match[1];
+  const pair = overUnderPair(market);
+  if (!pair) return null;
+  const overLine = outcomeLineValue(pair.over);
+  const underLine = outcomeLineValue(pair.under);
+  return overLine && overLine === underLine ? overLine : null;
 }
 
 function classify(market: MarketLike): ApprovedMarketKind | null {
