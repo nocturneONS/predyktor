@@ -501,6 +501,13 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
 
 
 
+    for (const item of results) {
+      const diagnostics = item.diagnostics ?? {};
+      diagnostics.provider_errors = item.errors.length;
+      diagnostics.batches_failed = Math.max(0, item.batches_attempted - item.batches_succeeded);
+      item.diagnostics = diagnostics;
+    }
+
     const summary = {
       workflow: "predyktor-odds-provider-ingestion",
       provider,
