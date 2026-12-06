@@ -166,7 +166,9 @@ export default {
       if (url.pathname === "/sync" && (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true")) return json({ error: "writes_disabled", provider: "sts" }, 403);
       try {
         const discovered = ids.length ? ids : (await discover(env)).slice(0, MAX_EVENTS).map(f => f.id);
-        const details = await fetchDetails(env, discovered.slice(0, MAX_EVENTS));
+        const selectedIds = discovered.slice(0, MAX_EVENTS);
+        const details = await fetchDetails(env, selectedIds);
+        const detailFetchErrors = Math.max(0, selectedIds.length - details.length);
         const preview = details.map(x => ({ event_id: x.fixture.id, event_name: x.fixture.name, category: x.fixture.categoryName, tournament: x.fixture.tournamentName, markets: x.markets.map(m => ({ id: m.marketTypeId, name: m.name, outcomes: m.outcomes.map(o => ({ name: o.name, odds: o.odds })) })) }));
         if (url.pathname === "/preview") return json({ provider: "sts", preview_only: true, events: preview, writes_performed: false });
         if (!details.length) return json({ provider: "sts", skipped: "no_valid_match_details", events_saved: 0, markets_saved: 0, outcomes_saved: 0 });
@@ -180,7 +182,7 @@ export default {
             if (error instanceof Error && error.message === "sync_lock_busy") return json({ provider: "sts", skipped: "sync_lock_busy" }, 409);
             throw error;
           }
-          return json({ provider: "sts", events_saved: results.length, markets_saved: results.reduce((n, r) => n + Number(r.markets_saved || 0), 0), outcomes_saved: results.reduce((n, r) => n + Number(r.outcomes_saved || 0), 0), odds_changed: results.reduce((n, r) => n + Number(r.odds_changed || 0), 0),
+          return json({ provider: "sts", events_saved: results.length, markets_saved: results.reduce((n, r) => n + Number(r.markets_saved || 0), 0), outcomes_saved: results.reduce((n, r) => n + Number(r.outcomes_saved || 0), 0), odds_changed: results.reduce((n, r) => n + Number(r.odds_changed || 0), 0), api_errors: detailFetchErrors,
 market_diagnostics: mergeMarketCatalogueSummaries(results.map((row) => row.market_diagnostics)), results });
         } finally { await client.end(); }
       } catch (error) { return json({ error: error instanceof Error ? error.message : String(error), provider: "sts" }, 502); }
