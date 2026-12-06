@@ -114,5 +114,81 @@ class PlayerRegistryParserTests(unittest.TestCase):
         self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in abbreviated.calls))
 
 
+
+
+class PersistentIdentityResolutionTests(unittest.TestCase):
+    def test_full_token_set_resolves_all_word_orders_without_fuzzy_matching(self):
+        from src.player_registry import _full_name_token_signature
+
+        self.assertEqual(
+            _full_name_token_signature("Tiantsoa Rakotomanga Rajaonah"),
+            _full_name_token_signature("Rajaonah Tiantsoa Rakotomanga"),
+        )
+        self.assertNotEqual(
+            _full_name_token_signature("Bruno Bruno Vieira"),
+            _full_name_token_signature("Bruno Vieira"),
+        )
+        self.assertIsNone(_full_name_token_signature("K. Singh"))
+
+    def test_full_token_set_reuses_one_active_canonical_profile(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.last_sql = ""
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                self.calls.append((sql, params or ()))
+
+            def fetchone(self):
+                return None
+
+            def fetchall(self):
+                if "ARRAY(" in self.last_sql and "tennis_player_aliases" in self.last_sql:
+                    return [{"id": "canonical-player"}]
+                return []
+
+        cur = Cursor()
+        result = upsert_player(
+            cur, "Rajaonah Tiantsoa Rakotomanga",
+            provider="betfan", provider_player_id="bf-123",
+        )
+        self.assertEqual(result, "canonical-player")
+        self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
+        self.assertTrue(any("merged_into_player_id IS NULL" in sql for sql, _ in cur.calls))
+
+    def test_unique_initial_surname_candidate_is_review_only(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.last_sql = ""
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                self.calls.append((sql, params or ()))
+
+            def fetchone(self):
+                return None
+
+            def fetchall(self):
+                if "SELECT id, normalized_name FROM tennis_players" in self.last_sql:
+                    return [{"id": "candidate-player", "normalized_name": "felipe meligeni alves"}]
+                return []
+
+        cur = Cursor()
+        result = upsert_player(cur, "Meligeni Alves F.", provider="betfan")
+        self.assertIsNone(result)
+        self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
+        review = next(
+            params for sql, params in cur.calls
+            if "INSERT INTO tennis_player_identity_review" in sql
+        )
+        self.assertIn("candidate-player", review[4])
+
+
 if __name__ == "__main__":
     unittest.main()
