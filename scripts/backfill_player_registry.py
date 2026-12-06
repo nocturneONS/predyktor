@@ -417,7 +417,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
             selected_direct: set[str] = set()
             selected_exact: set[str] = set()
             selected_token: set[str] = set()
-            identity_conflicts: set[str] = set()
+            identity_conflicts: dict[str, set[str]] = defaultdict(set)
             ambiguous = False
 
             current_signature = exact_name_token_signature(player.get("normalized_name") or "")
@@ -481,7 +481,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                     archive_id = next(iter(direct))
                     owners = archive_owners_for(archive_id, tour)
                     if owners and owners != {player_id}:
-                        identity_conflicts.add(archive_id)
+                        identity_conflicts[archive_id].update(owners)
                     else:
                         selected_direct.add(archive_id)
                     continue
@@ -494,7 +494,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                     archive_id = next(iter(exact_alias_ids))
                     owners = archive_owners_for(archive_id, tour)
                     if owners and owners != {player_id}:
-                        identity_conflicts.add(archive_id)
+                        identity_conflicts[archive_id].update(owners)
                     else:
                         selected_exact.add(archive_id)
                     continue
@@ -507,7 +507,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                     archive_id = next(iter(token_alias_ids))
                     owners = archive_owners_for(archive_id, tour)
                     if owners and owners != {player_id}:
-                        identity_conflicts.add(archive_id)
+                        identity_conflicts[archive_id].update(owners)
                     else:
                         selected_token.add(archive_id)
 
@@ -516,13 +516,12 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                 status, method, candidates = (
                     "identity_conflict",
                     "archive_id_claimed_by_other_canonical_profile",
-                    identity_conflicts,
+                    set(identity_conflicts),
                 )
                 current_signature = exact_name_token_signature(player.get("normalized_name") or "")
                 if current_signature:
                     for archive_id in sorted(identity_conflicts):
-                        owners = archive_owners_for(archive_id, tour)
-                        for owner_id in sorted(owners):
+                        for owner_id in sorted(identity_conflicts[archive_id]):
                             owner = players_by_id.get(owner_id) or {}
                             owner_signature = exact_name_token_signature(owner.get("normalized_name") or "")
                             if owner_id != player_id and owner_signature == current_signature:
