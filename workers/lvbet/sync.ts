@@ -36,7 +36,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const categoryName = fixture.categoryId ? groupNames.get(fixture.categoryId) ?? null : null;
   const tournamentName = fixture.tournamentId ? groupNames.get(fixture.tournamentId) ?? null : null;
 
-  const { resolveOrCreateCanonicalEvent } = await import("../shared/canonical-event-db");
+
   const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
     provider: "lvbet",
     providerEventId: String(fixture.id),
