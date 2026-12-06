@@ -109,5 +109,79 @@ class CanonicalArchivePlayerResolutionTests(unittest.TestCase):
         self.assertIsNone(resolve_player(index, "Same Name"))
 
 
+    def test_exact_full_token_match_ignores_token_order(self):
+        rows = [{
+            "canonical_player_id": "player-reversed",
+            "archive_player_id": None,
+            "normalized_name": "singh karan",
+            "normalized_alias": "karan singh",
+        }]
+        indexes = {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}}
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertEqual(resolved["ATP"]["player-reversed"], "S0RI")
+
+    def test_token_order_match_rejects_initials(self):
+        rows = [{
+            "canonical_player_id": "player-initial",
+            "archive_player_id": None,
+            "normalized_name": "k singh",
+            "normalized_alias": "k singh",
+        }]
+        indexes = {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}}
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertNotIn("player-initial", resolved["ATP"])
+
+    def test_token_order_match_does_not_duplicate_an_owned_archive_id(self):
+        rows = [
+            {
+                "canonical_player_id": "canonical-owner",
+                "archive_player_id": "S0RI",
+                "normalized_name": "karan singh",
+                "normalized_alias": None,
+            },
+            {
+                "canonical_player_id": "duplicate-profile",
+                "archive_player_id": None,
+                "normalized_name": "singh karan",
+                "normalized_alias": "karan singh",
+            },
+        ]
+        indexes = {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}}
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertEqual(resolved["ATP"], {"canonical-owner": "S0RI"})
+
+    def test_competing_token_order_aliases_fail_closed(self):
+        rows = [
+            {"canonical_player_id": "player-1", "archive_player_id": None,
+             "normalized_name": "singh karan", "normalized_alias": None},
+            {"canonical_player_id": "player-2", "archive_player_id": None,
+             "normalized_name": "karan singh", "normalized_alias": None},
+        ]
+        indexes = {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}}
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertEqual(resolved["ATP"], {})
+
+    def test_ambiguous_token_order_candidate_fails_closed(self):
+        rows = [{
+            "canonical_player_id": "player-ambiguous",
+            "archive_player_id": None,
+            "normalized_name": "singh karan",
+            "normalized_alias": None,
+        }]
+        indexes = {"ATP": {"karan singh": {"S0RI", "S0RJ"}}, "WTA": {}}
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertNotIn("player-ambiguous", resolved["ATP"])
+
+
 if __name__ == "__main__":
     unittest.main()
