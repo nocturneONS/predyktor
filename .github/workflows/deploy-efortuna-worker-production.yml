@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "workers/efortuna/**"
+      - "workers/efortuna/index.ts"
+      - "workers/efortuna/sync.ts"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.efortuna.production.toml"
       - "package.json"
