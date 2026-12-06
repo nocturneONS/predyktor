@@ -93,5 +93,5 @@ jobs:
           set -euo pipefail
           URL="https://predyktor-public-api.psz3ola4.workers.dev/odds/catalogue?deploy=$GITHUB_SHA"
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL" -o /tmp/catalogue.json
-          jq -e '(.events | type == "array") and (.count == (.events | length)) and ([.events[].event_id] | length == unique | length) and (.events | all(has("event_id") and has("home_player") and has("away_player") and (.bookmakers | type == "object")))' /tmp/catalogue.json >/dev/null
+          jq -e '(.events | type == "array") and (.count == (.events | length)) and (([.events[].event_id] | length) == ([.events[].event_id] | unique | length)) and (.events | all(has("event_id") and has("home_player") and has("away_player") and (.bookmakers | type == "object")))' /tmp/catalogue.json >/dev/null
           jq '{count, sample_database_event:(.events[] | select((.bookmakers | length) == 0) | {event_id,home_player,away_player,event_start} | first), sample_event:(.events[0] // null)}' /tmp/catalogue.json
