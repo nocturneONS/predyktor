@@ -135,9 +135,11 @@ odświeżenie kursów, pipeline predykcyjny i każdą przyszłą migrację:
    po zmianie stałyby się meczami zawodnika z samym sobą. Wszystkie referencje
    są przepinane w jednej transakcji; profil źródłowy pozostaje tombstone.
 8. **Scalenie wymaga niezależnych dowodów.** Zgodność nazw nie wystarcza.
-   Operacja wymaga jawnego zatwierdzenia przez człowieka i co najmniej dwóch
-   niezależnych klas dowodów z referencjami (np. oficjalny profil i data
-   urodzenia). Brak dowodów oznacza tylko raport dry-run.
+   Operacja wymaga jawnego zatwierdzenia przez człowieka, wskazania dokładnych
+   UUID profilu pozostającego i scalonego oraz co najmniej dwóch niezależnych klas
+   dowodów z referencjami (np. oficjalny profil i data urodzenia). Approval jest
+   związany z konkretną parą UUID i nie może być użyty dla innej pary. Brak
+   dowodów oznacza tylko raport dry-run.
 9. **Testy są częścią każdej zmiany.** CI uruchamia testy resolvera, audytu CSV
    i mechanizmu scalania dla zmian w rejestrze, migracjach i pipeline.
 
@@ -170,3 +172,32 @@ Każda para wymaga sprawdzenia niezależnych identyfikatorów lub wiarygodnych
 danych biograficznych. Dopiero po uzupełnieniu dowodów można przygotować plik
 approval JSON i uruchomić kontrolowany merge. Nie wykonujemy scalenia wyłącznie
 na podstawie kolejności imion i nazwisk.
+
+
+Przykładowy plik zatwierdzenia (wartości dowodów muszą pochodzić z rzeczywistej
+weryfikacji, nie z samej zgodności nazw):
+
+```json
+{
+  "reviewer": "reviewer-id",
+  "reason": "Identity confirmed from independent authoritative records",
+  "survivor_player_id": "UUID-OF-CANONICAL-PROFILE",
+  "merged_player_id": "UUID-OF-DUPLICATE-PROFILE",
+  "evidence": [
+    {
+      "kind": "official_player_profile",
+      "reference": "URL-TO-OFFICIAL-PROFILE"
+    },
+    {
+      "kind": "birth_date",
+      "reference": "SOURCE-AND-VERIFIED-DATE"
+    }
+  ]
+}
+```
+
+Podgląd bez zmian:
+`python scripts/merge_player_identities.py --survivor UUID_A --duplicate UUID_B`
+
+Zapis jest osobną, świadomą operacją:
+`python scripts/merge_player_identities.py --survivor UUID_A --duplicate UUID_B --approval-json approval.json --apply`
