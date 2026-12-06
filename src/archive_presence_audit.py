@@ -1,0 +1,159 @@
+"""Exhaustive, provenance-preserving presence audit for tennis archive CSVs.
+
+A player is declared absent only when every expected archive directory and
+every discovered CSV was read and validated successfully.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import re
+import unicodedata
+from collections import defaultdict
+from pathlib import Path
+from typing import Iterable
+
+ARCHIVE_FOLDERS = ("ATP", "WTA", "Challanger", "Qualify")
+
+
+def normalize_archive_name(value: object) -> str:
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+
+
+def full_token_signature(value: object) -> str | None:
+    tokens = normalize_archive_name(value).split()
+    if len(tokens) < 2 or any(len(token) < 2 for token in tokens):
+        return None
+    return " ".join(sorted(tokens))
+
+
+def scan_archive_csvs(root: Path, folders: Iterable[str] = ARCHIVE_FOLDERS) -> dict:
+    """Scan every CSV, preserving row-level evidence and a completeness manifest."""
+    root = Path(root)
+    manifest: list[dict] = []
+    records: list[dict] = []
+    complete = True
+
+    for folder in folders:
+        directory = root / "archiwum" / folder
+        if not directory.is_dir():
+            complete = False
+            manifest.append({
+                "source": folder, "path": str(directory.relative_to(root)),
+                "status": "missing_directory", "rows": 0,
+            })
+            continue
+
+        files = sorted(directory.glob("*.csv"))
+        if not files:
+            complete = False
+            manifest.append({
+                "source": folder, "path": str(directory.relative_to(root)),
+                "status": "no_csv_files", "rows": 0,
+            })
+            continue
+
+        for path in files:
+            relative = str(path.relative_to(root))
+            try:
+                raw = path.read_bytes()
+                checksum = hashlib.sha256(raw).hexdigest()
+                decoded = raw.decode("utf-8-sig")
+                reader = csv.DictReader(io.StringIO(decoded, newline=""))
+                headers = set(reader.fieldnames or [])
+                required = {"winner_name", "loser_name", "winner_id", "loser_id"}
+                missing = sorted(required - headers)
+                if missing:
+                    raise ValueError("missing required columns: " + ", ".join(missing))
+
+                row_count = 0
+                tour = "WTA" if folder == "WTA" else "ATP"
+                for row in reader:
+                    row_count += 1
+                    for side in ("winner", "loser"):
+                        name = str(row.get(f"{side}_name") or "").strip()
+                        archive_id = str(row.get(f"{side}_id") or "").strip()
+                        if not name or not archive_id:
+                            continue
+                        records.append({
+                            "source": folder,
+                            "tour": tour,
+                            "season": path.stem,
+                            "source_file": relative,
+                            "row_number": reader.line_num,
+                            "side": side,
+                            "archive_player_id": archive_id,
+                            "raw_name": name,
+                            "normalized_name": normalize_archive_name(name),
+                            "token_signature": full_token_signature(name),
+                        })
+                manifest.append({
+                    "source": folder, "path": relative, "status": "scanned",
+                    "rows": row_count, "records": sum(
+                        1 for item in records
+                        if item["source_file"] == relative
+                    ),
+                    "sha256": checksum, "bytes": len(raw),
+                })
+            except (OSError, UnicodeError, csv.Error, ValueError) as exc:
+                complete = False
+                manifest.append({
+                    "source": folder, "path": relative, "status": "error",
+                    "rows": 0, "error": str(exc),
+                })
+
+    return {
+        "complete": complete,
+        "manifest": manifest,
+        "records": records,
+        "summary": {
+            "complete": complete,
+            "expected_folders": len(tuple(folders)),
+            "files_scanned": sum(1 for item in manifest if item["status"] == "scanned"),
+            "files_failed": sum(1 for item in manifest if item["status"] != "scanned"),
+            "rows_scanned": sum(item.get("rows", 0) for item in manifest),
+            "player_occurrences": len(records),
+        },
+    }
+
+
+def audit_player_presence(
+    scan: dict, names: Iterable[str], tours: Iterable[str] | None = None
+) -> dict:
+    """Find exact normalized or exact full-token-order occurrences; never fuzzy-match."""
+    allowed_tours = set(tours or ())
+    normalized_names = {normalize_archive_name(name) for name in names if name}
+    normalized_names.discard("")
+    signatures = {sig for sig in (full_token_signature(name) for name in names) if sig}
+    evidence = [
+        record for record in scan.get("records", [])
+        if (not allowed_tours or record["tour"] in allowed_tours)
+        and (
+            record["normalized_name"] in normalized_names
+            or (record["token_signature"] and record["token_signature"] in signatures)
+        )
+    ]
+    # Same row/side/name can match through both predicates; records are unique
+    # because the scan stores each occurrence once.
+    unique = {}
+    for item in evidence:
+        key = (item["source_file"], item["row_number"], item["side"], item["archive_player_id"])
+        unique[key] = item
+    evidence = sorted(unique.values(), key=lambda item: (
+        item["source_file"], item["row_number"], item["side"]
+    ))
+    if evidence:
+        status = "FOUND_IN_ARCHIVE"
+    elif scan.get("complete"):
+        status = "NOT_FOUND_IN_ARCHIVE"
+    else:
+        status = "ARCHIVE_SCAN_INCOMPLETE"
+    return {
+        "status": status,
+        "scan_complete": bool(scan.get("complete")),
+        "occurrences": evidence,
+        "candidate_archive_ids": sorted({item["archive_player_id"] for item in evidence}),
+    }
