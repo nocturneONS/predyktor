@@ -14,6 +14,7 @@ import {
 } from "./normalization";
 import { syncFixtures } from "./sync";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -21,6 +22,8 @@ interface Env {
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
   SUPERBET_CLIENT_ID?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 const API = "https://production-superbet-offer-pl.freetls.fastly.net";
@@ -254,7 +257,7 @@ async function syncBatch(env: Env, refs: Row[]) {
     await client.connect();
     let synced: Row[];
     try {
-      synced = await syncFixtures(client, details, [20261204, 44]);
+      synced = await syncFixtures(client, details, [20261204, 44], marketCatalogueOptionsFromEnv(env));
     } catch (error) {
       if (error instanceof Error && error.message === "sync_lock_busy") {
         return { provider: "superbet", skipped: "another_superbet_sync_is_running", batch: { requested: refs.length } };
