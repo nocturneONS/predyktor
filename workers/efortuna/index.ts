@@ -110,8 +110,25 @@ export function isSinglesFixture(fixture: Record<string, any>): boolean {
     && !participantNames.some((name: string) => name.includes("/"));
 }
 
-async function discover(env: Env, timeFilters: string[]) {
+export function paginateTournamentPage<T>(items: T[], offset: number, limit: number) {
+  const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.trunc(offset)) : 0;
+  const safeLimit = Number.isFinite(limit) ? Math.min(12, Math.max(1, Math.trunc(limit))) : 10;
+  const end = safeOffset + safeLimit;
+  const hasMore = end < items.length;
+  return {
+    items: items.slice(safeOffset, end),
+    offset: safeOffset,
+    limit: safeLimit,
+    hasMore,
+    nextOffset: hasMore ? end : null,
+  };
+}
+
+async function discover(env: Env, timeFilters: string[], offset = 0, limit = 10) {
   const fixtures = new Map<string, any>();
+  const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.trunc(offset)) : 0;
+  const safeLimit = Number.isFinite(limit) ? Math.min(12, Math.max(1, Math.trunc(limit))) : 10;
+  let hasMore = false;
   const stats = {
     catalogues: 0, tournamentsSeen: 0, tournamentsQueried: 0,
     tournamentsWithoutMatchFeature: 0, tournamentsMissingFilterMetadata: 0,
@@ -120,27 +137,28 @@ async function discover(env: Env, timeFilters: string[]) {
     categories: Object.fromEntries([...CATEGORIES].map((category) => [category, {
       tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0,
     }])),
-    by_filter: {} as Record<string, { tournaments_seen: number; tournaments_queried: number; fixtures_seen: number; fixtures_eligible: number }>,
+    by_filter: {} as Record<string, { tournaments_seen: number; tournaments_queried: number; fixtures_seen: number; fixtures_eligible: number; total_tournaments: number; offset: number; limit: number; has_more: boolean }>,
   };
 
-  const pendingFilters = [...new Set(timeFilters)];
-  const processedFilters = new Set<string>();
-  while (pendingFilters.length) {
-    const filter = pendingFilters.shift()!;
-    if (processedFilters.has(filter)) continue;
-    processedFilters.add(filter);
-    if (processedFilters.size > 32) throw new Error("eFortuna advertised more than 32 time filters; refusing an unbounded discovery run");
-    const filterStats = { tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0 };
+  // Process only the requested page. The orchestrator calls this endpoint repeatedly,
+  // keeping each Worker invocation below Cloudflare's subrequest ceiling.
+  for (const filter of [...new Set(timeFilters)]) {
+    const filterStats = {
+      tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0,
+      total_tournaments: 0, offset: safeOffset, limit: safeLimit, has_more: false,
+    };
     const catalogue = await providerJson(env,
       `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
       `catalogue:${filter}`,
     );
     stats.catalogues++;
-    for (const tournament of catalogue.tournaments ?? []) {
-      for (const advertisedFilter of Array.isArray(tournament.filters) ? tournament.filters : []) {
-        const candidate = String(advertisedFilter ?? "").trim();
-        if (candidate && !processedFilters.has(candidate) && !pendingFilters.includes(candidate)) pendingFilters.push(candidate);
-      }
+    const tournaments: any[] = Array.isArray(catalogue.tournaments) ? catalogue.tournaments as any[] : [];
+    filterStats.total_tournaments = tournaments.length;
+    const page = paginateTournamentPage(tournaments, safeOffset, safeLimit);
+    filterStats.has_more = page.hasMore;
+    hasMore ||= page.hasMore;
+
+    for (const tournament of page.items) {
       stats.tournamentsSeen++;
       filterStats.tournaments_seen++;
       const category = String(tournament.categorySeoName ?? "").toLowerCase();
@@ -189,8 +207,12 @@ async function discover(env: Env, timeFilters: string[]) {
     stats.by_filter[filter] = filterStats;
     console.log(JSON.stringify({ event: "efortuna_discovery_filter_completed", filter, ...filterStats }));
   }
-  console.log(JSON.stringify({ event: "efortuna_discovery_completed", ...stats, unique_fixtures: fixtures.size }));
-  return { fixtures: [...fixtures.values()], stats };
+  console.log(JSON.stringify({ event: "efortuna_discovery_page_completed", offset: safeOffset, limit: safeLimit, has_more: hasMore, ...stats, unique_fixtures: fixtures.size }));
+  return {
+    fixtures: [...fixtures.values()],
+    stats,
+    pagination: { offset: safeOffset, limit: safeLimit, has_more: hasMore, next_offset: hasMore ? safeOffset + safeLimit : null },
+  };
 }
 
 async function fetchMarkets(env: Env, fixtureId: string): Promise<any[]> {
@@ -363,9 +385,14 @@ export default {
         if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
-        const result = await discover(env,filters);
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const limit = Number(url.searchParams.get("limit") ?? 10);
+        if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 12) {
+          return json({ error: "offset must be non-negative and limit must be between 1 and 12" }, 400);
+        }
+        const result = await discover(env,filters,offset,limit);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false,
-          fixtures_discovered: result.fixtures.length, discovery: result.stats, fixtures: result.fixtures });
+          fixtures_discovered: result.fixtures.length, discovery: result.stats, pagination: result.pagination, fixtures: result.fixtures });
       }
       if (url.pathname === "/preview") {
         const raw = url.searchParams.get("time_filters") ?? "today,tomorrow";
@@ -373,7 +400,7 @@ export default {
         if (!filters.length || filters.some((v) => !["today", "tomorrow"].includes(v))) {
           return json({ error: "time_filters accepts today and/or tomorrow" }, 400);
         }
-        const discovered = await discover(env,filters);
+        const discovered = await discover(env,filters,0,10);
         const preview = await previewMarkets(env,discovered.fixtures);
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: false, discovery: discovered.stats, ...preview });
       }

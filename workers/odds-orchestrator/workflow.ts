@@ -352,9 +352,32 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         retries: { limit: 3, delay: "15 seconds", backoff: "exponential" },
         timeout: "8 minutes",
       }, async () => {
-        const payload = await readJson(new URL("/discover?time_filters=today,tomorrow", this.env.EFORTUNA_WORKER_URL).toString(), 480_000);
-        if (!Array.isArray(payload.fixtures) || !Number.isFinite(payload.fixtures_discovered)) throw new Error("eFortuna discovery payload is incomplete");
-        return { fixtures: payload.fixtures, discovery: payload.discovery };
+        const byId = new Map<string, any>();
+        const discovery = { catalogues: 0, fixturesSeen: 0, categories: {} as Record<string, { fixtures_eligible: number }> };
+        let offset = 0;
+        let pages = 0;
+        while (true) {
+          const url = new URL(`/discover?time_filters=today,tomorrow&offset=${offset}&limit=10`, this.env.EFORTUNA_WORKER_URL).toString();
+          const payload = await readJson(url, 480_000);
+          if (!Array.isArray(payload.fixtures) || !Number.isFinite(payload.fixtures_discovered) || !payload.pagination) {
+            throw new Error("eFortuna paginated discovery payload is incomplete");
+          }
+          for (const fixture of payload.fixtures) byId.set(String(fixture.id), fixture);
+          discovery.catalogues += Number(payload.discovery?.catalogues ?? 0);
+          discovery.fixturesSeen += Number(payload.discovery?.fixturesSeen ?? 0);
+          for (const [category, stats] of Object.entries(payload.discovery?.categories ?? {})) {
+            const target = discovery.categories[category] ??= { fixtures_eligible: 0 };
+            target.fixtures_eligible += Number((stats as any)?.fixtures_eligible ?? 0);
+          }
+          if (payload.pagination.has_more !== true) break;
+          const nextOffset = Number(payload.pagination.next_offset);
+          if (!Number.isInteger(nextOffset) || nextOffset <= offset || pages >= 100) {
+            throw new Error("eFortuna discovery pagination did not advance or exceeded the page safety limit");
+          }
+          offset = nextOffset;
+          pages++;
+        }
+        return { fixtures: [...byId.values()], discovery };
       });
       efortuna.discovered = fixtures.fixtures.length;
       addDiscoveryDiagnostics(efortuna, [], {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeName, numericOdds, startDate } from "./sync";
-import { isFuturePrematchFixture, isSinglesFixture } from "./index";
+import { isFuturePrematchFixture, isSinglesFixture, paginateTournamentPage } from "./index";
 
 describe("eFortuna sync normalization", () => {
   it("normalizes accented player names consistently", () => {
@@ -51,5 +51,28 @@ describe("eFortuna prematch start-time eligibility", () => {
     expect(isFuturePrematchFixture({ startDatetime: "2026-12-05T11:59:59Z" }, now)).toBe(false);
     expect(isFuturePrematchFixture({ startDatetime: "invalid" }, now)).toBe(false);
     expect(isFuturePrematchFixture({}, now)).toBe(false);
+  });
+});
+
+describe("eFortuna tournament discovery pagination", () => {
+  it("returns consecutive pages without overlap", () => {
+    const items = ["a", "b", "c", "d", "e"];
+    const first = paginateTournamentPage(items, 0, 2);
+    const second = paginateTournamentPage(items, first.nextOffset ?? 0, 2);
+    const third = paginateTournamentPage(items, second.nextOffset ?? 0, 2);
+    expect(first.items).toEqual(["a", "b"]);
+    expect(first.hasMore).toBe(true);
+    expect(second.items).toEqual(["c", "d"]);
+    expect(second.hasMore).toBe(true);
+    expect(third.items).toEqual(["e"]);
+    expect(third.hasMore).toBe(false);
+    expect(third.nextOffset).toBeNull();
+  });
+
+  it("caps page size to stay below the Worker subrequest ceiling", () => {
+    const page = paginateTournamentPage(Array.from({ length: 40 }, (_, i) => i), 0, 100);
+    expect(page.items).toHaveLength(12);
+    expect(page.limit).toBe(12);
+    expect(page.hasMore).toBe(true);
   });
 });
