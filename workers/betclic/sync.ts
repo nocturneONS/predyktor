@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import type { BetclicMatch, BetclicMarket } from "./normalization";
 
 type Row = Record<string, any>;
@@ -154,7 +154,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     market_kind: market.kind,
     approved_market_kind: classifyApprovedMarket(market, fixtureOptions),
     specifiers: market.specifiers,
-    raw_payload: market.raw,
+    raw_payload: marketStoragePayload(market),
   }));
   const savedMarkets = await client.query(UPSERT_MARKETS_SQL, [providerEventId, JSON.stringify(marketRows)]);
   const marketIds = new Map<string, string>(
