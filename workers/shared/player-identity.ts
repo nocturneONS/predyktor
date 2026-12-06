@@ -48,9 +48,11 @@ export function playerNameMatchScore(observed: string, canonical: string): numbe
   return full.length + initials.length === target.length ? 1 : 0;
 }
 
-async function candidateIds(client: Client, sql: string, values: unknown[]): Promise<string[]> {
+async function candidateIds(client: Client, sql: string, values: unknown[], rejectAbbreviated = false): Promise<string[]> {
   const result = await client.query(sql, values);
-  return [...new Set(result.rows.map((row: Row) => String(row.player_id ?? row.id)))];
+  return [...new Set(result.rows
+    .filter((row: Row) => !rejectAbbreviated || !String(row.normalized_name ?? "").split(" ").some((token) => token.length === 1))
+    .map((row: Row) => String(row.player_id ?? row.id)))];
 }
 
 export async function resolveCanonicalPlayer(
@@ -75,24 +77,34 @@ export async function resolveCanonicalPlayer(
   const allowProvisionalCreation = input.createIfMissing !== false && !hasInitialToken;
 
   let playerId: string | null = null;
+  let staleProviderPlayerId: string | null = null;
   if (input.providerPlayerId) {
     const linked = await client.query(
-      "SELECT pi.player_id FROM tennis_player_provider_ids pi JOIN tennis_players p ON p.id=pi.player_id " +
+      "SELECT pi.player_id,p.normalized_name FROM tennis_player_provider_ids pi JOIN tennis_players p ON p.id=pi.player_id " +
       "WHERE pi.provider=$1 AND pi.provider_player_id=$2 " +
       "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
       [provider, String(input.providerPlayerId), allowProvisionalCreation],
     );
-    if (linked.rowCount) playerId = String(linked.rows[0].player_id);
+    if (linked.rowCount) {
+      const linkedPlayerId = String(linked.rows[0].player_id);
+      const linkedName = normalizePlayerIdentityName(linked.rows[0].normalized_name);
+      const linkedIsAbbreviated = linkedName.split(" ").some((token) => token.length === 1);
+      const compatible = !hasInitialToken
+        || (!linkedIsAbbreviated && playerNameMatchScore(normalized, linkedName) === 1);
+      if (compatible) playerId = linkedPlayerId;
+      else staleProviderPlayerId = linkedPlayerId;
+    }
   }
 
   let ambiguousCandidates: string[] = [];
   if (!playerId) {
     const exactProviderAliases = await candidateIds(
       client,
-      "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
+      "SELECT DISTINCT a.player_id,p.normalized_name FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
       "WHERE a.normalized_alias=$1 AND a.provider=$2 AND a.status='confirmed' " +
       "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
       [normalized, provider, allowProvisionalCreation],
+      hasInitialToken,
     );
     if (exactProviderAliases.length === 1) playerId = exactProviderAliases[0];
     else if (exactProviderAliases.length > 1) ambiguousCandidates = exactProviderAliases;
@@ -105,6 +117,7 @@ export async function resolveCanonicalPlayer(
       "WHERE a.normalized_alias=$1 AND a.status='confirmed' " +
       "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
       [normalized, allowProvisionalCreation],
+      hasInitialToken,
     );
     if (exactAliases.length === 1) playerId = exactAliases[0];
     else if (exactAliases.length > 1) ambiguousCandidates = exactAliases;
@@ -113,7 +126,7 @@ export async function resolveCanonicalPlayer(
   if (!playerId && !ambiguousCandidates.length) {
     const exactPlayers = await candidateIds(
       client,
-      "SELECT id FROM tennis_players WHERE normalized_name=$1 " +
+      "SELECT id,normalized_name FROM tennis_players WHERE normalized_name=$1 " +
       "AND ($2::boolean OR COALESCE(metadata->>'provisional_identity','false') <> 'true')",
       [normalized, allowProvisionalCreation],
     );
@@ -128,6 +141,7 @@ export async function resolveCanonicalPlayer(
       "WHERE a.normalized_alias = ANY($1::text[]) AND a.status='confirmed' " +
       "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
       [rotations(normalized), allowProvisionalCreation],
+      hasInitialToken,
     );
     if (aliases.length === 1) playerId = aliases[0];
     else if (aliases.length > 1) ambiguousCandidates = aliases;
@@ -144,7 +158,8 @@ export async function resolveCanonicalPlayer(
         [fullTokens, allowProvisionalCreation],
       );
       const matched = tokenCandidates.rows
-        .filter((row: Row) => playerNameMatchScore(normalized, String(row.normalized_name)) === 1)
+        .filter((row: Row) => (!hasInitialToken || !String(row.normalized_name).split(" ").some((token) => token.length === 1))
+          && playerNameMatchScore(normalized, String(row.normalized_name)) === 1)
         .map((row: Row) => String(row.id));
       const unique = [...new Set(matched)];
       if (unique.length === 1) playerId = unique[0];
@@ -181,6 +196,13 @@ export async function resolveCanonicalPlayer(
     throw new Error(`Refusing to create a provisional ${provider} player identity for "${name}": ${reason}`);
   }
 
+  if (staleProviderPlayerId && playerId && staleProviderPlayerId !== playerId) {
+    await client.query(
+      "UPDATE tennis_player_aliases SET player_id=$1 WHERE player_id=$2 AND provider=$3 AND normalized_alias=$4 AND alias_type='display_name' AND status='confirmed'",
+      [playerId, staleProviderPlayerId, provider, normalized],
+    );
+  }
+
   if (!playerId) {
     const inserted = await client.query(
       "INSERT INTO tennis_players(display_name,normalized_name,metadata) VALUES($1,$2,$3::jsonb) RETURNING id",
@@ -211,13 +233,16 @@ export async function resolveCanonicalPlayer(
       `INSERT INTO tennis_player_provider_ids
        (player_id,provider,provider_player_id,provider_name,provider_slug,metadata,first_seen_at,last_seen_at)
        VALUES($1,$2,$3,$4,$5,$6::jsonb,now(),now())
-       ON CONFLICT(provider,provider_player_id) DO UPDATE SET last_seen_at=now(),
+       ON CONFLICT(provider,provider_player_id) DO UPDATE SET
+          player_id=CASE WHEN $7::boolean THEN EXCLUDED.player_id ELSE tennis_player_provider_ids.player_id END,
+          last_seen_at=now(),
          provider_name=COALESCE(EXCLUDED.provider_name,tennis_player_provider_ids.provider_name),
          provider_slug=COALESCE(EXCLUDED.provider_slug,tennis_player_provider_ids.provider_slug),
          metadata=CASE WHEN EXCLUDED.metadata='{}'::jsonb THEN tennis_player_provider_ids.metadata ELSE EXCLUDED.metadata END
        RETURNING player_id`,
       [playerId, provider, String(input.providerPlayerId), input.providerName ?? name,
-        input.providerSlug ?? null, JSON.stringify(input.sourceContext ?? {})],
+        input.providerSlug ?? null, JSON.stringify(input.sourceContext ?? {}),
+         Boolean(staleProviderPlayerId && playerId && staleProviderPlayerId !== playerId)],
     );
     if (linked.rowCount) playerId = String(linked.rows[0].player_id);
   }
