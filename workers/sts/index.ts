@@ -4,6 +4,7 @@ import {
   type Row, type StsFixture, type StsMarket,
 } from "./normalization";
 import { syncFixtures } from "./sync";
+import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -176,7 +177,8 @@ export default {
             if (error instanceof Error && error.message === "sync_lock_busy") return json({ provider: "sts", skipped: "sync_lock_busy" }, 409);
             throw error;
           }
-          return json({ provider: "sts", events_saved: results.length, markets_saved: results.reduce((n, r) => n + Number(r.markets_saved || 0), 0), outcomes_saved: results.reduce((n, r) => n + Number(r.outcomes_saved || 0), 0), odds_changed: results.reduce((n, r) => n + Number(r.odds_changed || 0), 0), results });
+          return json({ provider: "sts", events_saved: results.length, markets_saved: results.reduce((n, r) => n + Number(r.markets_saved || 0), 0), outcomes_saved: results.reduce((n, r) => n + Number(r.outcomes_saved || 0), 0), odds_changed: results.reduce((n, r) => n + Number(r.odds_changed || 0), 0),
+market_diagnostics: mergeMarketCatalogueSummaries(results.map((row) => row.market_diagnostics)), results });
         } finally { await client.end(); }
       } catch (error) { return json({ error: error instanceof Error ? error.message : String(error), provider: "sts" }, 502); }
     }
