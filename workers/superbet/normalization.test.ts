@@ -44,6 +44,17 @@ describe("Superbet tournament and fixture normalization", () => {
     expect(fixture?.categoryName).toBe("wta");
   });
 
+  it("excludes exhibition and futures tournaments inside otherwise allowed categories", () => {
+    const catalog = parseTournamentCatalog({
+      error: false, data: [{ categoryId: 3, localNames: { "pl-PL": "ATP" },
+        competitions: [{ tournamentId: 999, localNames: { "pl-PL": "ATP Futures M15" } }] }],
+    });
+    const byId = new Map(catalog.tournaments.map((row) => [row.id, row]));
+    expect(normalizeFixture({ event_id: 12346, fixture: {
+      sport_id: 2, category_id: 3, tournament_id: 999, utc_date: "2026-12-05T12:00:00Z",
+      event_name: "Player One·Player Two",
+    } }, byId, Date.parse("2026-12-04T12:00:00Z"))).toBeNull();
+  });
   it("rejects offered fixtures beyond the seven-day horizon", () => {
     const catalog = parseTournamentCatalog(catalogPayload);
     const tournamentById = new Map(catalog.tournaments.map((row) => [row.id, row]));
