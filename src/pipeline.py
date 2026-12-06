@@ -820,9 +820,8 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         pending_rows.append(item)
     settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)]
     strategy_payload = export_strategy_data(conn, mto_alerts)
-    # Compatibility artifact only. Canonical fixtures and live bookmaker odds
-    # are served directly from NeonDB by predyktor-public-api.
-    upcoming_events = []
+    # Canonical fixtures and live bookmaker odds are served directly from
+    # NeonDB by predyktor-public-api; prediction exports do not carry a BETFAN feed.
     generated = utc_now().isoformat()
     total = len(rows)
     stats_payload = {
@@ -837,7 +836,6 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "unsettled.json": {"generated_at": generated, "count": len(unresolved), "by_reason": dict(reason_counts), "predictions": unsettled_rows},
         "settled.json": {"generated_at": generated, "count": len(settled), "matches": settled_rows},
         "strategies.json": strategy_payload,
-        "betfan-upcoming.json": {"generated_at": generated, "count": len(upcoming_events), "events": upcoming_events},
     }
     for filename, payload in payloads.items():
         temp = WEB_DATA / (filename + ".tmp")
@@ -848,7 +846,6 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "pending": len(pending),
         "settled": len(settled),
         "unsettled": len(unresolved),
-        "static_upcoming_events": len(upcoming_events),
         "mto_alerts": len(mto_alerts),
         "strategy_picks": sum(len(items) for items in strategy_payload.get("allocations", {}).values()),
     }
