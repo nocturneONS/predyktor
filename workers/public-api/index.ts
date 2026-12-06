@@ -60,6 +60,14 @@ function inferAllowedTour(event: Pick<OddsEvent, "tournament_name" | "competitio
   else if (["wta 125", "wta 125 x", "wta 125x", "wta125", "wta 125 k"].includes(label)) tour = "WTA_125";
   else if (label === "wta") tour = "WTA";
   else if (label === "atp") tour = "ATP";
+  if (!tour) {
+    const combined = tournament + " " + label;
+    if (/\bwta finals?\b/.test(combined)) tour = "WTA";
+    else if (/\batp finals?\b/.test(combined)) tour = "ATP";
+    else if (/\b(australian open|roland garros|french open|wimbledon|us open)\b/.test(combined)) {
+      tour = label.includes("wta") ? "WTA" : "ATP";
+    }
+  }
   if (!tour) return null;
   const category_id = tour === "CHALLENGER" ? 210 : tour === "WTA_125" ? 1238 : tour === "WTA" ? 399 : 396;
   return { tour, category_id };
@@ -141,6 +149,9 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
       };
       events.set(eventId, event);
     }
+    // The catalogue is database-first: a base event row may intentionally
+    // have no provider mapping yet. Keep the event, but do not invent a bookmaker.
+    if (row.provider == null || String(row.provider).trim() === "") continue;
     const provider = String(row.provider);
     const bookmaker = event.bookmakers[provider] ?? (event.bookmakers[provider] = { markets: [] });
     if (row.provider_market_id == null) continue;
@@ -226,13 +237,14 @@ export default {
           FROM tennis_events e
           JOIN tennis_players pa ON pa.id = e.player_a_id
           JOIN tennis_players pb ON pb.id = e.player_b_id
-          JOIN tennis_event_provider_ids ep ON ep.event_id = e.id
+          LEFT JOIN tennis_event_provider_ids ep
+            ON ep.event_id = e.id
+            AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
           LEFT JOIN tennis_event_markets m ON m.event_provider_id = ep.id AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
           LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
           WHERE e.scheduled_at > now()
             AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
-            AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
           UNION ALL
           SELECT
             e.id::text AS event_id,

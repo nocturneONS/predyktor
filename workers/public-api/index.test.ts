@@ -73,13 +73,18 @@ describe("provider-neutral odds catalogue contract", () => {
       { ...base, event_id: "itf-1", tournament_name: "ITF M15 Example", competition_label: "ITF", provider: "sts", provider_market_id: "mw", market_name: "Match Winner", provider_outcome_id: "1", outcome_name: "Player A", odds: 1.8 },
       { ...base, event_id: "unsupported-1", provider: "sts", provider_market_id: "unknown", market_name: "First Set Winner", provider_outcome_id: "2", outcome_name: "Player A", odds: 1.8 },
       { ...base, event_id: "no-market-1", provider: "lvbet", provider_market_id: null, market_name: null, provider_outcome_id: null },
+      // The database catalogue may emit a base event row without any bookmaker mapping.
+      { ...base, event_id: "database-only-1", tournament_name: "Australian Open", competition_label: "ATP", provider: null, provider_market_id: null, market_name: null, provider_outcome_id: null },
     ];
     const events = buildOddsCatalogue(rows);
-    expect(events).toHaveLength(2);
+    expect(events).toHaveLength(3);
     const unsupported = events.find((event: any) => event.event_id === "unsupported-1")!;
     const noMarket = events.find((event: any) => event.event_id === "no-market-1")!;
+    const databaseOnly = events.find((event: any) => event.event_id === "database-only-1")!;
     expect(unsupported.bookmakers.sts.markets).toEqual([]);
     expect(noMarket.bookmakers.lvbet.markets).toEqual([]);
+    expect(databaseOnly.tour).toBe("ATP");
+    expect(databaseOnly.bookmakers).toEqual({});
   });
 });
 
