@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import json
 
 from scripts.backfill_player_registry import build_active_event_coverage_report, classify_archive_record
 
@@ -186,6 +187,69 @@ def test_active_coverage_scopes_identical_archive_ids_by_tour():
     by_id = {row["player_id"]: row for row in report["players"]}
     assert by_id["p-atp"]["status"] == "resolved"
     assert by_id["p-wta"]["status"] == "resolved"
+
+
+def test_merge_candidate_evidence_report_never_auto_approves(tmp_path):
+    from scripts.backfill_player_registry import build_merge_candidate_evidence_report
+
+    candidate_file = tmp_path / "candidates.json"
+    candidate_file.write_text(json.dumps({
+        "source": {"workflow_run_id": 1},
+        "candidates": [{
+            "archive_player_id": "S0RI",
+            "archive_tour": "ATP",
+            "survivor_player_id": "p1",
+            "survivor_name": "Karan Singh",
+            "duplicate_player_id": "p2",
+            "duplicate_name": "Singh Karan",
+        }],
+    }))
+    p1 = player("p1", "Karan Singh", "karan singh")
+    p2 = player("p2", "Singh Karan", "singh karan")
+    report = build_merge_candidate_evidence_report({
+        "player_by_id": {"p1": p1, "p2": p2},
+        "provider_by_id": {"p1": {("predyktor_archive:ATP", "S0RI")}, "p2": set()},
+        "aliases_by_player": defaultdict(list),
+        "active_events": [],
+    }, candidate_file)
+
+    item = report["candidates"][0]
+    assert item["review_status"] == "needs_independent_evidence"
+    assert item["automatic_merge_allowed"] is False
+    assert item["survivor_profile"]["provider_ids"] == ["predyktor_archive:ATP:S0RI"]
+    assert item["missing_biographical_fields"] == [
+        "birth_date", "country_code", "handedness", "height_cm"
+    ]
+
+
+def test_merge_candidate_evidence_report_blocks_biographical_conflicts(tmp_path):
+    from scripts.backfill_player_registry import build_merge_candidate_evidence_report
+
+    candidate_file = tmp_path / "candidates.json"
+    candidate_file.write_text(json.dumps({
+        "candidates": [{
+            "survivor_player_id": "p1",
+            "survivor_name": "Karan Singh",
+            "duplicate_player_id": "p2",
+            "duplicate_name": "Singh Karan",
+        }],
+    }))
+    p1 = player("p1", "Karan Singh", "karan singh")
+    p2 = player("p2", "Singh Karan", "singh karan")
+    p1["birth_date"] = "2003-06-30"
+    p2["birth_date"] = "1998-01-01"
+    report = build_merge_candidate_evidence_report({
+        "player_by_id": {"p1": p1, "p2": p2},
+        "provider_by_id": defaultdict(set),
+        "aliases_by_player": defaultdict(list),
+        "active_events": [],
+    }, candidate_file)
+
+    item = report["candidates"][0]
+    assert item["review_status"] == "blocked_biographical_conflict"
+    assert item["conflicting_biographical_fields"]["birth_date"] == {
+        "survivor": "2003-06-30", "duplicate": "1998-01-01"
+    }
 
 
 def test_active_coverage_resolves_exact_full_token_order_variant():
