@@ -106,7 +106,9 @@ def test_archive_ids_are_scoped_by_tour_and_legacy_ids_require_full_name_confirm
         state,
     )
     assert atp["canonical_player_id"] == "p-atp"
-    assert legacy_wrong_tour["status"] == "would_create"
+    assert legacy_wrong_tour["status"] == "would_link"
+    assert legacy_wrong_tour["method"] == "token_set_exact"
+    assert legacy_wrong_tour["canonical_player_id"] == "p-atp"
 
 
 def active_snapshot(players, *, aliases=None, provider_by_id=None, archive_id_to_players=None):
