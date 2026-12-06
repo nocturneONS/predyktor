@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
@@ -9,7 +9,7 @@ type Row = Record<string, any>;
 
 async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
   return tryResolveCanonicalPlayer(client, {
-    name, provider: "sts", sourceContext,
+    name, provider: "sts", sourceContext, createIfMissing: false,
   });
 }
 
@@ -81,14 +81,23 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("STS fixture has invalid date");
 
-  const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
+  const externalEventId = String(fixture.raw?.sid ?? "").trim();
+  const externalEvent = externalEventId
+    ? await resolveCanonicalEventByExternalId(client, {
+        provider: "sts",
+        providerEventId: String(fixture.id),
+        externalEventId,
+        scheduledAt,
+      })
+    : null;
+  const homePlayer = externalEvent ? externalEvent.playerIds[0] : await resolvePlayer(client, fixture.home, fixture.raw);
+  const awayPlayer = externalEvent ? externalEvent.playerIds[1] : await resolvePlayer(client, fixture.away, fixture.raw);
   if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
   const playerA = homePlayer;
   const playerB = awayPlayer;
 
 
-  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+  const resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
     provider: "sts",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
