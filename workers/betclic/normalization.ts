@@ -384,10 +384,10 @@ export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizo
 
 
 export function inferCompetitionCategory(value: string | null): "ATP" | "WTA" | "WTA_125" | "CHALLENGER" | "ITF" | "TENNIS" {
-  const name = String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+  const name = String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   if (name.includes("itf")) return "ITF";
   if (name.includes("challenger")) return "CHALLENGER";
-  if (/\\bwta[\\s-]*125x?\\b/.test(name)) return "WTA_125";
+  if (/\bwta[\s-]*125x?\b/.test(name)) return "WTA_125";
   if (name.startsWith("wta") || name.includes(" wta ")) return "WTA";
   if (name.startsWith("atp") || name.includes(" atp ")) return "ATP";
   return "TENNIS";
