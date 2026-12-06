@@ -102,6 +102,48 @@ describe("strict canonical player resolution", () => {
     expect(calls.some(sql => sql.includes("a.normalized_alias = ANY"))).toBe(false);
   });
 
+  it("relinks a stale abbreviated provider ID to the matching full canonical player", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({ sql, values });
+        if (sql.includes("SELECT pi.player_id,p.normalized_name")) {
+          return { rows: [{ player_id: "stale-abbreviated-player", normalized_name: "mchugh a" }], rowCount: 1 };
+        }
+        if (sql.includes("a.normalized_alias=$1 AND a.provider=$2")) {
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes("a.normalized_alias=$1 AND a.status='confirmed'")) {
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes("SELECT id,normalized_name FROM tennis_players")) {
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes("a.normalized_alias = ANY")) {
+          return { rows: [{ player_id: "canonical-aidan-mchugh", normalized_name: "aidan mchugh" }], rowCount: 1 };
+        }
+        if (sql.includes("INSERT INTO tennis_player_provider_ids")) {
+          return { rows: [{ player_id: "canonical-aidan-mchugh" }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 1 };
+      },
+    } as any;
+
+    const resolved = await resolveCanonicalPlayer(client, {
+      name: "Aidan McHugh",
+      provider: "efortuna",
+      providerPlayerId: "provider-player-123",
+      createIfMissing: false,
+    });
+
+    expect(resolved).toBe("canonical-aidan-mchugh");
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_player_aliases") && sql.includes("SELECT $1,alias"))).toBe(true);
+    expect(calls.some(({ sql }) => sql.includes("DELETE FROM tennis_player_aliases WHERE player_id=$1 AND provider=$2"))).toBe(true);
+    const providerUpsert = calls.find(({ sql }) => sql.includes("INSERT INTO tennis_player_provider_ids"));
+    expect(providerUpsert?.values[0]).toBe("canonical-aidan-mchugh");
+    expect(providerUpsert?.values[6]).toBe(true);
+  });
+
   it("persists ambiguous rotated aliases for manual review when no exact provider alias exists", async () => {
     const reviewInsert: unknown[][] = [];
     const client = {
