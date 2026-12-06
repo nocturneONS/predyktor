@@ -150,8 +150,10 @@ odświeżenie kursów, pipeline predykcyjny i każdą przyszłą migrację:
   dynamicznie odczytuje wszystkie pojedyncze klucze obce do `tennis_players.id`;
 - `merge_player_identity` — domyślnie wyłącznie dry-run; zapis wymaga
   `apply=True` i obiektu zatwierdzenia z dowodami;
-- `scripts/merge_player_identities.py` — CLI, które domyślnie wykonuje
-  podgląd, a zapis wymaga jawnych flag `--apply` i `--approval-json`.
+- `scripts/merge_player_identities.py` — CLI dla pojedynczej pary; domyślnie
+  wykonuje podgląd, a zapis wymaga jawnych flag `--apply` i `--approval-json`;
+- `scripts/preview_player_identity_merges.py` — read-only preflight wszystkich
+  kandydatów z pliku JSON, bez możliwości wykonania zapisu.
 
 Scalenie nigdy nie usuwa profilu źródłowego. Przenosi powiązania dostawców,
 aliasy i referencje wydarzeń, aktualizuje kolejkę weryfikacji, zachowuje
@@ -201,3 +203,7 @@ Podgląd bez zmian:
 
 Zapis jest osobną, świadomą operacją:
 `python scripts/merge_player_identities.py --survivor UUID_A --duplicate UUID_B --approval-json approval.json --apply`
+
+
+Zbiorczy podgląd czterech kandydatów z audytu (po zastosowaniu migracji):
+`python scripts/preview_player_identity_merges.py --candidate-file reports/player-identity-merge-candidates.json`
