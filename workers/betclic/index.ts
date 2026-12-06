@@ -105,7 +105,6 @@ async function fetchSyncFixtures(env: Env, fixtures: BetclicMatch[]): Promise<Ar
   for (const fixture of fixtures) {
     const queries = await fetchMatchMarkets(env, fixture.id, true);
     const markets = normalizeBetclicMarkets(queries as BetclicMarketQueryResult[]);
-    if (!markets.length) throw new Error("Betclic returned no normalized markets for event " + fixture.id);
     result.push({ fixture, markets });
   }
   return result;
