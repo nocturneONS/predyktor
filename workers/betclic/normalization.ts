@@ -216,7 +216,7 @@ function marketIdentity(name: string, outcomes: BetclicSelection[]): { id: strin
     const hasLine = outcomes.some(outcome => /^(powyżej|poniżej)\s+\d+(?:[,.]\d+)?$/i.test(outcome.name));
     return { id: hasLine ? "total_sets" : "total_sets_exact", kind: hasLine ? "total" : "result", specifiers: {} };
   }
-  if (key.startsWith("dok-adny-wynik") || key.startsWith("dokladny-wynik")) return { id: "set_correct_score", kind: "correct_score", specifiers: {} };
+  if (key.startsWith("dok-adny-wynik") || key.startsWith("dokladny-wynik")) return { id: "set_correct_score", kind: "other", specifiers: {} };
   if (key.includes("wygra") && key.includes("zwyciezca-meczu")) return { id: "set_match_winner_combo", kind: "combination", specifiers: {} };
   if (key.endsWith("wygra-seta")) {
     return { id: "player_to_win_set", kind: "player_prop", specifiers: { player: name.replace(/\s+wygra seta$/i, "").trim() } };
@@ -374,8 +374,8 @@ export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCod
   return [...markets.values()];
 }
 
-export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizonHours = 48): BetclicMatch[] {
-  const horizon = Math.max(1, Math.min(168, horizonHours)) * 60 * 60 * 1000;
+export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizonHours = 168): BetclicMatch[] {
+  const horizon = Math.min(168, Number.isFinite(horizonHours) ? Math.max(1, horizonHours) : 168) * 60 * 60 * 1000;
   return matches.filter(match => {
     const start = Date.parse(match.startDatetime);
     return Number.isFinite(start) && start > now && start <= now + horizon;
@@ -384,15 +384,17 @@ export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizo
 
 
 export function inferCompetitionCategory(value: string | null): "ATP" | "WTA" | "WTA_125" | "CHALLENGER" | "ITF" | "TENNIS" {
-  const name = String(value ?? "").toLowerCase();
+  const name = String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (name.includes("itf")) return "ITF";
   if (name.includes("challenger")) return "CHALLENGER";
-  if (name.includes("wta 125") || name.includes("125")) return "WTA_125";
+  if (/\bwta[\s-]*125x?\b/.test(name)) return "WTA_125";
   if (name.startsWith("wta") || name.includes(" wta ")) return "WTA";
   if (name.startsWith("atp") || name.includes(" atp ")) return "ATP";
-  if (name.includes("itf")) return "ITF";
   return "TENNIS";
 }
 
 export function isAllowedTour(match: BetclicMatch): boolean {
+  const name = String(match.competitionName ?? "").toLowerCase();
+  if (/(exhibition|exhib|legends|showmatch|friendly|futures|utr)/.test(name)) return false;
   return ["ATP", "WTA", "WTA_125", "CHALLENGER"].includes(inferCompetitionCategory(match.competitionName));
 }

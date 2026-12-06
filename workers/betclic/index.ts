@@ -10,6 +10,8 @@ import {
   type BetclicMarketQueryResult,
 } from "./normalization";
 import { syncFixtures } from "./sync";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
+import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 
 interface Env extends BetclicEnv {
   HYPERDRIVE?: { connectionString: string };
@@ -17,6 +19,8 @@ interface Env extends BetclicEnv {
   WRITE_ENABLED?: string;
   BETCLIC_DIAGNOSTICS?: string;
   SYNC_TOKEN?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 type Row = Record<string, any>;
@@ -100,15 +104,23 @@ async function previewFixtures(env: Env, fixtures: BetclicMatch[]): Promise<Row[
   return previews;
 }
 
-async function fetchSyncFixtures(env: Env, fixtures: BetclicMatch[]): Promise<Array<{ fixture: BetclicMatch; markets: BetclicMarket[] }>> {
+async function fetchSyncFixtures(env: Env, fixtures: BetclicMatch[]): Promise<{ fixtures: Array<{ fixture: BetclicMatch; markets: BetclicMarket[] }>; market_fetch_errors: number }> {
   const result: Array<{ fixture: BetclicMatch; markets: BetclicMarket[] }> = [];
+  let marketFetchErrors = 0;
   for (const fixture of fixtures) {
-    const queries = await fetchMatchMarkets(env, fixture.id, true);
-    const markets = normalizeBetclicMarkets(queries as BetclicMarketQueryResult[]);
-    if (!markets.length) throw new Error("Betclic returned no normalized markets for event " + fixture.id);
-    result.push({ fixture, markets });
+    try {
+      const queries = await fetchMatchMarkets(env, fixture.id, true);
+      const failedQueries = queries.filter((query) => Boolean(query.error));
+      marketFetchErrors += failedQueries.length;
+      const markets = normalizeBetclicMarkets(queries.filter((query) => !query.error) as BetclicMarketQueryResult[]);
+      result.push({ fixture, markets });
+    } catch (error) {
+      marketFetchErrors++;
+      console.error(JSON.stringify({ event: "betclic_market_fetch_failed", event_id: fixture.id, error: error instanceof Error ? error.message : String(error) }));
+      result.push({ fixture, markets: [] });
+    }
   }
-  return result;
+  return { fixtures: result, market_fetch_errors: marketFetchErrors };
 }
 
 export default {
@@ -168,8 +180,9 @@ export default {
 
     if (url.pathname === "/discover" && request.method === "GET") {
       try {
-        const horizon = Number(url.searchParams.get("horizon_hours") ?? 48);
-        const discovered = await discoverMatches(env, horizon);
+        const horizon = Number(url.searchParams.get("horizon_hours") ?? "168");
+        const pageOffset = Number(url.searchParams.get("page_offset") ?? "0");
+        const discovered = await discoverMatches(env, horizon, false, pageOffset);
         return json({
           provider: "betclic",
           discovered: discovered.matches.length,
@@ -177,6 +190,9 @@ export default {
           raw_match_count: discovered.rawMatchCount,
           source_total: discovered.sourceTotal,
           pages: discovered.pages,
+          page_offset: pageOffset,
+          has_more: discovered.hasMore,
+          next_offset: discovered.nextOffset,
           events: discovered.matches.map(publicFixture),
         });
       } catch (error) {
@@ -187,7 +203,7 @@ export default {
     if (url.pathname === "/preview" && request.method === "GET") {
       try {
         const includePast = url.searchParams.get("include_past") === "true";
-        const horizon = Number(url.searchParams.get("horizon_hours") ?? 48);
+        const horizon = Number(url.searchParams.get("horizon_hours") ?? "168");
         const rawId = url.searchParams.get("event_id");
         const rawIds = url.searchParams.get("event_ids");
         const requestedIds = rawId ? [rawId] : (rawIds ?? "").split(",").map(value => value.trim()).filter(Boolean);
@@ -229,15 +245,16 @@ export default {
       const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
       try {
         await client.connect();
-        const discovered = await discoverMatches(env, 48);
+        const discovered = await discoverMatches(env, 168);
         const fixtures = eventIds.map(id => discovered.matches.find(fixture => fixture.id === id)).filter((fixture): fixture is BetclicMatch => Boolean(fixture));
         if (fixtures.length !== eventIds.length) {
           return json({ provider: "betclic", error: "one_or_more_events_are_not_upcoming_prematch_fixtures", discovered: fixtures.length, requested: eventIds.length }, 409);
         }
-        const details = await fetchSyncFixtures(env, fixtures);
+        const fetched = await fetchSyncFixtures(env, fixtures);
+        const details = fetched.fixtures;
         let results: Awaited<ReturnType<typeof syncFixtures>>;
         try {
-          results = await syncFixtures(client, details, [20261205, 74]);
+          results = await syncFixtures(client, details, [20261205, 74], marketCatalogueOptionsFromEnv(env));
         } catch (error) {
           if (error instanceof Error && error.message === "sync_lock_busy") return json({ provider: "betclic", skipped: "sync_lock_busy" }, 409);
           throw error;
@@ -248,6 +265,8 @@ export default {
           markets_saved: results.reduce((sum, item) => sum + Number(item.markets_saved || 0), 0),
           outcomes_saved: results.reduce((sum, item) => sum + Number(item.outcomes_saved || 0), 0),
           odds_changed: results.reduce((sum, item) => sum + Number(item.odds_changed || 0), 0),
+          market_fetch_errors: fetched.market_fetch_errors,
+          market_diagnostics: mergeMarketCatalogueSummaries(results.map((item) => item.market_diagnostics)),
           results,
           prediction_tables_touched: false,
         });

@@ -50,7 +50,7 @@ function names(value: unknown): string[] {
 export function matchRejectionReasons(
   raw: Row,
   now = Date.now(),
-  horizonMs = 48 * 60 * 60 * 1000,
+  horizonMs = 168 * 60 * 60 * 1000,
 ): string[] {
   const reasons: string[] = [];
   const id = String(raw?.match_id ?? "").trim();
@@ -165,6 +165,8 @@ export function isAllowedLvbetCompetition(categoryName: unknown, tournamentName:
     .replace(/[^a-z0-9]+/g, " ").trim();
   const category = normalize(categoryName);
   const tournament = normalize(tournamentName);
+  const excluded = /(^| )(itf|futures?|utr|exhibition|exhibitions|legends?|friendly|showmatch)( |$)/;
+  if (excluded.test(category) || excluded.test(tournament)) return false;
   const allowedCategories = new Set(["atp", "wta", "wta 125", "wta125", "wta 125 x", "wta 125x", "challenger", "atp challenger", "atp challenger tour"]);
   if (allowedCategories.has(category)) return true;
   if (/(^| )challenger( |$)/.test(tournament) || tournament.startsWith("m atp chall")) return true;
@@ -173,7 +175,7 @@ export function isAllowedLvbetCompetition(categoryName: unknown, tournamentName:
   return false;
 }
 
-export function isUpcomingFixture(fixture: LvbetFixture, now = Date.now(), horizonMs = 48 * 60 * 60 * 1000): boolean {
+export function isUpcomingFixture(fixture: LvbetFixture, now = Date.now(), horizonMs = 168 * 60 * 60 * 1000): boolean {
   const start = new Date(fixture.startDatetime).getTime();
   return Number.isFinite(start) && start > now && start <= now + horizonMs;
 }
