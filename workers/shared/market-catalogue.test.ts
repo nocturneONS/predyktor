@@ -65,6 +65,7 @@ describe("approved odds market catalogue", () => {
     expect(marketCatalogueOptionsForFixture({}, { categoryName: "ATP", tournamentName: "Roland-Garros" }).bestOf).toBe(5);
     expect(marketCatalogueOptionsForFixture({}, { categoryName: "ATP", tournamentName: "Australian Open Qualifying" }).bestOf).toBe(3);
     expect(marketCatalogueOptionsForFixture({}, { categoryName: "WTA", tournamentName: "Australian Open" }).bestOf).toBe(3);
+    expect(marketCatalogueOptionsForFixture({}, { raw: { match_format: "best_of_5" } }).bestOf).toBe(5);
   });
   it("keeps only tennis match scores possible for the available match format", () => {
     const market = {
