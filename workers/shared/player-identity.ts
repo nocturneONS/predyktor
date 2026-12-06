@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 
@@ -48,6 +49,41 @@ export function playerNameMatchScore(observed: string, canonical: string): numbe
   return full.length + initials.length === target.length ? 1 : 0;
 }
 
+/**
+ * Context-only name score. Unlike the global matcher, this permits a shorter
+ * provider spelling to match a longer canonical name, but only when a known
+ * opponent, tournament and start-time window already constrain the candidate.
+ */
+export function contextualPlayerNameScore(observed: string, canonical: string): number {
+  const source = normalizePlayerIdentityName(observed).split(" ").filter(Boolean);
+  const target = normalizePlayerIdentityName(canonical).split(" ").filter(Boolean);
+  if (source.length < 2 || target.length < 2) return 0;
+  const used = new Set<number>();
+  for (const token of source) {
+    const exact = target.findIndex((candidate, index) => candidate === token && !used.has(index));
+    if (exact >= 0) { used.add(exact); continue; }
+    const initial = target.findIndex((candidate, index) =>
+      !used.has(index) && (token.length === 1 ? candidate.startsWith(token) : candidate.length === 1 && token.startsWith(candidate)));
+    if (initial < 0) return 0;
+    used.add(initial);
+  }
+  return source.length / Math.max(source.length, target.length);
+}
+
+function sameTourFamily(a: string, b: string): boolean {
+  const family = (value: string) => {
+    const normalized = normalizePlayerIdentityName(value);
+    if (normalized.includes("wta") && normalized.includes("125")) return "wta125";
+    if (normalized.includes("wta")) return "wta";
+    if (normalized.includes("challenger")) return "challenger";
+    if (normalized.includes("itf")) return "itf";
+    if (normalized.includes("atp")) return "atp";
+    return null;
+  };
+  const left = family(a), right = family(b);
+  return !left || !right || left === right;
+}
+
 async function candidateIds(client: Client, sql: string, values: unknown[], rejectAbbreviated = false): Promise<string[]> {
   const result = await client.query(sql, values);
   return [...new Set(result.rows
@@ -65,6 +101,11 @@ export async function resolveCanonicalPlayer(
     providerSlug?: string | null;
     sourceContext?: Row;
     createIfMissing?: boolean;
+    contextualOpponentId?: string | null;
+    scheduledAt?: string | Date | null;
+    tournamentName?: string | null;
+    competitionLabel?: string | null;
+    deferIdentityReview?: boolean;
   },
 ): Promise<string> {
   const name = String(input.name ?? "").trim();
@@ -105,6 +146,7 @@ export async function resolveCanonicalPlayer(
   }
 
   let ambiguousCandidates: string[] = [];
+  let contextualPlayerId: string | null = null;
   if (!playerId) {
     const exactProviderAliases = await candidateIds(
       client,
@@ -176,6 +218,57 @@ export async function resolveCanonicalPlayer(
     }
   }
 
+  // If global identity matching is missing or ambiguous, use the known opponent
+  // plus tournament and start-time context to constrain the candidate set. This
+  // never creates or globally aliases a player based on partial-name similarity.
+  if (!playerId && input.contextualOpponentId && input.scheduledAt && input.tournamentName) {
+    const scheduledAt = input.scheduledAt instanceof Date ? input.scheduledAt : new Date(input.scheduledAt);
+    if (Number.isFinite(scheduledAt.getTime())) {
+      const contextualRows = await client.query(
+        `SELECT DISTINCT candidate.id AS player_id,candidate.normalized_name,
+                e.tournament_name,e.competition_label
+         FROM tennis_events e
+         JOIN tennis_players candidate ON candidate.id =
+           CASE WHEN e.player_a_id=$1 THEN e.player_b_id ELSE e.player_a_id END
+         WHERE (e.player_a_id=$1 OR e.player_b_id=$1)
+           AND e.scheduled_at BETWEEN $2::timestamptz-interval '35 minutes'
+                                  AND $2::timestamptz+interval '35 minutes'`,
+        [input.contextualOpponentId, scheduledAt],
+      );
+      const scores = new Map<string, { score: number; completeness: number }>();
+      for (const row of contextualRows.rows as Row[]) {
+        if (row.tournament_name && !tournamentCompatible(input.tournamentName, String(row.tournament_name))) continue;
+        if (input.competitionLabel && row.competition_label && !sameTourFamily(input.competitionLabel, String(row.competition_label))) continue;
+        const id = String(row.player_id);
+        const candidateName = String(row.normalized_name ?? "");
+        const score = contextualPlayerNameScore(normalized, candidateName);
+        const tokens = candidateName.split(" ").filter(Boolean);
+        const completeness = tokens.length ? tokens.filter((token) => token.length > 1).length / tokens.length : 0;
+        const previous = scores.get(id);
+        if (!previous || score > previous.score || (score === previous.score && completeness > previous.completeness)) {
+          scores.set(id, { score, completeness });
+        }
+      }
+      const ranked = [...scores.entries()]
+        .filter(([, value]) => value.score >= 0.70)
+        .sort((a, b) => b[1].score - a[1].score || b[1].completeness - a[1].completeness);
+      const clearlyBest = ranked.length === 1
+        || (ranked.length > 1 && ranked[0][1].score - ranked[1][1].score >= 0.15)
+        || (ranked.length > 1 && Math.abs(ranked[0][1].score - ranked[1][1].score) < 0.01
+          && ranked[0][1].completeness - ranked[1][1].completeness >= 0.25);
+      if (ranked.length && clearlyBest) {
+        playerId = ranked[0][0];
+        contextualPlayerId = playerId;
+        ambiguousCandidates = [];
+      } else if (ranked.length) {
+        ambiguousCandidates = ranked.filter(([, value]) =>
+          ranked[0][1].score - value.score < 0.15
+          && ranked[0][1].completeness - value.completeness < 0.25
+        ).map(([id]) => id);
+      }
+    }
+  }
+
   if (!playerId && allowProvisionalCreation) {
     const provisional = await client.query(
       `SELECT id FROM tennis_players
@@ -191,6 +284,7 @@ export async function resolveCanonicalPlayer(
     const reason = ambiguousCandidates.length
       ? "ambiguous canonical player match"
       : "no canonical player match";
+    if (!input.deferIdentityReview) {
     await client.query(
       `INSERT INTO tennis_player_identity_review
        (observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context)
@@ -202,6 +296,7 @@ export async function resolveCanonicalPlayer(
       [name, normalized, provider, input.providerPlayerId ?? null,
         JSON.stringify(ambiguousCandidates), JSON.stringify({ ...(input.sourceContext ?? {}), reason })],
     );
+    }
     throw new Error(`Refusing to create a provisional ${provider} player identity for "${name}": ${reason}`);
   }
 
@@ -265,13 +360,17 @@ export async function resolveCanonicalPlayer(
     if (linked.rowCount) playerId = String(linked.rows[0].player_id);
   }
 
-  await client.query(
-    `INSERT INTO tennis_player_aliases
-     (player_id,alias,normalized_alias,provider,alias_type,confidence,status)
-     VALUES($1,$2,$3,$4,'display_name',0.95,'confirmed')
-     ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
-    [playerId, name, normalized, provider],
-  );
+  // Context-only matches must not become globally reusable aliases: the same
+  // short spelling could refer to another player in a different fixture.
+  if (!contextualPlayerId) {
+    await client.query(
+      `INSERT INTO tennis_player_aliases
+       (player_id,alias,normalized_alias,provider,alias_type,confidence,status)
+       VALUES($1,$2,$3,$4,'display_name',0.95,'confirmed')
+       ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
+      [playerId, name, normalized, provider],
+    );
+  }
   if (input.providerSlug) {
     const slug = String(input.providerSlug);
     const slugNormalized = normalizePlayerIdentityName(slug.replace(/-/g, " "));

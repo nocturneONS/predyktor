@@ -1,0 +1,131 @@
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+
+type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
+
+interface ProviderWorkflowInstance {
+  id: string;
+  status(): Promise<unknown>;
+}
+
+interface ProviderWorkflowBinding {
+  create(options: { id: string; params: { source: string; provider: ProviderName } }): Promise<ProviderWorkflowInstance>;
+  get(id: string): Promise<ProviderWorkflowInstance>;
+}
+
+interface Env {
+  BETFAN_WORKFLOW: ProviderWorkflowBinding;
+  EFORTUNA_WORKFLOW: ProviderWorkflowBinding;
+  LVBET_WORKFLOW: ProviderWorkflowBinding;
+  SUPERBET_WORKFLOW: ProviderWorkflowBinding;
+  STS_WORKFLOW: ProviderWorkflowBinding;
+  BETCLIC_WORKFLOW: ProviderWorkflowBinding;
+}
+
+const BASE_PROVIDERS: ProviderName[] = ["betfan", "efortuna", "lvbet", "superbet", "sts"];
+const TERMINAL_STATUSES = new Set(["complete", "errored", "terminated", "failed", "cancelled"]);
+
+function bindingFor(env: Env, provider: ProviderName): ProviderWorkflowBinding {
+  const bindings: Record<ProviderName, ProviderWorkflowBinding> = {
+    betfan: env.BETFAN_WORKFLOW,
+    efortuna: env.EFORTUNA_WORKFLOW,
+    lvbet: env.LVBET_WORKFLOW,
+    superbet: env.SUPERBET_WORKFLOW,
+    sts: env.STS_WORKFLOW,
+    betclic: env.BETCLIC_WORKFLOW,
+  };
+  return bindings[provider];
+}
+
+function statusName(value: unknown): string {
+  if (typeof value === "string") return value.toLowerCase();
+  if (value && typeof value === "object" && "status" in value) {
+    return String((value as { status: unknown }).status).toLowerCase();
+  }
+  return "unknown";
+}
+
+async function createOrReuse(
+  binding: ProviderWorkflowBinding,
+  id: string,
+  source: string,
+  provider: ProviderName,
+): Promise<{ provider: ProviderName; instance_id: string; reused: boolean }> {
+  try {
+    const instance = await binding.create({ id, params: { source, provider } });
+    return { provider, instance_id: instance.id, reused: false };
+  } catch (createError) {
+    try {
+      const existing = await binding.get(id);
+      return { provider, instance_id: existing.id, reused: true };
+    } catch {
+      throw createError;
+    }
+  }
+}
+
+export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?: string; runKey: string }> {
+  async run(event: WorkflowEvent<{ source?: string; runKey: string }>, step: WorkflowStep) {
+    const source = event.payload?.source ?? "manual";
+    const runKey = String(event.payload?.runKey ?? event.instanceId);
+    const started = await step.do("start-five-base-providers", async () => Promise.all(
+      BASE_PROVIDERS.map((provider) => createOrReuse(
+        bindingFor(this.env, provider),
+        `odds-${provider}-${runKey}`,
+        source,
+        provider,
+      )),
+    ));
+
+    const completed: Array<{ provider: ProviderName; instance_id: string; status: string }> = [];
+    // Wait for every base provider to reach a terminal state before Betclic
+    // starts. This is a real dependency, not merely creation order.
+    for (const item of started) {
+      const result = await step.do(`wait-for-${item.provider}`, {
+        timeout: "6 hours",
+        retries: { limit: 0, delay: "1 second" },
+      }, async () => {
+        while (true) {
+          const instance = await bindingFor(this.env, item.provider).get(item.instance_id);
+          const rawStatus = await instance.status();
+          const status = statusName(rawStatus);
+          if (TERMINAL_STATUSES.has(status)) return { provider: item.provider, instance_id: item.instance_id, status };
+          await new Promise((resolve) => setTimeout(resolve, 10_000));
+        }
+      });
+      completed.push(result as { provider: ProviderName; instance_id: string; status: string });
+    }
+
+    const betclic = await step.do("start-betclic-after-base-providers", async () =>
+      createOrReuse(
+        bindingFor(this.env, "betclic"),
+        `odds-betclic-${runKey}`,
+        source,
+        "betclic",
+      ),
+    );
+    const betclicResult = await step.do("wait-for-betclic", {
+      timeout: "6 hours",
+      retries: { limit: 0, delay: "1 second" },
+    }, async () => {
+      while (true) {
+        const instance = await bindingFor(this.env, "betclic").get(betclic.instance_id);
+        const status = statusName(await instance.status());
+        if (TERMINAL_STATUSES.has(status)) return { provider: "betclic" as const, instance_id: betclic.instance_id, status };
+        await new Promise((resolve) => setTimeout(resolve, 10_000));
+      }
+    });
+
+    const summary = {
+      workflow: "predyktor-odds-provider-batch",
+      instance_id: event.instanceId,
+      source,
+      run_key: runKey,
+      base_providers: completed,
+      betclic: betclicResult,
+      betclic_started_after_all_base_providers_terminal: completed.length === BASE_PROVIDERS.length,
+      failed_providers: [...completed, betclicResult as { provider: ProviderName; instance_id: string; status: string }].filter((item) => item.status !== "complete").map((item) => item.provider),
+    };
+    console.log(JSON.stringify({ event: "odds_provider_batch_completed", ...summary }));
+    return summary;
+  }
+}

@@ -10,6 +10,14 @@ crons = ["7,12,23,34,41,52 * * * *"]
 # The handler checks the same Europe/Warsaw dispatch slots as the legacy trigger.
 
 [[workflows]]
+name = "predyktor-odds-batch"
+binding = "BATCH_WORKFLOW"
+class_name = "OddsProviderBatchWorkflow"
+
+[workflows.concurrency]
+limit = 1
+
+[[workflows]]
 name = "predyktor-odds-betclic"
 binding = "BETCLIC_WORKFLOW"
 class_name = "OddsAggregationWorkflow"
