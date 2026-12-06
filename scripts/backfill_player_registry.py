@@ -151,7 +151,7 @@ def load_registry_snapshot(conn) -> dict:
         cur.execute("""
             SELECT id::text AS id, display_name, normalized_name, metadata
             FROM tennis_players
-            WHERE merged_into_player_id IS NULL
+            WHERE to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
         """)
         players = cur.fetchall()
         cur.execute("""
@@ -159,7 +159,7 @@ def load_registry_snapshot(conn) -> dict:
             FROM tennis_player_provider_ids pi
             JOIN tennis_players p ON p.id=pi.player_id
             WHERE pi.provider='predyktor_archive'
-              AND p.merged_into_player_id IS NULL
+              AND to_jsonb(p)->>'merged_into_player_id' IS NULL
         """)
         provider_ids = cur.fetchall()
         cur.execute("""
