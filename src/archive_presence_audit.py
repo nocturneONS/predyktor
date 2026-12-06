@@ -107,10 +107,22 @@ def scan_archive_csvs(root: Path, folders: Iterable[str] = ARCHIVE_FOLDERS) -> d
                     "rows": 0, "error": str(exc),
                 })
 
+    records_by_tour_name: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    records_by_tour_signature: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    unique_names_by_tour: dict[str, dict[str, dict]] = defaultdict(dict)
+    for record in records:
+        records_by_tour_name[(record["tour"], record["normalized_name"])].append(record)
+        if record["token_signature"]:
+            records_by_tour_signature[(record["tour"], record["token_signature"])].append(record)
+        unique_names_by_tour[record["tour"]].setdefault(record["normalized_name"], record)
+
     return {
         "complete": complete,
         "manifest": manifest,
         "records": records,
+        "records_by_tour_name": records_by_tour_name,
+        "records_by_tour_signature": records_by_tour_signature,
+        "unique_names_by_tour": unique_names_by_tour,
         "summary": {
             "complete": complete,
             "expected_folders": len(tuple(folders)),
@@ -131,14 +143,15 @@ def audit_player_presence(
     normalized_names = {normalize_archive_name(name) for name in names if name}
     normalized_names.discard("")
     signatures = {sig for sig in (full_token_signature(name) for name in names) if sig}
-    evidence = [
-        record for record in scan.get("records", [])
-        if (not allowed_tours or record["tour"] in allowed_tours)
-        and (
-            record["normalized_name"] in normalized_names
-            or (record["token_signature"] and record["token_signature"] in signatures)
-        )
-    ]
+    evidence = []
+    selected_tours = allowed_tours or set(scan.get("unique_names_by_tour", {}))
+    by_name = scan.get("records_by_tour_name", {})
+    by_signature = scan.get("records_by_tour_signature", {})
+    for tour in selected_tours:
+        for name in normalized_names:
+            evidence.extend(by_name.get((tour, name), []))
+        for signature in signatures:
+            evidence.extend(by_signature.get((tour, signature), []))
     # Same row/side/name can match through both predicates; records are unique
     # because the scan stores each occurrence once.
     unique = {}
@@ -159,10 +172,8 @@ def audit_player_presence(
         # Fuzzy comparison is strictly a high-recall review aid. It can never
         # produce an automatic identity link or a FOUND_IN_ARCHIVE assertion.
         unique_archive_names: dict[str, dict] = {}
-        for record in scan.get("records", []):
-            if allowed_tours and record["tour"] not in allowed_tours:
-                continue
-            unique_archive_names.setdefault(record["normalized_name"], record)
+        for tour in selected_tours:
+            unique_archive_names.update(scan.get("unique_names_by_tour", {}).get(tour, {}))
         best_by_name: dict[str, dict] = {}
         for archive_name, record in unique_archive_names.items():
             tokens = archive_name.split()
