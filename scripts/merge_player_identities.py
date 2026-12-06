@@ -48,6 +48,23 @@ def main() -> int:
             if not args.apply:
                 conn.execute("SET TRANSACTION READ ONLY")
             with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT
+                         EXISTS (
+                           SELECT 1 FROM information_schema.columns
+                           WHERE table_schema='public'
+                             AND table_name='tennis_players'
+                             AND column_name='merged_into_player_id'
+                         ) AS merge_column_ready,
+                         to_regclass('public.tennis_player_identity_merges') IS NOT NULL
+                           AS audit_table_ready"""
+                )
+                schema = cur.fetchone()
+                if not schema["merge_column_ready"] or not schema["audit_table_ready"]:
+                    raise RuntimeError(
+                        "Player merge migration is not installed. Apply "
+                        "db/migrations/20261206_player_identity_merge_guard.sql first."
+                    )
                 result = merge_player_identity(
                     cur,
                     args.survivor,
