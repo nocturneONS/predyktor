@@ -340,6 +340,10 @@ describe("continuous exact full-name duplicate reconciliation", () => {
     expect(fullNameTokenSignature("Karan Singh")).toBe("karan singh");
     expect(fullNameTokenSignature("Singh Karan")).toBe("karan singh");
     expect(fullNameTokenSignature("K. Singh")).toBeNull();
+    expect(fullNameTokenSignature("Bruno Bruno Vieira")).toBe("bruno bruno vieira");
+    expect(fullNameTokenSignature("Bruno Vieira")).not.toBe(fullNameTokenSignature("Bruno Bruno Vieira"));
+    expect(fullNameTokenSignature("Tiantsoa Rakotomanga Rajaonah"))
+      .toBe(fullNameTokenSignature("Rajaonah Tiantsoa Rakotomanga"));
 
     const resolved = await resolveCanonicalPlayer(client, {
       name: "Singh Karan",
