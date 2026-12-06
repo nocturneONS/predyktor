@@ -357,6 +357,7 @@ async function persistCatalog(env: Env, rows: any[]) {
           );
           stats.events_saved++;
           await client.query("UPDATE betfan_catalog_markets SET approved_market_kind=NULL WHERE event_id=$1", [row.eventId]);
+          await client.query("UPDATE betfan_catalog_outcomes SET approved_selection=false WHERE event_id=$1", [row.eventId]);
           for (const approved of approvedGames) {
             const selectedOutcomes = (Array.isArray(approved.outcomes) ? approved.outcomes : []).map((item: any) => item.source).filter(Boolean);
             const game = { ...approved.source, outcomes: selectedOutcomes };
@@ -378,10 +379,10 @@ async function persistCatalog(env: Env, rows: any[]) {
               if (!Number.isSafeInteger(outcomeId) || outcomeId <= 0) continue;
               const odds = normalizeOdds(outcome.outcomeOdds);
               await client.query(
-                `INSERT INTO betfan_catalog_outcomes(outcome_id,event_id,game_id,outcome_name,outcome_status,odds,raw_payload,updated_at)
-                 VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
+                `INSERT INTO betfan_catalog_outcomes(outcome_id,event_id,game_id,approved_selection,outcome_name,outcome_status,odds,raw_payload,updated_at)
+                 VALUES($1,$2,$3,true,$4,$5,$6,$7::jsonb,now())
                  ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
-                 outcome_name=EXCLUDED.outcome_name,outcome_status=EXCLUDED.outcome_status,odds=EXCLUDED.odds,
+                 approved_selection=true,outcome_name=EXCLUDED.outcome_name,outcome_status=EXCLUDED.outcome_status,odds=EXCLUDED.odds,
                  raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
                 [outcomeId,row.eventId,gameId,String(outcome.outcomeName ?? ""),outcome.status == null ? null : String(outcome.status),odds,JSON.stringify(outcome)],
               );
