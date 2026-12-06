@@ -176,7 +176,7 @@ function hasValidMatchWinnerPair(market: MarketLike): boolean {
   if (outcomes.length !== 2) return false;
   return outcomes.every((item) => {
     const label = String(item.name ?? item.outcome_name ?? item.outcomeName ?? item.longName ?? "").trim().toLowerCase();
-    return label !== "" && !label.includes("draw") && !label.includes("remis") && !label.includes("tie");
+    return label !== "" && !["draw", "remis", "tie", "x"].includes(label);
   });
 }
 
