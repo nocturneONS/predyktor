@@ -2,6 +2,7 @@ export interface ProviderRunSummary {
   provider: string;
   errors: string[];
   skipped?: string;
+  diagnostics?: Record<string, number | null>;
 }
 
 export interface BatchProviderStatus {
@@ -11,8 +12,15 @@ export interface BatchProviderStatus {
 
 export function providerFailureMessage(summary: ProviderRunSummary): string | null {
   if (summary.skipped) return null;
-  if (summary.errors.length === 0) return null;
-  return `provider_ingestion_failed:${summary.provider}: ${summary.errors.length} error(s): ${summary.errors.slice(0, 3).join(" | ")}`;
+  const diagnosticFailures = ["batches_failed", "api_errors", "write_errors"]
+    .map((key) => ({ key, count: Number(summary.diagnostics?.[key] ?? 0) }))
+    .filter((item) => item.count > 0);
+  if (summary.errors.length === 0 && diagnosticFailures.length === 0) return null;
+  const details = [
+    ...summary.errors.slice(0, 3),
+    ...diagnosticFailures.map((item) => `${item.key}=${item.count}`),
+  ];
+  return `provider_ingestion_failed:${summary.provider}: ${details.join(" | ")}`;
 }
 
 export function failedProviderNames(statuses: BatchProviderStatus[]): string[] {
