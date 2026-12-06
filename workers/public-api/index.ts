@@ -224,12 +224,12 @@ export default {
           JOIN tennis_players pb ON pb.id = e.player_b_id
           JOIN tennis_event_provider_ids ep ON ep.event_id = e.id
           LEFT JOIN tennis_event_markets m ON m.event_provider_id = ep.id
-          LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true AND o.approved_selection = true
+          LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
           WHERE e.scheduled_at > now()
             AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
             AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
-            AND (m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games') OR m.game_id IS NULL)
+            AND (m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games') OR m.provider_market_id IS NULL)
           UNION ALL
           SELECT
             e.id::text AS event_id,
@@ -266,7 +266,7 @@ export default {
           WHERE e.scheduled_at > now()
             AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
-            AND (m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games') OR m.provider_market_id IS NULL)
+            AND (m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games') OR m.game_id IS NULL)
           ORDER BY event_start, provider, market_name, provider_market_id
         `;
         const output = buildOddsCatalogue(rows as Array<Record<string, any>>, marketCatalogueOptionsFromEnv(env));
