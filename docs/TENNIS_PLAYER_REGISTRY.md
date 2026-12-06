@@ -29,8 +29,13 @@ poziomu rozgrywek. To kontekst meczu lub turnieju, nie cecha tożsamości zawodn
 4. ID archiwalne już przypisane do innego kanonicznego UUID nie może zostać
    przypisane ponownie przez alias. Konflikty i konkurujące roszczenia kilku profili
    pozostają nierozstrzygnięte.
-5. Jeżeli nazwa pasuje do kilku zawodników, system nie scala rekordów. Tworzy
-   prowizoryczny rekord i wpis do kolejki weryfikacji.
+5. Jeżeli kilka aktywnych profili ma identyczny kompletny zestaw tokenów, ale
+   różną kolejność zapisu nazwy, wspólny resolver uruchamia transakcyjne
+   scalanie `exact_full_name_token_set_v1`. Reguła zachowuje powtórzenia
+   tokenów i nie obejmuje inicjałów. Konflikt danych biograficznych, ID providera,
+   kluczy obcych lub mecz zawodnika z samym sobą blokuje całą operację. Dwa profile
+   o identycznym zapisie nazwy bez wariantu kolejności pozostają w ręcznej weryfikacji.
+   Nierozstrzygnięte dopasowania nadal trafiają do kolejki weryfikacji.
 6. Nie wykorzystujemy kolejności uczestników ani oznaczeń HOME/AWAY do
    określania tożsamości.
 7. Nowy provider nie wymaga nowych kolumn w `tennis_players`; dodaje tylko
@@ -121,9 +126,13 @@ odświeżenie kursów, pipeline predykcyjny i każdą przyszłą migrację:
 2. **Pełny zestaw tokenów jest niezależny od kolejności.** Każdy token i jego
    krotność muszą się zgadzać. Inicjały, skróty, podobieństwo tekstowe i częściowe
    nazwiska mogą generować kandydatów do przeglądu, ale nigdy automatyczne linki.
-3. **Wiele profili o tym samym podpisie oznacza konflikt.** Resolver nie wybiera
-   najstarszego, pierwszego ani najbardziej podobnego profilu. Zwraca konflikt
-   i blokuje predykcję do czasu jawnego rozstrzygnięcia.
+3. **Wariant kolejności pełnej nazwy jest automatycznie scalany.** Jeżeli co
+   najmniej dwa aktywne profile mają identyczny pełny multizbiór tokenów (wraz
+   z krotnościami), ale różnią się kolejnością tokenów, resolver wywołuje
+   `merge_exact_name_player_duplicates(uuid[])`. Funkcja wybiera profil
+   powiązany z namespaced archive ID, a w pozostałych przypadkach najstarszy UUID.
+   Wszystkie pozostałe profile stają się audytowalnymi tombstones. Identyczny zapis
+   nazwy bez wariantu kolejności, inicjały i częściowe dopasowania nie są scalane.
 4. **Nowe źródła korzystają z tego samego resolvera.** Nie wolno implementować
    osobnego, luźniejszego dopasowania w adapterze konkretnego bukmachera.
 5. **Każde powiązanie archiwalne ma namespace źródła i touru.** Surowy
@@ -136,22 +145,28 @@ odświeżenie kursów, pipeline predykcyjny i każdą przyszłą migrację:
    wszystkie klucze obce, kolizje identyfikatorów providerów i mecze, które
    po zmianie stałyby się meczami zawodnika z samym sobą. Wszystkie referencje
    są przepinane w jednej transakcji; profil źródłowy pozostaje tombstone.
-8. **Scalenie wymaga niezależnych dowodów.** Zgodność nazw nie wystarcza.
-   Operacja wymaga jawnego zatwierdzenia przez człowieka, wskazania dokładnych
-   UUID profilu pozostającego i scalonego oraz co najmniej dwóch niezależnych klas
-   dowodów z referencjami (np. oficjalny profil i data urodzenia). Approval jest
-   związany z konkretną parą UUID i nie może być użyty dla innej pary. Brak
-   dowodów oznacza tylko raport dry-run.
+8. **Automatyczne scalanie ma wąski, jawny wyjątek.** Użytkownik zatwierdził
+   regułę `exact_full_name_token_set_v1` dla pełnych nazw zapisanych w
+   różnej kolejności. Funkcja wymaga identycznego kompletnego multizbioru tokenów,
+   co najmniej dwóch różnych kolejności zapisu, braku konfliktów biograficznych,
+   braku kolizji ID providera, braku meczu zawodnika z samym sobą oraz obsługiwalnych
+   kluczy obcych. Operacja jest atomowa i zapisuje automatyczne zatwierdzenie w
+   tabeli audytu. Inne rodzaje scalania nadal wymagają jawnego approval dla
+   dokładnej pary UUID oraz co najmniej dwóch niezależnych klas dowodów.
 9. **Testy są częścią każdej zmiany.** CI uruchamia testy resolvera, audytu CSV
    i mechanizmu scalania dla zmian w rejestrze, migracjach i pipeline.
 
 ### Trwałe scalanie duplikatów
 
 `src/player_identity_merge.py` udostępnia:
-- `plan_player_identity_merge` — read-only preflight, wykrywa konflikty i
-  dynamicznie odczytuje wszystkie pojedyncze klucze obce do `tennis_players.id`;
-- `merge_player_identity` — domyślnie wyłącznie dry-run; zapis wymaga
+- `plan_player_identity_merge` — read-only preflight dla ręcznych, niestandardowych
+  przypadków;
+- `merge_player_identity` — domyślnie wyłącznie dry-run; ręczny zapis wymaga
   `apply=True` i obiektu zatwierdzenia z dowodami;
+- `merge_exact_name_player_duplicates(uuid[])` — transakcyjna funkcja SQL
+  wywoływana przez wspólny resolver przy wykryciu wariantów kolejności pełnej nazwy;
+- `scripts/reconcile_exact_name_player_duplicates.py` — zbiorczy dry-run
+  istniejących duplikatów; `--apply` uruchamia tę samą regułę w jednej transakcji.
 - `scripts/merge_player_identities.py` — CLI dla pojedynczej pary; domyślnie
   wykonuje podgląd, a zapis wymaga jawnych flag `--apply` i `--approval-json`;
 - `scripts/preview_player_identity_merges.py` — read-only preflight wszystkich
@@ -165,17 +180,18 @@ wszystkich referencji, cała transakcja musi zostać wycofana.
 
 ### Kandydaci z audytu 6 grudnia 2026
 
-Poniższe pary są **kandydatami do weryfikacji**, a nie automatycznymi instrukcjami
-scalenia:
+Poniższe cztery pary zostały objęte zatwierdzoną regułą automatycznego scalania
+pełnych nazw zapisanych w różnej kolejności:
 - Brandon Perez / Perez Brandon — archive ID `P0D4`
 - Karan Singh / Singh Karan — archive ID `S0RI`
 - Leonardo Rossi / Rossi Leonardo — archive ID `R0H6`
 - Pavel Lagutin / Lagutin Pavel — archive ID `L0N0`
 
-Każda para wymaga sprawdzenia niezależnych identyfikatorów lub wiarygodnych
-danych biograficznych. Dopiero po uzupełnieniu dowodów można przygotować plik
-approval JSON i uruchomić kontrolowany merge. Nie wykonujemy scalenia wyłącznie
-na podstawie kolejności imion i nazwisk.
+Reguła działa także dla kolejnych przypadków, nie tylko tych czterech par.
+Zmiana w repozytorium nie wykonuje migracji ani zapisów w produkcyjnej NeonDB.
+Istniejące profile zostaną scalone po wdrożeniu migracji i uruchomieniu
+`scripts/reconcile_exact_name_player_duplicates.py --apply`, albo przy pierwszym
+kolejnym wywołaniu wspólnego resolvera dla danej nazwy.
 
 
 Przykładowy plik zatwierdzenia (wartości dowodów muszą pochodzić z rzeczywistej
