@@ -15,25 +15,29 @@ function categoryFamily(value: string): string {
 export type CanonicalEventInput = {
   provider: string;
   providerEventId: string;
-  playerIds: [string, string];
+  playerIds: [string | null, string | null];
   scheduledAt: Date;
   tournamentName: string | null;
   competitionLabel: string | null;
   sourcePayload?: Row;
 };
 
-export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "created" }> {
-  const [playerA, playerB] = [...input.playerIds].sort();
-  if (!playerA || !playerB || playerA === playerB) throw new Error("canonical_event_requires_two_distinct_players");
+export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "one_player_context" | "created" }> {
+  const knownPlayers = input.playerIds.filter((id): id is string => Boolean(id));
+  if (!knownPlayers.length || new Set(knownPlayers).size !== knownPlayers.length) {
+    throw new Error("canonical_event_requires_at_least_one_distinct_player");
+  }
   if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
-  // All provider sync paths call this inside a transaction. Serialize resolution
-  // for the same unordered player pair across providers to prevent duplicate event
-  // creation when two bookmakers ingest the same fixture concurrently.
-  await client.query(
-    "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
-    ["canonical-event-resolution", [playerA, playerB].join(":")],
-  );
+  // Serialize all resolutions sharing a known player. This also protects the
+  // one-player inference path, where the opponent is learned from one unique event.
+  for (const playerId of [...knownPlayers].sort()) {
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+      ["canonical-event-resolution", playerId],
+    );
+  }
+  const [playerA, playerB] = [...knownPlayers].sort();
 
   const linked = await client.query(
     `SELECT e.id,e.player_a_id,e.player_b_id
@@ -43,9 +47,9 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   );
   if (linked.rowCount) {
     const row = linked.rows[0];
-    const pair = [String(row.player_a_id), String(row.player_b_id)].sort();
-    if (pair[0] !== playerA || pair[1] !== playerB) {
-      throw new Error("provider_event_identity_conflict: existing provider ID is linked to a different player pair");
+    const pair = [String(row.player_a_id), String(row.player_b_id)];
+    if (!knownPlayers.every(id => pair.includes(id))) {
+      throw new Error("provider_event_identity_conflict: existing provider ID is linked to a different player");
     }
     return { eventId: String(row.id), method: "provider_id" };
   }
@@ -53,13 +57,20 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   // First pass: both canonical players. A narrow time window prevents two editions
   // of the same tournament or a rescheduled fixture from collapsing into one event.
   const exact = await client.query(
-    `SELECT id,scheduled_at,tournament_name,competition_label
-     FROM tennis_events
-     WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
-       AND scheduled_at BETWEEN $3::timestamptz-interval '30 minutes'
-                            AND $3::timestamptz+interval '30 minutes'
-     ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz)))`,
-    [playerA, playerB, input.scheduledAt],
+    knownPlayers.length === 2
+      ? `SELECT id,player_a_id,player_b_id,scheduled_at,tournament_name,competition_label
+         FROM tennis_events
+         WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
+           AND scheduled_at BETWEEN $3::timestamptz-interval '30 minutes'
+                                AND $3::timestamptz+interval '30 minutes'
+         ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz)))`
+      : `SELECT id,player_a_id,player_b_id,scheduled_at,tournament_name,competition_label
+         FROM tennis_events
+         WHERE (player_a_id=$1 OR player_b_id=$1)
+           AND scheduled_at BETWEEN $2::timestamptz-interval '30 minutes'
+                                AND $2::timestamptz+interval '30 minutes'
+         ORDER BY abs(extract(epoch FROM (scheduled_at-$2::timestamptz)))`,
+    knownPlayers.length === 2 ? [playerA, playerB, input.scheduledAt] : [playerA, input.scheduledAt],
   );
   const viable = exact.rows.filter((row: Row) => {
     if (input.competitionLabel && row.competition_label) {
@@ -71,7 +82,18 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     return true;
   });
   if (viable.length > 1) throw new Error("canonical_event_ambiguous: multiple events share player pair, time and competition context");
-  if (viable.length === 1) return { eventId: String(viable[0].id), method: "two_player_pair" };
+  if (viable.length === 1) {
+    if (knownPlayers.length === 1) {
+      const row = viable[0];
+      const inferred = String(row.player_a_id) === playerA ? String(row.player_b_id) : String(row.player_a_id);
+      if (!inferred || inferred === playerA) throw new Error("canonical_event_cannot_infer_opponent");
+      return { eventId: String(row.id), method: "one_player_context" };
+    }
+    return { eventId: String(viable[0].id), method: "two_player_pair" };
+  }
+  if (knownPlayers.length === 1) {
+    throw new Error("canonical_event_insufficient_identity: one player is known but no unique existing event provides the opponent");
+  }
 
   const created = await client.query(
     `INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata)
