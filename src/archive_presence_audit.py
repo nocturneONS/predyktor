@@ -176,47 +176,58 @@ def audit_player_presence(
         if len(normalize_archive_name(name).split()) >= 2
         and all(len(token) > 1 for token in normalize_archive_name(name).split())
     }
-    if not evidence:
+    if not evidence and target_signatures:
         # Fuzzy comparison is strictly a high-recall review aid. It can never
         # produce an automatic identity link or a FOUND_IN_ARCHIVE assertion.
-        unique_archive_names: dict[str, dict] = {}
+        best_by_name: dict[tuple[str, str], dict] = {}
         for tour in selected_tours:
-            unique_archive_names.update(scan.get("unique_names_by_tour", {}).get(tour, {}))
-        best_by_name: dict[str, dict] = {}
-        for archive_name, record in unique_archive_names.items():
-            tokens = archive_name.split()
-            if len(tokens) < 2 or any(len(token) < 2 for token in tokens):
-                continue
-            archive_signature = " ".join(sorted(tokens))
-            score = max(
-                (SequenceMatcher(None, target, archive_signature).ratio()
-                 for target in target_signatures),
-                default=0.0,
-            )
-            if score >= 0.86:
-                candidate = {
-                    "archive_name": record["raw_name"],
-                    "normalized_name": archive_name,
-                    "archive_player_id": record["archive_player_id"],
-                    "source_file": record["source_file"],
-                    "score": round(score, 4),
-                }
-                best_by_name[archive_name] = candidate
+            unique_archive_names = scan.get("unique_names_by_tour", {}).get(tour, {})
+            for archive_name, record in unique_archive_names.items():
+                tokens = archive_name.split()
+                if len(tokens) < 2 or any(len(token) < 2 for token in tokens):
+                    continue
+                archive_signature = " ".join(sorted(tokens))
+                score = 0.0
+                for target in target_signatures:
+                    sequence_score = SequenceMatcher(None, target, archive_signature).ratio()
+                    target_tokens = set(target.split())
+                    archive_tokens = set(tokens)
+                    overlap = len(target_tokens & archive_tokens)
+                    jaccard = overlap / max(1, len(target_tokens | archive_tokens))
+                    containment = overlap / max(1, min(len(target_tokens), len(archive_tokens)))
+                    score = max(score, sequence_score, jaccard, containment * 0.82)
+                # Low threshold is intentional: fuzzy hits only create manual
+                # review candidates. It never grants an identity link.
+                if score >= 0.72:
+                    key = (tour, archive_name)
+                    candidate = {
+                        "tour": tour,
+                        "archive_name": record["raw_name"],
+                        "normalized_name": archive_name,
+                        "archive_player_id": record["archive_player_id"],
+                        "archive_identity_key": record["archive_identity_key"],
+                        "source_file": record["source_file"],
+                        "row_number": record["row_number"],
+                        "score": round(score, 4),
+                    }
+                    previous = best_by_name.get(key)
+                    if previous is None or candidate["score"] > previous["score"]:
+                        best_by_name[key] = candidate
         candidate_matches = sorted(
             best_by_name.values(),
-            key=lambda item: (-item["score"], item["archive_name"]),
+            key=lambda item: (-item["score"], item["tour"], item["archive_name"]),
         )[:10]
 
     if evidence:
         status = "FOUND_IN_ARCHIVE"
     elif candidate_matches:
         status = "POSSIBLE_ARCHIVE_MATCH"
+    elif not scan.get("complete"):
+        status = "ARCHIVE_SCAN_INCOMPLETE"
     elif not target_signatures:
         status = "INSUFFICIENT_NAME_SIGNAL"
-    elif scan.get("complete"):
-        status = "NOT_FOUND_IN_ARCHIVE"
     else:
-        status = "ARCHIVE_SCAN_INCOMPLETE"
+        status = "NOT_FOUND_IN_ARCHIVE"
     return {
         "status": status,
         "scan_complete": bool(scan.get("complete")),
@@ -224,9 +235,13 @@ def audit_player_presence(
         "candidate_matches": candidate_matches,
         "searchable_name_signals": sorted(target_signatures),
         "candidate_archive_ids": sorted({
-            item["archive_player_id"] for item in evidence if item["archive_player_id"]
+            item["archive_player_id"]
+            for item in [*evidence, *candidate_matches]
+            if item.get("archive_player_id")
         }),
         "candidate_archive_keys": sorted({
-            item["archive_identity_key"] for item in evidence if item["archive_identity_key"]
+            item["archive_identity_key"]
+            for item in [*evidence, *candidate_matches]
+            if item.get("archive_identity_key")
         }),
     }
