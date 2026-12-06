@@ -224,7 +224,7 @@ def upsert_player(
             if len(found) > 1 and not candidates:
                 candidates = found
 
-    if not player_id:
+    if not player_id and not candidates:
         cur.execute(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
