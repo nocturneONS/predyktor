@@ -3,7 +3,7 @@ import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
 import { selectUniqueCanonicalEventId } from "./mapping";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets } from "../shared/market-catalogue";
+import { emptyMarketCatalogueSummary, filterApprovedMarkets, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -313,7 +313,7 @@ async function databaseHealth(env: Env) {
 
 async function persistCatalog(env: Env, rows: any[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0, canonical_events_matched: 0, canonical_events_unmatched: 0, canonical_events_ambiguous: 0, canonical_mapping_conflicts: 0 };
+  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0, canonical_events_matched: 0, canonical_events_unmatched: 0, canonical_events_ambiguous: 0, canonical_mapping_conflicts: 0, market_diagnostics: emptyMarketCatalogueSummary() };
   try {
     await client.connect();
     for (const row of rows) {
@@ -324,18 +324,21 @@ async function persistCatalog(env: Env, rows: any[]) {
           const event = row.event;
           const eventName = event.eventName ?? row.names.join(" - ");
           const tournament = row.tournament ?? row.location;
-          const approvedGames = filterApprovedMarkets(
-            (Array.isArray(event.games) ? event.games : []).map((game: any) => ({
-              source: game,
-              name: game.gameName,
-              marketTypeName: game.gameType == null ? null : String(game.gameType),
-              specifiers: { line: game.argument ?? null },
-              outcomes: (Array.isArray(game.outcomes) ? game.outcomes : []).map((outcome: any) => ({
-                name: outcome.outcomeName,
-                odds: outcome.outcomeOdds,
-              })),
+          const normalizedGames = (Array.isArray(event.games) ? event.games : []).map((game: any) => ({
+            source: game,
+            name: game.gameName,
+            marketTypeName: game.gameType == null ? null : String(game.gameType),
+            specifiers: { line: game.argument ?? null },
+            outcomes: (Array.isArray(game.outcomes) ? game.outcomes : []).map((outcome: any) => ({
+              name: outcome.outcomeName,
+              odds: outcome.outcomeOdds,
             })),
-          ) as Array<{ source: any }>;
+          }));
+          stats.market_diagnostics = mergeMarketCatalogueSummaries([
+            stats.market_diagnostics,
+            summarizeMarketCatalogue(normalizedGames),
+          ]);
+          const approvedGames = filterApprovedMarkets(normalizedGames) as Array<{ source: any }>;
           const eventPayload = eventPayloadWithoutMarkets(event);
           await client.query(
             `INSERT INTO betfan_catalog_events
