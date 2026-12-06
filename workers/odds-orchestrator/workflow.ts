@@ -1,5 +1,5 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { providerFailureMessage } from "./result-contract";
+import { providerFailureMessage, providerFixtureErrorsMessage } from "./result-contract";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
 
@@ -393,7 +393,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         try {
           const result = await step.do(`efortuna-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
             const payload = await writeJsonWithLockRetry(new URL("/sync", this.env.EFORTUNA_WORKER_URL).toString(), this.env.EFORTUNA_SYNC_TOKEN, { fixtures: batch });
-            if (Array.isArray(payload.errors) && payload.errors.length > 0) throw new Error("eFortuna batch reported fixture errors");
+            if (Array.isArray(payload.errors) && payload.errors.length > 0) throw new Error(providerFixtureErrorsMessage("efortuna", payload.errors));
             return compactResult("efortuna", payload);
           });
           addBatchDiagnostics(efortuna, result);

@@ -10,6 +10,22 @@ export interface BatchProviderStatus {
   status: string;
 }
 
+export interface ProviderFixtureError {
+  fixture_id?: unknown;
+  error?: unknown;
+}
+
+export function providerFixtureErrorsMessage(provider: string, errors: unknown[]): string {
+  const details = errors.slice(0, 3).map((item) => {
+    const row = item && typeof item === "object" ? item as ProviderFixtureError : {};
+    const fixtureId = String(row.fixture_id ?? "unknown_fixture");
+    const message = String(row.error ?? item ?? "unknown_error").replace(/\s+/g, " ").trim().slice(0, 250);
+    return `${fixtureId}: ${message}`;
+  });
+  const suffix = errors.length > details.length ? ` | +${errors.length - details.length} more` : "";
+  return `${provider}_fixture_errors: ${details.join(" | ")}${suffix}`.slice(0, 1200);
+}
+
 export function providerFailureMessage(summary: ProviderRunSummary): string | null {
   if (summary.skipped) return null;
   const diagnosticFailures = ["batches_failed", "api_errors", "write_errors"]
