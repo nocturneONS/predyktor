@@ -25,13 +25,15 @@ export type EventMatchResult =
   | { status: "matched"; eventId: string; method: "two_player_ids" | "one_player_context"; inferredPlayerId?: string; evidence: string[] }
   | { status: "unmatched" | "ambiguous"; candidateEventIds: string[]; reason: string };
 
-const PARTICLES = new Set(["de", "del", "della", "di", "da", "dos", "das", "van", "von", "der", "den", "la", "le", "el", " al"]);
+const PARTICLES = new Set(["de", "del", "della", "di", "da", "dos", "das", "van", "von", "der", "den", "la", "le", "el", "al"]);
+
 export function normalizeIdentityText(value: unknown): string {
   const special: Record<string, string> = { "ß":"ss", "æ":"ae", "œ":"oe", "ø":"o", "ł":"l", "đ":"d", "ð":"d", "þ":"th", "ı":"i" };
   return String(value ?? "").replace(/[ßæœøłđðþı]/gi, c => special[c.toLowerCase()] ?? c)
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
+
 export function splitPlayerName(value: unknown): { tokens: string[]; initials: string[]; fullTokens: string[]; surnameCandidates: string[] } {
   const tokens = normalizeIdentityText(value).split(" ").filter(Boolean);
   const initials = tokens.filter(t => t.length === 1);
@@ -41,22 +43,43 @@ export function splitPlayerName(value: unknown): { tokens: string[]; initials: s
   const surnameCandidates = fullTokens.filter(t => !PARTICLES.has(t));
   return { tokens, initials, fullTokens, surnameCandidates };
 }
+
+/**
+ * Compare names independent of token order. Shared full tokens are paired first;
+ * remaining full tokens must be uniquely explained by initials on the other side.
+ * This handles "Aidan McHugh" <-> "McHugh A." without guessing surname position.
+ */
 export function playerNameCompatible(observed: string, canonical: string): boolean {
   const a = splitPlayerName(observed), b = splitPlayerName(canonical);
   if (!a.fullTokens.length || !b.fullTokens.length) return false;
-  const remaining = [...b.fullTokens];
-  for (const token of a.fullTokens) {
-    const i = remaining.indexOf(token);
-    if (i < 0) return false;
-    remaining.splice(i, 1);
+
+  const remainingA = [...a.fullTokens];
+  const remainingB = [...b.fullTokens];
+  for (let i = remainingA.length - 1; i >= 0; i--) {
+    const j = remainingB.indexOf(remainingA[i]);
+    if (j >= 0) {
+      remainingA.splice(i, 1);
+      remainingB.splice(j, 1);
+    }
   }
-  for (const initial of a.initials) {
-    const i = remaining.findIndex(token => token.startsWith(initial));
-    if (i < 0) return false;
-    remaining.splice(i, 1);
-  }
-  return remaining.length === 0;
+
+  const matchesInitials = (tokens: string[], initials: string[]) => {
+    if (tokens.length !== initials.length) return false;
+    const available = [...tokens];
+    for (const initial of initials) {
+      const matches = available.filter(token => token.startsWith(initial));
+      if (matches.length !== 1) return false;
+      available.splice(available.indexOf(matches[0]), 1);
+    }
+    return available.length === 0;
+  };
+
+  return matchesInitials(remainingA, b.initials) &&
+    matchesInitials(remainingB, a.initials) &&
+    a.initials.length === remainingB.length &&
+    b.initials.length === remainingA.length;
 }
+
 function timestamp(value: string | Date): number {
   const n = value instanceof Date ? value.getTime() : Date.parse(value);
   return Number.isFinite(n) ? n : NaN;
@@ -78,30 +101,29 @@ export function resolveFixtureAgainstEvents(
 ): EventMatchResult {
   const incomingTime = timestamp(incoming.scheduledAt);
   if (!Number.isFinite(incomingTime)) return { status:"unmatched", candidateEventIds:[], reason:"invalid_fixture_time" };
-  if (incoming.participants.length !== 2) return { status:"unmatched", candidateEventIds:[], reason:"not_singles" };
   const maxDelta = options.maxStartDifferenceMs ?? 5 * 60_000;
   const ids = incoming.participants.map(p => p.playerId ?? null);
+  const known = ids.filter((id): id is string => Boolean(id));
+  if (!known.length) return { status:"unmatched", candidateEventIds:[], reason:"no_confirmed_player_identity" };
+  if (new Set(known).size !== known.length) {
+    return { status:"unmatched", candidateEventIds:[], reason:"duplicate_participant_identity" };
+  }
+
   const viable = candidates.filter(event => {
     const eventTime = timestamp(event.scheduledAt);
     if (!Number.isFinite(eventTime) || Math.abs(eventTime - incomingTime) > maxDelta) return false;
     if (!tournamentCompatible(incoming.tournament, event.tournament)) return false;
     if (incoming.category && event.category && normalizeIdentityText(incoming.category) !== normalizeIdentityText(event.category)) return false;
-    const known = ids.filter((id): id is string => Boolean(id));
-    if (!known.length) return false;
     return known.every(id => event.playerIds.includes(id));
   });
   if (!viable.length) return { status:"unmatched", candidateEventIds:[], reason:"no_event_matches_time_tournament_and_known_player" };
   if (viable.length > 1) return { status:"ambiguous", candidateEventIds:viable.map(e=>e.eventId), reason:"multiple_events_share_context" };
   const event = viable[0];
-  const known = ids.filter((id): id is string => Boolean(id));
   if (known.length === 2) {
-    if (new Set(known).size !== 2) return { status:"unmatched", candidateEventIds:[event.eventId], reason:"duplicate_participant_identity" };
     return { status:"matched", eventId:event.eventId, method:"two_player_ids", evidence:["both_player_ids","start_time","tournament","category"] };
   }
   const inferred = event.playerIds.find(id => id !== known[0]);
-  if (!inferred || event.playerIds.includes(known[0] ?? "" ) === false) {
-    return { status:"unmatched", candidateEventIds:[event.eventId], reason:"cannot_infer_missing_opponent" };
-  }
+  if (!inferred) return { status:"unmatched", candidateEventIds:[event.eventId], reason:"cannot_infer_missing_opponent" };
   return { status:"matched", eventId:event.eventId, method:"one_player_context", inferredPlayerId:inferred,
     evidence:["one_confirmed_player_id","unique_event","start_time","tournament","category"] };
 }
