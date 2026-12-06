@@ -62,9 +62,9 @@ function inferAllowedTour(event: Pick<OddsEvent, "tournament_name" | "competitio
   else if (label === "atp") tour = "ATP";
   if (!tour) {
     const combined = tournament + " " + label;
-    if (/\bwta finals?\\b/.test(combined)) tour = "WTA";
-    else if (/\batp finals?\\b/.test(combined)) tour = "ATP";
-    else if (/\b(australian open|roland garros|french open|wimbledon|us open)\\b/.test(combined)) {
+    if (/\bwta finals?\b/.test(combined)) tour = "WTA";
+    else if (/\batp finals?\b/.test(combined)) tour = "ATP";
+    else if (/\b(australian open|roland garros|french open|wimbledon|us open)\b/.test(combined)) {
       tour = label.includes("wta") ? "WTA" : "ATP";
     }
   }
