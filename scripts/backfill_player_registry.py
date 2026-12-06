@@ -521,12 +521,12 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
             player["method"] = "duplicate_canonical_alias_claim"
 
     result_by_id = {p["player_id"]: p for p in player_results}
-    missing = [p for p in player_results if p["status"] != "resolved"]
+    missing = [p for p in player_results if p["status"] not in ("resolved", "FOUND_AND_MATCHED")]
     missing_events = []
     for event in snapshot["active_events"]:
         a = result_by_id.get(event.get("player_a_id"))
         b = result_by_id.get(event.get("player_b_id"))
-        if not a or not b or a["status"] != "resolved" or b["status"] != "resolved":
+        if not a or not b or a["status"] not in ("resolved", "FOUND_AND_MATCHED") or b["status"] not in ("resolved", "FOUND_AND_MATCHED"):
             missing_events.append({
                 "event_id": event["event_id"],
                 "scheduled_at": event["scheduled_at"],
