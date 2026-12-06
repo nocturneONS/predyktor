@@ -191,8 +191,8 @@ def load_registry_snapshot(conn) -> dict:
         active_events = cur.fetchall()
 
     player_by_id = {row["id"]: row for row in players}
-    provider_by_id: dict[str, set[str]] = defaultdict(set)
-    archive_id_to_players: dict[str, set[str]] = defaultdict(set)
+    provider_by_id: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    archive_id_to_players: dict[tuple[str, str], set[str]] = defaultdict(set)
     for row in provider_ids:
         provider = str(row["provider"])
         provider_id = str(row["provider_player_id"])
@@ -223,23 +223,15 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
     archive_id = str(item.get("archive_player_id") or archive_id)
     namespace = f"predyktor_archive:{tour}"
     direct = sorted(snapshot["archive_id_to_players"].get((namespace, archive_id), set()))
-    legacy_direct = sorted(snapshot["archive_id_to_players"].get(("predyktor_archive", archive_id), set()))
-    if legacy_direct:
-        signature = exact_name_token_signature(name)
-        verified_legacy = [
-            owner_id for owner_id in legacy_direct
-            if signature and exact_name_token_signature(
-                players_by_id.get(owner_id, {}).get("normalized_name") or ""
-            ) == signature
-        ]
-        mismatched_legacy = set(legacy_direct) - set(verified_legacy)
-        direct = sorted(set(direct) | set(verified_legacy))
-        if mismatched_legacy:
-            return {
-                "status": "ambiguous",
-                "method": "legacy_unscoped_archive_id_conflict",
-                "candidate_player_ids": sorted(set(direct) | mismatched_legacy),
-            }
+    legacy_direct = snapshot["archive_id_to_players"].get(("predyktor_archive", archive_id), set())
+    signature = exact_name_token_signature(name)
+    verified_legacy = {
+        owner_id for owner_id in legacy_direct
+        if signature and exact_name_token_signature(
+            players_by_id.get(owner_id, {}).get("normalized_name") or ""
+        ) == signature
+    }
+    direct = sorted(set(direct) | verified_legacy)
     if len(direct) == 1:
         linked_player = players_by_id.get(direct[0])
         if linked_player and not _has_initial(linked_player.get("normalized_name") or ""):
@@ -426,6 +418,18 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
             identity_conflicts: set[str] = set()
             ambiguous = False
 
+            current_signature = exact_name_token_signature(player.get("normalized_name") or "")
+            def archive_owners_for(archive_id: str, tour: str) -> set[str]:
+                scoped = archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
+                legacy = archive_id_to_players.get(("predyktor_archive", archive_id), set())
+                verified_legacy = {
+                    owner_id for owner_id in legacy
+                    if current_signature and exact_name_token_signature(
+                        players_by_id.get(owner_id, {}).get("normalized_name") or ""
+                    ) == current_signature
+                }
+                return set(scoped) | verified_legacy
+
             alias_values = [player.get("normalized_name")]
             alias_values.extend(
                 a.get("normalized_alias") for a in aliases_by_player.get(player_id, [])
@@ -439,8 +443,18 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                 archive_ids = {value for values in index.values() for value in values}
                 direct_ids = {
                     provider_id for provider, provider_id in direct_provider_ids
-                    if provider in ("predyktor_archive", f"predyktor_archive:{tour}")
+                    if provider == f"predyktor_archive:{tour}"
                 }
+                for provider, provider_id in direct_provider_ids:
+                    if provider == "predyktor_archive":
+                        legacy_owners = archive_id_to_players.get(("predyktor_archive", provider_id), set())
+                        if any(
+                            current_signature and exact_name_token_signature(
+                                players_by_id.get(owner_id, {}).get("normalized_name") or ""
+                            ) == current_signature
+                            for owner_id in legacy_owners
+                        ):
+                            direct_ids.add(provider_id)
                 direct = direct_ids.intersection(archive_ids)
                 exact_alias_ids: set[str] = set()
                 token_alias_ids: set[str] = set()
@@ -463,10 +477,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                         candidates.update(direct)
                         continue
                     archive_id = next(iter(direct))
-                    owners = (
-                        archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
-                        | archive_id_to_players.get(("predyktor_archive", archive_id), set())
-                    )
+                    owners = archive_owners_for(archive_id, tour)
                     if owners and owners != {player_id}:
                         identity_conflicts.add(archive_id)
                     else:
@@ -479,10 +490,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                         candidates.update(exact_alias_ids)
                         continue
                     archive_id = next(iter(exact_alias_ids))
-                    owners = (
-                        archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
-                        | archive_id_to_players.get(("predyktor_archive", archive_id), set())
-                    )
+                    owners = archive_owners_for(archive_id, tour)
                     if owners and owners != {player_id}:
                         identity_conflicts.add(archive_id)
                     else:
@@ -495,10 +503,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                         candidates.update(token_alias_ids)
                         continue
                     archive_id = next(iter(token_alias_ids))
-                    owners = (
-                        archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
-                        | archive_id_to_players.get(("predyktor_archive", archive_id), set())
-                    )
+                    owners = archive_owners_for(archive_id, tour)
                     if owners and owners != {player_id}:
                         identity_conflicts.add(archive_id)
                     else:
@@ -514,10 +519,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                 current_signature = exact_name_token_signature(player.get("normalized_name") or "")
                 if current_signature:
                     for archive_id in sorted(identity_conflicts):
-                        owners = (
-                            archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
-                            | archive_id_to_players.get(("predyktor_archive", archive_id), set())
-                        )
+                        owners = archive_owners_for(archive_id, tour)
                         for owner_id in sorted(owners):
                             owner = players_by_id.get(owner_id) or {}
                             owner_signature = exact_name_token_signature(owner.get("normalized_name") or "")
