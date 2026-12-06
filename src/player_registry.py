@@ -152,6 +152,53 @@ def upsert_player(
             ("canonical-player-resolution", lock_key),
         )
 
+    # Continuous exact-full-name reconciliation runs before provider IDs can
+    # select one of several duplicate canonical profiles. The database function
+    # performs an atomic, audited merge; without its migration we fail closed.
+    auto_merged_id = None
+    signature = _full_name_token_signature(display_name)
+    if signature:
+        cur.execute(
+            ``""SELECT p.id
+                   FROM tennis_players p
+                  WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+                    AND ARRAY(
+                      SELECT token
+                        FROM unnest(string_to_array(p.normalized_name, ' ')) AS t(token)
+                       ORDER BY token
+                    ) = %s::text[]
+                  ORDER BY p.created_at, p.id""`,
+            (list(signature),),
+        )
+        exact_token_ids = sorted({str(row["id"]) for row in cur.fetchall()})
+        if len(exact_token_ids) > 1:
+            cur.execute(
+                "SELECT to_regprocedure('public.merge_exact_name_player_duplicates(uuid[])') IS NOT NULL AS available"
+            )
+            merge_function = cur.fetchone()
+            if not merge_function or not merge_function.get("available"):
+                cur.execute(
+                    ``""INSERT INTO tennis_player_identity_review
+                       (observed_name, normalized_name, provider, provider_player_id,
+                        candidate_player_ids, source_context)
+                       VALUES (%s,%s,%s,%s,%s,%s)""`,
+                    (display_name, normalized, provider, provider_player_id,
+                     Jsonb(exact_token_ids), Jsonb({
+                         **(metadata or {}),
+                         "reason": "exact_full_name_duplicates_waiting_for_merge_guard_migration",
+                         "rule": "exact_full_name_token_set_v1",
+                     })),
+                )
+                return None
+            cur.execute(
+                "SELECT public.merge_exact_name_player_duplicates(%s::uuid[]) AS player_id",
+                (exact_token_ids,),
+            )
+            merged = cur.fetchone()
+            if not merged or not merged.get("player_id"):
+                raise RuntimeError("Exact full-name duplicate reconciliation returned no canonical player ID")
+            auto_merged_id = str(merged["player_id"])
+
     existing_id = None
     stale_existing_id = None
     if provider_player_id:
@@ -203,7 +250,7 @@ def upsert_player(
                 existing_id = str(legacy["player_id"])
 
     candidates: list[str] = []
-    player_id = existing_id
+    player_id = existing_id or auto_merged_id
     initial_key = _initial_surname_key(display_name)
     if not player_id and initial_key:
         candidates = _initial_surname_candidates(cur, display_name)
