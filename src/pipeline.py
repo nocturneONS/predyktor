@@ -290,6 +290,17 @@ def is_regular_completed_prediction(row: dict) -> bool:
     )
 
 
+def parse_kickoff(value: object) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def should_delete_prediction(row: dict, now: datetime | None = None) -> bool:
     """Void records are disposable immediately; every other non-regular row expires at 72h."""
     if row.get("status") == "void":
