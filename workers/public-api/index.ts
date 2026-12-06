@@ -268,7 +268,7 @@ export default {
             jsonb_build_object('line', m.argument) AS specifiers,
             o.outcome_id::text AS provider_outcome_id,
             o.outcome_name,
-            COALESCE(oc.odds, o.odds)::double precision AS odds,
+            oc.odds::double precision AS odds,
             NULL::double precision AS previous_odds,
             o.outcome_status AS display_status,
             COALESCE(oc.observed_at, o.updated_at) AS updated_at
