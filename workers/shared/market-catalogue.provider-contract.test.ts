@@ -16,7 +16,7 @@ describe("provider market normalization contract", () => {
     }];
     const approved = filterApprovedMarkets(markets);
     expect(approved).toHaveLength(1);
-    expect(approved[0].specifiers).toEqual({ line: "22.5" });
+    expect((approved[0] as any).specifiers).toEqual({ line: "22.5" });
   });
 
   it("accepts LVBet normalized selections and preserves its line specifier", () => {
