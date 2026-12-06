@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyApprovedMarket, filterApprovedMarkets } from "./market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
 
 describe("approved odds market catalogue", () => {
   it("keeps match winner and correct score markets", () => {
@@ -51,6 +51,50 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ ...base, outcomes: [
       { name: "Over", odds: 1.8 }, { name: "Under", odds: 2.1 }, { name: "Under", odds: 2.2 },
     ] })).toBeNull();
+  });
+
+
+
+  it("reports approved, rejected and unrecognized markets with outcome counts", () => {
+    const summary = summarizeMarketCatalogue([
+      { name: "Match Winner", outcomes: [{ name: "Player A" }, { name: "Player B" }] },
+      { name: "Total Sets", specifiers: { line: "1.5" }, outcomes: [{ name: "Over" }, { name: "Under" }] },
+      { name: "Total Games", specifiers: { line: "22.5" }, outcomes: [{ name: "Over", odds: 1.8 }] },
+      { name: "Player to win first game", outcomes: [{ name: "Yes" }, { name: "No" }, { name: "Other" }] },
+    ]);
+
+    expect(summary).toMatchObject({
+      received: 4,
+      approved: 1,
+      rejected: 3,
+      unrecognized: 1,
+      outcomes_received: 7,
+      outcomes_approved: 2,
+      outcomes_rejected: 5,
+      rejected_by_reason: {
+        unsupported_total_sets_line: 1,
+        total_games_pair_outside_band_or_incomplete: 1,
+        unrecognized_market_type: 1,
+      },
+      by_kind: {
+        match_winner: { received: 1, approved: 1, rejected: 0, outcomes_received: 2, outcomes_approved: 2 },
+        total_sets: { received: 1, approved: 0, rejected: 1, outcomes_received: 2, outcomes_approved: 0 },
+        total_games: { received: 1, approved: 0, rejected: 1, outcomes_received: 1, outcomes_approved: 0 },
+        correct_score: { received: 0, approved: 0, rejected: 0, outcomes_received: 0, outcomes_approved: 0 },
+      },
+    });
+  });
+
+  it("merges per-event diagnostics without losing rejection reasons", () => {
+    const first = summarizeMarketCatalogue([{ name: "Match Winner", outcomes: [{ name: "A" }, { name: "B" }] }]);
+    const second = summarizeMarketCatalogue([{ name: "Unknown market" }]);
+    const merged = mergeMarketCatalogueSummaries([first, second]);
+
+    expect(merged.received).toBe(2);
+    expect(merged.approved).toBe(1);
+    expect(merged.unrecognized).toBe(1);
+    expect(merged.rejected_by_reason.unrecognized_market_type).toBe(1);
+    expect(merged.outcomes_received).toBe(2);
   });
 
   it("fails closed for unknown markets and preserves approved source records", () => {
