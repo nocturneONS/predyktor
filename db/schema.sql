@@ -36,9 +36,6 @@ CREATE TABLE IF NOT EXISTS predictions (
     market_analysis JSONB NOT NULL DEFAULT '{}'::jsonb,
     features JSONB NOT NULL DEFAULT '{}'::jsonb,
     source_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-    betfan_event_id BIGINT,
-    betfan_odds JSONB NOT NULL DEFAULT '{}'::jsonb,
-    betfan_updated_at TIMESTAMPTZ,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','settled','void','unresolved')),
     match_date DATE,
     winner_name TEXT,
@@ -71,57 +68,6 @@ CREATE TABLE IF NOT EXISTS settlement_checks (
 CREATE INDEX IF NOT EXISTS settlement_checks_prediction_idx ON settlement_checks(prediction_id,checked_at DESC);
 
 
--- BETFAN event and market mapping. MoviOdds remains the prediction/results provider.
-CREATE TABLE IF NOT EXISTS betfan_events (
-    prediction_id BIGINT PRIMARY KEY REFERENCES predictions(id) ON DELETE CASCADE,
-    event_id BIGINT NOT NULL,
-    category_id INTEGER NOT NULL,
-    event_name TEXT,
-    event_start TIMESTAMPTZ,
-    matched_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS betfan_events_event_idx ON betfan_events(event_id);
-
-CREATE TABLE IF NOT EXISTS betfan_market_outcomes (
-    prediction_id BIGINT NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
-    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera','winner_a','winner_b')),
-    market_key TEXT NOT NULL,
-    event_id BIGINT NOT NULL,
-    game_id BIGINT NOT NULL,
-    outcome_id BIGINT NOT NULL,
-    selection_key TEXT NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY(prediction_id,strategy)
-);
-CREATE INDEX IF NOT EXISTS betfan_market_outcomes_outcome_idx
-    ON betfan_market_outcomes(outcome_id);
-
-CREATE TABLE IF NOT EXISTS betfan_odds_current (
-    prediction_id BIGINT NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
-    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera','winner_a','winner_b')),
-    event_id BIGINT NOT NULL,
-    game_id BIGINT NOT NULL,
-    outcome_id BIGINT NOT NULL,
-    odds NUMERIC(12,4) NOT NULL CHECK (odds > 1),
-    observed_at TIMESTAMPTZ NOT NULL,
-    last_seen_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY(prediction_id,strategy)
-);
-
-CREATE TABLE IF NOT EXISTS betfan_odds_history (
-    id BIGSERIAL PRIMARY KEY,
-    prediction_id BIGINT NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
-    strategy TEXT NOT NULL CHECK (strategy IN ('hades','zeus','hera','winner_a','winner_b')),
-    event_id BIGINT NOT NULL,
-    game_id BIGINT NOT NULL,
-    outcome_id BIGINT NOT NULL,
-    odds NUMERIC(12,4) NOT NULL CHECK (odds > 1),
-    observed_at TIMESTAMPTZ NOT NULL
-);
-CREATE INDEX IF NOT EXISTS betfan_odds_history_prediction_idx
-    ON betfan_odds_history(prediction_id,strategy,observed_at DESC);
-
-
 -- Full BETFAN daily tennis catalogue, independent of PREDYKTOR predictions.
 CREATE TABLE IF NOT EXISTS betfan_catalog_events (
  event_id BIGINT PRIMARY KEY, category_id INTEGER NOT NULL, event_name TEXT,
@@ -145,7 +91,7 @@ CREATE INDEX IF NOT EXISTS betfan_catalog_markets_event_idx ON betfan_catalog_ma
 CREATE TABLE IF NOT EXISTS betfan_catalog_outcomes (
  outcome_id BIGINT PRIMARY KEY, event_id BIGINT NOT NULL REFERENCES betfan_catalog_events(event_id) ON DELETE CASCADE,
  game_id BIGINT NOT NULL REFERENCES betfan_catalog_markets(game_id) ON DELETE CASCADE,
- outcome_name TEXT NOT NULL, outcome_status TEXT, odds NUMERIC(12,4),
+ outcome_name TEXT NOT NULL, outcome_status TEXT,
  raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS betfan_catalog_outcomes_event_idx ON betfan_catalog_outcomes(event_id,game_id);
@@ -188,10 +134,6 @@ CREATE TABLE IF NOT EXISTS betfan_alias_review (
     UNIQUE(alias_norm,source_context)
 );
 
--- Idempotent additions for databases created before the BETFAN integration.
-ALTER TABLE predictions ADD COLUMN IF NOT EXISTS betfan_event_id BIGINT;
-ALTER TABLE predictions ADD COLUMN IF NOT EXISTS betfan_odds JSONB NOT NULL DEFAULT '{}'::jsonb;
-ALTER TABLE predictions ADD COLUMN IF NOT EXISTS betfan_updated_at TIMESTAMPTZ;
 -- Central provider-independent tennis player identity registry.
 -- PREDYKTOR: provider-independent tennis player identity registry.
 -- Idempotent migration. A player has no tour/gender field: tour level belongs to
