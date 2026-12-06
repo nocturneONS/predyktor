@@ -73,7 +73,10 @@ def collect_archive_players() -> tuple[dict[str, dict], dict[str, dict[str, set[
                             if not player_id or not name:
                                 continue
                             normalized = normalize_name(name)
-                            item = players.setdefault(player_id, {
+                            archive_key = f"{tours[0]}:{player_id}"
+                            item = players.setdefault(archive_key, {
+                                "archive_player_id": player_id,
+                                "tour": tours[0],
                                 "name": name, "normalized_names": set(),
                                 "country_code": None, "handedness": None,
                                 "height_cm": None, "sources": set(),
@@ -155,10 +158,12 @@ def load_registry_snapshot(conn) -> dict:
         """)
         players = cur.fetchall()
         cur.execute("""
-            SELECT pi.player_id::text AS player_id, pi.provider_player_id
+            SELECT pi.player_id::text AS player_id, pi.provider,
+                   pi.provider_player_id
             FROM tennis_player_provider_ids pi
             JOIN tennis_players p ON p.id=pi.player_id
-            WHERE pi.provider='predyktor_archive'
+            WHERE (pi.provider='predyktor_archive'
+                   OR pi.provider LIKE 'predyktor_archive:%')
               AND to_jsonb(p)->>'merged_into_player_id' IS NULL
         """)
         provider_ids = cur.fetchall()
@@ -189,9 +194,10 @@ def load_registry_snapshot(conn) -> dict:
     provider_by_id: dict[str, set[str]] = defaultdict(set)
     archive_id_to_players: dict[str, set[str]] = defaultdict(set)
     for row in provider_ids:
+        provider = str(row["provider"])
         provider_id = str(row["provider_player_id"])
-        provider_by_id[row["player_id"]].add(provider_id)
-        archive_id_to_players[provider_id].add(row["player_id"])
+        provider_by_id[row["player_id"]].add((provider, provider_id))
+        archive_id_to_players[(provider, provider_id)].add(row["player_id"])
 
     aliases_by_player: dict[str, list[dict]] = defaultdict(list)
     for row in aliases:
@@ -213,7 +219,27 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
     players_by_id = snapshot["player_by_id"]
     aliases_by_player = snapshot["aliases_by_player"]
 
-    direct = sorted(snapshot["archive_id_to_players"].get(archive_id, set()))
+    tour = str(item.get("tour") or "ATP")
+    archive_id = str(item.get("archive_player_id") or archive_id)
+    namespace = f"predyktor_archive:{tour}"
+    direct = sorted(snapshot["archive_id_to_players"].get((namespace, archive_id), set()))
+    legacy_direct = sorted(snapshot["archive_id_to_players"].get(("predyktor_archive", archive_id), set()))
+    if legacy_direct:
+        signature = exact_name_token_signature(name)
+        verified_legacy = [
+            owner_id for owner_id in legacy_direct
+            if signature and exact_name_token_signature(
+                players_by_id.get(owner_id, {}).get("normalized_name") or ""
+            ) == signature
+        ]
+        mismatched_legacy = set(legacy_direct) - set(verified_legacy)
+        direct = sorted(set(direct) | set(verified_legacy))
+        if mismatched_legacy:
+            return {
+                "status": "ambiguous",
+                "method": "legacy_unscoped_archive_id_conflict",
+                "candidate_player_ids": sorted(set(direct) | mismatched_legacy),
+            }
     if len(direct) == 1:
         linked_player = players_by_id.get(direct[0])
         if linked_player and not _has_initial(linked_player.get("normalized_name") or ""):
@@ -315,7 +341,8 @@ def build_archive_backfill_report(players: dict[str, dict], snapshot: dict) -> d
         totals[resolution["status"]] += 1
         method_counts[resolution["method"]] += 1
         classifications.append({
-            "archive_player_id": archive_id,
+            "archive_player_id": item.get("archive_player_id", archive_id),
+            "archive_tour": item.get("tour"),
             "archive_name": item["name"],
             "archive_sources": sorted(item["sources"]),
             "observed_name_variants": sorted(item["normalized_names"]),
@@ -329,6 +356,7 @@ def build_archive_backfill_report(players: dict[str, dict], snapshot: dict) -> d
     return {
         "summary": {
             "archive_unique_players": len(players),
+            "archive_unique_player_tour_ids": len(players),
             "already_linked": totals["already_linked"],
             "would_link": totals["would_link"],
             "would_create": totals["would_create"],
@@ -389,7 +417,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
         if str(metadata.get("provisional_identity", "false")).lower() == "true":
             status, method = "excluded_provisional", "provisional_identity"
         else:
-            direct_ids = set(provider_by_id.get(player_id, set()))
+            direct_provider_ids = set(provider_by_id.get(player_id, set()))
             tours = {_event_tour(e.get("competition_label"), e.get("tournament")) for e in active["events"]}
             tours.discard(None)
             selected_direct: set[str] = set()
@@ -409,6 +437,10 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
             for tour in tours:
                 index = indexes.get(tour, {})
                 archive_ids = {value for values in index.values() for value in values}
+                direct_ids = {
+                    provider_id for provider, provider_id in direct_provider_ids
+                    if provider in ("predyktor_archive", f"predyktor_archive:{tour}")
+                }
                 direct = direct_ids.intersection(archive_ids)
                 exact_alias_ids: set[str] = set()
                 token_alias_ids: set[str] = set()
@@ -431,7 +463,10 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                         candidates.update(direct)
                         continue
                     archive_id = next(iter(direct))
-                    owners = archive_id_to_players.get(archive_id, set())
+                    owners = (
+                        archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
+                        | archive_id_to_players.get(("predyktor_archive", archive_id), set())
+                    )
                     if owners and owners != {player_id}:
                         identity_conflicts.add(archive_id)
                     else:
@@ -444,7 +479,10 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                         candidates.update(exact_alias_ids)
                         continue
                     archive_id = next(iter(exact_alias_ids))
-                    owners = archive_id_to_players.get(archive_id, set())
+                    owners = (
+                        archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
+                        | archive_id_to_players.get(("predyktor_archive", archive_id), set())
+                    )
                     if owners and owners != {player_id}:
                         identity_conflicts.add(archive_id)
                     else:
@@ -457,7 +495,10 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                         candidates.update(token_alias_ids)
                         continue
                     archive_id = next(iter(token_alias_ids))
-                    owners = archive_id_to_players.get(archive_id, set())
+                    owners = (
+                        archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
+                        | archive_id_to_players.get(("predyktor_archive", archive_id), set())
+                    )
                     if owners and owners != {player_id}:
                         identity_conflicts.add(archive_id)
                     else:
@@ -473,7 +514,11 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                 current_signature = exact_name_token_signature(player.get("normalized_name") or "")
                 if current_signature:
                     for archive_id in sorted(identity_conflicts):
-                        for owner_id in sorted(archive_id_to_players.get(archive_id, set())):
+                        owners = (
+                            archive_id_to_players.get((f"predyktor_archive:{tour}", archive_id), set())
+                            | archive_id_to_players.get(("predyktor_archive", archive_id), set())
+                        )
+                        for owner_id in sorted(owners):
                             owner = players_by_id.get(owner_id) or {}
                             owner_signature = exact_name_token_signature(owner.get("normalized_name") or "")
                             if owner_id != player_id and owner_signature == current_signature:
@@ -670,8 +715,8 @@ def main() -> int:
         with conn.cursor() as cur:
             for index, (source_id, item) in enumerate(players.items(), 1):
                 player_id = upsert_player(
-                    cur, item["name"], provider="predyktor_archive",
-                    provider_player_id=source_id, provider_name=item["name"],
+                    cur, item["name"], provider=f"predyktor_archive:{item['tour']}",
+                    provider_player_id=item.get("archive_player_id", source_id), provider_name=item["name"],
                     metadata={"archive_sources": sorted(item["sources"])},
                 )
                 if not player_id:
