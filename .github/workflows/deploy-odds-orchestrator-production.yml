@@ -8,8 +8,6 @@ on:
       - "wrangler.odds-orchestrator.toml"
       - "package.json"
       - "package-lock.json"
-      - "package.json"
-      - "package-lock.json"
       - ".github/workflows/deploy-odds-orchestrator-production.yml"
 
 permissions:
