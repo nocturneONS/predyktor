@@ -3,6 +3,7 @@ import { normalizeIdentityText, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 const EVENT_MATCH_WINDOW_MINUTES = 35;
+const EVENT_MATCH_FALLBACK_WINDOW_HOURS = 4;
 
 function categoryFamily(value: string): string | null {
   const normalized = normalizeIdentityText(value);
@@ -106,7 +107,7 @@ function opponentNameMatches(sourceName: unknown, candidateName: unknown): boole
   return overlap >= 2 && overlap / Math.max(source.length, candidate.length) >= 0.5;
 }
 
-export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "one_player_context" | "created" }> {
+export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "one_player_context" | "created" }> {
   const knownPlayers = input.playerIds.filter((id): id is string => Boolean(id));
   if (!knownPlayers.length || new Set(knownPlayers).size !== knownPlayers.length) {
     throw new Error("canonical_event_requires_at_least_one_distinct_player");
@@ -203,6 +204,40 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     }
     return { eventId: String(ranked[0].id), method: "two_player_pair" };
   }
+
+  // Controlled fallback: only a fully resolved two-player pair may use the
+  // wider window. Unlike the primary pass, the fallback requires a compatible
+  // tournament name as well as a non-conflicting competition family. This
+  // avoids joining another round/match involving the same player pair context.
+  // One-player inference deliberately remains limited to the narrow window.
+  if (knownPlayers.length === 2) {
+    const extended = await client.query(
+      `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label
+       FROM tennis_events e
+       WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
+         AND scheduled_at BETWEEN $3::timestamptz-interval '${EVENT_MATCH_FALLBACK_WINDOW_HOURS} hours'
+                              AND $3::timestamptz+interval '${EVENT_MATCH_FALLBACK_WINDOW_HOURS} hours'
+       ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz)))`,
+      [playerA, playerB, input.scheduledAt],
+    );
+    const extendedViable = extended.rows.filter((row: Row) => {
+      if (!input.tournamentName || !row.tournament_name ||
+          !tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
+      if (input.competitionLabel && row.competition_label) {
+        const incomingFamily = categoryFamily(input.competitionLabel);
+        const existingFamily = categoryFamily(String(row.competition_label));
+        if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
+      }
+      return true;
+    });
+    if (extendedViable.length > 1) {
+      throw new Error("canonical_event_ambiguous_extended_time: multiple events share player pair and tournament within four hours");
+    }
+    if (extendedViable.length === 1) {
+      return { eventId: String(extendedViable[0].id), method: "two_player_pair_extended_time" };
+    }
+  }
+
   if (knownPlayers.length === 1) {
     throw new Error("canonical_event_insufficient_identity: one player is known but no unique existing event provides the opponent");
   }
