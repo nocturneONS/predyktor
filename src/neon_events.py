@@ -358,6 +358,7 @@ def create_predictions_from_neondb(
         existing = {str(row["event_id"]) for row in cur.fetchall()}
 
     counts: dict[str, int] = defaultdict(int)
+    archive_resolution_misses: list[dict] = []
     inserted = 0
     for event in events:
         event_id = str(event["canonical_event_id"])
@@ -408,6 +409,27 @@ def create_predictions_from_neondb(
         if canonical_index.get(canonical_b_id):
             counts["canonical_registry_archive_id_match"] += 1
         if not player_a_id or not player_b_id or player_a_id == player_b_id:
+            missing_players = []
+            if not player_a_id:
+                missing_players.append({
+                    "canonical_player_id": canonical_a_id or None,
+                    "name": event.get("player_a"),
+                })
+            if not player_b_id:
+                missing_players.append({
+                    "canonical_player_id": canonical_b_id or None,
+                    "name": event.get("player_b"),
+                })
+            if player_a_id and player_b_id and player_a_id == player_b_id:
+                missing_players.extend([
+                    {"canonical_player_id": canonical_a_id or None, "name": event.get("player_a")},
+                    {"canonical_player_id": canonical_b_id or None, "name": event.get("player_b")},
+                ])
+            archive_resolution_misses.append({
+                "event_id": event_id,
+                "tour": tour,
+                "players": missing_players,
+            })
             counts["full_name_not_found_exactly_in_archive"] += 1
             continue
 
@@ -540,6 +562,11 @@ def create_predictions_from_neondb(
     counts["inserted"] = inserted
     counts["already_predicted"] += 0
     LOG.info("NeonDB prediction ingestion: %s", dict(counts))
-    return {"upcoming_events": len(events), "inserted": inserted, "counts": dict(counts)}
+    return {
+        "upcoming_events": len(events),
+        "inserted": inserted,
+        "counts": dict(counts),
+        "archive_resolution_misses": archive_resolution_misses,
+    }
 
 # Production smoke-run marker: prediction INSERT parameter count verified.
