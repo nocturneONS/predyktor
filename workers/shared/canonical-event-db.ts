@@ -3,7 +3,7 @@ import { normalizeIdentityText, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 
-export type CanonicalEventInput = {
+function categoryFamily(value: string): string {\n  const normalized = normalizeIdentityText(value);\n  if (normalized.includes("wta")) return normalized.includes("125") ? "wta_125" : "wta";\n  if (normalized.includes("challenger")) return "challenger";\n  if (normalized.includes("itf")) return "itf";\n  if (normalized.includes("atp")) return "atp";\n  return normalized;\n}\n\nexport type CanonicalEventInput = {
   provider: string;
   providerEventId: string;
   playerIds: [string, string];
@@ -46,7 +46,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   );
   const viable = exact.rows.filter((row: Row) => {
     if (input.competitionLabel && row.competition_label) {
-      if (normalizeIdentityText(input.competitionLabel) !== normalizeIdentityText(String(row.competition_label))) return false;
+      if (categoryFamily(input.competitionLabel) !== categoryFamily(String(row.competition_label))) return false;
     }
     if (input.tournamentName && row.tournament_name) {
       if (!tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
