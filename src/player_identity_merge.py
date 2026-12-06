@@ -90,9 +90,13 @@ def build_merge_plan(
     if not survivor_signature or survivor_signature != duplicate_signature:
         raise ValueError("Profiles do not have the same complete token signature")
 
-    for field in ("birth_date", "handedness"):
+    for field in ("birth_date", "handedness", "country_code", "height_cm"):
         left, right = survivor.get(field), duplicate.get(field)
-        if left is not None and right is not None and str(left) != str(right):
+        if left is None or right is None:
+            continue
+        if field == "country_code":
+            left, right = str(left).strip().upper(), str(right).strip().upper()
+        if str(left) != str(right):
             raise ValueError(f"Conflicting verified identity attribute: {field}")
 
     conflicts = provider_identity_conflicts or []
@@ -335,6 +339,7 @@ def merge_player_identity(
     cur.execute(
         """UPDATE tennis_players survivor
            SET birth_date=COALESCE(survivor.birth_date, duplicate.birth_date),
+               country_code=COALESCE(survivor.country_code, duplicate.country_code),
                handedness=COALESCE(survivor.handedness, duplicate.handedness),
                height_cm=COALESCE(survivor.height_cm, duplicate.height_cm),
                profile_url=COALESCE(survivor.profile_url, duplicate.profile_url),
