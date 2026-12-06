@@ -157,7 +157,7 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
         )
         self.assertEqual(result, "canonical-player")
         self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
-        self.assertTrue(any("merged_into_player_id IS NULL" in sql for sql, _ in cur.calls))
+        self.assertTrue(any("to_jsonb(p)->>'merged_into_player_id' IS NULL" in sql for sql, _ in cur.calls))
 
     def test_unique_initial_surname_candidate_is_review_only(self):
         from src.player_registry import upsert_player
