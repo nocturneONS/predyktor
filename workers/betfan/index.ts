@@ -343,7 +343,7 @@ async function persistCatalog(env: Env, rows: any[]) {
             stats.market_diagnostics,
             summarizeMarketCatalogue(normalizedGames, eventMarketOptions),
           ]);
-          const approvedGames = filterApprovedMarkets(normalizedGames, eventMarketOptions) as Array<{ source: any }>;
+          const approvedGames = filterApprovedMarkets(normalizedGames, eventMarketOptions) as Array<{ source: any; outcomes: Array<{ source: any }> }>;
           const eventPayload = eventPayloadWithoutMarkets(event);
           await client.query(
             `INSERT INTO betfan_catalog_events
