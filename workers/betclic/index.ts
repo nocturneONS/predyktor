@@ -108,10 +108,17 @@ async function fetchSyncFixtures(env: Env, fixtures: BetclicMatch[]): Promise<{ 
   const result: Array<{ fixture: BetclicMatch; markets: BetclicMarket[] }> = [];
   let marketFetchErrors = 0;
   for (const fixture of fixtures) {
-    const queries = await fetchMatchMarkets(env, fixture.id, true);
-    marketFetchErrors += queries.filter((query) => Boolean(query.error)).length;
-    const markets = normalizeBetclicMarkets(queries as BetclicMarketQueryResult[]);
-    result.push({ fixture, markets });
+    try {
+      const queries = await fetchMatchMarkets(env, fixture.id, true);
+      const failedQueries = queries.filter((query) => Boolean(query.error));
+      marketFetchErrors += failedQueries.length;
+      const markets = normalizeBetclicMarkets(queries.filter((query) => !query.error) as BetclicMarketQueryResult[]);
+      result.push({ fixture, markets });
+    } catch (error) {
+      marketFetchErrors++;
+      console.error(JSON.stringify({ event: "betclic_market_fetch_failed", event_id: fixture.id, error: error instanceof Error ? error.message : String(error) }));
+      result.push({ fixture, markets: [] });
+    }
   }
   return { fixtures: result, market_fetch_errors: marketFetchErrors };
 }
