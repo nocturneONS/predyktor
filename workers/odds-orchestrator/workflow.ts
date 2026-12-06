@@ -81,6 +81,8 @@ function compactResult(provider: ProviderName, payload: any): any {
     markets_saved: Number(payload.markets_saved ?? 0),
     outcomes_saved: Number(payload.outcomes_saved ?? 0),
     odds_changed: Number(payload.odds_changed ?? 0),
+    api_errors: Number(payload.market_fetch_errors ?? 0),
+    write_errors: 0,
     market_diagnostics: payload.market_diagnostics,
   };
   if (provider === "betfan") return {
@@ -89,6 +91,8 @@ function compactResult(provider: ProviderName, payload: any): any {
     markets_saved: Number(payload.catalog_persistence?.markets_saved ?? 0),
     outcomes_saved: Number(payload.catalog_persistence?.outcomes_saved ?? 0),
     odds_changed: Number(payload.catalog_persistence?.odds_history_rows ?? 0),
+    api_errors: Number(payload.detail_fetch?.failed ?? 0) + Number(payload.detail_fetch?.missing_event ?? 0),
+    write_errors: 0,
     market_diagnostics: payload.catalog_persistence?.market_diagnostics,
     elapsed_ms: payload.elapsed_ms,
   };
@@ -98,6 +102,8 @@ function compactResult(provider: ProviderName, payload: any): any {
     markets_saved: Number(payload.markets_saved ?? 0),
     outcomes_saved: Number(payload.outcomes_saved ?? 0),
     odds_changed: Number(payload.odds_changed ?? 0),
+    api_errors: Number(payload.api_errors ?? 0),
+    write_errors: 0,
     market_diagnostics: payload.market_diagnostics,
   };
   const persistence = payload.persistence ?? {};
@@ -107,6 +113,8 @@ function compactResult(provider: ProviderName, payload: any): any {
     markets_saved: Number(persistence.markets_saved ?? 0),
     outcomes_saved: Number(persistence.outcomes_saved ?? 0),
     odds_changed: Number(persistence.odds_changed ?? 0),
+    api_errors: Number(payload.market_fetch?.failed ?? 0),
+    write_errors: Math.max(0, (Array.isArray(payload.errors) ? payload.errors.length : 0) - Number(payload.market_fetch?.failed ?? 0)),
     market_diagnostics: payload.market_diagnostics,
     elapsed_ms: payload.elapsed_ms,
     errors: payload.errors,
@@ -155,18 +163,18 @@ function addCategoryMapDiagnostics(summary: ProviderSummary, categories: Record<
 
 function addBatchDiagnostics(summary: ProviderSummary, result: any): void {
   const diagnostics = summary.diagnostics ?? {};
-  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed"] as const) {
+  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed", "api_errors", "write_errors"] as const) {
     diagnostics[key] = (diagnostics[key] ?? 0) + Number(result?.[key] ?? 0);
   }
   const market = result?.market_diagnostics;
   if (market) {
-    for (const key of ["received", "approved", "rejected", "unrecognized", "outcomes_received", "outcomes_approved", "outcomes_rejected"]) {
+    for (const key of ["received", "approved", "rejected", "unrecognized", "outcomes_received", "outcomes_approved", "outcomes_rejected", "invalid_correct_score_outcomes"]) {
       diagnostics["market_" + key] = (diagnostics["market_" + key] ?? 0) + Number(market[key] ?? 0);
     }
     for (const kind of ["match_winner", "total_sets", "correct_score", "total_games"]) {
       const row = market.by_kind?.[kind];
       if (!row) continue;
-      for (const key of ["received", "approved", "rejected", "outcomes_received", "outcomes_approved"]) {
+      for (const key of ["received", "approved", "rejected", "outcomes_received", "outcomes_approved", "outcomes_rejected"]) {
         const name = "market_" + kind + "_" + key;
         diagnostics[name] = (diagnostics[name] ?? 0) + Number(row[key] ?? 0);
       }
