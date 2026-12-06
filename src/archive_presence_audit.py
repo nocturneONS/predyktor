@@ -6,6 +6,7 @@ every discovered CSV was read and validated successfully.
 from __future__ import annotations
 
 import csv
+from difflib import SequenceMatcher
 import hashlib
 import io
 import re
@@ -147,8 +148,50 @@ def audit_player_presence(
     evidence = sorted(unique.values(), key=lambda item: (
         item["source_file"], item["row_number"], item["side"]
     ))
+    candidate_matches = []
+    if not evidence:
+        # Fuzzy comparison is strictly a high-recall review aid. It can never
+        # produce an automatic identity link or a FOUND_IN_ARCHIVE assertion.
+        target_signatures = {
+            " ".join(sorted(normalize_archive_name(name).split()))
+            for name in names
+            if len(normalize_archive_name(name).split()) >= 2
+            and all(len(token) > 1 for token in normalize_archive_name(name).split())
+        }
+        unique_archive_names: dict[str, dict] = {}
+        for record in scan.get("records", []):
+            if allowed_tours and record["tour"] not in allowed_tours:
+                continue
+            unique_archive_names.setdefault(record["normalized_name"], record)
+        best_by_name: dict[str, dict] = {}
+        for archive_name, record in unique_archive_names.items():
+            tokens = archive_name.split()
+            if len(tokens) < 2 or any(len(token) < 2 for token in tokens):
+                continue
+            archive_signature = " ".join(sorted(tokens))
+            score = max(
+                (SequenceMatcher(None, target, archive_signature).ratio()
+                 for target in target_signatures),
+                default=0.0,
+            )
+            if score >= 0.86:
+                candidate = {
+                    "archive_name": record["raw_name"],
+                    "normalized_name": archive_name,
+                    "archive_player_id": record["archive_player_id"],
+                    "source_file": record["source_file"],
+                    "score": round(score, 4),
+                }
+                best_by_name[archive_name] = candidate
+        candidate_matches = sorted(
+            best_by_name.values(),
+            key=lambda item: (-item["score"], item["archive_name"]),
+        )[:10]
+
     if evidence:
         status = "FOUND_IN_ARCHIVE"
+    elif candidate_matches:
+        status = "POSSIBLE_ARCHIVE_MATCH"
     elif scan.get("complete"):
         status = "NOT_FOUND_IN_ARCHIVE"
     else:
@@ -157,6 +200,7 @@ def audit_player_presence(
         "status": status,
         "scan_complete": bool(scan.get("complete")),
         "occurrences": evidence,
+        "candidate_matches": candidate_matches,
         "candidate_archive_ids": sorted({item["archive_player_id"] for item in evidence}),
         "candidate_archive_keys": sorted({item["archive_identity_key"] for item in evidence}),
     }
