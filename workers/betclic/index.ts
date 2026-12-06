@@ -104,14 +104,16 @@ async function previewFixtures(env: Env, fixtures: BetclicMatch[]): Promise<Row[
   return previews;
 }
 
-async function fetchSyncFixtures(env: Env, fixtures: BetclicMatch[]): Promise<Array<{ fixture: BetclicMatch; markets: BetclicMarket[] }>> {
+async function fetchSyncFixtures(env: Env, fixtures: BetclicMatch[]): Promise<{ fixtures: Array<{ fixture: BetclicMatch; markets: BetclicMarket[] }>; market_fetch_errors: number }> {
   const result: Array<{ fixture: BetclicMatch; markets: BetclicMarket[] }> = [];
+  let marketFetchErrors = 0;
   for (const fixture of fixtures) {
     const queries = await fetchMatchMarkets(env, fixture.id, true);
+    marketFetchErrors += queries.filter((query) => Boolean(query.error)).length;
     const markets = normalizeBetclicMarkets(queries as BetclicMarketQueryResult[]);
     result.push({ fixture, markets });
   }
-  return result;
+  return { fixtures: result, market_fetch_errors: marketFetchErrors };
 }
 
 export default {
@@ -241,7 +243,8 @@ export default {
         if (fixtures.length !== eventIds.length) {
           return json({ provider: "betclic", error: "one_or_more_events_are_not_upcoming_prematch_fixtures", discovered: fixtures.length, requested: eventIds.length }, 409);
         }
-        const details = await fetchSyncFixtures(env, fixtures);
+        const fetched = await fetchSyncFixtures(env, fixtures);
+        const details = fetched.fixtures;
         let results: Awaited<ReturnType<typeof syncFixtures>>;
         try {
           results = await syncFixtures(client, details, [20261205, 74], marketCatalogueOptionsFromEnv(env));
@@ -255,6 +258,7 @@ export default {
           markets_saved: results.reduce((sum, item) => sum + Number(item.markets_saved || 0), 0),
           outcomes_saved: results.reduce((sum, item) => sum + Number(item.outcomes_saved || 0), 0),
           odds_changed: results.reduce((sum, item) => sum + Number(item.odds_changed || 0), 0),
+          market_fetch_errors: fetched.market_fetch_errors,
           market_diagnostics: mergeMarketCatalogueSummaries(results.map((item) => item.market_diagnostics)),
           results,
           prediction_tables_touched: false,
