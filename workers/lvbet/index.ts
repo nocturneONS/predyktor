@@ -13,12 +13,15 @@ import {
 } from "./normalization";
 import { syncFixtures } from "./sync";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 const API = "https://offer.lvbet.pl";
@@ -279,7 +282,7 @@ async function runCycle(env: Env, hours: number, offset: number, limit: number) 
     await client.connect();
     let synced: Awaited<ReturnType<typeof syncFixtures>>;
     try {
-      synced = await syncFixtures(client, fixturesToSync, marketResult.marketsByFixture, groupNames, [20261204, 42]);
+      synced = await syncFixtures(client, fixturesToSync, marketResult.marketsByFixture, groupNames, [20261204, 42], marketCatalogueOptionsFromEnv(env));
     } catch (error) {
       if (error instanceof Error && error.message === "sync_lock_busy") {
         return { skipped: "another_lvbet_sync_is_running", discovery: discovered.stats, markets: marketResult.stats };
