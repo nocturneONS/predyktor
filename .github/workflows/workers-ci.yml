@@ -1,6 +1,14 @@
 name: Cloudflare Workers CI
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "workers/**"
+      - "wrangler*.toml"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/workers-ci.yml"
   pull_request:
     paths:
       - "workers/**"
