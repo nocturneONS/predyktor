@@ -175,8 +175,8 @@ BEGIN
         RETURN NULL;
     END IF;
 
-    -- Prefer a profile already linked to the namespaced archive ID; otherwise
-    -- retain the oldest profile. This preserves the established archive UUID.
+    -- Prefer a profile already linked to either legacy or tour-namespaced archive ID;
+    -- otherwise retain the oldest profile. This preserves the established archive UUID.
     SELECT p.id, p.display_name
       INTO v_survivor, v_survivor_name
       FROM tennis_players p
