@@ -7,6 +7,8 @@ on:
       - "workers/sts/**"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.sts.production.toml"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/deploy-sts-production.yml"
   pull_request:
     branches: [main]
@@ -14,6 +16,8 @@ on:
       - "workers/sts/**"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.sts.production.toml"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/deploy-sts-production.yml"
   workflow_dispatch:
     inputs:
