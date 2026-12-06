@@ -22,7 +22,17 @@
       "duplicate_player_id": "98082bf0-307f-4853-857d-e46131847444",
       "duplicate_name": "Perez Brandon",
       "match_rule": "exact_full_token_set",
-      "status": "awaiting_independent_identity_evidence"
+      "status": "awaiting_independent_identity_evidence",
+      "external_profile_crosscheck": {
+        "provider": "ITF World Tennis",
+        "profile_id": "800442783",
+        "url": "https://www.world.tennis/en/players/brandon-perez/800442783/ven/mt/s/overview/",
+        "country": "VEN",
+        "age": 26,
+        "handedness": "left"
+      },
+      "external_profile_crosscheck_status": "candidate_cross_reference_only",
+      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge."
     },
     {
       "archive_player_id": "S0RI",
@@ -32,7 +42,17 @@
       "duplicate_player_id": "760ce9e1-2381-4c78-a206-6782e8b37445",
       "duplicate_name": "Singh Karan",
       "match_rule": "exact_full_token_set",
-      "status": "awaiting_independent_identity_evidence"
+      "status": "awaiting_independent_identity_evidence",
+      "external_profile_crosscheck": {
+        "provider": "ITF World Tennis",
+        "profile_id": "800567457",
+        "url": "https://www.world.tennis/en/players/karan-singh/800567457/ind/mt/s/overview/",
+        "country": "IND",
+        "age": 23,
+        "handedness": "right"
+      },
+      "external_profile_crosscheck_status": "candidate_cross_reference_only",
+      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge."
     },
     {
       "archive_player_id": "R0H6",
@@ -42,7 +62,17 @@
       "duplicate_player_id": "9de19b97-caac-4b86-9f9d-6523f1564ff9",
       "duplicate_name": "Rossi Leonardo",
       "match_rule": "exact_full_token_set",
-      "status": "awaiting_independent_identity_evidence"
+      "status": "awaiting_independent_identity_evidence",
+      "external_profile_crosscheck": {
+        "provider": "ITF World Tennis",
+        "profile_id": "800464558",
+        "url": "https://www.world.tennis/en/players/leonardo-rossi/800464558/ita/mt/s/overview/",
+        "country": "ITA",
+        "age": 24,
+        "handedness": "right"
+      },
+      "external_profile_crosscheck_status": "candidate_cross_reference_only",
+      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge."
     },
     {
       "archive_player_id": "L0N0",
@@ -52,7 +82,17 @@
       "duplicate_player_id": "91664f9e-ae17-458a-9d49-4b09f8adc508",
       "duplicate_name": "Lagutin Pavel",
       "match_rule": "exact_full_token_set",
-      "status": "awaiting_independent_identity_evidence"
+      "status": "awaiting_independent_identity_evidence",
+      "external_profile_crosscheck": {
+        "provider": "ITF World Tennis",
+        "profile_id": "800478487",
+        "url": "https://www.world.tennis/en/players/pavel-lagutin/800478487/rus/mt/s/overview/",
+        "country": "RUS",
+        "age": 21,
+        "handedness": "not_reported"
+      },
+      "external_profile_crosscheck_status": "candidate_cross_reference_only",
+      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge."
     }
   ]
 }
