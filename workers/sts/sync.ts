@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
+import { filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
 type Row = Record<string, any>;
@@ -75,8 +75,9 @@ export async function syncFixture(
     throw new Error("Only two-participant STS singles fixtures are supported");
   }
   const scheduledAt = new Date(fixture.startDatetime);
-const marketDiagnostics = summarizeMarketCatalogue(markets, options);
-markets = filterApprovedMarkets(markets, options);
+const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
+const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("STS fixture has invalid date");
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
