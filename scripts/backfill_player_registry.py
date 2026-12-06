@@ -757,6 +757,40 @@ def build_merge_candidate_evidence_report(snapshot: dict, candidate_path: Path) 
     for candidate in source.get("candidates", []):
         survivor = profile_evidence(candidate["survivor_player_id"])
         duplicate = profile_evidence(candidate["duplicate_player_id"])
+        event_correlations = []
+        if survivor and duplicate:
+            for survivor_event in survivor["upcoming_events"]:
+                for duplicate_event in duplicate["upcoming_events"]:
+                    survivor_opponent_id = survivor_event.get("opponent_player_id")
+                    duplicate_opponent_id = duplicate_event.get("opponent_player_id")
+                    survivor_tournament = normalize_name(survivor_event.get("tournament") or "")
+                    duplicate_tournament = normalize_name(duplicate_event.get("tournament") or "")
+                    shared_tournament_tokens = sorted(
+                        set(survivor_tournament.split()) & set(duplicate_tournament.split())
+                    )
+                    survivor_date = str(survivor_event.get("scheduled_at") or "")[:10]
+                    duplicate_date = str(duplicate_event.get("scheduled_at") or "")[:10]
+                    if (
+                        survivor_opponent_id
+                        and survivor_opponent_id == duplicate_opponent_id
+                        and survivor_date and duplicate_date
+                        and shared_tournament_tokens
+                        and abs(
+                            (date.fromisoformat(survivor_date) - date.fromisoformat(duplicate_date)).days
+                        ) <= 1
+                    ):
+                        event_correlations.append({
+                            "survivor_event_id": survivor_event.get("event_id"),
+                            "duplicate_event_id": duplicate_event.get("event_id"),
+                            "shared_opponent_player_id": survivor_opponent_id,
+                            "opponent": survivor_event.get("opponent"),
+                            "survivor_tournament": survivor_event.get("tournament"),
+                            "duplicate_tournament": duplicate_event.get("tournament"),
+                            "survivor_scheduled_at": survivor_event.get("scheduled_at"),
+                            "duplicate_scheduled_at": duplicate_event.get("scheduled_at"),
+                            "shared_tournament_tokens": shared_tournament_tokens,
+                            "evidence_class": "cross_provider_same_opponent_event",
+                        })
         conflicts = {}
         matching = {}
         missing = []
@@ -778,6 +812,8 @@ def build_merge_candidate_evidence_report(snapshot: dict, candidate_path: Path) 
             **candidate,
             "survivor_profile": survivor,
             "duplicate_profile": duplicate,
+            "cross_provider_event_correlations": event_correlations,
+            "cross_provider_event_correlation_count": len(event_correlations),
             "matching_biographical_fields": matching,
             "conflicting_biographical_fields": conflicts,
             "missing_biographical_fields": missing,
