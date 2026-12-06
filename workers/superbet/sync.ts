@@ -1,4 +1,5 @@
-import type { Client } from "pg";\nimport { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import type { Client } from "pg";
+import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
