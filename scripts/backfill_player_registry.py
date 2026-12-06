@@ -337,8 +337,10 @@ def build_archive_backfill_report(players: dict[str, dict], snapshot: dict) -> d
     }
 
 
-def _event_tour(label: str | None) -> str | None:
-    value = str(label or "").casefold()
+def _event_tour(label: str | None, tournament_name: str | None = None) -> str | None:
+    # Provider competition_label may contain only a country/region. The
+    # tournament name is the fallback source for the actual tennis tour.
+    value = f"{label or ''} {tournament_name or ''}".casefold()
     if "wta" in value:
         return "WTA"
     if "challenger" in value or "atp" in value:
@@ -375,7 +377,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
         status = "missing_archive_mapping"
         method = "no_unique_archive_id"
         candidates: set[str] = set()
-        tours = {_event_tour(e.get("competition_label")) for e in active["events"]}
+        tours = {_event_tour(e.get("competition_label"), e.get("tournament_name")) for e in active["events"]}
         tours.discard(None)
 
         if str(metadata.get("provisional_identity", "false")).lower() == "true":
