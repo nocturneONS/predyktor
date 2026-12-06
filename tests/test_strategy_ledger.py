@@ -19,7 +19,11 @@ class StrategyOddsTests(unittest.TestCase):
             "odds_bookmaker": "sts",
             "provider_home_player_name": "Aliona Falei",
             "current_odds_a": 1.91,
+            "current_status_a": "OPEN",
+            "current_approved_a": True,
             "current_odds_b": 1.95,
+            "current_status_b": "OPEN",
+            "current_approved_b": True,
             "current_odds_updated_at": "2026-12-06T12:00:00+00:00",
             "strategy_markets": [
                 {
