@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import type { BetclicMatch, BetclicMarket } from "./normalization";
 
 type Row = Record<string, any>;
@@ -25,17 +25,17 @@ const UPSERT_MARKETS_SQL = [
   "WITH input AS (",
   "  SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(",
   "    provider_market_id text, market_type_id text, market_name text,",
-  "    market_type_name text, market_kind text, specifiers jsonb, raw_payload jsonb",
+  "    market_type_name text, market_kind text, approved_market_kind text, specifiers jsonb, raw_payload jsonb",
   "  )",
   "), upserted AS (",
   "  INSERT INTO tennis_event_markets",
-  "    (event_provider_id,provider_market_id,market_type_id,market_name,market_type_name,market_kind,specifiers,raw_payload,updated_at)",
-  "  SELECT $1,x.provider_market_id,x.market_type_id,x.market_name,x.market_type_name,x.market_kind,",
+  "    (event_provider_id,provider_market_id,market_type_id,market_name,market_type_name,market_kind,approved_market_kind,specifiers,raw_payload,updated_at)",
+  "  SELECT $1,x.provider_market_id,x.market_type_id,x.market_name,x.market_type_name,x.market_kind,x.approved_market_kind,",
   "         COALESCE(x.specifiers,'{}'::jsonb),COALESCE(x.raw_payload,'{}'::jsonb),now()",
   "  FROM input x",
   "  ON CONFLICT(event_provider_id,provider_market_id) DO UPDATE SET",
   "    market_type_id=EXCLUDED.market_type_id,market_name=EXCLUDED.market_name,",
-  "    market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,",
+  "    market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,approved_market_kind=EXCLUDED.approved_market_kind,",
   "    specifiers=EXCLUDED.specifiers,raw_payload=EXCLUDED.raw_payload,updated_at=now()",
   "  RETURNING id,provider_market_id",
   ")",
@@ -144,12 +144,15 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     [scheduledAt, fixture.competitionName, label, eventId],
   );
 
+  await client.query("UPDATE tennis_event_markets SET approved_market_kind=NULL WHERE event_provider_id=$1", [providerEventId]);
+
   const marketRows = markets.map((market) => ({
     provider_market_id: market.id,
     market_type_id: market.marketTypeId,
     market_name: market.name,
     market_type_name: market.label,
     market_kind: market.kind,
+    approved_market_kind: classifyApprovedMarket(market, fixtureOptions),
     specifiers: market.specifiers,
     raw_payload: market.raw,
   }));
