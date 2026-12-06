@@ -130,7 +130,7 @@ function tourCategoryCounts(events: any[]): Record<string, number> {
       event?.tour, event?.competition_name, event?.competitionName, event?.competition,
       event?.tournament_name, event?.tournamentName,
     ].filter(Boolean).join(" ").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    if (/\bwta[\s_-]*125[\\s_-]*x?\b/.test(raw)) counts.eligible_wta125++;
+    if (/\bwta[\s_-]*125[\s_-]*x?\b/.test(raw)) counts.eligible_wta125++;
     else if (/challenger/.test(raw)) counts.eligible_challenger++;
     else if (/(^|\s)wta(\s|$)/.test(raw)) counts.eligible_wta++;
     else if (/(^|\s)atp(\s|$)/.test(raw)) counts.eligible_atp++;
