@@ -109,7 +109,9 @@ function warsawTodayAndTomorrow(): Set<string> {
 }
 
 export function isExcludedTournament(value: unknown): boolean {
-  return /(^|\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\b|$)/i.test(String(value ?? ""));
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const label = typeof value === "string" ? value : String(row.name ?? row.label ?? row.title ?? row.tournamentName ?? row.competitionName ?? "");
+  return /(^|\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\b|$)/i.test(label);
 }
 export function isDoubles(event: any, names = participants(event)): boolean {
   const label = String(event?.eventName ?? event?.name ?? "");
