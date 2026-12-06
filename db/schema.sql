@@ -362,7 +362,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS betfan_catalog_odds_history_one_opening_idx
 CREATE OR REPLACE FUNCTION public.keep_first_odds_history_snapshot()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $$
 DECLARE
     already_recorded boolean;
 BEGIN
@@ -378,7 +378,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS tennis_event_odds_history_keep_first ON tennis_event_odds_history;
 CREATE TRIGGER tennis_event_odds_history_keep_first
