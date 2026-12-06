@@ -12,7 +12,6 @@ on:
       - "wrangler.betfan.production.toml"
       - "package.json"
       - "package-lock.json"
-      - ".github/workflows/deploy-betfan-adapter-production.yml"
 
 permissions:
   contents: read
