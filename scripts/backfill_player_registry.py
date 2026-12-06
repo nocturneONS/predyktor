@@ -682,6 +682,89 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
     }
 
 
+def build_merge_candidate_evidence_report(snapshot: dict, candidate_path: Path) -> dict:
+    """Expose profile-level facts for human review; never approve or merge."""
+    if not candidate_path.exists():
+        return {"status": "candidate_file_missing", "candidates": []}
+    source = json.loads(candidate_path.read_text(encoding="utf-8"))
+    players_by_id = snapshot["player_by_id"]
+    provider_by_id = snapshot["provider_by_id"]
+    aliases_by_player = snapshot["aliases_by_player"]
+    active_event_counts: dict[str, int] = defaultdict(int)
+    for event in snapshot["active_events"]:
+        for key in ("player_a_id", "player_b_id"):
+            if event.get(key):
+                active_event_counts[str(event[key])] += 1
+
+    def profile_evidence(player_id: str) -> dict | None:
+        player = players_by_id.get(player_id)
+        if not player:
+            return None
+        return {
+            "player_id": player_id,
+            "display_name": player.get("display_name"),
+            "normalized_name": player.get("normalized_name"),
+            "birth_date": player.get("birth_date"),
+            "country_code": player.get("country_code"),
+            "handedness": player.get("handedness"),
+            "height_cm": player.get("height_cm"),
+            "profile_url": player.get("profile_url"),
+            "is_verified": player.get("is_verified"),
+            "metadata": player.get("metadata") or {},
+            "provider_ids": sorted(
+                f"{provider}:{provider_id}"
+                for provider, provider_id in provider_by_id.get(player_id, set())
+            ),
+            "aliases": sorted(
+                [{
+                    "alias": alias.get("alias"),
+                    "normalized_alias": alias.get("normalized_alias"),
+                    "alias_type": alias.get("alias_type"),
+                    "status": alias.get("status"),
+                } for alias in aliases_by_player.get(player_id, [])],
+                key=lambda item: (item["normalized_alias"] or "", item["alias_type"] or ""),
+            ),
+            "upcoming_event_references": active_event_counts.get(player_id, 0),
+        }
+
+    output = []
+    for candidate in source.get("candidates", []):
+        survivor = profile_evidence(candidate["survivor_player_id"])
+        duplicate = profile_evidence(candidate["duplicate_player_id"])
+        conflicts = {}
+        matching = {}
+        missing = []
+        if survivor and duplicate:
+            for field in ("birth_date", "country_code", "handedness", "height_cm"):
+                left, right = survivor.get(field), duplicate.get(field)
+                if left is None or right is None:
+                    missing.append(field)
+                elif str(left).strip().upper() == str(right).strip().upper():
+                    matching[field] = left
+                else:
+                    conflicts[field] = {"survivor": left, "duplicate": right}
+        status = (
+            "profile_missing" if not survivor or not duplicate
+            else "blocked_biographical_conflict" if conflicts
+            else "needs_independent_evidence"
+        )
+        output.append({
+            **candidate,
+            "survivor_profile": survivor,
+            "duplicate_profile": duplicate,
+            "matching_biographical_fields": matching,
+            "conflicting_biographical_fields": conflicts,
+            "missing_biographical_fields": missing,
+            "review_status": status,
+            "automatic_merge_allowed": False,
+        })
+    return {
+        "status": "review_only",
+        "source": source.get("source"),
+        "candidates": output,
+    }
+
+
 def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: Path, presence_scan: dict | None = None) -> int:
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not dsn:
@@ -692,6 +775,9 @@ def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: 
             snapshot = load_registry_snapshot(conn)
             archive_report = build_archive_backfill_report(players, snapshot)
             active_report = build_active_event_coverage_report(snapshot, indexes, presence_scan)
+            merge_candidate_report = build_merge_candidate_evidence_report(
+                snapshot, ROOT / "reports" / "player-identity-merge-candidates.json"
+            )
 
     report = {
         "generated_at": datetime.now().astimezone().isoformat(),
@@ -712,6 +798,7 @@ def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: 
         },
         "archive_backfill": archive_report,
         "active_event_coverage": active_report,
+        "merge_candidate_evidence": merge_candidate_report,
     }
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=_safe_json), encoding="utf-8")
@@ -721,6 +808,11 @@ def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: 
         "report_path": str(report_path),
         "archive_backfill": archive_report["summary"],
         "active_event_coverage": active_report["summary"],
+        "merge_candidate_evidence": {
+            "status": merge_candidate_report["status"],
+            "candidates": len(merge_candidate_report.get("candidates", [])),
+            "automatic_merge_allowed": False,
+        },
     }, ensure_ascii=False, indent=2))
     return 0
 
