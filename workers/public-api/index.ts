@@ -1,8 +1,10 @@
 import { neon } from "@neondatabase/serverless";
-import { filterApprovedMarkets } from "../shared/market-catalogue";
+import { filterApprovedMarkets, marketCatalogueOptionsFromEnv, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 interface Env {
   NEON_DATABASE_URL?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 interface OddsEvent {
@@ -109,7 +111,7 @@ function normalizeProviderRows(rows: OddsEvent[]): OddsEvent[] {
   });
 }
 
-export function buildOddsCatalogue(rows: Array<Record<string, any>>): Array<Record<string, any>> {
+export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: MarketCatalogueOptions = {}): Array<Record<string, any>> {
   const events = new Map<string, any>();
   for (const row of rows as Array<Record<string, any>>) {
     const eventId = String(row.event_id);
@@ -145,6 +147,7 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>): Array<Reco
         name: String(row.market_name ?? row.market_type_name ?? 'Market'),
         label: row.market_type_name == null ? null : String(row.market_type_name),
         kind: row.market_kind == null ? null : String(row.market_kind),
+        source_market_kind: row.source_market_kind == null ? null : String(row.source_market_kind),
         specifiers: row.specifiers && typeof row.specifiers === 'object' ? row.specifiers : {},
         outcomes: [],
       };
@@ -163,7 +166,7 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>): Array<Reco
   }
   const output = [...events.values()].flatMap((event) => {
     for (const [provider, bookmaker] of Object.entries(event.bookmakers) as Array<[string, any]>) {
-      bookmaker.markets = filterApprovedMarkets(bookmaker.markets);
+      bookmaker.markets = filterApprovedMarkets(bookmaker.markets, options);
       if (!bookmaker.markets.length) delete event.bookmakers[provider];
     }
     return Object.keys(event.bookmakers).length ? [event] : [];
@@ -207,7 +210,8 @@ export default {
             m.market_type_id,
             m.market_name,
             m.market_type_name,
-            m.market_kind,
+            m.approved_market_kind AS market_kind,
+            m.market_kind AS source_market_kind,
             m.specifiers,
             o.provider_outcome_id,
             o.outcome_name,
@@ -225,6 +229,7 @@ export default {
             AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
             AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
+            AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
           UNION ALL
           SELECT
             e.id::text AS event_id,
@@ -240,7 +245,8 @@ export default {
             m.game_type AS market_type_id,
             m.game_name AS market_name,
             m.game_name AS market_type_name,
-            NULL::text AS market_kind,
+            m.approved_market_kind AS market_kind,
+            m.game_type AS source_market_kind,
             jsonb_build_object('line', m.argument) AS specifiers,
             o.outcome_id::text AS provider_outcome_id,
             o.outcome_name,
@@ -260,9 +266,10 @@ export default {
           WHERE e.scheduled_at > now()
             AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
+            AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
           ORDER BY event_start, provider, market_name, provider_market_id
         `;
-        const output = buildOddsCatalogue(rows as Array<Record<string, any>>);
+        const output = buildOddsCatalogue(rows as Array<Record<string, any>>, marketCatalogueOptionsFromEnv(env));
         return json({ generated_at: new Date().toISOString(), count: output.length, events: output });
       }
       const [betfanRows, efortunaRows, lvbetRows, superbetRows, betclicRows] = await Promise.all([
