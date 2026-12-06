@@ -86,6 +86,7 @@ function lineValue(market: MarketLike): string | null {
 function classify(market: MarketLike): ApprovedMarketKind | null {
   const label = text(marketLabel(market));
   const normalizedKind = text(market.kind ?? market.market_kind);
+  if (/(?:set\\s*[1-5]|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
   if (!label && !normalizedKind) return null;
   // Betclic normalizes the source market taxonomy to this explicit kind even when its Polish label is "Wynik w setach".
   if (normalizedKind === "correct score") return "correct_score";
