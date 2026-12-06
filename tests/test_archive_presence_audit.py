@@ -36,6 +36,37 @@ def test_scan_records_csv_provenance_and_exact_token_order(tmp_path):
     assert evidence["raw_name"] == "Karan Singh"
 
 
+def test_name_presence_without_archive_id_is_found_but_unmatched(tmp_path):
+    write_archive(tmp_path / "archiwum" / "ATP" / "2024.csv", [{
+        "winner_id": "",
+        "winner_name": "Known Player",
+        "loser_id": "L001",
+        "loser_name": "Other Player",
+    }])
+    scan = scan_archive_csvs(tmp_path, folders=("ATP",))
+    result = audit_player_presence(scan, ["Known Player"], {"ATP"})
+
+    assert scan["complete"] is True
+    assert result["status"] == "FOUND_IN_ARCHIVE"
+    assert result["candidate_archive_ids"] == []
+    assert result["occurrences"][0]["raw_name"] == "Known Player"
+    assert result["occurrences"][0]["archive_player_id"] is None
+
+
+def test_missing_player_name_makes_archive_scan_incomplete(tmp_path):
+    write_archive(tmp_path / "archiwum" / "ATP" / "2024.csv", [{
+        "winner_id": "A100",
+        "winner_name": "",
+        "loser_id": "L001",
+        "loser_name": "Other Player",
+    }])
+    scan = scan_archive_csvs(tmp_path, folders=("ATP",))
+    result = audit_player_presence(scan, ["Never Seen Player"], {"ATP"})
+
+    assert scan["complete"] is False
+    assert result["status"] == "ARCHIVE_SCAN_INCOMPLETE"
+
+
 def test_not_found_requires_successful_scan_of_every_expected_folder(tmp_path):
     write_archive(tmp_path / "archiwum" / "ATP" / "2024.csv", [{
         "winner_id": "S0RI",
