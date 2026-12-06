@@ -323,14 +323,20 @@ def sync_fixture(
             viable = []
             for row in rows:
                 existing_tournament = row.get("tournament_name")
-                if fixture.get("tournamentSeoName") and existing_tournament:
-                    if not _tournament_compatible(fixture.get("tournamentSeoName"), existing_tournament):
-                        continue
                 incoming_category = _category_family(fixture.get("categorySeoName"))
                 existing_category = _category_family(row.get("competition_label"))
                 if incoming_category and existing_category and incoming_category != existing_category:
                     continue
                 viable.append(row)
+
+            if len(viable) > 1:
+                tournament_matches = [
+                    row for row in viable
+                    if fixture.get("tournamentSeoName") and row.get("tournament_name")
+                    and _tournament_compatible(fixture.get("tournamentSeoName"), row.get("tournament_name"))
+                ]
+                if tournament_matches:
+                    viable = tournament_matches
 
             if len(viable) > 1:
                 raise ValueError(
