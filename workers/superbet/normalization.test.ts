@@ -29,6 +29,13 @@ describe("Superbet tournament and fixture normalization", () => {
     expect(catalog.categories.size).toBe(4);
   });
 
+  it("accepts WTA 125 category spelling variants", () => {
+    const catalog = parseTournamentCatalog({ error: false, data: [
+      { categoryId: 236, localNames: { "pl-PL": "WTA 125X" }, competitions: [{ tournamentId: 600, localNames: { "pl-PL": "WTA 125X Example" } }] },
+      { categoryId: 237, localNames: { "pl-PL": "WTA-125-X" }, competitions: [{ tournamentId: 601, localNames: { "pl-PL": "WTA-125-X Example" } }] },
+    ] });
+    expect(catalog.tournaments.map((row) => row.id)).toEqual(["600", "601"]);
+  });
   it("includes qualifying competitions in the selected tour categories", () => {
     const catalog = parseTournamentCatalog(catalogPayload);
     const tournamentById = new Map(catalog.tournaments.map((row) => [row.id, row]));
