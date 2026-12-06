@@ -81,7 +81,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
      RETURNING id`,
     [eventId, String(fixture.id), fixture.categoryId == null ? null : String(fixture.categoryId),
       fixture.tournamentId == null ? null : String(fixture.tournamentId), fixture.seoName ?? null,
-      `https://www.efortuna.pl/zaklady-bukmacherskie/tenis`, JSON.stringify(fixture)],
+      `https://www.efortuna.pl/zaklady-bukmacherskie/tenis`, resolvedEvent.method, JSON.stringify(fixture)],
   );
   const providerEventId = String(providerEvent.rows[0].id);
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
