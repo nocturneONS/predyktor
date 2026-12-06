@@ -88,7 +88,7 @@ function tournamentTokens(value: string): Set<string> {
   const ignored = new Set(["atp","wta","itf","challenger","chall","tour","tennis","men","women","singles","singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde","ziemne","trawiaste","oglad","ogladac","ogladal","ogladac","ogladaj","zywo","live","watch","stream","transmisja","m","k"]);
   let normalized = normalizeIdentityText(value);
   // French Open and Roland-Garros are provider-specific names for the same event.
-  if (/\\bfrench open\\b/.test(normalized)) normalized = normalized.replace(/\\bfrench open\\b/g, "roland garros");
+  if (/\bfrench open\b/.test(normalized)) normalized = normalized.replace(/\bfrench open\b/g, "roland garros");
   return new Set(normalized.split(" ").filter(t => t.length > 1 && !ignored.has(t)));
 }
 export function tournamentCompatible(a: string, b: string): boolean {
