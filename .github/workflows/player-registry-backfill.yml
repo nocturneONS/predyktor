@@ -1,13 +1,7 @@
-name: PREDYKTOR player registry archive backfill
+name: PREDYKTOR player registry archive backfill preview
 
 on:
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: "Only count archive players without writing to Neon"
-        required: true
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -17,13 +11,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backfill:
+  preview:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
@@ -32,14 +26,17 @@ jobs:
           cache-dependency-path: requirements.txt
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
-      - name: Compile and run backfill
+      - name: Run read-only registry simulation
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
           set -euo pipefail
           python -m compileall -q src scripts
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            python scripts/backfill_player_registry.py --dry-run
-          else
-            python scripts/backfill_player_registry.py
-          fi
+          python scripts/backfill_player_registry.py --dry-run --report-json reports/player-registry-dry-run.json
+      - name: Upload read-only dry-run report
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-registry-dry-run-report
+          path: reports/player-registry-dry-run.json
+          if-no-files-found: error
+          retention-days: 14
