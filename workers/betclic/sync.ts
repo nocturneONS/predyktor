@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import type { BetclicMatch, BetclicMarket } from "./normalization";
 
@@ -18,8 +18,8 @@ export function competitionLabel(value: string | null): string {
 }
 
 // Betclic ingestion is fail-closed: only an unambiguous existing canonical player may be linked.
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string> {
-  return resolveCanonicalPlayer(client, { name, provider: "betclic", sourceContext, createIfMissing: false });
+async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
+  return tryResolveCanonicalPlayer(client, { name, provider: "betclic", sourceContext, createIfMissing: false });
 }
 
 const UPSERT_MARKETS_SQL = [
@@ -93,8 +93,9 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
   const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
-  if (homePlayer === awayPlayer) throw new Error("Betclic fixture resolves to the same canonical player twice");
-  const [playerA, playerB] = [homePlayer, awayPlayer].sort();
+  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("Betclic fixture resolves to the same canonical player twice");
+  const playerA = homePlayer;
+  const playerB = awayPlayer;
   const label = competitionLabel(fixture.competitionName);
 
 
