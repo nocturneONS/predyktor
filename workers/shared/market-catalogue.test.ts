@@ -57,6 +57,11 @@ describe("approved odds market catalogue", () => {
       .toThrow("finite decimal odds");
   });
 
+  it("infers ATP Grand Slam main-draw format but keeps qualifying and WTA at best-of-three", () => {
+    expect(marketCatalogueOptionsForFixture({}, { categoryName: "ATP", tournamentName: "Australian Open" }).bestOf).toBe(5);
+    expect(marketCatalogueOptionsForFixture({}, { categoryName: "ATP", tournamentName: "Australian Open Qualifying" }).bestOf).toBe(3);
+    expect(marketCatalogueOptionsForFixture({}, { categoryName: "WTA", tournamentName: "Australian Open" }).bestOf).toBe(3);
+  });
   it("keeps only tennis match scores possible for the available match format", () => {
     const market = {
       name: "Correct Score",
