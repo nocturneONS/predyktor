@@ -11,10 +11,10 @@ class StrategyOddsTests(unittest.TestCase):
             "player_b": "Clara Burel",
             "model_favorite_side": "A",
             "market_favorite_side": "B",
-            "model_probability_a": 0.62,
-            "model_probability_b": 0.38,
-            "market_probability_a": 0.52,
-            "market_probability_b": 0.48,
+            "model_probability_a": 0.58,
+            "model_probability_b": 0.42,
+            "market_probability_a": 0.48,
+            "market_probability_b": 0.52,
             "best_of": 3,
             "odds_bookmaker": "sts",
             "provider_home_player_name": "Aliona Falei",
@@ -70,7 +70,7 @@ class StrategyOddsTests(unittest.TestCase):
 
     def test_unapproved_or_suspended_derivative_quotes_are_ignored(self):
         row = dict(self.row)
-        row["strategy_markets"][0]["outcomes"][1]["approved_selection"] = False
+        row["strategy_markets"][0]["outcomes"][0]["approved_selection"] = False
         row["strategy_markets"][1]["outcomes"][0]["display_status"] = "SUSPENDED"
         quotes = _strategy_quotes(row)
         self.assertNotIn("hades", quotes)
