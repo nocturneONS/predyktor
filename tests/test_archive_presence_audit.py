@@ -81,3 +81,70 @@ def test_exact_name_match_is_tour_scoped(tmp_path):
 
     assert result["candidate_archive_ids"] == ["WTA-1"]
     assert {row["tour"] for row in result["occurrences"]} == {"WTA"}
+
+
+
+def test_active_coverage_distinguishes_matched_unmatched_and_not_found(tmp_path):
+    from collections import defaultdict
+
+    from scripts.backfill_player_registry import build_active_event_coverage_report
+
+    write_archive(tmp_path / "archiwum" / "ATP" / "2024.csv", [{
+        "winner_id": "A100",
+        "winner_name": "Alex Smith",
+        "loser_id": "A200",
+        "loser_name": "Smith Alex",
+    }])
+    scan = scan_archive_csvs(tmp_path, folders=("ATP",))
+
+    players = [
+        {"id": "p1", "display_name": "Alex Smith", "normalized_name": "alex smith", "metadata": {}},
+        {"id": "p2", "display_name": "Unmapped Alias", "normalized_name": "unmapped alias", "metadata": {}},
+        {"id": "p3", "display_name": "Never Seen Player", "normalized_name": "never seen player", "metadata": {}},
+    ]
+    snapshot = {
+        "players": players,
+        "player_by_id": {p["id"]: p for p in players},
+        "provider_by_id": defaultdict(set),
+        "archive_id_to_players": defaultdict(set),
+        "aliases_by_player": {
+            "p2": [{
+                "alias": "Smith Alex",
+                "normalized_alias": "smith alex",
+                "status": "confirmed",
+                "alias_type": "display_name",
+                "confidence": 0.50,
+            }]
+        },
+        "active_events": [{
+            "event_id": "event-1",
+            "scheduled_at": "2026-12-07T10:00:00+00:00",
+            "tournament_name": "Test ATP",
+            "competition_label": "ATP",
+            "player_a_id": "p1",
+            "player_b_id": "p2",
+            "player_a": "Alex Smith",
+            "player_b": "Unmapped Alias",
+        }, {
+            "event_id": "event-2",
+            "scheduled_at": "2026-12-07T11:00:00+00:00",
+            "tournament_name": "Test ATP",
+            "competition_label": "ATP",
+            "player_a_id": "p3",
+            "player_b_id": "p1",
+            "player_a": "Never Seen Player",
+            "player_b": "Alex Smith",
+        }],
+    }
+    report = build_active_event_coverage_report(
+        snapshot,
+        {"ATP": {"alex smith": {"A100"}, "smith alex": {"A200"}}, "WTA": {}},
+        scan,
+    )
+    by_id = {p["player_id"]: p for p in report["players"]}
+
+    assert by_id["p1"]["status"] == "FOUND_AND_MATCHED"
+    assert by_id["p2"]["status"] == "FOUND_BUT_UNMATCHED"
+    assert by_id["p2"]["presence_audit"]["occurrences"][0]["archive_player_id"] == "A200"
+    assert by_id["p3"]["status"] == "NOT_FOUND_IN_ARCHIVE"
+    assert report["summary"]["resolved_active_players"] == 1
