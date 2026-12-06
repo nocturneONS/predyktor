@@ -20,6 +20,7 @@ export type CanonicalEventInput = {
   tournamentName: string | null;
   competitionLabel: string | null;
   sourcePayload?: Row;
+  allowCreate?: boolean;
 };
 
 export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "one_player_context" | "created" }> {
@@ -94,6 +95,8 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   if (knownPlayers.length === 1) {
     throw new Error("canonical_event_insufficient_identity: one player is known but no unique existing event provides the opponent");
   }
+
+  if (input.allowCreate === false) throw new Error("canonical_event_not_found: creation disabled for this provider");
 
   const created = await client.query(
     `INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata)
