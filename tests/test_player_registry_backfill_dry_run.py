@@ -211,7 +211,16 @@ def test_merge_candidate_evidence_report_never_auto_approves(tmp_path):
         "provider_by_id": {"p1": {("predyktor_archive:ATP", "S0RI")}, "p2": set()},
         "aliases_by_player": defaultdict(list),
         "active_events": [{
-            "event_id": "event-1",
+            "event_id": "event-survivor",
+            "scheduled_at": "2026-12-07T05:30:00+00:00",
+            "tournament_name": "ATP Challenger Nonthaburi",
+            "competition_label": "ATP Challenger",
+            "player_a_id": "p1",
+            "player_b_id": "p3",
+            "player_a": "Karan Singh",
+            "player_b": "Moerani Bouzige",
+        }, {
+            "event_id": "event-duplicate",
             "scheduled_at": "2026-12-07T05:30:00+00:00",
             "tournament_name": "Nonthaburi 3",
             "competition_label": "ATP Challenger",
@@ -227,6 +236,8 @@ def test_merge_candidate_evidence_report_never_auto_approves(tmp_path):
     assert item["automatic_merge_allowed"] is False
     assert item["survivor_profile"]["provider_ids"] == ["predyktor_archive:ATP:S0RI"]
     assert item["duplicate_profile"]["upcoming_events"][0]["opponent"] == "Moerani Bouzige"
+    assert item["cross_provider_event_correlation_count"] == 1
+    assert item["cross_provider_event_correlations"][0]["shared_opponent_player_id"] == "p3"
     assert item["missing_biographical_fields"] == [
         "birth_date", "country_code", "handedness", "height_cm"
     ]
