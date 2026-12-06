@@ -375,6 +375,8 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
         status = "missing_archive_mapping"
         method = "no_unique_archive_id"
         candidates: set[str] = set()
+        tours = {_event_tour(e.get("competition_label")) for e in active["events"]}
+        tours.discard(None)
 
         if str(metadata.get("provisional_identity", "false")).lower() == "true":
             status, method = "excluded_provisional", "provisional_identity"
