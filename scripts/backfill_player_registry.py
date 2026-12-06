@@ -378,14 +378,14 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
         method = "no_unique_archive_id"
         candidates: set[str] = set()
         identity_owner_candidates: list[dict] = []
-        tours = {_event_tour(e.get("competition_label"), e.get("tournament_name")) for e in active["events"]}
+        tours = {_event_tour(e.get("competition_label"), e.get("tournament")) for e in active["events"]}
         tours.discard(None)
 
         if str(metadata.get("provisional_identity", "false")).lower() == "true":
             status, method = "excluded_provisional", "provisional_identity"
         else:
             direct_ids = set(provider_by_id.get(player_id, set()))
-            tours = {_event_tour(e.get("competition_label")) for e in active["events"]}
+            tours = {_event_tour(e.get("competition_label"), e.get("tournament")) for e in active["events"]}
             tours.discard(None)
             selected_direct: set[str] = set()
             selected_exact: set[str] = set()
