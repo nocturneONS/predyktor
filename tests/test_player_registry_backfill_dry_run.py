@@ -104,14 +104,10 @@ def active_snapshot(players, *, aliases=None, provider_by_id=None, archive_id_to
 
 def test_active_coverage_resolves_exact_full_token_order_variant():
     p = player("p1", "Singh Karan", "singh karan")
-    aliases = {"p1": [{
-        "status": "confirmed",
-        "confidence": 0.95,
-        "normalized_alias": "karan singh",
-        "alias_type": "display_name",
-    }]}
+    # No exact source-order alias is supplied: this exercises the strict
+    # full-token permutation path rather than exact alias lookup.
     report = build_active_event_coverage_report(
-        active_snapshot([p], aliases=aliases),
+        active_snapshot([p]),
         {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}},
     )
     assert report["players"][0]["status"] == "resolved"
