@@ -68,11 +68,15 @@ describe("provider-neutral odds catalogue contract", () => {
     expect(markets[0].outcomes).toHaveLength(2);
   });
 
-  it("excludes unsupported competitions and events without any approved market", () => {
+  it("excludes unsupported competitions but keeps eligible events with no approved markets", () => {
     const rows = [
       { ...base, event_id: "itf-1", tournament_name: "ITF M15 Example", competition_label: "ITF", provider: "sts", provider_market_id: "mw", market_name: "Match Winner", provider_outcome_id: "1", outcome_name: "Player A", odds: 1.8 },
       { ...base, event_id: "unsupported-1", provider: "sts", provider_market_id: "unknown", market_name: "First Set Winner", provider_outcome_id: "2", outcome_name: "Player A", odds: 1.8 },
+      { ...base, event_id: "no-market-1", provider: "lvbet", provider_market_id: null, market_name: null, provider_outcome_id: null },
     ];
-    expect(buildOddsCatalogue(rows)).toEqual([]);
+    const events = buildOddsCatalogue(rows);
+    expect(events).toHaveLength(2);
+    expect(events.find((event: any) => event.event_id === "unsupported-1").bookmakers.sts.markets).toEqual([]);
+    expect(events.find((event: any) => event.event_id === "no-market-1").bookmakers.lvbet.markets).toEqual([]);
   });
 });
