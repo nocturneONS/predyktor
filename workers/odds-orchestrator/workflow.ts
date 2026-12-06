@@ -94,6 +94,7 @@ function compactResult(provider: ProviderName, payload: any): any {
     api_errors: Number(payload.detail_fetch?.failed ?? 0) + Number(payload.detail_fetch?.missing_event ?? 0),
     write_errors: 0,
     market_diagnostics: payload.catalog_persistence?.market_diagnostics,
+    excluded_tournaments: Number(payload.detail_fetch?.excluded_tournaments ?? 0),
     elapsed_ms: payload.elapsed_ms,
   };
   if (provider === "sts") return {
@@ -164,7 +165,7 @@ function addCategoryMapDiagnostics(summary: ProviderSummary, categories: Record<
 
 function addBatchDiagnostics(summary: ProviderSummary, result: any): void {
   const diagnostics = summary.diagnostics ?? {};
-  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed", "api_errors", "write_errors"] as const) {
+  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed", "api_errors", "write_errors", "excluded_tournaments"] as const) {
     diagnostics[key] = (diagnostics[key] ?? 0) + Number(result?.[key] ?? 0);
   }
   const market = result?.market_diagnostics;
@@ -306,6 +307,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       addDiscoveryDiagnostics(betfan, discovery.events, {
         listed_events: Number(discovery.stats?.listed_events ?? 0),
         category_failures: Number(discovery.stats?.category_failures ?? 0),
+      excluded_tournaments: Number(discovery.stats?.excluded_tournaments ?? 0),
       });
       // Keep each sequential BETFAN detail-fetch batch below the provider Worker request budget.
       // Five events can exceed the 6-minute worker-to-worker fetch timeout when upstream retries fire.
