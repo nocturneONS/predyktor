@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
+import unicodedata
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -21,6 +23,49 @@ LOG = logging.getLogger("predyktor.efortuna")
 BASE = "https://api.efortuna.pl"
 SPORT_ID = "ufo:sprt:0x"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36"
+
+_EVENT_IGNORED_TOURNAMENT_TOKENS = {
+    "atp", "wta", "itf", "challenger", "chall", "tour", "tennis", "men",
+    "women", "singles", "singiel", "court", "hard", "clay", "grass",
+    "indoor", "outdoor", "twarde", "ziemne", "trawiaste", "live", "watch",
+}
+
+
+def _normalize_event_text(value: object) -> str:
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+
+
+def _tournament_tokens(value: object) -> set[str]:
+    normalized = _normalize_event_text(value)
+    normalized = re.sub(r"\bfrench open\b", "roland garros", normalized)
+    return {
+        token for token in normalized.split()
+        if len(token) > 1 and token not in _EVENT_IGNORED_TOURNAMENT_TOKENS
+    }
+
+
+def _tournament_compatible(left: object, right: object) -> bool:
+    a, b = _tournament_tokens(left), _tournament_tokens(right)
+    if not a or not b:
+        return False
+    overlap = len(a & b)
+    return overlap > 0 and overlap / max(len(a), len(b)) >= 0.5
+
+
+def _category_family(value: object) -> str | None:
+    normalized = _normalize_event_text(value)
+    if "wta" in normalized:
+        return "wta_125" if "125" in normalized else "wta"
+    if "challenger" in normalized or "chall" in normalized:
+        return "challenger"
+    if "itf" in normalized:
+        return "itf"
+    if "atp" in normalized:
+        return "atp"
+    return None
+
 
 
 def _request_json(path: str, *, timeout: float = 15.0, retries: int = 1):
@@ -216,9 +261,9 @@ def sync_fixture(
 ) -> dict:
     """Persist a single eFortuna fixture and all returned prematch markets.
 
-    Event matching to an existing canonical event is conservative: same two
-    canonical players and a start time within 12 hours must identify exactly
-    one candidate. Otherwise a new canonical event is created.
+    Event matching follows the shared resolver contract: both canonical
+    players, a start time within 35 minutes, compatible tournament/category
+    context, and exactly one candidate. Ambiguous matches fail closed.
     """
     participants = fixture.get("participants") or []
     if not isinstance(participants, list) or len(participants) != 2:
@@ -236,27 +281,63 @@ def sync_fixture(
             raise ValueError("Could not resolve two distinct eFortuna players")
         player_a, player_b = sorted(player_ids)
 
+        # Match resolver lock: all provider workers serialize event resolution
+        # for either known player, regardless of which bookmaker runs first.
+        for player_id in sorted((player_a, player_b)):
+            cur.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                ("canonical-event-resolution", player_id),
+            )
+
         cur.execute(
-            """SELECT event_id FROM tennis_event_provider_ids
-               WHERE provider='efortuna' AND provider_event_id=%s""",
+            """SELECT p.event_id,e.player_a_id,e.player_b_id
+               FROM tennis_event_provider_ids p
+               JOIN tennis_events e ON e.id=p.event_id
+               WHERE p.provider='efortuna' AND p.provider_event_id=%s""",
             (str(fixture["id"]),),
         )
         existing_provider_event = cur.fetchone()
         if existing_provider_event:
+            linked_pair = {
+                str(existing_provider_event["player_a_id"]),
+                str(existing_provider_event["player_b_id"]),
+            }
+            if linked_pair != {player_a, player_b}:
+                raise ValueError(
+                    "eFortuna provider fixture ID is already linked to a different canonical player pair"
+                )
             event_id = str(existing_provider_event["event_id"])
         else:
             cur.execute(
-                """SELECT id FROM tennis_events
-                   WHERE player_a_id=%s AND player_b_id=%s
-                     AND scheduled_at BETWEEN %s::timestamptz - interval '12 hours'
-                                           AND %s::timestamptz + interval '12 hours'
-                   ORDER BY abs(extract(epoch FROM (scheduled_at - %s::timestamptz)))
-                   LIMIT 2""",
-                (player_a, player_b, start, start, start),
+                """SELECT id,player_a_id,player_b_id,scheduled_at,
+                          tournament_name,competition_label
+                   FROM tennis_events
+                   WHERE ((player_a_id=%s AND player_b_id=%s)
+                       OR (player_a_id=%s AND player_b_id=%s))
+                     AND scheduled_at BETWEEN %s::timestamptz - interval '35 minutes'
+                                           AND %s::timestamptz + interval '35 minutes'
+                   ORDER BY abs(extract(epoch FROM (scheduled_at - %s::timestamptz)))""",
+                (player_a, player_b, player_b, player_a, start, start, start),
             )
-            candidates = cur.fetchall()
-            if len(candidates) == 1:
-                event_id = str(candidates[0]["id"])
+            rows = cur.fetchall()
+            viable = []
+            for row in rows:
+                existing_tournament = row.get("tournament_name")
+                if fixture.get("tournamentSeoName") and existing_tournament:
+                    if not _tournament_compatible(fixture.get("tournamentSeoName"), existing_tournament):
+                        continue
+                incoming_category = _category_family(fixture.get("categorySeoName"))
+                existing_category = _category_family(row.get("competition_label"))
+                if incoming_category and existing_category and incoming_category != existing_category:
+                    continue
+                viable.append(row)
+
+            if len(viable) > 1:
+                raise ValueError(
+                    "Ambiguous eFortuna canonical event match: multiple events share player pair, time and tournament context"
+                )
+            if len(viable) == 1:
+                event_id = str(viable[0]["id"])
             else:
                 cur.execute(
                     """INSERT INTO tennis_events

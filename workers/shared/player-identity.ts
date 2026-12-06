@@ -75,6 +75,15 @@ export async function resolveCanonicalPlayer(
   // a later full-name feed could otherwise create a second record for the same person.
   const hasInitialToken = normalized.split(" ").some((token) => token.length === 1);
   const allowProvisionalCreation = input.createIfMissing !== false && !hasInitialToken;
+  // Serialize player lookup/create across all token rotations. This prevents
+  // simultaneous feeds using "First Last" and "Last First" from inserting
+  // separate canonical rows for the same person. Locks live until transaction end.
+  for (const lockKey of rotations(normalized).sort()) {
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+      ["canonical-player-resolution", lockKey],
+    );
+  }
 
   let playerId: string | null = null;
   let staleProviderPlayerId: string | null = null;

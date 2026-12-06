@@ -48,8 +48,70 @@ class PlayerRegistryParserTests(unittest.TestCase):
             ["talan lopatic luka", "lopatic luka talan", "luka talan lopatic"],
         )
 
+    def test_unresolved_abbreviation_with_stale_provider_id_fails_closed(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.last_sql = ""
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                self.calls.append((sql, params or ()))
+
+            def fetchone(self):
+                if "SELECT pi.player_id, p.normalized_name" in self.last_sql:
+                    return {"player_id": "stale-player", "normalized_name": "nortey i n"}
+                return None
+
+            def fetchall(self):
+                return []
+
+        cur = Cursor()
+        self.assertIsNone(upsert_player(
+            cur, "Nortey I.N.", provider="efortuna", provider_player_id="ufo:plyr:stale"
+        ))
+        self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
+        self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls))
+
     def test_string_participant(self):
         self.assertEqual(_participant_fields("Player Name"), ("Player Name", None, None))
+
+    def test_upsert_player_locks_rotated_names_and_does_not_create_abbreviations(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.last_sql = ""
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                self.calls.append((sql, params or ()))
+
+            def fetchone(self):
+                if self.last_sql.startswith("INSERT INTO tennis_players"):
+                    return {"id": "canonical-player"}
+                return None
+
+            def fetchall(self):
+                return []
+
+        first = Cursor()
+        self.assertEqual(upsert_player(first, "Isaac Nortey", provider="betfan"), "canonical-player")
+        second = Cursor()
+        self.assertEqual(upsert_player(second, "Nortey Isaac", provider="lvbet"), "canonical-player")
+
+        first_locks = [params[1] for sql, params in first.calls if "pg_advisory_xact_lock" in sql]
+        second_locks = [params[1] for sql, params in second.calls if "pg_advisory_xact_lock" in sql]
+        self.assertEqual(first_locks, ["isaac nortey", "nortey isaac"])
+        self.assertEqual(first_locks, second_locks)
+
+        abbreviated = Cursor()
+        self.assertIsNone(upsert_player(abbreviated, "Nortey I.N.", provider="efortuna"))
+        self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in abbreviated.calls))
+        self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in abbreviated.calls))
 
 
 if __name__ == "__main__":
