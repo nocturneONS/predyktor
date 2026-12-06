@@ -13,6 +13,7 @@ import {
   type TournamentRef,
 } from "./normalization";
 import { syncFixtures } from "./sync";
+import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -276,6 +277,7 @@ async function syncBatch(env: Env, refs: Row[]) {
         outcomes: details.reduce((sum, item) => sum + item.markets.reduce((n, market) => n + market.outcomes.length, 0), 0),
       },
       persistence: totals,
+      market_diagnostics: mergeMarketCatalogueSummaries(synced.map((row) => row.market_diagnostics)),
       elapsed_ms: Date.now() - started,
     };
     console.log(JSON.stringify({ event: "superbet_sync_completed", ...result }));
