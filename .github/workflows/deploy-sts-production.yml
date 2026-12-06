@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "workers/sts/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.sts.production.toml"
       - ".github/workflows/deploy-sts-production.yml"
   workflow_dispatch:
