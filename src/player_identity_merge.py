@@ -217,9 +217,18 @@ def merge_player_identity(
     plan = plan_player_identity_merge(cur, survivor_id, duplicate_id)
     if plan["status"] == "already_merged":
         return plan
-    validate_merge_approval(approval)
     if not apply:
-        return {**plan, "status": "dry_run", "approval_validated": True}
+        approval_validated = False
+        if approval:
+            validate_merge_approval(approval)
+            approval_validated = True
+        return {
+            **plan,
+            "status": "dry_run",
+            "approval_validated": approval_validated,
+            "approval_required_for_apply": True,
+        }
+    validate_merge_approval(approval)
 
     survivor_id = plan["survivor_player_id"]
     duplicate_id = plan["merged_player_id"]
