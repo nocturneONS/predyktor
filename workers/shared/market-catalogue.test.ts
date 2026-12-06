@@ -23,8 +23,10 @@ describe("approved odds market catalogue", () => {
   });
 
   it("allows only total sets lines 2.5, 3.5 and 4.5", () => {
-    for (const line of ["2.5", "3.5", "4.5"]) {
-      expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line }, outcomes: [{ name: "Over" }, { name: "Under" }] })).toBe("total_sets");
+    expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line: "2.5" }, outcomes: [{ name: "Over" }, { name: "Under" }] })).toBe("total_sets");
+    for (const line of ["3.5", "4.5"]) {
+      expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line }, outcomes: [{ name: "Over" }, { name: "Under" }] })).toBeNull();
+      expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line }, outcomes: [{ name: "Over" }, { name: "Under" }] }, { bestOf: 5 })).toBe("total_sets");
     }
     expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line: "1.5" }, outcomes: [{ name: "Over" }, { name: "Under" }] })).toBeNull();
     expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line: "2.5" }, outcomes: [{ name: "Over" }] })).toBeNull();
