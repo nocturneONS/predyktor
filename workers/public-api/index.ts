@@ -66,6 +66,11 @@ function normalizePlayerName(value: unknown): string {
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
+/** Superbet's match-winner selections are labelled "<player> wygra", not just "<player>". */
+export function normalizeSuperbetWinnerOutcomeName(value: unknown): string {
+  return normalizePlayerName(value).replace(/\s+wygra\s*$/, "").trim();
+}
+
 function sameCanonicalPlayer(observedName: unknown, canonicalName: unknown): boolean {
   const observed = normalizePlayerName(observedName).split(" ").filter(Boolean);
   const canonical = normalizePlayerName(canonicalName).split(" ").filter(Boolean);
@@ -305,7 +310,7 @@ export default {
                 COALESCE(btrim(split_part(ep.raw_payload->>'event_name', '·', 1)), '') AS home_player,
                 COALESCE(btrim(split_part(ep.raw_payload->>'event_name', '·', 2)), '') AS away_player,
                 COALESCE(e.tournament_name, '') AS tournament_name,
-               COALESCE(e.competition_label, '') AS competition_label,
+                COALESCE(e.competition_label, '') AS competition_label,
                 m.id AS market_id,
                 ROW_NUMBER() OVER (
                     PARTITION BY e.id
@@ -340,8 +345,7 @@ export default {
               c.competition_label,
               jsonb_object_agg(
                   CASE
-                      WHEN c.home_player <> ''
-                       AND strpos(lower(trim(o.outcome_name)), lower(trim(c.home_player))) > 0 THEN '1'
+                      WHEN regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '') = lower(trim(c.home_player)) THEN '1'
                       ELSE '2'
                   END,
                   jsonb_build_object(
@@ -378,12 +382,12 @@ export default {
             AND c.away_player <> ''
             AND o.display_status = '1'
             AND o.odds > 1
-            AND lower(trim(o.outcome_name)) IN (
+            AND regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '') IN (
                 lower(trim(c.home_player)),
                 lower(trim(c.away_player))
             )
           GROUP BY c.event_id, c.event_start, c.home_player, c.away_player, c.tournament_name, c.competition_label
-          HAVING COUNT(DISTINCT lower(trim(o.outcome_name))) = 2
+          HAVING COUNT(DISTINCT regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '')) = 2
           ORDER BY c.event_start
           LIMIT 500
         `,
@@ -445,7 +449,7 @@ export default {
                 lower(trim(ep.raw_payload->>'away'))
             )
           GROUP BY e.id, e.scheduled_at, ep.raw_payload, e.tournament_name
-          HAVING COUNT(DISTINCT lower(trim(o.outcome_name))) = 2
+          HAVING COUNT(DISTINCT o.outcome_name) = 2
           ORDER BY e.scheduled_at
           LIMIT 500
         `,
@@ -509,7 +513,7 @@ export default {
               lower(trim(ep.raw_payload->'participants'->1->>'name'))
           )
         GROUP BY e.id, e.scheduled_at, ep.raw_payload, e.tournament_name
-        HAVING COUNT(DISTINCT lower(trim(o.outcome_name))) = 2
+        HAVING COUNT(DISTINCT o.outcome_name) = 2
         ORDER BY e.scheduled_at
         LIMIT 500
       `.catch((error) => {
@@ -558,7 +562,7 @@ export default {
               lower(trim(ep.raw_payload->'A'->>'n'))
           )
         GROUP BY e.id, e.scheduled_at, ep.raw_payload, e.tournament_name
-        HAVING COUNT(DISTINCT lower(trim(o.outcome_name))) = 2
+        HAVING COUNT(DISTINCT o.outcome_name) = 2
         ORDER BY e.scheduled_at
         LIMIT 500
       `.catch((error) => {
