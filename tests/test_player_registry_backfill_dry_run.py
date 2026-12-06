@@ -240,6 +240,7 @@ def test_merge_candidate_evidence_report_never_auto_approves(tmp_path):
     assert item["duplicate_profile"]["upcoming_events"][0]["opponent"] == "Moerani Bouzige"
     assert item["cross_provider_event_correlation_count"] == 1
     assert item["cross_provider_event_correlations"][0]["shared_opponent_player_id"] == "p3"
+    assert item["manual_review_recommendation"].startswith("Verify official player profile")
     assert item["missing_biographical_fields"] == [
         "birth_date", "country_code", "handedness", "height_cm"
     ]
