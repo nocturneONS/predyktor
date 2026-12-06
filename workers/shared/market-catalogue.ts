@@ -167,15 +167,19 @@ export function marketCatalogueOptionsForFixture(
   return options;
 }
 
+function outcomeLineValue(outcome: MarketOutcomeLike): string | null {
+  const label = String(outcome.name ?? outcome.outcome_name ?? outcome.outcomeName ?? outcome.longName ?? "");
+  const match = label.match(/(?:^|[^0-9])(\\d{1,2}\\.\\d+)(?:$|[^0-9])/);
+  return match?.[1] ?? null;
+}
 function totalGamesLineValue(market: MarketLike): string | null {
   const direct = lineValue(market);
   if (direct) return direct;
-  for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
-    const label = String(outcome.name ?? outcome.outcome_name ?? outcome.outcomeName ?? outcome.longName ?? "");
-    const match = label.match(/(?:^|[^0-9])(\d{1,2}(?:\.\d+)?)(?:$|[^0-9])/);
-    if (match) return match[1];
-  }
-  return null;
+  const pair = overUnderPair(market);
+  if (!pair) return null;
+  const overLine = outcomeLineValue(pair.over);
+  const underLine = outcomeLineValue(pair.under);
+  return overLine && overLine === underLine ? overLine : null;
 }
 function overUnderPair(market: MarketLike): { over: MarketOutcomeLike; under: MarketOutcomeLike } | null {
   const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
@@ -202,7 +206,13 @@ function hasValidTotalGamesPair(market: MarketLike, minOdds: number, maxOdds: nu
   if (!pair) return false;
   const overOdds = odds(pair.over);
   const underOdds = odds(pair.under);
-  return overOdds !== null && underOdds !== null
+  const marketLine = lineValue(market);
+  const overLine = outcomeLineValue(pair.over);
+  const underLine = outcomeLineValue(pair.under);
+  const sameLine = marketLine
+    ? (!overLine || overLine === marketLine) && (!underLine || underLine === marketLine)
+    : Boolean(overLine && overLine === underLine);
+  return sameLine && overOdds !== null && underOdds !== null
     && overOdds >= minOdds && overOdds <= maxOdds
     && underOdds >= minOdds && underOdds <= maxOdds;
 }
