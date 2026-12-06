@@ -124,6 +124,19 @@ describe("approved odds market catalogue", () => {
 
 
 
+
+  it("recognizes standalone Polish match-winner markets used by Betfan and Superbet", () => {
+    const market = {
+      name: "Zwycięzca",
+      outcomes: [
+        { name: "Roberto Carballes Baena wygra", odds: 1.65 },
+        { name: "Yannik Kelm wygra", odds: 2.2 },
+      ],
+    };
+    expect(classifyApprovedMarket(market)).toBe("match_winner");
+    expect(filterApprovedMarkets([market])).toEqual([market]);
+  });
+
   it("supports provider aliases for Total Sets without confusing Total Games", () => {
     const pair = [{ name: "Over 2.5" }, { name: "Under 2.5" }];
     for (const name of ["Total Number of Sets", "Sets Over/Under", "Total Sets"]) {
