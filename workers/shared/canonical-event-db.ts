@@ -107,7 +107,7 @@ function opponentNameMatches(sourceName: unknown, candidateName: unknown): boole
   return overlap >= 2 && overlap / Math.max(source.length, candidate.length) >= 0.5;
 }
 
-export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "one_player_context" | "created" }> {
+export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "one_player_context" | "created" }> {
   const knownPlayers = input.playerIds.filter((id): id is string => Boolean(id));
   if (!knownPlayers.length || new Set(knownPlayers).size !== knownPlayers.length) {
     throw new Error("canonical_event_requires_at_least_one_distinct_player");
@@ -125,7 +125,9 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   const [playerA, playerB] = [...knownPlayers].sort();
 
   const linked = await client.query(
-    `SELECT e.id,e.player_a_id,e.player_b_id
+    `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
+            EXISTS(SELECT 1 FROM tennis_event_provider_ids other
+                   WHERE other.event_id=e.id AND other.provider<>p.provider) AS has_other_provider_links
      FROM tennis_event_provider_ids p JOIN tennis_events e ON e.id=p.event_id
      WHERE p.provider=$1 AND p.provider_event_id=$2`,
     [input.provider, input.providerEventId],
@@ -135,6 +137,57 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     const pair = [String(row.player_a_id), String(row.player_b_id)];
     if (!knownPlayers.every(id => pair.includes(id))) {
       throw new Error("provider_event_identity_conflict: existing provider ID is linked to a different player");
+    }
+
+    // Existing mappings normally remain authoritative. The exception is a
+    // provider-only event outside the narrow window: it may be re-homed when
+    // one already-shared canonical event has the exact same player pair,
+    // compatible tournament and category within four hours.
+    const linkedTime = new Date(row.scheduled_at).getTime();
+    if (knownPlayers.length === 2 && !row.has_other_provider_links) {
+      const alternatives = await client.query(
+        `SELECT e.id,e.scheduled_at,e.tournament_name,e.competition_label
+         FROM tennis_events e
+         WHERE e.id<>$3
+           AND ((e.player_a_id=$1 AND e.player_b_id=$2) OR (e.player_a_id=$2 AND e.player_b_id=$1))
+           AND e.scheduled_at BETWEEN $4::timestamptz-interval '${EVENT_MATCH_FALLBACK_WINDOW_HOURS} hours'
+                                  AND $4::timestamptz+interval '${EVENT_MATCH_FALLBACK_WINDOW_HOURS} hours'
+           AND EXISTS(SELECT 1 FROM tennis_event_provider_ids other
+                      WHERE other.event_id=e.id AND other.provider<>$5)
+         ORDER BY abs(extract(epoch FROM (e.scheduled_at-$4::timestamptz)))`,
+        [playerA, playerB, String(row.id), input.scheduledAt, input.provider],
+      );
+      const compatible = alternatives.rows.filter((candidate: Row) => {
+        const candidateTime = new Date(candidate.scheduled_at).getTime();
+        if (Number.isFinite(linkedTime) && Number.isFinite(candidateTime) &&
+            Math.abs(candidateTime - linkedTime) <= EVENT_MATCH_WINDOW_MINUTES * 60_000) return false;
+        if (!input.tournamentName || !candidate.tournament_name ||
+            !tournamentCompatible(input.tournamentName, String(candidate.tournament_name))) return false;
+        if (input.competitionLabel && candidate.competition_label) {
+          const incomingFamily = categoryFamily(input.competitionLabel);
+          const existingFamily = categoryFamily(String(candidate.competition_label));
+          if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
+        }
+        return true;
+      });
+      if (compatible.length > 1) {
+        throw new Error("canonical_event_ambiguous_extended_time_relink: multiple shared events match the existing provider mapping");
+      }
+      if (compatible.length === 1) {
+        const targetEventId = String(compatible[0].id);
+        const collision = await client.query(
+          "SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3",
+          [targetEventId, input.provider, input.providerEventId],
+        );
+        if (collision.rowCount) {
+          throw new Error("canonical_event_extended_time_provider_collision: target event already has another event from this provider");
+        }
+        await client.query(
+          "UPDATE tennis_event_provider_ids SET event_id=$1,mapping_method='two_player_pair_extended_time_relinked',confidence=0.9 WHERE provider=$2 AND provider_event_id=$3",
+          [targetEventId, input.provider, input.providerEventId],
+        );
+        return { eventId: targetEventId, method: "two_player_pair_extended_time_relinked" };
+      }
     }
     return { eventId: String(row.id), method: "provider_id" };
   }
