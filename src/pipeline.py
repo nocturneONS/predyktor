@@ -98,6 +98,91 @@ def resolve_player(index: dict[str, set[str]], name: str) -> str | None:
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
+def build_canonical_archive_player_index_from_rows(
+    rows: list[dict],
+    indexes: dict[str, dict[str, set[str]]],
+) -> dict[str, dict[str, str]]:
+    """Resolve canonical registry players to archive IDs using provider IDs or unique confirmed aliases.
+
+    A provider archive ID is authoritative. When it is absent, only a confirmed
+    registry alias that maps to exactly one ID in the relevant tour archive may
+    be used. Ambiguous aliases fail closed; no fuzzy or token-similarity matching
+    is performed here.
+    """
+    result: dict[str, dict[str, str]] = {}
+    for tour, index in indexes.items():
+        archive_ids = {player_id for candidates in index.values() for player_id in candidates}
+        direct_ids: dict[str, set[str]] = defaultdict(set)
+        alias_ids: dict[str, set[str]] = defaultdict(set)
+
+        for row in rows:
+            canonical_id = str(row.get("canonical_player_id") or "").strip()
+            if not canonical_id:
+                continue
+            archive_id = str(row.get("archive_player_id") or "").strip()
+            if archive_id and archive_id in archive_ids:
+                direct_ids[canonical_id].add(archive_id)
+
+            for alias in (row.get("normalized_name"), row.get("normalized_alias")):
+                key = normalize_name(alias)
+                if key:
+                    alias_ids[canonical_id].update(index.get(key, set()))
+
+        resolved: dict[str, str] = {}
+        for canonical_id in set(direct_ids) | set(alias_ids):
+            authoritative = direct_ids.get(canonical_id, set())
+            if len(authoritative) == 1:
+                resolved[canonical_id] = next(iter(authoritative))
+                continue
+            if authoritative:
+                # Conflicting archive IDs attached to one canonical profile.
+                continue
+            candidates = alias_ids.get(canonical_id, set())
+            if len(candidates) == 1:
+                resolved[canonical_id] = next(iter(candidates))
+        result[tour] = resolved
+    return result
+
+
+def build_canonical_archive_player_index(
+    conn,
+    indexes: dict[str, dict[str, set[str]]],
+) -> dict[str, dict[str, str]]:
+    """Build the active-event canonical UUID -> model archive ID bridge from Neon."""
+    sql = """
+        SELECT
+            p.id::text AS canonical_player_id,
+            p.normalized_name,
+            pi.provider_player_id AS archive_player_id,
+            a.normalized_alias
+        FROM tennis_players p
+        LEFT JOIN tennis_player_provider_ids pi
+          ON pi.player_id = p.id AND pi.provider = 'predyktor_archive'
+        LEFT JOIN tennis_player_aliases a
+          ON a.player_id = p.id
+         AND a.status = 'confirmed'
+         AND COALESCE(a.confidence, 0) >= 0.90
+        WHERE (pi.id IS NOT NULL OR a.id IS NOT NULL)
+          AND COALESCE(p.metadata->>'provisional_identity', 'false') <> 'true'
+          AND EXISTS (
+              SELECT 1
+              FROM tennis_events e
+              WHERE e.scheduled_at > now()
+                AND lower(COALESCE(e.status, '')) IN ('scheduled', 'upcoming', 'not_started', 'prematch')
+                AND (e.player_a_id = p.id OR e.player_b_id = p.id)
+          )
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql)
+        rows = cur.fetchall()
+    resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+    LOG.info(
+        "Canonical archive identity bridge: %s",
+        {tour: len(players) for tour, players in resolved.items()},
+    )
+    return resolved
+
+
 _SURFACE_INDEX: dict[str, dict[str, set[str]]] = {}
 
 def resolve_surface(match: dict, tour: str, league: str) -> str | None:
@@ -248,12 +333,14 @@ def ensure_schema(conn) -> None:
 
 def create_predictions(conn, indexes: dict[str, dict[str, set[str]]]) -> dict:
     """Create one prediction per canonical NeonDB event using immutable first odds."""
+    canonical_archive_ids = build_canonical_archive_player_index(conn, indexes)
     return create_predictions_from_neondb(
         conn,
         indexes,
         classify_match=classify_match,
         resolve_surface=resolve_surface,
         resolve_player=resolve_player,
+        canonical_archive_ids=canonical_archive_ids,
         now=utc_now(),
     )
 
