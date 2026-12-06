@@ -42,7 +42,7 @@
         "handedness": "left"
       },
       "external_profile_crosscheck_status": "candidate_cross_reference_only",
-      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge.",
+      "verification_limit": "Independent biographical evidence is not a prerequisite under the user's explicit approval of the exact full-name token-order rule; all SQL identity and structural conflict guards remain mandatory.",
       "archive_resolution": {
         "status": "already_linked",
         "method": "provider_id"
@@ -50,7 +50,9 @@
       "canonical_profile_role": "survivor_selected_by_archive_namespace_then_created_at",
       "duplicate_profile_role": "merged_tombstone",
       "automatic_merge_allowed": true,
-      "merge_rule": "exact_full_name_token_set_v1"
+      "merge_rule": "exact_full_name_token_set_v1",
+      "review_status": "approved_by_user_authorized_exact_name_rule",
+      "manual_review_recommendation": "Eligible for automatic merge under exact_full_name_token_set_v1 after migration and the SQL preflight."
     },
     {
       "archive_player_id": "S0RI",
@@ -70,7 +72,7 @@
         "handedness": "right"
       },
       "external_profile_crosscheck_status": "candidate_cross_reference_only",
-      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge.",
+      "verification_limit": "Independent biographical evidence is not a prerequisite under the user's explicit approval of the exact full-name token-order rule; all SQL identity and structural conflict guards remain mandatory.",
       "archive_resolution": {
         "status": "already_linked",
         "method": "provider_id"
@@ -78,7 +80,9 @@
       "canonical_profile_role": "survivor_selected_by_archive_namespace_then_created_at",
       "duplicate_profile_role": "merged_tombstone",
       "automatic_merge_allowed": true,
-      "merge_rule": "exact_full_name_token_set_v1"
+      "merge_rule": "exact_full_name_token_set_v1",
+      "review_status": "approved_by_user_authorized_exact_name_rule",
+      "manual_review_recommendation": "Eligible for automatic merge under exact_full_name_token_set_v1 after migration and the SQL preflight."
     },
     {
       "archive_player_id": "R0H6",
@@ -98,7 +102,7 @@
         "handedness": "right"
       },
       "external_profile_crosscheck_status": "candidate_cross_reference_only",
-      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge.",
+      "verification_limit": "Independent biographical evidence is not a prerequisite under the user's explicit approval of the exact full-name token-order rule; all SQL identity and structural conflict guards remain mandatory.",
       "archive_resolution": {
         "status": "would_link",
         "method": "confirmed_alias"
@@ -106,7 +110,9 @@
       "canonical_profile_role": "survivor_selected_by_archive_namespace_then_created_at",
       "duplicate_profile_role": "merged_tombstone",
       "automatic_merge_allowed": true,
-      "merge_rule": "exact_full_name_token_set_v1"
+      "merge_rule": "exact_full_name_token_set_v1",
+      "review_status": "approved_by_user_authorized_exact_name_rule",
+      "manual_review_recommendation": "Eligible for automatic merge under exact_full_name_token_set_v1 after migration and the SQL preflight."
     },
     {
       "archive_player_id": "L0N0",
@@ -126,7 +132,7 @@
         "handedness": "not_reported"
       },
       "external_profile_crosscheck_status": "candidate_cross_reference_only",
-      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge.",
+      "verification_limit": "Independent biographical evidence is not a prerequisite under the user's explicit approval of the exact full-name token-order rule; all SQL identity and structural conflict guards remain mandatory.",
       "archive_resolution": {
         "status": "would_link",
         "method": "confirmed_alias"
@@ -134,7 +140,9 @@
       "canonical_profile_role": "survivor_selected_by_archive_namespace_then_created_at",
       "duplicate_profile_role": "merged_tombstone",
       "automatic_merge_allowed": true,
-      "merge_rule": "exact_full_name_token_set_v1"
+      "merge_rule": "exact_full_name_token_set_v1",
+      "review_status": "approved_by_user_authorized_exact_name_rule",
+      "manual_review_recommendation": "Eligible for automatic merge under exact_full_name_token_set_v1 after migration and the SQL preflight."
     }
   ],
   "approval_scope": {
