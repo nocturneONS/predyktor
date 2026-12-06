@@ -198,7 +198,6 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
     name = item["name"]
     normalized = normalize_name(name)
     players_by_id = snapshot["player_by_id"]
-    provider_by_id = snapshot["provider_by_id"]
     aliases_by_player = snapshot["aliases_by_player"]
 
     direct = sorted(snapshot["archive_id_to_players"].get(archive_id, set()))
@@ -218,7 +217,7 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
         initial, surname = initial_key
         for player in snapshot["players"]:
             parts = normalize_name(player.get("normalized_name") or "").split()
-            if len(parts) >= 2 and " ".join(parts[-1:]) == surname and parts[0][:1] == initial:
+            if len(parts) >= 2 and parts[-1] == surname and parts[0][:1] == initial:
                 candidates.add(player["id"])
         if len(candidates) == 1:
             player_id = next(iter(candidates))
@@ -419,7 +418,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
     for event in snapshot["active_events"]:
         a = result_by_id.get(event.get("player_a_id"))
         b = result_by_id.get(event.get("player_b_id"))
-        if (a and a["status"] != "resolved") or (b and b["status"] != "resolved"):
+        if not a or not b or a["status"] != "resolved" or b["status"] != "resolved":
             missing_events.append({
                 "event_id": event["event_id"],
                 "scheduled_at": event["scheduled_at"],
@@ -463,6 +462,11 @@ def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: 
         "generated_at": datetime.now().astimezone().isoformat(),
         "mode": "read_only_dry_run",
         "database_mutations": False,
+        "interpretation": {
+            "ambiguous": "The existing upsert path creates a separate provisional identity and a pending review record; it does not merge candidate profiles.",
+            "unresolved": "Abbreviated names without a unique candidate are skipped by the existing upsert path.",
+            "would_create": "The existing upsert path would create a new canonical player profile.",
+        },
         "archive_backfill": archive_report,
         "active_event_coverage": active_report,
     }
