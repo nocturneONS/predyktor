@@ -9,7 +9,7 @@ type Row = Record<string, any>;
 function competitionLabel(value: string | null): string {
   const name = String(value ?? "").toLowerCase();
   if (name.includes("challenger")) return "CHALLENGER";
-  if (name.includes("wta 125") || name.includes("125")) return "WTA_125";
+  if (/\\bwta[\\s-]*125x?\\b/.test(name)) return "WTA_125";
   if (name.startsWith("wta") || name.includes(" wta ")) return "WTA";
   if (name.startsWith("atp") || name.includes(" atp ")) return "ATP";
   if (name.includes("itf")) return "ITF";
