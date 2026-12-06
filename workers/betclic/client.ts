@@ -156,28 +156,37 @@ export async function collectPagedMatches<T extends { id: string }>(
   fetchPage: (offset: number) => Promise<{ matches: T[]; total: number | null }>,
   pageSize = PAGE_SIZE,
   maxPages = MAX_PAGES,
-): Promise<{ matches: T[]; pages: number; sourceTotal: number | null; rawMatchCount: number }> {
+  startOffset = 0,
+  allowPartial = false,
+): Promise<{ matches: T[]; pages: number; sourceTotal: number | null; rawMatchCount: number; hasMore: boolean; nextOffset: number }> {
+  if (!Number.isInteger(startOffset) || startOffset < 0 || startOffset % pageSize !== 0) {
+    throw new Error("Betclic page offset must be a non-negative multiple of page size");
+  }
   const collected = new Map<string, T>();
   let sourceTotal: number | null = null;
   let pages = 0;
   let lastPageCount = 0;
   for (let page = 0; page < maxPages; page++) {
-    const result = await fetchPage(page * pageSize);
+    const result = await fetchPage(startOffset + page * pageSize);
     pages++;
     if (result.total !== null) sourceTotal = result.total;
     lastPageCount = result.matches.length;
     for (const match of result.matches) collected.set(match.id, match);
     if (!result.matches.length || result.matches.length < pageSize ||
-        (sourceTotal !== null && collected.size >= sourceTotal)) break;
+        (sourceTotal !== null && startOffset + collected.size >= sourceTotal)) break;
   }
-  if (pages === maxPages && lastPageCount === pageSize && (sourceTotal === null || collected.size < sourceTotal)) {
-    throw new Error(`Betclic discovery pagination cap reached (${pages} pages, ${collected.size}/${sourceTotal} matches); refusing a partial catalogue`);
+  const hasMore = pages === maxPages && lastPageCount === pageSize
+    && (sourceTotal === null || startOffset + collected.size < sourceTotal);
+  if (hasMore && !allowPartial) {
+    throw new Error(`Betclic discovery pagination cap reached (${pages} pages, ${startOffset + collected.size}/${sourceTotal} matches); refusing a partial catalogue`);
   }
   return {
     matches: [...collected.values()],
     pages,
     sourceTotal,
     rawMatchCount: collected.size,
+    hasMore,
+    nextOffset: startOffset + pages * pageSize,
   };
 }
 
@@ -185,11 +194,12 @@ export async function discoverMatches(
   env: BetclicEnv,
   horizonHours = 168,
   includePast = false,
-): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number }> {
+  pageOffset = 0,
+): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number; hasMore: boolean; nextOffset: number }> {
   if (!Number.isInteger(horizonHours) || horizonHours < 1 || horizonHours > 168) {
     throw new Error("horizon_hours must be an integer from 1 to 168");
   }
-  const collected = await collectPagedMatches((offset) => getMatchesPage(env, offset));
+  const collected = await collectPagedMatches((offset) => getMatchesPage(env, offset), PAGE_SIZE, MAX_PAGES, pageOffset, true);
   const allMatches = collected.matches.sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
   const allowedTourMatches = allMatches.filter(isAllowedTour);
   return {
