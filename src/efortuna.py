@@ -39,7 +39,7 @@ def _normalize_event_text(value: object) -> str:
 
 def _tournament_tokens(value: object) -> set[str]:
     normalized = _normalize_event_text(value)
-    normalized = re.sub(r"\\bfrench open\\b", "roland garros", normalized)
+    normalized = re.sub(r"\bfrench open\b", "roland garros", normalized)
     return {
         token for token in normalized.split()
         if len(token) > 1 and token not in _EVENT_IGNORED_TOURNAMENT_TOKENS
