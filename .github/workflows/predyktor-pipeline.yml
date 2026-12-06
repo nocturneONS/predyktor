@@ -1,6 +1,11 @@
 name: PREDYKTOR production pipeline
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - db/schema.sql
   schedule:
     - cron: "0 0,12 * * *"
   workflow_dispatch:
