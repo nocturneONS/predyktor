@@ -130,14 +130,120 @@ def connect_db():
     return psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30)
 
 
+def split_sql_statements(script: str) -> list[str]:
+    """Split SQL at top-level semicolons without breaking dollar-quoted functions."""
+    statements: list[str] = []
+    current: list[str] = []
+    index = 0
+    single_quoted = False
+    double_quoted = False
+    line_comment = False
+    block_depth = 0
+    dollar_tag: str | None = None
+
+    while index < len(script):
+        if line_comment:
+            char = script[index]
+            current.append(char)
+            index += 1
+            if char == "\n":
+                line_comment = False
+            continue
+        if block_depth:
+            if script.startswith("/*", index):
+                current.append("/*")
+                index += 2
+                block_depth += 1
+            elif script.startswith("*/", index):
+                current.append("*/")
+                index += 2
+                block_depth -= 1
+            else:
+                current.append(script[index])
+                index += 1
+            continue
+        if dollar_tag:
+            if script.startswith(dollar_tag, index):
+                current.append(dollar_tag)
+                index += len(dollar_tag)
+                dollar_tag = None
+            else:
+                current.append(script[index])
+                index += 1
+            continue
+
+        char = script[index]
+        next_char = script[index + 1] if index + 1 < len(script) else ""
+        if single_quoted:
+            current.append(char)
+            index += 1
+            if char == "'" and next_char == "'":
+                current.append(next_char)
+                index += 1
+            elif char == "'":
+                single_quoted = False
+            continue
+        if double_quoted:
+            current.append(char)
+            index += 1
+            if char == '"' and next_char == '"':
+                current.append(next_char)
+                index += 1
+            elif char == '"':
+                double_quoted = False
+            continue
+
+        if char == "-" and next_char == "-":
+            current.append("--")
+            index += 2
+            line_comment = True
+            continue
+        if char == "/" and next_char == "*":
+            current.append("/*")
+            index += 2
+            block_depth = 1
+            continue
+        if char == "'":
+            current.append(char)
+            index += 1
+            single_quoted = True
+            continue
+        if char == '"':
+            current.append(char)
+            index += 1
+            double_quoted = True
+            continue
+        if char == "$":
+            match = re.match(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$", script[index:])
+            if match:
+                dollar_tag = match.group(0)
+                current.append(dollar_tag)
+                index += len(dollar_tag)
+                continue
+        if char == ";":
+            statement = "".join(current).strip()
+            if statement:
+                statements.append(statement)
+            current = []
+            index += 1
+            continue
+        current.append(char)
+        index += 1
+
+    tail = "".join(current).strip()
+    if tail:
+        statements.append(tail)
+    return statements
+
+
 def ensure_schema(conn) -> None:
     schema = ROOT / "db" / "schema.sql"
     if not schema.exists():
         raise RuntimeError("db/schema.sql is missing")
+    statements = split_sql_statements(schema.read_text(encoding="utf-8"))
     with conn.cursor() as cur:
-        for statement in schema.read_text(encoding="utf-8").split(";"):
-            if statement.strip():
-                cur.execute(statement)
+        for statement in statements:
+            cur.execute(statement)
 
 
 def create_predictions(conn, indexes: dict[str, dict[str, set[str]]]) -> dict:
