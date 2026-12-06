@@ -88,7 +88,7 @@ def _initial_surname_candidates(cur, name: str) -> list[str]:
     full_tokens = surname.split()
     cur.execute(
         """SELECT id, normalized_name FROM tennis_players
-           WHERE merged_into_player_id IS NULL
+           WHERE to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
              AND ARRAY(
                SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
                ORDER BY token
@@ -154,7 +154,7 @@ def upsert_player(
                FROM tennis_player_provider_ids pi
                JOIN tennis_players p ON p.id=pi.player_id
                WHERE pi.provider=%s AND pi.provider_player_id=%s
-                 AND p.merged_into_player_id IS NULL""",
+                 AND to_jsonb(p)->>'merged_into_player_id' IS NULL""",
             (provider, str(provider_player_id)),
         )
         row = cur.fetchone()
@@ -179,7 +179,7 @@ def upsert_player(
         if signature:
             cur.execute(
                 """SELECT id FROM tennis_players
-                   WHERE merged_into_player_id IS NULL
+                   WHERE to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
                      AND ARRAY(
                        SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
                        ORDER BY token
@@ -209,7 +209,7 @@ def upsert_player(
                 """SELECT DISTINCT a.player_id FROM tennis_player_aliases a
                    JOIN tennis_players p ON p.id=a.player_id
                    WHERE a.normalized_alias=%s AND a.status='confirmed'
-                     AND p.merged_into_player_id IS NULL
+                     AND to_jsonb(p)->>'merged_into_player_id' IS NULL
                      AND NOT EXISTS (
                        SELECT 1 FROM unnest(string_to_array(p.normalized_name,' ')) AS tokens(token)
                        WHERE length(token)=1
@@ -228,7 +228,7 @@ def upsert_player(
         cur.execute(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
-                 AND merged_into_player_id IS NULL
+                 AND to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
                  AND NOT EXISTS (
                    SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
@@ -249,7 +249,7 @@ def upsert_player(
                    SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
                  )
-                 AND merged_into_player_id IS NULL
+                 AND to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
                  AND metadata->>'source'=%s
                  AND metadata->>'provisional_identity'='true'
                ORDER BY created_at LIMIT 1""",
