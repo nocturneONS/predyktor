@@ -139,6 +139,7 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
     }
     const provider = String(row.provider);
     const bookmaker = event.bookmakers[provider] ?? (event.bookmakers[provider] = { markets: [] });
+    if (row.provider_market_id == null) continue;
     let market = bookmaker.markets.find((item: any) => item.id === String(row.provider_market_id));
     if (!market) {
       market = {
@@ -164,12 +165,11 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
       });
     }
   }
-  const output = [...events.values()].flatMap((event) => {
-    for (const [provider, bookmaker] of Object.entries(event.bookmakers) as Array<[string, any]>) {
+  const output = [...events.values()].map((event) => {
+    for (const [, bookmaker] of Object.entries(event.bookmakers) as Array<[string, any]>) {
       bookmaker.markets = filterApprovedMarkets(bookmaker.markets, options);
-      if (!bookmaker.markets.length) delete event.bookmakers[provider];
     }
-    return Object.keys(event.bookmakers).length ? [event] : [];
+    return event;
   }).sort((a, b) => new Date(a.event_start).getTime() - new Date(b.event_start).getTime());
 
   return output;
@@ -223,13 +223,13 @@ export default {
           JOIN tennis_players pa ON pa.id = e.player_a_id
           JOIN tennis_players pb ON pb.id = e.player_b_id
           JOIN tennis_event_provider_ids ep ON ep.event_id = e.id
-          JOIN tennis_event_markets m ON m.event_provider_id = ep.id
+          LEFT JOIN tennis_event_markets m ON m.event_provider_id = ep.id
           LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id
           WHERE e.scheduled_at > now()
             AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
             AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
-            AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
+            AND (m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games') OR m.game_id IS NULL)
           UNION ALL
           SELECT
             e.id::text AS event_id,
@@ -260,13 +260,13 @@ export default {
           JOIN tennis_events e ON e.id = ep.event_id
           JOIN tennis_players pa ON pa.id = e.player_a_id
           JOIN tennis_players pb ON pb.id = e.player_b_id
-          JOIN betfan_catalog_markets m ON m.event_id = be.event_id
+          LEFT JOIN betfan_catalog_markets m ON m.event_id = be.event_id
           LEFT JOIN betfan_catalog_outcomes o ON o.game_id = m.game_id
           LEFT JOIN betfan_catalog_odds_current oc ON oc.outcome_id = o.outcome_id
           WHERE e.scheduled_at > now()
             AND e.scheduled_at <= now() + interval '7 days'
             AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
-            AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
+            AND (m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games') OR m.provider_market_id IS NULL)
           ORDER BY event_start, provider, market_name, provider_market_id
         `;
         const output = buildOddsCatalogue(rows as Array<Record<string, any>>, marketCatalogueOptionsFromEnv(env));
