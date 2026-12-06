@@ -113,7 +113,7 @@ function compactResult(provider: ProviderName, payload: any): any {
     markets_saved: Number(persistence.markets_saved ?? 0),
     outcomes_saved: Number(persistence.outcomes_saved ?? 0),
     odds_changed: Number(persistence.odds_changed ?? 0),
-    api_errors: Number(payload.market_fetch?.failed ?? Math.max(0, Number(payload.market_fetch?.fixtures_requested ?? 0) - Number(payload.market_fetch?.fixtures_succeeded ?? 0))),
+    api_errors: Number(payload.market_fetch?.failed ?? Math.max(0, Number(payload.market_fetch?.requested ?? payload.market_fetch?.fixtures_requested ?? 0) - Number(payload.market_fetch?.fetched ?? payload.market_fetch?.fixtures_succeeded ?? 0))),
     write_errors: Number(payload.write_errors ?? 0),
     market_diagnostics: payload.market_diagnostics,
     elapsed_ms: payload.elapsed_ms,
@@ -126,7 +126,8 @@ function tourCategoryCounts(events: any[]): Record<string, number> {
   for (const event of events ?? []) {
     const raw = [
       event?.category_name, event?.categoryName, event?.categorySeoName, event?.category,
-      event?.tour, event?.tournament_name, event?.tournamentName,
+      event?.tour, event?.competition_name, event?.competitionName, event?.competition,
+      event?.tournament_name, event?.tournamentName,
     ].filter(Boolean).join(" ").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     if (/\bwta[\s_-]*125x?\b/.test(raw)) counts.eligible_wta125++;
     else if (/challenger/.test(raw)) counts.eligible_challenger++;
@@ -348,7 +349,8 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         return { fixtures: payload.fixtures, discovery: payload.discovery };
       });
       efortuna.discovered = fixtures.fixtures.length;
-      addDiscoveryDiagnostics(efortuna, fixtures.fixtures, {
+      addDiscoveryDiagnostics(efortuna, [], {
+        events_discovered: fixtures.fixtures.length,
         raw_fixtures: Number(fixtures.discovery?.fixturesSeen ?? 0),
         discovery_filters: Number(fixtures.discovery?.catalogues ?? 0),
       });
