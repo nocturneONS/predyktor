@@ -52,10 +52,6 @@ function workflowFor(env: Env, provider: ProviderName): WorkflowBinding {
   };
   return bindings[provider];
 }
-type ProviderStartResult =
-  | { provider: ProviderName; instance_id: string; reused: boolean }
-  | { provider: ProviderName; error: string };
-
 async function startProviderBatch(env: Env, source: string, runKey: string) {
   const id = `odds-batch-${runKey}`;
   try {
