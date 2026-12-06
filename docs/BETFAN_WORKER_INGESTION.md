@@ -28,4 +28,4 @@ Legacy `/sync` and `/postprocess` endpoints have been retired. The old per-predi
 
 ## Orchestration
 
-The central Cloudflare workflow calls `/discover` and then `/odds-sync` in bounded sequential batches. No separate GitHub Actions BETFAN ingestion job or Python ingestion path is used.
+The central Cloudflare workflow calls `/discover` and then `/odds-sync` in bounded sequential batches. No separate GitHub Actions BETFAN ingestion job or Python odds-ingestion path is used. The remaining `scripts/resolve_betfan_alias.py` command is an administrative alias-review tool, not an odds collector.
