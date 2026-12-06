@@ -98,23 +98,42 @@ def resolve_player(index: dict[str, set[str]], name: str) -> str | None:
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
+def exact_name_token_signature(value: object) -> str | None:
+    """Return a sorted, full-token signature; reject initials and one-token names."""
+    tokens = normalize_name(value).split()
+    if len(tokens) < 2 or any(len(token) < 2 for token in tokens):
+        return None
+    return " ".join(sorted(tokens))
+
+
 def build_canonical_archive_player_index_from_rows(
     rows: list[dict],
     indexes: dict[str, dict[str, set[str]]],
 ) -> dict[str, dict[str, str]]:
-    """Resolve canonical registry players to archive IDs using provider IDs or unique confirmed aliases.
+    """Resolve canonical registry players to archive IDs conservatively.
 
-    A provider archive ID is authoritative. When it is absent, only a confirmed
-    registry alias that maps to exactly one ID in the relevant tour archive may
-    be used. Ambiguous aliases fail closed; no fuzzy or token-similarity matching
-    is performed here.
+    Resolution order:
+      1. authoritative provider archive ID;
+      2. unique exact normalized confirmed alias;
+      3. unique exact full-token match independent of token order.
+
+    Token-order matching preserves every token (including duplicates), rejects
+    initials, is tour-scoped, and only resolves a single archive ID. An archive
+    ID already owned by another canonical profile is never assigned again.
+    Competing alias proposals also fail closed.
     """
     result: dict[str, dict[str, str]] = {}
     for tour, index in indexes.items():
         archive_ids = {player_id for candidates in index.values() for player_id in candidates}
+        token_index: dict[str, set[str]] = defaultdict(set)
+        for archive_name, candidates in index.items():
+            signature = exact_name_token_signature(archive_name)
+            if signature:
+                token_index[signature].update(candidates)
+
         direct_ids: dict[str, set[str]] = defaultdict(set)
         alias_ids: dict[str, set[str]] = defaultdict(set)
-
+        token_alias_ids: dict[str, set[str]] = defaultdict(set)
         for row in rows:
             canonical_id = str(row.get("canonical_player_id") or "").strip()
             if not canonical_id:
@@ -127,19 +146,51 @@ def build_canonical_archive_player_index_from_rows(
                 key = normalize_name(alias)
                 if key:
                     alias_ids[canonical_id].update(index.get(key, set()))
+                signature = exact_name_token_signature(alias)
+                if signature:
+                    token_alias_ids[canonical_id].update(token_index.get(signature, set()))
+
+        # Direct IDs are authoritative, but duplicate ownership is a registry conflict.
+        direct_owners: dict[str, set[str]] = defaultdict(set)
+        for canonical_id, candidates in direct_ids.items():
+            if len(candidates) == 1:
+                direct_owners[next(iter(candidates))].add(canonical_id)
 
         resolved: dict[str, str] = {}
-        for canonical_id in set(direct_ids) | set(alias_ids):
-            authoritative = direct_ids.get(canonical_id, set())
-            if len(authoritative) == 1:
-                resolved[canonical_id] = next(iter(authoritative))
-                continue
-            if authoritative:
-                # Conflicting archive IDs attached to one canonical profile.
-                continue
-            candidates = alias_ids.get(canonical_id, set())
+        for canonical_id, candidates in direct_ids.items():
             if len(candidates) == 1:
-                resolved[canonical_id] = next(iter(candidates))
+                archive_id = next(iter(candidates))
+                if len(direct_owners[archive_id]) == 1:
+                    resolved[canonical_id] = archive_id
+
+        # Propose one alias-based ID per profile, preferring ordered exact matches.
+        proposals: dict[str, str] = {}
+        for canonical_id in set(alias_ids) | set(token_alias_ids):
+            if direct_ids.get(canonical_id):
+                continue
+            exact_candidates = alias_ids.get(canonical_id, set())
+            if len(exact_candidates) == 1:
+                proposals[canonical_id] = next(iter(exact_candidates))
+                continue
+            if exact_candidates:
+                continue
+            token_candidates = token_alias_ids.get(canonical_id, set())
+            if len(token_candidates) == 1:
+                proposals[canonical_id] = next(iter(token_candidates))
+
+        proposal_owners: dict[str, set[str]] = defaultdict(set)
+        for canonical_id, archive_id in proposals.items():
+            proposal_owners[archive_id].add(canonical_id)
+
+        for canonical_id, archive_id in proposals.items():
+            # Never duplicate an archive ID already linked to another profile.
+            if direct_owners.get(archive_id) and direct_owners[archive_id] != {canonical_id}:
+                continue
+            # Multiple canonical profiles claiming the same alias candidate are ambiguous.
+            if len(proposal_owners[archive_id]) != 1:
+                continue
+            resolved[canonical_id] = archive_id
+
         result[tour] = resolved
     return result
 

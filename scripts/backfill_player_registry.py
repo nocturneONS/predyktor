@@ -31,6 +31,13 @@ def normalize_name(value: object) -> str:
     text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
 
+def exact_name_token_signature(value: object) -> str | None:
+    """Return a sorted full-token signature; reject initials and one-token names."""
+    tokens = normalize_name(value).split()
+    if len(tokens) < 2 or any(len(token) < 2 for token in tokens):
+        return None
+    return " ".join(sorted(tokens))
+
 
 def _first(record: dict, *keys: str) -> str | None:
     for key in keys:
@@ -341,6 +348,7 @@ def _event_tour(label: str | None) -> str | None:
 def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
     players_by_id = snapshot["player_by_id"]
     provider_by_id = snapshot["provider_by_id"]
+    archive_id_to_players = snapshot["archive_id_to_players"]
     aliases_by_player = snapshot["aliases_by_player"]
     active_players: dict[str, dict] = {}
     for event in snapshot["active_events"]:
@@ -363,47 +371,108 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
     for player_id, active in active_players.items():
         player = players_by_id[player_id]
         metadata = player.get("metadata") or {}
+        status = "missing_archive_mapping"
+        method = "no_unique_archive_id"
+        candidates: set[str] = set()
+
         if str(metadata.get("provisional_identity", "false")).lower() == "true":
-            status, method, candidates = "excluded_provisional", "provisional_identity", set()
+            status, method = "excluded_provisional", "provisional_identity"
         else:
             direct_ids = set(provider_by_id.get(player_id, set()))
             tours = {_event_tour(e.get("competition_label")) for e in active["events"]}
             tours.discard(None)
-            candidates_by_tour = {}
+            selected_direct: set[str] = set()
+            selected_exact: set[str] = set()
+            selected_token: set[str] = set()
+            identity_conflicts: set[str] = set()
+            ambiguous = False
+
+            alias_values = [player.get("normalized_name")]
+            alias_values.extend(
+                a.get("normalized_alias") for a in aliases_by_player.get(player_id, [])
+                if a.get("status") == "confirmed"
+                and a.get("alias_type") == "display_name"
+                and float(a.get("confidence") or 0) >= 0.90
+            )
+
             for tour in tours:
                 index = indexes.get(tour, {})
                 archive_ids = {value for values in index.values() for value in values}
                 direct = direct_ids.intersection(archive_ids)
-                alias_ids: set[str] = set()
-                alias_values = [player.get("normalized_name")]
-                alias_values.extend(
-                    a.get("normalized_alias") for a in aliases_by_player.get(player_id, [])
-                    if a.get("status") == "confirmed"
-                    and a.get("alias_type") == "display_name"
-                    and float(a.get("confidence") or 0) >= 0.90
-                )
+                exact_alias_ids: set[str] = set()
+                token_alias_ids: set[str] = set()
+                token_index: dict[str, set[str]] = defaultdict(set)
+                for archive_name, values in index.items():
+                    signature = exact_name_token_signature(archive_name)
+                    if signature:
+                        token_index[signature].update(values)
                 for alias in alias_values:
                     key = normalize_name(alias)
                     if key:
-                        alias_ids.update(index.get(key, set()))
-                candidates_by_tour[tour] = (direct, alias_ids)
-            chosen = set()
-            conflict = False
-            for direct, aliases in candidates_by_tour.values():
-                if len(direct) == 1:
-                    chosen.update(direct)
-                elif len(direct) > 1:
-                    conflict = True
-                elif len(aliases) == 1:
-                    chosen.update(aliases)
-                elif len(aliases) > 1:
-                    conflict = True
-            if conflict or len(chosen) > 1:
-                status, method, candidates = "ambiguous", "tour_scoped_archive_alias", chosen
-            elif len(chosen) == 1:
-                status, method, candidates = "resolved", "direct_or_confirmed_alias", chosen
-            else:
-                status, method, candidates = "missing_archive_mapping", "no_unique_archive_id", set()
+                        exact_alias_ids.update(index.get(key, set()))
+                    signature = exact_name_token_signature(alias)
+                    if signature:
+                        token_alias_ids.update(token_index.get(signature, set()))
+
+                if direct:
+                    if len(direct) != 1:
+                        ambiguous = True
+                        candidates.update(direct)
+                        continue
+                    archive_id = next(iter(direct))
+                    owners = archive_id_to_players.get(archive_id, set())
+                    if owners and owners != {player_id}:
+                        identity_conflicts.add(archive_id)
+                    else:
+                        selected_direct.add(archive_id)
+                    continue
+
+                if exact_alias_ids:
+                    if len(exact_alias_ids) != 1:
+                        ambiguous = True
+                        candidates.update(exact_alias_ids)
+                        continue
+                    archive_id = next(iter(exact_alias_ids))
+                    owners = archive_id_to_players.get(archive_id, set())
+                    if owners and owners != {player_id}:
+                        identity_conflicts.add(archive_id)
+                    else:
+                        selected_exact.add(archive_id)
+                    continue
+
+                if token_alias_ids:
+                    if len(token_alias_ids) != 1:
+                        ambiguous = True
+                        candidates.update(token_alias_ids)
+                        continue
+                    archive_id = next(iter(token_alias_ids))
+                    owners = archive_id_to_players.get(archive_id, set())
+                    if owners and owners != {player_id}:
+                        identity_conflicts.add(archive_id)
+                    else:
+                        selected_token.add(archive_id)
+
+            selected = selected_direct | selected_exact | selected_token
+            if identity_conflicts:
+                status, method, candidates = (
+                    "identity_conflict",
+                    "archive_id_claimed_by_other_canonical_profile",
+                    identity_conflicts,
+                )
+            elif ambiguous or len(selected) > 1:
+                status, method = "ambiguous", "tour_scoped_archive_alias"
+                candidates.update(selected)
+            elif len(selected) == 1:
+                status = "resolved"
+                if selected_direct:
+                    method = "direct_provider_id"
+                elif selected_exact:
+                    method = "exact_confirmed_alias"
+                else:
+                    method = "exact_token_order_alias"
+                candidates = selected
+            elif not ambiguous:
+                status, method = "missing_archive_mapping", "no_unique_archive_id"
 
         player_results.append({
             **active,
@@ -411,6 +480,20 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
             "method": method,
             "candidate_archive_ids": sorted(candidates),
         })
+
+    # Two canonical profiles must not resolve to the same archive ID through aliases.
+    alias_owners: dict[str, set[str]] = defaultdict(set)
+    for player in player_results:
+        if player["status"] == "resolved" and player["method"] != "direct_provider_id":
+            for archive_id in player["candidate_archive_ids"]:
+                alias_owners[archive_id].add(player["player_id"])
+    for player in player_results:
+        if player["status"] != "resolved" or player["method"] == "direct_provider_id":
+            continue
+        archive_id = player["candidate_archive_ids"][0]
+        if len(alias_owners[archive_id]) > 1:
+            player["status"] = "ambiguous"
+            player["method"] = "duplicate_canonical_alias_claim"
 
     result_by_id = {p["player_id"]: p for p in player_results}
     missing = [p for p in player_results if p["status"] != "resolved"]
