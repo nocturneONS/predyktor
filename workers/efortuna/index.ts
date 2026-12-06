@@ -168,7 +168,7 @@ async function discover(env: Env, timeFilters: string[]) {
         filterStats.fixtures_seen++;
         stats.categories[category].fixtures_seen++;
         if (!fixture.id || fixture.kind !== "PREMATCH" || fixture.status !== "ACTIVE" ||
-            fixture.hasMarkets !== true || !isSinglesFixture(fixture)) {
+            !isSinglesFixture(fixture)) {
           stats.fixturesSkipped++;
           continue;
         }
