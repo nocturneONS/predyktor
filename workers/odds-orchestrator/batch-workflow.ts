@@ -1,4 +1,5 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+import { batchFailureMessage, failedProviderNames } from "./result-contract";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
 
@@ -123,9 +124,11 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       base_providers: completed,
       betclic: betclicResult,
       betclic_started_after_all_base_providers_terminal: completed.length === BASE_PROVIDERS.length,
-      failed_providers: [...completed, betclicResult as { provider: ProviderName; instance_id: string; status: string }].filter((item) => item.status !== "complete").map((item) => item.provider),
+      failed_providers: failedProviderNames([...completed, betclicResult as { provider: ProviderName; instance_id: string; status: string }]),
     };
     console.log(JSON.stringify({ event: "odds_provider_batch_completed", ...summary }));
+    const failure = batchFailureMessage(summary.failed_providers);
+    if (failure) throw new Error(failure);
     return summary;
   }
 }
