@@ -109,6 +109,7 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   markets = filterApprovedMarkets(markets, fixtureOptions);
 
+  const label = competitionLabel(fixture.competitionName);
   const identityContext = {
     ...fixture.raw,
     betclic_scheduled_at: fixture.startDatetime,
@@ -141,7 +142,6 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("Betclic fixture resolves to the same canonical player twice");
   const playerA = homePlayer;
   const playerB = awayPlayer;
-  const label = competitionLabel(fixture.competitionName);
 
 
   const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
