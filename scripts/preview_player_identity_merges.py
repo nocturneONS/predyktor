@@ -54,7 +54,7 @@ def main() -> int:
                 if not schema["merge_column_ready"] or not schema["audit_table_ready"]:
                     raise RuntimeError(
                         "Player merge migration is not installed. Apply "
-                        "db/migrations/20261207_player_identity_merge_guard.sql "
+                        "db/migrations/20261206_player_identity_merge_guard.sql "
                         "before running merge preflight."
                     )
                 for candidate in source.get("candidates", []):
