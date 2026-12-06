@@ -495,7 +495,7 @@ def create_predictions_from_neondb(
                     model_probability_a,model_probability_b,market_probability_a,market_probability_b,
                     edge_a,edge_b,model_favorite_side,market_favorite_side,market_analysis,features,source_payload
                 ) VALUES (
-                    'tennis_events',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+                    'tennis_events',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
                 ) ON CONFLICT(provider,provider_match_id) DO NOTHING RETURNING id""",
                 (
                     event_id, tour, level, league, event.get("tournament_name") or league, kickoff,
