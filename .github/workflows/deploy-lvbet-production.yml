@@ -9,7 +9,6 @@ on:
       - "wrangler.lvbet.production.toml"
       - "package.json"
       - "package-lock.json"
-      - ".github/workflows/deploy-lvbet-production.yml"
   pull_request:
     branches: [main]
     paths:
@@ -18,7 +17,6 @@ on:
       - "wrangler.lvbet.production.toml"
       - "package.json"
       - "package-lock.json"
-      - ".github/workflows/deploy-lvbet-production.yml"
   workflow_dispatch:
     inputs:
       confirm_production:
