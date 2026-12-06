@@ -479,7 +479,7 @@ BEGIN
      WHERE p.id = ANY(p_player_ids)
        AND p.merged_into_player_id IS NULL;
 
-    IF cardinality(v_ids) <> (SELECT count(DISTINCT id) FROM unnest(p_player_ids) id) THEN
+    IF COALESCE(cardinality(v_ids), 0) <> (SELECT count(DISTINCT id) FROM unnest(p_player_ids) id) THEN
         RETURN NULL;
     END IF;
 
@@ -595,7 +595,7 @@ BEGIN
        CASE WHEN EXISTS (
            SELECT 1 FROM tennis_player_provider_ids pi
             WHERE pi.player_id = p.id
-              AND pi.provider LIKE 'predyktor_archive:%'
+              AND pi.provider LIKE 'predyktor_archive%'
        ) THEN 0 ELSE 1 END,
        p.created_at,
        p.id
