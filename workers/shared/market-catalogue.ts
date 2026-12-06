@@ -1,6 +1,8 @@
 export type MarketOutcomeLike = {
   name?: unknown;
   outcome_name?: unknown;
+  outcomeName?: unknown;
+  longName?: unknown;
   odds?: unknown;
   price?: unknown;
   outcomeOdds?: unknown;
@@ -15,6 +17,10 @@ export type MarketLike = {
   kind?: unknown;
   market_kind?: unknown;
   specifiers?: unknown;
+  line?: unknown;
+  total?: unknown;
+  argument?: unknown;
+  special_bet_value?: unknown;
   outcomes?: MarketOutcomeLike[];
 };
 
@@ -43,7 +49,7 @@ function lineValue(market: MarketLike): string | null {
   const spec = market.specifiers && typeof market.specifiers === "object"
     ? market.specifiers as Record<string, unknown> : {};
   for (const key of ["line", "total", "points", "handicap", "special_bet_value", "line_value", "line_label", "line_name"]) {
-    const value = spec[key];
+    const value = spec[key] ?? (market as Record<string, unknown>)[key];
     const match = String(value ?? "").match(/(?:^|[^0-9])(\d{1,2}(?:\.\d+)?)(?:$|[^0-9])/);
     if (match) return match[1];
   }
@@ -81,8 +87,8 @@ function odds(outcome: MarketOutcomeLike): number | null {
 
 function hasValidTotalGamesPair(market: MarketLike, minOdds: number, maxOdds: number): boolean {
   const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
-  const over = outcomes.filter(item => side(item.name ?? item.outcome_name) === "over");
-  const under = outcomes.filter(item => side(item.name ?? item.outcome_name) === "under");
+  const over = outcomes.filter(item => side(item.name ?? item.outcome_name ?? item.outcomeName ?? item.longName) === "over");
+  const under = outcomes.filter(item => side(item.name ?? item.outcome_name ?? item.outcomeName ?? item.longName) === "under");
   if (over.length !== 1 || under.length !== 1) return false;
   const overOdds = odds(over[0]);
   const underOdds = odds(under[0]);
