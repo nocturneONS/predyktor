@@ -100,6 +100,43 @@ def _outcome_side(provider_name: str, event: dict, provider: dict, outcome: dict
     return None
 
 
+def _provider_home_side(event: dict, provider_name: str, provider: dict) -> str | None:
+    payload = provider.get("provider_payload") or {}
+    if provider_name == "efortuna":
+        participants = payload.get("participants") or []
+        home = next(
+            (item for item in participants
+             if isinstance(item, dict) and str(item.get("type") or "").upper() == "HOME"),
+            None,
+        )
+        participant_id = str((home or {}).get("id") or "")
+        if participant_id and participant_id == str(provider.get("provider_player_a_id") or ""):
+            return "A"
+        if participant_id and participant_id == str(provider.get("provider_player_b_id") or ""):
+            return "B"
+        return None
+
+    if provider_name == "sts":
+        home_name = (payload.get("H") or {}).get("n")
+    else:
+        participants = payload.get("participants") or []
+        home = next(
+            (item for item in participants
+             if isinstance(item, dict) and str(item.get("type") or "").upper() == "HOME"),
+            None,
+        )
+        home_name = (home or {}).get("name") if isinstance(home, dict) else None
+
+    home_key = full_name_key(home_name)
+    if not home_key:
+        return None
+    if home_key == full_name_key(event.get("player_a")):
+        return "A"
+    if home_key == full_name_key(event.get("player_b")):
+        return "B"
+    return None
+
+
 def select_first_odds(event: dict) -> dict | None:
     """Select one complete two-way opening-price pair, never mixing bookmakers."""
     providers = event.get("providers") or {}
@@ -152,8 +189,16 @@ def select_first_odds(event: dict) -> dict | None:
         if len(first_stamps) != 2:
             continue
         observed_at = max(first_stamps)
+        provider_home_side = _provider_home_side(event, provider_name, provider)
+        provider_home_name = (
+            event.get("player_a") if provider_home_side == "A"
+            else event.get("player_b") if provider_home_side == "B"
+            else None
+        )
         return {
             "bookmaker": provider_name,
+            "provider_home_side": provider_home_side,
+            "provider_home_player_name": provider_home_name,
             "provider_link_id": provider.get("provider_link_id"),
             "provider_event_id": provider.get("provider_event_id"),
             "market_id": market.get("market_id"),
@@ -440,6 +485,7 @@ def create_predictions_from_neondb(
             "first_odds_a": result["odds_a"],
             "first_odds_b": result["odds_b"],
             "first_odds_observed_at": observed_at.isoformat() if hasattr(observed_at, "isoformat") else str(observed_at),
+            "provider_home_player_name": selected.get("provider_home_player_name"),
         }
         with conn.cursor() as cur:
             cur.execute(
