@@ -4,6 +4,7 @@ import { refreshMappedOutcomes } from "./outcomes";
 import { selectUniqueCanonicalEventId } from "./mapping";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+// Shared market catalogue recognizes Polish winner labels even when Betfan appends its numeric game type.
 import { classifyApprovedMarket, emptyMarketCatalogueSummary, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
 
 interface Env {
