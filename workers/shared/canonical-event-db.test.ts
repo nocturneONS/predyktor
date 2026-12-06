@@ -65,6 +65,38 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
   });
 
+  it("matches a unique two-player event despite localized tournament labels", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) {
+        return { rows: [{ ...candidate, tournament_name: "Trnava, kwalifikacje", competition_label: "CHALLENGER" }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      tournamentName: "Trnawa (SVK) - kwalifikacje",
+      competitionLabel: "challenger",
+    });
+    expect(result).toEqual({ eventId: "event-1", method: "two_player_pair" });
+  });
+
+  it("still requires tournament context before inferring an unknown opponent", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) {
+        return { rows: [{ ...candidate, tournament_name: "Trnava, kwalifikacje" }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      playerIds: ["player-a", null],
+      tournamentName: "Monastir (TUN) - kwalifikacje",
+    })).rejects.toThrow("canonical_event_insufficient_identity");
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
+
   it("does not treat a country label as a conflicting competition category", async () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };

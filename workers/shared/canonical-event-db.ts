@@ -82,20 +82,31 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
       const existingFamily = categoryFamily(String(row.competition_label));
       if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
     }
-    if (input.tournamentName && row.tournament_name) {
+    // With both player IDs known, player pair + narrow time window is the
+    // primary identity. Tournament labels vary heavily by provider and locale
+    // (Trnava/Trnawa, Copenhagen/Kopenhaga, Monastir/Monastyr), so use them
+    // to rank multiple candidates, not to reject a unique two-player match.
+    // With only one known player, tournament context remains mandatory before
+    // inferring the opponent.
+    if (knownPlayers.length === 1 && input.tournamentName && row.tournament_name) {
       if (!tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
     }
     return true;
   });
-  if (viable.length > 1) throw new Error("canonical_event_ambiguous: multiple events share player pair, time and competition context");
-  if (viable.length === 1) {
+  const tournamentMatches = viable.filter((row: Row) =>
+    Boolean(input.tournamentName && row.tournament_name &&
+      tournamentCompatible(input.tournamentName, String(row.tournament_name)))
+  );
+  const ranked = tournamentMatches.length ? tournamentMatches : viable;
+  if (ranked.length > 1) throw new Error("canonical_event_ambiguous: multiple events share player pair, time and competition context");
+  if (ranked.length === 1) {
     if (knownPlayers.length === 1) {
-      const row = viable[0];
+      const row = ranked[0];
       const inferred = String(row.player_a_id) === playerA ? String(row.player_b_id) : String(row.player_a_id);
       if (!inferred || inferred === playerA) throw new Error("canonical_event_cannot_infer_opponent");
       return { eventId: String(row.id), method: "one_player_context" };
     }
-    return { eventId: String(viable[0].id), method: "two_player_pair" };
+    return { eventId: String(ranked[0].id), method: "two_player_pair" };
   }
   if (knownPlayers.length === 1) {
     throw new Error("canonical_event_insufficient_identity: one player is known but no unique existing event provides the opponent");
