@@ -36,6 +36,91 @@ const candidate = {
 };
 
 describe("canonical event database resolver", () => {
+
+  it("relinks an existing provider-only event to one unique shared event in the four-hour window", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+        return { rows: [{
+          id: "event-betclic-only",
+          player_a_id: "player-a",
+          player_b_id: "player-b",
+          scheduled_at: new Date("2026-12-06T12:15:00.000Z"),
+          tournament_name: "Rio de Janeiro Challenger Kwalifikacje",
+          competition_label: "CHALLENGER",
+          has_other_provider_links: false,
+        }], rowCount: 1 };
+      }
+      if (sql.includes("FROM tennis_events e") && sql.includes("EXISTS(SELECT 1 FROM tennis_event_provider_ids other")) {
+        return { rows: [{
+          id: "event-shared",
+          scheduled_at: new Date("2026-12-06T10:00:00.000Z"),
+          tournament_name: "Rio de Janeiro, kwalifikacje",
+          competition_label: "CHALLENGER",
+        }], rowCount: 1 };
+      }
+      if (sql.includes("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1")) return { rows: [], rowCount: 0 };
+      if (sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1")) return { rows: [], rowCount: 1 };
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      scheduledAt: new Date("2026-12-06T12:15:00.000Z"),
+      tournamentName: "Rio de Janeiro Challenger Kwalifikacje",
+      competitionLabel: "CHALLENGER",
+    });
+    expect(result).toEqual({ eventId: "event-shared", method: "two_player_pair_extended_time_relinked" });
+    expect(calls.some(({ sql }) => sql.includes("mapping_method='two_player_pair_extended_time_relinked'") && sql.includes("confidence=0.9"))).toBe(true);
+  });
+
+  it("keeps an existing mapping when its event is already shared with other providers", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+        return { rows: [{
+          id: "event-shared",
+          player_a_id: "player-a",
+          player_b_id: "player-b",
+          scheduled_at: new Date("2026-12-06T10:00:00.000Z"),
+          tournament_name: "Soma Bay Challenger",
+          competition_label: "CHALLENGER",
+          has_other_provider_links: true,
+        }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, {
+      ...base, scheduledAt: new Date("2026-12-06T12:15:00.000Z"),
+    });
+    expect(result).toEqual({ eventId: "event-shared", method: "provider_id" });
+    expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
+  });
+
+  it("does not relink an existing provider-only event when multiple shared candidates match", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+        return { rows: [{
+          id: "event-betclic-only",
+          player_a_id: "player-a",
+          player_b_id: "player-b",
+          scheduled_at: new Date("2026-12-06T12:15:00.000Z"),
+          tournament_name: "Soma Bay Challenger",
+          competition_label: "CHALLENGER",
+          has_other_provider_links: false,
+        }], rowCount: 1 };
+      }
+      if (sql.includes("FROM tennis_events e") && sql.includes("EXISTS(SELECT 1 FROM tennis_event_provider_ids other")) {
+        return { rows: [
+          { id: "event-shared-1", tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
+          { id: "event-shared-2", tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
+        ], rowCount: 2 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base, scheduledAt: new Date("2026-12-06T12:15:00.000Z"),
+    })).rejects.toThrow("canonical_event_ambiguous_extended_time_relink");
+    expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
+  });
+
   it("uses an inclusive 35-minute candidate window for both two-player and one-player lookups", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
