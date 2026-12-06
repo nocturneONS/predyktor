@@ -34,6 +34,12 @@ describe("approved odds market catalogue", () => {
         outcomes: [{ name: "Over", odds: 2.5 }, { name: "Under", odds: 1.5 }],
       })).toBe("total_games");
     }
+    for (const pair of [[1.6, 2.0], [1.85, 1.85]]) {
+      expect(classifyApprovedMarket({
+        name: "Total Games", specifiers: { line: "22.5" },
+        outcomes: [{ name: "Over", odds: pair[0] }, { name: "Under", odds: pair[1] }],
+      })).toBe("total_games");
+    }
   });
 
   it("reads Total Games odds thresholds from runtime environment bindings", () => {
@@ -84,6 +90,7 @@ describe("approved odds market catalogue", () => {
   it("rejects a total games line when either side is absent or outside the odds band", () => {
     const base = { name: "Total Games", specifiers: { line: "22.5" } };
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 1.8 }] })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Total Games", outcomes: [{ name: "Over", odds: 1.8 }, { name: "Under", odds: 2.1 }] })).toBeNull();
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 1.49 }, { name: "Under", odds: 2.2 }] })).toBeNull();
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 2.2 }, { name: "Under", odds: 2.51 }] })).toBeNull();
     expect(classifyApprovedMarket({ ...base, outcomes: [
