@@ -75,7 +75,7 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
 
 async function authenticate(request: Request, env: Env): Promise<AuthUser | null> {
   const authorization = request.headers.get("Authorization") ?? "";
-  if (!/^Bearer\\s+\\S+$/i.test(authorization)) return null;
+  if (!/^Bearer\s+\S+$/i.test(authorization)) return null;
   if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error("auth_not_configured");
 
   const response = await fetch(new URL("/auth/v1/user", env.SUPABASE_URL), {
@@ -142,7 +142,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
 
-    const isAdminUsersRoute = url.pathname === "/admin/users" || /^\\/admin\\/users\\/[0-9a-f-]{36}$/.test(url.pathname);
+    const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
     if (!["/me", "/settings", "/favorites", "/saved-predictions"].includes(url.pathname) && !isAdminUsersRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
