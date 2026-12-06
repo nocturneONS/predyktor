@@ -71,7 +71,7 @@ def main() -> int:
                             ],
                             "preflight": plan,
                         })
-                    except Exception as exc:
+                    except ValueError as exc:
                         results.append({
                             "archive_player_id": candidate.get("archive_player_id"),
                             "candidate_names": [
