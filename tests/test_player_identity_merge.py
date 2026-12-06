@@ -38,6 +38,8 @@ def approval():
     return {
         "reviewer": "human-review",
         "reason": "Identity confirmed from independent authoritative records",
+        "survivor_player_id": "canonical",
+        "merged_player_id": "duplicate",
         "evidence": [
             {"kind": "official_player_profile", "reference": "https://example.test/player/1"},
             {"kind": "birth_date", "reference": "official profile birth date"},
@@ -93,8 +95,8 @@ class PlayerIdentityMergeTests(unittest.TestCase):
     def test_merge_plan_retains_all_discovered_foreign_key_columns(self):
         plan = ready_plan()
         self.assertEqual(len(plan["foreign_key_columns"]), 3)
-        self.assertIn("public.tennis_events.player_a_id", plan["reference_updates"])
-        self.assertIn("public.tennis_events.player_b_id", plan["reference_updates"])
+        self.assertIn("public.tennis_events.player_a_id", plan["reference_tables"])
+        self.assertIn("public.tennis_events.player_b_id", plan["reference_tables"])
 
     def test_merge_plan_is_idempotent_for_already_merged_duplicate(self):
         plan = ready_plan(
@@ -120,6 +122,15 @@ class PlayerIdentityMergeTests(unittest.TestCase):
             },
         )
         validate_merge_approval(approval())
+
+    def test_approval_is_bound_to_exact_uuid_pair(self):
+        wrong_pair = approval()
+        wrong_pair["merged_player_id"] = "some-other-player"
+        self.assertRaisesMessage(
+            ValueError, "does not match the merge plan",
+            validate_merge_approval, wrong_pair,
+            survivor_id="canonical", duplicate_id="duplicate",
+        )
 
     def test_name_similarity_is_not_an_approval_signal(self):
         self.assertRaisesMessage(
