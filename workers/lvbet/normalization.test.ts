@@ -35,6 +35,13 @@ describe("LVBet response normalization", () => {
     expect(fixture?.startDatetime).toBe("2026-12-04T19:00:00.000Z");
   });
 
+  it("keeps an otherwise eligible match when the source reports no markets", () => {
+    const noMarkets = { ...match, state: { ...match.state, markets_count: 0 } };
+    expect(normalizeMatch(noMarkets)).not.toBeNull();
+    expect(matchRejectionReasons(noMarkets, Date.parse("2026-12-04T18:00:00Z"), 168 * 60 * 60 * 1000))
+      .not.toContain("without_markets");
+  });
+
   it("rejects doubles, live, closed and malformed matches", () => {
     expect(normalizeMatch({ ...match, home: ["Player A / Player B"] })).toBeNull();
     expect(normalizeMatch({ ...match, state: { ...match.state, is_live: true } })).toBeNull();
