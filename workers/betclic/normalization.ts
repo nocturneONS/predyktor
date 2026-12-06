@@ -384,15 +384,17 @@ export function filterPrematch(matches: BetclicMatch[], now = Date.now(), horizo
 
 
 export function inferCompetitionCategory(value: string | null): "ATP" | "WTA" | "WTA_125" | "CHALLENGER" | "ITF" | "TENNIS" {
-  const name = String(value ?? "").toLowerCase();
+  const name = String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+  if (name.includes("itf")) return "ITF";
   if (name.includes("challenger")) return "CHALLENGER";
-  if (name.includes("wta 125") || name.includes("125")) return "WTA_125";
+  if (/\\bwta[\\s-]*125x?\\b/.test(name)) return "WTA_125";
   if (name.startsWith("wta") || name.includes(" wta ")) return "WTA";
   if (name.startsWith("atp") || name.includes(" atp ")) return "ATP";
-  if (name.includes("itf")) return "ITF";
   return "TENNIS";
 }
 
 export function isAllowedTour(match: BetclicMatch): boolean {
+  const name = String(match.competitionName ?? "").toLowerCase();
+  if (/(exhibition|exhib|legends|showmatch|friendly|futures|utr)/.test(name)) return false;
   return ["ATP", "WTA", "WTA_125", "CHALLENGER"].includes(inferCompetitionCategory(match.competitionName));
 }
