@@ -127,7 +127,7 @@ function odds(outcome: MarketOutcomeLike): number | null {
 
 function possibleCorrectScoreOutcomes(market: MarketLike, bestOf?: number): MarketOutcomeLike[] {
   const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
-  const targets = bestOf === 3 ? [2] : bestOf === 5 ? [3] : [2, 3];
+  const targets = bestOf === 5 ? [3] : [2];
   return outcomes.filter((outcome) => {
     const label = String(outcome.name ?? outcome.outcome_name ?? outcome.outcomeName ?? outcome.longName ?? "");
     const match = label.match(/(?:^|[^0-9])([0-3])\s*[:\-–]\s*([0-3])(?:$|[^0-9])/);
