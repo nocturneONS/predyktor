@@ -20,6 +20,7 @@ class CanonicalArchivePlayerResolutionTests(unittest.TestCase):
             "ATP": {
                 "canonical name": {"A200"},
                 "other known name": {"A300"},
+                "direct archive id record": {"A100"},
             },
             "WTA": {},
         }
