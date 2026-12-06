@@ -9,7 +9,6 @@ on:
       - "wrangler.public-api.toml"
       - "package.json"
       - "package-lock.json"
-      - ".github/workflows/deploy-public-api.yml"
   pull_request:
     paths:
       - "workers/public-api/**"
@@ -17,7 +16,6 @@ on:
       - "wrangler.public-api.toml"
       - "package.json"
       - "package-lock.json"
-      - ".github/workflows/deploy-public-api.yml"
 
 permissions:
   contents: read
