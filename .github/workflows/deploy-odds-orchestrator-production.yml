@@ -7,6 +7,7 @@ on:
       - "workers/betfan/**"
       - "workers/betclic/**"
       - "workers/shared/player-identity.ts"
+      - "workers/shared/canonical-event-db.ts"
       - "workers/odds-orchestrator/**"
       - "workers/sts/**"
       - "wrangler.sts.production.toml"
