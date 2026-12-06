@@ -47,6 +47,22 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
   });
 
+  it("does not treat a country label as a conflicting competition category", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) {
+        return { rows: [{ ...candidate, competition_label: "Słowacja", tournament_name: "ATP Challenger Trnava - korty twarde" }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      tournamentName: "m-atp-chall-trnava-singiel",
+      competitionLabel: "ATP Challenger",
+    });
+    expect(result).toEqual({ eventId: "event-1", method: "two_player_pair" });
+  });
+
   it("rejects ambiguous one-player context without creating an event", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
