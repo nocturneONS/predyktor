@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets, summarizeMarketCatalogue } from "../shared/market-catalogue";
+import { filterApprovedMarkets, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
 type Row = Record<string, any>;
@@ -69,13 +69,14 @@ export async function syncFixture(
   client: Client,
   fixture: StsFixture,
   markets: StsMarket[],
+  options: MarketCatalogueOptions = {},
 ): Promise<Row> {
   if (!fixture?.id || fixture.participants.length !== 2) {
     throw new Error("Only two-participant STS singles fixtures are supported");
   }
   const scheduledAt = new Date(fixture.startDatetime);
-const marketDiagnostics = summarizeMarketCatalogue(markets);
-markets = filterApprovedMarkets(markets);
+const marketDiagnostics = summarizeMarketCatalogue(markets, options);
+markets = filterApprovedMarkets(markets, options);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("STS fixture has invalid date");
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
@@ -184,18 +185,19 @@ export async function syncFixtures(
   client: Client,
   fixtures: Array<{ fixture: StsFixture; markets: StsMarket[] }>,
   lockKey?: readonly [number, number],
+  options: MarketCatalogueOptions = {},
 ): Promise<Row[]> {
   const results: Row[] = [];
   for (const item of fixtures) {
     if (lockKey) {
-      const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, item.fixture, item.markets));
+      const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, item.fixture, item.markets, options));
       if (!locked.locked) throw new Error("sync_lock_busy");
       results.push(locked.value as Row);
       continue;
     }
     await client.query("BEGIN");
     try {
-      results.push(await syncFixture(client, item.fixture, item.markets));
+      results.push(await syncFixture(client, item.fixture, item.markets, options));
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
