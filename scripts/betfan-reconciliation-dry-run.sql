@@ -51,18 +51,26 @@ provider_candidates AS (
   SELECT canonical_event_id, 'betfan', betfan_seen, betfan_start
   FROM mapped
 ),
-fresh_candidates AS (
+fresh_candidates_raw AS (
   SELECT *
   FROM provider_candidates
   WHERE source_start IS NOT NULL
     AND last_seen_at >= now() - interval '36 hours'
+),
+-- One bookmaker must contribute at most one vote per canonical event.
+-- If duplicate provider links exist, retain only the freshest observation.
+fresh_candidates AS (
+  SELECT DISTINCT ON (canonical_event_id, provider)
+    canonical_event_id, provider, last_seen_at, source_start
+  FROM fresh_candidates_raw
+  ORDER BY canonical_event_id, provider, last_seen_at DESC, source_start DESC
 ),
 ranked AS (
   SELECT
     a.canonical_event_id,
     a.provider,
     a.source_start,
-    count(b.provider)::int AS support
+    count(DISTINCT b.provider)::int AS support
   FROM fresh_candidates a
   LEFT JOIN fresh_candidates b
     ON b.canonical_event_id = a.canonical_event_id
@@ -167,18 +175,26 @@ provider_candidates AS (
   UNION ALL
   SELECT canonical_event_id, 'betfan', betfan_seen, betfan_start FROM mapped
 ),
-fresh_candidates AS (
+fresh_candidates_raw AS (
   SELECT *
   FROM provider_candidates
   WHERE source_start IS NOT NULL
     AND last_seen_at >= now() - interval '36 hours'
+),
+-- One bookmaker must contribute at most one vote per canonical event.
+-- If duplicate provider links exist, retain only the freshest observation.
+fresh_candidates AS (
+  SELECT DISTINCT ON (canonical_event_id, provider)
+    canonical_event_id, provider, last_seen_at, source_start
+  FROM fresh_candidates_raw
+  ORDER BY canonical_event_id, provider, last_seen_at DESC, source_start DESC
 ),
 ranked AS (
   SELECT
     a.canonical_event_id,
     a.provider,
     a.source_start,
-    count(b.provider)::int AS support
+    count(DISTINCT b.provider)::int AS support
   FROM fresh_candidates a
   LEFT JOIN fresh_candidates b
     ON b.canonical_event_id = a.canonical_event_id
