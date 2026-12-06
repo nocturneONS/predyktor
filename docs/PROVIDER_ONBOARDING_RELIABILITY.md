@@ -51,7 +51,7 @@ The current remediation branch `fix/lvbet-batched-sync-and-provider-isolation` i
 - batches of at most 10 fixtures per Worker invocation, with validated offset/limit;
 - no explicit `cpu_ms` setting in Wrangler because this production account is on Cloudflare Free; batching, rather than a plan-incompatible CPU setting, bounds each invocation;
 - explicit Worker CPU/subrequest budgets in `wrangler.lvbet.production.toml`;
-- separate GitHub Actions calls for each batch, retrying transient failures and continuing later batches;
+- separate bounded provider Workflow steps for each batch, retrying transient failures and continuing later batches;
 - LVBet ingestion as a non-blocking workflow stage, so exports/publication continue if LVBet fails.
 
 The batch size is an initial conservative value, not a universal constant. Revisit it only using observed production CPU time, subrequest count, latency, and provider response behavior.
