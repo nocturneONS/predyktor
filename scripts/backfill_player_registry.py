@@ -484,13 +484,16 @@ def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Backfill the central tennis player registry from match archives")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="Read Neon registry and simulate backfill resolution without writing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true",
+                      help="Read Neon registry and simulate backfill resolution without writing (default)")
+    mode.add_argument("--apply", action="store_true",
+                      help="Write archive identities to Neon; requires explicit opt-in")
     parser.add_argument("--report-json", default="reports/player-registry-dry-run.json",
                         help="JSON report path used by --dry-run")
     args = parser.parse_args()
     players, indexes = collect_archive_players()
-    if args.dry_run:
+    if not args.apply:
         report_path = Path(args.report_json)
         if not report_path.is_absolute():
             report_path = ROOT / report_path
