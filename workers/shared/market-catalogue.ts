@@ -22,6 +22,8 @@ export type MarketLike = {
   argument?: unknown;
   special_bet_value?: unknown;
   outcomes?: MarketOutcomeLike[];
+  bestOf?: unknown;
+  best_of?: unknown;
 };
 
 export type ApprovedMarketKind = "match_winner" | "total_sets" | "correct_score" | "total_games";
@@ -32,6 +34,7 @@ export const DEFAULT_MAX_TOTAL_GAMES_ODDS = 2.5;
 export type MarketCatalogueOptions = {
   minTotalGamesOdds?: number;
   maxTotalGamesOdds?: number;
+  bestOf?: 3 | 5;
 };
 
 export type MarketCatalogueOptionsEnv = {
@@ -108,6 +111,48 @@ function odds(outcome: MarketOutcomeLike): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function possibleCorrectScoreOutcomes(market: MarketLike, bestOf?: number): MarketOutcomeLike[] {
+  const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
+  const targets = bestOf === 3 ? [2] : bestOf === 5 ? [3] : [2, 3];
+  return outcomes.filter((outcome) => {
+    const label = String(outcome.name ?? outcome.outcome_name ?? outcome.outcomeName ?? outcome.longName ?? "");
+    const match = label.match(/(?:^|[^0-9])([0-3])\\s*[:\\-–]\\s*([0-3])(?:$|[^0-9])/);
+    if (!match) return false;
+    const a = Number(match[1]);
+    const b = Number(match[2]);
+    return targets.some((target) => (a === target && b < target) || (b === target && a < target));
+  });
+}
+
+function bestOfFor(market: MarketLike, options: MarketCatalogueOptions): number | undefined {
+  const spec = market.specifiers && typeof market.specifiers === "object"
+    ? market.specifiers as Record<string, unknown> : {};
+  const raw = options.bestOf ?? market.bestOf ?? market.best_of ?? spec.bestOf ?? spec.best_of;
+  const parsed = Number(raw);
+  return parsed === 3 || parsed === 5 ? parsed : undefined;
+}
+
+export function marketCatalogueOptionsForFixture(
+  options: MarketCatalogueOptions,
+  fixture: unknown,
+): MarketCatalogueOptions {
+  const row = fixture && typeof fixture === "object" ? fixture as Record<string, unknown> : {};
+  const raw = row.raw && typeof row.raw === "object" ? row.raw as Record<string, unknown> : {};
+  const format = row.matchFormat ?? row.match_format ?? raw.matchFormat ?? raw.match_format ?? raw.format;
+  const formatRow = format && typeof format === "object" ? format as Record<string, unknown> : {};
+  const candidates = [
+    row.bestOf, row.best_of, raw.bestOf, raw.best_of,
+    formatRow.bestOf, formatRow.best_of,
+  ];
+  for (const candidate of candidates) {
+    const parsed = Number(candidate);
+    if (parsed === 3 || parsed === 5) return { ...options, bestOf: parsed };
+    const match = String(candidate ?? "").match(/(?:best\\s*of|bo)?\\s*(3|5)/i);
+    if (match) return { ...options, bestOf: Number(match[1]) as 3 | 5 };
+  }
+  return options;
+}
+
 function hasValidTotalGamesPair(market: MarketLike, minOdds: number, maxOdds: number): boolean {
   const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
   const over = outcomes.filter(item => side(item.name ?? item.outcome_name ?? item.outcomeName ?? item.longName) === "over");
@@ -128,12 +173,24 @@ export function classifyApprovedMarket(market: MarketLike, options: MarketCatalo
   if (!kind) return null;
   if (kind === "total_sets" && !ALLOWED_TOTAL_SETS_LINES.has(lineValue(market) ?? "")) return null;
   if (kind === "total_games" && !hasValidTotalGamesPair(market, minOdds, maxOdds)) return null;
+  if (kind === "correct_score" && !possibleCorrectScoreOutcomes(market, bestOfFor(market, options)).length) return null;
   return kind;
 }
 
 /** Fail-closed allowlist shared by all provider persistence paths. Source IDs, names and specifiers are preserved. */
 export function filterApprovedMarkets<T extends MarketLike>(markets: T[], options: MarketCatalogueOptions = {}): T[] {
-  return (Array.isArray(markets) ? markets : []).filter(market => classifyApprovedMarket(market, options) !== null);
+  const approved: T[] = [];
+  for (const market of Array.isArray(markets) ? markets : []) {
+    const kind = classifyApprovedMarket(market, options);
+    if (!kind) continue;
+    if (kind === "correct_score") {
+      const outcomes = possibleCorrectScoreOutcomes(market, bestOfFor(market, options));
+      approved.push({ ...market, outcomes } as T);
+    } else {
+      approved.push(market);
+    }
+  }
+  return approved;
 }
 
 
@@ -143,6 +200,7 @@ export type MarketCatalogueKindSummary = {
   rejected: number;
   outcomes_received: number;
   outcomes_approved: number;
+  outcomes_rejected: number;
 };
 
 export type MarketCatalogueSummary = {
@@ -154,6 +212,7 @@ export type MarketCatalogueSummary = {
   outcomes_approved: number;
   outcomes_rejected: number;
   total_games_odds_band: { min: number; max: number };
+  invalid_correct_score_outcomes: number;
   rejected_by_reason: Record<string, number>;
   by_kind: Record<ApprovedMarketKind, MarketCatalogueKindSummary>;
 };
@@ -166,7 +225,7 @@ const MARKET_KINDS: ApprovedMarketKind[] = [
 ];
 
 function emptyKindSummary(): MarketCatalogueKindSummary {
-  return { received: 0, approved: 0, rejected: 0, outcomes_received: 0, outcomes_approved: 0 };
+  return { received: 0, approved: 0, rejected: 0, outcomes_received: 0, outcomes_approved: 0, outcomes_rejected: 0 };
 }
 
 export function emptyMarketCatalogueSummary(options: MarketCatalogueOptions = {}): MarketCatalogueSummary {
@@ -182,6 +241,7 @@ export function emptyMarketCatalogueSummary(options: MarketCatalogueOptions = {}
       min: options.minTotalGamesOdds ?? DEFAULT_MIN_TOTAL_GAMES_ODDS,
       max: options.maxTotalGamesOdds ?? DEFAULT_MAX_TOTAL_GAMES_ODDS,
     },
+    invalid_correct_score_outcomes: 0,
     rejected_by_reason: {},
     by_kind: {
       match_winner: emptyKindSummary(),
@@ -202,6 +262,9 @@ export function summarizeMarketCatalogue(
     const outcomeCount = Array.isArray(market?.outcomes) ? market.outcomes.length : 0;
     const kind = classify(market);
     const approvedKind = classifyApprovedMarket(market, options);
+    const approvedOutcomeCount = kind === "correct_score" && approvedKind
+      ? possibleCorrectScoreOutcomes(market, bestOfFor(market, options)).length
+      : outcomeCount;
     summary.received++;
     summary.outcomes_received += outcomeCount;
 
@@ -218,9 +281,11 @@ export function summarizeMarketCatalogue(
     kindSummary.outcomes_received += outcomeCount;
     if (approvedKind === kind) {
       summary.approved++;
-      summary.outcomes_approved += outcomeCount;
+      summary.outcomes_approved += approvedOutcomeCount;
       kindSummary.approved++;
-      kindSummary.outcomes_approved += outcomeCount;
+      kindSummary.outcomes_approved += approvedOutcomeCount;
+      kindSummary.outcomes_rejected += outcomeCount - approvedOutcomeCount;
+      if (kind === "correct_score") summary.invalid_correct_score_outcomes += outcomeCount - approvedOutcomeCount;
       continue;
     }
 
@@ -230,7 +295,9 @@ export function summarizeMarketCatalogue(
       ? "unsupported_total_sets_line"
       : kind === "total_games"
         ? "total_games_pair_outside_band_or_incomplete"
-        : "invalid_catalogue_configuration";
+        : kind === "correct_score"
+          ? "correct_score_no_possible_selections"
+          : "invalid_catalogue_configuration";
     summary.rejected_by_reason[reason] = (summary.rejected_by_reason[reason] ?? 0) + 1;
   }
   summary.outcomes_rejected = summary.outcomes_received - summary.outcomes_approved;
@@ -250,6 +317,7 @@ export function mergeMarketCatalogueSummaries(
     merged.unrecognized += item.unrecognized;
     merged.outcomes_received += item.outcomes_received;
     merged.outcomes_approved += item.outcomes_approved;
+    merged.invalid_correct_score_outcomes += item.invalid_correct_score_outcomes ?? 0;
     if (!oddsBandInitialized && item.total_games_odds_band) {
       merged.total_games_odds_band = { ...item.total_games_odds_band };
       oddsBandInitialized = true;
@@ -265,6 +333,7 @@ export function mergeMarketCatalogueSummaries(
       merged.by_kind[kind].rejected += source.rejected;
       merged.by_kind[kind].outcomes_received += source.outcomes_received;
       merged.by_kind[kind].outcomes_approved += source.outcomes_approved;
+      merged.by_kind[kind].outcomes_rejected += source.outcomes_rejected ?? 0;
     }
   }
   merged.outcomes_rejected = merged.outcomes_received - merged.outcomes_approved;
