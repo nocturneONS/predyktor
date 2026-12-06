@@ -30,6 +30,7 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line: "2.5" }, outcomes: [{ name: "Over" }] })).toBeNull();
     expect(classifyApprovedMarket({ name: "Total Sets", outcomes: [{ name: "Over 2.5" }, { name: "Under 2.5" }] })).toBe("total_sets");
     expect(classifyApprovedMarket({ name: "Total Sets", outcomes: [{ name: "Over 2.5" }, { name: "Under 3.5" }] })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Total Sets", specifiers: { line: "2.5" }, outcomes: [{ name: "Over 2.5" }, { name: "Under 3.5" }] })).toBeNull();
   });
 
   it("keeps every total games line with both sides in the inclusive odds band", () => {
