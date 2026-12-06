@@ -226,7 +226,7 @@ def upsert_player(
             elif len(found) > 1:
                 candidates = found
 
-    if not player_id and not candidates:
+    if not player_id and not candidates and not initial_key:
         for candidate_name in _name_order_candidates(display_name):
             cur.execute(
                 """SELECT DISTINCT a.player_id FROM tennis_player_aliases a
