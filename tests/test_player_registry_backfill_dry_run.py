@@ -221,12 +221,21 @@ def test_active_coverage_blocks_archive_id_owned_by_another_profile():
     )
     assert report["players"][0]["status"] == "identity_conflict"
     assert report["players"][0]["method"] == "duplicate_canonical_profile_exact_token_order"
-    assert report["players"][0]["candidate_canonical_profiles"] == [{
+    candidate = report["players"][0]["candidate_canonical_profiles"][0]
+    assert {
+        key: candidate[key]
+        for key in ("archive_player_id", "canonical_player_id", "canonical_name", "match_rule")
+    } == {
         "archive_player_id": "S0RI",
         "canonical_player_id": "p2",
         "canonical_name": "Karan Singh",
         "match_rule": "exact_full_token_set",
-    }]
+    }
+    assert candidate["active_profile_evidence"]["player_id"] == "p1"
+    assert candidate["canonical_profile_evidence"]["player_id"] == "p2"
+    assert candidate["canonical_profile_evidence"]["provider_ids"] == [
+        "predyktor_archive:ATP:S0RI"
+    ]
 
 
 def test_active_coverage_does_not_match_initials_by_token_signature():
