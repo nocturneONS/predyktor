@@ -34,10 +34,36 @@ describe("shared player identity name matching", () => {
   it("generates alternate full-name orders without duplicates", () => {
     expect(rotations(normalizePlayerIdentityName("Zhang Shuai"))).toEqual(["zhang shuai", "shuai zhang"]);
   });
+
+  it("produces the same sorted advisory-lock keys for reversed full names", () => {
+    expect(rotations(normalizePlayerIdentityName("Isaac Nortey")).sort())
+      .toEqual(rotations(normalizePlayerIdentityName("Nortey Isaac")).sort());
+  });
 });
 
 
 describe("strict canonical player resolution", () => {
+  it("takes transaction-scoped identity locks before resolving or creating", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({ sql, values });
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Isaac Nortey",
+      provider: "betfan",
+      createIfMissing: false,
+    })).rejects.toThrow(/Refusing to create a provisional betfan player identity/);
+
+    const lockCalls = calls.filter(({ sql }) => sql.includes("pg_advisory_xact_lock"));
+    expect(lockCalls).toHaveLength(2);
+    expect(lockCalls.map(({ values }) => values[1])).toEqual(["isaac nortey", "nortey isaac"]);
+    expect(calls.indexOf(lockCalls[0])).toBeLessThan(calls.findIndex(({ sql }) => sql.includes("SELECT pi.player_id")));
+  });
+
   it("refuses to create an unknown provider player when createIfMissing is false", async () => {
     const calls: string[] = [];
     const client = {
