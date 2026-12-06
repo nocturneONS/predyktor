@@ -168,7 +168,8 @@ export default {
     if (url.pathname === "/discover" && request.method === "GET") {
       try {
         const horizon = Number(url.searchParams.get("horizon_hours") ?? "168");
-        const discovered = await discoverMatches(env, horizon);
+        const pageOffset = Number(url.searchParams.get("page_offset") ?? "0");
+        const discovered = await discoverMatches(env, horizon, false, pageOffset);
         return json({
           provider: "betclic",
           discovered: discovered.matches.length,
@@ -176,6 +177,9 @@ export default {
           raw_match_count: discovered.rawMatchCount,
           source_total: discovered.sourceTotal,
           pages: discovered.pages,
+          page_offset: pageOffset,
+          has_more: discovered.hasMore,
+          next_offset: discovered.nextOffset,
           events: discovered.matches.map(publicFixture),
         });
       } catch (error) {
