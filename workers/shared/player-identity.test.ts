@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations, tryResolveCanonicalPlayer } from "./player-identity";
+import { contextualPlayerNameScore, initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations, tryResolveCanonicalPlayer } from "./player-identity";
 
 describe("shared player identity name matching", () => {
   it("normalizes accents, punctuation and whitespace", () => {
@@ -31,6 +31,18 @@ describe("shared player identity name matching", () => {
     )).toBe(1);
   });
 
+  it("uses partial full-name overlap only as a contextual score", () => {
+    expect(contextualPlayerNameScore(
+      "Joao Goncalves Ceolin",
+      "Goncalves Ceolin Joao Vitor",
+    )).toBe(0.75);
+    expect(contextualPlayerNameScore(
+      "Goncalves Ceolin J.V.",
+      "Goncalves Ceolin Joao Vitor",
+    )).toBe(1);
+    expect(contextualPlayerNameScore("Joao Ceolin", "Joao Silva")).toBe(0);
+  });
+
   it("generates alternate full-name orders without duplicates", () => {
     expect(rotations(normalizePlayerIdentityName("Zhang Shuai"))).toEqual(["zhang shuai", "shuai zhang"]);
   });
@@ -43,6 +55,40 @@ describe("shared player identity name matching", () => {
 
 
 describe("strict canonical player resolution", () => {
+  it("uses opponent, tournament and start-time context to resolve a shortened canonical name", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({ sql, values });
+        if (sql.includes("FROM tennis_events e")) {
+          return { rows: [{
+            player_id: "canonical-joao",
+            normalized_name: "goncalves ceolin joao vitor",
+            tournament_name: "Rio de Janeiro, kwalifikacje",
+            competition_label: "CHALLENGER",
+          }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    const resolved = await resolveCanonicalPlayer(client, {
+      name: "Joao Goncalves Ceolin",
+      provider: "betclic",
+      createIfMissing: false,
+      contextualOpponentId: "canonical-breno",
+      scheduledAt: "2026-12-06T13:00:00.000Z",
+      tournamentName: "Rio de Janeiro (BRA) - kwalifikacje",
+      competitionLabel: "CHALLENGER",
+      sourceContext: { betclic_opponent_name: "Breno Braga" },
+    });
+
+    expect(resolved).toBe("canonical-joao");
+    const contextualQuery = calls.find(({ sql }) => sql.includes("FROM tennis_events e"));
+    expect(contextualQuery?.values[0]).toBe("canonical-breno");
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(false);
+  });
+
   it("takes transaction-scoped identity locks before resolving or creating", async () => {
     const calls: Array<{ sql: string; values: unknown[] }> = [];
     const client = {
