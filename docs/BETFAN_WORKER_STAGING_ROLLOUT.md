@@ -1,8 +1,8 @@
-# BETFAN Worker — rollout notes
+# BETFAN Worker — rollout and operations record
 
 ## Current production architecture
 
-BETFAN ingestion is catalogue-only. The Cloudflare Odds Orchestrator calls the BETFAN Worker:
+BETFAN odds ingestion is catalogue-only. The Cloudflare Odds Orchestrator is the sole scheduled entry point and calls the BETFAN Worker:
 
 1. `GET /discover` for eligible upcoming singles in ATP, WTA, WTA-125 and Challenger.
 2. `POST /odds-sync` in bounded batches of 1–5 events.
@@ -12,22 +12,30 @@ The only source of current BETFAN prices is `betfan_catalog_odds_current`. Marke
 
 ## Kept dependencies
 
-- `tennis_event_provider_ids` links a Betfan catalogue event to an existing canonical tennis event for public API presentation.
+- `tennis_event_provider_ids` links a BETFAN catalogue event to an existing canonical tennis event for public API presentation.
 - `betfan_player_aliases` and `betfan_alias_review` support participant identity resolution.
-- These tables are not alternative odds stores.
+- `scripts/resolve_betfan_alias.py` is an administrative alias-review utility, not an ingestion process. It resolves names from the tennis archives and the active `tennis_players` registry; it does not depend on prediction history.
+- These tables and tools are not alternative odds stores.
 
 ## Retired legacy path
 
-The per-prediction BETFAN path has been removed:
-- `/sync` and `/postprocess` endpoints.
-- Prediction-specific event/market/outcome/odds tables.
-- `predictions.betfan_*` snapshots.
-- The standalone Python ingestion script and its legacy implementation.
+The per-prediction BETFAN collection/mapping path has been removed:
 
-The current orchestrator uses only `/odds-sync` and verifies that prediction tables were not touched. The public API reads BETFAN prices only from Neon Catalog. It does not fall back to shared bookmaker tables or a prediction snapshot.
+- legacy `/sync` and `/postprocess` endpoints;
+- prediction-specific event/market/outcome/odds tables;
+- `predictions.betfan_*` snapshots;
+- the former BETFAN odds feed in prediction exports.
 
-## Deployment and migration
+The current orchestrator uses only `/odds-sync`. The Worker writes only the BETFAN catalogue and does not write prediction or strategy tables. The public API reads BETFAN prices from Neon Catalog.
 
-The code changes are prepared on branch `chore/betfan-catalog-only`. Apply migration `migrations/20261206_betfan_catalog_only.sql` after the updated Worker and public API code are deployed. The migration drops only the legacy tables/columns and the duplicate price column from `betfan_catalog_outcomes`; it preserves the catalogue's current-price and history tables, canonical event links, and player alias tables.
+The separate PREDYKTOR prediction pipeline remains active for model predictions, settlement and strategy exports. It is not a BETFAN odds collector and no longer emits the empty `betfan-upcoming.json` compatibility artifact. Canonical fixtures and bookmaker prices are served by `predyktor-public-api`.
 
-Before production migration, confirm that the legacy tables remain empty and that `betfan_catalog_outcomes.odds` matches `betfan_catalog_odds_current.odds` for every priced outcome.
+## Migration status
+
+Migration `migrations/20261206_betfan_catalog_only.sql` has already been applied as part of the catalogue-only cutover. It removed the legacy per-prediction BETFAN tables/columns and preserved the catalogue tables, canonical event links and player alias tables. Treat the migration file as a historical schema change; do not rerun or modify production data as part of routine cleanup.
+
+## Deployment
+
+- The central odds-ingestion workflow deploys the BETFAN adapter as part of the provider stack when configured paths change on `main`.
+- The separately gated `deploy-betfan-production.yml` workflow is retained only as a manual recovery path.
+- Neither deployment workflow is a data-collection scheduler.

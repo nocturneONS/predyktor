@@ -1,18 +1,27 @@
 # PREDYKTOR public odds API
 
-Read-only endpoint used by the public dashboard.
+Read-only endpoints used by the public dashboard.
 
 ## GET /odds
 
-Returns current prematch match-winner odds and recorded price history for eFortuna, LVBet, Superbet and forBET (iForBet). The response contains one object per provider:
+Returns current prematch odds and available price history from the provider integrations exposed by the API. Provider results are grouped by provider and canonical event where a canonical match is available.
 
-- `count`: number of matched upcoming events
-- `events`: event ID, scheduled time, player names, tournament and `odds` keyed by `1` / `2`
-- each side includes current `odds`, the first recorded price in `history` (one opening snapshot), and `updated_at`; the current value is stored separately in the outcome/current-odds table
+The API does not use bookmaker prices to alter model predictions. Model predictions and bookmaker odds remain separate data products.
 
-The iForBet query uses the provider's main match-winner market (`gameType=6`, market name `Zwycięzca`) and only active selections (`status=100`) with decimal odds greater than 1. Player names come from the provider event's two participants. The endpoint does not expose live odds or non-match-winner markets.
+## GET /odds/catalogue
 
-The dashboard matches provider events to the main fixture by player pair and scheduled time; it does not use provider odds to alter model predictions. The odds history tables retain only the first valid price per outcome; current prices remain in the main outcome/current-odds tables.
+Returns the bookmaker catalogue, including the dedicated BETFAN catalogue stored in NeonDB:
 
+- `betfan_catalog_events`
+- `betfan_catalog_markets`
+- `betfan_catalog_outcomes`
+- `betfan_catalog_odds_current`
+- `betfan_catalog_odds_history`
 
-Betclic Poland is included in `GET /odds` as `betclic`. The API returns upcoming prematch match-winner prices only, with current and previous prices plus recorded odds history. Discovery and ingestion are limited to a rolling 48-hour horizon.
+BETFAN catalogue data is populated by the BETFAN provider Worker when invoked by the central odds orchestrator. It is odds-only and does not write to prediction or strategy tables.
+
+## Architecture notes
+
+- The public API is read-only; it does not trigger provider collection.
+- The central odds orchestrator coordinates provider ingestion. BETFAN has no independent scheduled collection cycle.
+- The BETFAN catalogue tables are part of the current public odds API and must not be treated as legacy prediction tables.

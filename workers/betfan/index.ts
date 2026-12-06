@@ -526,9 +526,6 @@ export async function run(env: Env, write: boolean) {
 }
 
 export default {
-  async scheduled(): Promise<void> {
-    // Deliberately idle: the central GitHub pipeline is the only scheduler.
-  },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
