@@ -187,7 +187,7 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
             params for sql, params in cur.calls
             if "INSERT INTO tennis_player_identity_review" in sql
         )
-        self.assertIn("candidate-player", review[4])
+        self.assertIn("candidate-player", review[4].obj)
 
 
 if __name__ == "__main__":
