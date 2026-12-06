@@ -217,7 +217,7 @@ async function discoverCatalog() {
         const id = Number(listed.eventId);
         if (!Number.isSafeInteger(id) || id <= 0) continue;
         const names = participants(listed);
-        if (isDoubles(listed, names)) { stats.doubles_skipped++; continue; }
+        if (names.length !== 2 || isDoubles(listed, names)) { stats.doubles_skipped++; continue; }
         const start = eventStart(listed);
         stats.date_events++;
         if (!isWithinFutureHorizon(start) || isLive(listed)) {
@@ -240,34 +240,63 @@ async function discoverCatalog() {
 
 async function fetchDetails(discovered: any[]) {
   const details: any[] = [];
-  const stats = { requested: 0, fetched: 0, failed: 0, missing_event: 0, started_or_live_skipped: 0 };
+  const stats = { requested: 0, fetched: 0, failed: 0, missing_event: 0, listing_fallback: 0, started_or_live_skipped: 0 };
   for (const [index, item] of discovered.entries()) {
     const eventId = Number(item.listed.eventId);
     stats.requested++;
     console.log(JSON.stringify({ event: "betfan_detail_progress", index: index + 1, total: discovered.length, event_id: eventId }));
+    const names = Array.isArray(item.names) ? item.names.map((name: unknown) => String(name)) : [];
+    const start = item.start instanceof Date ? item.start : eventStart(item.listed);
+    const tournament = field(item.listed, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName");
+    const location = field(item.listed, "categoryName", "category_name");
+    const pushListingFallback = () => {
+      if (names.length !== 2 || isDoubles(item.listed, names) || !isWithinFutureHorizon(start) || isLive(item.listed)) {
+        stats.started_or_live_skipped++;
+        return;
+      }
+      details.push({
+        eventId,
+        categoryId: item.category_id,
+        event: { eventName: field(item.listed, "eventName", "name") ?? names.join(" - "), games: [], listing_fallback: true },
+        names,
+        start,
+        eventDate: warsawDate(start),
+        tournament,
+        location,
+        listing_fallback: true,
+      });
+      stats.listing_fallback++;
+    };
     try {
       const payload = await providerJson(`/api/v1/market/events/${eventId}`, `event_detail:${eventId}`);
       const event = payload?.data?.event;
-      if (!event || typeof event !== "object") { stats.missing_event++; continue; }
-      const names = participants(event).length ? participants(event) : item.names;
-      if (isDoubles(event, names) || names.length !== 2) continue;
-      const start = eventStart(event) ?? item.start;
-      if (!isWithinFutureHorizon(start) || isLive(event) || isLive(item.listed)) {
+      if (!event || typeof event !== "object") {
+        stats.missing_event++;
+        pushListingFallback();
+        continue;
+      }
+      const detailedNames = participants(event).length ? participants(event) : names;
+      if (isDoubles(event, detailedNames) || detailedNames.length !== 2) {
         stats.started_or_live_skipped++;
         continue;
       }
-      const eventDate = start ? warsawDate(start) : null;
+      const detailedStart = eventStart(event) ?? start;
+      if (!isWithinFutureHorizon(detailedStart) || isLive(event) || isLive(item.listed)) {
+        stats.started_or_live_skipped++;
+        continue;
+      }
+      const eventDate = detailedStart ? warsawDate(detailedStart) : null;
       details.push({
-        eventId, categoryId: item.category_id, event, names, start,
-        eventDate, tournament: field(event, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName")
-          ?? field(item.listed, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName"),
-        location: field(event, "categoryName", "category_name") ?? field(item.listed, "categoryName", "category_name"),
+        eventId, categoryId: item.category_id, event, names: detailedNames, start: detailedStart,
+        eventDate, tournament: field(event, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName") ?? tournament,
+        location: field(event, "categoryName", "category_name") ?? location,
       });
       stats.fetched++;
     } catch (error) {
       stats.failed++;
       console.error(JSON.stringify({ event: "betfan_detail_failed", event_id: eventId, error: error instanceof Error ? error.message : String(error) }));
-      if (/HTTP (403|429)/.test(error instanceof Error ? error.message : String(error))) throw error;
+      // The listing already proves this is an eligible match; persist the event with an empty market set.
+      pushListingFallback();
     }
   }
   return { details, stats };
