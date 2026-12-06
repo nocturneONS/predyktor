@@ -144,9 +144,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     // one already-shared canonical event has the exact same player pair,
     // compatible tournament and category within four hours.
     const linkedTime = new Date(row.scheduled_at).getTime();
-    const outsidePrimaryWindow = !Number.isFinite(linkedTime) ||
-      Math.abs(linkedTime - input.scheduledAt.getTime()) > EVENT_MATCH_WINDOW_MINUTES * 60_000;
-    if (knownPlayers.length === 2 && !row.has_other_provider_links && outsidePrimaryWindow) {
+    if (knownPlayers.length === 2 && !row.has_other_provider_links) {
       const alternatives = await client.query(
         `SELECT e.id,e.scheduled_at,e.tournament_name,e.competition_label
          FROM tennis_events e
@@ -160,6 +158,9 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
         [playerA, playerB, String(row.id), input.scheduledAt, input.provider],
       );
       const compatible = alternatives.rows.filter((candidate: Row) => {
+        const candidateTime = new Date(candidate.scheduled_at).getTime();
+        if (Number.isFinite(linkedTime) && Number.isFinite(candidateTime) &&
+            Math.abs(candidateTime - linkedTime) <= EVENT_MATCH_WINDOW_MINUTES * 60_000) return false;
         if (!input.tournamentName || !candidate.tournament_name ||
             !tournamentCompatible(input.tournamentName, String(candidate.tournament_name))) return false;
         if (input.competitionLabel && candidate.competition_label) {
