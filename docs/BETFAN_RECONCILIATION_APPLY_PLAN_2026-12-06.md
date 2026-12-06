@@ -1,94 +1,96 @@
-# Betfan reconciliation — conditional apply plan
+# Betfan reconciliation — fresh production apply plan
 
-**Status: review plan only. No production changes are authorized or performed by this document.**  
-Prepared from `BETFAN_RECONCILIATION_DRY_RUN_2026-12-06.md`, whose production snapshot was `2026-12-06 18:30:14 UTC`.
+**Snapshot:** 2026-12-06T19:04:37.888Z  
+**Target:** Neon project `PREDYKTOR` / production branch `br-broad-poetry-bht3ehzc` / database `neondb`.  
+**Execution status:** read-only audit only. No production changes have been applied.
 
-## 1. Decision
+## 1. Fresh audit result
 
-Do not bulk-apply the 28 historical recommendations as-is. The report is a point-in-time snapshot, and three recommended canonical starts were already in the past at that snapshot. First refresh the read-only audit, verify match state, and re-check provider consensus.
+The corrected SQL was executed against the current production branch. Each bookmaker contributes at most one vote per canonical event; duplicate provider links are collapsed to the freshest observation.
 
-The dry-run SQL has been hardened in this branch so each provider contributes at most one vote per canonical event: duplicate provider links are collapsed to the freshest observation before consensus is calculated. This is necessary because the documented rule is one bookmaker = one source; raw row counts must not allow duplicate links from one bookmaker to inflate support.
+| Decision | Events |
+|---|---:|
+| Canonical time agrees with consensus (within 35 minutes) | 43 |
+| Alternate consensus; review candidate | 27 |
+| No unique consensus | 2 |
+| **Total mapped future catalogue events in the seven-day window** | **72** |
 
-## 2. Conditional candidates — 25 events
+All 72 canonical events currently have database status `scheduled`. This status is not proof that a match has not started, so the apply allowlist additionally excludes any canonical start time already in the past.
 
-These 25 events had alternate source-time consensus in the 2026-12-06 report and were not among the three explicitly flagged as already-past canonical starts. They are **candidates for fresh revalidation**, not pre-approved updates.
+## 2. Current candidates — 25 future scheduled events
 
-| Betfan event ID | Match | Reported canonical UTC | Reported consensus UTC | Sources |
+All timestamps below are UTC. Each row has a fresh provider-time cluster within 15 minutes, at least two distinct provider votes, and a canonical time shift greater than 35 minutes. These candidates are re-computed from the snapshot above and supersede the historical list in the previous plan.
+
+| Betfan event ID | Match | Current canonical UTC | Consensus UTC | Shift (min) | Providers |
+|---:|---|---|---|---:|---|
+| 43941281 | Janos Fekete - Michal Krajci | 2026-12-07 09:00 | 2026-12-07 10:00 | 60 | betfan, sts, superbet |
+| 43929099 | Petr Bar Biryukov - Semen Pankin | 2026-12-07 10:00 | 2026-12-07 12:20 | 140 | betfan, sts, superbet |
+| 43929166 | Zangar Nurlanuly - Jacopo Berrettini | 2026-12-07 10:00 | 2026-12-07 12:20 | 140 | betfan, efortuna, sts |
+| 43929178 | Romain Faucon - Pavel Lagutin | 2026-12-07 10:00 | 2026-12-07 12:20 | 140 | betfan, efortuna, sts |
+| 43933702 | Matisse Bobichon - Daniel Rincon | 2026-12-07 09:00 | 2026-12-07 12:30 | 210 | betfan, efortuna, sts, superbet |
+| 43941375 | Alastair Gray - Milos Karol | 2026-12-07 09:00 | 2026-12-07 13:00 | 240 | betfan, efortuna, sts, superbet |
+| 43941388 | Filip Jeff Planinsek - Daniel Siniakov | 2026-12-07 09:00 | 2026-12-07 13:00 | 240 | betfan, efortuna, sts, superbet |
+| 43929127 | Benjamin Willwerth - Tiago Pereira | 2026-12-07 10:00 | 2026-12-07 13:30 | 210 | betfan, efortuna, sts, superbet |
+| 43929096 | Lewie Lane - Leonardo Rossi | 2026-12-07 09:00 | 2026-12-07 16:00 | 420 | betfan, efortuna, sts, superbet |
+| 43929207 | Anton Shepp - Carl Emil Overbeck | 2026-12-07 09:00 | 2026-12-07 17:10 | 490 | betfan, efortuna, sts, superbet |
+| 43929076 | Buvaysar Gadamauri - Geofrey Blancanneaux | 2026-12-07 09:00 | 2026-12-08 09:00 | 1440 | betfan, sts, superbet |
+| 43929097 | Ivan Marrero Curbelo - Jonas Forejtek | 2026-12-07 09:00 | 2026-12-08 09:00 | 1440 | betfan, sts, superbet |
+| 43929101 | Michael Geerts - Johannus Monday | 2026-12-07 09:00 | 2026-12-08 09:00 | 1440 | betfan, sts, superbet |
+| 43929123 | Oskar Brostrom Poulsen - Daniel de Jonge | 2026-12-07 09:00 | 2026-12-08 09:00 | 1440 | betfan, sts, superbet |
+| 43929131 | Yanaki Milev - August Holmgren | 2026-12-07 09:00 | 2026-12-08 09:00 | 1440 | betfan, sts, superbet |
+| 43929132 | Thomas Faurel - Paul Inchauspe | 2026-12-07 09:00 | 2026-12-08 09:00 | 1440 | betfan, sts, superbet |
+| 43929154 | Eliakim Coulibaly - Duje Ajdukovic | 2026-12-07 10:00 | 2026-12-08 10:00 | 1440 | betfan, sts, superbet |
+| 43929165 | Sergi Perez Contri - John Echeverria | 2026-12-07 10:00 | 2026-12-08 10:00 | 1440 | betfan, sts, superbet |
+| 43929173 | Giles Hussey - Karim Bennani | 2026-12-07 10:00 | 2026-12-08 10:00 | 1440 | betfan, sts, superbet |
+| 43929174 | Ioannis Xilas - Juan Cruz Martin Manzano | 2026-12-07 10:00 | 2026-12-08 10:00 | 1440 | betfan, sts, superbet |
+| 43929175 | Aziz Ouakaa - Rocco Piatti | 2026-12-07 10:00 | 2026-12-08 10:00 | 1440 | betfan, sts, superbet |
+| 43929176 | Yannik Kelm - Roberto Carballes Baena | 2026-12-07 10:00 | 2026-12-08 10:00 | 1440 | betfan, sts, superbet |
+| 43941349 | Tomas Lanik - Peter Makk | 2026-12-07 09:00 | 2026-12-08 10:00 | 1500 | betfan, sts, superbet |
+| 43941351 | Lui Maxted - Tomas Talajka | 2026-12-07 09:00 | 2026-12-08 10:00 | 1500 | betfan, sts, superbet |
+| 43941423 | Lukas Pokorny - Benito Sanchez Martinez | 2026-12-07 09:00 | 2026-12-08 10:00 | 1500 | betfan, sts, superbet |
+
+## 3. Hold — already-past canonical start
+
+These events still have database status `scheduled`, but their canonical starts are already in the past at the snapshot time. Do not update them automatically: first establish whether the match has started or finished.
+
+| Betfan event ID | Match | Canonical UTC | Consensus UTC | DB status |
 |---:|---|---|---|---|
-| 43941281 | Janos Fekete – Michal Krajci | 7 Dec 09:00 | 7 Dec 10:00 | Betfan, STS, Superbet |
-| 43929178 | Romain Faucon – Pavel Lagutin | 7 Dec 10:00 | 7 Dec 12:20 | Betfan, eFortuna, STS |
-| 43929166 | Zangar Nurlanuly – Jacopo Berrettini | 7 Dec 10:00 | 7 Dec 12:20 | Betfan, eFortuna, STS |
-| 43929099 | Petr Bar Biryukov – Semen Pankin | 7 Dec 10:00 | 7 Dec 12:20 | Betfan, STS, Superbet |
-| 43933702 | Matisse Bobichon – Daniel Rincon | 7 Dec 09:00 | 7 Dec 12:30 | Betfan, eFortuna, STS, Superbet |
-| 43941388 | Filip Jeff Planinsek – Daniel Siniakov | 7 Dec 09:00 | 7 Dec 13:00 | Betfan, eFortuna, STS, Superbet |
-| 43941375 | Alastair Gray – Milos Karol | 7 Dec 09:00 | 7 Dec 13:00 | Betfan, eFortuna, STS, Superbet |
-| 43929127 | Benjamin Willwerth – Tiago Pereira | 7 Dec 10:00 | 7 Dec 13:30 | Betfan, eFortuna, STS, Superbet |
-| 43929096 | Lewie Lane – Leonardo Rossi | 7 Dec 09:00 | 7 Dec 16:00 | Betfan, eFortuna, STS, Superbet |
-| 43929207 | Anton Shepp – Carl Emil Overbeck | 7 Dec 09:00 | 7 Dec 17:10 | Betfan, eFortuna, STS, Superbet |
-| 43929123 | Oskar Brostrom Poulsen – Daniel de Jonge | 7 Dec 09:00 | 8 Dec 09:00 | Betfan, STS, Superbet |
-| 43929097 | Ivan Marrero Curbelo – Jonas Forejtek | 7 Dec 09:00 | 8 Dec 09:00 | Betfan, STS, Superbet |
-| 43929132 | Thomas Faurel – Paul Inchauspe | 7 Dec 09:00 | 8 Dec 09:00 | Betfan, STS, Superbet |
-| 43929101 | Michael Geerts – Johannus Monday | 7 Dec 09:00 | 8 Dec 09:00 | Betfan, STS, Superbet |
-| 43929076 | Buvaysar Gadamauri – Geofrey Blancanneaux | 7 Dec 09:00 | 8 Dec 09:00 | Betfan, STS, Superbet |
-| 43929131 | Yanaki Milev – August Holmgren | 7 Dec 09:00 | 8 Dec 09:00 | Betfan, STS, Superbet |
-| 43941423 | Lukas Pokorny – Benito Sanchez Martinez | 7 Dec 09:00 | 8 Dec 10:00 | Betfan, STS, Superbet |
-| 43929173 | Giles Hussey – Karim Bennani | 7 Dec 10:00 | 8 Dec 10:00 | Betfan, STS, Superbet |
-| 43941351 | Lui Maxted – Tomas Talajka | 7 Dec 09:00 | 8 Dec 10:00 | Betfan, STS, Superbet |
-| 43941349 | Tomas Lanik – Peter Makk | 7 Dec 09:00 | 8 Dec 10:00 | Betfan, STS, Superbet |
-| 43929176 | Yannik Kelm – Roberto Carballes Baena | 7 Dec 10:00 | 8 Dec 10:00 | Betfan, STS, Superbet |
-| 43929175 | Aziz Ouakaa – Rocco Piatti | 7 Dec 10:00 | 8 Dec 10:00 | Betfan, STS, Superbet |
-| 43929154 | Eliakim Coulibaly – Duje Ajdukovic | 7 Dec 10:00 | 8 Dec 10:00 | Betfan, STS, Superbet |
-| 43929174 | Ioannis Xilas – Juan Cruz Martin Manzano | 7 Dec 10:00 | 8 Dec 10:00 | Betfan, STS, Superbet |
-| 43929165 | Sergi Perez Contri – John Echeverria | 7 Dec 10:00 | 8 Dec 10:00 | Betfan, STS, Superbet |
+| 43933232 | Fermin Tenti - Tsz Fu Wong | 2026-12-06 16:50 | 2026-12-06 20:50 | scheduled |
+| 43933312 | Enrique Bogo - Cundom Julian | 2026-12-06 17:00 | 2026-12-06 20:50 | scheduled |
 
-All dates and times in this table are UTC and reproduce the old report only. They must be recomputed before any write.
+## 4. No consensus — never auto-resolve
 
-## 3. Hold — three past-start candidates
-
-Do not include these in an automated apply batch until the latest match status and actual start/result state are checked.
-
-| Betfan event ID | Match | Reported canonical UTC | Reported consensus UTC |
+| Betfan event ID | Match | Fresh provider observations | Decision |
 |---:|---|---|---|
-| 43939739 | Victor Hugo Remondy Pagotto – Marcelo Zormann | 6 Dec 15:05 | 6 Dec 18:45 |
-| 43933312 | Enrique Bogo – Cundom Julian | 6 Dec 17:00 | 6 Dec 20:50 |
-| 43933232 | Fermin Tenti – Tsz Fu Wong | 6 Dec 16:50 | 6 Dec 20:50 |
+| 43933230 | Bruno Malacarne - Federico Aguilar Cardozo | betfan=2026-12-06 19:40; efortuna=2026-12-06 15:40; sts=2026-12-06 19:40; superbet=2026-12-06 15:40 | Keep unresolved |
+| 43941396 | Dusan Obradovic - Gavin Young | betfan=2026-12-08 10:00; efortuna=2026-12-07 09:00; sts=2026-12-07 09:00; superbet=2026-12-08 10:00 | Keep unresolved |
 
-## 4. Never auto-resolve these source conflicts
-
-| Match | Source cluster A | Source cluster B | Decision |
-|---|---|---|---|
-| Bruno Malacarne – Federico Aguilar Cardozo | eFortuna + Superbet: 6 Dec 15:40 | Betfan + STS: 6 Dec 19:40 | Keep unresolved |
-| Dusan Obradovic – Gavin Young | eFortuna + STS: 7 Dec 09:00 | Betfan + Superbet: 8 Dec 10:00 | Keep unresolved |
-
-A two-versus-two split is not a consensus. Do not select Betfan merely because it is the catalogue provider being reconciled.
+These are source splits, not safe reconciliation opportunities.
 
 ## 5. Player identity mapping
 
-Two upcoming Betfan events have one exact canonical player pair and one unique event candidate in the report:
+The fresh exact-name-only query still returns:
+- `43922681` — Karan (IND) Singh – Moerani Bouzige: one exact canonical player pair and one event candidate.
+- `43929233` — Federico Arnaboldi – Kenta (2004) Miyoshi: one exact canonical player pair and one event candidate.
+- `43941543` — Witalij Saczko – Oleg Prihodko: no exact profile for Witalij Saczko; unresolved.
 
-- `43922681` — Karan (IND) Singh – Moerani Bouzige; normalization to Karan Singh.
-- `43929233` — Federico Arnaboldi – Kenta (2004) Miyoshi; normalization to Kenta Miyoshi.
+The first two should be linked only by the normal Betfan ingestion path after the code is deployed. No manual provider-event relation insert is proposed. Do not alias Witalij Saczko to Vitaliy Sachko.
 
-These should be resolved only by the normal Betfan ingestion path after the code change is merged and deployed, with its normal exact-identity safeguards. Do not insert provider-event relations manually from this plan.
+## 6. Required apply safeguards
 
-Keep `43941543` — Witalij Saczko – Oleg Prihodko — unresolved. Do not equate Witalij Saczko with Vitaliy Sachko and do not create a transliteration alias.
+If and when the candidate times are applied:
+1. Re-run the same read-only query immediately before the write.
+2. Keep only the allowlist above where the current canonical `scheduled_at` still equals the recorded old value, the match remains unstarted, and provider consensus remains unchanged.
+3. Apply in one transaction with an optimistic guard on `scheduled_at`; abort if any row differs or affected-row count is not exactly the allowlist count.
+4. Write an audit trail containing event ID, old/new time, provider observations, and execution timestamp.
+5. Re-run the read-only audit and verify no duplicate events, odds rows, or prediction records.
 
-## 6. Mandatory gates before any future write
+## 7. Explicit holds
 
-1. Re-run the corrected dry-run against the current production snapshot using a read-only database role.
-2. Require fresh source observations (last 36 hours) and at least two **distinct providers** agreeing within 15 minutes after per-provider deduplication.
-3. Recompute the median and require the current canonical-vs-consensus difference to remain greater than 35 minutes.
-4. Exclude events that are completed, in progress, cancelled, postponed, or whose start time is already past. Investigate them separately.
-5. Verify the canonical event identity and all provider-event links; no fuzzy player matching.
-6. Generate a new explicit allowlist from that fresh run. Never apply the historical list in section 2 directly.
-7. For any eventual SQL update, use a transaction and optimistic guard on the previously observed `scheduled_at`; abort if the old value changed or the affected-row count differs from the allowlist count.
-8. Record old value, new value, source providers, source timestamps, and execution timestamp in an audit trail.
-9. Re-run the read-only audit after the change and confirm no duplicate events, odds rows, or prediction records were created.
+- Do not modify the two no-consensus matches.
+- Do not modify the already-past canonical starts.
+- Do not create fuzzy/transliteration aliases or player merges.
+- Do not insert provider-event mappings manually.
+- Do not change Betfan odds source architecture; Betfan odds remain from Neon Catalog.
 
-## 7. Explicit non-actions
-
-- No production database writes.
-- No Worker deployment.
-- No PR merge.
-- No direct player alias or profile changes.
-- No changes to the two conflicted matches or the Witalij Saczko event.
+**This plan is a current candidate allowlist, not evidence that any write has occurred.**
