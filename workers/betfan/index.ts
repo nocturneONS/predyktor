@@ -618,8 +618,8 @@ export default {
           start: ref.start ? new Date(String(ref.start)) : null,
         }));
         const detailed = await fetchDetails(items);
-        if (detailed.stats.failed > 0 || detailed.stats.missing_event > 0) {
-          return json({ error: "incomplete_event_details", batch: { requested: events.length, detailed: detailed.details.length }, detail_fetch: detailed.stats }, 502);
+        if (detailed.details.length !== events.length) {
+          return json({ error: "incomplete_eligible_event_set", batch: { requested: events.length, detailed: detailed.details.length }, detail_fetch: detailed.stats }, 502);
         }
         const saved = await persistCatalog(env, detailed.details);
         return json({
@@ -629,6 +629,7 @@ export default {
           batch: { requested: events.length, detailed: detailed.details.length },
           detail_fetch: detailed.stats,
           catalog_persistence: saved,
+          api_errors: detailed.stats.failed + detailed.stats.missing_event,
           prediction_mapping: "not_run",
           prediction_tables_touched: false,
           elapsed_ms: Date.now() - started,
