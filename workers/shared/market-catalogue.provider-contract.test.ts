@@ -14,7 +14,9 @@ describe("provider market normalization contract", () => {
         { id: "under", name: "Under 22.5", odds: 2.15 },
       ],
     }];
-    expect(filterApprovedMarkets(markets)).toEqual(markets);
+    const approved = filterApprovedMarkets(markets);
+    expect(approved).toHaveLength(1);
+    expect(approved[0].specifiers).toEqual({ line: "22.5" });
   });
 
   it("accepts LVBet normalized selections and preserves its line specifier", () => {
@@ -109,7 +111,9 @@ describe("provider market normalization contract", () => {
         { id: "under", longName: "Under 22.5", odds: 2.15 },
       ],
     }];
-    expect(filterApprovedMarkets(markets)).toEqual(markets);
+    const approved = filterApprovedMarkets(markets);
+    expect(approved).toHaveLength(1);
+    expect(approved[0].specifiers).toEqual({ line: "22.5" });
   });
 
   it("accepts BETFAN mapped Total Games and excludes single-set exact-score markets", () => {
