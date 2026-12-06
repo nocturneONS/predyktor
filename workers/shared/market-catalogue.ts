@@ -164,13 +164,14 @@ export function marketCatalogueOptionsForFixture(
   const format = row.matchFormat ?? row.match_format ?? raw.matchFormat ?? raw.match_format ?? raw.format;
   const formatRow = format && typeof format === "object" ? format as Record<string, unknown> : {};
   const candidates = [
-    row.bestOf, row.best_of, raw.bestOf, raw.best_of,
+    row.bestOf, row.best_of, row.matchFormat, row.match_format,
+    raw.bestOf, raw.best_of, raw.matchFormat, raw.match_format, raw.format,
     formatRow.bestOf, formatRow.best_of,
   ];
   for (const candidate of candidates) {
     const parsed = Number(candidate);
     if (parsed === 3 || parsed === 5) return { ...options, bestOf: parsed };
-    const match = String(candidate ?? "").match(/(?:best\s*of|bo)?\s*(3|5)/i);
+    const match = String(candidate ?? "").match(/(?:best[\s_-]*of|bo)?[\s_-]*(3|5)/i);
     if (match) return { ...options, bestOf: Number(match[1]) as 3 | 5 };
   }
   const tour = String(row.categoryName ?? row.category_name ?? row.category ?? row.competitionName ?? "").toLowerCase();
