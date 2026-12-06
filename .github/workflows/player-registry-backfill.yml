@@ -11,6 +11,7 @@ on:
       - "scripts/backfill_player_registry.py"
       - "scripts/merge_player_identities.py"
       - "scripts/preview_player_identity_merges.py"
+      - "scripts/reconcile_exact_name_player_duplicates.py"
       - "reports/player-identity-merge-candidates.json"
       - "db/migrations/**"
       - "db/schema.sql"
