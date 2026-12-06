@@ -209,14 +209,22 @@ def plan_player_identity_merge(cur, survivor_id: str, duplicate_id: str, *, lock
     if lock:
         cur.execute(
             "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
-            ("player-identity-merge", min(survivor_id, duplicate_id)),
+            ("player-identity-merge", "|".join(sorted((survivor_id, duplicate_id)))),
         )
+        # Lock both profile rows in a deterministic order to avoid deadlocks
+        # when two concurrent operations attempt overlapping merge pairs.
         cur.execute(
-            "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
-            ("player-identity-merge", max(survivor_id, duplicate_id)),
+            """SELECT id FROM tennis_players
+               WHERE id = ANY(%s::uuid[])
+               ORDER BY id
+               FOR UPDATE""",
+            (sorted((survivor_id, duplicate_id)),),
         )
-    survivor = _fetch_player(cur, survivor_id, lock=lock)
-    duplicate = _fetch_player(cur, duplicate_id, lock=lock)
+        locked_ids = {str(row["id"]) for row in cur.fetchall()}
+        if locked_ids != {survivor_id, duplicate_id}:
+            raise ValueError("One or both player profiles disappeared during merge preflight")
+    survivor = _fetch_player(cur, survivor_id)
+    duplicate = _fetch_player(cur, duplicate_id)
     unsupported = _unsupported_foreign_keys(cur)
     if unsupported:
         raise ValueError(f"Unsupported composite foreign keys prevent a safe merge: {unsupported}")
