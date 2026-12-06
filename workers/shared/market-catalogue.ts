@@ -154,6 +154,16 @@ export function marketCatalogueOptionsForFixture(
   return options;
 }
 
+function totalGamesLineValue(market: MarketLike): string | null {
+  const direct = lineValue(market);
+  if (direct) return direct;
+  for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
+    const label = String(outcome.name ?? outcome.outcome_name ?? outcome.outcomeName ?? outcome.longName ?? "");
+    const match = label.match(/(?:^|[^0-9])(\d{1,2}(?:\.\d+)?)(?:$|[^0-9])/);
+    if (match) return match[1];
+  }
+  return null;
+}
 function hasValidTotalGamesPair(market: MarketLike, minOdds: number, maxOdds: number): boolean {
   const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
   const over = outcomes.filter(item => side(item.name ?? item.outcome_name ?? item.outcomeName ?? item.longName) === "over");
@@ -173,6 +183,7 @@ export function classifyApprovedMarket(market: MarketLike, options: MarketCatalo
   const kind = classify(market);
   if (!kind) return null;
   if (kind === "total_sets" && !ALLOWED_TOTAL_SETS_LINES.has(lineValue(market) ?? "")) return null;
+  if (kind === "total_games" && !totalGamesLineValue(market)) return null;
   if (kind === "total_games" && !hasValidTotalGamesPair(market, minOdds, maxOdds)) return null;
   if (kind === "correct_score" && !possibleCorrectScoreOutcomes(market, bestOfFor(market, options)).length) return null;
   return kind;
@@ -187,6 +198,13 @@ export function filterApprovedMarkets<T extends MarketLike>(markets: T[], option
     if (kind === "correct_score") {
       const outcomes = possibleCorrectScoreOutcomes(market, bestOfFor(market, options));
       approved.push({ ...market, outcomes } as T);
+    } else if (kind === "total_games") {
+      const specifiers = market.specifiers && typeof market.specifiers === "object"
+        ? { ...(market.specifiers as Record<string, unknown>) } : {};
+      if (specifiers.line == null || String(specifiers.line).trim() === "") {
+        specifiers.line = totalGamesLineValue(market);
+      }
+      approved.push({ ...market, specifiers } as T);
     } else {
       approved.push(market);
     }
