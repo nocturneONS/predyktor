@@ -67,6 +67,18 @@ describe("Betclic catalogue pagination", () => {
     expect(result.matches[0].id).toBe("one");
   });
 
+  it("continues a large source catalogue in independent page windows", async () => {
+    const fetchPage = async (offset: number) => ({
+      matches: offset < 3 ? [{ id: String(offset) }] : [],
+      total: 3,
+    });
+    const first = await collectPagedMatches(fetchPage, 1, 2, 0, true);
+    expect(first).toMatchObject({ rawMatchCount: 2, hasMore: true, nextOffset: 2 });
+    const second = await collectPagedMatches(fetchPage, 1, 2, first.nextOffset, true);
+    expect(second).toMatchObject({ rawMatchCount: 1, hasMore: false, nextOffset: 3 });
+    expect([...first.matches, ...second.matches].map((item) => item.id)).toEqual(["0", "1", "2"]);
+  });
+
   it("fails closed when the safe page cap would return a partial source catalogue", async () => {
     await expect(collectPagedMatches(async (offset) => ({
       matches: [{ id: String(offset) }],
