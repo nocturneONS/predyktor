@@ -82,7 +82,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     for (const item of started) {
       const result = await step.do(`wait-for-${item.provider}`, {
         timeout: "6 hours",
-        retries: { limit: 0 },
+        retries: { limit: 0, delay: "1 second" },
       }, async () => {
         while (true) {
           const instance = await bindingFor(this.env, item.provider).get(item.instance_id);
@@ -92,7 +92,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
           await new Promise((resolve) => setTimeout(resolve, 10_000));
         }
       });
-      completed.push(result);
+      completed.push(result as { provider: ProviderName; instance_id: string; status: string });
     }
 
     const betclic = await step.do("start-betclic-after-base-providers", async () =>
@@ -123,7 +123,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       base_providers: completed,
       betclic: betclicResult,
       betclic_started_after_all_base_providers_terminal: completed.length === BASE_PROVIDERS.length,
-      failed_providers: [...completed, betclicResult].filter((item) => item.status !== "complete").map((item) => item.provider),
+      failed_providers: [...completed, betclicResult as { provider: ProviderName; instance_id: string; status: string }].filter((item) => item.status !== "complete").map((item) => item.provider),
     };
     console.log(JSON.stringify({ event: "odds_provider_batch_completed", ...summary }));
     return summary;
