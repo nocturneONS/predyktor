@@ -92,8 +92,8 @@ export type CanonicalEventInput = {
 };
 
 function comparableNameTokens(value: unknown): string[] {
-  return String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\\s+/)
+  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/)
     .filter((token) => token.length > 1);
 }
 
