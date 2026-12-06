@@ -5,16 +5,18 @@ on:
     branches: [main]
     paths:
       - "workers/superbet/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.superbet.production.toml"
-      - ".github/workflows/deploy-superbet-production.yml"
+      - "package.json"
+      - "package-lock.json"
   pull_request:
     branches: [main]
     paths:
       - "workers/superbet/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.superbet.production.toml"
-      - ".github/workflows/deploy-superbet-production.yml"
+      - "package.json"
+      - "package-lock.json"
   workflow_dispatch:
     inputs:
       confirm_production:
@@ -106,6 +108,7 @@ jobs:
           echo "::error::Superbet Worker did not converge to healthy production write mode within 60 seconds"
           exit 1
       - name: Controlled one-event production sync
+        if: github.event_name == 'workflow_dispatch' && inputs.confirm_production == true
         env:
           SUPERBET_SYNC_TOKEN: ${{ secrets.SUPERBET_SYNC_TOKEN }}
         run: |

@@ -1,32 +1,25 @@
-name: Deploy bookmaker odds ingestion (production)
+name: Deploy bookmaker odds orchestrator (production)
 
 on:
   push:
     branches: [main]
     paths:
-      - "workers/betfan/**"
-      - "workers/betclic/**"
-      - "workers/shared/player-identity.ts"
-      - "workers/shared/canonical-event-db.ts"
       - "workers/odds-orchestrator/**"
-      - "workers/sts/**"
-      - "wrangler.sts.production.toml"
-      - "wrangler.betfan.production.toml"
-      - "wrangler.betclic.production.toml"
       - "wrangler.odds-orchestrator.toml"
-      - ".github/workflows/deploy-odds-orchestrator-production.yml"
+      - "package.json"
+      - "package-lock.json"
 
 permissions:
   contents: read
 
 concurrency:
-  group: predyktor-odds-ingestion-production
+  group: predyktor-odds-orchestrator-production
   cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,83 +27,23 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Validate code and production bundles
+      - name: Validate code and orchestrator bundle
         run: |
           set -euo pipefail
           npx tsc --noEmit
           npm test
-          npx wrangler deploy --dry-run --config wrangler.betfan.production.toml
-          npx wrangler deploy --dry-run --config wrangler.betclic.production.toml
           npx wrangler deploy --dry-run --config wrangler.odds-orchestrator.toml
-      - name: Deploy BETFAN odds-only endpoint
+      - name: Deploy central odds orchestrator
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
-          npx wrangler deploy --config wrangler.betfan.production.toml
-      - name: Verify BETFAN health
-        run: |
-          set -euo pipefail
-          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-betfan-ingest.psz3ola4.workers.dev/health" | tee /tmp/betfan-health.json
-          jq -e '.database.connected == true and .mode == "write"' /tmp/betfan-health.json
-      - name: Deploy Betclic PL ingestion Worker
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
-        run: |
-          set -euo pipefail
-          npx wrangler deploy --config wrangler.betclic.production.toml
-      - name: Create and install shared Betclic sync token
-        id: betclic_token
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
-        run: |
-          set -euo pipefail
-          TOKEN="$(openssl rand -hex 32)"
-          echo "::add-mask::$TOKEN"
-          printf '%s' "$TOKEN" | npx wrangler secret put SYNC_TOKEN --config wrangler.betclic.production.toml
-          printf '%s' "$TOKEN" | npx wrangler secret put BETCLIC_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
-      - name: Verify Betclic production write gates and 48-hour discovery
-        run: |
-          set -euo pipefail
-          URL="https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev"
-          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/health" | tee /tmp/betclic-health.json
-          jq -e '.service == "predyktor-betclic-ingest" and .enabled == true and .write_enabled == true and .database_configured == true and .sync_token_configured == true' /tmp/betclic-health.json
-          curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" | tee /tmp/betclic-discover.json
-          jq -e '.provider == "betclic" and (.events | type == "array") and (.events | all(.category_name == "ATP" or .category_name == "WTA" or .category_name == "WTA_125" or .category_name == "CHALLENGER"))' /tmp/betclic-discover.json
-      - name: Deploy orchestrator before updating provider tokens
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
-        run: |
-          set -euo pipefail
           npx wrangler deploy --config wrangler.odds-orchestrator.toml
-      - name: Configure orchestrator provider tokens
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
-          BETFAN_SYNC_TOKEN: ${{ secrets.BETFAN_SYNC_TOKEN }}
-          EFORTUNA_SYNC_TOKEN: ${{ secrets.EFORTUNA_SYNC_TOKEN }}
-          LVBET_SYNC_TOKEN: ${{ secrets.LVBET_SYNC_TOKEN }}
-          SUPERBET_SYNC_TOKEN: ${{ secrets.SUPERBET_SYNC_TOKEN }}
-          STS_SYNC_TOKEN: ${{ secrets.STS_SYNC_TOKEN }}
+      - name: Verify orchestrator health and scheduler safety gate
         run: |
           set -euo pipefail
-          for name in BETFAN_SYNC_TOKEN EFORTUNA_SYNC_TOKEN LVBET_SYNC_TOKEN SUPERBET_SYNC_TOKEN; do
-            test -n "${!name}" || { echo "::error::Missing repository secret $name"; exit 1; }
-          done
-          printf '%s' "$BETFAN_SYNC_TOKEN" | npx wrangler secret put BETFAN_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
-          printf '%s' "$EFORTUNA_SYNC_TOKEN" | npx wrangler secret put EFORTUNA_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
-          printf '%s' "$LVBET_SYNC_TOKEN" | npx wrangler secret put LVBET_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
-          printf '%s' "$SUPERBET_SYNC_TOKEN" | npx wrangler secret put SUPERBET_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
-          if [ -n "$STS_SYNC_TOKEN" ]; then
-            printf '%s' "$STS_SYNC_TOKEN" | npx wrangler secret put STS_SYNC_TOKEN --config wrangler.odds-orchestrator.toml
-          fi
-      - name: Verify orchestrator safety gate
-        run: |
-          set -euo pipefail
-          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-odds-orchestrator.psz3ola4.workers.dev/health" | tee /tmp/orchestrator-health.json
-          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true and .timezone == "Europe/Warsaw" and ((.providers | index("betclic")) != null)' /tmp/orchestrator-health.json
+          URL="https://predyktor-odds-orchestrator.psz3ola4.workers.dev"
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/health" | tee /tmp/orchestrator-health.json
+          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true and .timezone == "Europe/Warsaw"' /tmp/orchestrator-health.json

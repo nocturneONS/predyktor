@@ -5,9 +5,10 @@ on:
     branches: [main]
     paths:
       - "workers/efortuna/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.efortuna.production.toml"
-      - ".github/workflows/deploy-efortuna-worker-production.yml"
+      - "package.json"
+      - "package-lock.json"
   workflow_dispatch:
     inputs:
       confirm_production:

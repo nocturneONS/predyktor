@@ -5,16 +5,18 @@ on:
     branches: [main]
     paths:
       - "workers/lvbet/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.lvbet.production.toml"
-      - ".github/workflows/deploy-lvbet-production.yml"
+      - "package.json"
+      - "package-lock.json"
   pull_request:
     branches: [main]
     paths:
       - "workers/lvbet/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.lvbet.production.toml"
-      - ".github/workflows/deploy-lvbet-production.yml"
+      - "package.json"
+      - "package-lock.json"
   workflow_dispatch:
     inputs:
       confirm_production:

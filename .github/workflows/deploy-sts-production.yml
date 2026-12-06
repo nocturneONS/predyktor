@@ -2,20 +2,21 @@ name: Validate and deploy STS provider (production)
 
 on:
   push:
-    branches: [main, feature/sts-production-integration]
+    branches: [main]
     paths:
       - "workers/sts/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.sts.production.toml"
-      - ".github/workflows/deploy-sts-production.yml"
+      - "package.json"
+      - "package-lock.json"
   pull_request:
     branches: [main]
     paths:
       - "workers/sts/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.sts.production.toml"
-      - "workers/odds-orchestrator/**"
-      - "workers/public-api/**"
-      - ".github/workflows/deploy-sts-production.yml"
+      - "package.json"
+      - "package-lock.json"
   workflow_dispatch:
     inputs:
       confirm_production:
