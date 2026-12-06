@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 type Participant = string | Row;
@@ -103,17 +103,19 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     [scheduledAt, fixture.tournamentSeoName ?? null, fixture.categorySeoName ?? null, eventId],
   );
 
+  await client.query("UPDATE tennis_event_markets SET approved_market_kind=NULL WHERE event_provider_id=$1", [providerEventId]);
+
   let marketsSaved = 0, outcomesSaved = 0, oddsChanged = 0;
   for (const market of markets) {
     if (market?.id == null) continue;
     const savedMarket = await client.query(
-      `INSERT INTO tennis_event_markets(event_provider_id,provider_market_id,market_type_id,market_name,market_type_name,market_kind,specifiers,raw_payload,updated_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,now())
+      `INSERT INTO tennis_event_markets(event_provider_id,provider_market_id,market_type_id,market_name,market_type_name,market_kind,approved_market_kind,specifiers,raw_payload,updated_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,now())
        ON CONFLICT(event_provider_id,provider_market_id) DO UPDATE SET market_type_id=EXCLUDED.market_type_id,
-       market_name=EXCLUDED.market_name,market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,
+       market_name=EXCLUDED.market_name,market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,approved_market_kind=EXCLUDED.approved_market_kind,
        specifiers=EXCLUDED.specifiers,raw_payload=EXCLUDED.raw_payload,updated_at=now() RETURNING id`,
       [providerEventId, String(market.id), market.marketTypeId == null ? null : String(market.marketTypeId),
-        market.name ?? null, market.marketTypeName ?? null, market.kind ?? null,
+        market.name ?? null, market.marketTypeName ?? null, market.kind ?? null, classifyApprovedMarket(market, fixtureOptions),
         JSON.stringify(market.specifiers ?? {}), JSON.stringify(market)],
     );
     const marketId = String(savedMarket.rows[0].id);
