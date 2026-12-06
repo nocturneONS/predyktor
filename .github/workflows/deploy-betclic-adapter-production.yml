@@ -9,7 +9,6 @@ on:
       - "wrangler.betclic.production.toml"
       - "package.json"
       - "package-lock.json"
-      - ".github/workflows/deploy-betclic-adapter-production.yml"
 
 permissions:
   contents: read
