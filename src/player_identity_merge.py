@@ -154,6 +154,25 @@ def _foreign_key_columns(cur) -> list[dict]:
     return [dict(row) for row in cur.fetchall()]
 
 
+def _unsupported_foreign_keys(cur) -> list[dict]:
+    cur.execute(
+        """SELECT ns.nspname AS table_schema, rel.relname AS table_name,
+                  con.conname AS constraint_name,
+                  array_length(con.conkey,1) AS column_count
+           FROM pg_constraint con
+           JOIN pg_class rel ON rel.oid=con.conrelid
+           JOIN pg_namespace ns ON ns.oid=rel.relnamespace
+           JOIN pg_class target ON target.oid=con.confrelid
+           JOIN pg_namespace target_ns ON target_ns.oid=target.relnamespace
+           WHERE con.contype='f'
+             AND target_ns.nspname='public'
+             AND target.relname='tennis_players'
+             AND array_length(con.conkey,1) <> 1
+           ORDER BY ns.nspname, rel.relname, con.conname"""
+    )
+    return [dict(row) for row in cur.fetchall()]
+
+
 def _provider_identity_conflicts(cur, survivor_id: str, duplicate_id: str) -> list[dict]:
     cur.execute(
         """SELECT d.provider, d.provider_player_id
@@ -192,6 +211,9 @@ def plan_player_identity_merge(cur, survivor_id: str, duplicate_id: str) -> dict
     )
     survivor = _fetch_player(cur, survivor_id)
     duplicate = _fetch_player(cur, duplicate_id)
+    unsupported = _unsupported_foreign_keys(cur)
+    if unsupported:
+        raise ValueError(f"Unsupported composite foreign keys prevent a safe merge: {unsupported}")
     return build_merge_plan(
         survivor,
         duplicate,
@@ -294,6 +316,20 @@ def merge_player_identity(
         ),
     )
     merge_audit_id = cur.fetchone()["id"]
+
+    # Preserve verified profile facts that the surviving canonical row lacks.
+    cur.execute(
+        """UPDATE tennis_players survivor
+           SET birth_date=COALESCE(survivor.birth_date, duplicate.birth_date),
+               handedness=COALESCE(survivor.handedness, duplicate.handedness),
+               height_cm=COALESCE(survivor.height_cm, duplicate.height_cm),
+               profile_url=COALESCE(survivor.profile_url, duplicate.profile_url),
+               is_verified=(survivor.is_verified OR duplicate.is_verified),
+               updated_at=now()
+           FROM tennis_players duplicate
+           WHERE survivor.id=%s::uuid AND duplicate.id=%s::uuid""",
+        (survivor_id, duplicate_id),
+    )
 
     cur.execute(
         """UPDATE tennis_players
