@@ -354,6 +354,7 @@ describe("canonical event database resolver", () => {
       providerEventId: "sts-fixture-1",
       externalEventId: "77533846",
       scheduledAt: base.scheduledAt,
+      playerIds: ["player-a", "player-b"],
     });
     expect(result).toEqual({
       eventId: "event-external",
@@ -361,6 +362,25 @@ describe("canonical event database resolver", () => {
       method: "external_event_id",
     });
     expect(calls.some(({ sql }) => sql.includes("sportradarIds"))).toBe(true);
+  });
+
+
+  it("does not trust a shared external event ID when the canonical player pair differs", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("raw_payload->>'betradar_id'")) {
+        return { rows: [{ id: "event-wrong-pair", player_a_id: "player-a", player_b_id: "player-c" }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveCanonicalEventByExternalId(client, {
+      provider: "superbet",
+      providerEventId: "superbet-fixture-1",
+      externalEventId: "77533658",
+      scheduledAt: base.scheduledAt,
+      playerIds: ["player-a", "player-b"],
+    });
+    expect(result).toBeNull();
+    expect(calls.some(({ sql }) => sql.includes("SELECT event_id FROM tennis_event_provider_ids"))).toBe(false);
   });
 
   it("re-homes an existing provider mapping only when the external-ID target has no provider collision", async () => {
@@ -380,6 +400,7 @@ describe("canonical event database resolver", () => {
       providerEventId: "sts-fixture-1",
       externalEventId: "77533846",
       scheduledAt: base.scheduledAt,
+      playerIds: ["player-a", "player-b"],
     });
     expect(result?.eventId).toBe("event-canonical");
     expect(calls.some(({ sql }) => sql.includes("mapping_method='external_event_id'"))).toBe(true);

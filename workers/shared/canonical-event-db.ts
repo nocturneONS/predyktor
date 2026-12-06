@@ -23,6 +23,7 @@ export async function resolveCanonicalEventByExternalId(
     providerEventId: string;
     externalEventId: string;
     scheduledAt: Date;
+    playerIds: [string | null, string | null];
   },
 ): Promise<{ eventId: string; playerIds: [string, string]; method: "external_event_id" } | null> {
   const externalEventId = String(input.externalEventId ?? "").trim();
@@ -49,12 +50,22 @@ export async function resolveCanonicalEventByExternalId(
        AND COALESCE(e.status,'scheduled')='scheduled'`,
     [input.provider, externalEventId, input.scheduledAt],
   );
-  if (candidates.rows.length > 1) {
-    throw new Error("canonical_event_external_id_ambiguous: multiple events share the same external event ID");
+  // External event IDs are not globally trustworthy: providers can reuse or
+  // mispublish them for different fixtures. A shared ID is only corroborating
+  // evidence; the canonical player pair must match the incoming fixture first.
+  const incomingPair = input.playerIds.filter((id): id is string => Boolean(id));
+  if (incomingPair.length !== 2 || new Set(incomingPair).size !== 2) return null;
+  const incomingSorted = [...incomingPair].sort();
+  const matchingCandidates = candidates.rows.filter((row: Row) => {
+    const candidatePair = [String(row.player_a_id), String(row.player_b_id)].sort();
+    return candidatePair[0] === incomingSorted[0] && candidatePair[1] === incomingSorted[1];
+  });
+  if (matchingCandidates.length > 1) {
+    throw new Error("canonical_event_external_id_ambiguous: multiple events share the same external event ID and player pair");
   }
-  if (!candidates.rows.length) return null;
+  if (!matchingCandidates.length) return null;
 
-  const candidate = candidates.rows[0];
+  const candidate = matchingCandidates[0];
   const eventId = String(candidate.id);
   const playerA = String(candidate.player_a_id);
   const playerB = String(candidate.player_b_id);

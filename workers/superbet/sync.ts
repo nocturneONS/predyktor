@@ -87,6 +87,10 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("Superbet fixture has invalid date");
 
+  // Resolve the incoming names first. External event IDs may be duplicated or
+  // mispublished across providers and must never override a conflicting player pair.
+  const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
+  const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
   const externalEventId = String(fixture.raw?.betradar_id ?? "").trim();
   const externalEvent = externalEventId
     ? await resolveCanonicalEventByExternalId(client, {
@@ -94,10 +98,9 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
         providerEventId: String(fixture.id),
         externalEventId,
         scheduledAt,
+        playerIds: [homePlayer, awayPlayer],
       })
     : null;
-  const homePlayer = externalEvent ? externalEvent.playerIds[0] : await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = externalEvent ? externalEvent.playerIds[1] : await resolvePlayer(client, fixture.away, fixture.raw);
   if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("Superbet fixture resolves to the same canonical player twice");
   const playerA = homePlayer;
   const playerB = awayPlayer;
