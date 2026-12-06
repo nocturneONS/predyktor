@@ -814,6 +814,10 @@ def build_merge_candidate_evidence_report(snapshot: dict, candidate_path: Path) 
             "duplicate_profile": duplicate,
             "cross_provider_event_correlations": event_correlations,
             "cross_provider_event_correlation_count": len(event_correlations),
+            "corroboration_level": (
+                "cross_provider_same_opponent_event"
+                if event_correlations else "name_only_no_event_corroboration"
+            ),
             "matching_biographical_fields": matching,
             "conflicting_biographical_fields": conflicts,
             "missing_biographical_fields": missing,
