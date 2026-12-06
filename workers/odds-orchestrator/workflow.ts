@@ -113,7 +113,7 @@ function compactResult(provider: ProviderName, payload: any): any {
     markets_saved: Number(persistence.markets_saved ?? 0),
     outcomes_saved: Number(persistence.outcomes_saved ?? 0),
     odds_changed: Number(persistence.odds_changed ?? 0),
-    api_errors: Number(payload.market_fetch?.failed ?? Math.max(0, Number(payload.market_fetch?.requested ?? payload.market_fetch?.fixtures_requested ?? 0) - Number(payload.market_fetch?.fetched ?? payload.market_fetch?.fixtures_succeeded ?? 0))),
+    api_errors: Number(payload.market_fetch?.failed ?? payload.market_fetch_errors ?? payload.api_errors ?? Math.max(0, Number(payload.market_fetch?.requested ?? payload.market_fetch?.fixtures_requested ?? 0) - Number(payload.market_fetch?.fetched ?? payload.market_fetch?.fixtures_succeeded ?? 0))),
     write_errors: Number(payload.write_errors ?? 0),
     market_diagnostics: payload.market_diagnostics,
     elapsed_ms: payload.elapsed_ms,
