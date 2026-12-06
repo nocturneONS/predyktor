@@ -9,7 +9,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - "tsconfig.json"
-      - ".github/workflows/workers-ci.yml"
+      - ".github/workflows/**"
   pull_request:
     paths:
       - "workers/**"
@@ -17,7 +17,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - "tsconfig.json"
-      - ".github/workflows/workers-ci.yml"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
@@ -38,3 +38,8 @@ jobs:
         run: npx tsc --noEmit
       - name: Worker unit tests
         run: npm test
+
+      - name: Validate GitHub Actions workflow YAML
+        run: |
+          set -euo pipefail
+          ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file, aliases: true); puts "Valid YAML: #{file}" }' .github/workflows/*.yml
