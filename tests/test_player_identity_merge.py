@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import pytest
+import unittest
 
 from src.player_identity_merge import (
     build_merge_plan,
@@ -45,86 +45,95 @@ def approval():
     }
 
 
-def test_full_name_signature_is_order_independent_but_preserves_repetitions():
-    assert full_name_token_signature("Karan Singh") == full_name_token_signature("Singh Karan")
-    assert full_name_token_signature("Bruno Bruno Vieira") != full_name_token_signature("Bruno Vieira")
-    assert full_name_token_signature("K. Singh") is None
-    assert full_name_token_signature("Singh") is None
+class PlayerIdentityMergeTests(unittest.TestCase):
+    def assertRaisesMessage(self, exception, message, callable_, *args, **kwargs):
+        with self.assertRaises(exception) as context:
+            callable_(*args, **kwargs)
+        self.assertIn(message, str(context.exception))
 
+    def test_full_name_signature_is_order_independent_but_preserves_repetitions(self):
+        self.assertEqual(full_name_token_signature("Karan Singh"), full_name_token_signature("Singh Karan"))
+        self.assertNotEqual(full_name_token_signature("Bruno Bruno Vieira"), full_name_token_signature("Bruno Vieira"))
+        self.assertIsNone(full_name_token_signature("K. Singh"))
+        self.assertIsNone(full_name_token_signature("Singh"))
 
-def test_merge_plan_accepts_only_same_complete_token_signature():
-    assert ready_plan()["status"] == "ready_for_approval"
-    with pytest.raises(ValueError, match="same complete token signature"):
-        ready_plan(
+    def test_merge_plan_accepts_only_same_complete_token_signature(self):
+        self.assertEqual(ready_plan()["status"], "ready_for_approval")
+        self.assertRaisesMessage(
+            ValueError, "same complete token signature", ready_plan,
             profile("canonical", "Karan Singh"),
             profile("duplicate", "Karan Singh Junior"),
         )
 
-
-@pytest.mark.parametrize("field,value", [
-    ("birth_date", "1998-01-01"),
-    ("handedness", "L"),
-])
-def test_merge_plan_blocks_conflicting_identity_attributes(field, value):
-    with pytest.raises(ValueError, match="Conflicting verified identity attribute"):
-        ready_plan(
-            profile("canonical", "Karan Singh", **{field: "1997-01-01" if field == "birth_date" else "R"}),
-            profile("duplicate", "Singh Karan", **{field: value}),
+    def test_merge_plan_blocks_conflicting_birth_date(self):
+        self.assertRaisesMessage(
+            ValueError, "Conflicting verified identity attribute", ready_plan,
+            profile("canonical", "Karan Singh", birth_date="1997-01-01"),
+            profile("duplicate", "Singh Karan", birth_date="1998-01-01"),
         )
 
+    def test_merge_plan_blocks_conflicting_handedness(self):
+        self.assertRaisesMessage(
+            ValueError, "Conflicting verified identity attribute", ready_plan,
+            profile("canonical", "Karan Singh", handedness="R"),
+            profile("duplicate", "Singh Karan", handedness="L"),
+        )
 
-def test_merge_plan_blocks_provider_id_collisions():
-    with pytest.raises(ValueError, match="Provider identity collision"):
-        ready_plan(provider_identity_conflicts=[{"provider": "betfan", "provider_player_id": "42"}])
+    def test_merge_plan_blocks_provider_id_collisions(self):
+        self.assertRaisesMessage(
+            ValueError, "Provider identity collision", ready_plan,
+            provider_identity_conflicts=[{"provider": "betfan", "provider_player_id": "42"}],
+        )
 
+    def test_merge_plan_blocks_events_that_would_become_self_matches(self):
+        self.assertRaisesMessage(
+            ValueError, "player-vs-self", ready_plan, self_match_event_count=1,
+        )
 
-def test_merge_plan_blocks_events_that_would_become_self_matches():
-    with pytest.raises(ValueError, match="player-vs-self"):
-        ready_plan(self_match_event_count=1)
+    def test_merge_plan_retains_all_discovered_foreign_key_columns(self):
+        plan = ready_plan()
+        self.assertEqual(len(plan["foreign_key_columns"]), 3)
+        self.assertIn("public.tennis_events.player_a_id", plan["reference_updates"])
+        self.assertIn("public.tennis_events.player_b_id", plan["reference_updates"])
 
+    def test_merge_plan_is_idempotent_for_already_merged_duplicate(self):
+        plan = ready_plan(
+            profile("canonical", "Karan Singh"),
+            profile("duplicate", "Singh Karan", merged_into_player_id="canonical"),
+        )
+        self.assertEqual(plan["status"], "already_merged")
 
-def test_merge_plan_retains_all_discovered_foreign_key_columns():
-    plan = ready_plan()
-    assert len(plan["foreign_key_columns"]) == 3
-    assert "public.tennis_events.player_a_id" in plan["reference_updates"]
-    assert "public.tennis_events.player_b_id" in plan["reference_updates"]
-
-
-def test_merge_plan_is_idempotent_for_already_merged_duplicate():
-    plan = ready_plan(
-        profile("canonical", "Karan Singh"),
-        profile("duplicate", "Singh Karan", merged_into_player_id="canonical"),
-    )
-    assert plan["status"] == "already_merged"
-
-
-def test_merge_plan_rejects_a_survivor_that_is_already_merged():
-    with pytest.raises(ValueError, match="Survivor is already merged"):
-        ready_plan(
+    def test_merge_plan_rejects_a_survivor_that_is_already_merged(self):
+        self.assertRaisesMessage(
+            ValueError, "Survivor is already merged", ready_plan,
             profile("canonical", "Karan Singh", merged_into_player_id="other"),
             profile("duplicate", "Singh Karan"),
         )
 
+    def test_merge_approval_requires_two_independent_evidence_classes(self):
+        self.assertRaisesMessage(
+            ValueError, "two independent evidence classes", validate_merge_approval,
+            {
+                "reviewer": "reviewer",
+                "reason": "Names look the same",
+                "evidence": [{"kind": "official_player_profile", "reference": "profile"}],
+            },
+        )
+        validate_merge_approval(approval())
 
-def test_merge_approval_requires_two_independent_evidence_classes():
-    with pytest.raises(ValueError, match="two independent evidence classes"):
-        validate_merge_approval({
-            "reviewer": "reviewer",
-            "reason": "Names look the same",
-            "evidence": [
-                {"kind": "official_player_profile", "reference": "profile"},
-            ],
-        })
-    validate_merge_approval(approval())
+    def test_name_similarity_is_not_an_approval_signal(self):
+        self.assertRaisesMessage(
+            ValueError, "two independent evidence classes", validate_merge_approval,
+            {
+                "reviewer": "reviewer",
+                "reason": "Exact token set match",
+                "evidence": [
+                    {"kind": "name_similarity", "reference": "same words"},
+                    {"kind": "exact_name", "reference": "same tokens"},
+                ],
+            },
+        )
 
 
-def test_name_similarity_is_not_an_approval_signal():
-    with pytest.raises(ValueError, match="two independent evidence classes"):
-        validate_merge_approval({
-            "reviewer": "reviewer",
-            "reason": "Exact token set match",
-            "evidence": [
-                {"kind": "name_similarity", "reference": "same words"},
-                {"kind": "exact_name", "reference": "same tokens"},
-            ],
-        })
+if __name__ == "__main__":
+    unittest.main()
