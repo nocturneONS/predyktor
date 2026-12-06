@@ -180,6 +180,12 @@ function addBatchDiagnostics(summary: ProviderSummary, result: any): void {
         diagnostics[name] = (diagnostics[name] ?? 0) + Number(row[key] ?? 0);
       }
     }
+    for (const [reason, count] of Object.entries(market.rejected_by_reason ?? {})) {
+      const name = "market_rejected_" + reason;
+      diagnostics[name] = (diagnostics[name] ?? 0) + Number(count ?? 0);
+    }
+    diagnostics.total_games_min_odds = Number(market.total_games_odds_band?.min ?? diagnostics.total_games_min_odds ?? 1.5);
+    diagnostics.total_games_max_odds = Number(market.total_games_odds_band?.max ?? diagnostics.total_games_max_odds ?? 2.5);
   }
   summary.diagnostics = diagnostics;
 }
