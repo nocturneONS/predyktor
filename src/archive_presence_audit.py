@@ -33,6 +33,7 @@ def full_token_signature(value: object) -> str | None:
 def scan_archive_csvs(root: Path, folders: Iterable[str] = ARCHIVE_FOLDERS) -> dict:
     """Scan every CSV, preserving row-level evidence and a completeness manifest."""
     root = Path(root)
+    folders = tuple(folders)
     manifest: list[dict] = []
     records: list[dict] = []
     complete = True
@@ -70,6 +71,7 @@ def scan_archive_csvs(root: Path, folders: Iterable[str] = ARCHIVE_FOLDERS) -> d
                     raise ValueError("missing required columns: " + ", ".join(missing))
 
                 row_count = 0
+                file_records = 0
                 tour = "WTA" if folder == "WTA" else "ATP"
                 for row in reader:
                     row_count += 1
@@ -79,6 +81,7 @@ def scan_archive_csvs(root: Path, folders: Iterable[str] = ARCHIVE_FOLDERS) -> d
                         if not name or not archive_id:
                             continue
                         records.append({
+                            "archive_identity_key": f"{folder}:{path.stem}:{archive_id}",
                             "source": folder,
                             "tour": tour,
                             "season": path.stem,
@@ -90,12 +93,10 @@ def scan_archive_csvs(root: Path, folders: Iterable[str] = ARCHIVE_FOLDERS) -> d
                             "normalized_name": normalize_archive_name(name),
                             "token_signature": full_token_signature(name),
                         })
+                        file_records += 1
                 manifest.append({
                     "source": folder, "path": relative, "status": "scanned",
-                    "rows": row_count, "records": sum(
-                        1 for item in records
-                        if item["source_file"] == relative
-                    ),
+                    "rows": row_count, "records": file_records,
                     "sha256": checksum, "bytes": len(raw),
                 })
             except (OSError, UnicodeError, csv.Error, ValueError) as exc:
@@ -125,6 +126,7 @@ def audit_player_presence(
 ) -> dict:
     """Find exact normalized or exact full-token-order occurrences; never fuzzy-match."""
     allowed_tours = set(tours or ())
+    names = list(names)
     normalized_names = {normalize_archive_name(name) for name in names if name}
     normalized_names.discard("")
     signatures = {sig for sig in (full_token_signature(name) for name in names) if sig}
@@ -156,4 +158,5 @@ def audit_player_presence(
         "scan_complete": bool(scan.get("complete")),
         "occurrences": evidence,
         "candidate_archive_ids": sorted({item["archive_player_id"] for item in evidence}),
+        "candidate_archive_keys": sorted({item["archive_identity_key"] for item in evidence}),
     }
