@@ -5,14 +5,14 @@ on:
     branches: [main]
     paths:
       - "workers/lvbet/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.lvbet.production.toml"
       - ".github/workflows/deploy-lvbet-production.yml"
   pull_request:
     branches: [main]
     paths:
       - "workers/lvbet/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.lvbet.production.toml"
       - ".github/workflows/deploy-lvbet-production.yml"
   workflow_dispatch:
