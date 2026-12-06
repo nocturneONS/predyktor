@@ -1,6 +1,4 @@
 import { Client } from "pg";
-import { syncSelectedPredictions } from "./predictions";
-import { refreshMappedOutcomes } from "./outcomes";
 import { selectUniqueCanonicalEventId } from "./mapping";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
@@ -390,12 +388,12 @@ async function persistCatalog(env: Env, rows: any[]) {
               if (!Number.isSafeInteger(outcomeId) || outcomeId <= 0) continue;
               const odds = normalizeOdds(outcome.outcomeOdds);
               await client.query(
-                `INSERT INTO betfan_catalog_outcomes(outcome_id,event_id,game_id,approved_selection,outcome_name,outcome_status,odds,raw_payload,updated_at)
-                 VALUES($1,$2,$3,true,$4,$5,$6,$7::jsonb,now())
+                `INSERT INTO betfan_catalog_outcomes(outcome_id,event_id,game_id,approved_selection,outcome_name,outcome_status,raw_payload,updated_at)
+                 VALUES($1,$2,$3,true,$4,$5,$6::jsonb,now())
                  ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
-                 approved_selection=true,outcome_name=EXCLUDED.outcome_name,outcome_status=EXCLUDED.outcome_status,odds=EXCLUDED.odds,
+                 approved_selection=true,outcome_name=EXCLUDED.outcome_name,outcome_status=EXCLUDED.outcome_status,
                  raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
-                [outcomeId,row.eventId,gameId,String(outcome.outcomeName ?? ""),outcome.status == null ? null : String(outcome.status),odds,JSON.stringify(outcome)],
+                [outcomeId,row.eventId,gameId,String(outcome.outcomeName ?? ""),outcome.status == null ? null : String(outcome.status),JSON.stringify(outcome)],
               );
               stats.outcomes_saved++;
               if (odds !== null) {
@@ -507,75 +505,24 @@ function authorized(request: Request, env: Env): boolean {
     request.headers.get("authorization") === `Bearer ${env.SYNC_TOKEN}`;
 }
 
-async function syncBatch(env: Env, refs: any[]) {
-  const started = Date.now();
-  const items = refs.map((ref) => ({
-    category_id: Number(ref.category_id),
-    category_name: String(ref.category_name ?? ""),
-    listed: { eventId: Number(ref.event_id) },
-    names: ref.names.map((name: unknown) => String(name)),
-    start: ref.start ? new Date(String(ref.start)) : null,
-  }));
-  console.log(JSON.stringify({ event: "betfan_sync_batch_started", requested: refs.length, event_ids: items.map((item) => Number(item.listed.eventId)) }));
-  const detailed = await fetchDetails(items);
-  const providerEvents = detailed.details.map((row) => ({
-    eventId: row.eventId, categoryId: row.categoryId, event: row.event, names: row.names, start: row.start,
-  }));
-  console.log(JSON.stringify({ event: "betfan_sync_details_completed", requested: refs.length, fetched: detailed.stats.fetched, failed: detailed.stats.failed, missing_event: detailed.stats.missing_event, event_ids: detailed.details.map((row) => row.eventId) }));
-
-  const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-  let predictionMapping;
-  try {
-    await db.connect();
-    console.log(JSON.stringify({ event: "betfan_prediction_mapping_started", event_ids: providerEvents.map((row) => row.eventId) }));
-    predictionMapping = await syncSelectedPredictions(db, providerEvents, true);
-    console.log(JSON.stringify({ event: "betfan_prediction_mapping_completed", ...predictionMapping }));
-  } finally {
-    await db.end();
-  }
-
-  console.log(JSON.stringify({ event: "betfan_catalog_persistence_started", event_ids: detailed.details.map((row) => row.eventId) }));
-  const saved = await persistCatalog(env, detailed.details);
-  console.log(JSON.stringify({ event: "betfan_catalog_persistence_completed", ...saved }));
-  return {
-    provider: "betfan",
-    batch: { requested: refs.length, detailed: detailed.details.length },
-    detail_fetch: detailed.stats,
-    prediction_mapping: predictionMapping,
-    catalog_persistence: saved,
-    elapsed_ms: Date.now() - started,
-  };
-}
-
 export async function run(env: Env, write: boolean) {
   const discovered = await discoverCatalog();
   const detailed = await fetchDetails(discovered.events);
-  const providerEvents = detailed.details.map((row) => ({
-    eventId: row.eventId, categoryId: row.categoryId, event: row.event, names: row.names, start: row.start,
-  }));
-  const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-  try {
-    await db.connect();
-    let predictionMapping;
-    let mappedOutcomesRefresh;
-    predictionMapping = await syncSelectedPredictions(db, providerEvents, write);
-    mappedOutcomesRefresh = await refreshMappedOutcomes(db, providerJson, write);
-    const totals = {
-      ...detailed.stats,
-      events_discovered: discovered.events.length,
-      categories: discovered.stats,
-      database_write: write,
-      prediction_mapping: predictionMapping,
-      mapped_outcomes_refresh: mappedOutcomesRefresh,
-    };
-    if (!write) return { ...totals, preview: detailed.details.map((row) => ({
-      event_id: row.eventId, category_id: row.categoryId, event_name: row.event.eventName ?? row.names.join(" - "),
-      event_date: row.eventDate, markets: Array.isArray(row.event.games) ? row.event.games.length : 0,
-      outcomes: (row.event.games ?? []).reduce((n: number, game: any) => n + (game.outcomes?.length ?? 0), 0),
-    })) };
-    const saved = await persistCatalog(env, detailed.details);
-    return { ...totals, saved };
-  } finally { await db.end(); }
+  const totals = {
+    ...detailed.stats,
+    events_discovered: discovered.events.length,
+    categories: discovered.stats,
+    database_write: write,
+    source_of_truth: "betfan_catalog_*",
+    prediction_tables_touched: false,
+  };
+  if (!write) return { ...totals, preview: detailed.details.map((row) => ({
+    event_id: row.eventId, category_id: row.categoryId, event_name: row.event.eventName ?? row.names.join(" - "),
+    event_date: row.eventDate, markets: Array.isArray(row.event.games) ? row.event.games.length : 0,
+    outcomes: (row.event.games ?? []).reduce((n: number, game: any) => n + (game.outcomes?.length ?? 0), 0),
+  })) };
+  const saved = await persistCatalog(env, detailed.details);
+  return { ...totals, saved };
 }
 
 export default {
@@ -645,55 +592,17 @@ export default {
         return json({
           service: "predyktor-betfan-ingest",
           mode: "write",
-          scope: "bookmaker_odds_only",
+          scope: "catalog_only",
+          source_of_truth: "betfan_catalog_*",
           batch: { requested: events.length, detailed: detailed.details.length },
           detail_fetch: detailed.stats,
           catalog_persistence: saved,
           api_errors: detailed.stats.failed + detailed.stats.missing_event,
-          prediction_mapping: "not_run",
           prediction_tables_touched: false,
           elapsed_ms: Date.now() - started,
         });
       }
-      if (url.pathname === "/sync") {
-        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-        if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
-        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") return json({ error: "writes_disabled" }, 503);
-        const body = await request.json() as { events?: any[] };
-        const events = body?.events;
-        if (!Array.isArray(events) || events.length < 1 || events.length > 5) {
-          return json({ error: "events must be an array containing 1 to 5 events" }, 400);
-        }
-        for (const event of events) {
-          if (!event || !Number.isSafeInteger(Number(event.event_id)) || Number(event.event_id) <= 0 ||
-              ![396, 399, 1238, 210].includes(Number(event.category_id)) ||
-              !Array.isArray(event.names) || event.names.length !== 2 ||
-              event.names.some((name: unknown) => typeof name !== "string" || !name.trim()) ||
-              (event.start !== null && event.start !== undefined && Number.isNaN(Date.parse(String(event.start))))) {
-            return json({ error: "invalid_event_reference", event_id: event?.event_id ?? null }, 400);
-          }
-        }
-        return json({ service: "predyktor-betfan-ingest", mode: "write", ...(await syncBatch(env, events)) });
-      }
-      if (url.pathname === "/postprocess") {
-        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-        if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
-        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") return json({ error: "writes_disabled" }, 503);
-        const offset = Number(url.searchParams.get("offset") ?? "0");
-        const limit = Number(url.searchParams.get("limit") ?? "50");
-        if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
-          return json({ error: "offset must be non-negative and limit must be from 1 to 50" }, 400);
-        }
-        const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-        try {
-          await client.connect();
-          const result = await refreshMappedOutcomes(client, providerJson, true, limit, offset);
-          return json({ service: "predyktor-betfan-ingest", mode: "write", ...result });
-        } finally {
-          await client.end();
-        }
-      }
-      return json({ error: "not_found", endpoints: ["/health", "/discover", "/dry-run", "/odds-sync", "/sync", "/postprocess"] }, 404);
+      return json({ error: "not_found", endpoints: ["/health", "/discover", "/dry-run", "/odds-sync"] }, 404);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       console.error(JSON.stringify({
