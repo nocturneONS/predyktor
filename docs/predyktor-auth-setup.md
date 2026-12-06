@@ -41,10 +41,24 @@ The `role` column is never accepted from the browser. Only trusted backend/admin
 Before deploying the Worker:
 
 1. Apply the Neon migration after review.
-2. Create a dedicated least-privilege Neon login role for the Worker. Grant only CONNECT on `neondb`, USAGE on `app_private`, SELECT/INSERT/UPDATE/DELETE on the four user tables, and sequence usage on the favorites identity sequence. Do not reuse the public odds API credential if a dedicated role can be provisioned.
-3. Add the resulting connection URI as the GitHub Actions secret `NEON_USER_DATABASE_URL` in `nocturneONS/predyktor`.
+2. Create a dedicated least-privilege Neon login role for the Worker. Example SQL (replace the placeholder with a newly generated password and execute only after reviewing the migration):
+
+   ```sql
+   CREATE ROLE predyktor_user_api
+     LOGIN PASSWORD '<GENERATE_A_LONG_RANDOM_PASSWORD>'
+     NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+   GRANT CONNECT ON DATABASE neondb TO predyktor_user_api;
+   GRANT USAGE ON SCHEMA app_private TO predyktor_user_api;
+   GRANT SELECT, INSERT, UPDATE, DELETE
+     ON ALL TABLES IN SCHEMA app_private TO predyktor_user_api;
+   GRANT USAGE, SELECT
+     ON ALL SEQUENCES IN SCHEMA app_private TO predyktor_user_api;
+   ```
+
+   Do not reuse the public odds API credential. Build the role's Neon connection URI and store it as a secret; never commit the password or URI.
+3. Add that connection URI as the GitHub Actions secret `NEON_USER_DATABASE_URL` in `nocturneONS/predyktor`.
 4. Ensure `CLOUDFLARE_API_TOKEN` exists for the repository workflow.
-5. Merge this PR to `main` only after CI passes; the workflow deploys `predyktor-user-api`.
+5. Merge this PR to `main` only after the migration, DB role and secret are ready; the workflow then deploys `predyktor-user-api`.
 
 Worker routes:
 
