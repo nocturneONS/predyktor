@@ -5,14 +5,14 @@ on:
     branches: [main]
     paths:
       - "workers/superbet/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.superbet.production.toml"
       - ".github/workflows/deploy-superbet-production.yml"
   pull_request:
     branches: [main]
     paths:
       - "workers/superbet/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.superbet.production.toml"
       - ".github/workflows/deploy-superbet-production.yml"
   workflow_dispatch:
