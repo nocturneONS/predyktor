@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 type Participant = string | Row;
@@ -116,7 +116,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
        specifiers=EXCLUDED.specifiers,raw_payload=EXCLUDED.raw_payload,updated_at=now() RETURNING id`,
       [providerEventId, String(market.id), market.marketTypeId == null ? null : String(market.marketTypeId),
         market.name ?? null, market.marketTypeName ?? null, market.kind ?? null, classifyApprovedMarket(market, fixtureOptions),
-        JSON.stringify(market.specifiers ?? {}), JSON.stringify(market)],
+        JSON.stringify(market.specifiers ?? {}), JSON.stringify(marketStoragePayload(market))],
     );
     const marketId = String(savedMarket.rows[0].id);
     marketsSaved++;
