@@ -61,7 +61,7 @@ describe("canonical event database resolver", () => {
       throw new Error("Unexpected SQL: " + sql);
     });
     const result = await resolveOrCreateCanonicalEvent(client, {
-      ...base, playerIds: ["player-a", null],
+      ...base, playerIds: ["player-a", null], playerNames: ["Known Player", "Opponent Name"],
     });
     expect(result).toEqual({ eventId: "event-1", method: "one_player_context" });
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
