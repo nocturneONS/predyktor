@@ -159,6 +159,38 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
         self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
         self.assertTrue(any("to_jsonb(p)->>'merged_into_player_id' IS NULL" in sql for sql, _ in cur.calls))
 
+    def test_competing_full_token_claims_block_exact_name_fallback(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.last_sql = ""
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                self.calls.append((sql, params or ()))
+
+            def fetchone(self):
+                if self.last_sql.startswith("INSERT INTO tennis_players"):
+                    return {"id": "provisional-player"}
+                return None
+
+            def fetchall(self):
+                if "ARRAY(" in self.last_sql and "tennis_player_aliases" in self.last_sql:
+                    return [{"id": "canonical-exact"}, {"id": "rotated-alias-owner"}]
+                return []
+
+        cur = Cursor()
+        result = upsert_player(cur, "Karan Singh", provider="betfan")
+        self.assertEqual(result, "provisional-player")
+        self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls))
+        exact_lookup = [
+            sql for sql, _ in cur.calls
+            if "WHERE normalized_name=%s" in sql
+        ]
+        self.assertEqual(exact_lookup, [])
+
     def test_unique_initial_surname_candidate_is_review_only(self):
         from src.player_registry import upsert_player
 
