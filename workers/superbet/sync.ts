@@ -92,7 +92,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   if (homePlayer === awayPlayer) throw new Error("Superbet fixture resolves to the same canonical player twice");
   const [playerA, playerB] = [homePlayer, awayPlayer].sort();
 
-  const { resolveOrCreateCanonicalEvent } = await import("../shared/canonical-event-db");
+
   const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
     provider: "superbet",
     providerEventId: String(fixture.id),
