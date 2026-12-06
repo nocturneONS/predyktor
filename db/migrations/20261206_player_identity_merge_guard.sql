@@ -60,7 +60,7 @@ BEGIN
 
     PERFORM pg_advisory_xact_lock(
         hashtext('exact-full-name-player-merge'),
-        hashtext(array_to_string(ARRAY(SELECT id::text FROM unnest(p_player_ids) id ORDER BY id::text), '|'))
+        hashtext(array_to_string(ARRAY(SELECT value::text FROM unnest(p_player_ids) AS t(value) ORDER BY value::text), '|'))
     );
 
     SELECT array_agg(p.id ORDER BY p.created_at, p.id)
