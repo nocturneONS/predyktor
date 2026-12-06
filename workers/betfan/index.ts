@@ -417,7 +417,7 @@ async function persistCatalog(env: Env, rows: any[]) {
                 );
                 if (recordHistory) {
                   await client.query(
-                    "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) VALUES($1,$2,$3,$4,now())",
+                    "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) VALUES($1,$2,$3,$4,now()) ON CONFLICT(outcome_id) DO NOTHING",
                     [outcomeId,row.eventId,gameId,odds],
                   );
                   stats.odds_history_rows++;
