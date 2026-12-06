@@ -71,6 +71,8 @@ describe("LVBet response normalization", () => {
     expect(isAllowedLvbetCompetition("WTA 125", "Quito")).toBe(true);
     expect(isAllowedLvbetCompetition("ITF", "Barueri")).toBe(false);
     expect(isAllowedLvbetCompetition("UTR", "UTR Pro Tennis Series")).toBe(false);
+    expect(isAllowedLvbetCompetition("ATP", "ATP Futures M15")).toBe(false);
+    expect(isAllowedLvbetCompetition("WTA", "WTA Exhibition")).toBe(false);
     expect(isAllowedLvbetCompetition("Grecja", "Hersonissos")).toBe(false);
   });
 
