@@ -1,14 +1,14 @@
 import type { Client } from "pg";
 import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { normalizeName, type LvbetFixture, type LvbetMarket } from "./normalization";
 
 type Row = Record<string, any>;
 
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string> {
-  return resolveCanonicalPlayer(client, {
+async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
+  return tryResolveCanonicalPlayer(client, {
     name, provider: "lvbet", sourceContext,
   });
 }
@@ -31,8 +31,9 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
   const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
-  if (homePlayer === awayPlayer) throw new Error("LVBet fixture resolves to the same canonical player twice");
-  const [playerA, playerB] = [homePlayer, awayPlayer].sort();
+  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("LVBet fixture resolves to the same canonical player twice");
+  const playerA = homePlayer;
+  const playerB = awayPlayer;
   const categoryName = fixture.categoryId ? groupNames.get(fixture.categoryId) ?? null : null;
   const tournamentName = fixture.tournamentId ? groupNames.get(fixture.tournamentId) ?? null : null;
 
