@@ -12,6 +12,12 @@ The canonical role is stored in `app_private.user_profiles.role` in Neon:
 
 The browser cannot submit or change `role` or `status` through `PATCH /me`. The user API synchronizes profile identity from the validated Supabase Auth user and preserves the existing database role on subsequent logins.
 
+## Database permission
+
+Migration: `db/migrations/20261206_user_role_admin_permissions.sql`.
+
+The Worker database role receives column-level `UPDATE` only for `role` and `status` on `user_profiles`; profile identity fields remain protected. This grant has been applied to the production Neon branch.
+
 ## Admin API
 
 All endpoints require a valid Supabase access token. Administrative endpoints additionally require an active profile with `role = 'admin'`.
