@@ -7,7 +7,7 @@ This repository uses separate GitHub Actions deployment workflows for each produ
 | Component | Deployment workflow | Runtime path dependencies |
 |---|---|---|
 | BETFAN adapter | `.github/workflows/deploy-betfan-adapter-production.yml` | `workers/betfan/**`, `market-catalogue.ts`, `player-identity.ts`, `canonical-event-db.ts`, `event-identity.ts`, BETFAN Wrangler config |
-| Betclic PL adapter | `.github/workflows/deploy-betclic-adapter-production.yml` | `workers/betclic/**`, `market-catalogue.ts`, Betclic and orchestrator Wrangler configs |
+| Betclic PL adapter | `.github/workflows/deploy-betclic-adapter-production.yml` | `workers/betclic/**`, `market-catalogue.ts`, Betclic Wrangler config |
 | Odds orchestrator | `.github/workflows/deploy-odds-orchestrator-production.yml` | `workers/odds-orchestrator/**`, orchestrator Wrangler config |
 | Superbet | `.github/workflows/deploy-superbet-production.yml` | `workers/superbet/**`, `market-catalogue.ts`, Superbet Wrangler config |
 | LVBet | `.github/workflows/deploy-lvbet-production.yml` | `workers/lvbet/**`, `market-catalogue.ts`, LVBet Wrangler config |
@@ -17,14 +17,15 @@ This repository uses separate GitHub Actions deployment workflows for each produ
 
 The shared `workers/shared/market-catalogue.ts` module is imported by all provider adapters and the public API, so changing it intentionally deploys those consumers. BETFAN additionally imports `player-identity.ts` and `canonical-event-db.ts`, which transitively import `event-identity.ts`; those identity changes deploy BETFAN only.
 
-Other files under `workers/shared/**`, including tests, do not trigger production deployment unless they are added as an actual runtime dependency of a Worker.
+Root dependency manifest/lock changes (`package.json`, `package-lock.json`) trigger the affected Worker deployment workflows because every Worker build installs from the root package manifest. Other files under `workers/shared/**`, including tests, do not trigger production deployment unless they are added as an actual runtime dependency of a Worker.
 
 ## Orchestration and secrets
 
 - The Cloudflare Cron on `predyktor-odds-orchestrator` remains the only scheduled bookmaker collection entry point. Provider Workers remain on-demand adapters.
 - Deploying the orchestrator does not deploy provider adapters and does not rewrite provider secrets.
-- Betclic's adapter token and orchestrator-side token are rotated together by the Betclic deployment workflow, because both sides must share the same value.
+- Routine Betclic code deployments preserve the existing paired adapter/orchestrator sync token; they do not rotate credentials. Token provisioning or rotation must be a separate explicitly approved operation.
 - Existing provider tokens for other adapters are preserved by ordinary code deployments.
+- Superbet's one-event production write probe runs only on a manual dispatch with `confirm_production=true`; automatic pushes deploy and verify health/discovery without writing an event.
 - BETFAN's separate manually gated deployment workflow is retained as a recovery path; it is not a scheduler.
 
 ## Pull request safety
