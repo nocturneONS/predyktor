@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from src.efortuna import _market_odds, _start_datetime, resolve_seo_id, fetch_markets
+from src.efortuna import (_market_odds, _start_datetime, _tournament_compatible, _category_family, resolve_seo_id, fetch_markets)
 
 
 class EfortunaAdapterTests(unittest.TestCase):
@@ -14,6 +14,16 @@ class EfortunaAdapterTests(unittest.TestCase):
 
     def test_invalid_start_is_rejected(self):
         self.assertIsNone(_start_datetime("not-a-date"))
+
+    def test_tournament_alias_and_context_matching(self):
+        self.assertTrue(_tournament_compatible("ATP French Open Men's Singles", "Roland-Garros"))
+        self.assertTrue(_tournament_compatible("Australian Open", "Australian Open"))
+        self.assertFalse(_tournament_compatible("Australian Open", "Roland-Garros"))
+
+    def test_event_category_families(self):
+        self.assertEqual(_category_family("atp-challenger"), "challenger")
+        self.assertEqual(_category_family("WTA 125"), "wta_125")
+        self.assertEqual(_category_family("ATP"), "atp")
 
     def test_odds_are_parsed_without_treating_missing_as_zero(self):
         self.assertEqual(_market_odds("1.24"), 1.24)
