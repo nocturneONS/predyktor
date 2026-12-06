@@ -147,9 +147,9 @@ describe("approved odds market catalogue", () => {
       approved: 1,
       rejected: 3,
       unrecognized: 1,
-      outcomes_received: 7,
+      outcomes_received: 8,
       outcomes_approved: 2,
-      outcomes_rejected: 5,
+      outcomes_rejected: 6,
       rejected_by_reason: {
         unsupported_total_sets_line: 1,
         total_games_pair_outside_band_or_incomplete: 1,
