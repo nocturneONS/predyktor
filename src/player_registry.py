@@ -85,17 +85,27 @@ def _initial_surname_candidates(cur, name: str) -> list[str]:
     if not key:
         return []
     initial, surname = key
+    full_tokens = surname.split()
     cur.execute(
         """SELECT id, normalized_name FROM tennis_players
            WHERE merged_into_player_id IS NULL
-             AND split_part(normalized_name, ' ',
-                 array_length(string_to_array(normalized_name, ' '), 1))=%s""",
-        (surname,),
+             AND ARRAY(
+               SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
+               ORDER BY token
+             ) @> %s::text[]""",
+        (full_tokens,),
     )
     candidates = []
     for row in cur.fetchall():
         parts = str(row["normalized_name"] or "").split()
-        if len(parts) >= 2 and parts[0][:1] == initial:
+        remaining = list(parts)
+        for token in full_tokens:
+            if token in remaining:
+                remaining.remove(token)
+            else:
+                remaining = []
+                break
+        if remaining and any(token.startswith(initial) for token in remaining):
             candidates.append(str(row["id"]))
     return sorted(set(candidates))
 
