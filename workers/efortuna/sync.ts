@@ -86,9 +86,9 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   const providerEventId = String(providerEvent.rows[0].id);
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
   await client.query(
-    `UPDATE tennis_events SET scheduled_at=$1,tournament_name=COALESCE($2,tournament_name),
-     competition_label=COALESCE($3,competition_label),updated_at=now() WHERE id=$4`,
-    [scheduledAt, fixture.tournamentSeoName ?? null, fixture.categorySeoName ?? null, eventId],
+    `UPDATE tennis_events SET tournament_name=COALESCE($1,tournament_name),
+     competition_label=COALESCE($2,competition_label),updated_at=now() WHERE id=$3`,
+    [fixture.tournamentSeoName ?? null, fixture.categorySeoName ?? null, eventId],
   );
 
   await client.query("UPDATE tennis_event_markets SET approved_market_kind=NULL WHERE event_provider_id=$1", [providerEventId]);
