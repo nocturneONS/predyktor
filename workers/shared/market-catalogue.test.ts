@@ -8,7 +8,8 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ name: "1X2" })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "To Win" })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "Game Winner" })).toBe("match_winner");
-    expect(classifyApprovedMarket({ name: "Dokładny wynik" })).toBe("correct_score");
+    expect(classifyApprovedMarket({ name: "Dokładny wynik" })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Dokładny wynik meczu" })).toBe("correct_score");
     expect(classifyApprovedMarket({ name: "Wynik w setach", kind: "correct_score" })).toBe("correct_score");
     expect(classifyApprovedMarket({ name: "Łączna liczba gemów", specifiers: { line: "22.5" }, outcomes: [{ name: "Powyżej", odds: 2.1 }, { name: "Poniżej", odds: 1.8 }] })).toBe("total_games");
   });
