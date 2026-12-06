@@ -415,11 +415,20 @@ def register_event_players(cur, event: dict, *, provider: str) -> list[str]:
     return registered
 
 
-def sync_prediction_players(cur) -> int:
-    """Seed/update identities already present in active prediction rows.
+def _archive_tour_namespace(value: object) -> str | None:
+    tour = str(value or "").casefold()
+    if "wta" in tour:
+        return "WTA"
+    if "atp" in tour or "challenger" in tour or "qualify" in tour:
+        return "ATP"
+    return None
 
-    player_a_id/player_b_id are legacy canonical source IDs, not tour labels.
-    They are retained as provider IDs under a stable internal source namespace.
+
+def sync_prediction_players(cur) -> int:
+    """Seed/update prediction identities under stable source-and-tour namespaces.
+
+    Legacy unscoped provider IDs are reused only after exact full-token identity
+    confirmation; new mappings are always written to ATP or WTA namespaces.
     """
     cur.execute(
         """SELECT player_a AS name, player_a_id AS player_id, tour FROM predictions
@@ -431,11 +440,14 @@ def sync_prediction_players(cur) -> int:
     rows = cur.fetchall()
     count = 0
     for row in rows:
+        archive_tour = _archive_tour_namespace(row.get("tour"))
+        if not archive_tour:
+            continue
         if upsert_player(
-            cur, row["name"], provider=f"predyktor_archive:{str(row['tour']).upper()}",
+            cur, row["name"], provider=f"predyktor_archive:{archive_tour}",
             provider_player_id=str(row["player_id"]),
             provider_name=row["name"],
-            metadata={"origin": "predictions", "archive_tour": str(row["tour"]).upper()},
+            metadata={"origin": "predictions", "archive_tour": archive_tour},
         ):
             count += 1
     return count
