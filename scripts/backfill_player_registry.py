@@ -377,6 +377,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
         status = "missing_archive_mapping"
         method = "no_unique_archive_id"
         candidates: set[str] = set()
+        identity_owner_candidates: list[dict] = []
         tours = {_event_tour(e.get("competition_label"), e.get("tournament_name")) for e in active["events"]}
         tours.discard(None)
 
@@ -464,6 +465,21 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                     "archive_id_claimed_by_other_canonical_profile",
                     identity_conflicts,
                 )
+                current_signature = exact_name_token_signature(player.get("normalized_name") or "")
+                if current_signature:
+                    for archive_id in sorted(identity_conflicts):
+                        for owner_id in sorted(archive_id_to_players.get(archive_id, set())):
+                            owner = players_by_id.get(owner_id) or {}
+                            owner_signature = exact_name_token_signature(owner.get("normalized_name") or "")
+                            if owner_id != player_id and owner_signature == current_signature:
+                                identity_owner_candidates.append({
+                                    "archive_player_id": archive_id,
+                                    "canonical_player_id": owner_id,
+                                    "canonical_name": owner.get("display_name"),
+                                    "match_rule": "exact_full_token_set",
+                                })
+                if len(identity_owner_candidates) == 1:
+                    method = "duplicate_canonical_profile_exact_token_order"
             elif ambiguous or len(selected) > 1:
                 status, method = "ambiguous", "tour_scoped_archive_alias"
                 candidates.update(selected)
@@ -504,6 +520,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
             **active,
             "status": status,
             "presence_audit": presence,
+            "candidate_canonical_profiles": identity_owner_candidates,
             "method": method,
             "candidate_archive_ids": sorted(candidates),
         })
