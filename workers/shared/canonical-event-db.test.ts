@@ -200,6 +200,62 @@ describe("canonical event database resolver", () => {
   });
 
 
+
+  it("uses the four-hour fallback for a fully resolved pair when the tournament also matches", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events") && sql.includes("interval '35 minutes'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events") && sql.includes("interval '4 hours'")) {
+        return { rows: [{ ...candidate, player_b_id: "player-b", scheduled_at: new Date("2026-12-06T12:30:00.000Z") }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, base);
+    expect(result).toEqual({ eventId: "event-1", method: "two_player_pair_extended_time" });
+    expect(calls.some(({ sql }) => sql.includes("interval '4 hours'"))).toBe(true);
+  });
+
+  it("does not use the four-hour fallback when the tournament differs", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events") && sql.includes("interval '35 minutes'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events") && sql.includes("interval '4 hours'")) {
+        return { rows: [{ ...candidate, player_b_id: "player-b", tournament_name: "ATP Challenger Trnava" }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, { ...base, allowCreate: false })).rejects.toThrow("canonical_event_not_found");
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
+
+  it("fails closed when the four-hour fallback finds multiple same-tournament events", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events") && sql.includes("interval '35 minutes'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events") && sql.includes("interval '4 hours'")) {
+        return { rows: [
+          { ...candidate, player_b_id: "player-b" },
+          { ...candidate, id: "event-2", player_b_id: "player-b" },
+        ], rowCount: 2 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, base)).rejects.toThrow("canonical_event_ambiguous_extended_time");
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
+
+  it("does not widen the one-player opponent-inference window", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) return { rows: [], rowCount: 0 };
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base, playerIds: ["player-a", null], playerNames: ["Known Player", "Opponent Name"], allowCreate: false,
+    })).rejects.toThrow("canonical_event_insufficient_identity");
+    expect(calls.some(({ sql }) => sql.includes("interval '4 hours'"))).toBe(false);
+  });
+
   it("resolves a canonical event from a shared Sportradar/Betradar ID before player-name matching", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("raw_payload->>'betradar_id'")) {
