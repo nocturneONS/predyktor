@@ -3,13 +3,15 @@ import { normalizeIdentityText, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 
-function categoryFamily(value: string): string {
+function categoryFamily(value: string): string | null {
   const normalized = normalizeIdentityText(value);
   if (normalized.includes("wta")) return normalized.includes("125") ? "wta_125" : "wta";
   if (normalized.includes("challenger")) return "challenger";
   if (normalized.includes("itf")) return "itf";
   if (normalized.includes("atp")) return "atp";
-  return normalized;
+  // Some providers store a country/region in competition_label rather than
+  // a tennis category. Treat that as unknown metadata, not a conflicting tour.
+  return null;
 }
 
 export type CanonicalEventInput = {
@@ -75,7 +77,9 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   );
   const viable = exact.rows.filter((row: Row) => {
     if (input.competitionLabel && row.competition_label) {
-      if (categoryFamily(input.competitionLabel) !== categoryFamily(String(row.competition_label))) return false;
+      const incomingFamily = categoryFamily(input.competitionLabel);
+      const existingFamily = categoryFamily(String(row.competition_label));
+      if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
     }
     if (input.tournamentName && row.tournament_name) {
       if (!tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
