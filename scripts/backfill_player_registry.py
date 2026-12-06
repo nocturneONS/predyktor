@@ -152,7 +152,9 @@ def _safe_json(value: Any) -> Any:
 def load_registry_snapshot(conn) -> dict:
     with conn.cursor() as cur:
         cur.execute("""
-            SELECT id::text AS id, display_name, normalized_name, metadata
+            SELECT id::text AS id, display_name, normalized_name,
+                   birth_date::text AS birth_date, country_code, handedness,
+                   height_cm, profile_url, is_verified, metadata
             FROM tennis_players
             WHERE to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
         """)
@@ -534,6 +536,36 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                                 })
                 if len(identity_owner_candidates) == 1:
                     method = "duplicate_canonical_profile_exact_token_order"
+                    for candidate in identity_owner_candidates:
+                        owner = players_by_id.get(candidate["canonical_player_id"]) or {}
+                        candidate["active_profile_evidence"] = {
+                            "player_id": player_id,
+                            "display_name": player.get("display_name"),
+                            "birth_date": player.get("birth_date"),
+                            "country_code": player.get("country_code"),
+                            "handedness": player.get("handedness"),
+                            "height_cm": player.get("height_cm"),
+                            "profile_url": player.get("profile_url"),
+                            "is_verified": player.get("is_verified"),
+                            "provider_ids": sorted(
+                                f"{provider}:{provider_id}"
+                                for provider, provider_id in provider_by_id.get(player_id, set())
+                            ),
+                        }
+                        candidate["canonical_profile_evidence"] = {
+                            "player_id": owner.get("id"),
+                            "display_name": owner.get("display_name"),
+                            "birth_date": owner.get("birth_date"),
+                            "country_code": owner.get("country_code"),
+                            "handedness": owner.get("handedness"),
+                            "height_cm": owner.get("height_cm"),
+                            "profile_url": owner.get("profile_url"),
+                            "is_verified": owner.get("is_verified"),
+                            "provider_ids": sorted(
+                                f"{provider}:{provider_id}"
+                                for provider, provider_id in provider_by_id.get(candidate["canonical_player_id"], set())
+                            ),
+                        }
             elif ambiguous or len(selected) > 1:
                 status, method = "ambiguous", "tour_scoped_archive_alias"
                 candidates.update(selected)
