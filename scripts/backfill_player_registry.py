@@ -509,11 +509,11 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
     # Two canonical profiles must not resolve to the same archive ID through aliases.
     alias_owners: dict[str, set[str]] = defaultdict(set)
     for player in player_results:
-        if player["status"] == "resolved" and player["method"] != "direct_provider_id":
+        if player["status"] in ("resolved", "FOUND_AND_MATCHED") and player["method"] != "direct_provider_id":
             for archive_id in player["candidate_archive_ids"]:
                 alias_owners[archive_id].add(player["player_id"])
     for player in player_results:
-        if player["status"] != "resolved" or player["method"] == "direct_provider_id":
+        if player["status"] not in ("resolved", "FOUND_AND_MATCHED") or player["method"] == "direct_provider_id":
             continue
         archive_id = player["candidate_archive_ids"][0]
         if len(alias_owners[archive_id]) > 1:
