@@ -108,6 +108,9 @@ function warsawTodayAndTomorrow(): Set<string> {
   return new Set([today, tomorrow.toISOString().slice(0, 10)]);
 }
 
+export function isExcludedTournament(value: unknown): boolean {
+  return /(^|\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\b|$)/i.test(String(value ?? ""));
+}
 export function isDoubles(event: any, names = participants(event)): boolean {
   const label = String(event?.eventName ?? event?.name ?? "");
   return label.includes("/") || names.some((name) => name.includes("/"));
@@ -205,7 +208,7 @@ async function providerJson(path: string, stage: string): Promise<any> {
 async function discoverCatalog() {
   const stats: Record<string, number> = {
     categories: 0, listed_events: 0, date_events: 0, doubles_skipped: 0,
-    started_or_live_skipped: 0, events_eligible: 0, category_failures: 0,
+    started_or_live_skipped: 0, excluded_tournaments: 0, events_eligible: 0, category_failures: 0,
   };
   const eligible: any[] = [];
   for (const category of CATEGORIES) {
@@ -220,6 +223,8 @@ async function discoverCatalog() {
         if (!Number.isSafeInteger(id) || id <= 0) continue;
         const names = participants(listed);
         if (names.length !== 2 || isDoubles(listed, names)) { stats.doubles_skipped++; continue; }
+        const listedTournament = field(listed, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName");
+        if (isExcludedTournament(listedTournament)) { stats.excluded_tournaments++; continue; }
         const start = eventStart(listed);
         stats.date_events++;
         if (!isWithinFutureHorizon(start) || isLive(listed)) {
@@ -242,7 +247,7 @@ async function discoverCatalog() {
 
 async function fetchDetails(discovered: any[]) {
   const details: any[] = [];
-  const stats = { requested: 0, fetched: 0, failed: 0, missing_event: 0, listing_fallback: 0, started_or_live_skipped: 0 };
+  const stats = { requested: 0, fetched: 0, failed: 0, missing_event: 0, listing_fallback: 0, started_or_live_skipped: 0, excluded_tournaments: 0 };
   for (const [index, item] of discovered.entries()) {
     const eventId = Number(item.listed.eventId);
     stats.requested++;
@@ -278,6 +283,8 @@ async function fetchDetails(discovered: any[]) {
         continue;
       }
       const detailedNames = participants(event).length ? participants(event) : names;
+      const detailedTournament = field(event, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName") ?? tournament;
+      if (isExcludedTournament(detailedTournament)) { stats.excluded_tournaments++; continue; }
       if (isDoubles(event, detailedNames) || detailedNames.length !== 2) {
         stats.started_or_live_skipped++;
         continue;
@@ -290,7 +297,7 @@ async function fetchDetails(discovered: any[]) {
       const eventDate = detailedStart ? warsawDate(detailedStart) : null;
       details.push({
         eventId, categoryId: item.category_id, event, names: detailedNames, start: detailedStart,
-        eventDate, tournament: field(event, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName") ?? tournament,
+        eventDate, tournament: detailedTournament,
         location: field(event, "categoryName", "category_name") ?? location,
       });
       stats.fetched++;
