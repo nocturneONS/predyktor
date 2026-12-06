@@ -188,6 +188,15 @@ pełnych nazw zapisanych w różnej kolejności:
 - Pavel Lagutin / Lagutin Pavel — archive ID `L0N0`
 
 Reguła działa także dla kolejnych przypadków, nie tylko tych czterech par.
+
+Read-only skan produkcyjnej bazy z 6 grudnia 2026 wykrył łącznie 19 grup
+(38 profili) spełniających warunek identycznego pełnego multizbioru tokenów
+i różnej kolejności zapisu. Oprócz czterech par wymienionych wyżej jest 15
+dodatkowych grup. W tym skanie nie wykryto konfliktów daty urodzenia, kraju,
+ręczności, wzrostu, ID providera ani meczów zawodnika z samym sobą; pola
+biograficzne są jednak nieuzupełnione. Funkcja SQL ponownie sprawdza te warunki
+w chwili scalania oraz dodatkowo blokuje nieobsługiwane złożone klucze obce.
+
 Zmiana w repozytorium nie wykonuje migracji ani zapisów w produkcyjnej NeonDB.
 Istniejące profile zostaną scalone po wdrożeniu migracji i uruchomieniu
 `scripts/reconcile_exact_name_player_duplicates.py --apply`, albo przy pierwszym
