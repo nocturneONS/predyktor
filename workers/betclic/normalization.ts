@@ -394,21 +394,20 @@ export function inferCompetitionCategory(value: string | null): "ATP" | "WTA" | 
 }
 
 export function isAllowedTour(match: BetclicMatch): boolean {
-  const name = String(match.competitionName ?? "").normalize("NFKD")
-    .replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const name = String(match.competitionName ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   // Explicitly exclude formats outside the supported tournament circuit.
-  if (/(^|\\b)(exhibition|exhib|legends?|showmatch|friendly|futures?|utr)(\\b|$)/.test(name)) return false;
+  if (/(^|\b)(exhibition|exhib|legends?|showmatch|friendly|futures?|utr)(\b|$)/.test(name)) return false;
 
   // Grand Slams and season-ending championships are full professional tour events.
   // Their names often do not contain ATP/WTA, so they must not depend on category inference.
   const majorEvents = [
-    /\\baustralian open\\b/,
-    /\\broland garros\\b/,
-    /\\bfrench open\\b/,
-    /\\bwimbledon\\b/,
-    /\\bus open\\b/,
-    /\\batp finals\\b/,
-    /\\bwta finals\\b/,
+    /\baustralian open\b/,
+    /\broland garros\b/,
+    /\bfrench open\b/,
+    /\bwimbledon\b/,
+    /\bus open\b/,
+    /\batp finals\b/,
+    /\bwta finals\b/,
   ];
   if (majorEvents.some(pattern => pattern.test(name))) return true;
 
