@@ -316,7 +316,7 @@ async function databaseHealth(env: Env) {
 async function persistCatalog(env: Env, rows: any[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   const marketOptions = marketCatalogueOptionsFromEnv(env);
-  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0, canonical_events_matched: 0, canonical_events_unmatched: 0, canonical_events_ambiguous: 0, canonical_mapping_conflicts: 0, market_diagnostics: emptyMarketCatalogueSummary() };
+  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0, canonical_events_matched: 0, canonical_events_unmatched: 0, canonical_events_ambiguous: 0, canonical_mapping_conflicts: 0, market_diagnostics: emptyMarketCatalogueSummary(marketOptions) };
   try {
     await client.connect();
     for (const row of rows) {
