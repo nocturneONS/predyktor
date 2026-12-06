@@ -66,8 +66,10 @@ Plik `betfan-upcoming.json` pozostaje pustym plikiem zgodności w eksporcie stat
 - Zeus: modelowy faworyt 2:0, wyłącznie BO3, EDGE od 15 pp do poniżej 25 pp.
 - Hera: zwycięstwo faworyta modelu, EDGE od 5 pp do poniżej 25 pp.
 - Każda strategia wymaga rozbieżności faworyta modelu i rynku.
-- Kurs strategii musi pochodzić z tego samego bukmachera, który został wybrany dla wydarzenia. Nie wykonujemy osobnego dopasowania wydarzenia do BETFAN.
-- W obecnym feedzie STS/eFortuna główny pipeline wykorzystuje wyłącznie rynek zwycięzcy. Hades i Zeus nie otrzymają kursu, dopóki wybrany bukmacher nie udostępni odpowiednich rynków dodatkowych w NeonDB. Nie podstawiamy za nie kursu zwycięzcy.
+- Kurs strategii musi pochodzić z tego samego wydarzenia i bukmachera, który został wybrany dla `first odds`. Nie wykonujemy osobnego dopasowania wydarzenia do innego bukmachera.
+- Predykcja ML i prawdopodobieństwo rynku nadal korzystają wyłącznie z głównego rynku zwycięzcy. Strategie mogą dodatkowo odczytać z tego samego `provider_link_id` zatwierdzony rynek `total_sets` lub `correct_score`; nie wpływa to na model ani jego prawdopodobieństwo.
+- Jeśli wybrany bukmacher nie ma odpowiedniego rynku dodatkowego, dana strategia nie generuje typu. Nie podstawiamy za Hades/Zeus kursu zwycięzcy ani kursu z innego bukmachera.
+- W chwili audytu produkcyjna baza zawierała dla STS/eFortuna głównie rynki zwycięzcy, więc dostępność Hades/Zeus zależy od dalszego zasilenia rynkami dodatkowymi.
 
 ## Sekrety
 
