@@ -162,7 +162,7 @@ def upsert_player(
                    JOIN tennis_players p ON p.id=a.player_id
                    WHERE a.normalized_alias=%s AND a.status='confirmed'
                      AND NOT EXISTS (
-                       SELECT 1 FROM unnest(string_to_array(p.normalized_name,' ')) token
+                       SELECT 1 FROM unnest(string_to_array(p.normalized_name,' ')) AS tokens(token)
                        WHERE length(token)=1
                      )""",
                 (candidate_name,),
@@ -182,7 +182,7 @@ def upsert_player(
                 """SELECT id,normalized_name FROM tennis_players
                    WHERE string_to_array(normalized_name,' ') && %s::text[]
                      AND NOT EXISTS (
-                       SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) token
+                       SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                        WHERE length(token)=1
                      )
                    LIMIT 100""",
@@ -203,7 +203,7 @@ def upsert_player(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
                  AND NOT EXISTS (
-                   SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) token
+                   SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
                  )""",
             (normalized,),
@@ -219,7 +219,7 @@ def upsert_player(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
                  AND NOT EXISTS (
-                   SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) token
+                   SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
                  )
                  AND metadata->>'source'=%s
