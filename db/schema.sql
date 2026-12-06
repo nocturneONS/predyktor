@@ -591,12 +591,14 @@ BEGIN
        p.id
      LIMIT 1;
 
-    FOR v_duplicate, v_duplicate_name IN
+    FOR v_player IN
         SELECT p.id, p.display_name
           FROM tennis_players p
          WHERE p.id = ANY(v_ids) AND p.id <> v_survivor
          ORDER BY p.created_at, p.id
     LOOP
+        v_duplicate := v_player.id;
+        v_duplicate_name := v_player.display_name;
         v_updates := '{}'::jsonb;
 
         DELETE FROM tennis_player_aliases d
