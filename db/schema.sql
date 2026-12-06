@@ -520,6 +520,16 @@ BEGIN
         END IF;
     END LOOP;
 
+    -- Require an actual order variation, not merely two records with the
+    -- same spelling. This targets the known first-name/last-name inversion
+    -- while leaving same-spelling homonyms in manual review.
+    SELECT count(DISTINCT normalized_name) INTO v_conflicts
+      FROM tennis_players
+     WHERE id = ANY(v_ids);
+    IF v_conflicts < 2 THEN
+        RAISE EXCEPTION 'Exact-name duplicates have no name-order variation; manual identity review is required';
+    END IF;
+
     SELECT count(*) INTO v_conflicts
       FROM (
           SELECT count(DISTINCT birth_date) AS n
