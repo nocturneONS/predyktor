@@ -162,9 +162,9 @@ async function discoverFixtures(hours: number, diagnosticNames: string[] = []) {
       continue;
     }
     if (Number(raw.state?.markets_count ?? 0) <= 0) {
+      // The match remains eligible; a missing market catalogue is not a match filter.
       withoutMarkets++;
       rejectionReasons.without_markets = (rejectionReasons.without_markets ?? 0) + 1;
-      continue;
     }
     fixtures.push(fixture);
   }
@@ -235,7 +235,8 @@ async function fetchAllMarkets(fixtures: LvbetFixture[], limit = fixtures.length
       const message = error instanceof Error ? error.message : String(error);
       errors.push({ match_id: fixture.id, error: message });
       console.error(JSON.stringify({ event: "lvbet_market_fetch_failed", match_id: fixture.id, error: message }));
-      if (/LVBet HTTP (403|429)/.test(message)) throw error;
+      // Keep the eligible fixture in the persistence batch if market retrieval fails.
+      marketsByFixture.set(fixture.id, []);
     }
   }
   return { marketsByFixture, stats, errors };
@@ -271,7 +272,7 @@ async function runCycle(env: Env, hours: number, offset: number, limit: number) 
   }
   const groupNames = discovered.groupNames;
   const marketResult = await fetchAllMarkets(batchFixtures);
-  const fixturesToSync = batchFixtures.filter((fixture) => marketResult.marketsByFixture.has(fixture.id));
+  const fixturesToSync = batchFixtures;
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await client.connect();
