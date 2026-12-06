@@ -1,11 +1,6 @@
 name: PREDYKTOR production pipeline
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - tests/test_neon_events.py
   schedule:
     - cron: "0 0,12 * * *"
   workflow_dispatch:
