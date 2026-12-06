@@ -3,7 +3,16 @@ import { normalizeIdentityText, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 
-function categoryFamily(value: string): string {\n  const normalized = normalizeIdentityText(value);\n  if (normalized.includes("wta")) return normalized.includes("125") ? "wta_125" : "wta";\n  if (normalized.includes("challenger")) return "challenger";\n  if (normalized.includes("itf")) return "itf";\n  if (normalized.includes("atp")) return "atp";\n  return normalized;\n}\n\nexport type CanonicalEventInput = {
+function categoryFamily(value: string): string {
+  const normalized = normalizeIdentityText(value);
+  if (normalized.includes("wta")) return normalized.includes("125") ? "wta_125" : "wta";
+  if (normalized.includes("challenger")) return "challenger";
+  if (normalized.includes("itf")) return "itf";
+  if (normalized.includes("atp")) return "atp";
+  return normalized;
+}
+
+export type CanonicalEventInput = {
   provider: string;
   providerEventId: string;
   playerIds: [string, string];
@@ -38,7 +47,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   const exact = await client.query(
     `SELECT id,scheduled_at,tournament_name,competition_label
      FROM tennis_events
-     WHERE player_a_id=$1 AND player_b_id=$2
+     WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
        AND scheduled_at BETWEEN $3::timestamptz-interval '30 minutes'
                             AND $3::timestamptz+interval '30 minutes'
      ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz)))`,
