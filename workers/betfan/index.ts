@@ -334,6 +334,7 @@ async function persistCatalog(env: Env, rows: any[]) {
             marketTypeName: game.gameType == null ? null : String(game.gameType),
             specifiers: { line: game.argument ?? null },
             outcomes: (Array.isArray(game.outcomes) ? game.outcomes : []).map((outcome: any) => ({
+              source: outcome,
               name: outcome.outcomeName,
               odds: outcome.outcomeOdds,
             })),
@@ -357,7 +358,8 @@ async function persistCatalog(env: Env, rows: any[]) {
           stats.events_saved++;
           await client.query("UPDATE betfan_catalog_markets SET approved_market_kind=NULL WHERE event_id=$1", [row.eventId]);
           for (const approved of approvedGames) {
-            const game = approved.source;
+            const selectedOutcomes = (Array.isArray(approved.outcomes) ? approved.outcomes : []).map((item: any) => item.source).filter(Boolean);
+            const game = { ...approved.source, outcomes: selectedOutcomes };
             const gameId = Number(game.gameId);
             if (!Number.isSafeInteger(gameId) || gameId <= 0) continue;
             await client.query(
@@ -371,7 +373,7 @@ async function persistCatalog(env: Env, rows: any[]) {
                classifyApprovedMarket(approved, eventMarketOptions),JSON.stringify(game)],
             );
             stats.markets_saved++;
-            for (const outcome of Array.isArray(game.outcomes) ? game.outcomes : []) {
+            for (const outcome of selectedOutcomes) {
               const outcomeId = Number(outcome.outcomeId);
               if (!Number.isSafeInteger(outcomeId) || outcomeId <= 0) continue;
               const odds = normalizeOdds(outcome.outcomeOdds);
