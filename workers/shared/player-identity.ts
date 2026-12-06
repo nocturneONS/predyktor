@@ -89,8 +89,7 @@ export async function resolveCanonicalPlayer(
       const linkedPlayerId = String(linked.rows[0].player_id);
       const linkedName = normalizePlayerIdentityName(linked.rows[0].normalized_name);
       const linkedIsAbbreviated = linkedName.split(" ").some((token) => token.length === 1);
-      const compatible = !hasInitialToken
-        || (!linkedIsAbbreviated && playerNameMatchScore(normalized, linkedName) === 1);
+      const compatible = !linkedIsAbbreviated && playerNameMatchScore(normalized, linkedName) === 1;
       if (compatible) playerId = linkedPlayerId;
       else staleProviderPlayerId = linkedPlayerId;
     }
@@ -129,6 +128,7 @@ export async function resolveCanonicalPlayer(
       "SELECT id,normalized_name FROM tennis_players WHERE normalized_name=$1 " +
       "AND ($2::boolean OR COALESCE(metadata->>'provisional_identity','false') <> 'true')",
       [normalized, allowProvisionalCreation],
+      hasInitialToken,
     );
     if (exactPlayers.length === 1) playerId = exactPlayers[0];
     else if (exactPlayers.length > 1) ambiguousCandidates = exactPlayers;
@@ -197,9 +197,18 @@ export async function resolveCanonicalPlayer(
   }
 
   if (staleProviderPlayerId && playerId && staleProviderPlayerId !== playerId) {
+    // Re-home aliases belonging to the stale provider identity before updating its provider ID.
     await client.query(
-      "UPDATE tennis_player_aliases SET player_id=$1 WHERE player_id=$2 AND provider=$3 AND normalized_alias=$4 AND alias_type='display_name' AND status='confirmed'",
-      [playerId, staleProviderPlayerId, provider, normalized],
+      `INSERT INTO tennis_player_aliases
+       (player_id,alias,normalized_alias,provider,alias_type,confidence,status)
+       SELECT $1,alias,normalized_alias,provider,alias_type,confidence,status
+       FROM tennis_player_aliases WHERE player_id=$2 AND provider=$3
+       ON CONFLICT(player_id,provider,normalized_alias,alias_type) DO NOTHING`,
+      [playerId, staleProviderPlayerId, provider],
+    );
+    await client.query(
+      "DELETE FROM tennis_player_aliases WHERE player_id=$1 AND provider=$2",
+      [staleProviderPlayerId, provider],
     );
   }
 
