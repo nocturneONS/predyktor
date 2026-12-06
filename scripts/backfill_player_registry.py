@@ -21,6 +21,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from src.player_registry import upsert_player
+from src.archive_presence_audit import audit_player_presence, scan_archive_csvs
 
 ARCHIVE_DIRS = ("ATP", "WTA", "Challanger", "Qualify")
 LOG = logging.getLogger("predyktor.player_registry.backfill")
@@ -345,7 +346,7 @@ def _event_tour(label: str | None) -> str | None:
     return None
 
 
-def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
+def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_scan: dict | None = None) -> dict:
     players_by_id = snapshot["player_by_id"]
     provider_by_id = snapshot["provider_by_id"]
     archive_id_to_players = snapshot["archive_id_to_players"]
@@ -474,9 +475,31 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
             elif not ambiguous:
                 status, method = "missing_archive_mapping", "no_unique_archive_id"
 
+        presence = None
+        if presence_scan is not None:
+            names = [player.get("display_name"), player.get("normalized_name")]
+            names.extend(
+                a.get("alias") or a.get("normalized_alias")
+                for a in aliases_by_player.get(player_id, [])
+                if a.get("status") == "confirmed"
+            )
+            presence = audit_player_presence(presence_scan, names, tours)
+            if status == "resolved":
+                status = "FOUND_AND_MATCHED"
+            elif status in ("identity_conflict", "ambiguous"):
+                # Preserve the stronger identity safety classification.
+                pass
+            elif presence["status"] == "FOUND_IN_ARCHIVE":
+                status = "FOUND_BUT_UNMATCHED"
+            elif presence["status"] == "NOT_FOUND_IN_ARCHIVE":
+                status = "NOT_FOUND_IN_ARCHIVE"
+            else:
+                status = "ARCHIVE_SCAN_INCOMPLETE"
+
         player_results.append({
             **active,
             "status": status,
+            "presence_audit": presence,
             "method": method,
             "candidate_archive_ids": sorted(candidates),
         })
@@ -530,7 +553,7 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict) -> dict:
     }
 
 
-def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: Path) -> int:
+def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: Path, presence_scan: dict | None = None) -> int:
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not dsn:
         raise RuntimeError("Missing NEON_DATABASE_URL")
@@ -539,13 +562,19 @@ def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: 
             conn.execute("SET TRANSACTION READ ONLY")
             snapshot = load_registry_snapshot(conn)
             archive_report = build_archive_backfill_report(players, snapshot)
-            active_report = build_active_event_coverage_report(snapshot, indexes)
+            active_report = build_active_event_coverage_report(snapshot, indexes, presence_scan)
 
     report = {
         "generated_at": datetime.now().astimezone().isoformat(),
         "mode": "read_only_dry_run",
         "database_mutations": False,
+        "archive_scan": presence_scan.get("summary") if presence_scan else None,
+        "archive_scan_manifest": presence_scan.get("manifest") if presence_scan else None,
         "interpretation": {
+            "FOUND_AND_MATCHED": "The player occurs in the relevant CSV archive and resolves to one canonical identity.",
+            "FOUND_BUT_UNMATCHED": "The player occurs in the CSV archive, but the current identity matcher cannot safely resolve it; prediction is blocked.",
+            "NOT_FOUND_IN_ARCHIVE": "No exact/full-token-order occurrence was found after every expected archive CSV was scanned successfully.",
+            "ARCHIVE_SCAN_INCOMPLETE": "At least one expected archive folder/file could not be fully scanned; absence cannot be concluded.",
             "ambiguous": "The existing upsert path creates a separate provisional identity and a pending review record; it does not merge candidate profiles.",
             "unresolved": "Abbreviated names without a unique candidate are skipped by the existing upsert path.",
             "would_create": "The existing upsert path would create a new canonical player profile.",
@@ -577,10 +606,11 @@ def main() -> int:
     args = parser.parse_args()
     players, indexes = collect_archive_players()
     if not args.apply:
+        presence_scan = scan_archive_csvs(ROOT)
         report_path = Path(args.report_json)
         if not report_path.is_absolute():
             report_path = ROOT / report_path
-        return run_read_only_dry_run(players, indexes, report_path)
+        return run_read_only_dry_run(players, indexes, report_path, presence_scan)
 
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not dsn:
