@@ -145,3 +145,5 @@ class PredictionInsertSqlTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Regression coverage for the production prediction INSERT parameter count.
