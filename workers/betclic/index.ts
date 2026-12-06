@@ -10,6 +10,7 @@ import {
   type BetclicMarketQueryResult,
 } from "./normalization";
 import { syncFixtures } from "./sync";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 
 interface Env extends BetclicEnv {
@@ -18,6 +19,8 @@ interface Env extends BetclicEnv {
   WRITE_ENABLED?: string;
   BETCLIC_DIAGNOSTICS?: string;
   SYNC_TOKEN?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 type Row = Record<string, any>;
@@ -241,7 +244,7 @@ export default {
         const details = await fetchSyncFixtures(env, fixtures);
         let results: Awaited<ReturnType<typeof syncFixtures>>;
         try {
-          results = await syncFixtures(client, details, [20261205, 74]);
+          results = await syncFixtures(client, details, [20261205, 74], marketCatalogueOptionsFromEnv(env));
         } catch (error) {
           if (error instanceof Error && error.message === "sync_lock_busy") return json({ provider: "betclic", skipped: "sync_lock_busy" }, 409);
           throw error;
