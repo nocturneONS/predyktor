@@ -118,6 +118,15 @@ describe("Betclic response normalization", () => {
     expect(isAllowedTour(fixture("ATP Legends Showmatch"))).toBe(false);
   });
 
+  it("accepts Grand Slams and ATP/WTA Finals even without tour prefixes", () => {
+    const fixture = (competitionName: string) => ({ id: competitionName, name: "A - B", startDatetime: "2027-01-02T12:00:00Z", isLive: false, liveStream: null, competitionId: null, competitionName, home: "A", away: "B", participants: ["A", "B"], raw: {} });
+    for (const name of ["Australian Open", "Roland Garros", "French Open", "Wimbledon", "US Open", "ATP Finals", "WTA Finals"]) {
+      expect(isAllowedTour(fixture(name)), name).toBe(true);
+    }
+    expect(isAllowedTour(fixture("ATP Legends Showmatch"))).toBe(false);
+    expect(isAllowedTour(fixture("ITF M15 Example"))).toBe(false);
+  });
+
   it("filters by exact scheduled start time and horizon, independent of field 6", () => {
     const now = Date.parse("2027-01-01T00:00:00Z");
     const base = {
