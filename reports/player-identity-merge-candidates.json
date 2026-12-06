@@ -1,6 +1,6 @@
 {
   "report_type": "player_identity_merge_candidates",
-  "status": "review_required_no_merges_executed",
+  "status": "approved_for_exact_name_auto_merge_after_migration",
   "source": {
     "workflow_run_id": 47675233428,
     "artifact_id": 15998637590,
@@ -8,9 +8,19 @@
     "database_mode": "read_only_dry_run"
   },
   "policy": {
-    "name_token_signature_is_candidate_evidence_only": true,
-    "minimum_independent_evidence_classes_for_apply": 2,
-    "approval_must_bind_exact_uuid_pair": true,
+    "name_token_signature_is_candidate_evidence_only": false,
+    "automatic_merge_rule": "exact_full_name_token_set_v1",
+    "automatic_merge_requires_distinct_name_order_variants": true,
+    "automatic_merge_requires_complete_tokens_and_preserves_repetitions": true,
+    "automatic_merge_blockers": [
+      "conflicting_biographical_attributes",
+      "provider_identity_collision",
+      "player_vs_self_event",
+      "unsupported_composite_foreign_key"
+    ],
+    "minimum_independent_evidence_classes_for_manual_merge": 2,
+    "approval_must_bind_exact_uuid_pair_for_manual_merges": true,
+    "user_approved_for_automatic_name_order_merge": true,
     "production_writes_performed": false
   },
   "candidates": [
@@ -22,7 +32,7 @@
       "duplicate_player_id": "98082bf0-307f-4853-857d-e46131847444",
       "duplicate_name": "Perez Brandon",
       "match_rule": "exact_full_token_set",
-      "status": "awaiting_independent_identity_evidence",
+      "status": "approved_for_exact_name_auto_merge_after_migration",
       "external_profile_crosscheck": {
         "provider": "ITF World Tennis",
         "profile_id": "800442783",
@@ -37,8 +47,10 @@
         "status": "already_linked",
         "method": "provider_id"
       },
-      "canonical_profile_role": "profile_to_keep_if_duplicate_identity_is_independently_confirmed",
-      "duplicate_profile_role": "separate_provider_profile_candidate_for_merge_review"
+      "canonical_profile_role": "survivor_selected_by_archive_namespace_then_created_at",
+      "duplicate_profile_role": "merged_tombstone",
+      "automatic_merge_allowed": true,
+      "merge_rule": "exact_full_name_token_set_v1"
     },
     {
       "archive_player_id": "S0RI",
@@ -48,7 +60,7 @@
       "duplicate_player_id": "760ce9e1-2381-4c78-a206-6782e8b37445",
       "duplicate_name": "Singh Karan",
       "match_rule": "exact_full_token_set",
-      "status": "awaiting_independent_identity_evidence",
+      "status": "approved_for_exact_name_auto_merge_after_migration",
       "external_profile_crosscheck": {
         "provider": "ITF World Tennis",
         "profile_id": "800567457",
@@ -63,8 +75,10 @@
         "status": "already_linked",
         "method": "provider_id"
       },
-      "canonical_profile_role": "profile_to_keep_if_duplicate_identity_is_independently_confirmed",
-      "duplicate_profile_role": "separate_provider_profile_candidate_for_merge_review"
+      "canonical_profile_role": "survivor_selected_by_archive_namespace_then_created_at",
+      "duplicate_profile_role": "merged_tombstone",
+      "automatic_merge_allowed": true,
+      "merge_rule": "exact_full_name_token_set_v1"
     },
     {
       "archive_player_id": "R0H6",
@@ -74,7 +88,7 @@
       "duplicate_player_id": "9de19b97-caac-4b86-9f9d-6523f1564ff9",
       "duplicate_name": "Rossi Leonardo",
       "match_rule": "exact_full_token_set",
-      "status": "awaiting_independent_identity_evidence",
+      "status": "approved_for_exact_name_auto_merge_after_migration",
       "external_profile_crosscheck": {
         "provider": "ITF World Tennis",
         "profile_id": "800464558",
@@ -89,8 +103,10 @@
         "status": "would_link",
         "method": "confirmed_alias"
       },
-      "canonical_profile_role": "profile_to_keep_if_duplicate_identity_is_independently_confirmed",
-      "duplicate_profile_role": "separate_provider_profile_candidate_for_merge_review"
+      "canonical_profile_role": "survivor_selected_by_archive_namespace_then_created_at",
+      "duplicate_profile_role": "merged_tombstone",
+      "automatic_merge_allowed": true,
+      "merge_rule": "exact_full_name_token_set_v1"
     },
     {
       "archive_player_id": "L0N0",
@@ -100,7 +116,7 @@
       "duplicate_player_id": "91664f9e-ae17-458a-9d49-4b09f8adc508",
       "duplicate_name": "Lagutin Pavel",
       "match_rule": "exact_full_token_set",
-      "status": "awaiting_independent_identity_evidence",
+      "status": "approved_for_exact_name_auto_merge_after_migration",
       "external_profile_crosscheck": {
         "provider": "ITF World Tennis",
         "profile_id": "800478487",
@@ -115,8 +131,16 @@
         "status": "would_link",
         "method": "confirmed_alias"
       },
-      "canonical_profile_role": "profile_to_keep_if_duplicate_identity_is_independently_confirmed",
-      "duplicate_profile_role": "separate_provider_profile_candidate_for_merge_review"
+      "canonical_profile_role": "survivor_selected_by_archive_namespace_then_created_at",
+      "duplicate_profile_role": "merged_tombstone",
+      "automatic_merge_allowed": true,
+      "merge_rule": "exact_full_name_token_set_v1"
     }
-  ]
+  ],
+  "approval_scope": {
+    "approved_at": "2026-12-06",
+    "rule": "exact_full_name_token_set_v1",
+    "scope": "The four listed exact full-token-set name-order variants and future matching cases under the same fail-closed guards.",
+    "production_database_mutations_authorized_by_this_record": false
+  }
 }
