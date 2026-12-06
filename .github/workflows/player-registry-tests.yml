@@ -18,6 +18,8 @@ on:
     paths:
       - "src/archive_presence_audit.py"
       - "scripts/backfill_player_registry.py"
+      - "src/neon_events.py"
+      - "tests/test_neon_events.py"
       - "tests/test_archive_presence_audit.py"
       - "tests/test_player_registry_backfill_dry_run.py"
       - "tests/test_archive_player_resolution.py"
