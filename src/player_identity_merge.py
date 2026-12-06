@@ -27,7 +27,7 @@ def full_name_token_signature(value: object) -> str | None:
     return " ".join(sorted(tokens))
 
 
-def validate_merge_approval(approval: dict | None) -> None:
+def validate_merge_approval(approval: dict | None, *, survivor_id: str | None = None, duplicate_id: str | None = None) -> None:
     """Require explicit review and two independent evidence classes."""
     if not isinstance(approval, dict):
         raise ValueError("A human-approved merge record is required")
@@ -35,6 +35,10 @@ def validate_merge_approval(approval: dict | None) -> None:
         raise ValueError("approval.reviewer is required")
     if not str(approval.get("reason") or "").strip():
         raise ValueError("approval.reason is required")
+    if survivor_id and str(approval.get("survivor_player_id") or "") != survivor_id:
+        raise ValueError("Approval survivor_player_id does not match the merge plan")
+    if duplicate_id and str(approval.get("merged_player_id") or "") != duplicate_id:
+        raise ValueError("Approval merged_player_id does not match the merge plan")
     evidence = approval.get("evidence")
     if not isinstance(evidence, list):
         raise ValueError("approval.evidence must be a list")
@@ -105,15 +109,15 @@ def build_merge_plan(
         "merged_name": duplicate.get("display_name"),
         "name_token_signature": survivor_signature,
         "foreign_key_columns": foreign_key_columns,
-        "reference_updates": {
-            f"{item['table_schema']}.{item['table_name']}.{item['column_name']}": 0
+        "reference_tables": [
+            f"{item['table_schema']}.{item['table_name']}.{item['column_name']}"
             for item in foreign_key_columns
             if not (
                 item["table_schema"] == "public"
                 and item["table_name"] == "tennis_players"
                 and item["column_name"] == "merged_into_player_id"
             )
-        },
+        ],
     }
 
 
@@ -242,7 +246,7 @@ def merge_player_identity(
     if not apply:
         approval_validated = False
         if approval:
-            validate_merge_approval(approval)
+            validate_merge_approval(approval, survivor_id=plan['survivor_player_id'], duplicate_id=plan['merged_player_id'])
             approval_validated = True
         return {
             **plan,
@@ -250,7 +254,7 @@ def merge_player_identity(
             "approval_validated": approval_validated,
             "approval_required_for_apply": True,
         }
-    validate_merge_approval(approval)
+    validate_merge_approval(approval, survivor_id=plan['survivor_player_id'], duplicate_id=plan['merged_player_id'])
 
     survivor_id = plan["survivor_player_id"]
     duplicate_id = plan["merged_player_id"]
