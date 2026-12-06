@@ -260,7 +260,7 @@ async function fetchDetails(discovered: any[]) {
         event: { eventName: field(item.listed, "eventName", "name") ?? names.join(" - "), games: [], listing_fallback: true },
         names,
         start,
-        eventDate: warsawDate(start),
+        eventDate: start ? warsawDate(start) : null,
         tournament,
         location,
         listing_fallback: true,
