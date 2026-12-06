@@ -216,7 +216,7 @@ function marketIdentity(name: string, outcomes: BetclicSelection[]): { id: strin
     const hasLine = outcomes.some(outcome => /^(powyżej|poniżej)\s+\d+(?:[,.]\d+)?$/i.test(outcome.name));
     return { id: hasLine ? "total_sets" : "total_sets_exact", kind: hasLine ? "total" : "result", specifiers: {} };
   }
-  if (key.startsWith("dok-adny-wynik") || key.startsWith("dokladny-wynik")) return { id: "set_correct_score", kind: "correct_score", specifiers: {} };
+  if (key.startsWith("dok-adny-wynik") || key.startsWith("dokladny-wynik")) return { id: "set_correct_score", kind: "other", specifiers: {} };
   if (key.includes("wygra") && key.includes("zwyciezca-meczu")) return { id: "set_match_winner_combo", kind: "combination", specifiers: {} };
   if (key.endsWith("wygra-seta")) {
     return { id: "player_to_win_set", kind: "player_prop", specifiers: { player: name.replace(/\s+wygra seta$/i, "").trim() } };
