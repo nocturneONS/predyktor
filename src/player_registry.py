@@ -159,7 +159,7 @@ def upsert_player(
     signature = _full_name_token_signature(display_name)
     if signature:
         cur.execute(
-            ``""SELECT p.id
+            """SELECT p.id
                    FROM tennis_players p
                   WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
                     AND ARRAY(
@@ -167,7 +167,7 @@ def upsert_player(
                         FROM unnest(string_to_array(p.normalized_name, ' ')) AS t(token)
                        ORDER BY token
                     ) = %s::text[]
-                  ORDER BY p.created_at, p.id""`,
+                  ORDER BY p.created_at, p.id""",
             (list(signature),),
         )
         exact_token_ids = sorted({str(row["id"]) for row in cur.fetchall()})
@@ -178,10 +178,10 @@ def upsert_player(
             merge_function = cur.fetchone()
             if not merge_function or not merge_function.get("available"):
                 cur.execute(
-                    ``""INSERT INTO tennis_player_identity_review
+                    """INSERT INTO tennis_player_identity_review
                        (observed_name, normalized_name, provider, provider_player_id,
                         candidate_player_ids, source_context)
-                       VALUES (%s,%s,%s,%s,%s,%s)""`,
+                       VALUES (%s,%s,%s,%s,%s,%s)""",
                     (display_name, normalized, provider, provider_player_id,
                      Jsonb(exact_token_ids), Jsonb({
                          **(metadata or {}),
