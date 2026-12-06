@@ -130,7 +130,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
       const oldOdds = old.rowCount && old.rows[0].odds != null ? Number(old.rows[0].odds) : null;
       if (odds != null && odds > 1 && (oldOdds == null || oldOdds !== odds)) {
         await client.query(
-          "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at) VALUES($1,$2,now()) ON CONFLICT(outcome_id) DO NOTHING",
+          "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at) SELECT $1,$2,now() WHERE NOT EXISTS (SELECT 1 FROM tennis_event_odds_history WHERE outcome_id=$1)",
           [outcomeId, odds],
         );
         oddsChanged++;
