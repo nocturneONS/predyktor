@@ -186,6 +186,9 @@ export async function discoverMatches(
   horizonHours = 168,
   includePast = false,
 ): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number }> {
+  if (!Number.isInteger(horizonHours) || horizonHours < 1 || horizonHours > 168) {
+    throw new Error("horizon_hours must be an integer from 1 to 168");
+  }
   const collected = await collectPagedMatches((offset) => getMatchesPage(env, offset));
   const allMatches = collected.matches.sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
   const allowedTourMatches = allMatches.filter(isAllowedTour);
