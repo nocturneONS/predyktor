@@ -454,6 +454,7 @@ async function persistCatalog(env: Env, rows: any[]) {
                   provider: "betfan",
                   providerEventId: String(row.eventId),
                   playerIds: [playerA, playerB],
+                  playerNames: [names[0] ?? null, names[1] ?? null],
                   scheduledAt: row.start,
                   tournamentName: row.tournament ?? row.location ?? null,
                   competitionLabel: categoryLabel,
