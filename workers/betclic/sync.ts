@@ -1,6 +1,7 @@
 import type { Client } from "pg";
+import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import type { BetclicMatch, BetclicMarket } from "./normalization";
 
@@ -17,8 +18,8 @@ export function competitionLabel(value: string | null): string {
 }
 
 // Betclic ingestion is fail-closed: only an unambiguous existing canonical player may be linked.
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string> {
-  return resolveCanonicalPlayer(client, { name, provider: "betclic", sourceContext, createIfMissing: false });
+async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
+  return tryResolveCanonicalPlayer(client, { name, provider: "betclic", sourceContext, createIfMissing: false });
 }
 
 const UPSERT_MARKETS_SQL = [
@@ -92,49 +93,33 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
   const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
-  if (homePlayer === awayPlayer) throw new Error("Betclic fixture resolves to the same canonical player twice");
-  const [playerA, playerB] = [homePlayer, awayPlayer].sort();
+  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("Betclic fixture resolves to the same canonical player twice");
+  const playerA = homePlayer;
+  const playerB = awayPlayer;
   const label = competitionLabel(fixture.competitionName);
 
-  const existing = await client.query(
-    "SELECT event_id FROM tennis_event_provider_ids WHERE provider='betclic' AND provider_event_id=$1",
-    [fixture.id],
-  );
-  let eventId: string;
-  if (existing.rowCount) {
-    eventId = String(existing.rows[0].event_id);
-  } else {
-    const candidates = await client.query(
-      "SELECT id FROM tennis_events WHERE player_a_id=$1 AND player_b_id=$2 " +
-      "AND scheduled_at BETWEEN $3::timestamptz-interval '12 hours' AND $3::timestamptz+interval '12 hours' " +
-      "ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz))) LIMIT 2",
-      [playerA, playerB, scheduledAt],
-    );
-    if (candidates.rows.length === 1) {
-      eventId = String(candidates.rows[0].id);
-    } else if (candidates.rows.length > 1) {
-      throw new Error("Betclic fixture matches multiple canonical events; refusing ambiguous event mapping");
-    } else {
-      const created = await client.query(
-        "INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata) " +
-        "VALUES($1,$2,$3,$4,$5,'scheduled',$6::jsonb) RETURNING id",
-        [playerA, playerB, scheduledAt, fixture.competitionName, label,
-          JSON.stringify({ source: "betclic", event_name: fixture.name })],
-      );
-      eventId = String(created.rows[0].id);
-    }
-  }
+
+  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+    provider: "betclic",
+    providerEventId: String(fixture.id),
+    playerIds: [playerA, playerB],
+    scheduledAt,
+    tournamentName: fixture.competitionName ?? null,
+    competitionLabel: label ?? null,
+    sourcePayload: { fixture_name: fixture.name ?? null },
+  });
+  const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
     "INSERT INTO tennis_event_provider_ids " +
     "(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at) " +
-    "VALUES($1,'betclic',$2,$3,$4,'https://www.betclic.pl/','player_pair_time',1.0,false,$5::jsonb,now()) " +
+    "VALUES($1,'betclic',$2,$3,$4,'https://www.betclic.pl/',$6,1.0,false,$5::jsonb,now()) " +
     "ON CONFLICT(provider,provider_event_id) DO UPDATE SET " +
     "last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id," +
     "provider_tournament_id=EXCLUDED.provider_tournament_id,source_url=EXCLUDED.source_url," +
     "raw_payload=EXCLUDED.raw_payload RETURNING id",
     [eventId, fixture.id, label, fixture.competitionId,
-      JSON.stringify({ ...fixture.raw, home: fixture.home, away: fixture.away, competition_id: fixture.competitionId, competition_name: fixture.competitionName })],
+      JSON.stringify({ ...fixture.raw, home: fixture.home, away: fixture.away, competition_id: fixture.competitionId, competition_name: fixture.competitionName }), resolvedEvent.method],
   );
   const providerEventId = String(providerEvent.rows[0].id);
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);

@@ -1,13 +1,14 @@
 import type { Client } from "pg";
+import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
 type Row = Record<string, any>;
 
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string> {
-  return resolveCanonicalPlayer(client, {
+async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
+  return tryResolveCanonicalPlayer(client, {
     name, provider: "sts", sourceContext,
   });
 }
@@ -82,45 +83,31 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
   const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
-  if (homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
-  const [playerA, playerB] = [homePlayer, awayPlayer].sort();
+  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
+  const playerA = homePlayer;
+  const playerB = awayPlayer;
 
-  const existing = await client.query(
-    "SELECT event_id FROM tennis_event_provider_ids WHERE provider='sts' AND provider_event_id=$1",
-    [fixture.id],
-  );
-  let eventId: string;
-  if (existing.rowCount) {
-    eventId = String(existing.rows[0].event_id);
-  } else {
-    const candidates = await client.query(
-      "SELECT id FROM tennis_events WHERE player_a_id=$1 AND player_b_id=$2 " +
-      "AND scheduled_at BETWEEN $3::timestamptz-interval '12 hours' AND $3::timestamptz+interval '12 hours' " +
-      "ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz))) LIMIT 2",
-      [playerA, playerB, scheduledAt],
-    );
-    if (candidates.rowCount === 1) {
-      eventId = String(candidates.rows[0].id);
-    } else {
-      const created = await client.query(
-        "INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata) " +
-        "VALUES($1,$2,$3,$4,$5,'scheduled',$6::jsonb) RETURNING id",
-        [playerA, playerB, scheduledAt, fixture.tournamentName, fixture.categoryName,
-          JSON.stringify({ source: "sts", event_name: fixture.name })],
-      );
-      eventId = String(created.rows[0].id);
-    }
-  }
+
+  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+    provider: "sts",
+    providerEventId: String(fixture.id),
+    playerIds: [playerA, playerB],
+    scheduledAt,
+    tournamentName: fixture.tournamentName ?? null,
+    competitionLabel: fixture.categoryName ?? null,
+    sourcePayload: { fixture_name: fixture.name ?? null },
+  });
+  const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
     "INSERT INTO tennis_event_provider_ids " +
     "(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at) " +
-    "VALUES($1,'sts',$2,$3,$4,'https://sts.pl/','player_pair_time',1.0,false,$5::jsonb,now()) " +
+    "VALUES($1,'sts',$2,$3,$4,'https://sts.pl/',$6,1.0,false,$5::jsonb,now()) " +
     "ON CONFLICT(provider,provider_event_id) DO UPDATE SET " +
     "last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id," +
     "provider_tournament_id=EXCLUDED.provider_tournament_id,source_url=EXCLUDED.source_url," +
     "raw_payload=EXCLUDED.raw_payload RETURNING id",
-    [eventId, fixture.id, fixture.categoryId, fixture.tournamentId, JSON.stringify({ ...fixture.raw, H: { n: fixture.home }, A: { n: fixture.away }, category_id: fixture.categoryId, tournament_id: fixture.tournamentId })],
+    [eventId, fixture.id, fixture.categoryId, fixture.tournamentId, JSON.stringify({ ...fixture.raw, H: { n: fixture.home }, A: { n: fixture.away }, category_id: fixture.categoryId, tournament_id: fixture.tournamentId }), resolvedEvent.method],
   );
   const providerEventId = String(providerEvent.rows[0].id);
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);

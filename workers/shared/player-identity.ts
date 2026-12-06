@@ -276,3 +276,22 @@ export async function resolveCanonicalPlayer(
   }
   return playerId;
 }
+
+
+/**
+ * Resolve an observed provider name without turning a reviewable identity miss
+ * into a failed fixture. Only the resolver's explicit "no unique identity"
+ * outcome becomes null; database and unexpected errors still propagate.
+ */
+export async function tryResolveCanonicalPlayer(
+  client: Client,
+  input: Parameters<typeof resolveCanonicalPlayer>[1],
+): Promise<string | null> {
+  try {
+    return await resolveCanonicalPlayer(client, input);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith("Refusing to create a provisional ")) return null;
+    throw error;
+  }
+}

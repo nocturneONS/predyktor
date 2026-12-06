@@ -1,5 +1,6 @@
 import type { Client } from "pg";
-import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
@@ -31,9 +32,9 @@ export function numericOdds(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-async function resolvePlayer(client: Client, participant: Participant): Promise<string> {
+async function resolvePlayer(client: Client, participant: Participant): Promise<string | null> {
   const fields = participantFields(participant);
-  return resolveCanonicalPlayer(client, {
+  return tryResolveCanonicalPlayer(client, {
     name: fields.name,
     provider: "efortuna",
     providerPlayerId: fields.providerId,
@@ -52,41 +53,27 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   markets = filterApprovedMarkets(markets, fixtureOptions);
-  const resolved: string[] = [];
+  const resolved: Array<string | null> = [];
   for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
-  if (resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
-  const [playerA, playerB] = [...resolved].sort();
+  if (resolved[0] && resolved[1] && resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
+  const playerA = resolved[0];
+  const playerB = resolved[1];
 
-  const existing = await client.query(
-    "SELECT event_id FROM tennis_event_provider_ids WHERE provider='efortuna' AND provider_event_id=$1",
-    [String(fixture.id)],
-  );
-  let eventId: string;
-  if (existing.rowCount) {
-    eventId = String(existing.rows[0].event_id);
-  } else {
-    const candidates = await client.query(
-      `SELECT id FROM tennis_events WHERE player_a_id=$1 AND player_b_id=$2
-       AND scheduled_at BETWEEN $3::timestamptz-interval '12 hours' AND $3::timestamptz+interval '12 hours'
-       ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz))) LIMIT 2`,
-      [playerA, playerB, scheduledAt],
-    );
-    if (candidates.rowCount === 1) {
-      eventId = String(candidates.rows[0].id);
-    } else {
-      const created = await client.query(
-        `INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata)
-         VALUES($1,$2,$3,$4,$5,'scheduled',$6::jsonb) RETURNING id`,
-        [playerA, playerB, scheduledAt, fixture.tournamentSeoName ?? null, fixture.categorySeoName ?? null,
-          JSON.stringify({ source: "efortuna", fixture_name: fixture.name ?? null })],
-      );
-      eventId = String(created.rows[0].id);
-    }
-  }
+
+  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+    provider: "efortuna",
+    providerEventId: String(fixture.id),
+    playerIds: [playerA, playerB],
+    scheduledAt,
+    tournamentName: fixture.tournamentSeoName ?? null,
+    competitionLabel: fixture.categorySeoName ?? null,
+    sourcePayload: { fixture_name: fixture.name ?? null },
+  });
+  const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
     `INSERT INTO tennis_event_provider_ids(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,provider_slug,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at)
-     VALUES($1,'efortuna',$2,$3,$4,$5,$6,'player_pair_time',1.0,false,$7::jsonb,now())
+     VALUES($1,'efortuna',$2,$3,$4,$5,$6,$7,1.0,false,$8::jsonb,now())
      ON CONFLICT(provider,provider_event_id) DO UPDATE SET
        last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id,
        provider_tournament_id=EXCLUDED.provider_tournament_id,provider_slug=EXCLUDED.provider_slug,
@@ -94,7 +81,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
      RETURNING id`,
     [eventId, String(fixture.id), fixture.categoryId == null ? null : String(fixture.categoryId),
       fixture.tournamentId == null ? null : String(fixture.tournamentId), fixture.seoName ?? null,
-      `https://www.efortuna.pl/zaklady-bukmacherskie/tenis`, JSON.stringify(fixture)],
+      `https://www.efortuna.pl/zaklady-bukmacherskie/tenis`, resolvedEvent.method, JSON.stringify(fixture)],
   );
   const providerEventId = String(providerEvent.rows[0].id);
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
