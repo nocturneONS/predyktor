@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Only count archive players without writing to Neon"
+        description: "Read-only simulation against Neon; no database writes"
         required: true
         type: boolean
         default: true
@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
@@ -39,7 +39,15 @@ jobs:
           set -euo pipefail
           python -m compileall -q src scripts
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            python scripts/backfill_player_registry.py --dry-run
+            python scripts/backfill_player_registry.py --dry-run --report-json reports/player-registry-dry-run.json
           else
             python scripts/backfill_player_registry.py
           fi
+      - name: Upload read-only dry-run report
+        if: inputs.dry_run
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-registry-dry-run-report
+          path: reports/player-registry-dry-run.json
+          if-no-files-found: error
+          retention-days: 14
