@@ -150,9 +150,11 @@ function possibleCorrectScoreOutcomes(market: MarketLike, bestOf?: number): Mark
 function bestOfFor(market: MarketLike, options: MarketCatalogueOptions): number | undefined {
   const spec = market.specifiers && typeof market.specifiers === "object"
     ? market.specifiers as Record<string, unknown> : {};
-  const raw = options.bestOf ?? market.bestOf ?? market.best_of ?? spec.bestOf ?? spec.best_of;
-  const parsed = Number(raw);
-  return parsed === 3 || parsed === 5 ? parsed : undefined;
+  for (const raw of [market.bestOf, market.best_of, spec.bestOf, spec.best_of, options.bestOf]) {
+    const parsed = Number(raw);
+    if (parsed === 3 || parsed === 5) return parsed;
+  }
+  return undefined;
 }
 
 export function marketCatalogueOptionsForFixture(
