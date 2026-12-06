@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
-import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
@@ -32,9 +32,9 @@ export function numericOdds(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-async function resolvePlayer(client: Client, participant: Participant): Promise<string> {
+async function resolvePlayer(client: Client, participant: Participant): Promise<string | null> {
   const fields = participantFields(participant);
-  return resolveCanonicalPlayer(client, {
+  return tryResolveCanonicalPlayer(client, {
     name: fields.name,
     provider: "efortuna",
     providerPlayerId: fields.providerId,
@@ -53,10 +53,11 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   markets = filterApprovedMarkets(markets, fixtureOptions);
-  const resolved: string[] = [];
+  const resolved: Array<string | null> = [];
   for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
-  if (resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
-  const [playerA, playerB] = [...resolved].sort();
+  if (resolved[0] && resolved[1] && resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
+  const playerA = resolved[0];
+  const playerB = resolved[1];
 
 
   const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
