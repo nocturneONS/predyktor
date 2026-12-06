@@ -15,6 +15,70 @@ function categoryFamily(value: string): string | null {
   return null;
 }
 
+export async function resolveCanonicalEventByExternalId(
+  client: Client,
+  input: {
+    provider: string;
+    providerEventId: string;
+    externalEventId: string;
+    scheduledAt: Date;
+  },
+): Promise<{ eventId: string; playerIds: [string, string]; method: "external_event_id" } | null> {
+  const externalEventId = String(input.externalEventId ?? "").trim();
+  if (!externalEventId || !Number.isFinite(input.scheduledAt.getTime())) return null;
+
+  // Serialize mappings that share a Sportradar/Betradar event ID across providers.
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+    ["canonical-event-external-id", externalEventId],
+  );
+
+  const candidates = await client.query(
+    `SELECT DISTINCT e.id,e.player_a_id,e.player_b_id
+     FROM tennis_event_provider_ids p
+     JOIN tennis_events e ON e.id=p.event_id
+     WHERE p.provider<>$1
+       AND (
+         p.raw_payload->>'betradar_id'=$2
+         OR p.raw_payload->>'sid'=$2
+         OR COALESCE(p.raw_payload->'sportradarIds','[]'::jsonb) ? $2
+       )
+       AND e.scheduled_at BETWEEN $3::timestamptz-interval '35 minutes'
+                              AND $3::timestamptz+interval '35 minutes'
+       AND COALESCE(e.status,'scheduled')='scheduled'`,
+    [input.provider, externalEventId, input.scheduledAt],
+  );
+  if (candidates.rows.length > 1) {
+    throw new Error("canonical_event_external_id_ambiguous: multiple events share the same external event ID");
+  }
+  if (!candidates.rows.length) return null;
+
+  const candidate = candidates.rows[0];
+  const eventId = String(candidate.id);
+  const playerA = String(candidate.player_a_id);
+  const playerB = String(candidate.player_b_id);
+
+  const linked = await client.query(
+    "SELECT event_id FROM tennis_event_provider_ids WHERE provider=$1 AND provider_event_id=$2",
+    [input.provider, input.providerEventId],
+  );
+  if (linked.rowCount && String(linked.rows[0].event_id) !== eventId) {
+    const collision = await client.query(
+      "SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2",
+      [eventId, input.provider],
+    );
+    if (collision.rowCount) {
+      throw new Error("canonical_event_external_id_provider_collision: target event already has this provider");
+    }
+    await client.query(
+      "UPDATE tennis_event_provider_ids SET event_id=$1,mapping_method='external_event_id' WHERE provider=$2 AND provider_event_id=$3",
+      [eventId, input.provider, input.providerEventId],
+    );
+  }
+
+  return { eventId, playerIds: [playerA, playerB], method: "external_event_id" };
+}
+
 export type CanonicalEventInput = {
   provider: string;
   providerEventId: string;

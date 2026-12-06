@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveOrCreateCanonicalEvent } from "./canonical-event-db";
+import { resolveCanonicalEventByExternalId, resolveOrCreateCanonicalEvent } from "./canonical-event-db";
 
 const base = {
   provider: "betclic",
@@ -146,6 +146,69 @@ describe("canonical event database resolver", () => {
     });
     const result = await resolveOrCreateCanonicalEvent(client, base);
     expect(result).toEqual({ eventId: "new-event", method: "created" });
+  });
+
+
+  it("resolves a canonical event from a shared Sportradar/Betradar ID before player-name matching", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("raw_payload->>'betradar_id'")) {
+        return { rows: [{ id: "event-external", player_a_id: "player-a", player_b_id: "player-b" }], rowCount: 1 };
+      }
+      if (sql.includes("SELECT event_id FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveCanonicalEventByExternalId(client, {
+      provider: "sts",
+      providerEventId: "sts-fixture-1",
+      externalEventId: "77533846",
+      scheduledAt: base.scheduledAt,
+    });
+    expect(result).toEqual({
+      eventId: "event-external",
+      playerIds: ["player-a", "player-b"],
+      method: "external_event_id",
+    });
+    expect(calls.some(({ sql }) => sql.includes("sportradarIds"))).toBe(true);
+  });
+
+  it("re-homes an existing provider mapping only when the external-ID target has no provider collision", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("raw_payload->>'betradar_id'")) {
+        return { rows: [{ id: "event-canonical", player_a_id: "player-a", player_b_id: "player-b" }], rowCount: 1 };
+      }
+      if (sql.includes("SELECT event_id FROM tennis_event_provider_ids")) {
+        return { rows: [{ event_id: "event-duplicate" }], rowCount: 1 };
+      }
+      if (sql.includes("SELECT 1 FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("UPDATE tennis_event_provider_ids SET event_id")) return { rows: [], rowCount: 1 };
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveCanonicalEventByExternalId(client, {
+      provider: "sts",
+      providerEventId: "sts-fixture-1",
+      externalEventId: "77533846",
+      scheduledAt: base.scheduledAt,
+    });
+    expect(result?.eventId).toBe("event-canonical");
+    expect(calls.some(({ sql }) => sql.includes("mapping_method='external_event_id'"))).toBe(true);
+  });
+
+  it("fails closed when an external event ID matches multiple canonical events", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("raw_payload->>'betradar_id'")) {
+        return { rows: [
+          { id: "event-1", player_a_id: "player-a", player_b_id: "player-b" },
+          { id: "event-2", player_a_id: "player-a", player_b_id: "player-b" },
+        ], rowCount: 2 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveCanonicalEventByExternalId(client, {
+      provider: "sts",
+      providerEventId: "sts-fixture-1",
+      externalEventId: "77533846",
+      scheduledAt: base.scheduledAt,
+    })).rejects.toThrow("canonical_event_external_id_ambiguous");
   });
 
   it("rejects a provider ID already linked to a different known player", async () => {
