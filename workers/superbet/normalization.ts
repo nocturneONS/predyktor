@@ -118,7 +118,7 @@ export function normalizeFixture(
   if (!/^\d+$/.test(id) || !tournament || tournament.categoryId !== categoryId) return null;
   const categoryName = tournament.categoryName.toLowerCase();
   if (!ALLOWED_CATEGORIES.has(categoryName)) return null;
-  if (/(^|\\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\\b|$)/i.test(tournament.name)) return null;
+  if (/(^|\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\b|$)/i.test(tournament.name)) return null;
 
   const startValue = raw.utc_date ?? raw.event_date ?? "";
   const startText = String(startValue);
