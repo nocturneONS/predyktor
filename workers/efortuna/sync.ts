@@ -1,4 +1,5 @@
-import type { Client } from "pg";\nimport { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import type { Client } from "pg";
+import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
