@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import pytest
+
+from src.player_identity_merge import (
+    build_merge_plan,
+    full_name_token_signature,
+    validate_merge_approval,
+)
+
+
+def profile(player_id, name, **extra):
+    return {
+        "id": player_id,
+        "display_name": name,
+        "normalized_name": name.casefold(),
+        "birth_date": None,
+        "handedness": None,
+        "merged_into_player_id": None,
+        **extra,
+    }
+
+
+def ready_plan(left=None, right=None, **extra):
+    return build_merge_plan(
+        left or profile("canonical", "Karan Singh"),
+        right or profile("duplicate", "Singh Karan"),
+        foreign_key_columns=[
+            {"table_schema": "public", "table_name": "tennis_events", "column_name": "player_a_id"},
+            {"table_schema": "public", "table_name": "tennis_events", "column_name": "player_b_id"},
+            {"table_schema": "public", "table_name": "tennis_player_aliases", "column_name": "player_id"},
+        ],
+        **extra,
+    )
+
+
+def approval():
+    return {
+        "reviewer": "human-review",
+        "reason": "Identity confirmed from independent authoritative records",
+        "evidence": [
+            {"kind": "official_player_profile", "reference": "https://example.test/player/1"},
+            {"kind": "birth_date", "reference": "official profile birth date"},
+        ],
+    }
+
+
+def test_full_name_signature_is_order_independent_but_preserves_repetitions():
+    assert full_name_token_signature("Karan Singh") == full_name_token_signature("Singh Karan")
+    assert full_name_token_signature("Bruno Bruno Vieira") != full_name_token_signature("Bruno Vieira")
+    assert full_name_token_signature("K. Singh") is None
+    assert full_name_token_signature("Singh") is None
+
+
+def test_merge_plan_accepts_only_same_complete_token_signature():
+    assert ready_plan()["status"] == "ready_for_approval"
+    with pytest.raises(ValueError, match="same complete token signature"):
+        ready_plan(
+            profile("canonical", "Karan Singh"),
+            profile("duplicate", "Karan Singh Junior"),
+        )
+
+
+@pytest.mark.parametrize("field,value", [
+    ("birth_date", "1998-01-01"),
+    ("handedness", "L"),
+])
+def test_merge_plan_blocks_conflicting_identity_attributes(field, value):
+    with pytest.raises(ValueError, match="Conflicting verified identity attribute"):
+        ready_plan(
+            profile("canonical", "Karan Singh", **{field: "1997-01-01" if field == "birth_date" else "R"}),
+            profile("duplicate", "Singh Karan", **{field: value}),
+        )
+
+
+def test_merge_plan_blocks_provider_id_collisions():
+    with pytest.raises(ValueError, match="Provider identity collision"):
+        ready_plan(provider_identity_conflicts=[{"provider": "betfan", "provider_player_id": "42"}])
+
+
+def test_merge_plan_blocks_events_that_would_become_self_matches():
+    with pytest.raises(ValueError, match="player-vs-self"):
+        ready_plan(self_match_event_count=1)
+
+
+def test_merge_plan_retains_all_discovered_foreign_key_columns():
+    plan = ready_plan()
+    assert len(plan["foreign_key_columns"]) == 3
+    assert "public.tennis_events.player_a_id" in plan["reference_updates"]
+    assert "public.tennis_events.player_b_id" in plan["reference_updates"]
+
+
+def test_merge_plan_is_idempotent_for_already_merged_duplicate():
+    plan = ready_plan(
+        profile("canonical", "Karan Singh"),
+        profile("duplicate", "Singh Karan", merged_into_player_id="canonical"),
+    )
+    assert plan["status"] == "already_merged"
+
+
+def test_merge_plan_rejects_a_survivor_that_is_already_merged():
+    with pytest.raises(ValueError, match="Survivor is already merged"):
+        ready_plan(
+            profile("canonical", "Karan Singh", merged_into_player_id="other"),
+            profile("duplicate", "Singh Karan"),
+        )
+
+
+def test_merge_approval_requires_two_independent_evidence_classes():
+    with pytest.raises(ValueError, match="two independent evidence classes"):
+        validate_merge_approval({
+            "reviewer": "reviewer",
+            "reason": "Names look the same",
+            "evidence": [
+                {"kind": "official_player_profile", "reference": "profile"},
+            ],
+        })
+    validate_merge_approval(approval())
+
+
+def test_name_similarity_is_not_an_approval_signal():
+    with pytest.raises(ValueError, match="two independent evidence classes"):
+        validate_merge_approval({
+            "reviewer": "reviewer",
+            "reason": "Exact token set match",
+            "evidence": [
+                {"kind": "name_similarity", "reference": "same words"},
+                {"kind": "exact_name", "reference": "same tokens"},
+            ],
+        })
