@@ -128,3 +128,11 @@ The initial implementation was reviewed again against the full requirements in t
 - STS consumes its active-prematch index and chunks detail fetches; no page cursor was found in the inspected index shape. The source index itself is the current discovery boundary.
 - BETFAN requests each supported category's events endpoint and batches details/persistence. The inspected endpoint shape did not expose a pagination cursor. If the source caps a category response, this must be detected from source metadata/counts or a subsequent provider-specific continuation design.
 - Betclic competition category currently depends on competitionName, because the inspected protobuf response does not expose a separate explicit tour-category field. This is a documented source limitation; do not broaden the match scope on ambiguous names.
+
+### Verification update after follow-up fixes
+
+- Backend branch head is now 09fa2f11c0422a4866c1cd3828554d099cbde126. No completed GitHub Actions run is attached to this latest head.
+- The most recent backend CI run is associated with an earlier merge ref created when the PR head was 20755928d0add3276e934cd67ebcdaf72ac39a9d. TypeScript validation passed. Unit tests reported 118 passed, 1 failed, and 2 skipped; the single failure was an expected diagnostic outcome-count mismatch (the fixture contained 8 outcomes, not 7). The expectation was corrected in the later branch head.
+- Later changes after that run include the no-approved-market LEFT JOIN correction, source tournament exclusions, BO5 inference for ATP Grand Slam main draws, and additional DB integration assertions. These later changes still require a fresh CI run.
+- GitHub deployment workflow validation jobs failed because the shared unit-test step failed; every actual production deploy job was skipped. No production deployment occurred.
+- Frontend PR #46 remains at head 8db93f9207938bb3c0459f44542a27e6ca7ef763 and all three frontend workflows passed.
