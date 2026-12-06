@@ -28,7 +28,7 @@ def player(player_id, name, normalized=None, metadata=None):
 
 def test_direct_archive_provider_id_is_authoritative():
     p = player("p1", "Alex Hernandez")
-    state = snapshot([p], archive_id_to_players={"100": {"p1"}})
+    state = snapshot([p], archive_id_to_players={("predyktor_archive:ATP", "100"): {"p1"}})
     result = classify_archive_record("100", {"name": "Hernandez Alex"}, state)
     assert result["status"] == "already_linked"
     assert result["method"] == "provider_id"
@@ -77,8 +77,36 @@ def test_unresolved_initial_name_is_skipped():
 def test_unique_initial_surname_match_is_reported_for_reviewable_link():
     result = classify_archive_record("100", {"name": "A Smith"},
                                      snapshot([player("p1", "Alex Smith", "alex smith")]))
-    assert result["status"] == "would_link"
-    assert result["method"] == "initial_surname_unique"
+    assert result["status"] == "ambiguous"
+    assert result["method"] == "candidate_collision"
+    assert result["candidate_player_ids"] == ["p1"]
+
+
+
+
+def test_archive_ids_are_scoped_by_tour_and_legacy_ids_require_full_name_confirmation():
+    p_atp = player("p-atp", "Alex Smith", "alex smith")
+    p_wta = player("p-wta", "Alex Jones", "alex jones")
+    state = snapshot(
+        [p_atp, p_wta],
+        archive_id_to_players={
+            ("predyktor_archive:ATP", "SHARED-7"): {"p-atp"},
+            ("predyktor_archive:WTA", "SHARED-7"): {"p-wta"},
+            ("predyktor_archive", "LEGACY-7"): {"p-wta"},
+        },
+    )
+    atp = classify_archive_record(
+        "SHARED-7",
+        {"name": "Smith Alex", "tour": "ATP", "archive_player_id": "SHARED-7"},
+        state,
+    )
+    legacy_wrong_tour = classify_archive_record(
+        "LEGACY-7",
+        {"name": "Smith Alex", "tour": "ATP", "archive_player_id": "LEGACY-7"},
+        state,
+    )
+    assert atp["canonical_player_id"] == "p-atp"
+    assert legacy_wrong_tour["status"] == "would_create"
 
 
 def active_snapshot(players, *, aliases=None, provider_by_id=None, archive_id_to_players=None):
@@ -127,8 +155,8 @@ def test_active_coverage_blocks_archive_id_owned_by_another_profile():
     state = active_snapshot(
         [p1, p2],
         aliases=aliases,
-        provider_by_id={"p2": {"S0RI"}},
-        archive_id_to_players={"S0RI": {"p2"}},
+        provider_by_id={"p2": {("predyktor_archive:ATP", "S0RI")}},
+        archive_id_to_players={("predyktor_archive:ATP", "S0RI"): {"p2"}},
     )
     report = build_active_event_coverage_report(
         state, {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}}
