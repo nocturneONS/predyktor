@@ -161,6 +161,7 @@ def build_canonical_archive_player_index(
         LEFT JOIN tennis_player_aliases a
           ON a.player_id = p.id
          AND a.status = 'confirmed'
+         AND a.alias_type = 'display_name'
          AND COALESCE(a.confidence, 0) >= 0.90
         WHERE (pi.id IS NOT NULL OR a.id IS NOT NULL)
           AND COALESCE(p.metadata->>'provisional_identity', 'false') <> 'true'
