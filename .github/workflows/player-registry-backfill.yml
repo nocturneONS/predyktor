@@ -10,6 +10,8 @@ on:
       - "src/player_registry.py"
       - "scripts/backfill_player_registry.py"
       - "scripts/merge_player_identities.py"
+      - "scripts/preview_player_identity_merges.py"
+      - "reports/player-identity-merge-candidates.json"
       - "db/migrations/**"
       - "db/schema.sql"
       - "tests/test_archive_presence_audit.py"
