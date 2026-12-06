@@ -68,8 +68,7 @@ const UPSERT_OUTCOMES_SQL = [
   "  WHERE u.odds IS NOT NULL AND (e.old_odds IS NULL OR e.old_odds <> u.odds)",
   ")",
   "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at)",
-  "SELECT id,odds,now() FROM changed",
-  "ON CONFLICT(outcome_id) DO NOTHING",
+  "SELECT c.id,c.odds,now() FROM changed c WHERE NOT EXISTS (SELECT 1 FROM tennis_event_odds_history h WHERE h.outcome_id=c.id)",
   "RETURNING outcome_id",
 ].join("\n");
 
