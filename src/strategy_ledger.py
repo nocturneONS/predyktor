@@ -1,7 +1,7 @@
-"""Generate Hades, Zeus and Hera picks from current predictions.
+"""Generate strategy picks using current prices from the bookmaker locked at prediction time.
 
-This module deliberately has no betting ledger: it does not persist picks,
-stakes, progressions, bankrolls, outcomes, ROI or strategy statistics.
+The model/market comparison is frozen on first odds. Current prices are read only
+for the selected bookmaker and never trigger a new model prediction.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _normalize_player_name(value: Any) -> str:
 
 
 def candidate_for(strategy: str, row: dict) -> dict | None:
-    """Return a strategy pick only when its original model/market rules qualify."""
+    """Return a strategy pick only when the frozen model/first-odds rules qualify."""
     if strategy not in STRATEGIES:
         return None
     model_side = row.get("model_favorite_side")
@@ -54,14 +54,16 @@ def candidate_for(strategy: str, row: dict) -> dict | None:
     if strategy == "hera" and not (Decimal("0.05") <= gap < Decimal("0.25")):
         return None
 
-    quote = (row.get("betfan_odds") or {}).get(strategy) or {}
+    # A strategy quote must come from the same bookmaker selected for first odds.
+    # No provider fallback or cross-bookmaker price mixing is allowed here.
+    quote = (row.get("strategy_odds") or {}).get(strategy) or {}
     odds = _decimal(quote.get("odds"))
     if odds is None or odds <= 1:
         return None
     probability = _decimal(row.get("model_probability_a" if model_side == "A" else "model_probability_b"))
     return {
         "odds": float(odds),
-        "oddsSource": "betfan",
+        "oddsSource": quote.get("source") or row.get("odds_bookmaker"),
         "oddsUpdatedAt": quote.get("updated_at"),
         "market": quote.get("market"),
         "selection": quote.get("selection"),
@@ -94,16 +96,42 @@ def generate_strategy_picks(rows: list[dict], mto_alerts: dict[str, int] | None 
 
 
 def export_strategy_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
-    """Read current predictions and return picks; this function performs no writes."""
+    """Read current odds for the bookmaker/outcomes frozen in the prediction record."""
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT id, provider_match_id, kickoff_utc, tour, player_a, player_b,
-                      model_probability_a, model_probability_b, market_probability_a,
-                      market_probability_b, model_favorite_side, market_favorite_side,
-                      best_of, betfan_odds
-               FROM predictions
-               WHERE status='pending' AND kickoff_utc > now()
-               ORDER BY kickoff_utc, id"""
+            """SELECT p.id, p.provider_match_id, p.kickoff_utc, p.tour, p.player_a, p.player_b,
+                      p.model_probability_a, p.model_probability_b, p.market_probability_a,
+                      p.market_probability_b, p.model_favorite_side, p.market_favorite_side,
+                      p.best_of, p.source_payload->>'odds_bookmaker' AS odds_bookmaker,
+                      oa.odds AS current_odds_a, ob.odds AS current_odds_b,
+                      GREATEST(oa.updated_at, ob.updated_at) AS current_odds_updated_at
+               FROM predictions p
+               LEFT JOIN tennis_event_outcomes oa
+                 ON oa.id = NULLIF(p.source_payload->>'outcome_id_a', '')::bigint
+               LEFT JOIN tennis_event_outcomes ob
+                 ON ob.id = NULLIF(p.source_payload->>'outcome_id_b', '')::bigint
+               WHERE p.provider='tennis_events'
+                 AND p.status='pending' AND p.kickoff_utc > now()
+               ORDER BY p.kickoff_utc, p.id"""
         )
         rows = cur.fetchall()
+
+    for row in rows:
+        side = row.get("model_favorite_side")
+        current_odds = row.get("current_odds_a") if side == "A" else row.get("current_odds_b")
+        price = _decimal(current_odds)
+        if price is None or price <= 1:
+            row["strategy_odds"] = {}
+            continue
+        player = row.get("player_a") if side == "A" else row.get("player_b")
+        updated_at = row.get("current_odds_updated_at")
+        row["strategy_odds"] = {
+            "hera": {
+                "odds": float(price),
+                "source": row.get("odds_bookmaker"),
+                "updated_at": updated_at.isoformat() if hasattr(updated_at, "isoformat") else updated_at,
+                "market": "match_winner",
+                "selection": f"{player} to win",
+            }
+        }
     return generate_strategy_picks(rows, mto_alerts)
