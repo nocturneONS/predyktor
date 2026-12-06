@@ -65,7 +65,7 @@ describe("approved odds market catalogue", () => {
       ],
     };
     expect(filterApprovedMarkets([market])[0].outcomes?.map((outcome) => outcome.name))
-      .toEqual(["2:0", "2:1", "3:0", "3:1", "3:2", "0:2", "1:2", "0:3", "1:3", "2:3"]);
+      .toEqual(["2:0", "2:1", "0:2", "1:2"]);
 
     const bestOfThree = marketCatalogueOptionsForFixture({}, { raw: { best_of: 3 } });
     expect(filterApprovedMarkets([market], bestOfThree)[0].outcomes?.map((outcome) => outcome.name))
