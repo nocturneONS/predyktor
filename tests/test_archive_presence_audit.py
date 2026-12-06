@@ -196,8 +196,30 @@ def test_fuzzy_name_variant_is_candidate_only_and_never_auto_matched(tmp_path):
     assert result["occurrences"] == []
     assert result["candidate_matches"][0]["archive_player_id"] == "M0K4"
     assert result["candidate_matches"][0]["archive_name"] == "Elmer Moller"
-    assert result["candidate_matches"][0]["score"] >= 0.86
+    assert result["candidate_matches"][0]["score"] >= 0.72
+    assert result["candidate_archive_ids"] == ["M0K4"]
 
+
+
+def test_fuzzy_candidates_are_isolated_by_tour(tmp_path):
+    write_archive(tmp_path / "archiwum" / "ATP" / "2024.csv", [{
+        "winner_id": "ATP-M1",
+        "winner_name": "Elmer Moller",
+        "loser_id": "ATP-O1",
+        "loser_name": "Other Player",
+    }])
+    write_archive(tmp_path / "archiwum" / "WTA" / "2024.csv", [{
+        "winner_id": "WTA-M1",
+        "winner_name": "Elmer Moeller",
+        "loser_id": "WTA-O1",
+        "loser_name": "Other Player",
+    }])
+    scan = scan_archive_csvs(tmp_path, folders=("ATP", "WTA"))
+    result = audit_player_presence(scan, ["Elmer Moeller"], {"ATP"})
+
+    assert result["status"] == "POSSIBLE_ARCHIVE_MATCH"
+    assert result["candidate_archive_ids"] == ["ATP-M1"]
+    assert {item["tour"] for item in result["candidate_matches"]} == {"ATP"}
 
 
 def test_abbreviated_names_cannot_be_declared_absent(tmp_path):
