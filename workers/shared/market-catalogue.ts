@@ -24,6 +24,10 @@ export type MarketLike = {
   outcomes?: MarketOutcomeLike[];
   bestOf?: unknown;
   best_of?: unknown;
+  status?: unknown;
+  marketStatus?: unknown;
+  market_status?: unknown;
+  raw?: unknown;
 };
 
 export type ApprovedMarketKind = "match_winner" | "total_sets" | "correct_score" | "total_games";
