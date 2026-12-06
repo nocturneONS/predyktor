@@ -33,6 +33,15 @@ def is_full_player_name(value: object) -> bool:
     return full_name_key(value) is not None
 
 
+def classification_league(event: dict) -> str:
+    """Combine provider label and tournament name so country-only labels retain tour context."""
+    return " ".join(
+        str(value).strip()
+        for value in (event.get("competition_label"), event.get("tournament_name"))
+        if value is not None and str(value).strip()
+    )
+
+
 def _is_open(status: object) -> bool:
     return str(status or "").strip().casefold() in OPEN_STATUSES
 
@@ -379,7 +388,7 @@ def create_predictions_from_neondb(
             counts["abbreviated_or_invalid_player_name"] += 1
             continue
 
-        league = str(event.get("competition_label") or event.get("tournament_name") or "")
+        league = classification_league(event)
         classification = classify_match({
             "league": league,
             "home": event.get("player_a"),
