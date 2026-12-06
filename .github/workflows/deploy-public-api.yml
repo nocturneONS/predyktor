@@ -6,7 +6,6 @@ on:
     paths:
       - "workers/public-api/**"
       - "workers/shared/market-catalogue.ts"
-      - "workers/shared/market-catalogue.ts"
       - "wrangler.public-api.toml"
       - "package.json"
       - "package-lock.json"
