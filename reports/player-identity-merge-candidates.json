@@ -16,6 +16,7 @@
   "candidates": [
     {
       "archive_player_id": "P0D4",
+      "archive_tour": "ATP",
       "survivor_player_id": "e8d2d4de-acc6-4f66-a6df-269474cf8f13",
       "survivor_name": "Brandon Perez",
       "duplicate_player_id": "98082bf0-307f-4853-857d-e46131847444",
@@ -25,6 +26,7 @@
     },
     {
       "archive_player_id": "S0RI",
+      "archive_tour": "ATP",
       "survivor_player_id": "d1326950-4802-4f4a-842a-5094f5b3574d",
       "survivor_name": "Karan Singh",
       "duplicate_player_id": "760ce9e1-2381-4c78-a206-6782e8b37445",
@@ -34,6 +36,7 @@
     },
     {
       "archive_player_id": "R0H6",
+      "archive_tour": "ATP",
       "survivor_player_id": "cee5bb11-0947-4209-9aef-f4be3d4bdb22",
       "survivor_name": "Leonardo Rossi",
       "duplicate_player_id": "9de19b97-caac-4b86-9f9d-6523f1564ff9",
@@ -43,6 +46,7 @@
     },
     {
       "archive_player_id": "L0N0",
+      "archive_tour": "ATP",
       "survivor_player_id": "04c53d7a-07d4-4962-a16d-af43e1d68460",
       "survivor_name": "Pavel Lagutin",
       "duplicate_player_id": "91664f9e-ae17-458a-9d49-4b09f8adc508",
