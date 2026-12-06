@@ -590,6 +590,8 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                 if a.get("status") == "confirmed"
             )
             presence = audit_player_presence(presence_scan, names, tours)
+            if presence["status"] == "POSSIBLE_ARCHIVE_MATCH":
+                candidates.update(presence.get("candidate_archive_ids", []))
             if status == "resolved":
                 status = "FOUND_AND_MATCHED"
             elif status in ("identity_conflict", "ambiguous"):
@@ -606,6 +608,8 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                 method = "insufficient_name_signal_requires_review"
             elif presence["status"] == "NOT_FOUND_IN_ARCHIVE":
                 status = "NOT_FOUND_IN_ARCHIVE"
+            elif presence["status"] == "INSUFFICIENT_NAME_SIGNAL":
+                status = "INSUFFICIENT_NAME_SIGNAL"
             else:
                 status = "ARCHIVE_SCAN_INCOMPLETE"
 
@@ -792,7 +796,9 @@ def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: 
             "NOT_FOUND_IN_ARCHIVE": "No exact, full-token-order or high-similarity review candidate was found after every expected archive CSV was scanned successfully. This is absence under the current known-name search rules, not proof against an unknown alias or transliteration.",
             "POSSIBLE_ARCHIVE_MATCH": "A high-similarity archive-name candidate exists; it is for manual review only and is never auto-linked.",
             "INSUFFICIENT_NAME_SIGNAL": "The available name is too abbreviated to conclude that the player is absent.",
-            "ARCHIVE_SCAN_INCOMPLETE": "At least one expected archive folder/file could not be fully scanned; absence cannot be concluded.",
+            "ARCHIVE_SCAN_INCOMPLETE": "At least one expected archive folder/file or row could not be fully scanned; absence cannot be concluded.",
+            "POSSIBLE_ARCHIVE_MATCH": "A high-similarity archive name was found. This is a review candidate only and must never be auto-linked.",
+            "INSUFFICIENT_NAME_SIGNAL": "The supplied name is abbreviated or too short to conclude absence; prediction remains blocked.",
             "ambiguous": "The existing upsert path creates a separate provisional identity and a pending review record; it does not merge candidate profiles.",
             "unresolved": "Abbreviated names without a unique candidate are skipped by the existing upsert path.",
             "would_create": "The existing upsert path would create a new canonical player profile.",
