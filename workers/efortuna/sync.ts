@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets, summarizeMarketCatalogue } from "../shared/market-catalogue";
+import { filterApprovedMarkets, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 type Participant = string | Row;
@@ -43,14 +43,14 @@ async function resolvePlayer(client: Client, participant: Participant): Promise<
   });
 }
 
-export async function syncFixture(client: Client, fixture: Fixture, markets: Market[]): Promise<Row> {
+export async function syncFixture(client: Client, fixture: Fixture, markets: Market[], options: MarketCatalogueOptions = {}): Promise<Row> {
   if (!fixture?.id || !Array.isArray(fixture.participants) || fixture.participants.length !== 2) {
     throw new Error("Only two-participant singles fixtures are supported");
   }
   const scheduledAt = startDate(fixture.startDatetime);
   if (scheduledAt.getTime() <= Date.now()) throw new Error("eFortuna fixture is not upcoming");
-  const marketDiagnostics = summarizeMarketCatalogue(markets);
-  markets = filterApprovedMarkets(markets);
+  const marketDiagnostics = summarizeMarketCatalogue(markets, options);
+  markets = filterApprovedMarkets(markets, options);
   const resolved: string[] = [];
   for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
   if (resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
@@ -255,12 +255,12 @@ export async function planSyncFixtures(client: Client, fixtures: Fixture[], mark
   return plans;
 }
 
-export async function syncFixtures(client: Client, fixtures: Fixture[], marketsByFixture: Map<string, Market[]>): Promise<Row[]> {
+export async function syncFixtures(client: Client, fixtures: Fixture[], marketsByFixture: Map<string, Market[]>, options: MarketCatalogueOptions = {}): Promise<Row[]> {
   const results: Row[] = [];
   for (const fixture of fixtures) {
     await client.query("BEGIN");
     try {
-      results.push(await syncFixture(client, fixture, marketsByFixture.get(String(fixture.id)) ?? []));
+      results.push(await syncFixture(client, fixture, marketsByFixture.get(String(fixture.id)) ?? [], options));
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
