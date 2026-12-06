@@ -94,7 +94,7 @@ function lineValue(market: MarketLike): string | null {
   for (const key of ["line", "total", "points", "handicap", "special_bet_value", "line_value", "line_label", "line_name"]) {
     const value = spec[key] ?? (market as Record<string, unknown>)[key];
     const match = String(value ?? "").match(/(?:^|[^0-9])(\d{1,2}(?:\.\d+)?)(?:$|[^0-9])/);
-    if (match) return match[1];
+    if (match && Number(match[1]) > 0) return match[1];
   }
   const match = marketLabel(market).match(/(?:^|[^0-9])(\d{1,2}\.\d+)(?:$|[^0-9])/);
   if (match) return match[1];
