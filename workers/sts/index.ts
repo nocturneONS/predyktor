@@ -111,10 +111,13 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
         }
       }
     }
-    if (!sourceRow) continue;
-    const fixtureRef = normalizeStsFixture({ ...sourceRow, now: Date.now(), horizonMs: 168 * 3600000, allowMissingParticipants: true });
     const hint = hints.get(id);
-    if (!fixtureRef || classifyStsEvent(sourceRow.sportId, sourceRow.categoryId) !== "match") continue;
+    if (!sourceRow && !hint) continue;
+    // The discovery index is sufficient to persist a valid fixture when the detail stream has no market frame.
+    const fixtureRef = sourceRow
+      ? normalizeStsFixture({ ...sourceRow, now: Date.now(), horizonMs: 168 * 3600000, allowMissingParticipants: true })
+      : hint;
+    if (!fixtureRef || (sourceRow && classifyStsEvent(sourceRow.sportId, sourceRow.categoryId) !== "match")) continue;
     const home = hint?.home || fixtureRef.home;
     const away = hint?.away || fixtureRef.away;
     if (!home || !away) continue;
