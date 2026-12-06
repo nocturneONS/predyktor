@@ -210,13 +210,23 @@ def test_merge_candidate_evidence_report_never_auto_approves(tmp_path):
         "player_by_id": {"p1": p1, "p2": p2},
         "provider_by_id": {"p1": {("predyktor_archive:ATP", "S0RI")}, "p2": set()},
         "aliases_by_player": defaultdict(list),
-        "active_events": [],
+        "active_events": [{
+            "event_id": "event-1",
+            "scheduled_at": "2026-12-07T05:30:00+00:00",
+            "tournament_name": "Nonthaburi 3",
+            "competition_label": "ATP Challenger",
+            "player_a_id": "p2",
+            "player_b_id": "p3",
+            "player_a": "Singh Karan",
+            "player_b": "Moerani Bouzige",
+        }],
     }, candidate_file)
 
     item = report["candidates"][0]
     assert item["review_status"] == "needs_independent_evidence"
     assert item["automatic_merge_allowed"] is False
     assert item["survivor_profile"]["provider_ids"] == ["predyktor_archive:ATP:S0RI"]
+    assert item["duplicate_profile"]["upcoming_events"][0]["opponent"] == "Moerani Bouzige"
     assert item["missing_biographical_fields"] == [
         "birth_date", "country_code", "handedness", "height_cm"
     ]
