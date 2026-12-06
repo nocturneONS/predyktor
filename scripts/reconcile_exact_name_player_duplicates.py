@@ -112,7 +112,7 @@ def main() -> int:
                             result["status"] = "blocked"
                             result["reason"] = "exact-name merge preflight blocked by identity or schema conflicts"
                     else:
-                        result["status"] = "would_merge"
+                        result["status"] = "candidate_group_requires_merge_preflight"
                     results.append(result)
 
     report = {
@@ -121,7 +121,7 @@ def main() -> int:
         "database_mutations": bool(args.apply),
         "merge_guard_migration_ready": migration_ready,
         "groups_found": len(results),
-        "profiles_eligible": sum(item["profile_count"] for item in results),
+        "profiles_in_candidate_groups": sum(item["profile_count"] for item in results),
         "results": results,
     }
     rendered = json.dumps(report, ensure_ascii=False, indent=2, default=str)
