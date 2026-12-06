@@ -126,8 +126,10 @@ odświeżenie kursów, pipeline predykcyjny i każdą przyszłą migrację:
    i blokuje predykcję do czasu jawnego rozstrzygnięcia.
 4. **Nowe źródła korzystają z tego samego resolvera.** Nie wolno implementować
    osobnego, luźniejszego dopasowania w adapterze konkretnego bukmachera.
-5. **Każde powiązanie archiwalne ma namespace źródła/touru/sezonu.** Surowy
-   archive ID bez kontekstu nie jest globalną tożsamością.
+5. **Każde powiązanie archiwalne ma namespace źródła i touru.** Surowy
+   archive ID bez kontekstu nie jest globalną tożsamością. Sezon i plik pozostają
+   w dowodzie wystąpienia, natomiast provider ID jest mapowany w stabilnym
+   namespace źródło/tour, aby identyczne ID ATP i WTA nie kolidowały.
 6. **Brak danych jest potwierdzany tylko kompletnym skanem.** Nieczytelny,
    brakujący lub nieznany plik uniemożliwia status `NOT_FOUND_IN_ARCHIVE`.
 7. **Scalanie jest transakcyjne i audytowalne.** Przed zmianą system sprawdza
