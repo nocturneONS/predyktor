@@ -121,12 +121,13 @@ def build_merge_plan(
     }
 
 
-def _fetch_player(cur, player_id: str) -> dict:
+def _fetch_player(cur, player_id: str, *, lock: bool = False) -> dict:
+    lock_clause = " FOR UPDATE" if lock else ""
     cur.execute(
         """SELECT id::text AS id, display_name, normalized_name,
                   birth_date::text AS birth_date, country_code, handedness,
                   height_cm, merged_into_player_id::text AS merged_into_player_id
-           FROM tennis_players WHERE id=%s::uuid FOR UPDATE""",
+           FROM tennis_players WHERE id=%s::uuid""" + lock_clause,
         (player_id,),
     )
     row = cur.fetchone()
@@ -200,21 +201,22 @@ def _self_match_event_count(cur, survivor_id: str, duplicate_id: str) -> int:
     return int(cur.fetchone()["n"])
 
 
-def plan_player_identity_merge(cur, survivor_id: str, duplicate_id: str) -> dict:
+def plan_player_identity_merge(cur, survivor_id: str, duplicate_id: str, *, lock: bool = False) -> dict:
     """Read-only preflight. It does not update or insert any application rows."""
     survivor_id, duplicate_id = str(survivor_id), str(duplicate_id)
     if survivor_id == duplicate_id:
         raise ValueError("Cannot merge a player into itself")
-    cur.execute(
-        "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
-        ("player-identity-merge", min(survivor_id, duplicate_id)),
-    )
-    cur.execute(
-        "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
-        ("player-identity-merge", max(survivor_id, duplicate_id)),
-    )
-    survivor = _fetch_player(cur, survivor_id)
-    duplicate = _fetch_player(cur, duplicate_id)
+    if lock:
+        cur.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+            ("player-identity-merge", min(survivor_id, duplicate_id)),
+        )
+        cur.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+            ("player-identity-merge", max(survivor_id, duplicate_id)),
+        )
+    survivor = _fetch_player(cur, survivor_id, lock=lock)
+    duplicate = _fetch_player(cur, duplicate_id, lock=lock)
     unsupported = _unsupported_foreign_keys(cur)
     if unsupported:
         raise ValueError(f"Unsupported composite foreign keys prevent a safe merge: {unsupported}")
@@ -240,7 +242,7 @@ def merge_player_identity(
     The caller owns transaction commit/rollback. Any SQL error must roll back
     the complete transaction; partial merges are not supported.
     """
-    plan = plan_player_identity_merge(cur, survivor_id, duplicate_id)
+    plan = plan_player_identity_merge(cur, survivor_id, duplicate_id, lock=apply)
     if plan["status"] == "already_merged":
         return plan
     if not apply:
