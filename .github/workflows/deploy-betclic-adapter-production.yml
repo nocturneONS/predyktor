@@ -4,7 +4,11 @@ on:
   push:
     branches: [main]
     paths:
-      - "workers/betclic/**"
+      - "workers/betclic/client.ts"
+      - "workers/betclic/index.ts"
+      - "workers/betclic/normalization.ts"
+      - "workers/betclic/protobuf.ts"
+      - "workers/betclic/sync.ts"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.betclic.production.toml"
       - "package.json"
