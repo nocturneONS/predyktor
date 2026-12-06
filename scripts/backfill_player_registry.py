@@ -246,15 +246,19 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
     initial_key = _initial_surname_key(name)
     if initial_key:
         initial, surname = initial_key
+        full_tokens = surname.split()
         for player in snapshot["players"]:
             parts = normalize_name(player.get("normalized_name") or "").split()
-            if len(parts) >= 2 and parts[-1] == surname and parts[0][:1] == initial:
+            remaining = list(parts)
+            for token in full_tokens:
+                if token in remaining:
+                    remaining.remove(token)
+                else:
+                    remaining = []
+                    break
+            if remaining and any(token.startswith(initial) for token in remaining):
                 candidates.add(player["id"])
-        if len(candidates) == 1:
-            player_id = next(iter(candidates))
-            return {"status": "would_link", "method": "initial_surname_unique",
-                    "canonical_player_id": player_id,
-                    "canonical_name": players_by_id[player_id].get("display_name")}
+        # Initials remain review-only even when there is a single candidate.
 
     # Mirror upsert_player's confirmed-alias rotation matching.
     for candidate_name in _name_order_candidates(name):
@@ -276,13 +280,11 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
             candidates.update(found)
 
     if not candidates:
-        full_tokens = [part for part in normalized.split() if len(part) > 1]
-        if full_tokens:
+        signature = exact_name_token_signature(normalized)
+        if signature:
             for player in snapshot["players"]:
                 canonical = player.get("normalized_name") or ""
-                if _has_initial(canonical):
-                    continue
-                if set(full_tokens).intersection(canonical.split()) and _player_name_match_score(normalized, canonical):
+                if not _has_initial(canonical) and exact_name_token_signature(canonical) == signature:
                     candidates.add(player["id"])
             if len(candidates) == 1:
                 player_id = next(iter(candidates))
