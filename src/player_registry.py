@@ -129,15 +129,23 @@ def upsert_player(
         )
 
     existing_id = None
+    stale_existing_id = None
     if provider_player_id:
         cur.execute(
-            """SELECT player_id FROM tennis_player_provider_ids
-               WHERE provider=%s AND provider_player_id=%s""",
+            """SELECT pi.player_id, p.normalized_name
+               FROM tennis_player_provider_ids pi
+               JOIN tennis_players p ON p.id=pi.player_id
+               WHERE pi.provider=%s AND pi.provider_player_id=%s""",
             (provider, str(provider_player_id)),
         )
         row = cur.fetchone()
         if row:
-            existing_id = str(row["player_id"])
+            linked_id = str(row["player_id"])
+            linked_name = str(row["normalized_name"] or "")
+            if any(len(part) == 1 for part in linked_name.split()):
+                stale_existing_id = linked_id
+            else:
+                existing_id = linked_id
 
     candidates: list[str] = []
     player_id = existing_id
@@ -150,8 +158,13 @@ def upsert_player(
     if not player_id:
         for candidate_name in _name_order_candidates(display_name):
             cur.execute(
-                """SELECT DISTINCT player_id FROM tennis_player_aliases
-                   WHERE normalized_alias=%s AND status='confirmed'""",
+                """SELECT DISTINCT a.player_id FROM tennis_player_aliases a
+                   JOIN tennis_players p ON p.id=a.player_id
+                   WHERE a.normalized_alias=%s AND a.status='confirmed'
+                     AND NOT EXISTS (
+                       SELECT 1 FROM unnest(string_to_array(p.normalized_name,' ')) token
+                       WHERE length(token)=1
+                     )""",
                 (candidate_name,),
             )
             found = sorted({str(row["player_id"]) for row in cur.fetchall()})
@@ -168,6 +181,10 @@ def upsert_player(
             cur.execute(
                 """SELECT id,normalized_name FROM tennis_players
                    WHERE string_to_array(normalized_name,' ') && %s::text[]
+                     AND NOT EXISTS (
+                       SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) token
+                       WHERE length(token)=1
+                     )
                    LIMIT 100""",
                 (full_tokens,),
             )
@@ -183,7 +200,12 @@ def upsert_player(
 
     if not player_id:
         cur.execute(
-            "SELECT id FROM tennis_players WHERE normalized_name=%s",
+            """SELECT id FROM tennis_players
+               WHERE normalized_name=%s
+                 AND NOT EXISTS (
+                   SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) token
+                   WHERE length(token)=1
+                 )""",
             (normalized,),
         )
         found = sorted({str(row["id"]) for row in cur.fetchall()})
@@ -196,6 +218,10 @@ def upsert_player(
         cur.execute(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
+                 AND NOT EXISTS (
+                   SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) token
+                   WHERE length(token)=1
+                 )
                  AND metadata->>'source'=%s
                  AND metadata->>'provisional_identity'='true'
                ORDER BY created_at LIMIT 1""",
@@ -234,6 +260,23 @@ def upsert_player(
         )
         player_id = str(cur.fetchone()["id"])
 
+    if stale_existing_id and player_id and stale_existing_id != player_id:
+        # Move the old provider aliases to the full canonical identity before
+        # repairing the provider-player mapping.
+        cur.execute(
+            """INSERT INTO tennis_player_aliases
+               (player_id, alias, normalized_alias, provider, alias_type, confidence, status)
+               SELECT %s, alias, normalized_alias, provider, alias_type, confidence, status
+               FROM tennis_player_aliases
+               WHERE player_id=%s AND provider=%s
+               ON CONFLICT(player_id, provider, normalized_alias, alias_type) DO NOTHING""",
+            (player_id, stale_existing_id, provider),
+        )
+        cur.execute(
+            "DELETE FROM tennis_player_aliases WHERE player_id=%s AND provider=%s",
+            (stale_existing_id, provider),
+        )
+
     if candidates:
         cur.execute(
             """SELECT id FROM tennis_player_identity_review
@@ -258,6 +301,8 @@ def upsert_player(
                 source_url, metadata, first_seen_at, last_seen_at)
                VALUES (%s,%s,%s,%s,%s,%s,%s,now(),now())
                ON CONFLICT(provider, provider_player_id) DO UPDATE SET
+                 player_id=CASE WHEN %s THEN EXCLUDED.player_id
+                                ELSE tennis_player_provider_ids.player_id END,
                  last_seen_at=now(),
                  provider_name=COALESCE(EXCLUDED.provider_name,
                                         tennis_player_provider_ids.provider_name),
@@ -270,7 +315,8 @@ def upsert_player(
                                ELSE EXCLUDED.metadata END
                RETURNING player_id""",
             (player_id, provider, str(provider_player_id), provider_name or display_name,
-             provider_slug, source_url, Jsonb(metadata or {})),
+             provider_slug, source_url, Jsonb(metadata or {}),
+             bool(stale_existing_id and stale_existing_id != player_id)),
         )
         # In a concurrent first-seen race, preserve the identity already attached
         # to the provider ID rather than reassigning it to a second player.
