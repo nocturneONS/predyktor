@@ -292,7 +292,6 @@ async function syncBatch(env: Env, fixtures: any[]) {
     markets_saved: total.markets_saved + Number(row.markets_saved ?? 0),
     outcomes_saved: total.outcomes_saved + Number(row.outcomes_saved ?? 0),
     odds_changed: total.odds_changed + Number(row.odds_changed ?? 0),
-    market_diagnostics: mergeMarketCatalogueSummaries([total.market_diagnostics, row.market_diagnostics]),
   }), { fixtures_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 });
 
   return {
@@ -300,6 +299,7 @@ async function syncBatch(env: Env, fixtures: any[]) {
     batch: { requested: fixtures.length, selected_for_sync: fixturesToSync.length },
     market_fetch: stats,
     persistence,
+    market_diagnostics: mergeMarketCatalogueSummaries(persisted.map((row) => row.market_diagnostics)),
     errors,
     elapsed_ms: Date.now() - started,
   };
