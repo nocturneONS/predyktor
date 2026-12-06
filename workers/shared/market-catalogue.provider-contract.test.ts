@@ -32,7 +32,7 @@ describe("provider market normalization contract", () => {
     }], "bc:fixture-123");
     const approved = filterApprovedMarkets(markets);
     expect(approved).toHaveLength(1);
-    expect(approved[0].specifiers.line).toBe("22.5");
+    expect((approved[0] as any).specifiers.line).toBe("22.5");
   });
 
   it("accepts Superbet odds grouped by market-line UUID", () => {
@@ -113,7 +113,7 @@ describe("provider market normalization contract", () => {
     }];
     const approved = filterApprovedMarkets(markets);
     expect(approved).toHaveLength(1);
-    expect(approved[0].specifiers).toEqual({ line: "22.5" });
+    expect((approved[0] as any).specifiers).toEqual({ line: "22.5" });
   });
 
   it("accepts BETFAN mapped Total Games and excludes single-set exact-score markets", () => {
