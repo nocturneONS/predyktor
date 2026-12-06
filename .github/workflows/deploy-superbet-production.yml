@@ -9,7 +9,6 @@ on:
       - "wrangler.superbet.production.toml"
       - "package.json"
       - "package-lock.json"
-      - ".github/workflows/deploy-superbet-production.yml"
   pull_request:
     branches: [main]
     paths:
@@ -18,7 +17,6 @@ on:
       - "wrangler.superbet.production.toml"
       - "package.json"
       - "package-lock.json"
-      - ".github/workflows/deploy-superbet-production.yml"
   workflow_dispatch:
     inputs:
       confirm_production:
