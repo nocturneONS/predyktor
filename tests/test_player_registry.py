@@ -130,6 +130,13 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
         )
         self.assertIsNone(_full_name_token_signature("K. Singh"))
 
+    def test_legacy_archive_id_reuse_requires_exact_full_token_confirmation(self):
+        from src.player_registry import _same_full_name_token_set
+
+        self.assertTrue(_same_full_name_token_set("Karan Singh", "Singh Karan"))
+        self.assertFalse(_same_full_name_token_set("Karan Singh", "Alex Smith"))
+        self.assertFalse(_same_full_name_token_set("K. Singh", "Karan Singh"))
+
     def test_full_token_set_reuses_one_active_canonical_profile(self):
         from src.player_registry import upsert_player
 
