@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isValidSyncEventRef, normalizeFixture, parseMarkets, parseTournamentCatalog, sortTournamentIds, wholeHourIso } from "./normalization";
+import { isValidSyncEventRef, normalizeFixture, parseDetailedEvent, parseMarkets, parseTournamentCatalog, sortTournamentIds, wholeHourIso } from "./normalization";
 
 const catalogPayload = {
   error: false,
@@ -82,6 +82,11 @@ describe("Superbet tournament and fixture normalization", () => {
       fixture: { ...base.fixture, category_id: 3, tournament_id: 100, utc_date: "2026-12-01T12:00:00Z" },
     };
     expect(normalizeFixture(expired, tournamentById, Date.parse("2026-12-04T12:00:00Z"))).toBeNull();
+  });
+
+  it("keeps a discovered event when the detail response has no markets field", () => {
+    const event = parseDetailedEvent({ events: [{ event_id: "12345", fixture: { event_name: "Player One·Player Two" } }] }, "12345");
+    expect(event.markets).toEqual([]);
   });
 
   it("uses market-line UUID in market identity and preserves suspended outcomes without a price", () => {
