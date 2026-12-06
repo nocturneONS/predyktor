@@ -96,6 +96,44 @@ describe("provider market normalization contract", () => {
     expect(markets[0].specifiers.line_label).toBe("22.5");
   });
 
+
+
+  it("accepts eFortuna normalized Total Games using longName outcome labels and source line fields", () => {
+    const markets = [{
+      id: "ufo:mrkt:total-games",
+      name: "Total Games",
+      marketTypeName: "Total",
+      line: "22.5",
+      outcomes: [
+        { id: "over", longName: "Over 22.5", odds: 1.85 },
+        { id: "under", longName: "Under 22.5", odds: 2.15 },
+      ],
+    }];
+    expect(filterApprovedMarkets(markets)).toEqual(markets);
+  });
+
+  it("accepts BETFAN mapped Total Games and excludes single-set exact-score markets", () => {
+    const game = {
+      gameId: 123,
+      gameName: "Total Games",
+      gameType: 1,
+      argument: "22.5",
+      outcomes: [
+        { outcomeId: 1, outcomeName: "Over 22.5", outcomeOdds: 1.85 },
+        { outcomeId: 2, outcomeName: "Under 22.5", outcomeOdds: 2.15 },
+      ],
+    };
+    const mapped = [{
+      source: game,
+      name: game.gameName,
+      marketTypeName: String(game.gameType),
+      specifiers: { line: game.argument },
+      outcomes: game.outcomes.map((outcome) => ({ name: outcome.outcomeName, odds: outcome.outcomeOdds })),
+    }];
+    expect(filterApprovedMarkets(mapped)).toHaveLength(1);
+    expect(filterApprovedMarkets([{ name: "Dokładny wynik", kind: "other", outcomes: [{ name: "6:4" }] }])).toHaveLength(0);
+  });
+
   it("accepts Betclic's normalized Total Games line and correct-score taxonomy", () => {
     const markets = [
       {
