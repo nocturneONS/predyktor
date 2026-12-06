@@ -235,21 +235,36 @@ export async function resolveCanonicalPlayer(
                                   AND $2::timestamptz+interval '35 minutes'`,
         [input.contextualOpponentId, scheduledAt],
       );
-      const scores = new Map<string, number>();
+      const scores = new Map<string, { score: number; completeness: number }>();
       for (const row of contextualRows.rows as Row[]) {
         if (row.tournament_name && !tournamentCompatible(input.tournamentName, String(row.tournament_name))) continue;
         if (input.competitionLabel && row.competition_label && !sameTourFamily(input.competitionLabel, String(row.competition_label))) continue;
         const id = String(row.player_id);
-        const score = contextualPlayerNameScore(normalized, String(row.normalized_name ?? ""));
-        if (score > (scores.get(id) ?? 0)) scores.set(id, score);
+        const candidateName = String(row.normalized_name ?? "");
+        const score = contextualPlayerNameScore(normalized, candidateName);
+        const tokens = candidateName.split(" ").filter(Boolean);
+        const completeness = tokens.length ? tokens.filter((token) => token.length > 1).length / tokens.length : 0;
+        const previous = scores.get(id);
+        if (!previous || score > previous.score || (score === previous.score && completeness > previous.completeness)) {
+          scores.set(id, { score, completeness });
+        }
       }
-      const ranked = [...scores.entries()].filter(([, score]) => score >= 0.70).sort((a, b) => b[1] - a[1]);
-      if (ranked.length && (ranked.length === 1 || ranked[0][1] - ranked[1][1] >= 0.15)) {
+      const ranked = [...scores.entries()]
+        .filter(([, value]) => value.score >= 0.70)
+        .sort((a, b) => b[1].score - a[1].score || b[1].completeness - a[1].completeness);
+      const clearlyBest = ranked.length === 1
+        || (ranked.length > 1 && ranked[0][1].score - ranked[1][1].score >= 0.15)
+        || (ranked.length > 1 && Math.abs(ranked[0][1].score - ranked[1][1].score) < 0.01
+          && ranked[0][1].completeness - ranked[1][1].completeness >= 0.25);
+      if (ranked.length && clearlyBest) {
         playerId = ranked[0][0];
         contextualPlayerId = playerId;
         ambiguousCandidates = [];
       } else if (ranked.length) {
-        ambiguousCandidates = ranked.filter(([, score]) => ranked[0][1] - score < 0.15).map(([id]) => id);
+        ambiguousCandidates = ranked.filter(([, value]) =>
+          ranked[0][1].score - value.score < 0.15
+          && ranked[0][1].completeness - value.completeness < 0.25
+        ).map(([id]) => id);
       }
     }
   }
