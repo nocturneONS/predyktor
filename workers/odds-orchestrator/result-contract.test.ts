@@ -3,9 +3,27 @@ import {
   batchFailureMessage,
   failedProviderNames,
   providerFailureMessage,
+  providerFixtureErrorsMessage,
 } from "./result-contract";
 
 describe("provider workflow failure contract", () => {
+  it("preserves fixture IDs and causes from provider error arrays", () => {
+    expect(providerFixtureErrorsMessage("efortuna", [
+      { fixture_id: "fixture-1", error: "identity conflict" },
+      { fixture_id: "fixture-2", error: "market fetch failed" },
+    ])).toBe("efortuna_fixture_errors: fixture-1: identity conflict | fixture-2: market fetch failed");
+  });
+
+  it("bounds detailed provider error output and reports omitted count", () => {
+    const errors = Array.from({ length: 5 }, (_, index) => ({
+      fixture_id: "fixture-" + index,
+      error: "x".repeat(500),
+    }));
+    const message = providerFixtureErrorsMessage("efortuna", errors);
+    expect(message.length).toBeLessThanOrEqual(1200);
+    expect(message).toContain("+2 more");
+  });
+
   it("keeps a clean provider run successful", () => {
     expect(providerFailureMessage({ provider: "lvbet", errors: [] })).toBeNull();
   });
