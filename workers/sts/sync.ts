@@ -63,6 +63,7 @@ const UPSERT_OUTCOMES_SQL = [
   ")",
   "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at)",
   "SELECT id,odds,now() FROM changed",
+  "ON CONFLICT(outcome_id) DO NOTHING",
   "RETURNING outcome_id",
 ].join("\n");
 
