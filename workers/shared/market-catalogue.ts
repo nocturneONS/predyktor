@@ -313,7 +313,7 @@ export function summarizeMarketCatalogue(
     const reason = kind === "total_sets"
       ? "unsupported_total_sets_line"
       : kind === "total_games"
-        ? "total_games_pair_outside_band_or_incomplete"
+        ? (!totalGamesLineValue(market) ? "total_games_line_missing" : "total_games_pair_outside_band_or_incomplete")
         : kind === "correct_score"
           ? "correct_score_no_possible_selections"
           : "invalid_catalogue_configuration";
