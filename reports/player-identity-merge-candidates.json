@@ -2,9 +2,9 @@
   "report_type": "player_identity_merge_candidates",
   "status": "review_required_no_merges_executed",
   "source": {
-    "workflow_run_id": 47670872338,
-    "artifact_id": 15996229764,
-    "generated_at": "2026-12-06T16:06:22Z",
+    "workflow_run_id": 47675233428,
+    "artifact_id": 15998637590,
+    "generated_at": "2026-12-06T16:49:04Z",
     "database_mode": "read_only_dry_run"
   },
   "policy": {
@@ -32,7 +32,13 @@
         "handedness": "left"
       },
       "external_profile_crosscheck_status": "candidate_cross_reference_only",
-      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge."
+      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge.",
+      "archive_resolution": {
+        "status": "already_linked",
+        "method": "provider_id"
+      },
+      "canonical_profile_role": "profile_to_keep_if_duplicate_identity_is_independently_confirmed",
+      "duplicate_profile_role": "separate_provider_profile_candidate_for_merge_review"
     },
     {
       "archive_player_id": "S0RI",
@@ -52,7 +58,13 @@
         "handedness": "right"
       },
       "external_profile_crosscheck_status": "candidate_cross_reference_only",
-      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge."
+      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge.",
+      "archive_resolution": {
+        "status": "already_linked",
+        "method": "provider_id"
+      },
+      "canonical_profile_role": "profile_to_keep_if_duplicate_identity_is_independently_confirmed",
+      "duplicate_profile_role": "separate_provider_profile_candidate_for_merge_review"
     },
     {
       "archive_player_id": "R0H6",
@@ -72,7 +84,13 @@
         "handedness": "right"
       },
       "external_profile_crosscheck_status": "candidate_cross_reference_only",
-      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge."
+      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge.",
+      "archive_resolution": {
+        "status": "would_link",
+        "method": "confirmed_alias"
+      },
+      "canonical_profile_role": "profile_to_keep_if_duplicate_identity_is_independently_confirmed",
+      "duplicate_profile_role": "separate_provider_profile_candidate_for_merge_review"
     },
     {
       "archive_player_id": "L0N0",
@@ -92,7 +110,13 @@
         "handedness": "not_reported"
       },
       "external_profile_crosscheck_status": "candidate_cross_reference_only",
-      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge."
+      "verification_limit": "This official profile identifies the named athlete, but does not independently prove that the duplicate canonical UUID refers to the same person. Compare profile-level biographical fields and match history before approving a merge.",
+      "archive_resolution": {
+        "status": "would_link",
+        "method": "confirmed_alias"
+      },
+      "canonical_profile_role": "profile_to_keep_if_duplicate_identity_is_independently_confirmed",
+      "duplicate_profile_role": "separate_provider_profile_candidate_for_merge_review"
     }
   ]
 }
