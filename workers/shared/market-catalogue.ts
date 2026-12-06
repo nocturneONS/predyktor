@@ -33,6 +33,29 @@ export type MarketCatalogueOptions = {
   minTotalGamesOdds?: number;
   maxTotalGamesOdds?: number;
 };
+
+export type MarketCatalogueOptionsEnv = {
+  TOTAL_GAMES_MIN_ODDS?: unknown;
+  TOTAL_GAMES_MAX_ODDS?: unknown;
+};
+
+/** Read runtime thresholds from Worker environment bindings; omitted values use the documented defaults. */
+export function marketCatalogueOptionsFromEnv(env: MarketCatalogueOptionsEnv): MarketCatalogueOptions {
+  const parse = (value: unknown, fallback: number, name: string): number => {
+    if (value === undefined || value === null || String(value).trim() === "") return fallback;
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 1) {
+      throw new Error(name + " must be a finite decimal odds value greater than 1");
+    }
+    return parsed;
+  };
+  const minTotalGamesOdds = parse(env.TOTAL_GAMES_MIN_ODDS, DEFAULT_MIN_TOTAL_GAMES_ODDS, "TOTAL_GAMES_MIN_ODDS");
+  const maxTotalGamesOdds = parse(env.TOTAL_GAMES_MAX_ODDS, DEFAULT_MAX_TOTAL_GAMES_ODDS, "TOTAL_GAMES_MAX_ODDS");
+  if (minTotalGamesOdds > maxTotalGamesOdds) {
+    throw new Error("TOTAL_GAMES_MIN_ODDS must not exceed TOTAL_GAMES_MAX_ODDS");
+  }
+  return { minTotalGamesOdds, maxTotalGamesOdds };
+}
 const ALLOWED_TOTAL_SETS_LINES = new Set(["2.5", "3.5", "4.5"]);
 
 function text(value: unknown): string {
