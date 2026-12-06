@@ -165,4 +165,6 @@ def test_active_coverage_rejects_competing_alias_claims():
         {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}},
     )
     assert {p["status"] for p in report["players"]} == {"ambiguous"}
-    assert {p["method"] for p in report["players"]} == {"duplicate_canonical_alias_claim"}
+    assert {p["method"] for p in report["players"]} == {"duplicate_canonical_profile_exact_token_order"}
+    for result in report["players"]:
+        assert result["candidate_canonical_profiles"][0]["match_rule"] == "exact_full_token_set"
