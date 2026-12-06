@@ -51,6 +51,7 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   if (scheduledAt.getTime() <= Date.now()) throw new Error("eFortuna fixture is not upcoming");
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+const approvedOutcomeKeys = new Set(markets.flatMap((market) => (market.outcomes ?? []).map((outcome) => String(market.id) + ":" + String(outcome.id))));
   markets = filterApprovedMarkets(markets, fixtureOptions);
   const resolved: string[] = [];
   for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
@@ -97,6 +98,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
       `https://www.efortuna.pl/zaklady-bukmacherskie/tenis`, JSON.stringify(fixture)],
   );
   const providerEventId = String(providerEvent.rows[0].id);
+  await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
   await client.query(
     `UPDATE tennis_events SET scheduled_at=$1,tournament_name=COALESCE($2,tournament_name),
      competition_label=COALESCE($3,competition_label),updated_at=now() WHERE id=$4`,
@@ -129,9 +131,9 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
         [marketId, String(outcome.id)],
       );
       const savedOutcome = await client.query(
-        `INSERT INTO tennis_event_outcomes(market_id,provider_outcome_id,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
-         ON CONFLICT(market_id,provider_outcome_id) DO UPDATE SET outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,
+        `INSERT INTO tennis_event_outcomes(market_id,provider_outcome_id,approved_selection,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)
+         VALUES($1,$2,true,$3,$4,$5,$6,$7::jsonb,now())
+         ON CONFLICT(market_id,provider_outcome_id) DO UPDATE SET approved_selection=true,outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,
          previous_odds=EXCLUDED.previous_odds,display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()
          RETURNING id`,
         [marketId, String(outcome.id), String(outcome.name ?? outcome.longName ?? ""), odds, previousOdds,
