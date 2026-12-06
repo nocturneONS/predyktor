@@ -20,12 +20,13 @@ This was not caused by a missing GitHub token. The request reached the Worker, b
 2. **Budget the whole invocation.** Count upstream requests, database queries, CPU-heavy parsing, serialization, and connection setup. Leave headroom for database persistence and logging. Do not design to run right up to a platform timeout.
 3. **Respect upstream rate limits.** Use provider-specific pacing, bounded concurrency, timeouts, retry with exponential backoff and jitter for transient failures (429/5xx/network errors). Do not retry permanent 4xx responses blindly. Avoid parallelism increases without measuring upstream behavior.
 4. **Make batches resumable and idempotent.** Re-running a batch must not duplicate events, markets, outcomes, or odds history. Use stable provider IDs, database uniqueness/upserts, and an appropriate lock or lease to prevent overlapping writes. A failed batch must be safely retryable.
-5. **Isolate providers.** BETFAN, eFortuna, LVBet, and future providers must have independent ingestion outcomes. A provider failure should be visible and reported, but must not prevent successful providers' exports or publication. Keep the final pipeline status honest (failed/partial, not falsely green).
-6. **Keep publication independent.** Export and publish all successfully available provider data even when one provider fails. Do not make a single provider's sync a hard prerequisite for dashboard publication.
-7. **Instrument each stage.** Log provider name, batch/cursor, selected fixture count, upstream request count, successes/failures, markets/outcomes saved, changed odds, elapsed time, HTTP status, retry count, and a correlation/request ID where available. Never log credentials, authorization headers, cookies, or sensitive payload fields.
-8. **Separate discovery from ingestion.** Prefer a cheap discovery/preview endpoint, then process bounded fixture batches. Do not repeat expensive full-catalogue work unnecessarily; if discovery is repeated per batch, measure and document that cost or persist a short-lived snapshot/cursor.
-9. **Test platform limits before production.** Run type checks, unit tests, provider normalization fixtures, Wrangler/deployment dry-run, and a bounded read-only preview. Verify actual production health and database connectivity after deployment, then perform a small write batch before scaling up.
-10. **Verify the complete data path.** Confirm database rows, provider/event/market/outcome counts, odds history behavior, generated JSON, frontend rendering, and that other providers still publish when this provider is deliberately unavailable.
+5. **Use one central scheduler.** The Cloudflare `predyktor-odds-orchestrator` owns the bookmaker collection Cron and dispatches provider Workflows. Provider-specific Workers are on-demand adapters and must not have independent Cron Triggers. Do not reintroduce the retired `provider-ingest` Worker or its deployment workflow.
+6. **Isolate providers.** BETFAN, eFortuna, LVBet, and future providers must have independent ingestion outcomes. A provider failure should be visible and reported, but must not prevent successful providers' exports or publication. Keep the final pipeline status honest (failed/partial, not falsely green).
+7. **Keep publication independent.** Export and publish all successfully available provider data even when one provider fails. Do not make a single provider's sync a hard prerequisite for dashboard publication.
+8. **Instrument each stage.** Log provider name, batch/cursor, selected fixture count, upstream request count, successes/failures, markets/outcomes saved, changed odds, elapsed time, HTTP status, retry count, and a correlation/request ID where available. Never log credentials, authorization headers, cookies, or sensitive payload fields.
+9. **Separate discovery from ingestion.** Prefer a cheap discovery/preview endpoint, then process bounded fixture batches. Do not repeat expensive full-catalogue work unnecessarily; if discovery is repeated per batch, measure and document that cost or persist a short-lived snapshot/cursor.
+10. **Test platform limits before production.** Run type checks, unit tests, provider normalization fixtures, Wrangler/deployment dry-run, and a bounded read-only preview. Verify actual production health and database connectivity after deployment, then perform a small write batch before scaling up.
+11. **Verify the complete data path.** Confirm database rows, provider/event/market/outcome counts, odds history behavior, generated JSON, frontend rendering, and that other providers still publish when this provider is deliberately unavailable.
 
 ## New-provider implementation checklist
 
@@ -38,7 +39,7 @@ This was not caused by a missing GitHub token. The request reached the Worker, b
 - [ ] Add read-only health, discovery, and preview/probe endpoints where appropriate.
 - [ ] Add per-stage and per-batch structured logs and useful error responses.
 - [ ] Add provider-specific tests and test failure/retry paths.
-- [ ] Integrate as a non-blocking provider stage in the main refresh workflow.
+- [ ] Integrate as a non-blocking provider stage in the central odds-orchestrator Workflow.
 - [ ] Ensure export scripts tolerate absent/partial provider data and always produce valid JSON.
 - [ ] Deploy only after validation; verify Worker health, DB connection, a small write, exported data, and frontend display.
 - [ ] Record measured end-to-end runtime and data counts after the first successful production run.
@@ -51,8 +52,7 @@ The current remediation branch `fix/lvbet-batched-sync-and-provider-isolation` i
 - no explicit `cpu_ms` setting in Wrangler because this production account is on Cloudflare Free; batching, rather than a plan-incompatible CPU setting, bounds each invocation;
 - explicit Worker CPU/subrequest budgets in `wrangler.lvbet.production.toml`;
 - separate GitHub Actions calls for each batch, retrying transient failures and continuing later batches;
-- LVBet ingestion as a non-blocking workflow stage, so exports/publication continue if LVBet fails;
-- phase timing logs for BETFAN catalogue ingestion, stored-outcome refresh, and selected-prediction sync.
+- LVBet ingestion as a non-blocking workflow stage, so exports/publication continue if LVBet fails.
 
 The batch size is an initial conservative value, not a universal constant. Revisit it only using observed production CPU time, subrequest count, latency, and provider response behavior.
 
