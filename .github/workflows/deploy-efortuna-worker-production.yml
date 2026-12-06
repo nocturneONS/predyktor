@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "workers/efortuna/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.efortuna.production.toml"
       - ".github/workflows/deploy-efortuna-worker-production.yml"
   workflow_dispatch:
