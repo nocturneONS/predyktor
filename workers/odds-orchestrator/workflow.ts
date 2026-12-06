@@ -76,22 +76,89 @@ async function writeJsonWithLockRetry(url: string, token: string, payload?: unkn
 
 function compactResult(provider: ProviderName, payload: any): any {
   if (provider === "betclic") return {
-    events_saved: payload.events_saved, markets_saved: payload.markets_saved,
-    outcomes_saved: payload.outcomes_saved, odds_changed: payload.odds_changed,
-    prediction_tables_touched: payload.prediction_tables_touched,
+    processed_matches: Number(payload.events_saved ?? 0),
+    saved_matches: Number(payload.events_saved ?? 0),
+    markets_saved: Number(payload.markets_saved ?? 0),
+    outcomes_saved: Number(payload.outcomes_saved ?? 0),
+    odds_changed: Number(payload.odds_changed ?? 0),
     market_diagnostics: payload.market_diagnostics,
   };
   if (provider === "betfan") return {
-    batch: payload.batch, detail_fetch: payload.detail_fetch,
-    catalog_persistence: payload.catalog_persistence,
+    processed_matches: Number(payload.batch?.detailed ?? 0),
+    saved_matches: Number(payload.catalog_persistence?.events_saved ?? 0),
+    markets_saved: Number(payload.catalog_persistence?.markets_saved ?? 0),
+    outcomes_saved: Number(payload.catalog_persistence?.outcomes_saved ?? 0),
+    odds_changed: Number(payload.catalog_persistence?.odds_history_rows ?? 0),
     market_diagnostics: payload.catalog_persistence?.market_diagnostics,
     elapsed_ms: payload.elapsed_ms,
   };
-  return {
-    batch: payload.batch, market_fetch: payload.market_fetch,
-    persistence: payload.persistence, market_diagnostics: payload.market_diagnostics,
-    elapsed_ms: payload.elapsed_ms, errors: payload.errors,
+  if (provider === "sts") return {
+    processed_matches: Number(payload.events_saved ?? 0),
+    saved_matches: Number(payload.events_saved ?? 0),
+    markets_saved: Number(payload.markets_saved ?? 0),
+    outcomes_saved: Number(payload.outcomes_saved ?? 0),
+    odds_changed: Number(payload.odds_changed ?? 0),
+    market_diagnostics: payload.market_diagnostics,
   };
+  const persistence = payload.persistence ?? {};
+  return {
+    processed_matches: Number(payload.batch?.selected_for_sync ?? payload.batch?.selected ?? payload.batch?.detailed ?? 0),
+    saved_matches: Number(persistence.events_saved ?? persistence.fixtures_saved ?? 0),
+    markets_saved: Number(persistence.markets_saved ?? 0),
+    outcomes_saved: Number(persistence.outcomes_saved ?? 0),
+    odds_changed: Number(persistence.odds_changed ?? 0),
+    market_diagnostics: payload.market_diagnostics,
+    elapsed_ms: payload.elapsed_ms,
+    errors: payload.errors,
+  };
+}
+
+function tourCategoryCounts(events: any[]): Record<string, number> {
+  const counts = { eligible_atp: 0, eligible_wta: 0, eligible_wta125: 0, eligible_challenger: 0 };
+  for (const event of events ?? []) {
+    const raw = [
+      event?.category_name, event?.categoryName, event?.categorySeoName, event?.category,
+      event?.tour, event?.tournament_name, event?.tournamentName,
+    ].filter(Boolean).join(" ").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+    if (/\\bwta[\\s_-]*125x?\\b/.test(raw)) counts.eligible_wta125++;
+    else if (/challenger/.test(raw)) counts.eligible_challenger++;
+    else if (/(^|\\s)wta(\\s|$)/.test(raw)) counts.eligible_wta++;
+    else if (/(^|\\s)atp(\\s|$)/.test(raw)) counts.eligible_atp++;
+  }
+  return counts;
+}
+
+function addDiscoveryDiagnostics(summary: ProviderSummary, events: any[], extra: Record<string, number | null> = {}): void {
+  const counts = tourCategoryCounts(events);
+  const diagnostics = summary.diagnostics ?? {};
+  diagnostics.events_discovered = (diagnostics.events_discovered ?? 0) + events.length;
+  for (const [key, value] of Object.entries(counts)) diagnostics[key] = (diagnostics[key] ?? 0) + value;
+  for (const [key, value] of Object.entries(extra)) {
+    if (value !== null) diagnostics[key] = (diagnostics[key] ?? 0) + value;
+  }
+  summary.diagnostics = diagnostics;
+}
+
+function addBatchDiagnostics(summary: ProviderSummary, result: any): void {
+  const diagnostics = summary.diagnostics ?? {};
+  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed"] as const) {
+    diagnostics[key] = (diagnostics[key] ?? 0) + Number(result?.[key] ?? 0);
+  }
+  const market = result?.market_diagnostics;
+  if (market) {
+    for (const key of ["received", "approved", "rejected", "unrecognized", "outcomes_received", "outcomes_approved", "outcomes_rejected"]) {
+      diagnostics["market_" + key] = (diagnostics["market_" + key] ?? 0) + Number(market[key] ?? 0);
+    }
+    for (const kind of ["match_winner", "total_sets", "correct_score", "total_games"]) {
+      const row = market.by_kind?.[kind];
+      if (!row) continue;
+      for (const key of ["received", "approved", "rejected", "outcomes_received", "outcomes_approved"]) {
+        const name = "market_" + kind + "_" + key;
+        diagnostics[name] = (diagnostics[name] ?? 0) + Number(row[key] ?? 0);
+      }
+    }
+  }
+  summary.diagnostics = diagnostics;
 }
 
 export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: string; provider: ProviderName }> {
