@@ -64,8 +64,11 @@ def scan_archive_csvs(root: Path, folders: Iterable[str] = ARCHIVE_FOLDERS) -> d
                 raw = path.read_bytes()
                 checksum = hashlib.sha256(raw).hexdigest()
                 decoded = raw.decode("utf-8-sig")
-                reader = csv.DictReader(io.StringIO(decoded, newline=""))
-                headers = set(reader.fieldnames or [])
+                reader = csv.DictReader(io.StringIO(decoded, newline=""), strict=True)
+                fieldnames = reader.fieldnames or []
+                if len(fieldnames) != len(set(fieldnames)):
+                    raise ValueError("duplicate CSV column names")
+                headers = set(fieldnames)
                 required = {"winner_name", "loser_name", "winner_id", "loser_id"}
                 missing = sorted(required - headers)
                 if missing:
@@ -76,13 +79,18 @@ def scan_archive_csvs(root: Path, folders: Iterable[str] = ARCHIVE_FOLDERS) -> d
                 tour = "WTA" if folder == "WTA" else "ATP"
                 for row in reader:
                     row_count += 1
+                    if None in row:
+                        raise ValueError(f"malformed row with extra columns at line {reader.line_num}")
                     for side in ("winner", "loser"):
-                        name = str(row.get(f"{side}_name") or "").strip()
-                        archive_id = str(row.get(f"{side}_id") or "").strip()
-                        if not name or not archive_id:
-                            continue
+                        raw_name = row.get(f"{side}_name")
+                        if raw_name is None or not str(raw_name).strip():
+                            raise ValueError(f"missing {side}_name at line {reader.line_num}")
+                        name = str(raw_name).strip()
+                        archive_id = str(row.get(f"{side}_id") or "").strip() or None
                         records.append({
-                            "archive_identity_key": f"{folder}:{path.stem}:{archive_id}",
+                            "archive_identity_key": (
+                                f"{folder}:{path.stem}:{archive_id}" if archive_id else None
+                            ),
                             "source": folder,
                             "tour": tour,
                             "season": path.stem,
@@ -215,6 +223,10 @@ def audit_player_presence(
         "occurrences": evidence,
         "candidate_matches": candidate_matches,
         "searchable_name_signals": sorted(target_signatures),
-        "candidate_archive_ids": sorted({item["archive_player_id"] for item in evidence}),
-        "candidate_archive_keys": sorted({item["archive_identity_key"] for item in evidence}),
+        "candidate_archive_ids": sorted({
+            item["archive_player_id"] for item in evidence if item["archive_player_id"]
+        }),
+        "candidate_archive_keys": sorted({
+            item["archive_identity_key"] for item in evidence if item["archive_identity_key"]
+        }),
     }
