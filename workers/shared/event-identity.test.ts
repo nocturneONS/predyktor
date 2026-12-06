@@ -40,6 +40,15 @@ describe("cross-bookmaker event identity", () => {
     expect(tournamentCompatible("k-wta-angers-singiel", "WTA Angers - korty twarde")).toBe(true);
     expect(tournamentCompatible("m-atp-chall-hersonissos-5-singiel", "ATP Challenger Hersonissos - korty twarde (Oglądaj na żywo!)")).toBe(true);
   });
+  it("treats French Open and Roland Garros as the same tournament", () => {
+    expect(tournamentCompatible("French Open", "Roland Garros")).toBe(true);
+    expect(tournamentCompatible("WTA French Open", "Roland-Garros")).toBe(true);
+  });
+  it("matches major-event names with tour labels and sponsor/location suffixes", () => {
+    expect(tournamentCompatible("Australian Open", "ATP Australian Open Melbourne")).toBe(true);
+    expect(tournamentCompatible("Nitto ATP Finals", "ATP Finals")).toBe(true);
+    expect(tournamentCompatible("WTA Finals Riyadh", "WTA Finals")).toBe(true);
+  });
   it("infers the second participant only from one unique event with a known opponent", () => {
     expect(resolveFixtureAgainstEvents(fixture(), [event])).toMatchObject({
       status: "matched", eventId: "event-1", method: "one_player_context", inferredPlayerId: "player-b",
