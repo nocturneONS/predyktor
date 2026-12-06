@@ -250,6 +250,7 @@ async function syncBatch(env: Env, fixtures: any[]) {
   const marketsByFixture = new Map<string, any[]>();
   const stats = { requested: fixtures.length, fetched: 0, without_markets: 0, failed: 0, markets: 0, outcomes: 0 };
   const errors: Array<{ fixture_id: string; error: string }> = [];
+  let writeErrors = 0;
 
   for (const fixture of fixtures) {
     const fixtureId = String(fixture.id);
@@ -280,7 +281,7 @@ async function syncBatch(env: Env, fixtures: any[]) {
       try {
         persisted.push(...await syncFixtures(client, [fixture], marketsByFixture, marketCatalogueOptionsFromEnv(env)));
       } catch (error) {
-        stats.failed++;
+        writeErrors++;
         const message = error instanceof Error ? error.message : String(error);
         errors.push({ fixture_id: String(fixture.id), error: message });
         console.error(JSON.stringify({ event: "efortuna_fixture_persist_failed", fixture_id: String(fixture.id), error: message }));
@@ -303,6 +304,7 @@ async function syncBatch(env: Env, fixtures: any[]) {
     market_fetch: stats,
     persistence,
     market_diagnostics: mergeMarketCatalogueSummaries(persisted.map((row) => row.market_diagnostics)),
+    write_errors: writeErrors,
     errors,
     elapsed_ms: Date.now() - started,
   };
