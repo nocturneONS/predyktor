@@ -251,6 +251,70 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
         self.assertTrue(provider_upsert[-1])
         self.assertTrue(any("DELETE FROM tennis_player_aliases" in sql for sql, _ in cur.calls))
 
+    def test_exact_full_name_duplicate_profiles_use_transactional_merge_rule(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.last_sql = ""
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                self.calls.append((sql, params or ()))
+
+            def fetchone(self):
+                if "to_regprocedure('public.merge_exact_name_player_duplicates" in self.last_sql:
+                    return {"available": True}
+                if "SELECT public.merge_exact_name_player_duplicates" in self.last_sql:
+                    return {"player_id": "archive-canonical"}
+                return None
+
+            def fetchall(self):
+                if "FROM tennis_players p" in self.last_sql and "ARRAY(" in self.last_sql:
+                    return [{"id": "archive-canonical"}, {"id": "efortuna-duplicate"}]
+                return []
+
+        cur = Cursor()
+        result = upsert_player(
+            cur, "Perez Brandon", provider="efortuna", provider_player_id="ef-123"
+        )
+        self.assertEqual(result, "archive-canonical")
+        merge_call = next(
+            params for sql, params in cur.calls
+            if "SELECT public.merge_exact_name_player_duplicates" in sql
+        )
+        self.assertEqual(merge_call[0], ["archive-canonical", "efortuna-duplicate"])
+        self.assertFalse(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls))
+
+    def test_exact_full_name_duplicates_block_when_merge_migration_is_missing(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.last_sql = ""
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                self.calls.append((sql, params or ()))
+
+            def fetchone(self):
+                if "to_regprocedure('public.merge_exact_name_player_duplicates" in self.last_sql:
+                    return {"available": False}
+                return None
+
+            def fetchall(self):
+                if "FROM tennis_players p" in self.last_sql and "ARRAY(" in self.last_sql:
+                    return [{"id": "profile-a"}, {"id": "profile-b"}]
+                return []
+
+        cur = Cursor()
+        result = upsert_player(cur, "Perez Brandon", provider="efortuna")
+        self.assertIsNone(result)
+        self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls))
+        self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
+
     def test_unique_initial_surname_candidate_is_review_only(self):
         from src.player_registry import upsert_player
 
