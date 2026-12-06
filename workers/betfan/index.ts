@@ -3,7 +3,7 @@ import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
 import { selectUniqueCanonicalEventId } from "./mapping";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { emptyMarketCatalogueSummary, filterApprovedMarkets, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
+import { emptyMarketCatalogueSummary, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -327,6 +327,7 @@ async function persistCatalog(env: Env, rows: any[]) {
           const event = row.event;
           const eventName = event.eventName ?? row.names.join(" - ");
           const tournament = row.tournament ?? row.location;
+          const eventMarketOptions = marketCatalogueOptionsForFixture(marketOptions, event);
           const normalizedGames = (Array.isArray(event.games) ? event.games : []).map((game: any) => ({
             source: game,
             name: game.gameName,
@@ -339,9 +340,9 @@ async function persistCatalog(env: Env, rows: any[]) {
           }));
           stats.market_diagnostics = mergeMarketCatalogueSummaries([
             stats.market_diagnostics,
-            summarizeMarketCatalogue(normalizedGames, marketOptions),
+            summarizeMarketCatalogue(normalizedGames, eventMarketOptions),
           ]);
-          const approvedGames = filterApprovedMarkets(normalizedGames, marketOptions) as Array<{ source: any }>;
+          const approvedGames = filterApprovedMarkets(normalizedGames, eventMarketOptions) as Array<{ source: any }>;
           const eventPayload = eventPayloadWithoutMarkets(event);
           await client.query(
             `INSERT INTO betfan_catalog_events
