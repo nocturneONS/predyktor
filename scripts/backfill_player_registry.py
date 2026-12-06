@@ -770,8 +770,12 @@ def build_merge_candidate_evidence_report(snapshot: dict, candidate_path: Path) 
                     )
                     survivor_date = str(survivor_event.get("scheduled_at") or "")[:10]
                     duplicate_date = str(duplicate_event.get("scheduled_at") or "")[:10]
+                    survivor_source = (survivor.get("metadata") or {}).get("source")
+                    duplicate_source = (duplicate.get("metadata") or {}).get("source")
                     if (
-                        survivor_opponent_id
+                        survivor_source and duplicate_source
+                        and survivor_source != duplicate_source
+                        and survivor_opponent_id
                         and survivor_opponent_id == duplicate_opponent_id
                         and survivor_date and duplicate_date
                         and shared_tournament_tokens
@@ -789,6 +793,8 @@ def build_merge_candidate_evidence_report(snapshot: dict, candidate_path: Path) 
                             "survivor_scheduled_at": survivor_event.get("scheduled_at"),
                             "duplicate_scheduled_at": duplicate_event.get("scheduled_at"),
                             "shared_tournament_tokens": shared_tournament_tokens,
+                            "survivor_provider_source": survivor_source,
+                            "duplicate_provider_source": duplicate_source,
                             "evidence_class": "cross_provider_same_opponent_event",
                         })
         conflicts = {}
