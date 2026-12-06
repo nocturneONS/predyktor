@@ -81,6 +81,20 @@ class PlayerIdentityMergeTests(unittest.TestCase):
             profile("duplicate", "Singh Karan", handedness="L"),
         )
 
+    def test_merge_plan_blocks_conflicting_country_codes(self):
+        self.assertRaisesMessage(
+            ValueError, "Conflicting verified identity attribute", ready_plan,
+            profile("canonical", "Karan Singh", country_code="IND"),
+            profile("duplicate", "Singh Karan", country_code="GBR"),
+        )
+
+    def test_merge_plan_blocks_conflicting_heights(self):
+        self.assertRaisesMessage(
+            ValueError, "Conflicting verified identity attribute", ready_plan,
+            profile("canonical", "Karan Singh", height_cm=180),
+            profile("duplicate", "Singh Karan", height_cm=190),
+        )
+
     def test_merge_plan_blocks_provider_id_collisions(self):
         self.assertRaisesMessage(
             ValueError, "Provider identity collision", ready_plan,
