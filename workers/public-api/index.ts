@@ -1,10 +1,7 @@
 import { neon } from "@neondatabase/serverless";
-import { filterApprovedMarkets, marketCatalogueOptionsFromEnv, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 interface Env {
   NEON_DATABASE_URL?: string;
-  TOTAL_GAMES_MIN_ODDS?: string;
-  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 interface OddsEvent {
@@ -50,7 +47,6 @@ function inferAllowedTour(event: Pick<OddsEvent, "tournament_name" | "competitio
     .replace(/[^a-z0-9]+/g, " ").trim();
   const tournament = normalize(event.tournament_name);
   const label = normalize(event.competition_label);
-  if (/(exhibition|exhib|legends|showmatch|friendly|ultimate tennis showdown)/.test(tournament + " " + label)) return null;
   let tour: string | null = null;
   if (tournament.includes("challenger") || tournament.startsWith("m atp chall")) tour = "CHALLENGER";
   else if (tournament.includes("wta 125") || tournament.startsWith("k wta")) tour = "WTA_125";
@@ -70,6 +66,7 @@ function normalizePlayerName(value: unknown): string {
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
+/** Superbet's match-winner selections are labelled "<player> wygra", not just "<player>". */
 export function normalizeSuperbetWinnerOutcomeName(value: unknown): string {
   return normalizePlayerName(value).replace(/\s+wygra\s*$/, "").trim();
 }
@@ -115,70 +112,6 @@ function normalizeProviderRows(rows: OddsEvent[]): OddsEvent[] {
   });
 }
 
-export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: MarketCatalogueOptions = {}): Array<Record<string, any>> {
-  const events = new Map<string, any>();
-  for (const row of rows as Array<Record<string, any>>) {
-    const eventId = String(row.event_id);
-    let event = events.get(eventId);
-    if (!event) {
-      const classification = inferAllowedTour({
-        tournament_name: String(row.tournament_name ?? ''),
-        competition_label: String(row.competition_label ?? ''),
-      });
-      if (!classification) continue;
-      event = {
-        event_id: eventId,
-        event_start: row.event_start,
-        event_name: String(row.home_player ?? '') + ' - ' + String(row.away_player ?? ''),
-        home_player: String(row.home_player ?? ''),
-        away_player: String(row.away_player ?? ''),
-        participants: [String(row.home_player ?? ''), String(row.away_player ?? '')],
-        tournament_name: String(row.tournament_name ?? ''),
-        competition_label: String(row.competition_label ?? ''),
-        ...classification,
-        category_name: classification.tour,
-        bookmakers: {},
-      };
-      events.set(eventId, event);
-    }
-    const provider = String(row.provider);
-    const bookmaker = event.bookmakers[provider] ?? (event.bookmakers[provider] = { markets: [] });
-    if (row.provider_market_id == null) continue;
-    let market = bookmaker.markets.find((item: any) => item.id === String(row.provider_market_id));
-    if (!market) {
-      market = {
-        id: String(row.provider_market_id),
-        market_type_id: row.market_type_id == null ? null : String(row.market_type_id),
-        name: String(row.market_name ?? row.market_type_name ?? 'Market'),
-        label: row.market_type_name == null ? null : String(row.market_type_name),
-        kind: row.market_kind == null ? null : String(row.market_kind),
-        source_market_kind: row.source_market_kind == null ? null : String(row.source_market_kind),
-        specifiers: row.specifiers && typeof row.specifiers === 'object' ? row.specifiers : {},
-        outcomes: [],
-      };
-      bookmaker.markets.push(market);
-    }
-    if (row.provider_outcome_id != null) {
-      market.outcomes.push({
-        id: String(row.provider_outcome_id),
-        name: String(row.outcome_name ?? ''),
-        odds: row.odds == null ? null : Number(row.odds),
-        previous_odds: row.previous_odds == null ? null : Number(row.previous_odds),
-        status: row.display_status == null ? null : String(row.display_status),
-        updated_at: row.updated_at ?? null,
-      });
-    }
-  }
-  const output = [...events.values()].map((event) => {
-    for (const [, bookmaker] of Object.entries(event.bookmakers) as Array<[string, any]>) {
-      bookmaker.markets = filterApprovedMarkets(bookmaker.markets, options);
-    }
-    return event;
-  }).sort((a, b) => new Date(a.event_start).getTime() - new Date(b.event_start).getTime());
-
-  return output;
-}
-
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (request.method === "OPTIONS") {
@@ -189,7 +122,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "predyktor-public-api", status: "ok" });
     }
-    if (request.method !== "GET" || !["/odds", "/odds/catalogue"].includes(url.pathname)) {
+    if (request.method !== "GET" || url.pathname !== "/odds") {
       return json({ error: "not_found" }, 404);
     }
     if (!env.NEON_DATABASE_URL) {
@@ -198,82 +131,6 @@ export default {
 
     try {
       const sql = neon(env.NEON_DATABASE_URL);
-      if (url.pathname === "/odds/catalogue") {
-        const rows = await sql`
-          SELECT
-            e.id::text AS event_id,
-            e.scheduled_at AS event_start,
-            COALESCE(e.tournament_name, '') AS tournament_name,
-            COALESCE(e.competition_label, '') AS competition_label,
-            pa.display_name AS home_player,
-            pb.display_name AS away_player,
-            ep.provider,
-            ep.provider_event_id,
-            m.id::text AS market_id,
-            m.provider_market_id,
-            m.market_type_id,
-            m.market_name,
-            m.market_type_name,
-            m.approved_market_kind AS market_kind,
-            m.market_kind AS source_market_kind,
-            m.specifiers,
-            o.provider_outcome_id,
-            o.outcome_name,
-            o.odds::double precision AS odds,
-            o.previous_odds::double precision AS previous_odds,
-            o.display_status,
-            o.updated_at
-          FROM tennis_events e
-          JOIN tennis_players pa ON pa.id = e.player_a_id
-          JOIN tennis_players pb ON pb.id = e.player_b_id
-          JOIN tennis_event_provider_ids ep ON ep.event_id = e.id
-          LEFT JOIN tennis_event_markets m ON m.event_provider_id = ep.id AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
-          LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
-          WHERE e.scheduled_at > now()
-            AND e.scheduled_at <= now() + interval '7 days'
-            AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
-            AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
-          UNION ALL
-          SELECT
-            e.id::text AS event_id,
-            e.scheduled_at AS event_start,
-            COALESCE(e.tournament_name, be.tournament_name, '') AS tournament_name,
-            COALESCE(e.competition_label, '') AS competition_label,
-            pa.display_name AS home_player,
-            pb.display_name AS away_player,
-            'betfan'::text AS provider,
-            be.event_id::text AS provider_event_id,
-            m.game_id::text AS market_id,
-            m.game_id::text AS provider_market_id,
-            m.game_type AS market_type_id,
-            m.game_name AS market_name,
-            m.game_name AS market_type_name,
-            m.approved_market_kind AS market_kind,
-            m.game_type AS source_market_kind,
-            jsonb_build_object('line', m.argument) AS specifiers,
-            o.outcome_id::text AS provider_outcome_id,
-            o.outcome_name,
-            COALESCE(oc.odds, o.odds)::double precision AS odds,
-            NULL::double precision AS previous_odds,
-            o.outcome_status AS display_status,
-            COALESCE(oc.observed_at, o.updated_at) AS updated_at
-          FROM betfan_catalog_events be
-          JOIN tennis_event_provider_ids ep
-            ON ep.provider = 'betfan' AND ep.provider_event_id = be.event_id::text
-          JOIN tennis_events e ON e.id = ep.event_id
-          JOIN tennis_players pa ON pa.id = e.player_a_id
-          JOIN tennis_players pb ON pb.id = e.player_b_id
-          LEFT JOIN betfan_catalog_markets m ON m.event_id = be.event_id AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
-          LEFT JOIN betfan_catalog_outcomes o ON o.game_id = m.game_id AND o.approved_selection = true
-          LEFT JOIN betfan_catalog_odds_current oc ON oc.outcome_id = o.outcome_id
-          WHERE e.scheduled_at > now()
-            AND e.scheduled_at <= now() + interval '7 days'
-            AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
-          ORDER BY event_start, provider, market_name, provider_market_id
-        `;
-        const output = buildOddsCatalogue(rows as Array<Record<string, any>>, marketCatalogueOptionsFromEnv(env));
-        return json({ generated_at: new Date().toISOString(), count: output.length, events: output });
-      }
       const [betfanRows, efortunaRows, lvbetRows, superbetRows, betclicRows] = await Promise.all([
         sql`
           SELECT
@@ -302,13 +159,9 @@ export default {
                           )
                           FROM (
                               SELECT odds, observed_at
-                              FROM (
-                                  SELECT odds, observed_at,
-                                         lag(odds) OVER (ORDER BY observed_at) AS prior_observed_odds
-                                  FROM betfan_catalog_odds_history
-                                  WHERE outcome_id = bo.outcome_id
-                              ) ordered_history
-                              WHERE prior_observed_odds IS DISTINCT FROM odds
+                              FROM betfan_catalog_odds_history
+                              WHERE outcome_id = bo.outcome_id
+                              ORDER BY observed_at DESC
                           ) history_row
                       ), '[]'::jsonb)
                   )
@@ -317,12 +170,11 @@ export default {
           JOIN tennis_events e ON e.id = ep.event_id
           JOIN betfan_catalog_events be ON be.event_id::text = ep.provider_event_id
           JOIN betfan_catalog_markets bm ON bm.event_id = be.event_id
-          JOIN betfan_catalog_outcomes bo ON bo.game_id = bm.game_id AND bo.approved_selection = true
+          JOIN betfan_catalog_outcomes bo ON bo.game_id = bm.game_id
           JOIN betfan_catalog_odds_current boc ON boc.outcome_id = bo.outcome_id
           WHERE ep.provider = 'betfan'
-            AND bm.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now() - interval '24 hours'
-            AND e.scheduled_at <= now() + interval '7 days'
+            AND e.scheduled_at <= now() + interval '48 hours'
             AND lower(trim(bm.game_name)) = 'zwycięzca'
             AND bm.game_type = '6'
             AND bo.outcome_status = '100'
@@ -376,9 +228,8 @@ export default {
           FROM tennis_event_provider_ids ep
           JOIN tennis_events e ON e.id = ep.event_id
           JOIN tennis_event_markets m ON m.event_provider_id = ep.id
-          JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
+          JOIN tennis_event_outcomes o ON o.market_id = m.id
           WHERE ep.provider = 'efortuna'
-            AND m.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now()
             AND replace(m.market_type_name, chr(160), ' ') = 'Zwycięzca meczu (krecz=zwrot)'
             AND o.outcome_name IN ('1', '2')
@@ -435,15 +286,14 @@ export default {
           FROM tennis_event_provider_ids AS ep
           JOIN tennis_events AS e ON e.id = ep.event_id
           JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
-          JOIN tennis_event_outcomes AS o ON o.market_id = m.id AND o.approved_selection = true
+          JOIN tennis_event_outcomes AS o ON o.market_id = m.id
           WHERE ep.provider = 'lvbet'
-            AND m.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now()
             AND m.market_name = 'Zwycięzca meczu'
             AND m.market_type_name = 'match winner'
             AND o.display_status = 'open'
             AND o.odds > 1
-            AND regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '') IN (
+            AND lower(trim(o.outcome_name)) IN (
                 lower(trim(ep.raw_payload->'home'->>0)),
                 lower(trim(ep.raw_payload->'away'->>0))
             )
@@ -460,7 +310,7 @@ export default {
                 COALESCE(btrim(split_part(ep.raw_payload->>'event_name', '·', 1)), '') AS home_player,
                 COALESCE(btrim(split_part(ep.raw_payload->>'event_name', '·', 2)), '') AS away_player,
                 COALESCE(e.tournament_name, '') AS tournament_name,
-               COALESCE(e.competition_label, '') AS competition_label,
+                COALESCE(e.competition_label, '') AS competition_label,
                 m.id AS market_id,
                 ROW_NUMBER() OVER (
                     PARTITION BY e.id
@@ -476,9 +326,8 @@ export default {
             JOIN tennis_events AS e ON e.id = ep.event_id
             JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
             WHERE ep.provider = 'superbet'
-            AND m.approved_market_kind = 'match_winner'
               AND e.scheduled_at >= now() - interval '24 hours'
-              AND e.scheduled_at <= now() + interval '7 days'
+              AND e.scheduled_at <= now() + interval '48 hours'
               AND (
                 lower(trim(m.market_name)) IN ('zwycięzca', 'zwyciezca', 'winner')
                 OR lower(trim(m.market_type_name)) IN ('zwycięzca', 'zwyciezca', 'winner')
@@ -527,7 +376,7 @@ export default {
                   )
               ) AS odds
           FROM candidate_markets AS c
-          JOIN tennis_event_outcomes AS o ON o.market_id = c.market_id AND o.approved_selection = true
+          JOIN tennis_event_outcomes AS o ON o.market_id = c.market_id
           WHERE c.market_rank = 1
             AND c.home_player <> ''
             AND c.away_player <> ''
@@ -587,21 +436,20 @@ export default {
           FROM tennis_event_provider_ids AS ep
           JOIN tennis_events AS e ON e.id = ep.event_id
           JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
-          JOIN tennis_event_outcomes AS o ON o.market_id = m.id AND o.approved_selection = true
+          JOIN tennis_event_outcomes AS o ON o.market_id = m.id
           WHERE ep.provider = 'betclic'
-            AND m.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now()
-            AND e.scheduled_at <= now() + interval '7 days'
+            AND e.scheduled_at <= now() + interval '48 hours'
             AND m.market_type_id = 'match_winner'
             AND m.market_kind = 'winner'
             AND o.display_status = 'active'
             AND o.odds > 1
-            AND regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '') IN (
+            AND lower(trim(o.outcome_name)) IN (
                 lower(trim(ep.raw_payload->>'home')),
                 lower(trim(ep.raw_payload->>'away'))
             )
           GROUP BY e.id, e.scheduled_at, ep.raw_payload, e.tournament_name
-          HAVING COUNT(DISTINCT regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '')) = 2
+          HAVING COUNT(DISTINCT o.outcome_name) = 2
           ORDER BY e.scheduled_at
           LIMIT 500
         `,
@@ -660,12 +508,12 @@ export default {
           AND m.market_name = 'Zwycięzca'
           AND o.display_status = '100'
           AND o.odds > 1
-          AND regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '') IN (
+          AND lower(trim(o.outcome_name)) IN (
               lower(trim(ep.raw_payload->'participants'->0->>'name')),
               lower(trim(ep.raw_payload->'participants'->1->>'name'))
           )
         GROUP BY e.id, e.scheduled_at, ep.raw_payload, e.tournament_name
-        HAVING COUNT(DISTINCT regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '')) = 2
+        HAVING COUNT(DISTINCT o.outcome_name) = 2
         ORDER BY e.scheduled_at
         LIMIT 500
       `.catch((error) => {
@@ -703,19 +551,18 @@ export default {
         FROM tennis_event_provider_ids ep
         JOIN tennis_events e ON e.id = ep.event_id
         JOIN tennis_event_markets m ON m.event_provider_id = ep.id
-        JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
+        JOIN tennis_event_outcomes o ON o.market_id = m.id
         WHERE ep.provider = 'sts'
-            AND m.approved_market_kind = 'match_winner'
           AND e.scheduled_at >= now()
           AND m.market_type_id = '259'
           AND o.display_status = '1'
           AND o.odds > 1
-          AND regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '') IN (
+          AND lower(trim(o.outcome_name)) IN (
               lower(trim(ep.raw_payload->'H'->>'n')),
               lower(trim(ep.raw_payload->'A'->>'n'))
           )
         GROUP BY e.id, e.scheduled_at, ep.raw_payload, e.tournament_name
-        HAVING COUNT(DISTINCT regexp_replace(lower(trim(o.outcome_name)), '[[:space:]]+wygra$', '')) = 2
+        HAVING COUNT(DISTINCT o.outcome_name) = 2
         ORDER BY e.scheduled_at
         LIMIT 500
       `.catch((error) => {
@@ -735,11 +582,7 @@ export default {
         ...normalizeProviderRows(betclicRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "betclic" })),
         ...normalizeProviderRows(iforbetRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "iforbet" })),
         ...normalizeProviderRows(stsRows as unknown as OddsEvent[]).map((row) => ({ ...row, provider: "sts" })),
-      ].filter((row) => {
-        const start = Date.parse(String(row.event_start));
-        const now = Date.now();
-        return Number.isFinite(start) && start > now && start <= now + 7 * 24 * 60 * 60 * 1000;
-      });
+      ];
 
       const eventIds = [...new Set(providerRows.map((row) => row.event_id).filter(Boolean))];
       const canonicalEvents = eventIds.length

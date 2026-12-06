@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isValidSyncEventRef, normalizeFixture, parseDetailedEvent, parseMarkets, parseTournamentCatalog, sortTournamentIds, wholeHourIso } from "./normalization";
+import { isValidSyncEventRef, normalizeFixture, parseMarkets, parseTournamentCatalog, sortTournamentIds, wholeHourIso } from "./normalization";
 
 const catalogPayload = {
   error: false,
@@ -29,13 +29,6 @@ describe("Superbet tournament and fixture normalization", () => {
     expect(catalog.categories.size).toBe(4);
   });
 
-  it("accepts WTA 125 category spelling variants", () => {
-    const catalog = parseTournamentCatalog({ error: false, data: [
-      { categoryId: 236, localNames: { "pl-PL": "WTA 125X" }, competitions: [{ tournamentId: 600, localNames: { "pl-PL": "WTA 125X Example" } }] },
-      { categoryId: 237, localNames: { "pl-PL": "WTA-125-X" }, competitions: [{ tournamentId: 601, localNames: { "pl-PL": "WTA-125-X Example" } }] },
-    ] });
-    expect(catalog.tournaments.map((row) => row.id)).toEqual(["600", "601"]);
-  });
   it("includes qualifying competitions in the selected tour categories", () => {
     const catalog = parseTournamentCatalog(catalogPayload);
     const tournamentById = new Map(catalog.tournaments.map((row) => [row.id, row]));
@@ -49,35 +42,6 @@ describe("Superbet tournament and fixture normalization", () => {
     }, tournamentById, Date.parse("2026-12-04T12:00:00Z"), 48 * 60 * 60 * 1000);
     expect(fixture?.tournamentName).toContain("kwalifikacje");
     expect(fixture?.categoryName).toBe("wta");
-  });
-
-  it("excludes exhibition and futures tournaments inside otherwise allowed categories", () => {
-    const catalog = parseTournamentCatalog({
-      error: false, data: [{ categoryId: 3, localNames: { "pl-PL": "ATP" },
-        competitions: [{ tournamentId: 999, localNames: { "pl-PL": "ATP Futures M15" } }] }],
-    });
-    const byId = new Map(catalog.tournaments.map((row) => [row.id, row]));
-    expect(normalizeFixture({ event_id: 12346, fixture: {
-      sport_id: 2, category_id: 3, tournament_id: 999, utc_date: "2026-12-05T12:00:00Z",
-      event_name: "Player One·Player Two",
-    } }, byId, Date.parse("2026-12-04T12:00:00Z"))).toBeNull();
-  });
-  it("rejects offered fixtures beyond the seven-day horizon", () => {
-    const catalog = parseTournamentCatalog(catalogPayload);
-    const tournamentById = new Map(catalog.tournaments.map((row) => [row.id, row]));
-    const fixture = normalizeFixture({ event_id: 67890, fixture: {
-      sport_id: 2, category_id: 3, tournament_id: 100,
-      utc_date: "2026-12-20T12:00:00Z", event_name: "Player One·Player Two",
-    } }, tournamentById, Date.parse("2026-12-04T12:00:00Z"), 168 * 60 * 60 * 1000);
-    expect(fixture).toBeNull();
-    const justStarted = normalizeFixture({
-      event_id: 67891, fixture: {
-        sport_id: 2, category_id: 3, tournament_id: 100,
-        utc_date: "2026-12-04T11:59:00Z", event_name: "Player One·Player Two",
-      },
-    }, tournamentById, Date.parse("2026-12-04T12:00:00Z"), 168 * 60 * 60 * 1000);
-    expect(justStarted).toBeNull();
-
   });
 
   it("rejects ITF, doubles and events outside the prematch time horizon", () => {
@@ -100,11 +64,6 @@ describe("Superbet tournament and fixture normalization", () => {
       fixture: { ...base.fixture, category_id: 3, tournament_id: 100, utc_date: "2026-12-01T12:00:00Z" },
     };
     expect(normalizeFixture(expired, tournamentById, Date.parse("2026-12-04T12:00:00Z"))).toBeNull();
-  });
-
-  it("keeps a discovered event when the detail response has no markets field", () => {
-    const event = parseDetailedEvent({ events: [{ event_id: "12345", fixture: { event_name: "Player One·Player Two" } }] }, "12345");
-    expect(event.markets).toEqual([]);
   });
 
   it("uses market-line UUID in market identity and preserves suspended outcomes without a price", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOddsCatalogue, orientOddsToCanonicalPlayers } from "./index";
+import { buildOddsCatalogue, normalizeSuperbetWinnerOutcomeName, orientOddsToCanonicalPlayers } from "./index";
 
 const odds = {
   "1": { odds: 1.8, previous_odds: 1.9, updated_at: "2026-12-05T10:00:00Z", history: [] },

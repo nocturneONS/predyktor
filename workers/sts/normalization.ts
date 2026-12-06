@@ -101,11 +101,10 @@ export function normalizeStsFixture(input: {
   if (!startDatetime) return null;
   const startMs = new Date(startDatetime).getTime();
   const now = input.now ?? Date.now();
-  const horizon = input.horizonMs ?? 168 * 60 * 60 * 1000;
-  if (startMs <= now || startMs > now + horizon) return null;
+  const horizon = input.horizonMs ?? 48 * 60 * 60 * 1000;
+  if (startMs < now - 30 * 60 * 1000 || startMs > now + horizon) return null;
   const tournament = object(input.tournament);
   const tournamentName = text(first(tournament.n, tournament.name, tournament.t, event.tournament_name, categoryName));
-  if (/(^|\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\b|$)/i.test(tournamentName)) return null;
   return {
     id, startDatetime, name: home && away ? home + " - " + away : "", participants: home && away ? [home, away] : [], home, away,
     categoryId, categoryName, tournamentId: text(input.tournamentId), tournamentName, raw: event,

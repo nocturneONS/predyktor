@@ -1,6 +1,6 @@
 export type Row = Record<string, any>;
 
-const ALLOWED_CATEGORIES = new Set(["atp", "wta", "wta 125", "wta 125x", "wta 125 x", "wta-125x", "wta-125-x", "challenger"]);
+const ALLOWED_CATEGORIES = new Set(["atp", "wta", "wta 125", "challenger"]);
 
 export interface SuperbetFixture {
   id: string;
@@ -107,7 +107,7 @@ export function normalizeFixture(
   event: Row,
   tournamentById: Map<string, TournamentRef>,
   now = Date.now(),
-  horizonMs = 168 * 60 * 60 * 1000,
+  horizonMs = 48 * 60 * 60 * 1000,
 ): SuperbetFixture | null {
   const raw = event?.fixture;
   if (!raw || typeof raw !== "object" || String(raw.sport_id) !== "2") return null;
@@ -118,13 +118,12 @@ export function normalizeFixture(
   if (!/^\d+$/.test(id) || !tournament || tournament.categoryId !== categoryId) return null;
   const categoryName = tournament.categoryName.toLowerCase();
   if (!ALLOWED_CATEGORIES.has(categoryName)) return null;
-  if (/(^|\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\b|$)/i.test(tournament.name)) return null;
 
   const startValue = raw.utc_date ?? raw.event_date ?? "";
   const startText = String(startValue);
   const start = new Date(startText.includes("T") ? startText : startText.replace(" ", "T") + "Z");
   const startMs = start.getTime();
-  if (!Number.isFinite(startMs) || startMs <= now || startMs > now + horizonMs) return null;
+  if (!Number.isFinite(startMs) || startMs < now - 30 * 60 * 1000 || startMs > now + horizonMs) return null;
 
   const eventName = String(raw.event_name ?? "");
   const participants = eventName.split("·").map((name) => name.trim()).filter(Boolean);
@@ -152,8 +151,7 @@ export function parseDetailedEvent(payload: unknown, eventId: string): Row {
   const events = parseEventList(payload);
   const event = events.find((row) => String(row.event_id) === eventId);
   if (!event) throw new Error("Superbet detail response did not contain event " + eventId);
-  // An eligible fixture remains persistable when Superbet omits the markets field entirely.
-  if (!Array.isArray(event.markets)) return { ...event, markets: [] };
+  if (!Array.isArray(event.markets)) throw new Error("Superbet event " + eventId + " has no markets array");
   return event;
 }
 

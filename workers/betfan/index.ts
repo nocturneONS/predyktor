@@ -3,15 +3,12 @@ import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
 import { selectUniqueCanonicalEventId } from "./mapping";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { classifyApprovedMarket, emptyMarketCatalogueSummary, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
-  TOTAL_GAMES_MIN_ODDS?: string;
-  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 const API = "https://betfan.pl";
@@ -22,7 +19,6 @@ const CATEGORIES = [
   { name: "CHALLENGER", id: 210 },
 ] as const;
 const MIN_REQUEST_INTERVAL_MS = 250;
-const MAX_EVENT_HORIZON_MS = 168 * 60 * 60 * 1000;
 let requestQueue: Promise<void> = Promise.resolve();
 let lastRequestAt = 0;
 
@@ -31,17 +27,6 @@ function json(data: unknown, status = 200): Response {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });
-}
-
-export function eventPayloadWithoutMarkets(event: Record<string, any>): Record<string, any> {
-  const payload = { ...event };
-  delete payload.games;
-  return payload;
-}
-
-export function shouldRecordOddsHistory(previousOdds: number | null, currentOdds: number | null): boolean {
-  return currentOdds !== null && Number.isFinite(currentOdds) && currentOdds > 1
-    && (previousOdds === null || !Number.isFinite(previousOdds) || previousOdds !== currentOdds);
 }
 
 export function normalizeOdds(value: unknown): number | null {
@@ -108,11 +93,6 @@ function warsawTodayAndTomorrow(): Set<string> {
   return new Set([today, tomorrow.toISOString().slice(0, 10)]);
 }
 
-export function isExcludedTournament(value: unknown): boolean {
-  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const label = typeof value === "string" ? value : String(row.name ?? row.label ?? row.title ?? row.tournamentName ?? row.competitionName ?? "");
-  return /(^|\b)(itf|futures?|utr|exhibition|legends?|friendly|showmatch)(\b|$)/i.test(label);
-}
 export function isDoubles(event: any, names = participants(event)): boolean {
   const label = String(event?.eventName ?? event?.name ?? "");
   return label.includes("/") || names.some((name) => name.includes("/"));
@@ -128,12 +108,6 @@ export function isLive(event: any): boolean {
 
 export function shouldIncludeEventDate(start: Date | null, targetDates: Set<string>): boolean {
   return start === null || targetDates.has(warsawDate(start));
-}
-
-export function isWithinFutureHorizon(start: Date | null, now = Date.now()): boolean {
-  if (!start) return false;
-  const timestamp = start.getTime();
-  return Number.isFinite(timestamp) && timestamp > now && timestamp <= now + MAX_EVENT_HORIZON_MS;
 }
 
 function field(event: any, ...keys: string[]): string | null {
@@ -208,9 +182,10 @@ async function providerJson(path: string, stage: string): Promise<any> {
 }
 
 async function discoverCatalog() {
+  const targetDates = warsawTodayAndTomorrow();
   const stats: Record<string, number> = {
     categories: 0, listed_events: 0, date_events: 0, doubles_skipped: 0,
-    started_or_live_skipped: 0, excluded_tournaments: 0, events_eligible: 0, category_failures: 0,
+    started_or_live_skipped: 0, events_eligible: 0, category_failures: 0,
   };
   const eligible: any[] = [];
   for (const category of CATEGORIES) {
@@ -224,12 +199,12 @@ async function discoverCatalog() {
         const id = Number(listed.eventId);
         if (!Number.isSafeInteger(id) || id <= 0) continue;
         const names = participants(listed);
-        if (names.length !== 2 || isDoubles(listed, names)) { stats.doubles_skipped++; continue; }
-        const listedTournament = field(listed, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName");
-        if (isExcludedTournament(listedTournament)) { stats.excluded_tournaments++; continue; }
+        if (isDoubles(listed, names)) { stats.doubles_skipped++; continue; }
         const start = eventStart(listed);
+        const date = start ? warsawDate(start) : null;
+        if (date && !targetDates.has(date)) continue;
         stats.date_events++;
-        if (!isWithinFutureHorizon(start) || isLive(listed)) {
+        if ((start && start.getTime() <= Date.now()) || isLive(listed)) {
           stats.started_or_live_skipped++;
           continue;
         }
@@ -249,65 +224,35 @@ async function discoverCatalog() {
 
 async function fetchDetails(discovered: any[]) {
   const details: any[] = [];
-  const stats = { requested: 0, fetched: 0, failed: 0, missing_event: 0, listing_fallback: 0, started_or_live_skipped: 0, excluded_tournaments: 0 };
+  const stats = { requested: 0, fetched: 0, failed: 0, missing_event: 0, started_or_live_skipped: 0 };
   for (const [index, item] of discovered.entries()) {
     const eventId = Number(item.listed.eventId);
     stats.requested++;
     console.log(JSON.stringify({ event: "betfan_detail_progress", index: index + 1, total: discovered.length, event_id: eventId }));
-    const names = Array.isArray(item.names) ? item.names.map((name: unknown) => String(name)) : [];
-    const start = item.start instanceof Date ? item.start : eventStart(item.listed);
-    const tournament = field(item.listed, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName");
-    const location = field(item.listed, "categoryName", "category_name");
-    const pushListingFallback = () => {
-      if (names.length !== 2 || isDoubles(item.listed, names) || !isWithinFutureHorizon(start) || isLive(item.listed)) {
-        stats.started_or_live_skipped++;
-        return;
-      }
-      details.push({
-        eventId,
-        categoryId: item.category_id,
-        event: { eventName: field(item.listed, "eventName", "name") ?? names.join(" - "), games: [], listing_fallback: true },
-        names,
-        start,
-        eventDate: start ? warsawDate(start) : null,
-        tournament,
-        location,
-        listing_fallback: true,
-      });
-      stats.listing_fallback++;
-    };
     try {
       const payload = await providerJson(`/api/v1/market/events/${eventId}`, `event_detail:${eventId}`);
       const event = payload?.data?.event;
-      if (!event || typeof event !== "object") {
-        stats.missing_event++;
-        pushListingFallback();
-        continue;
-      }
-      const detailedNames = participants(event).length ? participants(event) : names;
-      const detailedTournament = field(event, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName") ?? tournament;
-      if (isExcludedTournament(detailedTournament)) { stats.excluded_tournaments++; continue; }
-      if (isDoubles(event, detailedNames) || detailedNames.length !== 2) {
+      if (!event || typeof event !== "object") { stats.missing_event++; continue; }
+      const names = participants(event).length ? participants(event) : item.names;
+      if (isDoubles(event, names) || names.length !== 2) continue;
+      const start = eventStart(event) ?? item.start;
+      if ((start && start.getTime() <= Date.now()) || isLive(event) || isLive(item.listed)) {
         stats.started_or_live_skipped++;
         continue;
       }
-      const detailedStart = eventStart(event) ?? start;
-      if (!isWithinFutureHorizon(detailedStart) || isLive(event) || isLive(item.listed)) {
-        stats.started_or_live_skipped++;
-        continue;
-      }
-      const eventDate = detailedStart ? warsawDate(detailedStart) : null;
+      const eventDate = start ? warsawDate(start) : null;
+      if (!shouldIncludeEventDate(start, warsawTodayAndTomorrow())) continue;
       details.push({
-        eventId, categoryId: item.category_id, event, names: detailedNames, start: detailedStart,
-        eventDate, tournament: detailedTournament,
-        location: field(event, "categoryName", "category_name") ?? location,
+        eventId, categoryId: item.category_id, event, names, start,
+        eventDate, tournament: field(event, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName")
+          ?? field(item.listed, "tournamentName", "tournament", "leagueName", "league", "competitionName", "parentName"),
+        location: field(event, "categoryName", "category_name") ?? field(item.listed, "categoryName", "category_name"),
       });
       stats.fetched++;
     } catch (error) {
       stats.failed++;
       console.error(JSON.stringify({ event: "betfan_detail_failed", event_id: eventId, error: error instanceof Error ? error.message : String(error) }));
-      // The listing already proves this is an eligible match; persist the event with an empty market set.
-      pushListingFallback();
+      if (/HTTP (403|429)/.test(error instanceof Error ? error.message : String(error))) throw error;
     }
   }
   return { details, stats };
@@ -324,8 +269,7 @@ async function databaseHealth(env: Env) {
 
 async function persistCatalog(env: Env, rows: any[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-  const marketOptions = marketCatalogueOptionsFromEnv(env);
-  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0, canonical_events_matched: 0, canonical_events_unmatched: 0, canonical_events_ambiguous: 0, canonical_mapping_conflicts: 0, market_diagnostics: emptyMarketCatalogueSummary(marketOptions) };
+  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0, canonical_events_matched: 0, canonical_events_unmatched: 0, canonical_events_ambiguous: 0, canonical_mapping_conflicts: 0 };
   try {
     await client.connect();
     for (const row of rows) {
@@ -336,24 +280,6 @@ async function persistCatalog(env: Env, rows: any[]) {
           const event = row.event;
           const eventName = event.eventName ?? row.names.join(" - ");
           const tournament = row.tournament ?? row.location;
-          const eventMarketOptions = marketCatalogueOptionsForFixture(marketOptions, event);
-          const normalizedGames = (Array.isArray(event.games) ? event.games : []).map((game: any) => ({
-            source: game,
-            name: game.gameName,
-            marketTypeName: game.gameType == null ? null : String(game.gameType),
-            specifiers: { line: game.argument ?? null },
-            outcomes: (Array.isArray(game.outcomes) ? game.outcomes : []).map((outcome: any) => ({
-              source: outcome,
-              name: outcome.outcomeName,
-              odds: outcome.outcomeOdds,
-            })),
-          }));
-          stats.market_diagnostics = mergeMarketCatalogueSummaries([
-            stats.market_diagnostics,
-            summarizeMarketCatalogue(normalizedGames, eventMarketOptions),
-          ]);
-          const approvedGames = filterApprovedMarkets(normalizedGames, eventMarketOptions) as Array<any>;
-          const eventPayload = eventPayloadWithoutMarkets(event);
           await client.query(
             `INSERT INTO betfan_catalog_events
              (event_id,category_id,event_name,event_start,event_date,participants,team1,team2,tournament_name,location,raw_payload,first_seen_at,last_seen_at)
@@ -362,66 +288,49 @@ async function persistCatalog(env: Env, rows: any[]) {
              event_start=EXCLUDED.event_start,event_date=EXCLUDED.event_date,participants=EXCLUDED.participants,
              team1=EXCLUDED.team1,team2=EXCLUDED.team2,tournament_name=COALESCE(EXCLUDED.tournament_name,betfan_catalog_events.tournament_name),
              location=COALESCE(EXCLUDED.location,betfan_catalog_events.location),raw_payload=EXCLUDED.raw_payload,last_seen_at=now()`,
-            [row.eventId,row.categoryId,eventName,row.start,row.eventDate,JSON.stringify(row.names),row.names[0],row.names[1],tournament,row.location,JSON.stringify(eventPayload)],
+            [row.eventId,row.categoryId,eventName,row.start,row.eventDate,JSON.stringify(row.names),row.names[0],row.names[1],tournament,row.location,JSON.stringify(event)],
           );
           stats.events_saved++;
-          await client.query("UPDATE betfan_catalog_markets SET approved_market_kind=NULL WHERE event_id=$1", [row.eventId]);
-          await client.query("UPDATE betfan_catalog_outcomes SET approved_selection=false WHERE event_id=$1", [row.eventId]);
-          for (const approved of approvedGames) {
-            const selectedOutcomes = (Array.isArray(approved.outcomes) ? approved.outcomes : []).map((item: any) => item.source).filter(Boolean);
-            const game = { ...approved.source, outcomes: selectedOutcomes };
+          for (const game of Array.isArray(event.games) ? event.games : []) {
             const gameId = Number(game.gameId);
             if (!Number.isSafeInteger(gameId) || gameId <= 0) continue;
             await client.query(
-              `INSERT INTO betfan_catalog_markets(game_id,event_id,game_name,game_type,argument,market_status,approved_market_kind,raw_payload,updated_at)
-               VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,now())
+              `INSERT INTO betfan_catalog_markets(game_id,event_id,game_name,game_type,argument,market_status,raw_payload,updated_at)
+               VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
                ON CONFLICT(game_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_name=EXCLUDED.game_name,
                game_type=EXCLUDED.game_type,argument=EXCLUDED.argument,market_status=EXCLUDED.market_status,
-               approved_market_kind=EXCLUDED.approved_market_kind,raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
+               raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
               [gameId,row.eventId,game.gameName ?? null,game.gameType == null ? null : String(game.gameType),
-               game.argument == null ? null : String(game.argument),game.status == null ? null : String(game.status),
-               classifyApprovedMarket(approved, eventMarketOptions),JSON.stringify(game)],
+               game.argument == null ? null : String(game.argument),game.status == null ? null : String(game.status),JSON.stringify(game)],
             );
             stats.markets_saved++;
-            for (const outcome of selectedOutcomes) {
+            for (const outcome of Array.isArray(game.outcomes) ? game.outcomes : []) {
               const outcomeId = Number(outcome.outcomeId);
               if (!Number.isSafeInteger(outcomeId) || outcomeId <= 0) continue;
               const odds = normalizeOdds(outcome.outcomeOdds);
               await client.query(
-                `INSERT INTO betfan_catalog_outcomes(outcome_id,event_id,game_id,approved_selection,outcome_name,outcome_status,odds,raw_payload,updated_at)
-                 VALUES($1,$2,$3,true,$4,$5,$6,$7::jsonb,now())
+                `INSERT INTO betfan_catalog_outcomes(outcome_id,event_id,game_id,outcome_name,outcome_status,odds,raw_payload,updated_at)
+                 VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
                  ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
-                 approved_selection=true,outcome_name=EXCLUDED.outcome_name,outcome_status=EXCLUDED.outcome_status,odds=EXCLUDED.odds,
+                 outcome_name=EXCLUDED.outcome_name,outcome_status=EXCLUDED.outcome_status,odds=EXCLUDED.odds,
                  raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
                 [outcomeId,row.eventId,gameId,String(outcome.outcomeName ?? ""),outcome.status == null ? null : String(outcome.status),odds,JSON.stringify(outcome)],
               );
               stats.outcomes_saved++;
               if (odds !== null) {
-                const previousCurrent = await client.query(
-                  "SELECT odds FROM betfan_catalog_odds_current WHERE outcome_id=$1",
-                  [outcomeId],
-                );
-                const previousOdds = previousCurrent.rowCount && previousCurrent.rows[0].odds != null
-                  ? Number(previousCurrent.rows[0].odds) : null;
-                const recordHistory = shouldRecordOddsHistory(previousOdds, odds);
                 await client.query(
                   `INSERT INTO betfan_catalog_odds_current(outcome_id,event_id,game_id,odds,observed_at,last_seen_at)
                    VALUES($1,$2,$3,$4,now(),now())
                    ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
-                   odds=EXCLUDED.odds,
-                   observed_at=CASE WHEN betfan_catalog_odds_current.odds IS DISTINCT FROM EXCLUDED.odds
-                     THEN now() ELSE betfan_catalog_odds_current.observed_at END,
-                   last_seen_at=now()`,
+                   odds=EXCLUDED.odds,observed_at=now(),last_seen_at=now()`,
                   [outcomeId,row.eventId,gameId,odds],
                 );
-                if (recordHistory) {
-                  await client.query(
-                    "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) VALUES($1,$2,$3,$4,now())",
-                    [outcomeId,row.eventId,gameId,odds],
-                  );
-                  stats.odds_history_rows++;
-                }
+                await client.query(
+                  "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) VALUES($1,$2,$3,$4,now())",
+                  [outcomeId,row.eventId,gameId,odds],
+                );
                 stats.current_odds_saved++;
+                stats.odds_history_rows++;
               } else {
                 await client.query("DELETE FROM betfan_catalog_odds_current WHERE outcome_id=$1", [outcomeId]);
               }
@@ -632,8 +541,8 @@ export default {
           start: ref.start ? new Date(String(ref.start)) : null,
         }));
         const detailed = await fetchDetails(items);
-        if (detailed.details.length !== events.length) {
-          return json({ error: "incomplete_eligible_event_set", batch: { requested: events.length, detailed: detailed.details.length }, detail_fetch: detailed.stats }, 502);
+        if (detailed.stats.failed > 0 || detailed.stats.missing_event > 0) {
+          return json({ error: "incomplete_event_details", batch: { requested: events.length, detailed: detailed.details.length }, detail_fetch: detailed.stats }, 502);
         }
         const saved = await persistCatalog(env, detailed.details);
         return json({
@@ -643,7 +552,6 @@ export default {
           batch: { requested: events.length, detailed: detailed.details.length },
           detail_fetch: detailed.stats,
           catalog_persistence: saved,
-          api_errors: detailed.stats.failed + detailed.stats.missing_event,
           prediction_mapping: "not_run",
           prediction_tables_touched: false,
           elapsed_ms: Date.now() - started,
