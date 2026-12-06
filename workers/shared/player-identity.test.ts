@@ -61,7 +61,7 @@ describe("strict canonical player resolution", () => {
     const lockCalls = calls.filter(({ sql }) => sql.includes("pg_advisory_xact_lock"));
     expect(lockCalls).toHaveLength(2);
     expect(lockCalls.map(({ values }) => values[1])).toEqual(["isaac nortey", "nortey isaac"]);
-    expect(calls.indexOf(lockCalls[0])).toBeLessThan(calls.findIndex(({ sql }) => sql.includes("SELECT pi.player_id")));
+    expect(calls.indexOf(lockCalls[0])).toBeLessThan(calls.findIndex(({ sql }) => sql.includes("a.normalized_alias=$1 AND a.provider=$2")));
   });
 
   it("refuses to create an unknown provider player when createIfMissing is false", async () => {
