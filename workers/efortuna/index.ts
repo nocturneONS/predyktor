@@ -152,7 +152,7 @@ async function discover(env: Env, timeFilters: string[], offset = 0, limit = 10)
       `catalogue:${filter}`,
     );
     stats.catalogues++;
-    const tournaments = Array.isArray(catalogue.tournaments) ? catalogue.tournaments : [];
+    const tournaments: any[] = Array.isArray(catalogue.tournaments) ? catalogue.tournaments as any[] : [];
     filterStats.total_tournaments = tournaments.length;
     const page = paginateTournamentPage(tournaments, safeOffset, safeLimit);
     filterStats.has_more = page.hasMore;
