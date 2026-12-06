@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { normalizeName, type LvbetFixture, type LvbetMarket } from "./normalization";
 
 type Row = Record<string, any>;
@@ -99,7 +99,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
          specifiers=EXCLUDED.specifiers,raw_payload=EXCLUDED.raw_payload,updated_at=now()
        RETURNING id`,
       [providerEventId, market.id, market.marketTypeId, market.name, market.label, market.kind,
-        classifyApprovedMarket(market, fixtureOptions), JSON.stringify(market.specifiers), JSON.stringify(market.raw)],
+        classifyApprovedMarket(market, fixtureOptions), JSON.stringify(market.specifiers), JSON.stringify(marketStoragePayload(market))],
     );
     const marketId = String(savedMarket.rows[0].id);
     marketsSaved++;
