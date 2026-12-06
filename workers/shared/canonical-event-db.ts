@@ -2,6 +2,7 @@ import type { Client } from "pg";
 import { normalizeIdentityText, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
+const EVENT_MATCH_WINDOW_MINUTES = 35;
 
 function categoryFamily(value: string): string | null {
   const normalized = normalizeIdentityText(value);
@@ -57,21 +58,21 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     return { eventId: String(row.id), method: "provider_id" };
   }
 
-  // First pass: both canonical players. A narrow time window prevents two editions
-  // of the same tournament or a rescheduled fixture from collapsing into one event.
+  // First pass: both canonical players. The inclusive 35-minute window
+  // accommodates provider start-time offsets while remaining deliberately narrow.
   const exact = await client.query(
     knownPlayers.length === 2
       ? `SELECT id,player_a_id,player_b_id,scheduled_at,tournament_name,competition_label
          FROM tennis_events
          WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
-           AND scheduled_at BETWEEN $3::timestamptz-interval '30 minutes'
-                                AND $3::timestamptz+interval '30 minutes'
+           AND scheduled_at BETWEEN $3::timestamptz-interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
+                                AND $3::timestamptz+interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
          ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz)))`
       : `SELECT id,player_a_id,player_b_id,scheduled_at,tournament_name,competition_label
          FROM tennis_events
          WHERE (player_a_id=$1 OR player_b_id=$1)
-           AND scheduled_at BETWEEN $2::timestamptz-interval '30 minutes'
-                                AND $2::timestamptz+interval '30 minutes'
+           AND scheduled_at BETWEEN $2::timestamptz-interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
+                                AND $2::timestamptz+interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
          ORDER BY abs(extract(epoch FROM (scheduled_at-$2::timestamptz)))`,
     knownPlayers.length === 2 ? [playerA, playerB, input.scheduledAt] : [playerA, input.scheduledAt],
   );
