@@ -67,6 +67,24 @@ pełnego discovery eFortuny: trzeba potwierdzić dokładny endpoint zwracający 
 fixture'ów turnieju, a nie zgadywać jego ścieżkę na podstawie samego `fixturesCount`.
 
 
+## Mapowanie predykcji do identyfikatorów archiwum
+
+Silnik predykcji korzysta z identyfikatorów zawodników zapisanych w CSV, ale wydarzenia
+z NeonDB używają UUID z `tennis_players`. Pipeline łączy te dwa poziomy w następującej
+kolejności:
+
+1. Bezpośredni identyfikator `predyktor_archive` z `tennis_player_provider_ids`,
+   przypisany do kanonicznego UUID zawodnika.
+2. Jeśli go brakuje, potwierdzony alias typu `display_name`, który wskazuje dokładnie
+   na jeden identyfikator w archiwum właściwego touru.
+3. Na końcu dotychczasowe dokładne dopasowanie znormalizowanej pełnej nazwy do CSV.
+
+Wariant aliasowy nie stosuje podobieństwa tekstowego, dopasowania części nazwiska,
+inicjałów ani zgadywania kolejności tokenów. Jeśli alias wskazuje na więcej niż jeden
+ID, profil jest prowizoryczny albo wynik nie jest jednoznaczny, zawodnik nie zostaje
+dopasowany i predykcja jest pomijana. Indeksy ATP (w tym Challenger i Qualify) oraz WTA
+są rozpatrywane oddzielnie.
+
 ## Jednorazowe zasilenie archiwum
 
 Workflow `.github/workflows/player-registry-backfill.yml` uruchamia
