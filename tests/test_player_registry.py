@@ -130,6 +130,15 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
         )
         self.assertIsNone(_full_name_token_signature("K. Singh"))
 
+    def test_archive_tour_namespace_maps_challenger_to_atp_and_rejects_unknown(self):
+        from src.player_registry import _archive_tour_namespace
+
+        self.assertEqual(_archive_tour_namespace("ATP"), "ATP")
+        self.assertEqual(_archive_tour_namespace("CHALLENGER"), "ATP")
+        self.assertEqual(_archive_tour_namespace("ATP Qualifying"), "ATP")
+        self.assertEqual(_archive_tour_namespace("WTA 125"), "WTA")
+        self.assertIsNone(_archive_tour_namespace("unknown competition"))
+
     def test_legacy_archive_id_reuse_requires_exact_full_token_confirmation(self):
         from src.player_registry import _same_full_name_token_set
 
