@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  collectEvents, eventPayloadWithoutMarkets, eventStart, isDoubles, isLive, isWithinFutureHorizon, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, shouldRecordOddsHistory, warsawDate,
+  collectEvents, eventPayloadWithoutMarkets, eventStart, isDoubles, isExcludedTournament, isLive, isWithinFutureHorizon, normalizeName, normalizeOdds, participants, shouldIncludeEventDate, shouldRecordOddsHistory, warsawDate,
 } from "./index";
 import { matchEvent, selectMarkets, selectUniqueCanonicalEventId } from "./mapping";
 
@@ -55,6 +55,12 @@ describe("BETFAN payload normalization", () => {
     expect(warsawDate(new Date("2026-12-03T23:30:00.000Z"))).toBe("2026-12-04");
   });
 
+  it("excludes futures, UTR and exhibition tournaments", () => {
+    expect(isExcludedTournament("ATP Futures M15")).toBe(true);
+    expect(isExcludedTournament("WTA Exhibition")).toBe(true);
+    expect(isExcludedTournament("UTR Pro Series")).toBe(true);
+    expect(isExcludedTournament("Australian Open")).toBe(false);
+  });
   it("filters doubles and recognizes live flags", () => {
     expect(isDoubles({ eventName: "Player A / Player B" })).toBe(true);
     expect(isDoubles({ participants: ["Player A", "Player B"] })).toBe(false);
