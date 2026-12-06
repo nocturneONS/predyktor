@@ -25,6 +25,7 @@ export async function syncFixture(
   const scheduledAt = new Date(fixture.startDatetime);
 const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+const approvedOutcomeKeys = new Set(markets.flatMap((market) => (market.outcomes ?? []).map((outcome) => String(market.id) + ":" + String(outcome.id))));
 markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("LVBet fixture has invalid date");
 
@@ -74,6 +75,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     [eventId, fixture.id, fixture.categoryId, fixture.tournamentId, JSON.stringify(fixture.raw)],
   );
   const providerEventId = String(providerEvent.rows[0].id);
+  await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
 
   await client.query(
     `UPDATE tennis_events SET scheduled_at=$1,
@@ -113,10 +115,10 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
       );
       const savedOutcome = await client.query(
         `INSERT INTO tennis_event_outcomes
-         (market_id,provider_outcome_id,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
+         (market_id,provider_outcome_id,approved_selection,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)
+         VALUES($1,$2,true,$3,$4,$5,$6,$7::jsonb,now())
          ON CONFLICT(market_id,provider_outcome_id) DO UPDATE SET
-           outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,
+           approved_selection=true,outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,
            display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()
          RETURNING id`,
         [marketId, outcome.id, outcome.name, odds, previousOdds, outcome.status,
