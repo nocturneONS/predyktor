@@ -26,6 +26,15 @@ jobs:
           cache-dependency-path: requirements.txt
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Install test runner
+        run: python -m pip install --disable-pip-version-check pytest
+      - name: Run player identity and archive presence regression tests
+        run: |
+          set -euo pipefail
+          python -m pytest -q \
+            tests/test_archive_presence_audit.py \
+            tests/test_player_registry_backfill_dry_run.py \
+            tests/test_archive_player_resolution.py
       - name: Run read-only registry simulation
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
