@@ -260,24 +260,25 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
                 candidates.add(player["id"])
         # Initials remain review-only even when there is a single candidate.
 
-    # Mirror upsert_player's confirmed-alias rotation matching.
-    for candidate_name in _name_order_candidates(name):
-        found = set()
-        for player_id, aliases in aliases_by_player.items():
-            canonical = players_by_id.get(player_id, {})
-            if _has_initial(canonical.get("normalized_name") or ""):
-                continue
-            if any(a.get("status") == "confirmed"
-                   and a.get("normalized_alias") == candidate_name
-                   for a in aliases):
-                found.add(player_id)
-        if len(found) == 1:
-            player_id = next(iter(found))
-            return {"status": "would_link", "method": "confirmed_alias",
-                    "canonical_player_id": player_id,
-                    "canonical_name": players_by_id[player_id].get("display_name")}
-        if len(found) > 1 and not candidates:
-            candidates.update(found)
+    # Initials are review-only even if a short alias happens to exist.
+    if not _has_initial(name):
+        for candidate_name in _name_order_candidates(name):
+            found = set()
+            for player_id, aliases in aliases_by_player.items():
+                canonical = players_by_id.get(player_id, {})
+                if _has_initial(canonical.get("normalized_name") or ""):
+                    continue
+                if any(a.get("status") == "confirmed"
+                       and a.get("normalized_alias") == candidate_name
+                       for a in aliases):
+                    found.add(player_id)
+            if len(found) == 1:
+                player_id = next(iter(found))
+                return {"status": "would_link", "method": "confirmed_alias",
+                        "canonical_player_id": player_id,
+                        "canonical_name": players_by_id[player_id].get("display_name")}
+            if len(found) > 1 and not candidates:
+                candidates.update(found)
 
     if not candidates:
         signature = exact_name_token_signature(normalized)
