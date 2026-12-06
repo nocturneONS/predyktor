@@ -126,15 +126,25 @@ describe("approved odds market catalogue", () => {
 
 
   it("recognizes standalone Polish match-winner markets used by Betfan and Superbet", () => {
-    const market = {
+    const betfanMarket = {
       name: "Zwycięzca",
+      marketTypeName: "6",
+      outcomes: [
+        { name: "Roberto Carballes Baena", odds: 1.65 },
+        { name: "Yannik Kelm", odds: 2.2 },
+      ],
+    };
+    const superbetMarket = {
+      name: "Zwycięzca",
+      market_type_name: "Zwycięzca",
       outcomes: [
         { name: "Roberto Carballes Baena wygra", odds: 1.65 },
         { name: "Yannik Kelm wygra", odds: 2.2 },
       ],
     };
-    expect(classifyApprovedMarket(market)).toBe("match_winner");
-    expect(filterApprovedMarkets([market])).toEqual([market]);
+    expect(classifyApprovedMarket(betfanMarket)).toBe("match_winner");
+    expect(classifyApprovedMarket(superbetMarket)).toBe("match_winner");
+    expect(filterApprovedMarkets([betfanMarket, superbetMarket])).toEqual([betfanMarket, superbetMarket]);
   });
 
   it("supports provider aliases for Total Sets without confusing Total Games", () => {
