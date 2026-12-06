@@ -465,7 +465,7 @@ DECLARE
     v_approval jsonb;
 BEGIN
     IF p_player_ids IS NULL OR cardinality(p_player_ids) < 2 THEN
-        RAISE EXCEPTION 'At least two player IDs are required for exact-name reconciliation';
+        RETURN NULL;
     END IF;
 
     PERFORM pg_advisory_xact_lock(
@@ -480,7 +480,7 @@ BEGIN
        AND p.merged_into_player_id IS NULL;
 
     IF cardinality(v_ids) <> (SELECT count(DISTINCT id) FROM unnest(p_player_ids) id) THEN
-        RAISE EXCEPTION 'One or more candidate profiles are missing or already merged';
+        RETURN NULL;
     END IF;
 
     PERFORM 1 FROM tennis_players
@@ -502,7 +502,7 @@ BEGIN
                  FROM unnest(string_to_array(trim(v_player.normalized_name), ' ')) AS token(value)
                 WHERE length(token.value) < 2
            ) THEN
-            RAISE EXCEPTION 'Initials or incomplete names cannot be automatically merged';
+            RETURN NULL;
         END IF;
 
         SELECT array_to_string(
@@ -516,7 +516,7 @@ BEGIN
         IF v_signature IS NULL THEN
             v_signature := v_current_signature;
         ELSIF v_signature <> v_current_signature THEN
-            RAISE EXCEPTION 'Candidate profiles do not share the exact complete token signature';
+            RETURN NULL;
         END IF;
     END LOOP;
 
@@ -527,7 +527,7 @@ BEGIN
       FROM tennis_players
      WHERE id = ANY(v_ids);
     IF v_conflicts < 2 THEN
-        RAISE EXCEPTION 'Exact-name duplicates have no name-order variation; manual identity review is required';
+        RETURN NULL;
     END IF;
 
     SELECT count(*) INTO v_conflicts
@@ -546,7 +546,7 @@ BEGIN
       ) facts
      WHERE facts.n > 1;
     IF v_conflicts > 0 THEN
-        RAISE EXCEPTION 'Conflicting verified biographical attributes prevent automatic merge';
+        RETURN NULL;
     END IF;
 
     SELECT count(*) INTO v_conflicts
@@ -558,7 +558,7 @@ BEGIN
           HAVING count(DISTINCT player_id) > 1
       ) collisions;
     IF v_conflicts > 0 THEN
-        RAISE EXCEPTION 'Provider identity collision prevents automatic merge';
+        RETURN NULL;
     END IF;
 
     SELECT count(*) INTO v_conflicts
@@ -567,7 +567,7 @@ BEGIN
        AND player_b_id = ANY(v_ids)
        AND player_a_id <> player_b_id;
     IF v_conflicts > 0 THEN
-        RAISE EXCEPTION 'Merge would turn an existing event into a player-vs-self event';
+        RETURN NULL;
     END IF;
 
     SELECT count(*) INTO v_conflicts
@@ -582,7 +582,7 @@ BEGIN
        AND target_att.attname = 'id'
        AND array_length(con.conkey, 1) <> 1;
     IF v_conflicts > 0 THEN
-        RAISE EXCEPTION 'Unsupported composite foreign keys prevent automatic merge';
+        RETURN NULL;
     END IF;
 
     -- Prefer a profile already linked to the namespaced archive ID; otherwise
