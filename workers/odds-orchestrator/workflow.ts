@@ -79,16 +79,18 @@ function compactResult(provider: ProviderName, payload: any): any {
     events_saved: payload.events_saved, markets_saved: payload.markets_saved,
     outcomes_saved: payload.outcomes_saved, odds_changed: payload.odds_changed,
     prediction_tables_touched: payload.prediction_tables_touched,
+    market_diagnostics: payload.market_diagnostics,
   };
   if (provider === "betfan") return {
     batch: payload.batch, detail_fetch: payload.detail_fetch,
     catalog_persistence: payload.catalog_persistence,
+    market_diagnostics: payload.catalog_persistence?.market_diagnostics,
     elapsed_ms: payload.elapsed_ms,
   };
   return {
     batch: payload.batch, market_fetch: payload.market_fetch,
-    persistence: payload.persistence, elapsed_ms: payload.elapsed_ms,
-    errors: payload.errors,
+    persistence: payload.persistence, market_diagnostics: payload.market_diagnostics,
+    elapsed_ms: payload.elapsed_ms, errors: payload.errors,
   };
 }
 
