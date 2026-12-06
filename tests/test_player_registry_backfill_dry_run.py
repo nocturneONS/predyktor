@@ -206,6 +206,8 @@ def test_merge_candidate_evidence_report_never_auto_approves(tmp_path):
     }))
     p1 = player("p1", "Karan Singh", "karan singh")
     p2 = player("p2", "Singh Karan", "singh karan")
+    p1["metadata"] = {"source": "superbet"}
+    p2["metadata"] = {"source": "efortuna"}
     report = build_merge_candidate_evidence_report({
         "player_by_id": {"p1": p1, "p2": p2},
         "provider_by_id": {"p1": {("predyktor_archive:ATP", "S0RI")}, "p2": set()},
