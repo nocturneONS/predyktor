@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { resolveOrCreateCanonicalEvent } from "./canonical-event-db";
+
+const base = {
+  provider: "betclic",
+  providerEventId: "fixture-1",
+  playerIds: ["player-a", "player-b"] as [string | null, string | null],
+  scheduledAt: new Date("2026-12-06T10:00:00.000Z"),
+  tournamentName: "ATP Challenger Soma Bay",
+  competitionLabel: "ATP Challenger",
+};
+
+function mockClient(handler: (sql: string, values?: unknown[]) => any) {
+  const calls: Array<{ sql: string; values?: unknown[] }> = [];
+  return {
+    calls,
+    client: {
+      query: async (sql: string, values?: unknown[]) => {
+        calls.push({ sql, values });
+        return handler(sql, values);
+      },
+    } as any,
+  };
+}
+
+const candidate = {
+  id: "event-1",
+  player_a_id: "player-a",
+  player_b_id: "player-c",
+  scheduled_at: new Date("2026-12-06T10:01:00.000Z"),
+  tournament_name: "Soma Bay Challenger",
+  competition_label: "ATP Challenger",
+};
+
+describe("canonical event database resolver", () => {
+  it("infers an unknown opponent from exactly one compatible event", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) return { rows: [candidate], rowCount: 1 };
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, {
+      ...base, playerIds: ["player-a", null],
+    });
+    expect(result).toEqual({ eventId: "event-1", method: "one_player_context" });
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
+
+  it("rejects ambiguous one-player context without creating an event", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) return { rows: [candidate, { ...candidate, id: "event-2" }], rowCount: 2 };
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base, playerIds: ["player-a", null],
+    })).rejects.toThrow("canonical_event_ambiguous");
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
+
+  it("does not create a new canonical event for lookup-only providers", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) return { rows: [], rowCount: 0 };
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base, allowCreate: false,
+    })).rejects.toThrow("canonical_event_not_found");
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
+
+  it("creates a new event only when both player IDs are known and creation is allowed", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) return { rows: [], rowCount: 0 };
+      if (sql.includes("INSERT INTO tennis_events")) return { rows: [{ id: "new-event" }], rowCount: 1 };
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, base);
+    expect(result).toEqual({ eventId: "new-event", method: "created" });
+  });
+
+  it("rejects a provider ID already linked to a different known player", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) {
+        return { rows: [{ id: "event-1", player_a_id: "player-x", player_b_id: "player-y" }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base, playerIds: ["player-a", null],
+    })).rejects.toThrow("provider_event_identity_conflict");
+  });
+});
