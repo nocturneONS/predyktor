@@ -10,6 +10,8 @@ on:
       - "workers/shared/canonical-event-db.ts"
       - "workers/shared/event-identity.ts"
       - "wrangler.betfan.production.toml"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/deploy-betfan-adapter-production.yml"
 
 permissions:
