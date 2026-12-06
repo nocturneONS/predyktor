@@ -73,7 +73,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 
   const providerEvent = await client.query(
     `INSERT INTO tennis_event_provider_ids(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,provider_slug,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at)
-     VALUES($1,'efortuna',$2,$3,$4,$5,$6,'player_pair_time',1.0,false,$7::jsonb,now())
+     VALUES($1,'efortuna',$2,$3,$4,$5,$6,$7,1.0,false,$8::jsonb,now())
      ON CONFLICT(provider,provider_event_id) DO UPDATE SET
        last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id,
        provider_tournament_id=EXCLUDED.provider_tournament_id,provider_slug=EXCLUDED.provider_slug,
