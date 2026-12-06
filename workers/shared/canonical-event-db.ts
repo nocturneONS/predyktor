@@ -27,6 +27,14 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   if (!playerA || !playerB || playerA === playerB) throw new Error("canonical_event_requires_two_distinct_players");
   if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
+  // All provider sync paths call this inside a transaction. Serialize resolution
+  // for the same unordered player pair across providers to prevent duplicate event
+  // creation when two bookmakers ingest the same fixture concurrently.
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+    ["canonical-event-resolution", [playerA, playerB].join(":")],
+  );
+
   const linked = await client.query(
     `SELECT e.id,e.player_a_id,e.player_b_id
      FROM tennis_event_provider_ids p JOIN tennis_events e ON e.id=p.event_id
