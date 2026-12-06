@@ -350,43 +350,11 @@ CREATE TABLE IF NOT EXISTS tennis_event_odds_history (
 CREATE INDEX IF NOT EXISTS tennis_event_odds_history_outcome_idx
     ON tennis_event_odds_history(outcome_id, observed_at DESC);
 
--- Keep only the opening snapshot in history; current prices remain in the outcome/current tables.
+-- Keep only one opening snapshot per outcome; current prices stay in the main tables.
 CREATE UNIQUE INDEX IF NOT EXISTS tennis_event_odds_history_one_opening_idx
     ON tennis_event_odds_history(outcome_id);
 CREATE UNIQUE INDEX IF NOT EXISTS betfan_catalog_odds_history_one_opening_idx
     ON betfan_catalog_odds_history(outcome_id);
-
-CREATE OR REPLACE FUNCTION public.keep_first_odds_history_snapshot()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $
-DECLARE
-    already_recorded boolean;
-BEGIN
-    PERFORM pg_advisory_xact_lock(
-        hashtextextended(TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME || ':' || NEW.outcome_id::text, 0)
-    );
-    EXECUTE format(
-        'SELECT EXISTS (SELECT 1 FROM %I.%I WHERE outcome_id = $1)',
-        TG_TABLE_SCHEMA, TG_TABLE_NAME
-    ) INTO already_recorded USING NEW.outcome_id;
-    IF already_recorded THEN
-        RETURN NULL;
-    END IF;
-    RETURN NEW;
-END;
-$;
-
-DROP TRIGGER IF EXISTS tennis_event_odds_history_keep_first ON tennis_event_odds_history;
-CREATE TRIGGER tennis_event_odds_history_keep_first
-    BEFORE INSERT ON tennis_event_odds_history
-    FOR EACH ROW EXECUTE FUNCTION public.keep_first_odds_history_snapshot();
-
-DROP TRIGGER IF EXISTS betfan_catalog_odds_history_keep_first ON betfan_catalog_odds_history;
-CREATE TRIGGER betfan_catalog_odds_history_keep_first
-    BEFORE INSERT ON betfan_catalog_odds_history
-    FOR EACH ROW EXECUTE FUNCTION public.keep_first_odds_history_snapshot();
-
 
 -- Retire the simulated strategy betting ledger. Strategy rules now generate picks only;
 -- no stake, progression, bankroll or result records are maintained.
