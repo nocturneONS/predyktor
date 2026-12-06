@@ -6,7 +6,7 @@ import type { BetclicMatch, BetclicMarket } from "./normalization";
 
 type Row = Record<string, any>;
 
-function competitionLabel(value: string | null): string {
+export function competitionLabel(value: string | null): string {
   const name = String(value ?? "").toLowerCase();
   if (name.includes("challenger")) return "CHALLENGER";
   if (/\\bwta[\\s-]*125x?\\b/.test(name)) return "WTA_125";
