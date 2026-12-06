@@ -410,3 +410,5 @@ ALTER TABLE tennis_event_markets
     ADD COLUMN IF NOT EXISTS approved_market_kind TEXT;
 ALTER TABLE tennis_event_outcomes
     ADD COLUMN IF NOT EXISTS approved_selection BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Safe deployment marker: first-odds schema migration; legacy strategy tables are preserved.
