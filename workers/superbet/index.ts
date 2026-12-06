@@ -13,6 +13,8 @@ import {
   type TournamentRef,
 } from "./normalization";
 import { syncFixtures } from "./sync";
+import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -20,11 +22,13 @@ interface Env {
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
   SUPERBET_CLIENT_ID?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 const API = "https://production-superbet-offer-pl.freetls.fastly.net";
 const SPORT_ID = "2";
-const DEFAULT_HORIZON_HOURS = 48;
+const DEFAULT_HORIZON_HOURS = 168;
 const MAX_BATCH_SIZE = 3;
 const MIN_UPSTREAM_INTERVAL_MS = 350;
 const MAX_ATTEMPTS = 4;
@@ -44,8 +48,8 @@ function json(data: unknown, status = 200): Response {
 function horizonHours(value: string | null): number {
   if (value === null) return DEFAULT_HORIZON_HOURS;
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 72) {
-    throw new Error("horizon_hours must be an integer from 1 to 72");
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 168) {
+    throw new Error("horizon_hours must be an integer from 1 to 168");
   }
   return parsed;
 }
@@ -243,7 +247,7 @@ async function syncBatch(env: Env, refs: Row[]) {
   for (const ref of refs) {
     const eventId = String(ref.event_id);
     const event = await fetchEventDetail(env, eventId);
-    const fixture = normalizeFixture(event, tournamentById, Date.now() - 30 * 60 * 1000, 72 * 60 * 60 * 1000);
+    const fixture = normalizeFixture(event, tournamentById, Date.now(), 168 * 60 * 60 * 1000);
     if (!fixture) throw new Error("Superbet event " + eventId + " failed tennis prematch validation");
     details.push({ fixture, markets: parseMarkets(event, eventId) });
   }
@@ -253,7 +257,7 @@ async function syncBatch(env: Env, refs: Row[]) {
     await client.connect();
     let synced: Row[];
     try {
-      synced = await syncFixtures(client, details, [20261204, 44]);
+      synced = await syncFixtures(client, details, [20261204, 44], marketCatalogueOptionsFromEnv(env));
     } catch (error) {
       if (error instanceof Error && error.message === "sync_lock_busy") {
         return { provider: "superbet", skipped: "another_superbet_sync_is_running", batch: { requested: refs.length } };
@@ -276,6 +280,7 @@ async function syncBatch(env: Env, refs: Row[]) {
         outcomes: details.reduce((sum, item) => sum + item.markets.reduce((n, market) => n + market.outcomes.length, 0), 0),
       },
       persistence: totals,
+      market_diagnostics: mergeMarketCatalogueSummaries(synced.map((row) => row.market_diagnostics)),
       elapsed_ms: Date.now() - started,
     };
     console.log(JSON.stringify({ event: "superbet_sync_completed", ...result }));

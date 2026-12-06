@@ -1,5 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 type Participant = string | Row;
@@ -42,11 +43,15 @@ async function resolvePlayer(client: Client, participant: Participant): Promise<
   });
 }
 
-export async function syncFixture(client: Client, fixture: Fixture, markets: Market[]): Promise<Row> {
+export async function syncFixture(client: Client, fixture: Fixture, markets: Market[], options: MarketCatalogueOptions = {}): Promise<Row> {
   if (!fixture?.id || !Array.isArray(fixture.participants) || fixture.participants.length !== 2) {
     throw new Error("Only two-participant singles fixtures are supported");
   }
   const scheduledAt = startDate(fixture.startDatetime);
+  if (scheduledAt.getTime() <= Date.now()) throw new Error("eFortuna fixture is not upcoming");
+  const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
+const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+  markets = filterApprovedMarkets(markets, fixtureOptions);
   const resolved: string[] = [];
   for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
   if (resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
@@ -92,24 +97,27 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
       `https://www.efortuna.pl/zaklady-bukmacherskie/tenis`, JSON.stringify(fixture)],
   );
   const providerEventId = String(providerEvent.rows[0].id);
+  await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
   await client.query(
     `UPDATE tennis_events SET scheduled_at=$1,tournament_name=COALESCE($2,tournament_name),
      competition_label=COALESCE($3,competition_label),updated_at=now() WHERE id=$4`,
     [scheduledAt, fixture.tournamentSeoName ?? null, fixture.categorySeoName ?? null, eventId],
   );
 
+  await client.query("UPDATE tennis_event_markets SET approved_market_kind=NULL WHERE event_provider_id=$1", [providerEventId]);
+
   let marketsSaved = 0, outcomesSaved = 0, oddsChanged = 0;
   for (const market of markets) {
     if (market?.id == null) continue;
     const savedMarket = await client.query(
-      `INSERT INTO tennis_event_markets(event_provider_id,provider_market_id,market_type_id,market_name,market_type_name,market_kind,specifiers,raw_payload,updated_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,now())
+      `INSERT INTO tennis_event_markets(event_provider_id,provider_market_id,market_type_id,market_name,market_type_name,market_kind,approved_market_kind,specifiers,raw_payload,updated_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,now())
        ON CONFLICT(event_provider_id,provider_market_id) DO UPDATE SET market_type_id=EXCLUDED.market_type_id,
-       market_name=EXCLUDED.market_name,market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,
+       market_name=EXCLUDED.market_name,market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,approved_market_kind=EXCLUDED.approved_market_kind,
        specifiers=EXCLUDED.specifiers,raw_payload=EXCLUDED.raw_payload,updated_at=now() RETURNING id`,
       [providerEventId, String(market.id), market.marketTypeId == null ? null : String(market.marketTypeId),
-        market.name ?? null, market.marketTypeName ?? null, market.kind ?? null,
-        JSON.stringify(market.specifiers ?? {}), JSON.stringify(market)],
+        market.name ?? null, market.marketTypeName ?? null, market.kind ?? null, classifyApprovedMarket(market, fixtureOptions),
+        JSON.stringify(market.specifiers ?? {}), JSON.stringify(marketStoragePayload(market))],
     );
     const marketId = String(savedMarket.rows[0].id);
     marketsSaved++;
@@ -122,9 +130,9 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
         [marketId, String(outcome.id)],
       );
       const savedOutcome = await client.query(
-        `INSERT INTO tennis_event_outcomes(market_id,provider_outcome_id,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
-         ON CONFLICT(market_id,provider_outcome_id) DO UPDATE SET outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,
+        `INSERT INTO tennis_event_outcomes(market_id,provider_outcome_id,approved_selection,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)
+         VALUES($1,$2,true,$3,$4,$5,$6,$7::jsonb,now())
+         ON CONFLICT(market_id,provider_outcome_id) DO UPDATE SET approved_selection=true,outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,
          previous_odds=EXCLUDED.previous_odds,display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()
          RETURNING id`,
         [marketId, String(outcome.id), String(outcome.name ?? outcome.longName ?? ""), odds, previousOdds,
@@ -143,6 +151,8 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
     }
   }
   return { provider: "efortuna", provider_event_id: String(fixture.id), event_id: eventId,
+    market_diagnostics: marketDiagnostics,
+
     markets_saved: marketsSaved, outcomes_saved: outcomesSaved, odds_changed: oddsChanged };
 }
 
@@ -249,12 +259,12 @@ export async function planSyncFixtures(client: Client, fixtures: Fixture[], mark
   return plans;
 }
 
-export async function syncFixtures(client: Client, fixtures: Fixture[], marketsByFixture: Map<string, Market[]>): Promise<Row[]> {
+export async function syncFixtures(client: Client, fixtures: Fixture[], marketsByFixture: Map<string, Market[]>, options: MarketCatalogueOptions = {}): Promise<Row[]> {
   const results: Row[] = [];
   for (const fixture of fixtures) {
     await client.query("BEGIN");
     try {
-      results.push(await syncFixture(client, fixture, marketsByFixture.get(String(fixture.id)) ?? []));
+      results.push(await syncFixture(client, fixture, marketsByFixture.get(String(fixture.id)) ?? [], options));
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
