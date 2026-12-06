@@ -1,0 +1,73 @@
+name: Deploy PREDYKTOR user API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "workers/user-api/**"
+      - "wrangler.user-api.toml"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-user-api.yml"
+  pull_request:
+    paths:
+      - "workers/user-api/**"
+      - "wrangler.user-api.toml"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-user-api.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-user-api
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Typecheck and test
+        run: |
+          npx tsc --noEmit
+          npm test
+      - name: Validate Worker bundle
+        run: npx wrangler deploy --dry-run --config wrangler.user-api.toml
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Configure Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+          NEON_USER_DATABASE_URL: ${{ secrets.NEON_USER_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$NEON_USER_DATABASE_URL" || { echo "::error::Missing NEON_USER_DATABASE_URL"; exit 1; }
+          printf '%s' "$NEON_USER_DATABASE_URL" | npx wrangler secret put NEON_DATABASE_URL --config wrangler.user-api.toml
+      - name: Deploy user API
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        run: npx wrangler deploy --config wrangler.user-api.toml
+      - name: Verify user API health
+        run: |
+          set -euo pipefail
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-user-api.psz3ola4.workers.dev/health" | jq -e '.service == "predyktor-user-api" and .status == "ok"'
