@@ -21,6 +21,31 @@ describe("canonical bookmaker odds orientation", () => {
     )).toEqual({ "1": odds["2"], "2": odds["1"] });
   });
 
+  it("accepts abbreviated provider names when at least two tokens identify each player", () => {
+    expect(orientOddsToCanonicalPlayers(
+      { home_player: "Victor Pagotto", away_player: "Marcelo Zormann", odds },
+      { home_player: "Remondy Pagotto Victor Hugo", away_player: "Marcelo Zormann Da Silva" },
+    )).toEqual(odds);
+  });
+
+  it("orients abbreviated provider names when the provider order is reversed", () => {
+    expect(orientOddsToCanonicalPlayers(
+      { home_player: "Zormann Marcelo", away_player: "Victor Pagotto", odds },
+      { home_player: "Remondy Pagotto Victor Hugo", away_player: "Marcelo Zormann Da Silva" },
+    )).toEqual({ "1": odds["2"], "2": odds["1"] });
+  });
+
+  it("still rejects a one-token name or a conflicting token", () => {
+    expect(orientOddsToCanonicalPlayers(
+      { home_player: "Pagotto", away_player: "Marcelo Zormann", odds },
+      { home_player: "Remondy Pagotto Victor Hugo", away_player: "Marcelo Zormann Da Silva" },
+    )).toBeNull();
+    expect(orientOddsToCanonicalPlayers(
+      { home_player: "Victor Braga", away_player: "Marcelo Zormann", odds },
+      { home_player: "Remondy Pagotto Victor Hugo", away_player: "Marcelo Zormann Da Silva" },
+    )).toBeNull();
+  });
+
   it("does not guess when player identities cannot be resolved", () => {
     expect(orientOddsToCanonicalPlayers(
       { home_player: "Unknown Player", away_player: "Kunan Pantaratorn", odds },
