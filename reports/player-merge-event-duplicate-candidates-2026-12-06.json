@@ -1,0 +1,175 @@
+{
+  "generated_at": "2026-12-06",
+  "source": "Read-only production Neon inspection after identifying 19 exact-name player merge groups.",
+  "status": "review_only_no_event_mutations",
+  "summary": {
+    "candidate_pairs": 5,
+    "event_records": 10,
+    "high_confidence_same_time_pairs": 2,
+    "same_day_time_offset_pairs": 2,
+    "date_discrepancy_pairs": 1,
+    "production_writes": false
+  },
+  "rule": "A player merge only reassigns player UUID references. It does not merge tennis_events rows or tennis_event_provider_ids mappings.",
+  "candidates": [
+    {
+      "players": [
+        "Andrea Colombo",
+        "Lorenzo Rottoli"
+      ],
+      "event_ids": [
+        "7ef65f56-2cce-48e4-9cc4-bd6c1c573f26",
+        "84e64a2c-0fc8-410d-8853-eb5a81d244f4"
+      ],
+      "times_utc": [
+        "2026-12-06T15:25:00Z",
+        "2026-12-06T16:15:00Z"
+      ],
+      "tournaments": [
+        "m-atp-chall-trnava-2-singiel",
+        "Trnava 2 Challenger Kwalifikacje"
+      ],
+      "providers": [
+        [
+          "betfan",
+          "efortuna",
+          "sts",
+          "superbet"
+        ],
+        [
+          "betclic",
+          "lvbet"
+        ]
+      ],
+      "assessment": "same player pair and day, 50-minute start-time difference, main-draw/qualification labels differ; review before event merge"
+    },
+    {
+      "players": [
+        "Robin Eldin",
+        "Brandon Perez"
+      ],
+      "event_ids": [
+        "b080478e-b2cd-4db2-b58d-06e89cb99068",
+        "0c57adcd-bd88-4bfa-91c1-7463d0a20340"
+      ],
+      "times_utc": [
+        "2026-12-06T16:40:00Z",
+        "2026-12-06T17:30:00Z"
+      ],
+      "tournaments": [
+        "m-atp-chall-la-pas-singiel",
+        "La Paz Challenger Kwalifikacje"
+      ],
+      "providers": [
+        [
+          "betfan",
+          "efortuna",
+          "lvbet",
+          "sts",
+          "superbet"
+        ],
+        [
+          "betclic"
+        ]
+      ],
+      "assessment": "same player pair and day, 50-minute start-time difference, main-draw/qualification labels differ; review before event merge"
+    },
+    {
+      "players": [
+        "Marat Sharipov",
+        "Spencer Johnson"
+      ],
+      "event_ids": [
+        "b0fc33b2-9c98-412e-aec4-3b3a1fd2a4be",
+        "cab47596-6ed8-442d-8977-73c4c41f2b2c"
+      ],
+      "times_utc": [
+        "2026-12-08T03:00:00Z",
+        "2026-12-08T03:00:00Z"
+      ],
+      "tournaments": [
+        "ATP Challenger Nonthaburi - korty twarde",
+        "Nonthaburi"
+      ],
+      "providers": [
+        [
+          "lvbet"
+        ],
+        [
+          "betfan",
+          "efortuna",
+          "sts",
+          "superbet"
+        ]
+      ],
+      "assessment": "same player pair, same opponent, same start time and tournament; high-confidence duplicate candidate"
+    },
+    {
+      "players": [
+        "Pavel Lagutin",
+        "Romain Faucon"
+      ],
+      "event_ids": [
+        "9ebc85b5-631c-46eb-b2e3-ea5d93fce03c",
+        "b384d2e2-8fa8-4826-8c94-3f26a273c194"
+      ],
+      "times_utc": [
+        "2026-12-07T10:00:00Z",
+        "2026-12-07T10:00:00Z"
+      ],
+      "tournaments": [
+        "Monastir 3 Challenger",
+        "m-atp-chall-monastir-singiel"
+      ],
+      "providers": [
+        [
+          "betclic"
+        ],
+        [
+          "betfan",
+          "efortuna",
+          "sts",
+          "superbet"
+        ]
+      ],
+      "assessment": "same player pair, same opponent, same start time and Monastir tournament; high-confidence duplicate candidate"
+    },
+    {
+      "players": [
+        "Leonardo Rossi",
+        "Lewie Lane"
+      ],
+      "event_ids": [
+        "ab602232-70e3-4c3f-b4f5-49f78f7f863f",
+        "ee86289e-cd1b-4ef1-a655-562d847e0e44"
+      ],
+      "times_utc": [
+        "2026-12-07T09:00:00Z",
+        "2026-12-08T09:00:00Z"
+      ],
+      "tournaments": [
+        "Kopenhaga",
+        "ATP Challenger Kopenhaga"
+      ],
+      "providers": [
+        [
+          "betfan",
+          "efortuna",
+          "sts",
+          "superbet"
+        ],
+        [
+          "lvbet"
+        ]
+      ],
+      "assessment": "same player pair and opponent, but dates differ by one day; possible stale schedule or separate fixture record, must not auto-merge"
+    }
+  ],
+  "safeguards": [
+    "Do not delete or merge event rows as part of player identity merge.",
+    "Before event merge, verify tournament edition, round, surface, draw position, scores/status and provider event mappings.",
+    "Preserve all provider_event_id mappings and odds history when a separately approved event merge is eventually performed.",
+    "A schedule difference of one day is an explicit manual-review blocker."
+  ],
+  "database_mutations": false
+}

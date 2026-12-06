@@ -1,0 +1,548 @@
+{
+  "generated_at": "2026-12-06",
+  "source": "Read-only SQL inspection of production Neon PREDYKTOR database; no data was modified.",
+  "rule": "exact_full_name_token_set_v1",
+  "summary": {
+    "candidate_groups": 19,
+    "profiles": 38,
+    "eligible_if_sql_preflight_passes": 19,
+    "identity_conflicts_found": 0,
+    "biographical_conflicts_found": 0,
+    "provider_id_collisions_found": 0,
+    "player_vs_self_event_conflicts_found": 0,
+    "composite_foreign_keys_to_tennis_players": 0,
+    "affected_event_rows": 22
+  },
+  "schema_preflight": {
+    "foreign_keys_to_tennis_players": 4,
+    "all_single_column": true,
+    "composite_foreign_keys": 0,
+    "unique_constraints_reviewed": [
+      "tennis_player_aliases(player_id,provider,normalized_alias,alias_type)",
+      "tennis_player_provider_ids(provider,provider_player_id)"
+    ],
+    "event_table_has_only_primary_key_on_id": true
+  },
+  "selection_rule": "Prefer any profile with a provider ID whose provider begins with predyktor_archive (legacy unscoped or tour-namespaced); otherwise retain the oldest profile by created_at then UUID.",
+  "groups": [
+    {
+      "token_signature": "andrea colombo",
+      "profiles": [
+        {
+          "name": "Colombo Andrea",
+          "id": "8cf46604-661e-4329-a381-2b4ee73090a1"
+        },
+        {
+          "name": "Andrea Colombo",
+          "id": "c60596d0-8d8e-4a03-8198-82c97413d619"
+        }
+      ],
+      "survivor": {
+        "name": "Andrea Colombo",
+        "id": "c60596d0-8d8e-4a03-8198-82c97413d619"
+      },
+      "duplicate": {
+        "name": "Colombo Andrea",
+        "id": "8cf46604-661e-4329-a381-2b4ee73090a1"
+      },
+      "affected_event_rows": 2,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "atharva sharma",
+      "profiles": [
+        {
+          "name": "Sharma Atharva",
+          "id": "9cfcbdb2-0f4f-448d-9b01-161c83b75159"
+        },
+        {
+          "name": "Atharva Sharma",
+          "id": "bc82dfdf-969b-4c5d-b3a7-e7815478d698"
+        }
+      ],
+      "survivor": {
+        "name": "Sharma Atharva",
+        "id": "9cfcbdb2-0f4f-448d-9b01-161c83b75159"
+      },
+      "duplicate": {
+        "name": "Atharva Sharma",
+        "id": "bc82dfdf-969b-4c5d-b3a7-e7815478d698"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "bax florent",
+      "profiles": [
+        {
+          "name": "Bax Florent",
+          "id": "4f4bdb60-665e-4855-b0fe-c4d09f4b279e"
+        },
+        {
+          "name": "Florent Bax",
+          "id": "82b12d0e-7e73-472b-bab0-0f4b8d258df2"
+        }
+      ],
+      "survivor": {
+        "name": "Florent Bax",
+        "id": "82b12d0e-7e73-472b-bab0-0f4b8d258df2"
+      },
+      "duplicate": {
+        "name": "Bax Florent",
+        "id": "4f4bdb60-665e-4855-b0fe-c4d09f4b279e"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "boogaard thijs",
+      "profiles": [
+        {
+          "name": "Boogaard Thijs",
+          "id": "9aeed23c-fddb-4a0d-b3eb-a36cd818724c"
+        },
+        {
+          "name": "Thijs Boogaard",
+          "id": "c06d2fc9-df36-46a1-ab8d-33e3d7bd27dc"
+        }
+      ],
+      "survivor": {
+        "name": "Thijs Boogaard",
+        "id": "c06d2fc9-df36-46a1-ab8d-33e3d7bd27dc"
+      },
+      "duplicate": {
+        "name": "Boogaard Thijs",
+        "id": "9aeed23c-fddb-4a0d-b3eb-a36cd818724c"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "brandon perez",
+      "profiles": [
+        {
+          "name": "Brandon Perez",
+          "id": "e8d2d4de-acc6-4f66-a6df-269474cf8f13"
+        },
+        {
+          "name": "Perez Brandon",
+          "id": "98082bf0-307f-4853-857d-e46131847444"
+        }
+      ],
+      "survivor": {
+        "name": "Brandon Perez",
+        "id": "e8d2d4de-acc6-4f66-a6df-269474cf8f13"
+      },
+      "duplicate": {
+        "name": "Perez Brandon",
+        "id": "98082bf0-307f-4853-857d-e46131847444"
+      },
+      "affected_event_rows": 2,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "castelnuovo luca",
+      "profiles": [
+        {
+          "name": "Castelnuovo Luca",
+          "id": "646f4815-344b-4fb7-93d5-d568c3ab4e3e"
+        },
+        {
+          "name": "Luca Castelnuovo",
+          "id": "47cade34-3887-4277-8db5-3e9f13a01990"
+        }
+      ],
+      "survivor": {
+        "name": "Luca Castelnuovo",
+        "id": "47cade34-3887-4277-8db5-3e9f13a01990"
+      },
+      "duplicate": {
+        "name": "Castelnuovo Luca",
+        "id": "646f4815-344b-4fb7-93d5-d568c3ab4e3e"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "chen cheng yan",
+      "profiles": [
+        {
+          "name": "Chen Yan Cheng",
+          "id": "4190dcef-0b1f-4fb8-beab-e7475ad8e65a"
+        },
+        {
+          "name": "Yan Cheng Chen",
+          "id": "8e4e5efb-2319-4353-8e0f-a6351f631152"
+        }
+      ],
+      "survivor": {
+        "name": "Chen Yan Cheng",
+        "id": "4190dcef-0b1f-4fb8-beab-e7475ad8e65a"
+      },
+      "duplicate": {
+        "name": "Yan Cheng Chen",
+        "id": "8e4e5efb-2319-4353-8e0f-a6351f631152"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "delage pierre",
+      "profiles": [
+        {
+          "name": "Delage Pierre",
+          "id": "a9a4cf52-89a8-4200-823a-bdf4e3c5c9bb"
+        },
+        {
+          "name": "Pierre Delage",
+          "id": "32ece5ca-eab3-48da-8596-e9137c675e8b"
+        }
+      ],
+      "survivor": {
+        "name": "Delage Pierre",
+        "id": "a9a4cf52-89a8-4200-823a-bdf4e3c5c9bb"
+      },
+      "duplicate": {
+        "name": "Pierre Delage",
+        "id": "32ece5ca-eab3-48da-8596-e9137c675e8b"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "hernandez luis ramirez sergio",
+      "profiles": [
+        {
+          "name": "Sergio Luis Hernandez Ramirez",
+          "id": "58fd6674-9ef4-4b31-9bd0-dc4e445fb491"
+        },
+        {
+          "name": "Hernandez Ramirez, Sergio Luis",
+          "id": "d5017d5a-d9f2-4b8d-a382-2a741bab0204"
+        }
+      ],
+      "survivor": {
+        "name": "Sergio Luis Hernandez Ramirez",
+        "id": "58fd6674-9ef4-4b31-9bd0-dc4e445fb491"
+      },
+      "duplicate": {
+        "name": "Hernandez Ramirez, Sergio Luis",
+        "id": "d5017d5a-d9f2-4b8d-a382-2a741bab0204"
+      },
+      "affected_event_rows": 0,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "johnson spencer",
+      "profiles": [
+        {
+          "name": "Spencer Johnson",
+          "id": "b268a087-4df9-4fab-b0c6-02337d0f17cf"
+        },
+        {
+          "name": "Johnson Spencer",
+          "id": "c9325965-1cb5-4454-a970-cfaed16c5f8c"
+        }
+      ],
+      "survivor": {
+        "name": "Spencer Johnson",
+        "id": "b268a087-4df9-4fab-b0c6-02337d0f17cf"
+      },
+      "duplicate": {
+        "name": "Johnson Spencer",
+        "id": "c9325965-1cb5-4454-a970-cfaed16c5f8c"
+      },
+      "affected_event_rows": 2,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "jones maximus",
+      "profiles": [
+        {
+          "name": "Jones Maximus",
+          "id": "b0b37573-6159-4654-9b69-4fb4dab4d345"
+        },
+        {
+          "name": "Maximus Jones",
+          "id": "62852cb2-af27-4112-a89a-7e0722c3826e"
+        }
+      ],
+      "survivor": {
+        "name": "Maximus Jones",
+        "id": "62852cb2-af27-4112-a89a-7e0722c3826e"
+      },
+      "duplicate": {
+        "name": "Jones Maximus",
+        "id": "b0b37573-6159-4654-9b69-4fb4dab4d345"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "jones miles",
+      "profiles": [
+        {
+          "name": "Miles Jones",
+          "id": "22d3ace5-836f-4491-ae55-a3f4e62d3f13"
+        },
+        {
+          "name": "Jones Miles",
+          "id": "abc502b5-ef49-4b51-8a6a-f3683a0a3f90"
+        }
+      ],
+      "survivor": {
+        "name": "Miles Jones",
+        "id": "22d3ace5-836f-4491-ae55-a3f4e62d3f13"
+      },
+      "duplicate": {
+        "name": "Jones Miles",
+        "id": "abc502b5-ef49-4b51-8a6a-f3683a0a3f90"
+      },
+      "affected_event_rows": 0,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "karan singh",
+      "profiles": [
+        {
+          "name": "Singh Karan",
+          "id": "760ce9e1-2381-4c78-a206-6782e8b37445"
+        },
+        {
+          "name": "Karan Singh",
+          "id": "d1326950-4802-4f4a-842a-5094f5b3574d"
+        }
+      ],
+      "survivor": {
+        "name": "Karan Singh",
+        "id": "d1326950-4802-4f4a-842a-5094f5b3574d"
+      },
+      "duplicate": {
+        "name": "Singh Karan",
+        "id": "760ce9e1-2381-4c78-a206-6782e8b37445"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "kasidit samrej",
+      "profiles": [
+        {
+          "name": "Samrej Kasidit",
+          "id": "27366274-f195-48d1-a897-7ef1b752ee54"
+        },
+        {
+          "name": "Kasidit Samrej",
+          "id": "da5b566b-ed44-4c53-b80e-ec6c76e554ad"
+        }
+      ],
+      "survivor": {
+        "name": "Kasidit Samrej",
+        "id": "da5b566b-ed44-4c53-b80e-ec6c76e554ad"
+      },
+      "duplicate": {
+        "name": "Samrej Kasidit",
+        "id": "27366274-f195-48d1-a897-7ef1b752ee54"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "koki matsuda",
+      "profiles": [
+        {
+          "name": "Matsuda Koki",
+          "id": "f0df00bd-591e-4d0d-8b5c-6319e6c2787c"
+        },
+        {
+          "name": "Koki Matsuda",
+          "id": "3a8857d6-acb7-4702-97ef-e7fd16145001"
+        }
+      ],
+      "survivor": {
+        "name": "Koki Matsuda",
+        "id": "3a8857d6-acb7-4702-97ef-e7fd16145001"
+      },
+      "duplicate": {
+        "name": "Matsuda Koki",
+        "id": "f0df00bd-591e-4d0d-8b5c-6319e6c2787c"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "lagutin pavel",
+      "profiles": [
+        {
+          "name": "Pavel Lagutin",
+          "id": "04c53d7a-07d4-4962-a16d-af43e1d68460"
+        },
+        {
+          "name": "Lagutin Pavel",
+          "id": "91664f9e-ae17-458a-9d49-4b09f8adc508"
+        }
+      ],
+      "survivor": {
+        "name": "Pavel Lagutin",
+        "id": "04c53d7a-07d4-4962-a16d-af43e1d68460"
+      },
+      "duplicate": {
+        "name": "Lagutin Pavel",
+        "id": "91664f9e-ae17-458a-9d49-4b09f8adc508"
+      },
+      "affected_event_rows": 2,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "leonardo rossi",
+      "profiles": [
+        {
+          "name": "Leonardo Rossi",
+          "id": "cee5bb11-0947-4209-9aef-f4be3d4bdb22"
+        },
+        {
+          "name": "Rossi Leonardo",
+          "id": "9de19b97-caac-4b86-9f9d-6523f1564ff9"
+        }
+      ],
+      "survivor": {
+        "name": "Leonardo Rossi",
+        "id": "cee5bb11-0947-4209-9aef-f4be3d4bdb22"
+      },
+      "duplicate": {
+        "name": "Rossi Leonardo",
+        "id": "9de19b97-caac-4b86-9f9d-6523f1564ff9"
+      },
+      "affected_event_rows": 2,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "malaszszak markus",
+      "profiles": [
+        {
+          "name": "Malaszszak Markus",
+          "id": "4191faf4-35df-4da9-b8f0-179005f3abe3"
+        },
+        {
+          "name": "Markus Malaszszak",
+          "id": "617bc21c-b1d2-400c-a1c7-53ddb8e00ff1"
+        }
+      ],
+      "survivor": {
+        "name": "Malaszszak Markus",
+        "id": "4191faf4-35df-4da9-b8f0-179005f3abe3"
+      },
+      "duplicate": {
+        "name": "Markus Malaszszak",
+        "id": "617bc21c-b1d2-400c-a1c7-53ddb8e00ff1"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    },
+    {
+      "token_signature": "uchiyama yasutaka",
+      "profiles": [
+        {
+          "name": "Uchiyama Yasutaka",
+          "id": "60c37e32-1bc7-4f59-ad17-11614c9d5384"
+        },
+        {
+          "name": "Yasutaka Uchiyama",
+          "id": "99c7c88a-4c4b-42e5-bf11-e5102366a188"
+        }
+      ],
+      "survivor": {
+        "name": "Uchiyama Yasutaka",
+        "id": "60c37e32-1bc7-4f59-ad17-11614c9d5384"
+      },
+      "duplicate": {
+        "name": "Yasutaka Uchiyama",
+        "id": "99c7c88a-4c4b-42e5-bf11-e5102366a188"
+      },
+      "affected_event_rows": 1,
+      "preflight_observed": {
+        "biographical_conflict": false,
+        "provider_id_collision": false,
+        "player_vs_self_event_conflict": false
+      }
+    }
+  ],
+  "limitations": [
+    "This is a candidate inventory, not a production merge execution.",
+    "The SQL merge function reruns all guards transactionally at execution time; a changed database state can block a candidate.",
+    "Affected event rows are reassigned to the survivor but not deduplicated by this player-identity merge. Duplicate provider event reconciliation remains a separate workflow.",
+    "No migration or production INSERT/UPDATE/DELETE was executed."
+  ]
+}

@@ -1,7 +1,8 @@
 import unittest
 from pathlib import Path
 
-from src.neon_events import is_full_player_name, select_first_odds
+from src.neon_events import classification_league, is_full_player_name, select_first_odds
+from src.pipeline import classify_match
 
 
 def outcome(outcome_id, name, first, current, *, status="OPEN", approved=True, raw=None):
@@ -76,6 +77,37 @@ def event_with_providers(providers):
         "player_b": "Carlos Alcaraz",
         "providers": providers,
     }
+
+
+
+
+class TournamentClassificationTests(unittest.TestCase):
+    def test_country_competition_label_uses_atp_challenger_tournament_name(self):
+        event = {
+            "competition_label": "Brazylia",
+            "tournament_name": "ATP Challenger Rio de Janeiro - korty ziemne",
+        }
+        league = classification_league(event)
+        self.assertIn("Brazylia", league)
+        self.assertIn("ATP Challenger", league)
+        self.assertEqual(
+            classify_match({"league": league, "home": "Player One", "away": "Player Two"}),
+            ("CHALLENGER", "ATP_CHALLENGER"),
+        )
+
+    def test_country_competition_label_uses_wta_tournament_name(self):
+        event = {
+            "competition_label": "Niemcy",
+            "tournament_name": "WTA 125 Karlsruhe",
+        }
+        self.assertEqual(
+            classify_match({
+                "league": classification_league(event),
+                "home": "Player One",
+                "away": "Player Two",
+            }),
+            ("WTA", "WTA_TOUR"),
+        )
 
 
 class FirstOddsSelectionTests(unittest.TestCase):

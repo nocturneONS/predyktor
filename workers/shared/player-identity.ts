@@ -15,6 +15,13 @@ export function normalizePlayerIdentityName(value: unknown): string {
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
+/** Complete, order-independent name identity. Repetitions are preserved; initials are rejected. */
+export function fullNameTokenSignature(value: unknown): string | null {
+  const tokens = normalizePlayerIdentityName(value).split(" ").filter(Boolean);
+  if (tokens.length < 2 || tokens.some((token) => token.length < 2)) return null;
+  return [...tokens].sort().join(" ");
+}
+
 export function initialSurnameKey(normalized: string): { initial: string; surname: string } | null {
   const parts = normalized.split(" ").filter(Boolean);
   if (parts.length < 2) return null;
@@ -128,6 +135,78 @@ export async function resolveCanonicalPlayer(
 
   let playerId: string | null = null;
   let staleProviderPlayerId: string | null = null;
+
+  // Permanent invariant: multiple active profiles with the same complete token
+  // multiset are reconciled before any provider ID or alias can select one at random.
+  // The database function performs the merge transactionally and blocks all
+  // biographical/provider/FK/self-match conflicts. If the migration is absent,
+  // keep prediction fail-closed and persist the candidates for review.
+  const tokenSignature = fullNameTokenSignature(normalized);
+  if (tokenSignature) {
+    const exactTokenProfiles = await client.query(
+      `SELECT p.id
+         FROM tennis_players p
+        WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+          AND ARRAY(
+            SELECT token
+              FROM unnest(string_to_array(p.normalized_name, ' ')) AS t(token)
+             ORDER BY token
+          ) = $1::text[]
+        ORDER BY p.created_at, p.id`,
+      [tokenSignature.split(" ")],
+    );
+    const exactTokenIds = [...new Set(exactTokenProfiles.rows.map((row: Row) => String(row.id)))];
+    if (exactTokenIds.length > 1) {
+      const mergeFunction = await client.query(
+        "SELECT to_regprocedure('public.merge_exact_name_player_duplicates(uuid[])') IS NOT NULL AS available",
+      );
+      if (!mergeFunction.rows[0]?.available) {
+        await client.query(
+          `INSERT INTO tennis_player_identity_review
+           (observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context)
+           SELECT $1,$2,$3,$4,$5::jsonb,$6::jsonb
+           WHERE NOT EXISTS (
+             SELECT 1 FROM tennis_player_identity_review
+              WHERE provider=$3 AND normalized_name=$2 AND status='pending'
+           )`,
+          [name, normalized, provider, input.providerPlayerId ?? null,
+            JSON.stringify(exactTokenIds), JSON.stringify({
+              ...(input.sourceContext ?? {}),
+              reason: "exact_full_name_duplicates_waiting_for_merge_guard_migration",
+              rule: "exact_full_name_token_set_v1",
+            })],
+        );
+        throw new Error(
+          `Refusing to create a provisional ${provider} player identity: exact full-name duplicate profiles require the merge-guard migration`,
+        );
+      }
+      const merged = await client.query(
+        "SELECT public.merge_exact_name_player_duplicates($1::uuid[]) AS player_id",
+        [exactTokenIds],
+      );
+      if (!merged.rows[0]?.player_id) {
+        await client.query(
+          `INSERT INTO tennis_player_identity_review
+           (observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context)
+           SELECT $1,$2,$3,$4,$5::jsonb,$6::jsonb
+           WHERE NOT EXISTS (
+             SELECT 1 FROM tennis_player_identity_review
+              WHERE provider=$3 AND normalized_name=$2 AND status='pending'
+           )`,
+          [name, normalized, provider, input.providerPlayerId ?? null,
+            JSON.stringify(exactTokenIds), JSON.stringify({
+              ...(input.sourceContext ?? {}),
+              reason: "exact_full_name_merge_preflight_blocked",
+              rule: "exact_full_name_token_set_v1",
+            })],
+        );
+        throw new Error(
+          `Refusing to create a provisional ${provider} player identity: exact full-name duplicate merge preflight was blocked`,
+        );
+      }
+      playerId = String(merged.rows[0].player_id);
+    }
+  }
   if (input.providerPlayerId) {
     const linked = await client.query(
       "SELECT pi.player_id,p.normalized_name FROM tennis_player_provider_ids pi JOIN tennis_players p ON p.id=pi.player_id " +
