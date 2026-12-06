@@ -59,6 +59,7 @@ describe("BETFAN payload normalization", () => {
     expect(isExcludedTournament("ATP Futures M15")).toBe(true);
     expect(isExcludedTournament("WTA Exhibition")).toBe(true);
     expect(isExcludedTournament("UTR Pro Series")).toBe(true);
+    expect(isExcludedTournament({ name: "ATP Futures M15" })).toBe(true);
     expect(isExcludedTournament("Australian Open")).toBe(false);
   });
   it("filters doubles and recognizes live flags", () => {
