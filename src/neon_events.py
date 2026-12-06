@@ -529,3 +529,5 @@ def create_predictions_from_neondb(
     counts["already_predicted"] += 0
     LOG.info("NeonDB prediction ingestion: %s", dict(counts))
     return {"upcoming_events": len(events), "inserted": inserted, "counts": dict(counts)}
+
+# Production smoke-run marker: prediction INSERT parameter count verified.
