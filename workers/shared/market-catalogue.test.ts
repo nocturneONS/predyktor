@@ -97,6 +97,7 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 1.8 }] })).toBeNull();
     expect(classifyApprovedMarket({ name: "Total Games", outcomes: [{ name: "Over", odds: 1.8 }, { name: "Under", odds: 2.1 }] })).toBeNull();
     expect(classifyApprovedMarket({ name: "Total Games", outcomes: [{ name: "Over 22.5", odds: 1.8 }, { name: "Under 23.5", odds: 2.1 }] })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Total Games", specifiers: { line: 0 }, outcomes: [{ name: "Over 22.5", odds: 1.8 }, { name: "Under 22.5", odds: 2.1 }] })).toBe("total_games");
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 1.49 }, { name: "Under", odds: 2.2 }] })).toBeNull();
     expect(classifyApprovedMarket({ ...base, outcomes: [{ name: "Over", odds: 2.2 }, { name: "Under", odds: 2.51 }] })).toBeNull();
     expect(classifyApprovedMarket({ ...base, outcomes: [
