@@ -116,7 +116,7 @@ function possibleCorrectScoreOutcomes(market: MarketLike, bestOf?: number): Mark
   const targets = bestOf === 3 ? [2] : bestOf === 5 ? [3] : [2, 3];
   return outcomes.filter((outcome) => {
     const label = String(outcome.name ?? outcome.outcome_name ?? outcome.outcomeName ?? outcome.longName ?? "");
-    const match = label.match(/(?:^|[^0-9])([0-3])\\s*[:\\-–]\\s*([0-3])(?:$|[^0-9])/);
+    const match = label.match(/(?:^|[^0-9])([0-3])\s*[:\-–]\s*([0-3])(?:$|[^0-9])/);
     if (!match) return false;
     const a = Number(match[1]);
     const b = Number(match[2]);
@@ -147,7 +147,7 @@ export function marketCatalogueOptionsForFixture(
   for (const candidate of candidates) {
     const parsed = Number(candidate);
     if (parsed === 3 || parsed === 5) return { ...options, bestOf: parsed };
-    const match = String(candidate ?? "").match(/(?:best\\s*of|bo)?\\s*(3|5)/i);
+    const match = String(candidate ?? "").match(/(?:best\s*of|bo)?\s*(3|5)/i);
     if (match) return { ...options, bestOf: Number(match[1]) as 3 | 5 };
   }
   return options;
