@@ -12,6 +12,7 @@ import {
   type LvbetMarket,
 } from "./normalization";
 import { syncFixtures } from "./sync";
+import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -290,6 +291,7 @@ async function runCycle(env: Env, hours: number, offset: number, limit: number) 
       markets_saved: result.markets_saved + Number(row.markets_saved ?? 0),
       outcomes_saved: result.outcomes_saved + Number(row.outcomes_saved ?? 0),
       odds_changed: result.odds_changed + Number(row.odds_changed ?? 0),
+      market_diagnostics: mergeMarketCatalogueSummaries([result.market_diagnostics, row.market_diagnostics]),
     }), { events_saved: 0, markets_saved: 0, outcomes_saved: 0, odds_changed: 0 });
     const result = {
       provider: "lvbet",
