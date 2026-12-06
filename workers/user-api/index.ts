@@ -170,9 +170,15 @@ export default {
       if (url.pathname === "/settings" && request.method === "PATCH") {
         const body = await readJson(request);
         if (!body) return errorResponse(request, env, 400, "invalid_body", "Invalid settings data");
-        const locale = body.locale === undefined ? "pl-PL" : body.locale;
-        const timezone = body.timezone === undefined ? "Europe/Warsaw" : body.timezone;
-        const notifications = body.email_notifications === undefined ? true : body.email_notifications;
+        const existing = await sql`
+          SELECT locale, timezone, email_notifications
+          FROM app_private.user_settings
+          WHERE auth_user_id = ${user.id}::uuid
+          LIMIT 1
+        `;
+        const locale = body.locale === undefined ? existing[0]?.locale : body.locale;
+        const timezone = body.timezone === undefined ? existing[0]?.timezone : body.timezone;
+        const notifications = body.email_notifications === undefined ? existing[0]?.email_notifications : body.email_notifications;
         if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean") {
           return errorResponse(request, env, 400, "invalid_settings", "Invalid settings data");
         }
