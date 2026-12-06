@@ -35,32 +35,17 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const categoryName = fixture.categoryId ? groupNames.get(fixture.categoryId) ?? null : null;
   const tournamentName = fixture.tournamentId ? groupNames.get(fixture.tournamentId) ?? null : null;
 
-  const existing = await client.query(
-    "SELECT event_id FROM tennis_event_provider_ids WHERE provider='lvbet' AND provider_event_id=$1",
-    [fixture.id],
-  );
-  let eventId: string;
-  if (existing.rowCount) {
-    eventId = String(existing.rows[0].event_id);
-  } else {
-    const candidates = await client.query(
-      `SELECT id FROM tennis_events WHERE player_a_id=$1 AND player_b_id=$2
-       AND scheduled_at BETWEEN $3::timestamptz-interval '12 hours' AND $3::timestamptz+interval '12 hours'
-       ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz))) LIMIT 2`,
-      [playerA, playerB, scheduledAt],
-    );
-    if (candidates.rowCount === 1) {
-      eventId = String(candidates.rows[0].id);
-    } else {
-      const created = await client.query(
-        `INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata)
-         VALUES($1,$2,$3,$4,$5,'scheduled',$6::jsonb) RETURNING id`,
-        [playerA, playerB, scheduledAt, tournamentName, categoryName,
-          JSON.stringify({ source: "lvbet", event_name: fixture.name })],
-      );
-      eventId = String(created.rows[0].id);
-    }
-  }
+  const { resolveOrCreateCanonicalEvent } = await import("../shared/canonical-event-db");
+  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+    provider: "lvbet",
+    providerEventId: String(fixture.id),
+    playerIds: [playerA, playerB],
+    scheduledAt,
+    tournamentName: tournamentName,
+    competitionLabel: categoryName,
+    sourcePayload: { fixture_name: fixture.name ?? null },
+  });
+  const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
     `INSERT INTO tennis_event_provider_ids
