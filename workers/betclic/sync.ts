@@ -102,8 +102,8 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
     scheduledAt,
-    tournamentName: fixture.competitionName,
-    competitionLabel: label,
+    tournamentName: fixture.competitionName ?? null,
+    competitionLabel: label ?? null,
     sourcePayload: { fixture_name: fixture.name ?? null },
   });
   const eventId = resolvedEvent.eventId;
