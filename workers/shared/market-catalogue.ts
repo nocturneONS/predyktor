@@ -169,7 +169,7 @@ export function marketCatalogueOptionsForFixture(
 
 function outcomeLineValue(outcome: MarketOutcomeLike): string | null {
   const label = String(outcome.name ?? outcome.outcome_name ?? outcome.outcomeName ?? outcome.longName ?? "");
-  const match = label.match(/(?:^|[^0-9])(\\d{1,2}\\.\\d+)(?:$|[^0-9])/);
+  const match = label.match(/(?:^|[^0-9])(\d{1,2}\.\d+)(?:$|[^0-9])/);
   return match?.[1] ?? null;
 }
 function totalGamesLineValue(market: MarketLike): string | null {
