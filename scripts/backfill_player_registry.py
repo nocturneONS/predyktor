@@ -308,7 +308,7 @@ def classify_archive_record(archive_id: str, item: dict, snapshot: dict) -> dict
         provisional = [
             p["id"] for p in snapshot["players"]
             if p.get("normalized_name") == normalized
-            and (p.get("metadata") or {}).get("source") == "predyktor_archive"
+            and (p.get("metadata") or {}).get("source") in ("predyktor_archive", f"predyktor_archive:{tour}")
             and str((p.get("metadata") or {}).get("provisional_identity", "")).lower() == "true"
         ]
         if provisional:
