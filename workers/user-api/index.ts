@@ -13,16 +13,20 @@ interface AuthUser {
   user_metadata?: { full_name?: string; name?: string };
 }
 
+type UserRole = "user" | "premium" | "admin";
+type UserStatus = "active" | "suspended" | "deleted";
+
 interface UserProfile {
   auth_user_id: string;
   email: string;
   display_name: string | null;
-  role: "user" | "premium" | "admin";
-  status: "active" | "suspended" | "deleted";
+  role: UserRole;
+  status: UserStatus;
 }
 
 const MAX_BODY_BYTES = 48 * 1024;
 const DEFAULT_ORIGINS = ["https://nocturneons.github.io"];
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function allowedOrigins(env: Env): Set<string> {
   const configured = (env.ALLOWED_ORIGINS ?? DEFAULT_ORIGINS.join(","))
@@ -71,7 +75,7 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
 
 async function authenticate(request: Request, env: Env): Promise<AuthUser | null> {
   const authorization = request.headers.get("Authorization") ?? "";
-  if (!/^Bearer\s+\S+$/i.test(authorization)) return null;
+  if (!/^Bearer\\s+\\S+$/i.test(authorization)) return null;
   if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error("auth_not_configured");
 
   const response = await fetch(new URL("/auth/v1/user", env.SUPABASE_URL), {
@@ -84,7 +88,7 @@ async function authenticate(request: Request, env: Env): Promise<AuthUser | null
   });
   if (!response.ok) return null;
   const user = await response.json() as AuthUser;
-  if (!user?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(user.id)) return null;
+  if (!user?.id || !UUID_PATTERN.test(user.id)) return null;
   return user;
 }
 
@@ -115,6 +119,14 @@ function validString(value: unknown, maxLength: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
 }
 
+function isRole(value: unknown): value is UserRole {
+  return value === "user" || value === "premium" || value === "admin";
+}
+
+function isStatus(value: unknown): value is UserStatus {
+  return value === "active" || value === "suspended" || value === "deleted";
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -129,7 +141,9 @@ export default {
       return json(request, env, { service: "predyktor-user-api", status: "ok" });
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
-    if (!["/me", "/settings", "/favorites", "/saved-predictions"].includes(url.pathname)) {
+
+    const isAdminUsersRoute = url.pathname === "/admin/users" || /^\\/admin\\/users\\/[0-9a-f-]{36}$/.test(url.pathname);
+    if (!["/me", "/settings", "/favorites", "/saved-predictions"].includes(url.pathname) && !isAdminUsersRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
 
@@ -139,6 +153,46 @@ export default {
       const profile = await loadProfile(user, env);
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
       const sql = neon(env.NEON_DATABASE_URL!);
+
+      if (url.pathname === "/admin/users") {
+        if (profile.role !== "admin") return errorResponse(request, env, 403, "admin_required", "Administrator access required");
+        if (request.method !== "GET") return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
+        const rows = await sql`
+          SELECT auth_user_id::text, email, display_name, role, status, created_at, updated_at
+          FROM app_private.user_profiles
+          ORDER BY created_at DESC
+          LIMIT 250
+        `;
+        return json(request, env, { users: rows });
+      }
+
+      if (url.pathname.startsWith("/admin/users/")) {
+        if (profile.role !== "admin") return errorResponse(request, env, 403, "admin_required", "Administrator access required");
+        if (request.method !== "PATCH") return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
+        const targetId = url.pathname.slice("/admin/users/".length);
+        if (!UUID_PATTERN.test(targetId)) return errorResponse(request, env, 400, "invalid_user_id", "Invalid user identifier");
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["role", "status"].includes(key))
+          || (body.role === undefined && body.status === undefined)
+          || (body.role !== undefined && !isRole(body.role))
+          || (body.status !== undefined && !isStatus(body.status))) {
+          return errorResponse(request, env, 400, "invalid_user_update", "Only valid role and status changes are allowed");
+        }
+        if (targetId.toLowerCase() === user.id.toLowerCase()
+          && ((body.role !== undefined && body.role !== "admin") || (body.status !== undefined && body.status !== "active"))) {
+          return errorResponse(request, env, 409, "self_lockout_prevented", "You cannot remove your own administrator access or suspend your own account");
+        }
+        const rows = await sql`
+          UPDATE app_private.user_profiles
+          SET role = COALESCE(${body.role ?? null}, role),
+              status = COALESCE(${body.status ?? null}, status),
+              updated_at = now()
+          WHERE auth_user_id = ${targetId}::uuid
+          RETURNING auth_user_id::text, email, display_name, role, status, created_at, updated_at
+        `;
+        if (!rows.length) return errorResponse(request, env, 404, "user_not_found", "User not found");
+        return json(request, env, { user: rows[0] });
+      }
 
       if (url.pathname === "/me" && request.method === "GET") {
         const settings = await sql`
@@ -152,8 +206,9 @@ export default {
 
       if (url.pathname === "/me" && request.method === "PATCH") {
         const body = await readJson(request);
-        if (!body || (body.display_name !== undefined && body.display_name !== null && typeof body.display_name !== "string")) {
-          return errorResponse(request, env, 400, "invalid_body", "Invalid profile data");
+        if (!body || Object.keys(body).some((key) => key !== "display_name")
+          || (body.display_name !== undefined && body.display_name !== null && typeof body.display_name !== "string")) {
+          return errorResponse(request, env, 400, "invalid_body", "Only display_name can be changed");
         }
         const displayName = body.display_name === undefined
           ? profile.display_name
@@ -169,7 +224,9 @@ export default {
 
       if (url.pathname === "/settings" && request.method === "PATCH") {
         const body = await readJson(request);
-        if (!body) return errorResponse(request, env, 400, "invalid_body", "Invalid settings data");
+        if (!body || Object.keys(body).some((key) => !["locale", "timezone", "email_notifications"].includes(key))) {
+          return errorResponse(request, env, 400, "invalid_body", "Invalid settings data");
+        }
         const existing = await sql`
           SELECT locale, timezone, email_notifications
           FROM app_private.user_settings
@@ -204,7 +261,8 @@ export default {
       }
       if (url.pathname === "/favorites" && request.method === "POST") {
         const body = await readJson(request);
-        if (!body || !["player", "match"].includes(String(body.entity_type)) || !validString(body.entity_key, 256)) {
+        if (!body || Object.keys(body).some((key) => !["entity_type", "entity_key"].includes(key))
+          || !["player", "match"].includes(String(body.entity_type)) || !validString(body.entity_key, 256)) {
           return errorResponse(request, env, 400, "invalid_favorite", "Invalid favorite data");
         }
         const rows = await sql`
@@ -243,7 +301,8 @@ export default {
       }
       if (url.pathname === "/saved-predictions" && request.method === "POST") {
         const body = await readJson(request);
-        if (!body || !validString(body.prediction_key, 180) || !validString(body.title, 180)
+        if (!body || Object.keys(body).some((key) => !["prediction_key", "title", "payload"].includes(key))
+          || !validString(body.prediction_key, 180) || !validString(body.title, 180)
           || !body.payload || typeof body.payload !== "object" || Array.isArray(body.payload)
           || JSON.stringify(body.payload).length > 32_000) {
           return errorResponse(request, env, 400, "invalid_prediction", "Invalid saved prediction");
