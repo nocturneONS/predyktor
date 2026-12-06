@@ -2,6 +2,7 @@ import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 
@@ -21,17 +22,17 @@ const UPSERT_MARKETS_SQL = [
   "WITH input AS (",
   "  SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(",
   "    provider_market_id text, market_type_id text, market_name text,",
-  "    market_type_name text, market_kind text, specifiers jsonb, raw_payload jsonb",
+  "    market_type_name text, market_kind text, approved_market_kind text, specifiers jsonb, raw_payload jsonb",
   "  )",
   "), upserted AS (",
   "  INSERT INTO tennis_event_markets",
-  "    (event_provider_id,provider_market_id,market_type_id,market_name,market_type_name,market_kind,specifiers,raw_payload,updated_at)",
-  "  SELECT $1,x.provider_market_id,x.market_type_id,x.market_name,x.market_type_name,x.market_kind,",
+  "    (event_provider_id,provider_market_id,market_type_id,market_name,market_type_name,market_kind,approved_market_kind,specifiers,raw_payload,updated_at)",
+  "  SELECT $1,x.provider_market_id,x.market_type_id,x.market_name,x.market_type_name,x.market_kind,x.approved_market_kind,",
   "         COALESCE(x.specifiers,'{}'::jsonb),COALESCE(x.raw_payload,'{}'::jsonb),now()",
   "  FROM input x",
   "  ON CONFLICT(event_provider_id,provider_market_id) DO UPDATE SET",
   "    market_type_id=EXCLUDED.market_type_id,market_name=EXCLUDED.market_name,",
-  "    market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,",
+  "    market_type_name=EXCLUDED.market_type_name,market_kind=EXCLUDED.market_kind,approved_market_kind=EXCLUDED.approved_market_kind,",
   "    specifiers=EXCLUDED.specifiers,raw_payload=EXCLUDED.raw_payload,updated_at=now()",
   "  RETURNING id,provider_market_id",
   ")",
@@ -41,7 +42,7 @@ const UPSERT_MARKETS_SQL = [
 const UPSERT_OUTCOMES_SQL = [
   "WITH input AS (",
   "  SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(",
-  "    market_id bigint, provider_outcome_id text, outcome_name text, odds numeric,",
+  "    market_id bigint, approved_selection boolean, provider_outcome_id text, outcome_name text, odds numeric,",
   "    previous_odds numeric, display_status text, raw_payload jsonb",
   "  )",
   "), existing AS (",
@@ -51,12 +52,12 @@ const UPSERT_OUTCOMES_SQL = [
   "    ON o.market_id=i.market_id AND o.provider_outcome_id=i.provider_outcome_id",
   "), upserted AS (",
   "  INSERT INTO tennis_event_outcomes",
-  "    (market_id,provider_outcome_id,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)",
-  "  SELECT market_id,provider_outcome_id,outcome_name,odds,previous_odds,display_status,",
+  "    (market_id,provider_outcome_id,approved_selection,outcome_name,odds,previous_odds,display_status,raw_payload,updated_at)",
+  "  SELECT market_id,provider_outcome_id,approved_selection,outcome_name,odds,previous_odds,display_status,",
   "         COALESCE(raw_payload,'{}'::jsonb),now()",
   "  FROM input",
   "  ON CONFLICT(market_id,provider_outcome_id) DO UPDATE SET",
-  "    outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,",
+  "    approved_selection=EXCLUDED.approved_selection,outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,",
   "    display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()",
   "  RETURNING id,market_id,provider_outcome_id,odds",
   "), changed AS (",
@@ -74,11 +75,15 @@ export async function syncFixture(
   client: Client,
   fixture: SuperbetFixture,
   markets: SuperbetMarket[],
+  options: MarketCatalogueOptions = {},
 ): Promise<Row> {
   if (!fixture?.id || fixture.participants.length !== 2) {
     throw new Error("Only two-participant Superbet singles fixtures are supported");
   }
   const scheduledAt = new Date(fixture.startDatetime);
+const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
+const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("Superbet fixture has invalid date");
 
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
@@ -124,6 +129,7 @@ export async function syncFixture(
     [eventId, fixture.id, fixture.categoryId, fixture.tournamentId, JSON.stringify(fixture.raw)],
   );
   const providerEventId = String(providerEvent.rows[0].id);
+  await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
 
   await client.query(
     "UPDATE tennis_events SET scheduled_at=$1,tournament_name=COALESCE($2,tournament_name)," +
@@ -131,14 +137,17 @@ export async function syncFixture(
     [scheduledAt, fixture.tournamentName, fixture.categoryName, eventId],
   );
 
+  await client.query("UPDATE tennis_event_markets SET approved_market_kind=NULL WHERE event_provider_id=$1", [providerEventId]);
+
   const marketRows = markets.map((market) => ({
     provider_market_id: market.id,
     market_type_id: market.marketTypeId,
     market_name: market.name,
     market_type_name: market.label,
     market_kind: market.kind,
+    approved_market_kind: classifyApprovedMarket(market, fixtureOptions),
     specifiers: market.specifiers,
-    raw_payload: market.raw,
+    raw_payload: marketStoragePayload(market),
   }));
   const savedMarkets = marketRows.length
     ? await client.query(UPSERT_MARKETS_SQL, [providerEventId, JSON.stringify(marketRows)])
@@ -154,6 +163,7 @@ export async function syncFixture(
     for (const outcome of market.outcomes) {
       outcomeRows.push({
         market_id: marketId,
+        approved_selection: true,
         provider_outcome_id: outcome.id,
         outcome_name: outcome.name,
         odds: outcome.odds !== null && outcome.odds > 1 ? outcome.odds : null,
@@ -175,6 +185,8 @@ export async function syncFixture(
     provider: "superbet",
     provider_event_id: fixture.id,
     event_id: eventId,
+    market_diagnostics: marketDiagnostics,
+
     markets_saved: marketRows.length,
     outcomes_saved: uniqueOutcomes.length,
     odds_changed: Number(history.rowCount ?? 0),
@@ -185,18 +197,19 @@ export async function syncFixtures(
   client: Client,
   fixtures: Array<{ fixture: SuperbetFixture; markets: SuperbetMarket[] }>,
   lockKey?: readonly [number, number],
+  options: MarketCatalogueOptions = {},
 ): Promise<Row[]> {
   const results: Row[] = [];
   for (const item of fixtures) {
     if (lockKey) {
-      const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, item.fixture, item.markets));
+      const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, item.fixture, item.markets, options));
       if (!locked.locked) throw new Error("sync_lock_busy");
       results.push(locked.value as Row);
       continue;
     }
     await client.query("BEGIN");
     try {
-      results.push(await syncFixture(client, item.fixture, item.markets));
+      results.push(await syncFixture(client, item.fixture, item.markets, options));
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");

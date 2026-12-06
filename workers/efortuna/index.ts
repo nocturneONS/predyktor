@@ -1,5 +1,7 @@
 import { Client } from "pg";
-import { syncFixtures } from "./sync";
+import { startDate, syncFixtures } from "./sync";
+import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -7,6 +9,8 @@ interface Env {
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 const API = "https://api.efortuna.pl";
@@ -86,20 +90,46 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
   }
 }
 
+export function isFuturePrematchFixture(fixture: Record<string, any>, now = Date.now()): boolean {
+  try {
+    const start = startDate(fixture.startDatetime).getTime();
+    return Number.isFinite(start) && start > now && start <= now + 168 * 60 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+
+export function isSinglesFixture(fixture: Record<string, any>): boolean {
+  const participants = Array.isArray(fixture.participants) ? fixture.participants : [];
+  const participantNames = participants.map((participant: any) => typeof participant === "string"
+    ? participant
+    : String(participant?.participantName ?? participant?.name ?? participant?.displayName ?? participant?.title ?? ""));
+  return participants.length === 2
+    && participantNames.every((name: string) => name.trim().length > 0)
+    && !String(fixture.name ?? "").includes("/")
+    && !participantNames.some((name: string) => name.includes("/"));
+}
+
 async function discover(env: Env, timeFilters: string[]) {
   const fixtures = new Map<string, any>();
   const stats = {
     catalogues: 0, tournamentsSeen: 0, tournamentsQueried: 0,
     tournamentsWithoutMatchFeature: 0, tournamentsMissingFilterMetadata: 0,
     tournamentsFilterMismatch: 0, tournamentsMissingId: 0, doublesTournamentsSkipped: 0,
-    fixturesSeen: 0, fixturesSkipped: 0,
+    fixturesSeen: 0, fixturesSkipped: 0, startedOrPastSkipped: 0,
     categories: Object.fromEntries([...CATEGORIES].map((category) => [category, {
       tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0,
     }])),
     by_filter: {} as Record<string, { tournaments_seen: number; tournaments_queried: number; fixtures_seen: number; fixtures_eligible: number }>,
   };
 
-  for (const filter of timeFilters) {
+  const pendingFilters = [...new Set(timeFilters)];
+  const processedFilters = new Set<string>();
+  while (pendingFilters.length) {
+    const filter = pendingFilters.shift()!;
+    if (processedFilters.has(filter)) continue;
+    processedFilters.add(filter);
+    if (processedFilters.size > 32) throw new Error("eFortuna advertised more than 32 time filters; refusing an unbounded discovery run");
     const filterStats = { tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0 };
     const catalogue = await providerJson(env,
       `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
@@ -107,6 +137,10 @@ async function discover(env: Env, timeFilters: string[]) {
     );
     stats.catalogues++;
     for (const tournament of catalogue.tournaments ?? []) {
+      for (const advertisedFilter of Array.isArray(tournament.filters) ? tournament.filters : []) {
+        const candidate = String(advertisedFilter ?? "").trim();
+        if (candidate && !processedFilters.has(candidate) && !pendingFilters.includes(candidate)) pendingFilters.push(candidate);
+      }
       stats.tournamentsSeen++;
       filterStats.tournaments_seen++;
       const category = String(tournament.categorySeoName ?? "").toLowerCase();
@@ -137,10 +171,13 @@ async function discover(env: Env, timeFilters: string[]) {
         stats.fixturesSeen++;
         filterStats.fixtures_seen++;
         stats.categories[category].fixtures_seen++;
-        const participants = fixture.participants ?? [];
-        const fixtureName = String(fixture.name ?? "");
         if (!fixture.id || fixture.kind !== "PREMATCH" || fixture.status !== "ACTIVE" ||
-            fixture.hasMarkets !== true || participants.length !== 2 || fixtureName.includes("/")) {
+            !isSinglesFixture(fixture)) {
+          stats.fixturesSkipped++;
+          continue;
+        }
+        if (!isFuturePrematchFixture(fixture)) {
+          stats.startedOrPastSkipped++;
           stats.fixturesSkipped++;
           continue;
         }
@@ -213,17 +250,16 @@ async function syncBatch(env: Env, fixtures: any[]) {
   const marketsByFixture = new Map<string, any[]>();
   const stats = { requested: fixtures.length, fetched: 0, without_markets: 0, failed: 0, markets: 0, outcomes: 0 };
   const errors: Array<{ fixture_id: string; error: string }> = [];
+  let writeErrors = 0;
 
   for (const fixture of fixtures) {
     const fixtureId = String(fixture.id);
     try {
-      const markets = await fetchMarkets(env,fixtureId);
+      const markets = await fetchMarkets(env, fixtureId);
       stats.fetched++;
-      if (!markets.length) {
-        stats.without_markets++;
-        continue;
-      }
+      // Persist the fixture even when the bookmaker currently has no approved markets.
       marketsByFixture.set(fixtureId, markets);
+      if (!markets.length) stats.without_markets++;
       stats.markets += markets.length;
       stats.outcomes += markets.reduce((total, market) => total + (market.outcomes?.length ?? 0), 0);
     } catch (error) {
@@ -231,20 +267,21 @@ async function syncBatch(env: Env, fixtures: any[]) {
       const message = error instanceof Error ? error.message : String(error);
       errors.push({ fixture_id: fixtureId, error: message });
       console.error(JSON.stringify({ event: "efortuna_batch_market_failed", fixture_id: fixtureId, error: message }));
-      if (/HTTP (403|429)/.test(message)) throw error;
+      // A market endpoint failure must not discard an otherwise eligible match.
+      marketsByFixture.set(fixtureId, []);
     }
   }
 
-  const fixturesToSync = fixtures.filter((fixture) => marketsByFixture.has(String(fixture.id)));
+  const fixturesToSync = fixtures;
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   const persisted: any[] = [];
   try {
     await client.connect();
     for (const fixture of fixturesToSync) {
       try {
-        persisted.push(...await syncFixtures(client, [fixture], marketsByFixture));
+        persisted.push(...await syncFixtures(client, [fixture], marketsByFixture, marketCatalogueOptionsFromEnv(env)));
       } catch (error) {
-        stats.failed++;
+        writeErrors++;
         const message = error instanceof Error ? error.message : String(error);
         errors.push({ fixture_id: String(fixture.id), error: message });
         console.error(JSON.stringify({ event: "efortuna_fixture_persist_failed", fixture_id: String(fixture.id), error: message }));
@@ -266,6 +303,8 @@ async function syncBatch(env: Env, fixtures: any[]) {
     batch: { requested: fixtures.length, selected_for_sync: fixturesToSync.length },
     market_fetch: stats,
     persistence,
+    market_diagnostics: mergeMarketCatalogueSummaries(persisted.map((row) => row.market_diagnostics)),
+    write_errors: writeErrors,
     errors,
     elapsed_ms: Date.now() - started,
   };
@@ -352,7 +391,7 @@ export default {
         for (const fixture of fixtures) {
           if (!fixture || !/^ufo:mtch:[A-Za-z0-9-]+$/.test(String(fixture.id ?? "")) ||
               !Array.isArray(fixture.participants) || fixture.participants.length !== 2 ||
-              !fixture.startDatetime) {
+              !isFuturePrematchFixture(fixture)) {
             return json({ error: "invalid_fixture_payload", fixture_id: fixture?.id ?? null }, 400);
           }
         }

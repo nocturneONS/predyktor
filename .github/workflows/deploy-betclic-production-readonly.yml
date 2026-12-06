@@ -43,22 +43,22 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
           npx wrangler deploy --config wrangler.betclic.production.toml
-      - name: Verify production read-only gates and 48-hour discovery
+      - name: Verify production read-only gates and seven-day discovery
         run: |
           set -euo pipefail
           URL="https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev"
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/health" | tee /tmp/betclic-prod-health.json
           jq -e '.service == "predyktor-betclic-ingest" and .provider == "betclic" and .write_enabled == false and .enabled == false and .database_configured == true and .sync_token_configured == false' /tmp/betclic-prod-health.json
-          curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" | tee /tmp/betclic-prod-discover.json
+          curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/discover?horizon_hours=168" | tee /tmp/betclic-prod-discover.json
           jq -e '.provider == "betclic" and (.events | type == "array") and (.events | length <= 5)' /tmp/betclic-prod-discover.json
           COUNT="$(jq '.events | length' /tmp/betclic-prod-discover.json)"
-          echo "Betclic PL production read-only discovery: $COUNT upcoming fixtures in the 48-hour window"
+          echo "Betclic PL production read-only discovery: $COUNT upcoming fixtures in the seven-day window"
           if [ "$COUNT" -gt 0 ]; then
             EVENT_ID="$(jq -r '.events[0].event_id' /tmp/betclic-prod-discover.json)"
             curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/preview?event_id=$EVENT_ID" | tee /tmp/betclic-prod-preview.json
             jq -e '.provider == "betclic" and .preview_only == true and .writes_performed == false and (.events | length == 1) and (.events[0].merged_market_count > 0) and (.events[0].merged_outcome_count > 0) and ([.events[0].market_queries[] | select(.error != null)] | length == 0)' /tmp/betclic-prod-preview.json
           else
-            echo "No upcoming prematch fixture in the strict 48-hour window; no production write will be attempted."
+            echo "No upcoming prematch fixture in the strict seven-day window; no production write will be attempted."
           fi
           SYNC_STATUS="$(curl -sS -o /tmp/betclic-prod-sync-disabled.json -w "%{http_code}" -X POST -H "content-type: application/json" --data '{"event_ids":["12345678"]}' "$URL/sync")"
           test "$SYNC_STATUS" = "403"

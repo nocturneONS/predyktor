@@ -12,12 +12,16 @@ import {
   type LvbetMarket,
 } from "./normalization";
 import { syncFixtures } from "./sync";
+import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 const API = "https://offer.lvbet.pl";
@@ -108,9 +112,9 @@ async function providerJson(path: string, stage: string): Promise<any> {
 }
 
 function horizonHours(value: string | null): number {
-  if (value === null) return 48;
+  if (value === null) return 168;
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 72) throw new Error("horizon_hours must be an integer from 1 to 72");
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 168) throw new Error("horizon_hours must be an integer from 1 to 168");
   return parsed;
 }
 
@@ -162,9 +166,9 @@ async function discoverFixtures(hours: number, diagnosticNames: string[] = []) {
       continue;
     }
     if (Number(raw.state?.markets_count ?? 0) <= 0) {
+      // The match remains eligible; a missing market catalogue is not a match filter.
       withoutMarkets++;
       rejectionReasons.without_markets = (rejectionReasons.without_markets ?? 0) + 1;
-      continue;
     }
     fixtures.push(fixture);
   }
@@ -235,7 +239,8 @@ async function fetchAllMarkets(fixtures: LvbetFixture[], limit = fixtures.length
       const message = error instanceof Error ? error.message : String(error);
       errors.push({ match_id: fixture.id, error: message });
       console.error(JSON.stringify({ event: "lvbet_market_fetch_failed", match_id: fixture.id, error: message }));
-      if (/LVBet HTTP (403|429)/.test(message)) throw error;
+      // Keep the eligible fixture in the persistence batch if market retrieval fails.
+      marketsByFixture.set(fixture.id, []);
     }
   }
   return { marketsByFixture, stats, errors };
@@ -271,13 +276,13 @@ async function runCycle(env: Env, hours: number, offset: number, limit: number) 
   }
   const groupNames = discovered.groupNames;
   const marketResult = await fetchAllMarkets(batchFixtures);
-  const fixturesToSync = batchFixtures.filter((fixture) => marketResult.marketsByFixture.has(fixture.id));
+  const fixturesToSync = batchFixtures;
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
     await client.connect();
     let synced: Awaited<ReturnType<typeof syncFixtures>>;
     try {
-      synced = await syncFixtures(client, fixturesToSync, marketResult.marketsByFixture, groupNames, [20261204, 42]);
+      synced = await syncFixtures(client, fixturesToSync, marketResult.marketsByFixture, groupNames, [20261204, 42], marketCatalogueOptionsFromEnv(env));
     } catch (error) {
       if (error instanceof Error && error.message === "sync_lock_busy") {
         return { skipped: "another_lvbet_sync_is_running", discovery: discovered.stats, markets: marketResult.stats };
@@ -296,6 +301,7 @@ async function runCycle(env: Env, hours: number, offset: number, limit: number) 
       batch: { offset, limit, total_fixtures: discovered.fixtures.length, selected: batchFixtures.length },
       market_fetch: marketResult.stats,
       persistence: totals,
+      market_diagnostics: mergeMarketCatalogueSummaries(synced.map((row) => row.market_diagnostics)),
       market_fetch_errors: marketResult.errors.length,
       elapsed_ms: Date.now() - started,
     };
@@ -338,6 +344,8 @@ export default {
           fixtures: result.fixtures.map((fixture) => ({
             match_id: fixture.id, date: fixture.startDatetime, home: fixture.home, away: fixture.away,
             category_id: fixture.categoryId, tournament_id: fixture.tournamentId,
+            category_name: result.groupNames.get(fixture.categoryId ?? "") ?? null,
+            tournament_name: result.groupNames.get(fixture.tournamentId ?? "") ?? null,
             markets_count: Number(fixture.raw.state?.markets_count ?? 0),
           })) });
       }
