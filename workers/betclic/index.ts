@@ -10,6 +10,7 @@ import {
   type BetclicMarketQueryResult,
 } from "./normalization";
 import { syncFixtures } from "./sync";
+import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 
 interface Env extends BetclicEnv {
   HYPERDRIVE?: { connectionString: string };
@@ -251,6 +252,7 @@ export default {
           markets_saved: results.reduce((sum, item) => sum + Number(item.markets_saved || 0), 0),
           outcomes_saved: results.reduce((sum, item) => sum + Number(item.outcomes_saved || 0), 0),
           odds_changed: results.reduce((sum, item) => sum + Number(item.odds_changed || 0), 0),
+          market_diagnostics: mergeMarketCatalogueSummaries(results.map((item) => item.market_diagnostics)),
           results,
           prediction_tables_touched: false,
         });
