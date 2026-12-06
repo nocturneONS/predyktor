@@ -14,6 +14,8 @@ describe("Betclic fixture persistence", () => {
   it("classifies WTA 125 by its WTA category instead of any occurrence of 125", () => {
     expect(competitionLabel("WTA 125 Angers")).toBe("WTA_125");
     expect(competitionLabel("WTA-125X")).toBe("WTA_125");
+    expect(competitionLabel("WTA 125-X")).toBe("WTA_125");
+    expect(competitionLabel("WTA-125-X")).toBe("WTA_125");
     expect(competitionLabel("ATP Challenger 125")).toBe("CHALLENGER");
     expect(competitionLabel("ATP 125")).toBe("ATP");
   });
