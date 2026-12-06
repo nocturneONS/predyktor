@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 
@@ -235,7 +236,7 @@ export async function resolveCanonicalPlayer(
       );
       const scores = new Map<string, number>();
       for (const row of contextualRows.rows as Row[]) {
-        if (row.tournament_name && !tournamentCompatibleForPlayerContext(input.tournamentName, String(row.tournament_name))) continue;
+        if (row.tournament_name && !tournamentCompatible(input.tournamentName, String(row.tournament_name))) continue;
         if (input.competitionLabel && row.competition_label && !sameTourFamily(input.competitionLabel, String(row.competition_label))) continue;
         const id = String(row.player_id);
         const score = contextualPlayerNameScore(normalized, String(row.normalized_name ?? ""));
