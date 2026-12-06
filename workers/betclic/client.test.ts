@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectPagedMatches, decompressGrpcFrames, readGrpcResponse } from "./client";
+import { collectPagedMatches, decompressGrpcFrames, discoverMatches, readGrpcResponse } from "./client";
 import { decodeProtobuf, encodeFieldString, grpcFrame, tryDecodeString } from "./protobuf";
 
 describe("Betclic streaming gRPC-Web reader", () => {
@@ -32,6 +32,13 @@ describe("Betclic streaming gRPC-Web reader", () => {
     expect(frames).toHaveLength(1);
     expect(tryDecodeString(decodeProtobuf(frames[0].data).get(1)?.[0])).toBe("initial snapshot");
     expect(cancelled).toBe(true);
+  });
+});
+
+describe("Betclic discovery horizon", () => {
+  it("rejects horizons above the seven-day maximum before making provider requests", async () => {
+    const env = { EGRESS: { fetch: async () => { throw new Error("must not fetch"); } } };
+    await expect(discoverMatches(env, 169)).rejects.toThrow("horizon_hours must be an integer from 1 to 168");
   });
 });
 
