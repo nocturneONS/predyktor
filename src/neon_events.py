@@ -426,7 +426,7 @@ def create_predictions_from_neondb(
                 (
                     event_id, tour, level, league, event.get("tournament_name") or league, kickoff,
                     result["player_a"], result["player_b"], result["player_a_id"], result["player_b_id"],
-                    surface, result.get("round"), best_of, result["odds_a"], result["odds_b"],
+                    surface, event.get("round_name"), best_of, result["odds_a"], result["odds_b"],
                     result["model_probability_a"], result["model_probability_b"],
                     result["market_probability_a"], result["market_probability_b"],
                     result["edge_a"], result["edge_b"], model_fav, market_fav,
