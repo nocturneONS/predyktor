@@ -48,10 +48,10 @@ export async function resolveCanonicalEventByExternalId(
        AND COALESCE(e.status,'scheduled')='scheduled'`,
     [input.provider, externalEventId, input.scheduledAt],
   );
-  if (candidates.rowCount > 1) {
+  if (candidates.rows.length > 1) {
     throw new Error("canonical_event_external_id_ambiguous: multiple events share the same external event ID");
   }
-  if (!candidates.rowCount) return null;
+  if (!candidates.rows.length) return null;
 
   const candidate = candidates.rows[0];
   const eventId = String(candidate.id);
