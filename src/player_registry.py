@@ -115,6 +115,19 @@ def upsert_player(
     if not display_name or not normalized or not provider:
         return None
 
+    # Transaction-scoped lock shared by every token rotation so concurrent
+    # providers cannot create "First Last" and "Last First" as separate players.
+    name_parts = normalized.split()
+    lock_keys = sorted({
+        " ".join(name_parts[index:] + name_parts[:index])
+        for index in range(len(name_parts))
+    })
+    for lock_key in lock_keys:
+        cur.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+            ("canonical-player-resolution", lock_key),
+        )
+
     existing_id = None
     if provider_player_id:
         cur.execute(
@@ -191,6 +204,26 @@ def upsert_player(
         row = cur.fetchone()
         if row:
             player_id = str(row["id"])
+
+    if not player_id and any(len(part) == 1 for part in normalized.split()):
+        # Abbreviated provider names are not canonical identities. Keep them
+        # reviewable, but never let them create a second player/event.
+        cur.execute(
+            """SELECT id FROM tennis_player_identity_review
+               WHERE provider=%s AND normalized_name=%s AND status='pending'
+               LIMIT 1""",
+            (provider, normalized),
+        )
+        if not cur.fetchone():
+            cur.execute(
+                """INSERT INTO tennis_player_identity_review
+                   (observed_name, normalized_name, provider, provider_player_id,
+                    candidate_player_ids, source_context)
+                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                (display_name, normalized, provider, provider_player_id,
+                 Jsonb(candidates), Jsonb({**(metadata or {}), "reason": "abbreviated_name_unresolved"})),
+            )
+        return None
 
     if not player_id:
         cur.execute(
