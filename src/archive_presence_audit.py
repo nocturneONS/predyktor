@@ -145,7 +145,7 @@ def scan_archive_csvs(root: Path, folders: Iterable[str] = ARCHIVE_FOLDERS) -> d
 def audit_player_presence(
     scan: dict, names: Iterable[str], tours: Iterable[str] | None = None
 ) -> dict:
-    """Find exact normalized or exact full-token-order occurrences; never fuzzy-match."""
+    """Find exact occurrences and fuzzy review candidates; never auto-link fuzzy hits."""
     allowed_tours = set(tours or ())
     names = list(names)
     normalized_names = {normalize_archive_name(name) for name in names if name}
@@ -200,14 +200,27 @@ def audit_player_presence(
                 # review candidates. It never grants an identity link.
                 if score >= 0.72:
                     key = (tour, archive_name)
+                    matched_records = scan.get("records_by_tour_name", {}).get(
+                        (tour, archive_name), []
+                    )
                     candidate = {
                         "tour": tour,
                         "archive_name": record["raw_name"],
                         "normalized_name": archive_name,
-                        "archive_player_id": record["archive_player_id"],
-                        "archive_identity_key": record["archive_identity_key"],
-                        "source_file": record["source_file"],
-                        "row_number": record["row_number"],
+                        "archive_player_ids": sorted({
+                            item["archive_player_id"] for item in matched_records
+                            if item.get("archive_player_id")
+                        }),
+                        "archive_identity_keys": sorted({
+                            item["archive_identity_key"] for item in matched_records
+                            if item.get("archive_identity_key")
+                        }),
+                        "occurrences": [{
+                            "archive_player_id": item["archive_player_id"],
+                            "source_file": item["source_file"],
+                            "row_number": item["row_number"],
+                            "side": item["side"],
+                        } for item in matched_records[:10]],
                         "score": round(score, 4),
                     }
                     previous = best_by_name.get(key)
@@ -236,12 +249,22 @@ def audit_player_presence(
         "searchable_name_signals": sorted(target_signatures),
         "candidate_archive_ids": sorted({
             item["archive_player_id"]
-            for item in [*evidence, *candidate_matches]
+            for item in evidence
             if item.get("archive_player_id")
+        } | {
+            archive_id
+            for candidate in candidate_matches
+            for archive_id in candidate.get("archive_player_ids", [])
+        }
         }),
         "candidate_archive_keys": sorted({
             item["archive_identity_key"]
-            for item in [*evidence, *candidate_matches]
+            for item in evidence
             if item.get("archive_identity_key")
+        } | {
+            archive_key
+            for candidate in candidate_matches
+            for archive_key in candidate.get("archive_identity_keys", [])
+        }
         }),
     }
