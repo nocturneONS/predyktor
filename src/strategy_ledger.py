@@ -66,17 +66,15 @@ def _strategy_quotes(row: dict) -> dict:
 
     # Hera always uses the current price of the exact main-market outcome
     # selected for this prediction. Its bookmaker/outcome IDs are immutable.
-    winner_price = row.get("current_odds_a") if model_side == "A" else row.get("current_odds_b")
-    winner_quote = _decimal(winner_price)
-    if winner_quote is not None and winner_quote > 1:
-        updated_at = row.get("current_odds_updated_at")
-        quotes["hera"] = {
-            "odds": float(winner_quote),
-            "source": row.get("odds_bookmaker"),
-            "updated_at": updated_at.isoformat() if hasattr(updated_at, "isoformat") else updated_at,
-            "market": "match_winner",
-            "selection": f"{favorite_name} to win",
-        }
+    winner_outcome = {
+        "odds": row.get("current_odds_a") if model_side == "A" else row.get("current_odds_b"),
+        "display_status": row.get("current_status_a") if model_side == "A" else row.get("current_status_b"),
+        "approved_selection": row.get("current_approved_a") if model_side == "A" else row.get("current_approved_b"),
+        "updated_at": row.get("current_odds_updated_at"),
+    }
+    winner_quote = _quote(winner_outcome, row, "match_winner", f"{favorite_name} to win")
+    if winner_quote:
+        quotes["hera"] = winner_quote
 
     markets = row.get("strategy_markets") or []
     hades_candidates = []
@@ -194,6 +192,8 @@ def export_strategy_data(conn, mto_alerts: dict[str, int] | None = None) -> dict
                       p.best_of, p.source_payload->>'odds_bookmaker' AS odds_bookmaker,
                       p.source_payload->>'provider_home_player_name' AS provider_home_player_name,
                       oa.odds AS current_odds_a, ob.odds AS current_odds_b,
+                      oa.display_status AS current_status_a, ob.display_status AS current_status_b,
+                      oa.approved_selection AS current_approved_a, ob.approved_selection AS current_approved_b,
                       GREATEST(oa.updated_at, ob.updated_at) AS current_odds_updated_at,
                       sm.markets AS strategy_markets
                FROM predictions p
