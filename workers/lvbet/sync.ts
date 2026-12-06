@@ -41,8 +41,8 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
     scheduledAt,
-    tournamentName: tournamentName,
-    competitionLabel: categoryName,
+    tournamentName: tournamentName ?? null,
+    competitionLabel: categoryName ?? null,
     sourcePayload: { fixture_name: fixture.name ?? null },
   });
   const eventId = resolvedEvent.eventId;
