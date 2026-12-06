@@ -22,9 +22,15 @@ describe("cross-bookmaker event identity", () => {
   it("normalizes diacritics and punctuation", () => {
     expect(normalizeIdentityText("Jiří Lehečka")).toBe("jiri lehecka");
   });
-  it("handles given-name-first, surname-first and initials", () => {
-    expect(playerNameCompatible("Aidan McHugh", "McHugh A.")).toBe(true);
-    expect(playerNameCompatible("McHugh A.", "Aidan McHugh")).toBe(true);
+  it("handles given-name-first, surname-first and initials in either direction", () => {
+    for (const [a, b] of [
+      ["Aidan McHugh", "McHugh A."],
+      ["McHugh A.", "Aidan McHugh"],
+      ["A. McHugh", "Aidan McHugh"],
+      ["McHugh, Aidan", "Aidan McHugh"],
+      ["Aidan de Minaur", "de Minaur A."],
+    ]) expect(playerNameCompatible(a, b), `${a} vs ${b}`).toBe(true);
+    expect(playerNameCompatible("Aidan McHugh", "Andrew McHugh")).toBe(false);
     expect(splitPlayerName("de Minaur A.").fullTokens).toEqual(["de", "minaur"]);
   });
   it("tolerates provider tournament naming differences", () => {
@@ -52,5 +58,10 @@ describe("cross-bookmaker event identity", () => {
     expect(resolveFixtureAgainstEvents(fixture({
       participants: [{ name: "Aidan McHugh", playerId: "player-a" }, { name: "Other", playerId: "player-a" }],
     }), [event])).toMatchObject({ status: "unmatched", reason: "duplicate_participant_identity" });
+  });
+  it("requires at least one resolved player identity", () => {
+    expect(resolveFixtureAgainstEvents(fixture({
+      participants: [{ name: "Aidan McHugh" }, { name: "Filip Moroni" }],
+    }), [event])).toMatchObject({ status: "unmatched", reason: "no_confirmed_player_identity" });
   });
 });
