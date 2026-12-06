@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
 
 describe("approved odds market catalogue", () => {
   it("keeps match winner and correct score markets", () => {
@@ -9,8 +9,9 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ name: "To Win" })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "Game Winner" })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "Dokładny wynik" })).toBeNull();
-    expect(classifyApprovedMarket({ name: "Dokładny wynik meczu" })).toBe("correct_score");
-    expect(classifyApprovedMarket({ name: "Wynik w setach", kind: "correct_score" })).toBe("correct_score");
+    expect(classifyApprovedMarket({ name: "Dokładny wynik meczu", outcomes: [{ name: "2:0" }] })).toBe("correct_score");
+    expect(classifyApprovedMarket({ name: "Wynik w setach", kind: "correct_score", outcomes: [{ name: "2:1" }] })).toBe("correct_score");
+    expect(classifyApprovedMarket({ name: "Set 1 Correct Score", outcomes: [{ name: "6:4" }] })).toBeNull();
     expect(classifyApprovedMarket({ name: "Łączna liczba gemów", specifiers: { line: "22.5" }, outcomes: [{ name: "Powyżej", odds: 2.1 }, { name: "Poniżej", odds: 1.8 }] })).toBe("total_games");
   });
 
@@ -43,6 +44,27 @@ describe("approved odds market catalogue", () => {
       .toThrow("must not exceed");
     expect(() => marketCatalogueOptionsFromEnv({ TOTAL_GAMES_MIN_ODDS: "not-a-price" }))
       .toThrow("finite decimal odds");
+  });
+
+  it("keeps only tennis match scores possible for the available match format", () => {
+    const market = {
+      name: "Correct Score",
+      outcomes: [
+        { name: "2:0" }, { name: "2:1" }, { name: "3:0" }, { name: "3:1" }, { name: "3:2" },
+        { name: "0:2" }, { name: "1:2" }, { name: "0:3" }, { name: "1:3" }, { name: "2:3" },
+        { name: "1:0" }, { name: "2:2" }, { name: "3:3" }, { name: "4:0" },
+      ],
+    };
+    expect(filterApprovedMarkets([market])[0].outcomes?.map((outcome) => outcome.name))
+      .toEqual(["2:0", "2:1", "3:0", "3:1", "3:2", "0:2", "1:2", "0:3", "1:3", "2:3"]);
+
+    const bestOfThree = marketCatalogueOptionsForFixture({}, { raw: { best_of: 3 } });
+    expect(filterApprovedMarkets([market], bestOfThree)[0].outcomes?.map((outcome) => outcome.name))
+      .toEqual(["2:0", "2:1", "0:2", "1:2"]);
+
+    const bestOfFive = marketCatalogueOptionsForFixture({}, { raw: { best_of: 5 } });
+    expect(filterApprovedMarkets([market], bestOfFive)[0].outcomes?.map((outcome) => outcome.name))
+      .toEqual(["3:0", "3:1", "3:2", "0:3", "1:3", "2:3"]);
   });
 
   it("recognizes provider-specific longName outcomes for Total Games pairs", () => {
