@@ -696,10 +696,30 @@ def build_merge_candidate_evidence_report(snapshot: dict, candidate_path: Path) 
     provider_by_id = snapshot["provider_by_id"]
     aliases_by_player = snapshot["aliases_by_player"]
     active_event_counts: dict[str, int] = defaultdict(int)
+    active_event_details: dict[str, list[dict]] = defaultdict(list)
     for event in snapshot["active_events"]:
-        for key in ("player_a_id", "player_b_id"):
-            if event.get(key):
-                active_event_counts[str(event[key])] += 1
+        player_a_id = str(event.get("player_a_id") or "")
+        player_b_id = str(event.get("player_b_id") or "")
+        if player_a_id:
+            active_event_counts[player_a_id] += 1
+            active_event_details[player_a_id].append({
+                "event_id": event.get("event_id"),
+                "scheduled_at": event.get("scheduled_at"),
+                "tournament": event.get("tournament_name") or event.get("tournament"),
+                "competition_label": event.get("competition_label"),
+                "opponent": event.get("player_b"),
+                "opponent_player_id": player_b_id or None,
+            })
+        if player_b_id:
+            active_event_counts[player_b_id] += 1
+            active_event_details[player_b_id].append({
+                "event_id": event.get("event_id"),
+                "scheduled_at": event.get("scheduled_at"),
+                "tournament": event.get("tournament_name") or event.get("tournament"),
+                "competition_label": event.get("competition_label"),
+                "opponent": event.get("player_a"),
+                "opponent_player_id": player_a_id or None,
+            })
 
     def profile_evidence(player_id: str) -> dict | None:
         player = players_by_id.get(player_id)
@@ -730,6 +750,7 @@ def build_merge_candidate_evidence_report(snapshot: dict, candidate_path: Path) 
                 key=lambda item: (item["normalized_alias"] or "", item["alias_type"] or ""),
             ),
             "upcoming_event_references": active_event_counts.get(player_id, 0),
+            "upcoming_events": active_event_details.get(player_id, []),
         }
 
     output = []
