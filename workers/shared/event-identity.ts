@@ -85,7 +85,7 @@ function timestamp(value: string | Date): number {
   return Number.isFinite(n) ? n : NaN;
 }
 function tournamentTokens(value: string): Set<string> {
-  const ignored = new Set(["atp","wta","itf","challenger","chall","tour","tennis","men","women","singles","singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde","ziemne","trawiaste","m","k"]);
+  const ignored = new Set(["atp","wta","itf","challenger","chall","tour","tennis","men","women","singles","singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde","ziemne","trawiaste","oglad","ogladac","ogladal","ogladac","na","zywo","live","watch","stream","transmisja","m","k"]);
   return new Set(normalizeIdentityText(value).split(" ").filter(t => t.length > 1 && !ignored.has(t)));
 }
 export function tournamentCompatible(a: string, b: string): boolean {
