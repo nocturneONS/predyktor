@@ -2,10 +2,10 @@ name: Validate and deploy STS provider (production)
 
 on:
   push:
-    branches: [main, feature/sts-production-integration]
+    branches: [main]
     paths:
       - "workers/sts/**"
-      - "workers/shared/**"
+      - "workers/shared/market-catalogue.ts"
       - "wrangler.sts.production.toml"
       - ".github/workflows/deploy-sts-production.yml"
   pull_request:
@@ -13,8 +13,6 @@ on:
     paths:
       - "workers/sts/**"
       - "wrangler.sts.production.toml"
-      - "workers/odds-orchestrator/**"
-      - "workers/public-api/**"
       - ".github/workflows/deploy-sts-production.yml"
   workflow_dispatch:
     inputs:
