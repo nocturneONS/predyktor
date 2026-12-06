@@ -166,3 +166,17 @@ def test_fuzzy_name_variant_is_candidate_only_and_never_auto_matched(tmp_path):
     assert result["candidate_matches"][0]["archive_player_id"] == "M0K4"
     assert result["candidate_matches"][0]["archive_name"] == "Elmer Moller"
     assert result["candidate_matches"][0]["score"] >= 0.86
+
+
+
+def test_abbreviated_names_cannot_be_declared_absent(tmp_path):
+    write_archive(tmp_path / "archiwum" / "ATP" / "2024.csv", [{
+        "winner_id": "S001",
+        "winner_name": "Kevin Smith",
+        "loser_id": "A001",
+        "loser_name": "Other Player",
+    }])
+    scan = scan_archive_csvs(tmp_path, folders=("ATP",))
+    result = audit_player_presence(scan, ["K. Smith"], {"ATP"})
+
+    assert result["status"] == "INSUFFICIENT_NAME_SIGNAL"
