@@ -2,7 +2,7 @@ import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 
@@ -146,7 +146,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     market_kind: market.kind,
     approved_market_kind: classifyApprovedMarket(market, fixtureOptions),
     specifiers: market.specifiers,
-    raw_payload: market.raw,
+    raw_payload: marketStoragePayload(market),
   }));
   const savedMarkets = marketRows.length
     ? await client.query(UPSERT_MARKETS_SQL, [providerEventId, JSON.stringify(marketRows)])
