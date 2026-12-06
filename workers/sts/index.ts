@@ -5,6 +5,7 @@ import {
 } from "./normalization";
 import { syncFixtures } from "./sync";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -12,6 +13,8 @@ interface Env {
   PROVIDER_MODE?: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 // Production writes are controlled by the explicit Worker flags and central orchestrator flag.
 const SERVICE = "predyktor-sts-ingest";
@@ -172,7 +175,7 @@ export default {
         try {
           let results: Awaited<ReturnType<typeof syncFixtures>>;
           try {
-            results = await syncFixtures(client, details, [20261205, 73]);
+            results = await syncFixtures(client, details, [20261205, 73], marketCatalogueOptionsFromEnv(env));
           } catch (error) {
             if (error instanceof Error && error.message === "sync_lock_busy") return json({ provider: "sts", skipped: "sync_lock_busy" }, 409);
             throw error;
