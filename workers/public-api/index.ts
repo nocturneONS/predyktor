@@ -318,6 +318,7 @@ export default {
           JOIN betfan_catalog_outcomes bo ON bo.game_id = bm.game_id
           JOIN betfan_catalog_odds_current boc ON boc.outcome_id = bo.outcome_id
           WHERE ep.provider = 'betfan'
+            AND bm.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now() - interval '24 hours'
             AND e.scheduled_at <= now() + interval '7 days'
             AND lower(trim(bm.game_name)) = 'zwycięzca'
@@ -375,6 +376,7 @@ export default {
           JOIN tennis_event_markets m ON m.event_provider_id = ep.id
           JOIN tennis_event_outcomes o ON o.market_id = m.id
           WHERE ep.provider = 'efortuna'
+            AND m.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now()
             AND replace(m.market_type_name, chr(160), ' ') = 'Zwycięzca meczu (krecz=zwrot)'
             AND o.outcome_name IN ('1', '2')
@@ -433,6 +435,7 @@ export default {
           JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
           JOIN tennis_event_outcomes AS o ON o.market_id = m.id
           WHERE ep.provider = 'lvbet'
+            AND m.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now()
             AND m.market_name = 'Zwycięzca meczu'
             AND m.market_type_name = 'match winner'
@@ -471,6 +474,7 @@ export default {
             JOIN tennis_events AS e ON e.id = ep.event_id
             JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
             WHERE ep.provider = 'superbet'
+            AND m.approved_market_kind = 'match_winner'
               AND e.scheduled_at >= now() - interval '24 hours'
               AND e.scheduled_at <= now() + interval '7 days'
               AND (
@@ -584,6 +588,7 @@ export default {
           JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
           JOIN tennis_event_outcomes AS o ON o.market_id = m.id
           WHERE ep.provider = 'betclic'
+            AND m.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= now()
             AND e.scheduled_at <= now() + interval '7 days'
             AND m.market_type_id = 'match_winner'
@@ -699,6 +704,7 @@ export default {
         JOIN tennis_event_markets m ON m.event_provider_id = ep.id
         JOIN tennis_event_outcomes o ON o.market_id = m.id
         WHERE ep.provider = 'sts'
+            AND m.approved_market_kind = 'match_winner'
           AND e.scheduled_at >= now()
           AND m.market_type_id = '259'
           AND o.display_status = '1'
