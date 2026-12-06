@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId } from "../shared/canonical-event-db";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
@@ -53,14 +53,26 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   markets = filterApprovedMarkets(markets, fixtureOptions);
-  const resolved: Array<string | null> = [];
-  for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
+  const externalEventId = String(((fixture as Row).sportradarIds as unknown[] | undefined)?.[0] ?? "").trim();
+  const externalEvent = externalEventId
+    ? await resolveCanonicalEventByExternalId(client, {
+        provider: "efortuna",
+        providerEventId: String(fixture.id),
+        externalEventId,
+        scheduledAt,
+      })
+    : null;
+  const resolved: Array<string | null> = externalEvent
+    ? [...externalEvent.playerIds]
+    : [];
+  if (!externalEvent) {
+    for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
+  }
   if (resolved[0] && resolved[1] && resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
   const playerA = resolved[0];
   const playerB = resolved[1];
 
-
-  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+  const resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
     provider: "efortuna",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
