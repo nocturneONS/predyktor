@@ -105,7 +105,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     );
     const betclicResult = await step.do("wait-for-betclic", {
       timeout: "6 hours",
-      retries: { limit: 0 },
+      retries: { limit: 0, delay: "1 second" },
     }, async () => {
       while (true) {
         const instance = await bindingFor(this.env, "betclic").get(betclic.instance_id);
