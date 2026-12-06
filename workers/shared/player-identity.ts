@@ -185,7 +185,24 @@ export async function resolveCanonicalPlayer(
         [exactTokenIds],
       );
       if (!merged.rows[0]?.player_id) {
-        throw new Error("Exact full-name duplicate reconciliation returned no canonical player ID");
+        await client.query(
+          `INSERT INTO tennis_player_identity_review
+           (observed_name,normalized_name,provider,provider_player_id,candidate_player_ids,source_context)
+           SELECT $1,$2,$3,$4,$5::jsonb,$6::jsonb
+           WHERE NOT EXISTS (
+             SELECT 1 FROM tennis_player_identity_review
+              WHERE provider=$3 AND normalized_name=$2 AND status='pending'
+           )`,
+          [name, normalized, provider, input.providerPlayerId ?? null,
+            JSON.stringify(exactTokenIds), JSON.stringify({
+              ...(input.sourceContext ?? {}),
+              reason: "exact_full_name_merge_preflight_blocked",
+              rule: "exact_full_name_token_set_v1",
+            })],
+        );
+        throw new Error(
+          `Refusing to create a provisional ${provider} player identity: exact full-name duplicate merge preflight was blocked`,
+        );
       }
       playerId = String(merged.rows[0].player_id);
     }
