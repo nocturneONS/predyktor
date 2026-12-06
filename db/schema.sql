@@ -318,6 +318,7 @@ CREATE TABLE IF NOT EXISTS tennis_event_markets (
     market_name TEXT,
     market_type_name TEXT,
     market_kind TEXT,
+    approved_market_kind TEXT,
     specifiers JSONB NOT NULL DEFAULT '{}'::jsonb,
     raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -334,6 +335,7 @@ CREATE TABLE IF NOT EXISTS tennis_event_outcomes (
     odds NUMERIC(12,4),
     previous_odds NUMERIC(12,4),
     display_status TEXT,
+    approved_selection BOOLEAN NOT NULL DEFAULT FALSE,
     raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(market_id, provider_outcome_id)
@@ -393,3 +395,25 @@ CREATE TRIGGER betfan_catalog_odds_history_keep_first
 DROP TABLE IF EXISTS strategy_bets;
 DROP TABLE IF EXISTS strategy_paths;
 DROP TABLE IF EXISTS strategy_accounts;
+
+
+-- Persistent idempotency guard: survives cleanup of expired prediction rows.
+CREATE TABLE IF NOT EXISTS prediction_event_locks (
+    canonical_event_id UUID PRIMARY KEY,
+    prediction_id BIGINT,
+    odds_bookmaker TEXT NOT NULL,
+    first_odds_market_id BIGINT,
+    outcome_id_a BIGINT,
+    outcome_id_b BIGINT,
+    first_odds_a NUMERIC(12,4) NOT NULL,
+    first_odds_b NUMERIC(12,4) NOT NULL,
+    first_odds_observed_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS prediction_event_locks_prediction_idx
+    ON prediction_event_locks(prediction_id);
+
+ALTER TABLE tennis_event_markets
+    ADD COLUMN IF NOT EXISTS approved_market_kind TEXT;
+ALTER TABLE tennis_event_outcomes
+    ADD COLUMN IF NOT EXISTS approved_selection BOOLEAN NOT NULL DEFAULT FALSE;
