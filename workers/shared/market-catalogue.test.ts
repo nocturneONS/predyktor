@@ -6,9 +6,16 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ name: "Match Winner" })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "Moneyline" })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "1X2" })).toBe("match_winner");
+    expect(classifyApprovedMarket({ name: "To Win" })).toBe("match_winner");
+    expect(classifyApprovedMarket({ name: "Game Winner" })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "Dokładny wynik" })).toBe("correct_score");
     expect(classifyApprovedMarket({ name: "Wynik w setach", kind: "correct_score" })).toBe("correct_score");
     expect(classifyApprovedMarket({ name: "Łączna liczba gemów", specifiers: { line: "22.5" }, outcomes: [{ name: "Powyżej", odds: 2.1 }, { name: "Poniżej", odds: 1.8 }] })).toBe("total_games");
+  });
+
+  it("does not treat promotional BOOST labels as approved market types", () => {
+    expect(classifyApprovedMarket({ name: "Odds Boost" })).toBeNull();
+    expect(classifyApprovedMarket({ name: "BOOST Special" })).toBeNull();
   });
 
   it("allows only total sets lines 2.5, 3.5 and 4.5", () => {
