@@ -180,3 +180,23 @@ def test_abbreviated_names_cannot_be_declared_absent(tmp_path):
     result = audit_player_presence(scan, ["K. Smith"], {"ATP"})
 
     assert result["status"] == "INSUFFICIENT_NAME_SIGNAL"
+
+
+
+def test_archive_ids_keep_source_and_season_namespace(tmp_path):
+    row = [{
+        "winner_id": "SHARED-1",
+        "winner_name": "Alex Smith",
+        "loser_id": "OTHER-1",
+        "loser_name": "Other Player",
+    }]
+    write_archive(tmp_path / "archiwum" / "ATP" / "2024.csv", row)
+    write_archive(tmp_path / "archiwum" / "Challanger" / "2024.csv", row)
+    scan = scan_archive_csvs(tmp_path, folders=("ATP", "Challanger"))
+    result = audit_player_presence(scan, ["Alex Smith"], {"ATP"})
+
+    assert result["candidate_archive_ids"] == ["SHARED-1"]
+    assert result["candidate_archive_keys"] == [
+        "ATP:2024:SHARED-1",
+        "Challanger:2024:SHARED-1",
+    ]
