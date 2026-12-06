@@ -125,7 +125,7 @@ def test_active_coverage_blocks_archive_id_owned_by_another_profile():
         "alias_type": "display_name",
     }]}
     state = active_snapshot(
-        [p1],
+        [p1, p2],
         aliases=aliases,
         provider_by_id={"p2": {"S0RI"}},
         archive_id_to_players={"S0RI": {"p2"}},
@@ -134,7 +134,13 @@ def test_active_coverage_blocks_archive_id_owned_by_another_profile():
         state, {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}}
     )
     assert report["players"][0]["status"] == "identity_conflict"
-    assert report["players"][0]["method"] == "archive_id_claimed_by_other_canonical_profile"
+    assert report["players"][0]["method"] == "duplicate_canonical_profile_exact_token_order"
+    assert report["players"][0]["candidate_canonical_profiles"] == [{
+        "archive_player_id": "S0RI",
+        "canonical_player_id": "p2",
+        "canonical_name": "Karan Singh",
+        "match_rule": "exact_full_token_set",
+    }]
 
 
 def test_active_coverage_does_not_match_initials_by_token_signature():
