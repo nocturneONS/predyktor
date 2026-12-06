@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from scripts.backfill_player_registry import classify_archive_record
+from scripts.backfill_player_registry import build_active_event_coverage_report, classify_archive_record
 
 
 def snapshot(players, *, archive_id_to_players=None, aliases=None):
@@ -79,3 +79,88 @@ def test_unique_initial_surname_match_is_reported_for_reviewable_link():
                                      snapshot([player("p1", "Alex Smith", "alex smith")]))
     assert result["status"] == "would_link"
     assert result["method"] == "initial_surname_unique"
+
+
+def active_snapshot(players, *, aliases=None, provider_by_id=None, archive_id_to_players=None):
+    player_by_id = {p["id"]: p for p in players}
+    return {
+        "players": players,
+        "player_by_id": player_by_id,
+        "provider_by_id": provider_by_id or defaultdict(set),
+        "archive_id_to_players": archive_id_to_players or defaultdict(set),
+        "aliases_by_player": aliases or defaultdict(list),
+        "active_events": [{
+            "event_id": "event-1",
+            "scheduled_at": "2026-12-07T10:00:00+00:00",
+            "tournament_name": "Test Challenger",
+            "competition_label": "CHALLENGER",
+            "player_a_id": players[0]["id"],
+            "player_b_id": players[1]["id"] if len(players) > 1 else None,
+            "player_a": players[0]["display_name"],
+            "player_b": players[1]["display_name"] if len(players) > 1 else None,
+        }],
+    }
+
+
+def test_active_coverage_resolves_exact_full_token_order_variant():
+    p = player("p1", "Singh Karan", "singh karan")
+    aliases = {"p1": [{
+        "status": "confirmed",
+        "confidence": 0.95,
+        "normalized_alias": "karan singh",
+        "alias_type": "display_name",
+    }]}
+    report = build_active_event_coverage_report(
+        active_snapshot([p], aliases=aliases),
+        {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}},
+    )
+    assert report["players"][0]["status"] == "resolved"
+    assert report["players"][0]["method"] == "exact_token_order_alias"
+    assert report["players"][0]["candidate_archive_ids"] == ["S0RI"]
+
+
+def test_active_coverage_blocks_archive_id_owned_by_another_profile():
+    p1 = player("p1", "Singh Karan", "singh karan")
+    p2 = player("p2", "Karan Singh", "karan singh")
+    aliases = {"p1": [{
+        "status": "confirmed",
+        "confidence": 0.95,
+        "normalized_alias": "karan singh",
+        "alias_type": "display_name",
+    }]}
+    state = active_snapshot(
+        [p1],
+        aliases=aliases,
+        provider_by_id={"p2": {"S0RI"}},
+        archive_id_to_players={"S0RI": {"p2"}},
+    )
+    report = build_active_event_coverage_report(
+        state, {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}}
+    )
+    assert report["players"][0]["status"] == "identity_conflict"
+    assert report["players"][0]["method"] == "archive_id_claimed_by_other_canonical_profile"
+
+
+def test_active_coverage_does_not_match_initials_by_token_signature():
+    p = player("p1", "K Singh", "k singh")
+    report = build_active_event_coverage_report(
+        active_snapshot([p]), {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}}
+    )
+    assert report["players"][0]["status"] == "missing_archive_mapping"
+
+
+def test_active_coverage_rejects_competing_alias_claims():
+    p1 = player("p1", "Singh Karan", "singh karan")
+    p2 = player("p2", "Karan Singh", "karan singh")
+    aliases = {
+        "p1": [{"status": "confirmed", "confidence": 0.95,
+                "normalized_alias": "karan singh", "alias_type": "display_name"}],
+        "p2": [{"status": "confirmed", "confidence": 0.95,
+                "normalized_alias": "singh karan", "alias_type": "display_name"}],
+    }
+    report = build_active_event_coverage_report(
+        active_snapshot([p1, p2], aliases=aliases),
+        {"ATP": {"karan singh": {"S0RI"}}, "WTA": {}},
+    )
+    assert {p["status"] for p in report["players"]} == {"ambiguous"}
+    assert {p["method"] for p in report["players"]} == {"duplicate_canonical_alias_claim"}
