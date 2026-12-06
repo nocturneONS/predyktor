@@ -87,3 +87,44 @@ Implemented on this feature branch:
 - Both PRs remain drafts. No PR was merged.
 - Production deploy jobs are conditional and were skipped for these pull-request runs; validation/dry-run jobs only were executed.
 - No production database migration, production write, secret update, or deployment was performed.
+
+## Follow-up hardening — 2026-12-06
+
+The initial implementation was reviewed again against the full requirements in the source plan. The following safeguards were added after that review:
+
+- Provider-neutral diagnostics now count received, approved, rejected and unrecognized markets; outcomes received/approved/rejected; rejection reasons; each of the four approved market kinds; configured Total Games odds bounds; provider API/write errors; and event/batch counters. The orchestrator aggregates these values instead of dropping them when compacting provider responses.
+- TOTAL_GAMES_MIN_ODDS and TOTAL_GAMES_MAX_ODDS are read from Worker environment bindings, default to 1.50 and 2.50, and are validated as finite decimal odds bounds. Both bounds are inclusive.
+- Match Winner requires exactly two non-draw selections. Total Sets requires one Over and one Under and only 2.5/3.5/4.5. Total Games requires one Over and one Under at the same provider-normalized line and checks both prices. Betclic splits line-bearing selections into independent line markets; Superbet and STS already normalize line identifiers separately; other provider formats are handled in their source adapters.
+- Correct Score retains only tennis match-set outcomes possible in the configured format. BO3 is the conservative default; BO5 is used only when the fixture or source explicitly provides that format. Single-set exact-score markets are rejected. If a provider does not expose a match format, the default may omit BO5-only selections rather than guess.
+- Provider market payload storage no longer duplicates the full source outcome array inside each market raw payload. Only selected outcomes are persisted. Provider outcome raw payloads are per-selection, not full market tables.
+- Added approved_market_kind on market rows and approved_selection on outcome rows. On each sync, existing active markers for that provider event are cleared before the current allowlisted markets/selections are reactivated. This preserves historical rows but prevents stale disallowed markets/selections from appearing as current.
+- The read-only /odds/catalogue API and legacy Match Winner /odds API now require the active approval markers. Eligible events remain in the catalogue even when they have zero approved markets. This is important: an empty bookmaker market list no longer removes the event.
+- BETFAN odds-only persistence now stores only selected outcomes, not the original unfiltered outcome list. Its odds-only route remains separate from the legacy prediction-mapping route.
+- LVBet competition-name fallback explicitly rejects ITF, futures, UTR, exhibition, legends, friendly and showmatch labels before accepting an ATP/WTA/WTA 125/Challenger category.
+- Betclic WTA 125 classification now requires a WTA 125 marker rather than any occurrence of the number 125.
+- BOOST/Odds Boost is intentionally not implemented anywhere in this iteration, per the project owner's explicit scope change. No BOOST markets or promotional selections are detected, persisted or surfaced.
+
+### Database migration status
+
+- Added reversible migration migrations/20261206_approved_market_kind.sql for the two market approval markers, two selection approval markers and partial indexes.
+- Applied the additive schema changes only to the non-production Neon branch br-little-boat-bhsp5p1m in project billowing-breeze-37306871. Schema inspection confirmed all four columns and indexes exist.
+- Production Neon was not changed. No historical rows were deleted. No destructive operation was performed.
+- On the non-production branch, both market tables currently have zero rows marked approved because no production ingest/backfill was run there. This is expected until the feature code is deployed to that test environment and a controlled fixture sync is run.
+
+### Current verification status
+
+- Backend PR #95 remains draft and unmerged. Frontend PR #46 remains draft and unmerged.
+- Frontend CI for commit 8db93f9207938bb3c0459f44542a27e6ca7ef763 passed: frontend checks, dashboard asset validation, dashboard syntax checks, and catalogue renderer tests.
+- Earlier backend CI passed before the follow-up hardening, but the latest backend changes have not yet completed a green CI run. A first CI run caught TypeScript issues, which were fixed; another run caught two additional typing issues, also fixed. A fresh complete run on the latest head is still required.
+- The opt-in database integration tests are not configured in CI. The staging schema was inspected and the public API catalogue SQL was executed read-only against that branch; no eligible upcoming rows were present at the time of the query. A controlled end-to-end fixture insert/sync/read/rollback test is still outstanding.
+- The source plan's BOOST tests are intentionally omitted, not outstanding work.
+
+### Provider limits that must remain visible
+
+- Betclic has resumable page windows and fails closed at its configured page ceiling rather than silently accepting a partial source list. A source catalogue beyond the configured ceiling requires a later continuation run.
+- eFortuna recursively follows time filters advertised by tournament metadata, capped at 32 unique filters. Full seven-day coverage depends on the source actually advertising enough filters.
+- LVBet exposes a full matches response through the current endpoint and the Worker batches market fetches; no explicit page cursor has been established from the inspected response contract. Its upstream completeness must be confirmed from real source responses.
+- Superbet batches tournament IDs and event detail syncs, but the inspected catalogue response does not expose a documented page cursor. Source completeness should be confirmed against its returned category/tournament counts.
+- STS consumes its active-prematch index and chunks detail fetches; no page cursor was found in the inspected index shape. The source index itself is the current discovery boundary.
+- BETFAN requests each supported category's events endpoint and batches details/persistence. The inspected endpoint shape did not expose a pagination cursor. If the source caps a category response, this must be detected from source metadata/counts or a subsequent provider-specific continuation design.
+- Betclic competition category currently depends on competitionName, because the inspected protobuf response does not expose a separate explicit tour-category field. This is a documented source limitation; do not broaden the match scope on ambiguous names.
