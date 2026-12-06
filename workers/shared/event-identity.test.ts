@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { normalizeIdentityText, playerNameCompatible, resolveFixtureAgainstEvents, splitPlayerName, tournamentCompatible, type CanonicalFixture, type ProviderFixture } from "./event-identity";
+
+const event: CanonicalFixture = {
+  eventId: "event-1",
+  scheduledAt: "2026-12-06T10:00:00.000Z",
+  tournament: "ATP Challenger Soma Bay",
+  category: "ATP Challenger",
+  playerIds: ["player-a", "player-b"],
+};
+const fixture = (overrides: Partial<ProviderFixture> = {}): ProviderFixture => ({
+  provider: "betclic",
+  providerEventId: "bc-1",
+  scheduledAt: "2026-12-06T10:02:00.000Z",
+  tournament: "Soma Bay Challenger",
+  category: "ATP Challenger",
+  participants: [{ name: "McHugh A.", playerId: "player-a" }, { name: "Filip Moroni" }],
+  ...overrides,
+});
+
+describe("cross-bookmaker event identity", () => {
+  it("normalizes diacritics and punctuation", () => {
+    expect(normalizeIdentityText("Jiří Lehečka")).toBe("jiri lehecka");
+  });
+  it("handles given-name-first, surname-first and initials", () => {
+    expect(playerNameCompatible("Aidan McHugh", "McHugh A.")).toBe(true);
+    expect(playerNameCompatible("McHugh A.", "Aidan McHugh")).toBe(true);
+    expect(splitPlayerName("de Minaur A.").fullTokens).toEqual(["de", "minaur"]);
+  });
+  it("tolerates provider tournament naming differences", () => {
+    expect(tournamentCompatible("ATP Challenger Soma Bay", "Soma Bay Challenger")).toBe(true);
+  });
+  it("infers the second participant only from one unique event with a known opponent", () => {
+    expect(resolveFixtureAgainstEvents(fixture(), [event])).toMatchObject({
+      status: "matched", eventId: "event-1", method: "one_player_context", inferredPlayerId: "player-b",
+    });
+  });
+  it("matches a complete pair independent of provider participant order", () => {
+    expect(resolveFixtureAgainstEvents(fixture({
+      participants: [{ name: "Filip Moroni", playerId: "player-b" }, { name: "Aidan McHugh", playerId: "player-a" }],
+    }), [event])).toMatchObject({ status: "matched", method: "two_player_ids" });
+  });
+  it("does not infer when more than one event shares the evidence", () => {
+    const second = { ...event, eventId: "event-2" };
+    expect(resolveFixtureAgainstEvents(fixture(), [event, second])).toMatchObject({ status: "ambiguous" });
+  });
+  it("does not match when time or tournament conflicts", () => {
+    expect(resolveFixtureAgainstEvents(fixture({ scheduledAt: "2026-12-06T14:00:00Z" }), [event]).status).toBe("unmatched");
+    expect(resolveFixtureAgainstEvents(fixture({ tournament: "WTA Auckland" }), [event]).status).toBe("unmatched");
+  });
+  it("does not accept duplicate player IDs", () => {
+    expect(resolveFixtureAgainstEvents(fixture({
+      participants: [{ name: "Aidan McHugh", playerId: "player-a" }, { name: "Other", playerId: "player-a" }],
+    }), [event])).toMatchObject({ status: "unmatched", reason: "duplicate_participant_identity" });
+  });
+});
