@@ -1,5 +1,6 @@
-# Production deployment is intentionally gated by a code-reviewed merge to main.
-name: Deploy BETFAN Worker (production)
+# The central bookmaker-ingestion workflow deploys this Worker on relevant main changes.
+# Keep this separately gated workflow only as an explicit manual recovery path.
+name: Manual recovery — Deploy BETFAN Worker (production)
 
 on:
   workflow_dispatch:
