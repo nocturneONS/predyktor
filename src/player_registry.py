@@ -188,7 +188,7 @@ def upsert_player(
                    SELECT a.player_id AS id
                    FROM tennis_player_aliases a
                    JOIN tennis_players p ON p.id=a.player_id
-                   WHERE p.merged_into_player_id IS NULL
+                   WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
                      AND a.status='confirmed'
                      AND ARRAY(
                        SELECT token FROM unnest(string_to_array(a.normalized_alias,' ')) AS t(token)
