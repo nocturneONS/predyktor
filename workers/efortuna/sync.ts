@@ -58,7 +58,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   if (resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
   const [playerA, playerB] = [...resolved].sort();
 
-  const { resolveOrCreateCanonicalEvent } = await import("../shared/canonical-event-db");
+
   const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
     provider: "efortuna",
     providerEventId: String(fixture.id),
