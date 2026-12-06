@@ -245,7 +245,8 @@ export function classifyApprovedMarket(market: MarketLike, options: MarketCatalo
   const kind = classify(market);
   if (!kind) return null;
   if (kind === "match_winner" && !hasValidMatchWinnerPair(market)) return null;
-  if (kind === "total_sets" && !ALLOWED_TOTAL_SETS_LINES.has(lineValue(market) ?? "")) return null;
+  const allowedTotalSetsLines = options.bestOf === 5 ? ALLOWED_TOTAL_SETS_LINES : new Set(["2.5"]);
+  if (kind === "total_sets" && !allowedTotalSetsLines.has(lineValue(market) ?? "")) return null;
   if (kind === "total_sets" && !hasValidTotalSetsPair(market)) return null;
   if (kind === "total_games" && !totalGamesLineValue(market)) return null;
   if (kind === "total_games" && !hasValidTotalGamesPair(market, minOdds, maxOdds)) return null;
