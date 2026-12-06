@@ -616,7 +616,9 @@ def run_read_only_dry_run(players: dict[str, dict], indexes: dict, report_path: 
         "interpretation": {
             "FOUND_AND_MATCHED": "The player occurs in the relevant CSV archive and resolves to one canonical identity.",
             "FOUND_BUT_UNMATCHED": "The player occurs in the CSV archive, but the current identity matcher cannot safely resolve it; prediction is blocked.",
-            "NOT_FOUND_IN_ARCHIVE": "No exact/full-token-order occurrence was found after every expected archive CSV was scanned successfully.",
+            "NOT_FOUND_IN_ARCHIVE": "No exact, full-token-order or high-similarity review candidate was found after every expected archive CSV was scanned successfully. This is absence under the current known-name search rules, not proof against an unknown alias or transliteration.",
+            "POSSIBLE_ARCHIVE_MATCH": "A high-similarity archive-name candidate exists; it is for manual review only and is never auto-linked.",
+            "INSUFFICIENT_NAME_SIGNAL": "The available name is too abbreviated to conclude that the player is absent.",
             "ARCHIVE_SCAN_INCOMPLETE": "At least one expected archive folder/file could not be fully scanned; absence cannot be concluded.",
             "ambiguous": "The existing upsert path creates a separate provisional identity and a pending review record; it does not merge candidate profiles.",
             "unresolved": "Abbreviated names without a unique candidate are skipped by the existing upsert path.",
