@@ -97,7 +97,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   const [playerA, playerB] = [homePlayer, awayPlayer].sort();
   const label = competitionLabel(fixture.competitionName);
 
-  const { resolveOrCreateCanonicalEvent } = await import("../shared/canonical-event-db");
+
   const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
     provider: "betclic",
     providerEventId: String(fixture.id),
