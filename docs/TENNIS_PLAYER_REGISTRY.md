@@ -22,11 +22,18 @@ poziomu rozgrywek. To kontekst meczu lub turnieju, nie cecha tożsamości zawodn
 1. Istniejące ID danego providera jest rozstrzygające i nie jest nadpisywane.
 2. Przy braku ID dokładna znormalizowana nazwa może zostać powiązana z jednym
    istniejącym rekordem.
-3. Jeżeli nazwa pasuje do kilku zawodników, system nie scala rekordów. Tworzy
+3. Dopuszczamy również dokładną zgodność pełnego zestawu tokenów niezależnie od
+   kolejności, ale tylko gdy każdy token jest pełnym słowem (bez inicjałów),
+   zachowane są powtórzenia tokenów, a wynik wskazuje dokładnie jeden ID w archiwum
+   właściwego touru.
+4. ID archiwalne już przypisane do innego kanonicznego UUID nie może zostać
+   przypisane ponownie przez alias. Konflikty i konkurujące roszczenia kilku profili
+   pozostają nierozstrzygnięte.
+5. Jeżeli nazwa pasuje do kilku zawodników, system nie scala rekordów. Tworzy
    prowizoryczny rekord i wpis do kolejki weryfikacji.
-4. Nie wykorzystujemy kolejności uczestników ani oznaczeń HOME/AWAY do
+6. Nie wykorzystujemy kolejności uczestników ani oznaczeń HOME/AWAY do
    określania tożsamości.
-5. Nowy provider nie wymaga nowych kolumn w `tennis_players`; dodaje tylko
+7. Nowy provider nie wymaga nowych kolumn w `tennis_players`; dodaje tylko
    wiersz w tabeli identyfikatorów.
 
 ## Integracja
@@ -77,13 +84,17 @@ kolejności:
    przypisany do kanonicznego UUID zawodnika.
 2. Jeśli go brakuje, potwierdzony alias typu `display_name`, który wskazuje dokładnie
    na jeden identyfikator w archiwum właściwego touru.
-3. Na końcu dotychczasowe dokładne dopasowanie znormalizowanej pełnej nazwy do CSV.
+3. Jeśli alias nie daje dokładnego dopasowania w oryginalnej kolejności, dopuszczamy
+   unikalną zgodność pełnego zestawu tokenów bez względu na kolejność. Nie usuwamy,
+   nie dodajemy ani nie skracamy tokenów; nazwy z inicjałami są wykluczone.
+4. Na końcu dotychczasowe dokładne dopasowanie znormalizowanej pełnej nazwy do CSV.
 
-Wariant aliasowy nie stosuje podobieństwa tekstowego, dopasowania części nazwiska,
-inicjałów ani zgadywania kolejności tokenów. Jeśli alias wskazuje na więcej niż jeden
-ID, profil jest prowizoryczny albo wynik nie jest jednoznaczny, zawodnik nie zostaje
-dopasowany i predykcja jest pomijana. Indeksy ATP (w tym Challenger i Qualify) oraz WTA
-są rozpatrywane oddzielnie.
+Nie stosujemy podobieństwa tekstowego, dopasowania części nazwiska ani dopasowania
+inicjałów. Nie przypisujemy jednego ID archiwalnego do kilku kanonicznych UUID.
+Jeśli alias wskazuje na więcej niż jeden ID, ID jest już przypisane do innego profilu,
+kilka profili rości sobie prawo do tego samego ID, profil jest prowizoryczny albo wynik
+nie jest jednoznaczny, zawodnik nie zostaje dopasowany i predykcja jest pomijana.
+Indeksy ATP (w tym Challenger i Qualify) oraz WTA są rozpatrywane oddzielnie.
 
 ## Jednorazowe zasilenie archiwum
 
