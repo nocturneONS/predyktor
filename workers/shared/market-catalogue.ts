@@ -200,7 +200,9 @@ export function classifyApprovedMarket(market: MarketLike, options: MarketCatalo
   if (!Number.isFinite(minOdds) || !Number.isFinite(maxOdds) || minOdds > maxOdds) return null;
   const kind = classify(market);
   if (!kind) return null;
+  if (kind === "match_winner" && !hasValidMatchWinnerPair(market)) return null;
   if (kind === "total_sets" && !ALLOWED_TOTAL_SETS_LINES.has(lineValue(market) ?? "")) return null;
+  if (kind === "total_sets" && !hasValidTotalSetsPair(market)) return null;
   if (kind === "total_games" && !totalGamesLineValue(market)) return null;
   if (kind === "total_games" && !hasValidTotalGamesPair(market, minOdds, maxOdds)) return null;
   if (kind === "correct_score" && !possibleCorrectScoreOutcomes(market, bestOfFor(market, options)).length) return null;
@@ -216,13 +218,19 @@ export function filterApprovedMarkets<T extends MarketLike>(markets: T[], option
     if (kind === "correct_score") {
       const outcomes = possibleCorrectScoreOutcomes(market, bestOfFor(market, options));
       approved.push({ ...market, outcomes } as T);
-    } else if (kind === "total_games") {
-      const specifiers = market.specifiers && typeof market.specifiers === "object"
-        ? { ...(market.specifiers as Record<string, unknown>) } : {};
-      if (specifiers.line == null || String(specifiers.line).trim() === "") {
-        specifiers.line = totalGamesLineValue(market);
+    } else if (kind === "total_sets" || kind === "total_games") {
+      const pair = overUnderPair(market);
+      if (!pair) continue;
+      if (kind === "total_games") {
+        const specifiers = market.specifiers && typeof market.specifiers === "object"
+          ? { ...(market.specifiers as Record<string, unknown>) } : {};
+        if (specifiers.line == null || String(specifiers.line).trim() === "") {
+          specifiers.line = totalGamesLineValue(market);
+        }
+        approved.push({ ...market, specifiers, outcomes: [pair.over, pair.under] } as T);
+      } else {
+        approved.push({ ...market, outcomes: [pair.over, pair.under] } as T);
       }
-      approved.push({ ...market, specifiers } as T);
     } else {
       approved.push(market);
     }
@@ -299,9 +307,9 @@ export function summarizeMarketCatalogue(
     const outcomeCount = Array.isArray(market?.outcomes) ? market.outcomes.length : 0;
     const kind = classify(market);
     const approvedKind = classifyApprovedMarket(market, options);
-    const approvedOutcomeCount = kind === "correct_score" && approvedKind
-      ? possibleCorrectScoreOutcomes(market, bestOfFor(market, options)).length
-      : outcomeCount;
+    const approvedOutcomeCount = !approvedKind ? 0
+      : kind === "correct_score" ? possibleCorrectScoreOutcomes(market, bestOfFor(market, options)).length
+        : kind === "total_sets" || kind === "total_games" ? 2 : outcomeCount;
     summary.received++;
     summary.outcomes_received += outcomeCount;
 
@@ -328,8 +336,11 @@ export function summarizeMarketCatalogue(
 
     summary.rejected++;
     kindSummary.rejected++;
-    const reason = kind === "total_sets"
-      ? "unsupported_total_sets_line"
+    kindSummary.outcomes_rejected += outcomeCount;
+    const reason = kind === "match_winner"
+      ? "match_winner_pair_incomplete_or_draw"
+      : kind === "total_sets"
+      ? (!ALLOWED_TOTAL_SETS_LINES.has(lineValue(market) ?? "") ? "unsupported_total_sets_line" : "total_sets_over_under_pair_incomplete")
       : kind === "total_games"
         ? (!totalGamesLineValue(market) ? "total_games_line_missing" : "total_games_pair_outside_band_or_incomplete")
         : kind === "correct_score"
