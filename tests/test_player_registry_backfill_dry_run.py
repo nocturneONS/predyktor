@@ -61,6 +61,20 @@ def test_ambiguous_confirmed_alias_is_not_auto_linked():
     assert len(result["candidate_player_ids"]) == 2
 
 
+def test_initial_alias_is_candidate_only_and_never_auto_linked():
+    p = player("p1", "Alex Smith", "alex smith")
+    aliases = {"p1": [{
+        "status": "confirmed",
+        "normalized_alias": "a smith",
+        "alias_type": "display_name",
+    }]}
+    result = classify_archive_record(
+        "100", {"name": "A Smith"}, snapshot([p], aliases=aliases)
+    )
+    assert result["status"] == "ambiguous"
+    assert result["candidate_player_ids"] == ["p1"]
+
+
 def test_full_name_without_existing_identity_would_create():
     result = classify_archive_record("100", {"name": "New Player"},
                                      snapshot([player("p1", "Existing Player")]))
