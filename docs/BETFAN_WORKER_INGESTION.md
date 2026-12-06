@@ -1,30 +1,31 @@
-# BETFAN Worker-owned ingestion
+# BETFAN Worker-owned catalogue ingestion
 
 ## Production data path
 
-- GitHub Actions remains the central orchestrator and dashboard publisher.
-- The BETFAN Worker performs all BETFAN upstream API calls and writes provider catalogue, prediction mappings, current odds and odds history to NeonDB through Hyperdrive.
-- GitHub Actions no longer runs `scripts/refresh_betfan.py --ingest-only` or uses `NEON_DATABASE_URL` for BETFAN ingestion.
-- The existing `--postprocess-only` Python step remains in GitHub Actions because it runs MTO alerts, strategy ledger and dashboard export, not provider ingestion.
-- The Worker has no independent Cron Trigger. The central pipeline is the only scheduler.
+- Cloudflare Odds Orchestrator is the scheduler.
+- BETFAN Worker performs upstream API requests.
+- The Worker writes BETFAN events, markets, outcomes, current prices and price history exclusively to Neon Catalog.
+- `tennis_event_provider_ids` is used only to link a catalog event to an existing canonical tennis event. It is not a second odds store.
+- The Worker does not write prediction mappings, prediction snapshots, or bookmaker prices into shared `tennis_event_markets` / `tennis_event_outcomes`.
 
-## Bounded execution
+## Endpoints
 
-1. `GET /discover` calls the four BETFAN category endpoints and returns eligible event references.
-2. GitHub Actions submits at most five event references per authenticated `POST /sync`.
-3. Each sync invocation fetches event details sequentially, maps predictions for those events, and persists the catalog in per-event transactions.
-4. After all event batches, GitHub Actions calls authenticated `POST /postprocess?offset=N&limit=50`. Each invocation refreshes at most 50 unique mapped outcome IDs and returns `next_offset` until complete.
+- `GET /health`: worker and database health.
+- `GET /discover`: eligible upcoming singles from ATP, WTA, WTA-125 and Challenger.
+- `POST /odds-sync`: authenticated batches of 1–5 event references; fetches details and persists only Neon Catalog.
+- `GET /dry-run`: non-production diagnostics without database writes.
+
+Legacy `/sync` and `/postprocess` endpoints have been retired. The old per-prediction BETFAN mapping tables and `predictions.betfan_*` snapshots are removed.
 
 ## Safety and correctness
 
-- `/sync` and `/postprocess` require Worker secret `SYNC_TOKEN`.
+- `/odds-sync` requires Worker secret `SYNC_TOKEN`.
 - Production writes require `PROVIDER_MODE=write` and `WRITE_ENABLED=true`.
-- Event batches are limited to 1–5 entries; mapped-outcome pages are limited to 1–50 unique IDs.
-- The existing per-event transactions and advisory lock remain in use.
-- Odds history uses existing logic; mapped-outcome history is added only when the observed price changes.
-- Provider errors are isolated to the BETFAN step. Other providers and dashboard publication continue.
-- Do not configure `cpu_ms` in Wrangler on the Cloudflare Free plan.
+- Each event is persisted in its own transaction under the existing advisory lock.
+- Missing or invalid prices are removed from `betfan_catalog_odds_current`; they are not replaced from another table or provider.
+- Current prices are read only from `betfan_catalog_odds_current`; history is read only from `betfan_catalog_odds_history`.
+- Provider errors are isolated to the BETFAN step; other providers continue independently.
 
-## Required repository secret
+## Orchestration
 
-Add a unique random `BETFAN_SYNC_TOKEN` Actions secret to `nocturneONS/predyktor`. The production deployment workflow installs the same value as Worker secret `SYNC_TOKEN`. Do not reuse the LVBet or eFortuna token.
+The central Cloudflare workflow calls `/discover` and then `/odds-sync` in bounded sequential batches. No separate GitHub Actions BETFAN ingestion job or Python ingestion path is used.
