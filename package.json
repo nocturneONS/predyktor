@@ -5,8 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "deploy:betfan:staging": "wrangler deploy --config wrangler.betfan.toml",
-    "audit:betfan-reconciliation": "psql \"$DATABASE_URL\" -X -v ON_ERROR_STOP=1 -f scripts/betfan-reconciliation-dry-run.sql"
+    "deploy:betfan:staging": "wrangler deploy --config wrangler.betfan.toml"
   },
   "dependencies": {
     "pg": "^8.16.3",
