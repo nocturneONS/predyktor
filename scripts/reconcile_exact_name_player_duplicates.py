@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
@@ -127,7 +128,7 @@ def main() -> int:
     if args.report_json:
         report_path = Path(args.report_json)
         report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(rendered + "\\n", encoding="utf-8")
+        report_path.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
     return 0
 
