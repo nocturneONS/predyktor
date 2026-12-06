@@ -132,6 +132,48 @@ def active_snapshot(players, *, aliases=None, provider_by_id=None, archive_id_to
     }
 
 
+def test_active_coverage_scopes_identical_archive_ids_by_tour():
+    atp = player("p-atp", "Alex Smith", "alex smith")
+    wta = player("p-wta", "Jamie Jones", "jamie jones")
+    state = {
+        "players": [atp, wta],
+        "player_by_id": {"p-atp": atp, "p-wta": wta},
+        "provider_by_id": {
+            "p-atp": {("predyktor_archive:ATP", "SHARED-1")},
+            "p-wta": {("predyktor_archive:WTA", "SHARED-1")},
+        },
+        "archive_id_to_players": {
+            ("predyktor_archive:ATP", "SHARED-1"): {"p-atp"},
+            ("predyktor_archive:WTA", "SHARED-1"): {"p-wta"},
+        },
+        "aliases_by_player": defaultdict(list),
+        "active_events": [
+            {
+                "event_id": "atp-event", "scheduled_at": "2026-12-07T10:00:00+00:00",
+                "tournament_name": "ATP Tour", "competition_label": "ATP",
+                "player_a_id": "p-atp", "player_b_id": None,
+                "player_a": "Alex Smith", "player_b": None,
+            },
+            {
+                "event_id": "wta-event", "scheduled_at": "2026-12-07T11:00:00+00:00",
+                "tournament_name": "WTA Tour", "competition_label": "WTA",
+                "player_a_id": "p-wta", "player_b_id": None,
+                "player_a": "Jamie Jones", "player_b": None,
+            },
+        ],
+    }
+    report = build_active_event_coverage_report(
+        state,
+        {
+            "ATP": {"alex smith": {"SHARED-1"}},
+            "WTA": {"jamie jones": {"SHARED-1"}},
+        },
+    )
+    by_id = {row["player_id"]: row for row in report["players"]}
+    assert by_id["p-atp"]["status"] == "resolved"
+    assert by_id["p-wta"]["status"] == "resolved"
+
+
 def test_active_coverage_resolves_exact_full_token_order_variant():
     p = player("p1", "Singh Karan", "singh karan")
     # No exact source-order alias is supplied: this exercises the strict
