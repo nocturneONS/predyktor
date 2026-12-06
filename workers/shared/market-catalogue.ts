@@ -212,7 +212,14 @@ function hasValidMatchWinnerPair(market: MarketLike): boolean {
 }
 
 function hasValidTotalSetsPair(market: MarketLike): boolean {
-  return overUnderPair(market) !== null;
+  const pair = overUnderPair(market);
+  if (!pair) return false;
+  const marketLine = lineValue(market);
+  const overLine = outcomeLineValue(pair.over);
+  const underLine = outcomeLineValue(pair.under);
+  return marketLine
+    ? (!overLine || overLine === marketLine) && (!underLine || underLine === marketLine)
+    : Boolean(overLine && overLine === underLine);
 }
 
 function hasValidTotalGamesPair(market: MarketLike, minOdds: number, maxOdds: number): boolean {
@@ -266,7 +273,12 @@ export function filterApprovedMarkets<T extends MarketLike>(markets: T[], option
         }
         approved.push({ ...market, specifiers, outcomes: [pair.over, pair.under] } as T);
       } else {
-        approved.push({ ...market, outcomes: [pair.over, pair.under] } as T);
+        const specifiers = market.specifiers && typeof market.specifiers === "object"
+          ? { ...(market.specifiers as Record<string, unknown>) } : {};
+        if (specifiers.line == null || String(specifiers.line).trim() === "") {
+          specifiers.line = lineValue(market);
+        }
+        approved.push({ ...market, specifiers, outcomes: [pair.over, pair.under] } as T);
       }
     } else {
       approved.push(market);
