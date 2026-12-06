@@ -3,7 +3,7 @@ import { syncSelectedPredictions } from "./predictions";
 import { refreshMappedOutcomes } from "./outcomes";
 import { selectUniqueCanonicalEventId } from "./mapping";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { emptyMarketCatalogueSummary, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
+import { classifyApprovedMarket, emptyMarketCatalogueSummary, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -355,18 +355,20 @@ async function persistCatalog(env: Env, rows: any[]) {
             [row.eventId,row.categoryId,eventName,row.start,row.eventDate,JSON.stringify(row.names),row.names[0],row.names[1],tournament,row.location,JSON.stringify(eventPayload)],
           );
           stats.events_saved++;
+          await client.query("UPDATE betfan_catalog_markets SET approved_market_kind=NULL WHERE event_id=$1", [row.eventId]);
           for (const approved of approvedGames) {
             const game = approved.source;
             const gameId = Number(game.gameId);
             if (!Number.isSafeInteger(gameId) || gameId <= 0) continue;
             await client.query(
-              `INSERT INTO betfan_catalog_markets(game_id,event_id,game_name,game_type,argument,market_status,raw_payload,updated_at)
-               VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,now())
+              `INSERT INTO betfan_catalog_markets(game_id,event_id,game_name,game_type,argument,market_status,approved_market_kind,raw_payload,updated_at)
+               VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,now())
                ON CONFLICT(game_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_name=EXCLUDED.game_name,
                game_type=EXCLUDED.game_type,argument=EXCLUDED.argument,market_status=EXCLUDED.market_status,
-               raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
+               approved_market_kind=EXCLUDED.approved_market_kind,raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
               [gameId,row.eventId,game.gameName ?? null,game.gameType == null ? null : String(game.gameType),
-               game.argument == null ? null : String(game.argument),game.status == null ? null : String(game.status),JSON.stringify(game)],
+               game.argument == null ? null : String(game.argument),game.status == null ? null : String(game.status),
+               classifyApprovedMarket(approved, eventMarketOptions),JSON.stringify(game)],
             );
             stats.markets_saved++;
             for (const outcome of Array.isArray(game.outcomes) ? game.outcomes : []) {
