@@ -38,7 +38,7 @@ describe("provider workflow failure contract", () => {
     expect(providerFailureMessage({
       provider: "sts",
       errors: ["batch offset 15: provider_event_identity_conflict"],
-    })).toContain("provider_ingestion_failed:sts: 1 error(s)");
+    })).toBe("provider_ingestion_failed:sts: batch offset 15: provider_event_identity_conflict");
   });
 
   it("marks every non-complete child workflow as failed", () => {
