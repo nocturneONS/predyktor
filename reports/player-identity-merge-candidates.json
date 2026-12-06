@@ -142,5 +142,18 @@
     "rule": "exact_full_name_token_set_v1",
     "scope": "The four listed exact full-token-set name-order variants and future matching cases under the same fail-closed guards.",
     "production_database_mutations_authorized_by_this_record": false
+  },
+  "current_production_scan": {
+    "scan_date": "2026-12-06",
+    "method": "read-only SQL over active tennis_players, provider IDs, and tennis_events",
+    "exact_full_name_order_variant_groups": 19,
+    "profiles_in_groups": 38,
+    "groups_with_biographical_conflicts": 0,
+    "groups_with_provider_id_collisions": 0,
+    "groups_with_player_vs_self_events": 0,
+    "biographical_fields_present_in_any_group": false,
+    "additional_groups_beyond_the_four_explicitly_listed": 15,
+    "production_writes_performed": false,
+    "note": "All 19 groups match the same exact full-token-set/order-variation rule. The SQL merge function still performs its own transaction-time preflight, including composite-FK checks."
   }
 }
