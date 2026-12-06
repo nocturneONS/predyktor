@@ -119,8 +119,8 @@ def test_active_coverage_distinguishes_matched_unmatched_and_not_found(tmp_path)
         "active_events": [{
             "event_id": "event-1",
             "scheduled_at": "2026-12-07T10:00:00+00:00",
-            "tournament_name": "Test ATP",
-            "competition_label": "ATP",
+            "tournament_name": "ATP Challenger Test",
+            "competition_label": "Brazylia",
             "player_a_id": "p1",
             "player_b_id": "p2",
             "player_a": "Alex Smith",
