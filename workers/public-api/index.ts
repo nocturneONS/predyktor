@@ -87,7 +87,10 @@ function sameCanonicalPlayer(observedName: unknown, canonicalName: unknown): boo
   const canonical = normalizePlayerName(canonicalName).split(" ").filter(Boolean);
   const full = observed.filter((token) => token.length > 1);
   const initials = observed.filter((token) => token.length === 1);
-  if (!full.length || !canonical.length) return false;
+  // Provider feeds may abbreviate a canonical multi-part name (e.g. "Victor
+  // Pagotto" for "Remondy Pagotto Victor Hugo"). Require at least two pieces
+  // of evidence, and require every supplied token/initial to match uniquely.
+  if (!canonical.length || !full.length || full.length + initials.length < 2) return false;
   const unmatched = [...canonical];
   for (const token of full) {
     const index = unmatched.indexOf(token);
@@ -99,7 +102,7 @@ function sameCanonicalPlayer(observedName: unknown, canonicalName: unknown): boo
     if (index < 0) return false;
     unmatched.splice(index, 1);
   }
-  return full.length + initials.length === canonical.length;
+  return true;
 }
 
 export function orientOddsToCanonicalPlayers(
