@@ -17,9 +17,27 @@ export function competitionLabel(value: string | null): string {
   return "TENNIS";
 }
 
-// Betclic ingestion is fail-closed: only an unambiguous existing canonical player may be linked.
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
-  return tryResolveCanonicalPlayer(client, { name, provider: "betclic", sourceContext, createIfMissing: false });
+// Betclic ingestion is fail-closed. A partial-name fallback is permitted only
+// when the already-resolved opponent, tournament and scheduled start identify
+// one unique canonical event participant.
+async function resolvePlayer(
+  client: Client,
+  name: string,
+  sourceContext: Row,
+  opponentId: string | null,
+  recordReview = true,
+): Promise<string | null> {
+  return tryResolveCanonicalPlayer(client, {
+    name,
+    provider: "betclic",
+    sourceContext,
+    createIfMissing: false,
+    contextualOpponentId: opponentId,
+    scheduledAt: sourceContext.betclic_scheduled_at as string,
+    tournamentName: sourceContext.betclic_tournament_name as string,
+    competitionLabel: sourceContext.betclic_competition_label as string,
+    deferIdentityReview: !recordReview,
+  });
 }
 
 const UPSERT_MARKETS_SQL = [
@@ -91,8 +109,35 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   markets = filterApprovedMarkets(markets, fixtureOptions);
 
-  const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
+  const identityContext = {
+    ...fixture.raw,
+    betclic_scheduled_at: fixture.startDatetime,
+    betclic_tournament_name: fixture.competitionName ?? null,
+    betclic_competition_label: label,
+  };
+  let homePlayer = await resolvePlayer(client, fixture.home, {
+    ...identityContext, betclic_opponent_name: fixture.away,
+  }, null, false);
+  let awayPlayer = await resolvePlayer(client, fixture.away, {
+    ...identityContext, betclic_opponent_name: fixture.home,
+  }, homePlayer, Boolean(homePlayer));
+
+  // If the first participant did not resolve, retry it with the now-known
+  // opponent. This handles full-name / abbreviated-name variants without
+  // weakening global player matching or creating provisional identities.
+  if (!homePlayer && awayPlayer) {
+    homePlayer = await resolvePlayer(client, fixture.home, {
+      ...identityContext, betclic_opponent_name: fixture.away,
+    }, awayPlayer, true);
+  }
+  if (!homePlayer && !awayPlayer) {
+    await resolvePlayer(client, fixture.home, {
+      ...identityContext, betclic_opponent_name: fixture.away,
+    }, null, true);
+    await resolvePlayer(client, fixture.away, {
+      ...identityContext, betclic_opponent_name: fixture.home,
+    }, null, true);
+  }
   if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("Betclic fixture resolves to the same canonical player twice");
   const playerA = homePlayer;
   const playerB = awayPlayer;
