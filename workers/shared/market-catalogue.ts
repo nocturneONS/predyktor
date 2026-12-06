@@ -28,6 +28,19 @@ export type MarketLike = {
 
 export type ApprovedMarketKind = "match_winner" | "total_sets" | "correct_score" | "total_games";
 
+/** Keep market-level source metadata only; never duplicate an unfiltered selection array in raw_payload. */
+export function marketStoragePayload(market: MarketLike): Record<string, unknown> {
+  const row = market as Record<string, unknown>;
+  const raw = row.raw && typeof row.raw === "object" && !Array.isArray(row.raw)
+    ? row.raw as Record<string, unknown> : {};
+  const result: Record<string, unknown> = {};
+  for (const key of ["status", "marketStatus", "market_status", "state", "suspended", "closed", "active", "isSuspended", "isClosed", "displayStatus", "display_status"]) {
+    const value = row[key] ?? raw[key];
+    if (value !== undefined && value !== null) result[key] = value;
+  }
+  return result;
+}
+
 export const DEFAULT_MIN_TOTAL_GAMES_ODDS = 1.5;
 export const DEFAULT_MAX_TOTAL_GAMES_ODDS = 2.5;
 
