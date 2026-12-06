@@ -207,6 +207,50 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
         ]
         self.assertEqual(exact_lookup, [])
 
+    def test_provider_mapping_to_merged_tombstone_is_repointed_to_canonical(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.last_sql = ""
+                self.fetchone_calls = 0
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                self.calls.append((sql, params or ()))
+
+            def fetchone(self):
+                self.fetchone_calls += 1
+                if "SELECT pi.player_id" in self.last_sql:
+                    return {
+                        "player_id": "tombstone-player",
+                        "normalized_name": "karan singh",
+                        "merged_into_player_id": "canonical-player",
+                    }
+                if "SELECT id FROM tennis_players" in self.last_sql:
+                    return {"id": "canonical-player"}
+                if "INSERT INTO tennis_player_provider_ids" in self.last_sql:
+                    return {"player_id": "canonical-player"}
+                return None
+
+            def fetchall(self):
+                return []
+
+        cur = Cursor()
+        result = upsert_player(
+            cur, "Singh Karan",
+            provider="predyktor_archive:ATP",
+            provider_player_id="S0RI",
+        )
+        self.assertEqual(result, "canonical-player")
+        provider_upsert = next(
+            params for sql, params in cur.calls
+            if "INSERT INTO tennis_player_provider_ids" in sql
+        )
+        self.assertTrue(provider_upsert[-1])
+        self.assertTrue(any("DELETE FROM tennis_player_aliases" in sql for sql, _ in cur.calls))
+
     def test_unique_initial_surname_candidate_is_review_only(self):
         from src.player_registry import upsert_player
 
