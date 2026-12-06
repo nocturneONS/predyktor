@@ -45,6 +45,13 @@ def _initial_surname_key(value: str) -> tuple[str, str] | None:
     return initials[0], " ".join(full)
 
 
+def _full_name_token_signature(value: object) -> tuple[str, ...] | None:
+    tokens = normalize_player_name(value).split()
+    if len(tokens) < 2 or any(len(token) < 2 for token in tokens):
+        return None
+    return tuple(sorted(tokens))
+
+
 def _name_order_candidates(value: str) -> list[str]:
     parts = normalize_player_name(value).split()
     if not parts:
@@ -80,7 +87,8 @@ def _initial_surname_candidates(cur, name: str) -> list[str]:
     initial, surname = key
     cur.execute(
         """SELECT id, normalized_name FROM tennis_players
-           WHERE split_part(normalized_name, ' ',
+           WHERE merged_into_player_id IS NULL
+             AND split_part(normalized_name, ' ',
                  array_length(string_to_array(normalized_name, ' '), 1))=%s""",
         (surname,),
     )
@@ -119,8 +127,8 @@ def upsert_player(
     # providers cannot create "First Last" and "Last First" as separate players.
     name_parts = normalized.split()
     lock_keys = sorted({
-        " ".join(name_parts[index:] + name_parts[:index])
-        for index in range(len(name_parts))
+        *(" ".join(name_parts[index:] + name_parts[:index]) for index in range(len(name_parts))),
+        " ".join(sorted(name_parts)),
     })
     for lock_key in lock_keys:
         cur.execute(
@@ -135,7 +143,8 @@ def upsert_player(
             """SELECT pi.player_id, p.normalized_name
                FROM tennis_player_provider_ids pi
                JOIN tennis_players p ON p.id=pi.player_id
-               WHERE pi.provider=%s AND pi.provider_player_id=%s""",
+               WHERE pi.provider=%s AND pi.provider_player_id=%s
+                 AND p.merged_into_player_id IS NULL""",
             (provider, str(provider_player_id)),
         )
         row = cur.fetchone()
@@ -152,15 +161,45 @@ def upsert_player(
     initial_key = _initial_surname_key(display_name)
     if not player_id and initial_key:
         candidates = _initial_surname_candidates(cur, display_name)
-        if len(candidates) == 1:
-            player_id = candidates[0]
+        # Initial/surname evidence is candidate generation only. Even a single
+        # result is not sufficient to auto-assign a canonical identity.
 
     if not player_id:
+        signature = _full_name_token_signature(display_name)
+        if signature:
+            cur.execute(
+                """SELECT id FROM tennis_players
+                   WHERE merged_into_player_id IS NULL
+                     AND ARRAY(
+                       SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
+                       ORDER BY token
+                     ) = %s::text[]
+                   UNION
+                   SELECT a.player_id AS id
+                   FROM tennis_player_aliases a
+                   JOIN tennis_players p ON p.id=a.player_id
+                   WHERE p.merged_into_player_id IS NULL
+                     AND a.status='confirmed'
+                     AND ARRAY(
+                       SELECT token FROM unnest(string_to_array(a.normalized_alias,' ')) AS t(token)
+                       ORDER BY token
+                     ) = %s::text[]""",
+                (list(signature), list(signature)),
+            )
+            found = sorted({str(row["id"]) for row in cur.fetchall()})
+            if len(found) == 1:
+                player_id = found[0]
+                candidates = []
+            elif len(found) > 1:
+                candidates = found
+
+    if not player_id and not candidates:
         for candidate_name in _name_order_candidates(display_name):
             cur.execute(
                 """SELECT DISTINCT a.player_id FROM tennis_player_aliases a
                    JOIN tennis_players p ON p.id=a.player_id
                    WHERE a.normalized_alias=%s AND a.status='confirmed'
+                     AND p.merged_into_player_id IS NULL
                      AND NOT EXISTS (
                        SELECT 1 FROM unnest(string_to_array(p.normalized_name,' ')) AS tokens(token)
                        WHERE length(token)=1
@@ -176,32 +215,10 @@ def upsert_player(
                 candidates = found
 
     if not player_id:
-        full_tokens = [part for part in normalized.split() if len(part) > 1]
-        if full_tokens:
-            cur.execute(
-                """SELECT id,normalized_name FROM tennis_players
-                   WHERE string_to_array(normalized_name,' ') && %s::text[]
-                     AND NOT EXISTS (
-                       SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
-                       WHERE length(token)=1
-                     )
-                   LIMIT 100""",
-                (full_tokens,),
-            )
-            matched = [
-                str(row["id"]) for row in cur.fetchall()
-                if _player_name_match_score(normalized, str(row["normalized_name"])) == 1
-            ]
-            matched = sorted(set(matched))
-            if len(matched) == 1:
-                player_id = matched[0]
-            elif len(matched) > 1:
-                candidates = matched
-
-    if not player_id:
         cur.execute(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
+                 AND merged_into_player_id IS NULL
                  AND NOT EXISTS (
                    SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
@@ -222,6 +239,7 @@ def upsert_player(
                    SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
                  )
+                 AND merged_into_player_id IS NULL
                  AND metadata->>'source'=%s
                  AND metadata->>'provisional_identity'='true'
                ORDER BY created_at LIMIT 1""",
