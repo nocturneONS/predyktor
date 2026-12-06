@@ -55,6 +55,41 @@ describe("shared player identity name matching", () => {
 
 
 describe("strict canonical player resolution", () => {
+  it("prefers a complete canonical name over an abbreviated duplicate in the same fixture context", async () => {
+    const client = {
+      query: async (sql: string) => {
+        if (sql.includes("FROM tennis_events e")) {
+          return { rows: [
+            {
+              player_id: "complete-joao",
+              normalized_name: "goncalves ceolin joao vitor",
+              tournament_name: "Rio de Janeiro, kwalifikacje",
+              competition_label: "CHALLENGER",
+            },
+            {
+              player_id: "abbreviated-joao",
+              normalized_name: "goncalves ceolin j v",
+              tournament_name: "Rio de Janeiro (BRA) - kwalifikacje",
+              competition_label: "challenger",
+            },
+          ], rowCount: 2 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    const resolved = await resolveCanonicalPlayer(client, {
+      name: "Goncalves Ceolin J.V.",
+      provider: "betclic",
+      createIfMissing: false,
+      contextualOpponentId: "canonical-breno",
+      scheduledAt: "2026-12-06T13:00:00.000Z",
+      tournamentName: "Rio de Janeiro - kwalifikacje",
+      competitionLabel: "CHALLENGER",
+    });
+    expect(resolved).toBe("complete-joao");
+  });
+
   it("uses opponent, tournament and start-time context to resolve a shortened canonical name", async () => {
     const calls: Array<{ sql: string; values: unknown[] }> = [];
     const client = {
