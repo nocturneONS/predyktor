@@ -2,7 +2,7 @@ import type { Client } from "pg";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets } from "../shared/market-catalogue";
+import { filterApprovedMarkets, summarizeMarketCatalogue } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 
@@ -80,6 +80,7 @@ export async function syncFixture(
     throw new Error("Only two-participant Superbet singles fixtures are supported");
   }
   const scheduledAt = new Date(fixture.startDatetime);
+const marketDiagnostics = summarizeMarketCatalogue(markets);
 markets = filterApprovedMarkets(markets);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("Superbet fixture has invalid date");
 
@@ -177,6 +178,8 @@ markets = filterApprovedMarkets(markets);
     provider: "superbet",
     provider_event_id: fixture.id,
     event_id: eventId,
+    market_diagnostics: marketDiagnostics,
+
     markets_saved: marketRows.length,
     outcomes_saved: uniqueOutcomes.length,
     odds_changed: Number(history.rowCount ?? 0),
