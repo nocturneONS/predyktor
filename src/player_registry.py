@@ -52,6 +52,12 @@ def _full_name_token_signature(value: object) -> tuple[str, ...] | None:
     return tuple(sorted(tokens))
 
 
+def _same_full_name_token_set(left: object, right: object) -> bool:
+    left_signature = _full_name_token_signature(left)
+    right_signature = _full_name_token_signature(right)
+    return bool(left_signature and left_signature == right_signature)
+
+
 def _name_order_candidates(value: str) -> list[str]:
     parts = normalize_player_name(value).split()
     if not parts:
@@ -165,6 +171,23 @@ def upsert_player(
                 stale_existing_id = linked_id
             else:
                 existing_id = linked_id
+
+        # Legacy archive IDs were stored without a tour namespace. Reuse one
+        # only when the complete token set independently confirms the same
+        # player; otherwise ignore it and resolve in the new tour namespace.
+        if not existing_id and provider.startswith("predyktor_archive:"):
+            cur.execute(
+                """SELECT pi.player_id, p.normalized_name
+                   FROM tennis_player_provider_ids pi
+                   JOIN tennis_players p ON p.id=pi.player_id
+                   WHERE pi.provider='predyktor_archive'
+                     AND pi.provider_player_id=%s
+                     AND to_jsonb(p)->>'merged_into_player_id' IS NULL""",
+                (str(provider_player_id),),
+            )
+            legacy = cur.fetchone()
+            if legacy and _same_full_name_token_set(display_name, legacy.get("normalized_name")):
+                existing_id = str(legacy["player_id"])
 
     candidates: list[str] = []
     player_id = existing_id
@@ -399,20 +422,20 @@ def sync_prediction_players(cur) -> int:
     They are retained as provider IDs under a stable internal source namespace.
     """
     cur.execute(
-        """SELECT player_a AS name, player_a_id AS player_id FROM predictions
+        """SELECT player_a AS name, player_a_id AS player_id, tour FROM predictions
            WHERE player_a IS NOT NULL AND player_a_id IS NOT NULL
            UNION
-           SELECT player_b AS name, player_b_id AS player_id FROM predictions
+           SELECT player_b AS name, player_b_id AS player_id, tour FROM predictions
            WHERE player_b IS NOT NULL AND player_b_id IS NOT NULL"""
     )
     rows = cur.fetchall()
     count = 0
     for row in rows:
         if upsert_player(
-            cur, row["name"], provider="predyktor_archive",
+            cur, row["name"], provider=f"predyktor_archive:{str(row['tour']).upper()}",
             provider_player_id=str(row["player_id"]),
             provider_name=row["name"],
-            metadata={"origin": "predictions"},
+            metadata={"origin": "predictions", "archive_tour": str(row["tour"]).upper()},
         ):
             count += 1
     return count
