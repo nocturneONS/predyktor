@@ -194,7 +194,7 @@ def test_fuzzy_name_variant_is_candidate_only_and_never_auto_matched(tmp_path):
 
     assert result["status"] == "POSSIBLE_ARCHIVE_MATCH"
     assert result["occurrences"] == []
-    assert result["candidate_matches"][0]["archive_player_id"] == "M0K4"
+    assert result["candidate_matches"][0]["archive_player_ids"] == ["M0K4"]
     assert result["candidate_matches"][0]["archive_name"] == "Elmer Moller"
     assert result["candidate_matches"][0]["score"] >= 0.72
     assert result["candidate_archive_ids"] == ["M0K4"]
