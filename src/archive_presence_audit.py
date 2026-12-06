@@ -255,7 +255,6 @@ def audit_player_presence(
             archive_id
             for candidate in candidate_matches
             for archive_id in candidate.get("archive_player_ids", [])
-        }
         }),
         "candidate_archive_keys": sorted({
             item["archive_identity_key"]
@@ -265,6 +264,5 @@ def audit_player_presence(
             archive_key
             for candidate in candidate_matches
             for archive_key in candidate.get("archive_identity_keys", [])
-        }
         }),
     }
