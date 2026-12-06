@@ -148,3 +148,21 @@ def test_active_coverage_distinguishes_matched_unmatched_and_not_found(tmp_path)
     assert by_id["p2"]["presence_audit"]["occurrences"][0]["archive_player_id"] == "A200"
     assert by_id["p3"]["status"] == "NOT_FOUND_IN_ARCHIVE"
     assert report["summary"]["resolved_active_players"] == 1
+
+
+
+def test_fuzzy_name_variant_is_candidate_only_and_never_auto_matched(tmp_path):
+    write_archive(tmp_path / "archiwum" / "ATP" / "2024.csv", [{
+        "winner_id": "M0K4",
+        "winner_name": "Elmer Moller",
+        "loser_id": "A001",
+        "loser_name": "Other Player",
+    }])
+    scan = scan_archive_csvs(tmp_path, folders=("ATP",))
+    result = audit_player_presence(scan, ["Elmer Moeller"], {"ATP"})
+
+    assert result["status"] == "POSSIBLE_ARCHIVE_MATCH"
+    assert result["occurrences"] == []
+    assert result["candidate_matches"][0]["archive_player_id"] == "M0K4"
+    assert result["candidate_matches"][0]["archive_name"] == "Elmer Moller"
+    assert result["candidate_matches"][0]["score"] >= 0.86
