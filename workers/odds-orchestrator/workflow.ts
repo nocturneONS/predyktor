@@ -314,8 +314,10 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
               { events: batch },
               420_000,
             );
-            if (payload.skipped || payload.prediction_tables_touched !== false || (payload.detail_fetch?.failed ?? 0) + (payload.detail_fetch?.missing_event ?? 0) > 0) {
-              throw new Error("BETFAN detail fetch reported failed or missing events");
+            if (payload.skipped || payload.prediction_tables_touched !== false
+                || Number(payload.batch?.detailed ?? 0) !== batch.length
+                || Number(payload.catalog_persistence?.events_saved ?? 0) !== batch.length) {
+              throw new Error("BETFAN odds-only batch did not persist every eligible listing event");
             }
             return compactResult("betfan", payload);
           });
