@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { startDate, syncFixtures } from "./sync";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -8,6 +9,8 @@ interface Env {
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
+  TOTAL_GAMES_MIN_ODDS?: string;
+  TOTAL_GAMES_MAX_ODDS?: string;
 }
 
 const API = "https://api.efortuna.pl";
@@ -275,7 +278,7 @@ async function syncBatch(env: Env, fixtures: any[]) {
     await client.connect();
     for (const fixture of fixturesToSync) {
       try {
-        persisted.push(...await syncFixtures(client, [fixture], marketsByFixture));
+        persisted.push(...await syncFixtures(client, [fixture], marketsByFixture, marketCatalogueOptionsFromEnv(env)));
       } catch (error) {
         stats.failed++;
         const message = error instanceof Error ? error.message : String(error);
