@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "pg";
 
 vi.mock("../shared/player-identity", () => ({
-  resolveCanonicalPlayer: vi.fn(async (_client: unknown, input: { name: string }) =>
+  tryResolveCanonicalPlayer: vi.fn(async (_client: unknown, input: { name: string }) =>
     input.name === "Player A" ? "player-a" : "player-b"
   ),
 }));
