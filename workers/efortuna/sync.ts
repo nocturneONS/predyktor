@@ -51,7 +51,6 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   if (scheduledAt.getTime() <= Date.now()) throw new Error("eFortuna fixture is not upcoming");
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
-const approvedOutcomeKeys = new Set(markets.flatMap((market) => (market.outcomes ?? []).map((outcome) => String(market.id) + ":" + String(outcome.id))));
   markets = filterApprovedMarkets(markets, fixtureOptions);
   const resolved: string[] = [];
   for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
