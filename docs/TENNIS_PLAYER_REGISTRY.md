@@ -130,7 +130,9 @@ odświeżenie kursów, pipeline predykcyjny i każdą przyszłą migrację:
    najmniej dwa aktywne profile mają identyczny pełny multizbiór tokenów (wraz
    z krotnościami), ale różnią się kolejnością tokenów, resolver wywołuje
    `merge_exact_name_player_duplicates(uuid[])`. Funkcja wybiera profil
-   powiązany z namespaced archive ID, a w pozostałych przypadkach najstarszy UUID.
+   powiązany z archive ID — zarówno w starszym namespace `predyktor_archive`, jak i
+   w namespace tour-scoped `predyktor_archive:ATP` / `predyktor_archive:WTA` — a w
+   pozostałych przypadkach najstarszy UUID.
    Wszystkie pozostałe profile stają się audytowalnymi tombstones. Identyczny zapis
    nazwy bez wariantu kolejności, inicjały i częściowe dopasowania nie są scalane.
 4. **Nowe źródła korzystają z tego samego resolvera.** Nie wolno implementować
