@@ -101,6 +101,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     provider: "sts",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
+    playerNames: [fixture.home, fixture.away],
     scheduledAt,
     tournamentName: fixture.tournamentName ?? null,
     competitionLabel: fixture.categoryName ?? null,
