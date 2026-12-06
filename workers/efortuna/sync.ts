@@ -53,6 +53,9 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   markets = filterApprovedMarkets(markets, fixtureOptions);
+  // Resolve participants first; an external ID cannot override a different player pair.
+  const resolved: Array<string | null> = [];
+  for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
   const externalEventId = String(((fixture as Row).sportradarIds as unknown[] | undefined)?.[0] ?? "").trim();
   const externalEvent = externalEventId
     ? await resolveCanonicalEventByExternalId(client, {
@@ -60,14 +63,9 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
         providerEventId: String(fixture.id),
         externalEventId,
         scheduledAt,
+        playerIds: [resolved[0], resolved[1]],
       })
     : null;
-  const resolved: Array<string | null> = externalEvent
-    ? [...externalEvent.playerIds]
-    : [];
-  if (!externalEvent) {
-    for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
-  }
   if (resolved[0] && resolved[1] && resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
   const playerA = resolved[0];
   const playerB = resolved[1];
