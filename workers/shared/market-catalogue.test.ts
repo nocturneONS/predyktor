@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
+import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, marketStoragePayload, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
 
 describe("approved odds market catalogue", () => {
   it("keeps match winner and correct score markets", () => {
@@ -106,6 +106,25 @@ describe("approved odds market catalogue", () => {
 
 
 
+  it("supports provider aliases for Total Sets without confusing Total Games", () => {
+    const pair = [{ name: "Over 2.5" }, { name: "Under 2.5" }];
+    for (const name of ["Total Number of Sets", "Sets Over/Under", "Total Sets"]) {
+      expect(classifyApprovedMarket({ name, specifiers: { line: "2.5" }, outcomes: pair })).toBe("total_sets");
+    }
+    expect(classifyApprovedMarket({ name: "Total Games", specifiers: { line: "22.5" }, outcomes: [
+      { name: "Over", odds: 1.8 }, { name: "Under", odds: 2.2 },
+    ] })).toBe("total_games");
+  });
+
+  it("keeps market status metadata without duplicating raw selection arrays", () => {
+    const payload = marketStoragePayload({
+      status: "suspended",
+      raw: { marketStatus: "closed", outcomes: [{ id: "one", odds: 1.9 }], privateField: "omit" },
+      outcomes: [{ name: "Player A" }, { name: "Player B" }],
+    });
+    expect(payload).toEqual({ status: "suspended", marketStatus: "closed" });
+    expect(payload).not.toHaveProperty("outcomes");
+  });
   it("reports approved, rejected and unrecognized markets with outcome counts", () => {
     const summary = summarizeMarketCatalogue([
       { name: "Match Winner", outcomes: [{ name: "Player A" }, { name: "Player B" }] },
