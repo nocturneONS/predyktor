@@ -17,6 +17,7 @@ function mockClient(handler: (sql: string, values?: unknown[]) => any) {
     client: {
       query: async (sql: string, values?: unknown[]) => {
         calls.push({ sql, values });
+        if (sql.includes("pg_advisory_xact_lock")) return { rows: [], rowCount: 1 };
         return handler(sql, values);
       },
     } as any,
