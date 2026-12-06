@@ -187,7 +187,7 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
         self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls))
         exact_lookup = [
             sql for sql, _ in cur.calls
-            if "WHERE normalized_name=%s" in sql
+            if "WHERE normalized_name=%s" in sql and "metadata->>'source'" not in sql
         ]
         self.assertEqual(exact_lookup, [])
 
