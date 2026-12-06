@@ -7,6 +7,8 @@ on:
       - "workers/efortuna/**"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.efortuna.production.toml"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/deploy-efortuna-worker-production.yml"
   workflow_dispatch:
     inputs:
