@@ -164,13 +164,31 @@ function totalGamesLineValue(market: MarketLike): string | null {
   }
   return null;
 }
-function hasValidTotalGamesPair(market: MarketLike, minOdds: number, maxOdds: number): boolean {
+function overUnderPair(market: MarketLike): { over: MarketOutcomeLike; under: MarketOutcomeLike } | null {
   const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
   const over = outcomes.filter(item => side(item.name ?? item.outcome_name ?? item.outcomeName ?? item.longName) === "over");
   const under = outcomes.filter(item => side(item.name ?? item.outcome_name ?? item.outcomeName ?? item.longName) === "under");
-  if (over.length !== 1 || under.length !== 1) return false;
-  const overOdds = odds(over[0]);
-  const underOdds = odds(under[0]);
+  return over.length === 1 && under.length === 1 ? { over: over[0], under: under[0] } : null;
+}
+
+function hasValidMatchWinnerPair(market: MarketLike): boolean {
+  const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
+  if (outcomes.length !== 2) return false;
+  return outcomes.every((item) => {
+    const label = String(item.name ?? item.outcome_name ?? item.outcomeName ?? item.longName ?? "").trim().toLowerCase();
+    return label !== "" && !label.includes("draw") && !label.includes("remis") && !label.includes("tie");
+  });
+}
+
+function hasValidTotalSetsPair(market: MarketLike): boolean {
+  return overUnderPair(market) !== null;
+}
+
+function hasValidTotalGamesPair(market: MarketLike, minOdds: number, maxOdds: number): boolean {
+  const pair = overUnderPair(market);
+  if (!pair) return false;
+  const overOdds = odds(pair.over);
+  const underOdds = odds(pair.under);
   return overOdds !== null && underOdds !== null
     && overOdds >= minOdds && overOdds <= maxOdds
     && underOdds >= minOdds && underOdds <= maxOdds;
