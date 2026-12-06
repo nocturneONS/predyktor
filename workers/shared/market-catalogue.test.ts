@@ -86,6 +86,10 @@ describe("approved odds market catalogue", () => {
     const bestOfFive = marketCatalogueOptionsForFixture({}, { raw: { best_of: 5 } });
     expect(filterApprovedMarkets([market], bestOfFive)[0].outcomes?.map((outcome) => outcome.name))
       .toEqual(["3:0", "3:1", "3:2", "0:3", "1:3", "2:3"]);
+    const marketExplicitBestOfFive = { ...market, best_of: 5 };
+    const defaultFixtureFormat = marketCatalogueOptionsForFixture({}, {});
+    expect(filterApprovedMarkets([marketExplicitBestOfFive], defaultFixtureFormat)[0].outcomes?.map((outcome) => outcome.name))
+      .toEqual(["3:0", "3:1", "3:2", "0:3", "1:3", "2:3"]);
   });
 
   it("recognizes provider-specific longName outcomes for Total Games pairs", () => {
