@@ -106,3 +106,128 @@ export function classifyApprovedMarket(market: MarketLike, options: MarketCatalo
 export function filterApprovedMarkets<T extends MarketLike>(markets: T[], options: MarketCatalogueOptions = {}): T[] {
   return (Array.isArray(markets) ? markets : []).filter(market => classifyApprovedMarket(market, options) !== null);
 }
+
+
+export type MarketCatalogueKindSummary = {
+  received: number;
+  approved: number;
+  rejected: number;
+  outcomes_received: number;
+  outcomes_approved: number;
+};
+
+export type MarketCatalogueSummary = {
+  received: number;
+  approved: number;
+  rejected: number;
+  unrecognized: number;
+  outcomes_received: number;
+  outcomes_approved: number;
+  outcomes_rejected: number;
+  rejected_by_reason: Record<string, number>;
+  by_kind: Record<ApprovedMarketKind, MarketCatalogueKindSummary>;
+};
+
+const MARKET_KINDS: ApprovedMarketKind[] = [
+  "match_winner",
+  "total_sets",
+  "correct_score",
+  "total_games",
+];
+
+function emptyKindSummary(): MarketCatalogueKindSummary {
+  return { received: 0, approved: 0, rejected: 0, outcomes_received: 0, outcomes_approved: 0 };
+}
+
+export function emptyMarketCatalogueSummary(): MarketCatalogueSummary {
+  return {
+    received: 0,
+    approved: 0,
+    rejected: 0,
+    unrecognized: 0,
+    outcomes_received: 0,
+    outcomes_approved: 0,
+    outcomes_rejected: 0,
+    rejected_by_reason: {},
+    by_kind: {
+      match_winner: emptyKindSummary(),
+      total_sets: emptyKindSummary(),
+      correct_score: emptyKindSummary(),
+      total_games: emptyKindSummary(),
+    },
+  };
+}
+
+/** Summarize source markets before filtering; never logs or retains full provider payloads. */
+export function summarizeMarketCatalogue(
+  markets: MarketLike[],
+  options: MarketCatalogueOptions = {},
+): MarketCatalogueSummary {
+  const summary = emptyMarketCatalogueSummary();
+  for (const market of Array.isArray(markets) ? markets : []) {
+    const outcomeCount = Array.isArray(market?.outcomes) ? market.outcomes.length : 0;
+    const kind = classify(market);
+    const approvedKind = classifyApprovedMarket(market, options);
+    summary.received++;
+    summary.outcomes_received += outcomeCount;
+
+    if (!kind) {
+      summary.unrecognized++;
+      summary.rejected++;
+      summary.rejected_by_reason.unrecognized_market_type =
+        (summary.rejected_by_reason.unrecognized_market_type ?? 0) + 1;
+      continue;
+    }
+
+    const kindSummary = summary.by_kind[kind];
+    kindSummary.received++;
+    kindSummary.outcomes_received += outcomeCount;
+    if (approvedKind === kind) {
+      summary.approved++;
+      summary.outcomes_approved += outcomeCount;
+      kindSummary.approved++;
+      kindSummary.outcomes_approved += outcomeCount;
+      continue;
+    }
+
+    summary.rejected++;
+    kindSummary.rejected++;
+    const reason = kind === "total_sets"
+      ? "unsupported_total_sets_line"
+      : kind === "total_games"
+        ? "total_games_pair_outside_band_or_incomplete"
+        : "invalid_catalogue_configuration";
+    summary.rejected_by_reason[reason] = (summary.rejected_by_reason[reason] ?? 0) + 1;
+  }
+  summary.outcomes_rejected = summary.outcomes_received - summary.outcomes_approved;
+  return summary;
+}
+
+export function mergeMarketCatalogueSummaries(
+  summaries: Array<MarketCatalogueSummary | null | undefined>,
+): MarketCatalogueSummary {
+  const merged = emptyMarketCatalogueSummary();
+  for (const item of summaries) {
+    if (!item) continue;
+    merged.received += item.received;
+    merged.approved += item.approved;
+    merged.rejected += item.rejected;
+    merged.unrecognized += item.unrecognized;
+    merged.outcomes_received += item.outcomes_received;
+    merged.outcomes_approved += item.outcomes_approved;
+    for (const [reason, count] of Object.entries(item.rejected_by_reason ?? {})) {
+      merged.rejected_by_reason[reason] = (merged.rejected_by_reason[reason] ?? 0) + count;
+    }
+    for (const kind of MARKET_KINDS) {
+      const source = item.by_kind?.[kind];
+      if (!source) continue;
+      merged.by_kind[kind].received += source.received;
+      merged.by_kind[kind].approved += source.approved;
+      merged.by_kind[kind].rejected += source.rejected;
+      merged.by_kind[kind].outcomes_received += source.outcomes_received;
+      merged.by_kind[kind].outcomes_approved += source.outcomes_approved;
+    }
+  }
+  merged.outcomes_rejected = merged.outcomes_received - merged.outcomes_approved;
+  return merged;
+}
