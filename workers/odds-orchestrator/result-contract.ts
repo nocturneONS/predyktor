@@ -19,7 +19,7 @@ export function providerFixtureErrorsMessage(provider: string, errors: unknown[]
   const details = errors.slice(0, 3).map((item) => {
     const row = item && typeof item === "object" ? item as ProviderFixtureError : {};
     const fixtureId = String(row.fixture_id ?? "unknown_fixture");
-    const message = String(row.error ?? item ?? "unknown_error").replace(/\s+/g, " ").trim();
+    const message = String(row.error ?? item ?? "unknown_error").replace(/\s+/g, " ").trim().slice(0, 250);
     return `${fixtureId}: ${message}`;
   });
   const suffix = errors.length > details.length ? ` | +${errors.length - details.length} more` : "";
