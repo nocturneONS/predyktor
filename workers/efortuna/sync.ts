@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalPlayer } from "../shared/player-identity";
-import { filterApprovedMarkets } from "../shared/market-catalogue";
+import { filterApprovedMarkets, summarizeMarketCatalogue } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 type Participant = string | Row;
@@ -49,6 +49,7 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   }
   const scheduledAt = startDate(fixture.startDatetime);
   if (scheduledAt.getTime() <= Date.now()) throw new Error("eFortuna fixture is not upcoming");
+  const marketDiagnostics = summarizeMarketCatalogue(markets);
   markets = filterApprovedMarkets(markets);
   const resolved: string[] = [];
   for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
@@ -146,6 +147,8 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
     }
   }
   return { provider: "efortuna", provider_event_id: String(fixture.id), event_id: eventId,
+    market_diagnostics: marketDiagnostics,
+
     markets_saved: marketsSaved, outcomes_saved: outcomesSaved, odds_changed: oddsChanged };
 }
 
