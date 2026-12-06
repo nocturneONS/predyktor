@@ -76,6 +76,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     provider: "efortuna",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
+    playerNames: [participantFields(fixture.participants[0]).name, participantFields(fixture.participants[1]).name],
     scheduledAt,
     tournamentName: fixture.tournamentSeoName ?? null,
     competitionLabel: fixture.categorySeoName ?? null,

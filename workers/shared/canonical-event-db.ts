@@ -83,12 +83,28 @@ export type CanonicalEventInput = {
   provider: string;
   providerEventId: string;
   playerIds: [string | null, string | null];
+  playerNames?: [string | null, string | null];
   scheduledAt: Date;
   tournamentName: string | null;
   competitionLabel: string | null;
   sourcePayload?: Row;
   allowCreate?: boolean;
 };
+
+function comparableNameTokens(value: unknown): string[] {
+  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/)
+    .filter((token) => token.length > 1);
+}
+
+function opponentNameMatches(sourceName: unknown, candidateName: unknown): boolean {
+  const source = comparableNameTokens(sourceName);
+  const candidate = comparableNameTokens(candidateName);
+  if (!source.length || !candidate.length) return false;
+  const candidateSet = new Set(candidate);
+  const overlap = new Set(source.filter((token) => candidateSet.has(token))).size;
+  return overlap >= 2 && overlap / Math.max(source.length, candidate.length) >= 0.5;
+}
 
 export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "one_player_context" | "created" }> {
   const knownPlayers = input.playerIds.filter((id): id is string => Boolean(id));
@@ -126,14 +142,20 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   // accommodates provider start-time offsets while remaining deliberately narrow.
   const exact = await client.query(
     knownPlayers.length === 2
-      ? `SELECT id,player_a_id,player_b_id,scheduled_at,tournament_name,competition_label
-         FROM tennis_events
+      ? `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
+                pa.display_name AS player_a_name,pb.display_name AS player_b_name
+         FROM tennis_events e
+         LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
+         LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
            AND scheduled_at BETWEEN $3::timestamptz-interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
                                 AND $3::timestamptz+interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
          ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz)))`
-      : `SELECT id,player_a_id,player_b_id,scheduled_at,tournament_name,competition_label
-         FROM tennis_events
+      : `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
+                pa.display_name AS player_a_name,pb.display_name AS player_b_name
+         FROM tennis_events e
+         LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
+         LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE (player_a_id=$1 OR player_b_id=$1)
            AND scheduled_at BETWEEN $2::timestamptz-interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
                                 AND $2::timestamptz+interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
@@ -152,8 +174,17 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     // to rank multiple candidates, not to reject a unique two-player match.
     // With only one known player, tournament context remains mandatory before
     // inferring the opponent.
-    if (knownPlayers.length === 1 && input.tournamentName && row.tournament_name) {
-      if (!tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
+    if (knownPlayers.length === 1) {
+      if (input.tournamentName && row.tournament_name &&
+          !tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
+      const knownInputIndex = input.playerIds[0] ? 0 : 1;
+      const sourceOpponentName = input.playerNames?.[1 - knownInputIndex] ?? null;
+      const candidateOpponentName = String(row.player_a_id) === playerA
+        ? row.player_b_name
+        : row.player_a_name;
+      // A shared known player and tournament/time are not enough: the unknown
+      // opponent must independently match the candidate event's other player.
+      if (!opponentNameMatches(sourceOpponentName, candidateOpponentName)) return false;
     }
     return true;
   });

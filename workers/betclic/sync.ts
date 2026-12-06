@@ -148,6 +148,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     provider: "betclic",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
+    playerNames: [fixture.home, fixture.away],
     scheduledAt,
     tournamentName: fixture.competitionName ?? null,
     competitionLabel: label ?? null,
