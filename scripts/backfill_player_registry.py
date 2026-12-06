@@ -511,6 +511,9 @@ def build_active_event_coverage_report(snapshot: dict, indexes: dict, presence_s
                 pass
             elif presence["status"] == "FOUND_IN_ARCHIVE":
                 status = "FOUND_BUT_UNMATCHED"
+            elif presence["status"] == "POSSIBLE_ARCHIVE_MATCH":
+                status = "ambiguous"
+                method = "possible_archive_name_variant_requires_review"
             elif presence["status"] == "NOT_FOUND_IN_ARCHIVE":
                 status = "NOT_FOUND_IN_ARCHIVE"
             else:
