@@ -64,16 +64,26 @@ async function roundTrip(provider: "lvbet" | "superbet") {
     expect(same.odds_changed).toBe(0);
     expect(changed.odds_changed).toBe(1);
 
+    const empty = provider === "lvbet"
+      ? await syncLvbetFixture(client, lvFixture, [], new Map([
+          ["it-category", "Challenger"], ["it-tournament", "IT Challenger"],
+        ]))
+      : await syncSuperbetFixture(client, sbFixture, []);
+    expect(empty).toMatchObject({ events_saved: 1, markets_saved: 0, outcomes_saved: 0 });
+    expect(empty.market_diagnostics).toMatchObject({ received: 0, approved: 0, rejected: 0 });
+
     const counts = await client.query(
       "SELECT " +
       "(SELECT count(*)::int FROM tennis_events WHERE id=$1::uuid) AS events, " +
       "(SELECT count(*)::int FROM tennis_event_provider_ids WHERE provider=$2 AND provider_event_id=$3) AS provider_events, " +
       "(SELECT count(*)::int FROM tennis_event_markets m JOIN tennis_event_provider_ids ep ON ep.id=m.event_provider_id WHERE ep.provider=$2 AND ep.provider_event_id=$3) AS markets, " +
       "(SELECT count(*)::int FROM tennis_event_outcomes o JOIN tennis_event_markets m ON m.id=o.market_id JOIN tennis_event_provider_ids ep ON ep.id=m.event_provider_id WHERE ep.provider=$2 AND ep.provider_event_id=$3) AS outcomes, " +
-      "(SELECT count(*)::int FROM tennis_event_odds_history h JOIN tennis_event_outcomes o ON o.id=h.outcome_id JOIN tennis_event_markets m ON m.id=o.market_id JOIN tennis_event_provider_ids ep ON ep.id=m.event_provider_id WHERE ep.provider=$2 AND ep.provider_event_id=$3) AS history",
+      "(SELECT count(*)::int FROM tennis_event_odds_history h JOIN tennis_event_outcomes o ON o.id=h.outcome_id JOIN tennis_event_markets m ON m.id=o.market_id JOIN tennis_event_provider_ids ep ON ep.id=m.event_provider_id WHERE ep.provider=$2 AND ep.provider_event_id=$3) AS history, " +
+      "(SELECT count(*)::int FROM tennis_event_markets m JOIN tennis_event_provider_ids ep ON ep.id=m.event_provider_id WHERE ep.provider=$2 AND ep.provider_event_id=$3 AND m.approved_market_kind IS NOT NULL) AS approved_markets, " +
+      "(SELECT count(*)::int FROM tennis_event_outcomes o JOIN tennis_event_markets m ON m.id=o.market_id JOIN tennis_event_provider_ids ep ON ep.id=m.event_provider_id WHERE ep.provider=$2 AND ep.provider_event_id=$3 AND o.approved_selection=true) AS approved_outcomes",
       [first.event_id, provider, eventId],
     );
-    expect(counts.rows[0]).toEqual({ events: 1, provider_events: 1, markets: 1, outcomes: 2, history: 3 });
+    expect(counts.rows[0]).toEqual({ events: 1, provider_events: 1, markets: 1, outcomes: 2, history: 3, approved_markets: 0, approved_outcomes: 0 });
   } finally {
     await client.query("ROLLBACK");
     await client.end();
