@@ -503,9 +503,13 @@ export default {
           inserted += result.length;
         }
         await sql`
-          UPDATE admin_csv_import_batches
-          SET status='review', updated_at=now()
-          WHERE id=${batchId}::uuid AND status='staging'
+          UPDATE admin_csv_import_batches b
+          SET status=CASE
+                WHEN (SELECT COUNT(*) FROM admin_csv_import_rows r WHERE r.batch_id=b.id) >= b.total_rows THEN 'review'
+                ELSE 'staging'
+              END,
+              updated_at=now()
+          WHERE b.id=${batchId}::uuid AND b.status='staging'
         `;
         return json(request, env, { inserted });
       }
