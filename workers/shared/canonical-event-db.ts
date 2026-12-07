@@ -297,7 +297,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     // provider-only event outside the narrow window: it may be re-homed when
     // one already-shared canonical event has the exact same player pair,
     // compatible tournament and category within four hours.
-    const linkedTime = new Date(row.scheduled_at).getTime();
     if (knownPlayers.length === 2 && !row.has_other_provider_links) {
       const alternatives = await client.query(
         `SELECT e.id,e.scheduled_at,e.tournament_name,e.competition_label
