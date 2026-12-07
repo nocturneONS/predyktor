@@ -66,6 +66,42 @@ describe("canonical event database resolver", () => {
     });
   });
 
+  it("relinks a provider-only abbreviated fixture to the shared canonical event without losing its provider mapping", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "canonical-event", player_a_id: "carboni-id", player_b_id: "sahtali-id",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "Monastir 3 Challenger Kwalifikacje", competition_label: "CHALLENGER",
+          player_a_name: "Lorenzo Carboni", player_b_name: "Toufik Sahtali",
+        }], rowCount: 1 };
+      }
+      if (sql.includes("FROM tennis_event_provider_ids own")) {
+        return { rows: [{
+          id: "provider-only-event", player_a_id: "short-carboni", player_b_id: "short-sahtali",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "m-atp-chall-monastir-singiel",
+          player_a_name: "Carboni L.", player_b_name: "Sahtali T.",
+          has_other_provider_links: false,
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna", providerEventId: "ufo:mtch:1yc-1g2",
+      participantNames: ["Carboni L.", "Sahtali T."],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      tournamentName: "m-atp-chall-monastir-singiel",
+      competitionLabel: "atp-challenger",
+    });
+    expect(result).toMatchObject({
+      eventId: "canonical-event",
+      playerIds: ["carboni-id", "sahtali-id"],
+      method: "two_player_names_context_relinked",
+    });
+    expect(calls.some(call => call.sql.startsWith("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(true);
+  });
+
   it("does not resolve abbreviated names when the time/tournament context is not unique", async () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
