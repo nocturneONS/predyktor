@@ -172,6 +172,7 @@ describe("canonical event database resolver", () => {
       }
       if (sql.startsWith("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3")) return { rows: [], rowCount: 0 };
       if (sql.startsWith("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1")) return { rows: [], rowCount: 0 };
+      if (sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1")) return { rows: [], rowCount: 1 };
       if (sql.includes("FROM tennis_events e") && sql.includes("EXISTS(SELECT 1 FROM tennis_event_provider_ids other")) {
         return { rows: [{
           id: "event-shared",
