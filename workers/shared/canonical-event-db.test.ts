@@ -61,7 +61,8 @@ describe("canonical event database resolver", () => {
       competitionLabel: "atp-challenger",
     });
     const candidateQuery = calls.find(({ sql }) => sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))?.sql ?? "";
-    expect(candidateQuery).toContain("(e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date");
+    expect(candidateQuery).toContain("(e.scheduled_at AT TIME ZONE 'UTC')::date");
+    expect(candidateQuery).toContain("($1::timestamptz AT TIME ZONE 'UTC')::date");
     expect(candidateQuery).not.toContain("interval '4 hours'");
     expect(candidateQuery).not.toContain("scheduled_at BETWEEN");
     expect(result).toEqual({
@@ -135,12 +136,12 @@ describe("canonical event database resolver", () => {
     expect(calls.some(call => call.sql.startsWith("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(true);
   });
 
-  it("does not resolve abbreviated names when the time/tournament context is not unique", async () => {
+  it("fails closed when multiple same-day events match, even if their start times differ", async () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [0,1].map(i => ({
           id: `event-${i}`, player_a_id: "carboni-id", player_b_id: "sahtali-id",
-          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          scheduled_at: new Date(i === 0 ? "2026-12-07T10:00:00.000Z" : "2026-12-07T18:30:00.000Z"),
           tournament_name: "Monastir 3 Challenger Kwalifikacje", competition_label: "CHALLENGER",
           player_a_name: "Lorenzo Carboni", player_b_name: "Toufik Sahtali",
         })), rowCount: 2 };
