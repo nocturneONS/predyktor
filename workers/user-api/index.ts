@@ -529,6 +529,19 @@ export default {
             FROM review r JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
             WHERE jsonb_array_length(r.candidate_player_ids)=0
                OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
+               OR EXISTS (
+                 SELECT 1
+                 FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
+                 WHERE length(observed.token)>=4
+                   AND (
+                     observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))
+                     OR EXISTS (
+                       SELECT 1 FROM tennis_player_aliases a
+                       WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
+                         AND observed.token=ANY(regexp_split_to_array(a.normalized_alias,' '))
+                     )
+                   )
+               )
           ), collision AS (
             SELECT 1 FROM target t JOIN tennis_player_provider_ids x
               ON x.provider=t.provider AND x.provider_player_id=t.provider_player_id
@@ -575,6 +588,94 @@ export default {
         `;
         if (!result.length) return errorResponse(request, env, 409, "identity_conflict", "The selected player is not an allowed candidate or the provider ID is already assigned elsewhere");
         return json(request, env, { id: reviewId, status: "resolved", player_id: String(body.player_id) });
+      }
+
+      const identityCreate = url.pathname.match(/^\\/admin\\/identity-review\\/(\\d+)\\/create-player$/);
+      if (identityCreate && request.method === "POST") {
+        const reviewId = Number(identityCreate[1]);
+        const body = await readJson(request);
+        const displayName = typeof body?.display_name === "string" ? body.display_name.trim().replace(/\\s+/g," ").slice(0,120) : "";
+        const countryCode = body?.country_code == null || body.country_code === "" ? null : String(body.country_code).trim().toUpperCase();
+        if (!displayName || (countryCode && !/^[A-Z]{2}$/.test(countryCode))
+          || Object.keys(body || {}).some((key) => !["display_name","country_code"].includes(key))) {
+          return errorResponse(request, env, 400, "invalid_player_profile", "A valid display name and optional two-letter country code are required");
+        }
+        const normalizedName = displayName.normalize("NFKD").replace(/\\p{Diacritic}/gu,"").toLowerCase()
+          .replace(/[^a-z0-9]+/g," ").trim().replace(/\\s+/g," ");
+        if (!normalizedName) return errorResponse(request, env, 400, "invalid_player_profile", "The display name cannot be normalized");
+        const created = await sql`
+          WITH lock_name AS MATERIALIZED (
+            SELECT pg_advisory_xact_lock(hashtext(${normalizedName}))
+          ), review AS MATERIALIZED (
+            SELECT r.* FROM tennis_player_identity_review r CROSS JOIN lock_name
+            WHERE r.id=${reviewId} AND r.status='pending' FOR UPDATE
+          ), duplicate AS MATERIALIZED (
+            SELECT p.id FROM tennis_players p,review r
+            WHERE p.merged_into_player_id IS NULL
+              AND (p.normalized_name=${normalizedName}
+                OR EXISTS (SELECT 1 FROM tennis_player_aliases a WHERE a.player_id=p.id AND a.normalized_alias=${normalizedName}))
+            LIMIT 1
+          ), collision AS MATERIALIZED (
+            SELECT x.player_id FROM tennis_player_provider_ids x,review r
+            WHERE r.provider_player_id IS NOT NULL
+              AND x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+            LIMIT 1
+          ), inserted AS (
+            INSERT INTO tennis_players (display_name,normalized_name,country_code,is_verified,metadata)
+            SELECT ${displayName},${normalizedName},${countryCode},false,
+              jsonb_build_object('created_from','admin_identity_review','review_id',r.id)
+            FROM review r
+            WHERE NOT EXISTS (SELECT 1 FROM duplicate) AND NOT EXISTS (SELECT 1 FROM collision)
+            RETURNING id
+          ), alias_write AS (
+            INSERT INTO tennis_player_aliases
+              (player_id,alias,normalized_alias,provider,alias_type,confidence,status,is_verified)
+            SELECT i.id,r.observed_name,r.normalized_name,r.provider,'display_name',1,'confirmed',true
+            FROM inserted i CROSS JOIN review r
+            ON CONFLICT (player_id,provider,normalized_alias,alias_type)
+            DO UPDATE SET status='confirmed',is_verified=true,confidence=1
+            RETURNING id
+          ), provider_write AS (
+            INSERT INTO tennis_player_provider_ids
+              (player_id,provider,provider_player_id,provider_name,metadata)
+            SELECT i.id,r.provider,r.provider_player_id,r.observed_name,
+              jsonb_build_object('source','admin_identity_review_create','review_id',r.id)
+            FROM inserted i CROSS JOIN review r
+            WHERE r.provider_player_id IS NOT NULL
+            ON CONFLICT (provider,provider_player_id) DO NOTHING
+            RETURNING id
+          ), review_write AS (
+            UPDATE tennis_player_identity_review r
+            SET status='resolved',updated_at=now()
+            FROM inserted i,alias_write a
+            WHERE r.id=${reviewId}
+              AND (r.provider_player_id IS NULL OR EXISTS (SELECT 1 FROM provider_write))
+            RETURNING r.id,i.id AS player_id
+          ), audited AS (
+            INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+            SELECT ${user.id}::uuid,'create_player','player_identity_review',${String(reviewId)},
+              jsonb_build_object('player_id',player_id,'display_name',${displayName}),
+              'Created canonical player from identity review'
+            FROM review_write
+            RETURNING id
+          )
+          SELECT review_write.id,review_write.player_id FROM review_write CROSS JOIN audited
+        `;
+        if (!created.length) {
+          const state = await sql`
+            SELECT
+              EXISTS(SELECT 1 FROM tennis_player_identity_review WHERE id=${reviewId} AND status='pending') AS pending,
+              EXISTS(SELECT 1 FROM tennis_players WHERE merged_into_player_id IS NULL AND normalized_name=${normalizedName}) AS duplicate_name,
+              EXISTS(SELECT 1 FROM tennis_player_identity_review r JOIN tennis_player_provider_ids x
+                ON x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+                WHERE r.id=${reviewId} AND r.provider_player_id IS NOT NULL) AS provider_id_collision
+          `;
+          if (!state[0]?.pending) return errorResponse(request, env, 409, "review_not_pending", "Review is no longer pending");
+          if (state[0]?.duplicate_name) return errorResponse(request, env, 409, "player_already_exists", "A canonical profile with this name already exists; search and select it instead");
+          if (state[0]?.provider_id_collision) return errorResponse(request, env, 409, "provider_id_conflict", "This provider ID is already assigned to another player");
+          return errorResponse(request, env, 409, "player_create_conflict", "The profile could not be created safely");
+        }
+        return json(request, env, { id: reviewId, status: "resolved", player_id: created[0].player_id });
       }
 
       if (url.pathname === "/admin/users") {
