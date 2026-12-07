@@ -158,10 +158,16 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
     const provider = String(row.provider);
     const specifiers = row.specifiers && typeof row.specifiers === "object" ? row.specifiers as Record<string, unknown> : {};
     const sourceKind = String(row.source_market_kind ?? "").toLowerCase();
+    const marketDescriptor = `${sourceKind} ${String(row.market_name ?? "")} ${String(row.market_type_name ?? "")}`
+      .normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
     // Historical rows can retain an approval marker from an older classifier; do not
     // leak player-specific totals into the public match-total market.
-    if (String(row.market_kind ?? "") === "total_games"
-      && (sourceKind === "player_total" || sourceKind.includes("player total") || specifiers.player != null)) continue;
+    const playerSpecific = sourceKind.includes("player_total")
+      || sourceKind.includes("player total")
+      || marketDescriptor.includes("zaklady specjalne na zawodnikow")
+      || /(?:gracz|player|zawodnik)\\s*[12]\\b/.test(marketDescriptor)
+      || specifiers.player != null;
+    if (String(row.market_kind ?? "") === "total_games" && playerSpecific) continue;
     const bookmaker = event.bookmakers[provider] ?? (event.bookmakers[provider] = { markets: [] });
     if (row.provider_market_id == null) continue;
     let market = bookmaker.markets.find((item: any) => item.id === String(row.provider_market_id));
