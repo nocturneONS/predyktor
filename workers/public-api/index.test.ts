@@ -151,7 +151,10 @@ it("does not expose historical player-specific totals as match Total Games", () 
     { ...base, provider: "betclic", provider_market_id: "player-tg-5.5", market_kind: "total_games", source_market_kind: "player_total", market_name: "Corban Crowther Suma Gemów", specifiers: { line: "5.5", player: "Corban Crowther" }, provider_outcome_id: "p1", outcome_name: "Powyżej 5,5", odds: 1.68 },
     { ...base, provider: "betclic", provider_market_id: "match-tg-22.5", market_kind: "total_games", source_market_kind: "total", market_name: "Łączna liczba gemów", specifiers: { line: "22.5" }, provider_outcome_id: "m1", outcome_name: "Powyżej 22,5", odds: 1.9 },
     { ...base, provider: "betclic", provider_market_id: "match-tg-22.5", market_kind: "total_games", source_market_kind: "total", market_name: "Łączna liczba gemów", specifiers: { line: "22.5" }, provider_outcome_id: "m2", outcome_name: "Poniżej 22,5", odds: 1.9 },
+    { ...base, provider: "lvbet", provider_market_id: "player-tg-lvbet", market_kind: "total_games", source_market_kind: "Zakłady specjalne na zawodników", market_name: "Gracz 2 - Suma gemów", market_type_name: "player 2 total games", specifiers: { line: 12.5 }, provider_outcome_id: "lv1", outcome_name: "Powyżej 12,5", odds: 1.8 },
+    { ...base, provider: "lvbet", provider_market_id: "player-tg-lvbet", market_kind: "total_games", source_market_kind: "Zakłady specjalne na zawodników", market_name: "Gracz 2 - Suma gemów", market_type_name: "player 2 total games", specifiers: { line: 12.5 }, provider_outcome_id: "lv2", outcome_name: "Poniżej 12,5", odds: 1.9 },
   ]);
   expect(events).toHaveLength(1);
   expect(events[0].bookmakers.betclic.markets.map((market: any) => market.id)).toEqual(["match-tg-22.5"]);
+  expect(events[0].bookmakers.lvbet).toBeUndefined();
 });
