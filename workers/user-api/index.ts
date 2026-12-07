@@ -213,10 +213,28 @@ export default {
         if (query.length < 2) return json(request, env, { players: [] });
         const pattern = `%${query.replace(/[\\%_]/g, "")}%`;
         const rows = await sql`
-          SELECT id::text,display_name,country_code,is_verified
-          FROM tennis_players
-          WHERE merged_into_player_id IS NULL AND display_name ILIKE ${pattern}
-          ORDER BY is_verified DESC,display_name LIMIT 30
+          SELECT ranked.id::text,ranked.display_name,ranked.country_code,ranked.is_verified
+          FROM (
+            SELECT p.id,p.display_name,p.country_code,p.is_verified,
+              (SELECT string_agg(DISTINCT token,' ' ORDER BY token)
+               FROM unnest(regexp_split_to_array(p.normalized_name,' ')) token
+               WHERE length(token)>=2) AS token_key,
+              row_number() OVER (
+                PARTITION BY (SELECT string_agg(DISTINCT token,' ' ORDER BY token)
+                              FROM unnest(regexp_split_to_array(p.normalized_name,' ')) token
+                              WHERE length(token)>=2)
+                ORDER BY p.is_verified DESC,p.display_name
+              ) AS duplicate_rank
+            FROM tennis_players p
+            WHERE p.merged_into_player_id IS NULL
+              AND (
+                p.display_name ILIKE ${pattern}
+                OR EXISTS (SELECT 1 FROM tennis_player_aliases a WHERE a.player_id=p.id AND a.normalized_alias ILIKE ${pattern})
+                OR EXISTS (SELECT 1 FROM tennis_player_provider_ids x WHERE x.player_id=p.id AND x.provider_name ILIKE ${pattern})
+              )
+          ) ranked
+          WHERE ranked.duplicate_rank=1
+          ORDER BY ranked.is_verified DESC,ranked.display_name LIMIT 30
         `;
         return json(request, env, { players: rows });
       }
@@ -235,44 +253,74 @@ export default {
                  r.status, r.created_at, r.updated_at,
                  COALESCE((
                    SELECT jsonb_agg(jsonb_build_object(
-                     'id', p.id::text, 'display_name', p.display_name,
-                     'country_code', p.country_code, 'is_verified', p.is_verified,
-                     'match_type', 'stored', 'match_score', 100
-                   ) ORDER BY p.display_name)
-                   FROM tennis_players p
-                   WHERE p.id::text IN (
-                     SELECT jsonb_array_elements_text(r.candidate_player_ids)
-                   )
-                 ), (
-                   SELECT COALESCE(jsonb_agg(jsonb_build_object(
                      'id', ranked.id::text, 'display_name', ranked.display_name,
                      'country_code', ranked.country_code, 'is_verified', ranked.is_verified,
-                     'match_type', 'suggested', 'match_score', ranked.match_score
-                   ) ORDER BY ranked.match_score DESC, ranked.is_verified DESC, ranked.display_name), '[]'::jsonb)
+                     'match_type', ranked.match_type, 'match_score', ranked.match_score
+                   ) ORDER BY ranked.match_score DESC, ranked.is_verified DESC, ranked.display_name)
                    FROM (
-                     SELECT p.id,p.display_name,p.country_code,p.is_verified,
-                       (SELECT COUNT(*)::int
-                        FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                        WHERE length(observed.token)>1
-                          AND observed.token = ANY(regexp_split_to_array(p.normalized_name,' '))) * 10
-                       + CASE WHEN (regexp_split_to_array(r.normalized_name,' '))[1]
-                              = ANY(ARRAY(SELECT left(token,1) FROM unnest(regexp_split_to_array(p.normalized_name,' ')) token))
-                              THEN 2 ELSE 0 END AS match_score
-                     FROM tennis_players p
-                     WHERE p.merged_into_player_id IS NULL
-                       AND (
-                         regexp_split_to_array(p.normalized_name,' ')
-                           && ARRAY(SELECT token FROM unnest(regexp_split_to_array(r.normalized_name,' ')) token WHERE length(token)>1)
-                       )
-                       AND (SELECT COUNT(*)
-                            FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                            WHERE length(observed.token)>1
-                              AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) >= 2
-                       AND NOT (p.id::text = ANY(ARRAY(SELECT jsonb_array_elements_text(r.candidate_player_ids))))
-                     ORDER BY match_score DESC,p.is_verified DESC,p.display_name
+                     SELECT grouped.*
+                     FROM (
+                       SELECT candidates.*,
+                         row_number() OVER (
+                           PARTITION BY candidates.token_key
+                           ORDER BY candidates.is_verified DESC, candidates.match_score DESC, candidates.display_name
+                         ) AS duplicate_rank
+                       FROM (
+                         SELECT DISTINCT ON (raw.id)
+                           raw.id,raw.display_name,raw.country_code,raw.is_verified,raw.match_type,raw.match_score,
+                           (SELECT string_agg(DISTINCT token,' ' ORDER BY token)
+                            FROM unnest(regexp_split_to_array(raw.normalized_name,' ')) token
+                            WHERE length(token)>=2) AS token_key
+                         FROM (
+                           SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
+                                  'provider-id'::text AS match_type,150::int AS match_score
+                           FROM tennis_player_provider_ids x
+                           JOIN tennis_players p ON p.id=x.player_id AND p.merged_into_player_id IS NULL
+                           WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+                             AND r.provider_player_id IS NOT NULL
+                           UNION ALL
+                           SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
+                                  'stored'::text AS match_type,100::int AS match_score
+                           FROM tennis_players p
+                           WHERE p.merged_into_player_id IS NULL
+                             AND p.id::text IN (SELECT jsonb_array_elements_text(r.candidate_player_ids))
+                           UNION ALL
+                           SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
+                             CASE WHEN matched.given_hits>0 THEN 'surname+name' ELSE 'surname' END::text AS match_type,
+                             (80 + matched.given_hits*15 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
+                           FROM tennis_players p
+                           CROSS JOIN LATERAL (
+                             SELECT public.tennis_player_surname_key(r.normalized_name) AS observed_surname,
+                                    public.tennis_player_surname_key(p.normalized_name) AS player_surname
+                           ) surnames                 ) surnames
+                           CROSS JOIN LATERAL (
+                             SELECT
+                               CASE WHEN surnames.observed_surname=surnames.player_surname THEN 1 ELSE 0 END AS name_hits,
+                               (SELECT COUNT(DISTINCT observed.token)::int
+                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
+                                WHERE length(observed.token)>=3
+                                  AND observed.token<>surnames.observed_surname
+                                  AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) AS given_hits,
+                               CASE WHEN EXISTS (
+                                 SELECT 1 FROM tennis_player_aliases a
+                                 WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
+                                   AND EXISTS (
+                                     SELECT 1 FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
+                                     WHERE token=surnames.observed_surname
+                                   )
+                               ) THEN 1 ELSE 0 END AS alias_hits
+                           ) matched
+                           WHERE p.merged_into_player_id IS NULL
+                             AND (matched.name_hits + matched.alias_hits) >= 1
+                         ) raw
+                         ORDER BY raw.id,raw.match_score DESC,raw.is_verified DESC
+                       ) candidates
+                     ) grouped
+                     WHERE grouped.duplicate_rank=1
+                     ORDER BY grouped.match_score DESC,grouped.is_verified DESC,grouped.display_name
                      LIMIT 8
                    ) ranked
-                 )) AS candidates
+                 ), '[]'::jsonb) AS candidates
           FROM tennis_player_identity_review r
           WHERE r.status = ${status}
           ORDER BY r.created_at DESC LIMIT 200
@@ -471,10 +519,11 @@ export default {
       if (identityDecision && request.method === "POST") {
         const reviewId = Number(identityDecision[1]);
         const body = await readJson(request);
-        if (!body || Object.keys(body).some((key) => !["action","player_id","note"].includes(key))
+        if (!body || Object.keys(body).some((key) => !["action","player_id","note","manual"].includes(key))
           || !["approve","reject"].includes(String(body.action))
           || (body.action === "approve" && !UUID_PATTERN.test(String(body.player_id ?? "")))
-          || (body.note !== undefined && typeof body.note !== "string")) {
+          || (body.note !== undefined && typeof body.note !== "string")
+          || (body.manual !== undefined && typeof body.manual !== "boolean")) {
           return errorResponse(request, env, 400, "invalid_identity_decision", "Invalid identity review decision");
         }
         if (body.action === "reject") {
@@ -506,6 +555,18 @@ export default {
             FROM review r JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
             WHERE jsonb_array_length(r.candidate_player_ids)=0
                OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
+               OR EXISTS (
+                 SELECT 1 FROM tennis_player_provider_ids x
+                 WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+                   AND x.player_id=p.id AND r.provider_player_id IS NOT NULL
+               )
+               OR ${body.manual === true}
+               OR public.tennis_player_surname_key(r.normalized_name)=public.tennis_player_surname_key(p.normalized_name)
+               OR EXISTS (
+                 SELECT 1 FROM tennis_player_aliases a
+                 WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
+                   AND public.tennis_player_surname_key(a.normalized_alias)=public.tennis_player_surname_key(r.normalized_name)
+               )
           ), collision AS (
             SELECT 1 FROM target t JOIN tennis_player_provider_ids x
               ON x.provider=t.provider AND x.provider_player_id=t.provider_player_id
@@ -552,6 +613,94 @@ export default {
         `;
         if (!result.length) return errorResponse(request, env, 409, "identity_conflict", "The selected player is not an allowed candidate or the provider ID is already assigned elsewhere");
         return json(request, env, { id: reviewId, status: "resolved", player_id: String(body.player_id) });
+      }
+
+      const identityCreate = url.pathname.match(/^\/admin\/identity-review\/(\d+)\/create-player$/);
+      if (identityCreate && request.method === "POST") {
+        const reviewId = Number(identityCreate[1]);
+        const body = await readJson(request);
+        const displayName = typeof body?.display_name === "string" ? body.display_name.trim().replace(/\s+/g," ").slice(0,120) : "";
+        const countryCode = body?.country_code == null || body.country_code === "" ? null : String(body.country_code).trim().toUpperCase();
+        if (!displayName || (countryCode && !/^[A-Z]{2}$/.test(countryCode))
+          || Object.keys(body || {}).some((key) => !["display_name","country_code"].includes(key))) {
+          return errorResponse(request, env, 400, "invalid_player_profile", "A valid display name and optional two-letter country code are required");
+        }
+        const normalizedName = displayName.normalize("NFKD").replace(/\p{Diacritic}/gu,"").toLowerCase()
+          .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
+        if (!normalizedName) return errorResponse(request, env, 400, "invalid_player_profile", "The display name cannot be normalized");
+        const created = await sql`
+          WITH lock_name AS MATERIALIZED (
+            SELECT pg_advisory_xact_lock(hashtext(${normalizedName}))
+          ), review AS MATERIALIZED (
+            SELECT r.* FROM tennis_player_identity_review r CROSS JOIN lock_name
+            WHERE r.id=${reviewId} AND r.status='pending' FOR UPDATE
+          ), duplicate AS MATERIALIZED (
+            SELECT p.id FROM tennis_players p,review r
+            WHERE p.merged_into_player_id IS NULL
+              AND (p.normalized_name=${normalizedName}
+                OR EXISTS (SELECT 1 FROM tennis_player_aliases a WHERE a.player_id=p.id AND a.normalized_alias=${normalizedName}))
+            LIMIT 1
+          ), collision AS MATERIALIZED (
+            SELECT x.player_id FROM tennis_player_provider_ids x,review r
+            WHERE r.provider_player_id IS NOT NULL
+              AND x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+            LIMIT 1
+          ), inserted AS (
+            INSERT INTO tennis_players (display_name,normalized_name,country_code,is_verified,metadata)
+            SELECT ${displayName},${normalizedName},${countryCode},false,
+              jsonb_build_object('created_from','admin_identity_review','review_id',r.id)
+            FROM review r
+            WHERE NOT EXISTS (SELECT 1 FROM duplicate) AND NOT EXISTS (SELECT 1 FROM collision)
+            RETURNING id
+          ), alias_write AS (
+            INSERT INTO tennis_player_aliases
+              (player_id,alias,normalized_alias,provider,alias_type,confidence,status,is_verified)
+            SELECT i.id,r.observed_name,r.normalized_name,r.provider,'display_name',1,'confirmed',true
+            FROM inserted i CROSS JOIN review r
+            ON CONFLICT (player_id,provider,normalized_alias,alias_type)
+            DO UPDATE SET status='confirmed',is_verified=true,confidence=1
+            RETURNING id
+          ), provider_write AS (
+            INSERT INTO tennis_player_provider_ids
+              (player_id,provider,provider_player_id,provider_name,metadata)
+            SELECT i.id,r.provider,r.provider_player_id,r.observed_name,
+              jsonb_build_object('source','admin_identity_review_create','review_id',r.id)
+            FROM inserted i CROSS JOIN review r
+            WHERE r.provider_player_id IS NOT NULL
+            ON CONFLICT (provider,provider_player_id) DO NOTHING
+            RETURNING id
+          ), review_write AS (
+            UPDATE tennis_player_identity_review r
+            SET status='resolved',updated_at=now()
+            FROM inserted i,alias_write a
+            WHERE r.id=${reviewId}
+              AND (r.provider_player_id IS NULL OR EXISTS (SELECT 1 FROM provider_write))
+            RETURNING r.id
+          ), audited AS (
+            INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+            SELECT ${user.id}::uuid,'create_player','player_identity_review',${String(reviewId)},
+              jsonb_build_object('player_id',player_id,'display_name',${displayName}),
+              'Created canonical player from identity review'
+            FROM review_write
+            RETURNING id
+          )
+          SELECT review_write.id,inserted.id AS player_id FROM review_write CROSS JOIN inserted CROSS JOIN audited
+        `;
+        if (!created.length) {
+          const state = await sql`
+            SELECT
+              EXISTS(SELECT 1 FROM tennis_player_identity_review WHERE id=${reviewId} AND status='pending') AS pending,
+              EXISTS(SELECT 1 FROM tennis_players WHERE merged_into_player_id IS NULL AND normalized_name=${normalizedName}) AS duplicate_name,
+              EXISTS(SELECT 1 FROM tennis_player_identity_review r JOIN tennis_player_provider_ids x
+                ON x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+                WHERE r.id=${reviewId} AND r.provider_player_id IS NOT NULL) AS provider_id_collision
+          `;
+          if (!state[0]?.pending) return errorResponse(request, env, 409, "review_not_pending", "Review is no longer pending");
+          if (state[0]?.duplicate_name) return errorResponse(request, env, 409, "player_already_exists", "A canonical profile with this name already exists; search and select it instead");
+          if (state[0]?.provider_id_collision) return errorResponse(request, env, 409, "provider_id_conflict", "This provider ID is already assigned to another player");
+          return errorResponse(request, env, 409, "player_create_conflict", "The profile could not be created safely");
+        }
+        return json(request, env, { id: reviewId, status: "resolved", player_id: created[0].player_id });
       }
 
       if (url.pathname === "/admin/users") {
