@@ -53,6 +53,7 @@ describe("canonical event database resolver", () => {
       return { rows: [], rowCount: 0 };
     });
     const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna", providerEventId: "ufo:mtch:test",
       participantNames: ["Carboni L.", "Sahtali T."],
       scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
       tournamentName: "m-atp-chall-monastir-singiel",
@@ -78,6 +79,7 @@ describe("canonical event database resolver", () => {
       return { rows: [], rowCount: 0 };
     });
     await expect(resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna", providerEventId: "ufo:mtch:ambiguous",
       participantNames: ["Carboni L.", "Sahtali T."],
       scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
       tournamentName: "m-atp-chall-monastir-singiel",
