@@ -225,7 +225,10 @@ export default {
         }
         const rows = await sql`
           SELECT r.id, r.observed_name, r.normalized_name, r.provider,
-                 r.provider_player_id, r.candidate_player_ids, r.source_context,
+                 r.provider_player_id, r.candidate_player_ids,
+                 jsonb_build_object('reason',r.source_context->>'reason','resolution_note',r.source_context->>'resolution_note',
+                   'known_opponent_name',r.source_context->>'known_opponent_name',
+                   'candidate_canonical_opponent',r.source_context->>'candidate_canonical_opponent') AS source_context,
                  r.status, r.created_at, r.updated_at,
                  COALESCE((
                    SELECT jsonb_agg(jsonb_build_object(
@@ -448,7 +451,7 @@ export default {
           || !["ATP","WTA","CHALLENGER","QUALIFY","WTA125"].includes(String(body.source_tour))
           || !/^[a-f0-9]{64}$/i.test(String(body.file_sha256 ?? ""))
           || !validString(body.schema_version, 40)
-          || !Number.isInteger(body.total_rows) || Number(body.total_rows) < 0 || Number(body.total_rows) > 500000) {
+          || typeof body.total_rows !== "number" || !Number.isInteger(body.total_rows) || Number(body.total_rows) < 0 || Number(body.total_rows) > 500000) {
           return errorResponse(request, env, 400, "invalid_csv_batch", "Invalid CSV batch metadata");
         }
         const rows = await sql`
@@ -482,7 +485,7 @@ export default {
             return errorResponse(request, env, 400, "invalid_csv_row", "Each row must be an object");
           }
           const row = item as Record<string, unknown>;
-          if (!Number.isInteger(row.row_number) || Number(row.row_number) < 1
+          if (typeof row.row_number !== "number" || !Number.isInteger(row.row_number) || Number(row.row_number) < 1
             || !row.source_record || typeof row.source_record !== "object" || Array.isArray(row.source_record)
             || JSON.stringify(row.source_record).length > 12000) {
             return errorResponse(request, env, 400, "invalid_csv_row", "Invalid CSV row payload");
