@@ -228,6 +228,82 @@ def build_canonical_archive_player_index(
         cur.execute(sql)
         rows = cur.fetchall()
     resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+    # Record every active canonical player that the archive bridge could not resolve.
+    # Suggestions are deliberately non-authoritative; only an admin decision writes
+    # the predyktor_archive provider ID used by the next workflow run.
+    token_index: dict[str, dict[str, set[str]]] = {}
+    id_names: dict[str, dict[str, set[str]]] = {}
+    for tour, index in indexes.items():
+        token_index[tour] = defaultdict(set)
+        id_names[tour] = defaultdict(set)
+        for archive_name, archive_ids in index.items():
+            signature = exact_name_token_signature(archive_name)
+            for archive_id in archive_ids:
+                id_names[tour][archive_id].add(archive_name)
+                if signature:
+                    token_index[tour][signature].add(archive_id)
+
+    active_sql = """
+        SELECT e.id::text AS event_id, e.competition_label, e.tournament_name,
+               e.scheduled_at, p.id::text AS player_id, p.display_name,
+               op.display_name AS opponent_name
+        FROM tennis_events e
+        JOIN LATERAL (VALUES (e.player_a_id, e.player_b_id),
+                             (e.player_b_id, e.player_a_id)) pair(player_id, opponent_id) ON TRUE
+        JOIN tennis_players p ON p.id=pair.player_id
+        JOIN tennis_players op ON op.id=pair.opponent_id
+        WHERE e.scheduled_at > now()
+          AND lower(COALESCE(e.status, '')) IN ('scheduled','upcoming','not_started','prematch')
+        ORDER BY e.scheduled_at
+    """
+    with conn.cursor() as cur:
+        cur.execute(active_sql)
+        active_players = cur.fetchall()
+
+    queued = 0
+    for player in active_players:
+        label = str(player.get("competition_label") or "").upper()
+        tour = "WTA" if "WTA" in label else ("CHALLENGER" if "CHALLENGER" in label else "ATP")
+        if player["player_id"] in resolved.get(tour, {}):
+            continue
+        name = str(player.get("display_name") or "").strip()
+        key = normalize_name(name)
+        candidates = set(indexes.get(tour, {}).get(key, set()))
+        signature = exact_name_token_signature(name)
+        if not candidates and signature:
+            candidates.update(token_index.get(tour, {}).get(signature, set()))
+        candidate_details = [
+            {"archive_player_id": archive_id,
+             "archive_names": sorted(id_names.get(tour, {}).get(archive_id, set()))[:5]}
+            for archive_id in sorted(candidates)
+        ]
+        context = {
+            "event_id": player["event_id"],
+            "tournament": player.get("tournament_name"),
+            "scheduled_at": player["scheduled_at"].isoformat() if player.get("scheduled_at") else None,
+            "opponent_name": player.get("opponent_name"),
+            "reason": "no_archive_match" if not candidates else "ambiguous_archive_match",
+        }
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO prediction_archive_identity_reviews
+                  (event_id, player_id, tour, observed_name, candidate_archive_ids, source_context)
+                VALUES (%s::uuid, %s::uuid, %s, %s, %s, %s)
+                ON CONFLICT (event_id, player_id) DO UPDATE
+                  SET observed_name=EXCLUDED.observed_name,
+                      candidate_archive_ids=EXCLUDED.candidate_archive_ids,
+                      source_context=EXCLUDED.source_context,
+                      updated_at=now()
+                WHERE prediction_archive_identity_reviews.status='pending'
+                """,
+                (player["event_id"], player["player_id"], tour, name,
+                 Jsonb(candidate_details), Jsonb(context)),
+            )
+            queued += cur.rowcount
+
+    LOG.info("Archive identity review queue: %s active player records refreshed", queued)
     LOG.info(
         "Canonical archive identity bridge: %s",
         {tour: len(players) for tour, players in resolved.items()},

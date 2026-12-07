@@ -148,10 +148,13 @@ export default {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
 
+    let failureStage = "authenticate";
     try {
       const user = await authenticate(request, env);
       if (!user) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
+      failureStage = "load_profile";
       const profile = await loadProfile(user, env);
+      failureStage = "route";
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
       const sql = neon(env.NEON_DATABASE_URL!);
 
@@ -245,6 +248,101 @@ export default {
           ORDER BY r.created_at DESC LIMIT 200
         `;
         return json(request, env, { reviews: rows });
+      }
+
+      if (url.pathname === "/admin/archive-identity-review" && request.method === "GET") {
+        const status = url.searchParams.get("status") ?? "pending";
+        if (!["pending","approved","rejected","deferred"].includes(status)) {
+          return errorResponse(request, env, 400, "invalid_status", "Invalid archive identity review status");
+        }
+        const rows = await sql`
+          SELECT r.id, r.event_id::text, r.player_id::text, r.tour, r.observed_name,
+                 r.candidate_archive_ids, r.source_context, r.status,
+                 r.selected_archive_player_id, r.created_at, r.reviewed_at,
+                 p.display_name AS canonical_player_name, p.country_code,
+                 e.tournament_name, e.scheduled_at,
+                 COALESCE(op.display_name, '') AS opponent_name
+          FROM prediction_archive_identity_reviews r
+          JOIN tennis_players p ON p.id=r.player_id
+          JOIN tennis_events e ON e.id=r.event_id
+          LEFT JOIN tennis_players op ON op.id=CASE
+            WHEN e.player_a_id=r.player_id THEN e.player_b_id ELSE e.player_a_id END
+          WHERE r.status=${status}
+          ORDER BY r.created_at DESC LIMIT 300
+        `;
+        return json(request, env, { reviews: rows });
+      }
+
+      const archiveDecision = url.pathname.match(/^\/admin\/archive-identity-review\/(\d+)\/decision$/);
+      if (archiveDecision && request.method === "POST") {
+        const reviewId = Number(archiveDecision[1]);
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["action","archive_player_id","note"].includes(key))
+          || !["approve","reject","defer"].includes(String(body.action))
+          || (body.note !== undefined && typeof body.note !== "string")
+          || (body.action === "approve" && !validString(body.archive_player_id, 80))) {
+          return errorResponse(request, env, 400, "invalid_archive_identity_decision", "Invalid archive identity decision");
+        }
+        if (body.action !== "approve") {
+          const status = body.action === "reject" ? "rejected" : "deferred";
+          const updated = await sql`
+            UPDATE prediction_archive_identity_reviews
+            SET status=${status}, reviewed_by=${user.id}::uuid, reviewed_at=now(), updated_at=now()
+            WHERE id=${reviewId} AND status='pending'
+            RETURNING id,status
+          `;
+          if (!updated.length) return errorResponse(request, env, 409, "review_not_pending", "Review is no longer pending");
+          await sql`
+            INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+            VALUES (${user.id}::uuid,${String(body.action)},'prediction_archive_identity_review',${String(reviewId)},
+              jsonb_build_object('status',${status}),${typeof body.note === "string" ? body.note.slice(0,500) : null})
+          `;
+          return json(request, env, { review: updated[0] });
+        }
+        const selected = String(body.archive_player_id);
+        const result = await sql`
+          WITH review AS MATERIALIZED (
+            SELECT * FROM prediction_archive_identity_reviews
+            WHERE id=${reviewId} AND status='pending' FOR UPDATE
+          ), candidate AS MATERIALIZED (
+            SELECT r.player_id,r.observed_name,r.tour
+            FROM review r
+            WHERE EXISTS (
+              SELECT 1 FROM jsonb_array_elements(r.candidate_archive_ids) c
+              WHERE c->>'archive_player_id'=${selected}
+            )
+          ), collision AS MATERIALIZED (
+            SELECT 1 FROM tennis_player_provider_ids
+            WHERE provider='predyktor_archive' AND provider_player_id=${selected}
+              AND player_id<>(SELECT player_id FROM candidate)
+          ), inserted AS (
+            INSERT INTO tennis_player_provider_ids
+              (player_id,provider,provider_player_id,provider_name,metadata)
+            SELECT player_id,'predyktor_archive',${selected},observed_name,
+              jsonb_build_object('source','admin_prediction_archive_review','review_id',${reviewId},'tour',tour)
+            FROM candidate WHERE NOT EXISTS (SELECT 1 FROM collision)
+            ON CONFLICT (provider,provider_player_id) DO UPDATE
+              SET last_seen_at=now()
+              WHERE tennis_player_provider_ids.player_id=EXCLUDED.player_id
+            RETURNING player_id
+          ), updated AS (
+            UPDATE prediction_archive_identity_reviews r
+            SET status='approved',selected_archive_player_id=${selected},
+                reviewed_by=${user.id}::uuid,reviewed_at=now(),updated_at=now()
+            FROM candidate c,inserted i
+            WHERE r.id=${reviewId} AND r.player_id=c.player_id AND i.player_id=c.player_id
+            RETURNING r.id,r.status,r.player_id::text
+          )
+          SELECT * FROM updated
+        `;
+        if (!result.length) return errorResponse(request, env, 409, "archive_identity_conflict", "Selected archive ID is not a candidate or is already assigned to another player");
+        await sql`
+          INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+          VALUES (${user.id}::uuid,'approve','prediction_archive_identity_review',${String(reviewId)},
+            jsonb_build_object('archive_player_id',${selected},'player_id',${result[0].player_id}),
+            ${typeof body.note === "string" ? body.note.slice(0,500) : null})
+        `;
+        return json(request, env, { review: result[0], archive_player_id: selected });
       }
 
       if (url.pathname === "/admin/events/review" && request.method === "GET") {
@@ -696,8 +794,13 @@ export default {
       if (message === "auth_not_configured" || message === "database_not_configured") {
         return errorResponse(request, env, 503, "service_not_configured", "Service is not configured");
       }
-      console.error("[predyktor-user-api] request failed", message);
-      return errorResponse(request, env, 500, "internal_error", "Internal server error");
+      console.error("[predyktor-user-api] request failed", { stage: failureStage, message, path: url.pathname });
+      return json(request, env, {
+        error: "internal_error",
+        message: "Internal server error",
+        stage: failureStage,
+        request_id: request.headers.get("cf-ray") ?? null,
+      }, 500);
     }
   },
 };
