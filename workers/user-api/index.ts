@@ -267,23 +267,47 @@ export default {
                            UNION ALL
                            SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
                              CASE WHEN matched.name_hits>=2 THEN 'multi-token' ELSE 'single-token' END AS match_type,
-                             (matched.name_hits*20 + matched.alias_hits*12 + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
+                             (80 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
                            FROM tennis_players p
                            CROSS JOIN LATERAL (
                              SELECT
-                               (SELECT COUNT(DISTINCT observed.token)::int
-                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                                WHERE length(observed.token)>=4
-                                  AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) AS name_hits,
-                               (SELECT COUNT(DISTINCT observed.token)::int
-                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                                WHERE length(observed.token)>=4
-                                  AND EXISTS (
-                                    SELECT 1 FROM tennis_player_aliases a
-                                    WHERE a.player_id=p.id
-                                      AND a.status IN ('confirmed','active')
-                                      AND observed.token=ANY(regexp_split_to_array(a.normalized_alias,' '))
-                                  )) AS alias_hits
+                               CASE
+                                 WHEN length((regexp_split_to_array(r.normalized_name,' '))[1])<=2
+                                   THEN (regexp_split_to_array(r.normalized_name,' '))[array_length(regexp_split_to_array(r.normalized_name,' '),1)]
+                                 WHEN EXISTS (
+                                   SELECT 1 FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                                   WHERE t.position>1 AND length(t.token)<=2
+                                 ) THEN (regexp_split_to_array(r.normalized_name,' '))[1]
+                                 ELSE (regexp_split_to_array(r.normalized_name,' '))[array_length(regexp_split_to_array(r.normalized_name,' '),1)]
+                               END AS observed_surname,
+                               CASE
+                                 WHEN length((regexp_split_to_array(p.normalized_name,' '))[1])<=2
+                                   THEN (regexp_split_to_array(p.normalized_name,' '))[array_length(regexp_split_to_array(p.normalized_name,' '),1)]
+                                 WHEN EXISTS (
+                                   SELECT 1 FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                                   WHERE t.position>1 AND length(t.token)<=2
+                                 ) THEN (regexp_split_to_array(p.normalized_name,' '))[1]
+                                 ELSE (regexp_split_to_array(p.normalized_name,' '))[array_length(regexp_split_to_array(p.normalized_name,' '),1)]
+                               END AS player_surname
+                           ) surnames
+                           CROSS JOIN LATERAL (
+                             SELECT
+                               CASE WHEN surnames.observed_surname=surnames.player_surname THEN 1 ELSE 0 END AS name_hits,
+                               CASE WHEN EXISTS (
+                                 SELECT 1 FROM tennis_player_aliases a
+                                 WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
+                                   AND (
+                                     CASE
+                                       WHEN length((regexp_split_to_array(a.normalized_alias,' '))[1])<=2
+                                         THEN (regexp_split_to_array(a.normalized_alias,' '))[array_length(regexp_split_to_array(a.normalized_alias,' '),1)]
+                                       WHEN EXISTS (
+                                         SELECT 1 FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
+                                         WHERE t.position>1 AND length(t.token)<=2
+                                       ) THEN (regexp_split_to_array(a.normalized_alias,' '))[1]
+                                       ELSE (regexp_split_to_array(a.normalized_alias,' '))[array_length(regexp_split_to_array(a.normalized_alias,' '),1)]
+                                     END
+                                   )=surnames.observed_surname
+                               ) THEN 1 ELSE 0 END AS alias_hits
                            ) matched
                            WHERE p.merged_into_player_id IS NULL
                              AND (matched.name_hits + matched.alias_hits) >= 1
@@ -532,15 +556,31 @@ export default {
                OR EXISTS (
                  SELECT 1
                  FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                 WHERE length(observed.token)>=4
-                   AND (
-                     observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))
-                     OR EXISTS (
-                       SELECT 1 FROM tennis_player_aliases a
-                       WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
-                         AND observed.token=ANY(regexp_split_to_array(a.normalized_alias,' '))
-                     )
+                 WHERE observed.token = CASE
+                   WHEN length((regexp_split_to_array(r.normalized_name,' '))[1])<=2
+                     THEN (regexp_split_to_array(r.normalized_name,' '))[array_length(regexp_split_to_array(r.normalized_name,' '),1)]
+                   WHEN EXISTS (
+                     SELECT 1 FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                     WHERE t.position>1 AND length(t.token)<=2
+                   ) THEN (regexp_split_to_array(r.normalized_name,' '))[1]
+                   ELSE (regexp_split_to_array(r.normalized_name,' '))[array_length(regexp_split_to_array(r.normalized_name,' '),1)]
+                 END
+                 AND (
+                   observed.token = CASE
+                     WHEN length((regexp_split_to_array(p.normalized_name,' '))[1])<=2
+                       THEN (regexp_split_to_array(p.normalized_name,' '))[array_length(regexp_split_to_array(p.normalized_name,' '),1)]
+                     WHEN EXISTS (
+                       SELECT 1 FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                       WHERE t.position>1 AND length(t.token)<=2
+                     ) THEN (regexp_split_to_array(p.normalized_name,' '))[1]
+                     ELSE (regexp_split_to_array(p.normalized_name,' '))[array_length(regexp_split_to_array(p.normalized_name,' '),1)]
+                   END
+                   OR EXISTS (
+                     SELECT 1 FROM tennis_player_aliases a
+                     WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
+                       AND observed.token=ANY(regexp_split_to_array(a.normalized_alias,' '))
                    )
+                 )
                )
           ), collision AS (
             SELECT 1 FROM target t JOIN tennis_player_provider_ids x
