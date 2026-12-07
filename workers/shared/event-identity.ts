@@ -85,7 +85,7 @@ function timestamp(value: string | Date): number {
   return Number.isFinite(n) ? n : NaN;
 }
 function tournamentTokens(value: string): Set<string> {
-  const ignored = new Set(["atp","wta","itf","challenger","chall","tour","tennis","men","women","singles","singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde","ziemne","trawiaste","oglad","ogladac","ogladal","ogladac","ogladaj","zywo","live","watch","stream","transmisja","m","k"]);
+  const ignored = new Set(["atp","wta","itf","challenger","chall","tour","tennis","men","women","singles","singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde","ziemne","trawiaste","oglad","ogladac","ogladal","ogladac","ogladaj","zywo","live","watch","stream","transmisja","m","k","qualification","qualifications","qualifying","qualifier","qualifiers","kwalifikacje","kwalifikacja","singiel","singles","main draw"]);
   let normalized = normalizeIdentityText(value);
   // French Open and Roland-Garros are provider-specific names for the same event.
   if (/\bfrench open\b/.test(normalized)) normalized = normalized.replace(/\bfrench open\b/g, "roland garros");
