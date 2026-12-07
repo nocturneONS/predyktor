@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeIdentityText, playerNameCompatible, resolveFixtureAgainstEvents, splitPlayerName, tournamentCompatible, type CanonicalFixture, type ProviderFixture } from "./event-identity";
+import { identityTokenCompatible, normalizeIdentityText, playerNameCompatible, resolveFixtureAgainstEvents, splitPlayerName, tournamentCompatible, type CanonicalFixture, type ProviderFixture } from "./event-identity";
 
 const event: CanonicalFixture = {
   eventId: "event-1",
@@ -21,6 +21,14 @@ const fixture = (overrides: Partial<ProviderFixture> = {}): ProviderFixture => (
 describe("cross-bookmaker event identity", () => {
   it("normalizes diacritics and punctuation", () => {
     expect(normalizeIdentityText("Jiří Lehečka")).toBe("jiri lehecka");
+  });
+  it("supports the narrow German ö / oe / o surname exception", () => {
+    expect(normalizeIdentityText("Möller")).toBe("moeller");
+    expect(identityTokenCompatible("moeller", "moller")).toBe(true);
+    expect(playerNameCompatible("Max Moeller", "Max Moller")).toBe(true);
+    expect(playerNameCompatible("Max Möller", "Max Moller")).toBe(true);
+    expect(identityTokenCompatible("bo", "b")).toBe(false);
+    expect(identityTokenCompatible("moeller", "miller")).toBe(false);
   });
   it("handles given-name-first, surname-first and initials in either direction", () => {
     for (const [a, b] of [

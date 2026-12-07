@@ -28,10 +28,24 @@ export type EventMatchResult =
 const PARTICLES = new Set(["de", "del", "della", "di", "da", "dos", "das", "van", "von", "der", "den", "la", "le", "el", "al"]);
 
 export function normalizeIdentityText(value: unknown): string {
-  const special: Record<string, string> = { "ß":"ss", "æ":"ae", "œ":"oe", "ø":"o", "ł":"l", "đ":"d", "ð":"d", "þ":"th", "ı":"i" };
-  return String(value ?? "").replace(/[ßæœøłđðþı]/gi, c => special[c.toLowerCase()] ?? c)
+  const special: Record<string, string> = { "ß":"ss", "æ":"ae", "œ":"oe", "ö":"oe", "ø":"o", "ł":"l", "đ":"d", "ð":"d", "þ":"th", "ı":"i" };
+  return String(value ?? "").replace(/[ßæœöøłđðþı]/gi, c => special[c.toLowerCase()] ?? c)
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Narrow German surname transliteration exception: ö/oe/o may be equivalent
+ * inside a sufficiently long name token. Callers must still require the full
+ * fixture context and a unique event before linking identities.
+ */
+export function identityTokenCompatible(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 4) return false;
+  const aHasOe = (a.match(/oe/g) ?? []).length === 1;
+  const bHasOe = (b.match(/oe/g) ?? []).length === 1;
+  if (aHasOe === bHasOe) return false;
+  return a.replace(/oe/g, "o") === b.replace(/oe/g, "o");
 }
 
 export function splitPlayerName(value: unknown): { tokens: string[]; initials: string[]; fullTokens: string[]; surnameCandidates: string[] } {
@@ -56,7 +70,7 @@ export function playerNameCompatible(observed: string, canonical: string): boole
   const remainingA = [...a.fullTokens];
   const remainingB = [...b.fullTokens];
   for (let i = remainingA.length - 1; i >= 0; i--) {
-    const j = remainingB.indexOf(remainingA[i]);
+    const j = remainingB.findIndex(token => identityTokenCompatible(remainingA[i], token));
     if (j >= 0) {
       remainingA.splice(i, 1);
       remainingB.splice(j, 1);

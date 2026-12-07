@@ -1,8 +1,18 @@
 import type { Client } from "pg";
-import { splitPlayerName, tournamentCompatible } from "./event-identity";
+import { identityTokenCompatible, normalizeIdentityText, splitPlayerName, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 const EVENT_DATE_TIME_ZONE = "Europe/Warsaw";
+function timestamp(value: string | Date): number {
+  const parsed = value instanceof Date ? value.getTime() : Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+function localDateOrdinal(value: string | Date): number {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return Number.NEGATIVE_INFINITY;
+  const local = date.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE });
+  return Date.parse(`${local}T00:00:00Z`) / 86_400_000;
+}
 
 /**
  * Contextual bookmaker matching: a shortened participant name is anchored by
@@ -16,7 +26,7 @@ function participantSurnameAnchorMatches(observed: string, canonical: string): b
   const target = splitPlayerName(canonical);
   if (!source.fullTokens.length || !target.fullTokens.length) return false;
   const targetTokens = new Set(target.surnameCandidates);
-  return source.surnameCandidates.some(token => targetTokens.has(token));
+  return source.surnameCandidates.some(token => [...targetTokens].some(candidate => identityTokenCompatible(token, candidate)));
 }
 
 /**
@@ -29,8 +39,8 @@ function participantSurnameAnchorMatches(observed: string, canonical: string): b
  * Resolve a complete provider fixture from both participant names plus event context.
  * Abbreviated names are never promoted to global aliases. Both names must match
  * the canonical pair on one unique event already corroborated by another provider.
- * A provider-only event can be re-homed only when its existing pair also matches
- * the same names/context and the target has no conflicting mapping from that provider.
+ * An existing provider mapping can be re-homed only when its existing pair also
+ * matches the same names/context and the target has no conflicting mapping from that provider.
  */
 export async function resolveCanonicalEventByParticipantNames(
   client: Client,
@@ -58,8 +68,8 @@ export async function resolveCanonicalEventByParticipantNames(
        FROM tennis_events e
        JOIN tennis_players pa ON pa.id=e.player_a_id
        JOIN tennis_players pb ON pb.id=e.player_b_id
-      WHERE (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date =
-            ($1::timestamptz AT TIME ZONE 'Europe/Warsaw')::date
+      WHERE ABS((e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
+                  ($1::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7
         AND COALESCE(e.status,'scheduled')='scheduled'
         AND EXISTS (
           SELECT 1 FROM tennis_event_provider_ids corroborating
@@ -79,12 +89,17 @@ export async function resolveCanonicalEventByParticipantNames(
       participantSurnameAnchorMatches(observedB, String(row.player_a_name));
     return direct || reversed;
   });
-  if (viable.length > 1) {
-    throw new Error("canonical_event_name_context_ambiguous: multiple shared events match both participant names and tournament");
-  }
   if (!viable.length) return null;
+  // A postponed fixture keeps the latest published local date. Earlier feeds
+  // are stale; they must never move a canonical match backwards.
+  viable.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
+  const latestTime = timestamp(viable[0].scheduled_at);
+  const latestCandidates = viable.filter((row: Row) => timestamp(row.scheduled_at) === latestTime);
+  if (latestCandidates.length > 1) {
+    throw new Error("canonical_event_name_context_ambiguous: multiple shared events match the latest fixture date");
+  }
 
-  const target = viable[0];
+  const target = latestCandidates[0];
   const targetEventId = String(target.id);
   await client.query(
     "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
@@ -114,13 +129,13 @@ export async function resolveCanonicalEventByParticipantNames(
         (matchesExistingName(observedA, String(current.player_a_name)) && matchesExistingName(observedB, String(current.player_b_name))) ||
         (matchesExistingName(observedA, String(current.player_b_name)) && matchesExistingName(observedB, String(current.player_a_name)));
       const oldDate = new Date(current.scheduled_at);
-      const sameLocalDate = Number.isFinite(oldDate.getTime()) &&
-        oldDate.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE }) ===
-        input.scheduledAt.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE });
-      const sameContext = oldPairMatches && sameLocalDate && current.tournament_name &&
+      const dayDelta = Number.isFinite(oldDate.getTime())
+        ? Math.abs(localDateOrdinal(oldDate) - localDateOrdinal(input.scheduledAt))
+        : Infinity;
+      const sameContext = oldPairMatches && dayDelta <= 7 && current.tournament_name &&
         tournamentCompatible(input.tournamentName, String(current.tournament_name));
       if (!sameContext || current.has_other_provider_links) {
-        throw new Error("provider_event_identity_conflict: existing provider mapping is not a provider-only abbreviated-name duplicate");
+        throw new Error("provider_event_identity_conflict: existing provider mapping is shared or does not match the abbreviated-name duplicate context");
       }
       const collision = await client.query(
         "SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3",
@@ -130,12 +145,21 @@ export async function resolveCanonicalEventByParticipantNames(
         throw new Error("canonical_event_name_context_provider_collision: target already has another event from this provider");
       }
       await client.query(
+        "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz,$3::timestamptz),updated_at=now() WHERE id=$1",
+        [targetEventId, input.scheduledAt, current.scheduled_at],
+      );
+      await client.query(
         "UPDATE tennis_event_provider_ids SET event_id=$1,mapping_method='two_player_names_context_relinked',confidence=0.9 WHERE provider=$2 AND provider_event_id=$3",
         [targetEventId, input.provider, input.providerEventId],
       );
       method = "two_player_names_context_relinked";
     }
   }
+
+  await client.query(
+    "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
+    [targetEventId, input.scheduledAt],
+  );
 
   return {
     eventId: targetEventId,
@@ -173,7 +197,8 @@ export async function resolveCanonicalEventByExternalId(
          OR p.raw_payload->>'sid'=$2
          OR COALESCE(p.raw_payload->'sportradarIds','[]'::jsonb) ? $2
        )
-       AND (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ($3::timestamptz AT TIME ZONE 'Europe/Warsaw')::date
+       AND ABS((e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
+               ($3::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7
        AND COALESCE(e.status,'scheduled')='scheduled'`,
     [input.provider, externalEventId, input.scheduledAt],
   );
@@ -187,10 +212,12 @@ export async function resolveCanonicalEventByExternalId(
     const candidatePair = [String(row.player_a_id), String(row.player_b_id)].sort();
     return candidatePair[0] === incomingSorted[0] && candidatePair[1] === incomingSorted[1];
   });
-  if (matchingCandidates.length > 1) {
-    throw new Error("canonical_event_external_id_ambiguous: multiple events share the same external event ID and player pair");
-  }
   if (!matchingCandidates.length) return null;
+  matchingCandidates.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
+  if (matchingCandidates.length > 1 &&
+      timestamp(matchingCandidates[0].scheduled_at) === timestamp(matchingCandidates[1].scheduled_at)) {
+    throw new Error("canonical_event_external_id_ambiguous: multiple latest events share the same external event ID and player pair");
+  }
 
   const candidate = matchingCandidates[0];
   const eventId = String(candidate.id);
@@ -215,6 +242,11 @@ export async function resolveCanonicalEventByExternalId(
     );
   }
 
+  await client.query(
+    "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
+    [eventId, input.scheduledAt],
+  );
+
   return { eventId, playerIds: [playerA, playerB], method: "external_event_id" };
 }
 
@@ -231,17 +263,14 @@ export type CanonicalEventInput = {
 };
 
 function comparableNameTokens(value: unknown): string[] {
-  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/)
-    .filter((token) => token.length > 1);
+  return normalizeIdentityText(value).split(" ").filter((token) => token.length > 1);
 }
 
 function opponentNameMatches(sourceName: unknown, candidateName: unknown): boolean {
   const source = comparableNameTokens(sourceName);
   const candidate = comparableNameTokens(candidateName);
   if (!source.length || !candidate.length) return false;
-  const candidateSet = new Set(candidate);
-  const overlap = new Set(source.filter((token) => candidateSet.has(token))).size;
+  const overlap = new Set(source.filter((token) => candidate.some(other => identityTokenCompatible(token, other)))).size;
   return overlap >= 2 && overlap / Math.max(source.length, candidate.length) >= 0.5;
 }
 
@@ -293,30 +322,37 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
       throw new Error("provider_event_identity_conflict: existing provider ID is linked to a different player");
     }
 
-    // Existing mappings normally remain authoritative. The exception is a
-    // provider-only event outside the narrow window: it may be re-homed when
-    // one already-shared canonical event has the exact same player pair,
-    // compatible tournament and category within four hours.
+    // Existing mappings remain authoritative unless another corroborated
+    // canonical event represents the same pair/tournament on a later date.
+    // In that case only this provider mapping is re-homed; its market/odds rows
+    // remain attached to the mapping ID.
     if (knownPlayers.length === 2 && !row.has_other_provider_links) {
       const alternatives = await client.query(
         `SELECT e.id,e.scheduled_at,e.tournament_name,e.competition_label
          FROM tennis_events e
          WHERE e.id<>$3
            AND ((e.player_a_id=$1 AND e.player_b_id=$2) OR (e.player_a_id=$2 AND e.player_b_id=$1))
-           AND (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ($4::timestamptz AT TIME ZONE 'Europe/Warsaw')::date
+           AND ABS((e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
+                   ($4::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7
+           AND COALESCE(e.status,'scheduled')='scheduled'
            AND EXISTS(SELECT 1 FROM tennis_event_provider_ids other WHERE other.event_id=e.id AND other.provider<>$5)`,
         [playerA, playerB, String(row.id), input.scheduledAt, input.provider],
       );
       const compatible = alternatives.rows.filter((candidate: Row) => {
         const linkedDate = new Date(row.scheduled_at);
-        if (!Number.isFinite(linkedDate.getTime()) || linkedDate.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE }) !== input.scheduledAt.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE })) return false;
-        if (!input.tournamentName || !candidate.tournament_name ||
+        const candidateDate = new Date(candidate.scheduled_at);
+        const dayDelta = Number.isFinite(linkedDate.getTime()) && Number.isFinite(candidateDate.getTime())
+          ? Math.abs(localDateOrdinal(linkedDate) - localDateOrdinal(candidateDate))
+          : Infinity;
+        if (dayDelta > 7 || !input.tournamentName || !candidate.tournament_name ||
             !tournamentCompatible(input.tournamentName, String(candidate.tournament_name))) return false;
         return true;
       });
-      if (compatible.length > 1) {
-        throw new Error("canonical_event_ambiguous_extended_time_relink: multiple shared events match the existing provider mapping");
+      compatible.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
+      if (compatible.length > 1 && timestamp(compatible[0].scheduled_at) === timestamp(compatible[1].scheduled_at)) {
+        throw new Error("canonical_event_ambiguous_extended_time_relink: multiple shared events match the latest fixture date");
       }
+      if (compatible.length > 1) compatible.splice(1);
       if (compatible.length === 1) {
         const targetEventId = String(compatible[0].id);
         const collision = await client.query(
@@ -327,17 +363,25 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
           throw new Error("canonical_event_extended_time_provider_collision: target event already has another event from this provider");
         }
         await client.query(
+          "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz,$3::timestamptz),updated_at=now() WHERE id=$1",
+          [targetEventId, input.scheduledAt, row.scheduled_at],
+        );
+        await client.query(
           "UPDATE tennis_event_provider_ids SET event_id=$1,mapping_method='two_player_pair_extended_time_relinked',confidence=0.9 WHERE provider=$2 AND provider_event_id=$3",
           [targetEventId, input.provider, input.providerEventId],
         );
         return { eventId: targetEventId, method: "two_player_pair_extended_time_relinked" };
       }
     }
+    await client.query(
+      "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
+      [String(row.id), input.scheduledAt],
+    );
     return { eventId: String(row.id), method: "provider_id" };
   }
 
-  // First pass: both canonical players. The inclusive 35-minute window
-  // accommodates provider start-time offsets while remaining deliberately narrow.
+  // Match by player identity and compatible tournament across a bounded
+  // seven-day rescheduling window. The latest published start is authoritative.
   const exact = await client.query(
     knownPlayers.length === 2
       ? `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
@@ -346,14 +390,16 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
          LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
          LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
-           AND (scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ($3::timestamptz AT TIME ZONE 'Europe/Warsaw')::date`
+           AND ABS((scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
+                   ($3::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7`
       : `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
                 pa.display_name AS player_a_name,pb.display_name AS player_b_name
          FROM tennis_events e
          LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
          LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE (player_a_id=$1 OR player_b_id=$1)
-           AND (scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ($2::timestamptz AT TIME ZONE 'Europe/Warsaw')::date`,
+           AND ABS((scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
+                   ($2::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7`,
     knownPlayers.length === 2 ? [playerA, playerB, input.scheduledAt] : [playerA, input.scheduledAt],
   );
   const viable = exact.rows.filter((row: Row) => {
@@ -371,8 +417,18 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     }
     return true;
   });
-  if (viable.length > 1) throw new Error("canonical_event_ambiguous: multiple events share player pair, date and tournament");
+  if (viable.length > 1) {
+    viable.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
+    const latestTime = timestamp(viable[0].scheduled_at);
+    const latestCandidates = viable.filter((row: Row) => timestamp(row.scheduled_at) === latestTime);
+    if (latestCandidates.length > 1) throw new Error("canonical_event_ambiguous: multiple events share the latest player pair and tournament date");
+    viable.splice(0, viable.length, latestCandidates[0]);
+  }
   if (viable.length === 1) {
+    await client.query(
+      "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
+      [String(viable[0].id), input.scheduledAt],
+    );
     if (knownPlayers.length === 1) {
       const row = viable[0];
       const inferred = String(row.player_a_id) === playerA ? String(row.player_b_id) : String(row.player_a_id);
