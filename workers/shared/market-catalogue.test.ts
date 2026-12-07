@@ -217,3 +217,17 @@ describe("approved odds market catalogue", () => {
     expect(filterApprovedMarkets([winner, total, unknown])).toEqual([winner, total]);
   });
 });
+
+
+describe("match Total Games excludes player-specific totals", () => {
+  it("rejects provider player-total markets even when their labels contain games", () => {
+    const market = {
+      name: "Corban Crowther Suma Gemów",
+      kind: "player_total",
+      specifiers: { line: "5.5", player: "Corban Crowther" },
+      outcomes: [{ name: "Powyżej", odds: 1.68 }, { name: "Poniżej", odds: 1.98 }],
+    };
+    expect(classifyApprovedMarket(market)).toBeNull();
+    expect(filterApprovedMarkets([market])).toEqual([]);
+  });
+});
