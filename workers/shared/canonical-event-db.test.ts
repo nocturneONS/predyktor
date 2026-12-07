@@ -37,7 +37,7 @@ const candidate = {
 
 describe("canonical event database resolver", () => {
   it("resolves abbreviated surname-first participants against one canonical event using time and tournament context", async () => {
-    const { client } = mockClient((sql) => {
+    const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
           id: "event-carboni-sahtali",
@@ -55,10 +55,11 @@ describe("canonical event database resolver", () => {
     const result = await resolveCanonicalEventByParticipantNames(client, {
       provider: "efortuna", providerEventId: "ufo:mtch:test",
       participantNames: ["Carboni L.", "Sahtali T."],
-      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      scheduledAt: new Date("2026-12-07T13:30:00.000Z"),
       tournamentName: "m-atp-chall-monastir-singiel",
       competitionLabel: "atp-challenger",
     });
+    expect(calls.some(({ sql }) => sql.includes("interval '4 hours'"))).toBe(true);
     expect(result).toEqual({
       eventId: "event-carboni-sahtali",
       playerIds: ["carboni-id", "sahtali-id"],
