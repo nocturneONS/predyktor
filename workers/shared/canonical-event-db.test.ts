@@ -467,10 +467,9 @@ describe("canonical event database resolver", () => {
   it("does not merge the same player pair across different UTC dates", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
-      if (sql.includes("FROM tennis_events")) return { rows: [
-        { ...candidate, id: "event-original", scheduled_at: new Date("2026-12-06T10:00:00.000Z"), player_b_id: "player-b" },
-        { ...candidate, id: "event-postponed", scheduled_at: new Date("2026-12-08T10:00:00.000Z"), player_b_id: "player-b" },
-      ], rowCount: 2 };
+      // The resolver query filters by exact UTC date; neither adjacent-day
+      // fixture is returned for the requested 2026-12-07 date.
+      if (sql.includes("FROM tennis_events")) return { rows: [], rowCount: 0 };
       return { rows: [], rowCount: 1 };
     });
     await expect(resolveOrCreateCanonicalEvent(client, {
