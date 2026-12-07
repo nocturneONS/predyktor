@@ -36,7 +36,7 @@ function categoryFamily(value: string): string | null {
  * Resolve a complete provider fixture from both participant names plus event context.
  * This is intentionally pair-scoped: abbreviated names (e.g. "Pieleanu R.T.")
  * are not promoted to global aliases. Both names must independently match the
- * two players of exactly one scheduled event within the narrow time window.
+ * two players of exactly one scheduled event within the four-hour tolerance.
  */
 /**
  * Resolve a complete provider fixture from both participant names plus event context.
@@ -71,8 +71,8 @@ export async function resolveCanonicalEventByParticipantNames(
        FROM tennis_events e
        JOIN tennis_players pa ON pa.id=e.player_a_id
        JOIN tennis_players pb ON pb.id=e.player_b_id
-      WHERE e.scheduled_at BETWEEN $1::timestamptz-interval '35 minutes'
-                               AND $1::timestamptz+interval '35 minutes'
+      WHERE e.scheduled_at BETWEEN $1::timestamptz-interval '4 hours'
+                               AND $1::timestamptz+interval '4 hours'
         AND COALESCE(e.status,'scheduled')='scheduled'
         AND EXISTS (
           SELECT 1 FROM tennis_event_provider_ids corroborating
@@ -134,7 +134,7 @@ export async function resolveCanonicalEventByParticipantNames(
         (matchesExistingName(observedA, String(current.player_b_name)) && matchesExistingName(observedB, String(current.player_a_name)));
       const oldTime = new Date(current.scheduled_at).getTime();
       const sameContext = oldPairMatches && Number.isFinite(oldTime) &&
-        Math.abs(oldTime - input.scheduledAt.getTime()) <= EVENT_MATCH_WINDOW_MINUTES * 60_000 &&
+        Math.abs(oldTime - input.scheduledAt.getTime()) <= EVENT_MATCH_FALLBACK_WINDOW_HOURS * 60 * 60_000 &&
         current.tournament_name && tournamentCompatible(input.tournamentName, String(current.tournament_name));
       if (!sameContext || current.has_other_provider_links) {
         throw new Error("provider_event_identity_conflict: existing provider mapping is not a provider-only abbreviated-name duplicate");
