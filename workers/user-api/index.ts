@@ -285,7 +285,7 @@ export default {
         return json(request, env, { events: rows, note: "Read-only candidate list. No event is merged automatically." });
       }
 
-      const identityDecision = url.pathname.match(/^\\/admin\\/identity-review\\/(\\d+)\\/decision$/);
+      const identityDecision = url.pathname.match(/^\/admin\/identity-review\/(\d+)\/decision$/);
       if (identityDecision && request.method === "POST") {
         const reviewId = Number(identityDecision[1]);
         const body = await readJson(request);
@@ -366,7 +366,7 @@ export default {
         return json(request, env, { id: reviewId, status: "resolved", player_id: String(body.player_id) });
       }
 
-      const csvRowsList = url.pathname.match(/^\\/admin\\/csv\\/batches\\/([0-9a-f-]{36})\\/rows$/i);
+      const csvRowsList = url.pathname.match(/^\/admin\/csv\/batches\/([0-9a-f-]{36})\/rows$/i);
       if (csvRowsList && request.method === "GET") {
         const rows = await sql`
           SELECT id,row_number,source_record,normalized_record,validation_status,
@@ -377,7 +377,7 @@ export default {
         return json(request, env, { rows });
       }
 
-      const csvRowDecision = url.pathname.match(/^\\/admin\\/csv\\/batches\\/([0-9a-f-]{36})\\/rows\\/(\\d+)$/i);
+      const csvRowDecision = url.pathname.match(/^\/admin\/csv\/batches\/([0-9a-f-]{36})\/rows\/(\d+)$/i);
       if (csvRowDecision && request.method === "PATCH") {
         const body = await readJson(request);
         if (!body || Object.keys(body).some((key) => !["action","note"].includes(key))
@@ -411,7 +411,7 @@ export default {
         return json(request, env, { row: rows[0] });
       }
 
-      const csvBatchDecision = url.pathname.match(/^\\/admin\\/csv\\/batches\\/([0-9a-f-]{36})\\/decision$/i);
+      const csvBatchDecision = url.pathname.match(/^\/admin\/csv\/batches\/([0-9a-f-]{36})\/decision$/i);
       if (csvBatchDecision && request.method === "POST") {
         const body = await readJson(request);
         if (!body || Object.keys(body).some((key) => key !== "action") || !["approve","reject"].includes(String(body.action))) {
@@ -468,7 +468,7 @@ export default {
         return json(request, env, { batch: rows[0] }, 201);
       }
 
-      const csvRowsMatch = url.pathname.match(/^\\/admin\\/csv\\/batches\\/([0-9a-f-]{36})\\/rows$/i);
+      const csvRowsMatch = url.pathname.match(/^\/admin\/csv\/batches\/([0-9a-f-]{36})\/rows$/i);
       if (csvRowsMatch && request.method === "POST") {
         const batchId = csvRowsMatch[1];
         const body = await readJson(request);
