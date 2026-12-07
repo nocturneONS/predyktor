@@ -255,7 +255,7 @@ export default {
                         FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
                         WHERE length(observed.token)>1
                           AND observed.token = ANY(regexp_split_to_array(p.normalized_name,' '))) * 10
-                       + CASE WHEN regexp_split_to_array(r.normalized_name,' ')[1]
+                       + CASE WHEN (regexp_split_to_array(r.normalized_name,' '))[1]
                               = ANY(ARRAY(SELECT left(token,1) FROM unnest(regexp_split_to_array(p.normalized_name,' ')) token))
                               THEN 2 ELSE 0 END AS match_score
                      FROM tennis_players p
