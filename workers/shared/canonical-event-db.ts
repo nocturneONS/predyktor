@@ -3,6 +3,10 @@ import { identityTokenCompatible, normalizeIdentityText, splitPlayerName, tourna
 
 type Row = Record<string, any>;
 const EVENT_DATE_TIME_ZONE = "Europe/Warsaw";
+function timestamp(value: string | Date): number {
+  const parsed = value instanceof Date ? value.getTime() : Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
 
 /**
  * Contextual bookmaker matching: a shortened participant name is anchored by
@@ -247,17 +251,14 @@ export type CanonicalEventInput = {
 };
 
 function comparableNameTokens(value: unknown): string[] {
-  return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/)
-    .filter((token) => token.length > 1);
+  return normalizeIdentityText(value).split(" ").filter((token) => token.length > 1);
 }
 
 function opponentNameMatches(sourceName: unknown, candidateName: unknown): boolean {
   const source = comparableNameTokens(sourceName);
   const candidate = comparableNameTokens(candidateName);
   if (!source.length || !candidate.length) return false;
-  const candidateSet = new Set(candidate);
-  const overlap = new Set(source.filter((token) => candidateSet.has(token))).size;
+  const overlap = new Set(source.filter((token) => candidate.some(other => identityTokenCompatible(token, other)))).size;
   return overlap >= 2 && overlap / Math.max(source.length, candidate.length) >= 0.5;
 }
 
