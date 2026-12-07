@@ -7,6 +7,12 @@ function timestamp(value: string | Date): number {
   const parsed = value instanceof Date ? value.getTime() : Date.parse(String(value));
   return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
+function localDateOrdinal(value: string | Date): number {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return Number.NEGATIVE_INFINITY;
+  const local = date.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE });
+  return Date.parse(`${local}T00:00:00Z`) / 86_400_000;
+}
 
 /**
  * Contextual bookmaker matching: a shortened participant name is anchored by
@@ -124,8 +130,7 @@ export async function resolveCanonicalEventByParticipantNames(
         (matchesExistingName(observedA, String(current.player_b_name)) && matchesExistingName(observedB, String(current.player_a_name)));
       const oldDate = new Date(current.scheduled_at);
       const dayDelta = Number.isFinite(oldDate.getTime())
-        ? Math.abs((Date.UTC(oldDate.getUTCFullYear(), oldDate.getUTCMonth(), oldDate.getUTCDate()) -
-            Date.UTC(input.scheduledAt.getUTCFullYear(), input.scheduledAt.getUTCMonth(), input.scheduledAt.getUTCDate())) / 86_400_000)
+        ? Math.abs(localDateOrdinal(oldDate) - localDateOrdinal(input.scheduledAt))
         : Infinity;
       const sameContext = oldPairMatches && dayDelta <= 7 && current.tournament_name &&
         tournamentCompatible(input.tournamentName, String(current.tournament_name));
@@ -314,13 +319,15 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     // provider-only event outside the narrow window: it may be re-homed when
     // one already-shared canonical event has the exact same player pair,
     // compatible tournament and category within four hours.
-    if (knownPlayers.length === 2 && !row.has_other_provider_links) {
+    if (knownPlayers.length === 2) {
       const alternatives = await client.query(
         `SELECT e.id,e.scheduled_at,e.tournament_name,e.competition_label
          FROM tennis_events e
          WHERE e.id<>$3
            AND ((e.player_a_id=$1 AND e.player_b_id=$2) OR (e.player_a_id=$2 AND e.player_b_id=$1))
-           AND (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ($4::timestamptz AT TIME ZONE 'Europe/Warsaw')::date
+           AND ABS((e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
+                   ($4::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7
+           AND COALESCE(e.status,'scheduled')='scheduled'
            AND EXISTS(SELECT 1 FROM tennis_event_provider_ids other WHERE other.event_id=e.id AND other.provider<>$5)`,
         [playerA, playerB, String(row.id), input.scheduledAt, input.provider],
       );
@@ -328,8 +335,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
         const linkedDate = new Date(row.scheduled_at);
         const candidateDate = new Date(candidate.scheduled_at);
         const dayDelta = Number.isFinite(linkedDate.getTime()) && Number.isFinite(candidateDate.getTime())
-          ? Math.abs((Date.UTC(linkedDate.getUTCFullYear(), linkedDate.getUTCMonth(), linkedDate.getUTCDate()) -
-              Date.UTC(candidateDate.getUTCFullYear(), candidateDate.getUTCMonth(), candidateDate.getUTCDate())) / 86_400_000)
+          ? Math.abs(localDateOrdinal(linkedDate) - localDateOrdinal(candidateDate))
           : Infinity;
         if (dayDelta > 7 || !input.tournamentName || !candidate.tournament_name ||
             !tournamentCompatible(input.tournamentName, String(candidate.tournament_name))) return false;
@@ -338,9 +344,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
       compatible.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
       if (compatible.length > 1 && timestamp(compatible[0].scheduled_at) === timestamp(compatible[1].scheduled_at)) {
         throw new Error("canonical_event_ambiguous_extended_time_relink: multiple shared events match the latest fixture date");
-      }
-      if (compatible.length > 1) {
-        throw new Error("canonical_event_ambiguous_extended_time_relink: multiple shared events match the existing provider mapping");
       }
       if (compatible.length === 1) {
         const targetEventId = String(compatible[0].id);
