@@ -138,11 +138,11 @@ export function tournamentCompatible(a: string, b: string): boolean {
 export function resolveFixtureAgainstEvents(
   incoming: ProviderFixture,
   candidates: CanonicalFixture[],
-  options: { maxStartDifferenceMs?: number } = {},
 ): EventMatchResult {
   const incomingTime = timestamp(incoming.scheduledAt);
   if (!Number.isFinite(incomingTime)) return { status:"unmatched", candidateEventIds:[], reason:"invalid_fixture_time" };
-  const maxDelta = options.maxStartDifferenceMs ?? 5 * 60_000;
+  const incomingDate = new Date(incomingTime);
+  const incomingDay = Date.UTC(incomingDate.getUTCFullYear(), incomingDate.getUTCMonth(), incomingDate.getUTCDate());
   const ids = incoming.participants.map(p => p.playerId ?? null);
   const known = ids.filter((id): id is string => Boolean(id));
   if (!known.length) return { status:"unmatched", candidateEventIds:[], reason:"no_confirmed_player_identity" };
@@ -152,19 +152,22 @@ export function resolveFixtureAgainstEvents(
 
   const viable = candidates.filter(event => {
     const eventTime = timestamp(event.scheduledAt);
-    if (!Number.isFinite(eventTime) || Math.abs(eventTime - incomingTime) > maxDelta) return false;
+    if (!Number.isFinite(eventTime)) return false;
+    const eventDate = new Date(eventTime);
+    const eventDay = Date.UTC(eventDate.getUTCFullYear(), eventDate.getUTCMonth(), eventDate.getUTCDate());
+    if (eventDay !== incomingDay) return false;
     if (!tournamentCompatible(incoming.tournament, event.tournament)) return false;
     if (incoming.category && event.category && normalizeIdentityText(incoming.category) !== normalizeIdentityText(event.category)) return false;
     return known.every(id => event.playerIds.includes(id));
   });
-  if (!viable.length) return { status:"unmatched", candidateEventIds:[], reason:"no_event_matches_time_tournament_and_known_player" };
+  if (!viable.length) return { status:"unmatched", candidateEventIds:[], reason:"no_event_matches_utc_date_tournament_and_known_player" };
   if (viable.length > 1) return { status:"ambiguous", candidateEventIds:viable.map(e=>e.eventId), reason:"multiple_events_share_context" };
   const event = viable[0];
   if (known.length === 2) {
-    return { status:"matched", eventId:event.eventId, method:"two_player_ids", evidence:["both_player_ids","start_time","tournament","category"] };
+    return { status:"matched", eventId:event.eventId, method:"two_player_ids", evidence:["both_player_ids","utc_date","tournament","category"] };
   }
   const inferred = event.playerIds.find(id => id !== known[0]);
   if (!inferred) return { status:"unmatched", candidateEventIds:[event.eventId], reason:"cannot_infer_missing_opponent" };
   return { status:"matched", eventId:event.eventId, method:"one_player_context", inferredPlayerId:inferred,
-    evidence:["one_confirmed_player_id","unique_event","start_time","tournament","category"] };
+    evidence:["one_confirmed_player_id","unique_event","utc_date","tournament","category"] };
 }

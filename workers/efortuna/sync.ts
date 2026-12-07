@@ -216,8 +216,10 @@ export async function planSyncFixtures(client: Client, fixtures: Fixture[], mark
     if (!eventId && playerIds.length === 2 && playerIds[0] !== playerIds[1]) {
       const [a,b] = [...playerIds].sort();
       const candidates = await client.query(
-        `SELECT id FROM tennis_events WHERE player_a_id=$1 AND player_b_id=$2
-         AND scheduled_at BETWEEN $3::timestamptz-interval '12 hours' AND $3::timestamptz+interval '12 hours'`,
+        `SELECT id FROM tennis_events
+         WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
+           AND (scheduled_at AT TIME ZONE 'UTC')::date =
+               ($3::timestamptz AT TIME ZONE 'UTC')::date`,
         [a,b,scheduledAt],
       );
       if (candidates.rowCount === 1) {

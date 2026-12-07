@@ -61,7 +61,8 @@ describe("canonical event database resolver", () => {
       competitionLabel: "atp-challenger",
     });
     const candidateQuery = calls.find(({ sql }) => sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))?.sql ?? "";
-    expect(candidateQuery).toContain("(e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date");
+    expect(candidateQuery).toContain("(e.scheduled_at AT TIME ZONE 'UTC')::date");
+    expect(candidateQuery).toContain("($1::timestamptz AT TIME ZONE 'UTC')::date");
     expect(candidateQuery).not.toContain("interval '4 hours'");
     expect(candidateQuery).not.toContain("scheduled_at BETWEEN");
     expect(result).toEqual({
@@ -135,12 +136,12 @@ describe("canonical event database resolver", () => {
     expect(calls.some(call => call.sql.startsWith("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(true);
   });
 
-  it("does not resolve abbreviated names when the time/tournament context is not unique", async () => {
+  it("fails closed when multiple same-day events match, even if their start times differ", async () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [0,1].map(i => ({
           id: `event-${i}`, player_a_id: "carboni-id", player_b_id: "sahtali-id",
-          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          scheduled_at: new Date(i === 0 ? "2026-12-07T10:00:00.000Z" : "2026-12-07T18:30:00.000Z"),
           tournament_name: "Monastir 3 Challenger Kwalifikacje", competition_label: "CHALLENGER",
           player_a_name: "Lorenzo Carboni", player_b_name: "Toufik Sahtali",
         })), rowCount: 2 };
@@ -248,7 +249,7 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
   });
 
-  it("selects the latest shared candidate when multiple postponed-event candidates match", async () => {
+  it("does not choose between same-day canonical events by start time", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
         return { rows: [{
@@ -266,19 +267,18 @@ describe("canonical event database resolver", () => {
       if (sql.includes("FROM tennis_events e") && sql.includes("EXISTS(SELECT 1 FROM tennis_event_provider_ids other")) {
         return { rows: [
           { id: "event-shared-1", scheduled_at: new Date("2026-12-06T10:00:00.000Z"), tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
-          { id: "event-shared-2", scheduled_at: new Date("2026-12-07T10:00:00.000Z"), tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
+          { id: "event-shared-2", scheduled_at: new Date("2026-12-06T18:30:00.000Z"), tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
         ], rowCount: 2 };
       }
       throw new Error("Unexpected SQL: " + sql);
     });
-    const result = await resolveOrCreateCanonicalEvent(client, {
+    await expect(resolveOrCreateCanonicalEvent(client, {
       ...base, scheduledAt: new Date("2026-12-06T12:15:00.000Z"),
-    });
-    expect(result).toEqual({ eventId: "event-shared-2", method: "two_player_pair_extended_time_relinked" });
-    expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(true);
+    })).rejects.toThrow("canonical_event_ambiguous_same_day_relink");
+    expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
   });
 
-  it("uses the same Europe/Warsaw calendar date for two-player and one-player lookups", async () => {
+  it("uses the same UTC calendar date for two-player and one-player lookups", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
       if (sql.includes("FROM tennis_events")) return { rows: [candidate], rowCount: 1 };
@@ -291,7 +291,7 @@ describe("canonical event database resolver", () => {
     const eventQueries = calls.filter(({ sql }) => sql.includes("FROM tennis_events"));
     expect(eventQueries).toHaveLength(3);
     for (const { sql } of eventQueries) {
-      expect(sql).toContain("scheduled_at AT TIME ZONE 'Europe/Warsaw'");
+      expect(sql).toContain("scheduled_at AT TIME ZONE 'UTC'");
       expect(sql).not.toContain("BETWEEN");
       expect(sql).not.toContain("interval");
     }
@@ -459,28 +459,23 @@ describe("canonical event database resolver", () => {
       ...base, allowCreate: false,
     })).rejects.toThrow("canonical_event_not_found");
     const lookup = calls.find(({sql}) => sql.includes("FROM tennis_events"))?.sql ?? "";
-    expect(lookup).toContain("scheduled_at AT TIME ZONE 'Europe/Warsaw'");
+    expect(lookup).toContain("scheduled_at AT TIME ZONE 'UTC'");
     expect(lookup).not.toContain("interval");
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
   });
 
-  it("always resolves a postponed fixture to the latest scheduled date", async () => {
+  it("does not merge the same player pair across different UTC dates", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
-      if (sql.includes("FROM tennis_events")) return { rows: [
-        { ...candidate, id: "event-original", scheduled_at: new Date("2026-12-06T10:00:00.000Z"), player_b_id: "player-b" },
-        { ...candidate, id: "event-postponed", scheduled_at: new Date("2026-12-08T10:00:00.000Z"), player_b_id: "player-b" },
-      ], rowCount: 2 };
+      // The resolver query filters by exact UTC date; neither adjacent-day
+      // fixture is returned for the requested 2026-12-07 date.
+      if (sql.includes("FROM tennis_events")) return { rows: [], rowCount: 0 };
       return { rows: [], rowCount: 1 };
     });
-    const result = await resolveOrCreateCanonicalEvent(client, {
+    await expect(resolveOrCreateCanonicalEvent(client, {
       ...base, scheduledAt: new Date("2026-12-07T10:00:00.000Z"), allowCreate: false,
-    });
-    expect(result).toEqual({ eventId: "event-postponed", method: "two_player_pair" });
-    expect(calls.some(({ sql, values }) =>
-      sql.includes("UPDATE tennis_events SET scheduled_at=GREATEST") &&
-      values?.[0] === "event-postponed"
-    )).toBe(true);
+    })).rejects.toThrow("canonical_event_not_found");
+    expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_events SET scheduled_at=GREATEST"))).toBe(false);
   });
 
   it("does not infer an opponent without a unique same-date tournament match", async () => {
@@ -516,6 +511,11 @@ describe("canonical event database resolver", () => {
       method: "external_event_id",
     });
     expect(calls.some(({ sql }) => sql.includes("sportradarIds"))).toBe(true);
+    const lookup = calls.find(({ sql }) => sql.includes("raw_payload->>'betradar_id'"))?.sql ?? "";
+    expect(lookup).toContain("(e.scheduled_at AT TIME ZONE 'UTC')::date");
+    expect(lookup).toContain("($3::timestamptz AT TIME ZONE 'UTC')::date");
+    expect(lookup).not.toContain("Europe/Warsaw");
+    expect(lookup).not.toContain("interval");
   });
 
 
@@ -564,8 +564,8 @@ describe("canonical event database resolver", () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("raw_payload->>'betradar_id'")) {
         return { rows: [
-          { id: "event-1", player_a_id: "player-a", player_b_id: "player-b" },
-          { id: "event-2", player_a_id: "player-a", player_b_id: "player-b" },
+          { id: "event-1", player_a_id: "player-a", player_b_id: "player-b", scheduled_at: new Date("2026-12-06T09:00:00.000Z") },
+          { id: "event-2", player_a_id: "player-a", player_b_id: "player-b", scheduled_at: new Date("2026-12-06T19:00:00.000Z") },
         ], rowCount: 2 };
       }
       throw new Error("Unexpected SQL: " + sql);
