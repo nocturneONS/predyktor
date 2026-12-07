@@ -58,6 +58,8 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   // as "Carboni L." / "Sahtali T." from creating a second event.
   const participantNames = fixture.participants.map(participant => participantFields(participant).name) as [string, string];
   const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
+    provider: "efortuna",
+    providerEventId: String(fixture.id),
     participantNames,
     scheduledAt,
     tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
