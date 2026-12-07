@@ -142,6 +142,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
 
+    const isAdminRoute = url.pathname.startsWith("/admin/");
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
     if (!["/me", "/settings", "/favorites", "/saved-predictions"].includes(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
@@ -251,10 +252,13 @@ export default {
             WHERE e.scheduled_at >= now() - interval '14 days'
               AND e.scheduled_at < now() + interval '14 days'
             GROUP BY e.id,pa.display_name,pb.display_name
+          ), pair_counts AS (
+            SELECT p1,p2,COUNT(DISTINCT local_date) AS date_count
+            FROM recent GROUP BY p1,p2
           ), paired AS (
-            SELECT *, COUNT(*) OVER (PARTITION BY p1,p2,local_date) AS same_day_count,
-                   COUNT(DISTINCT local_date) OVER (PARTITION BY p1,p2) AS date_count
-            FROM recent
+            SELECT r.*, COUNT(*) OVER (PARTITION BY r.p1,r.p2,r.local_date) AS same_day_count,
+                   pc.date_count
+            FROM recent r JOIN pair_counts pc ON pc.p1=r.p1 AND pc.p2=r.p2
           )
           SELECT id::text AS event_id, player_a, player_b, scheduled_at,
                  local_date, tournament_name, competition_label, providers,
