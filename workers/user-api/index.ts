@@ -279,8 +279,8 @@ export default {
                              AND p.id::text IN (SELECT jsonb_array_elements_text(r.candidate_player_ids))
                            UNION ALL
                            SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
-                             'surname'::text AS match_type,
-                             (80 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
+                             CASE WHEN matched.given_hits>0 THEN 'surname+name' ELSE 'surname' END::text AS match_type,
+                             (80 + matched.given_hits*15 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
                            FROM tennis_players p
                            CROSS JOIN LATERAL (
                              SELECT
