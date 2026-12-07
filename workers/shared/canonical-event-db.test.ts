@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveCanonicalEventByExternalId, resolveOrCreateCanonicalEvent } from "./canonical-event-db";
+import { resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames, resolveOrCreateCanonicalEvent } from "./canonical-event-db";
 
 const base = {
   provider: "betclic",
@@ -36,6 +36,55 @@ const candidate = {
 };
 
 describe("canonical event database resolver", () => {
+  it("resolves abbreviated surname-first participants against one canonical event using time and tournament context", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "event-carboni-sahtali",
+          player_a_id: "carboni-id",
+          player_b_id: "sahtali-id",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "Monastir 3 Challenger Kwalifikacje",
+          competition_label: "CHALLENGER",
+          player_a_name: "Lorenzo Carboni",
+          player_b_name: "Toufik Sahtali",
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      participantNames: ["Carboni L.", "Sahtali T."],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      tournamentName: "m-atp-chall-monastir-singiel",
+      competitionLabel: "atp-challenger",
+    });
+    expect(result).toEqual({
+      eventId: "event-carboni-sahtali",
+      playerIds: ["carboni-id", "sahtali-id"],
+      method: "two_player_names_context",
+    });
+  });
+
+  it("does not resolve abbreviated names when the time/tournament context is not unique", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [0,1].map(i => ({
+          id: `event-${i}`, player_a_id: "carboni-id", player_b_id: "sahtali-id",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "Monastir 3 Challenger Kwalifikacje", competition_label: "CHALLENGER",
+          player_a_name: "Lorenzo Carboni", player_b_name: "Toufik Sahtali",
+        })), rowCount: 2 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    await expect(resolveCanonicalEventByParticipantNames(client, {
+      participantNames: ["Carboni L.", "Sahtali T."],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      tournamentName: "m-atp-chall-monastir-singiel",
+      competitionLabel: "atp-challenger",
+    })).rejects.toThrow("canonical_event_name_context_ambiguous");
+  });
+
 
   it("relinks an existing provider-only event to one unique shared event in the four-hour window", async () => {
     const { client, calls } = mockClient((sql) => {
