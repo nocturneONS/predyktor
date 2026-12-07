@@ -426,6 +426,25 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
   });
 
+  it("always resolves a postponed fixture to the latest scheduled date", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events")) return { rows: [
+        { ...candidate, id: "event-original", scheduled_at: new Date("2026-12-06T10:00:00.000Z"), player_b_id: "player-b" },
+        { ...candidate, id: "event-postponed", scheduled_at: new Date("2026-12-08T10:00:00.000Z"), player_b_id: "player-b" },
+      ], rowCount: 2 };
+      return { rows: [], rowCount: 1 };
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, {
+      ...base, scheduledAt: new Date("2026-12-07T10:00:00.000Z"), allowCreate: false,
+    });
+    expect(result).toEqual({ eventId: "event-postponed", method: "two_player_pair" });
+    expect(calls.some(({ sql, values }) =>
+      sql.includes("UPDATE tennis_events SET scheduled_at=GREATEST") &&
+      values?.[0] === "event-postponed"
+    )).toBe(true);
+  });
+
   it("does not infer an opponent without a unique same-date tournament match", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
