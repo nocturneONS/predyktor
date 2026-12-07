@@ -36,7 +36,7 @@ const candidate = {
 };
 
 describe("canonical event database resolver", () => {
-  it("resolves abbreviated surname-first participants against one canonical event using time and tournament context", async () => {
+  it("resolves abbreviated surname-first participants by local date, tournament and both surnames regardless of clock time", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
@@ -59,7 +59,10 @@ describe("canonical event database resolver", () => {
       tournamentName: "m-atp-chall-monastir-singiel",
       competitionLabel: "atp-challenger",
     });
-    expect(calls.some(({ sql }) => sql.includes("interval '4 hours'"))).toBe(true);
+    const candidateQuery = calls.find(({ sql }) => sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))?.sql ?? "";
+    expect(candidateQuery).toContain("(e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date");
+    expect(candidateQuery).not.toContain("interval '4 hours'");
+    expect(candidateQuery).not.toContain("scheduled_at BETWEEN");
     expect(result).toEqual({
       eventId: "event-carboni-sahtali",
       playerIds: ["carboni-id", "sahtali-id"],
@@ -95,7 +98,7 @@ describe("canonical event database resolver", () => {
     }
   });
 
-  it("relinks a provider-only abbreviated fixture to the shared canonical event without losing its provider mapping", async () => {
+  it("relinks a provider-only abbreviated fixture on the same local date even when clock times differ by more than four hours", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
@@ -108,7 +111,7 @@ describe("canonical event database resolver", () => {
       if (sql.includes("FROM tennis_event_provider_ids own")) {
         return { rows: [{
           id: "provider-only-event", player_a_id: "short-carboni", player_b_id: "short-sahtali",
-          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          scheduled_at: new Date("2026-12-07T22:00:00.000Z"),
           tournament_name: "m-atp-chall-monastir-singiel",
           player_a_name: "Carboni L.", player_b_name: "Sahtali T.",
           has_other_provider_links: false,
