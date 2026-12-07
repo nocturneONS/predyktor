@@ -39,8 +39,8 @@ function participantSurnameAnchorMatches(observed: string, canonical: string): b
  * Resolve a complete provider fixture from both participant names plus event context.
  * Abbreviated names are never promoted to global aliases. Both names must match
  * the canonical pair on one unique event already corroborated by another provider.
- * A provider-only event can be re-homed only when its existing pair also matches
- * the same names/context and the target has no conflicting mapping from that provider.
+ * An existing provider mapping can be re-homed only when its existing pair also
+ * matches the same names/context and the target has no conflicting mapping from that provider.
  */
 export async function resolveCanonicalEventByParticipantNames(
   client: Client,
@@ -352,6 +352,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
       if (compatible.length > 1 && timestamp(compatible[0].scheduled_at) === timestamp(compatible[1].scheduled_at)) {
         throw new Error("canonical_event_ambiguous_extended_time_relink: multiple shared events match the latest fixture date");
       }
+      if (compatible.length > 1) compatible.splice(1);
       if (compatible.length === 1) {
         const targetEventId = String(compatible[0].id);
         const collision = await client.query(
