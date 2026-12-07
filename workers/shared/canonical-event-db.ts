@@ -4,12 +4,13 @@ import { normalizeIdentityText, playerNameCompatible, splitPlayerName, tournamen
 type Row = Record<string, any>;
 const EVENT_MATCH_WINDOW_MINUTES = 35;
 const EVENT_MATCH_FALLBACK_WINDOW_HOURS = 4;
+const EVENT_DATE_TIME_ZONE = "Europe/Warsaw";
 
 /**
  * Contextual bookmaker matching: a shortened participant name is anchored by
  * any exact, non-particle surname token it shares with the canonical name.
  * Initials and given-name spelling are deliberately not required to agree.
- * This is only used for a complete two-player fixture with tournament/time
+ * This is only used for a complete two-player fixture with date/tournament
  * context and a unique event corroborated by another bookmaker.
  */
 function participantSurnameAnchorMatches(observed: string, canonical: string): boolean {
@@ -17,7 +18,7 @@ function participantSurnameAnchorMatches(observed: string, canonical: string): b
   const target = splitPlayerName(canonical);
   if (!source.fullTokens.length || !target.fullTokens.length) return false;
   const targetTokens = new Set(target.surnameCandidates);
-  return source.fullTokens.some(token => targetTokens.has(token));
+  return source.surnameCandidates.some(token => targetTokens.has(token));
 }
 
 function categoryFamily(value: string): string | null {
@@ -71,8 +72,8 @@ export async function resolveCanonicalEventByParticipantNames(
        FROM tennis_events e
        JOIN tennis_players pa ON pa.id=e.player_a_id
        JOIN tennis_players pb ON pb.id=e.player_b_id
-      WHERE e.scheduled_at BETWEEN $1::timestamptz-interval '4 hours'
-                               AND $1::timestamptz+interval '4 hours'
+      WHERE (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date =
+            ($1::timestamptz AT TIME ZONE 'Europe/Warsaw')::date
         AND COALESCE(e.status,'scheduled')='scheduled'
         AND EXISTS (
           SELECT 1 FROM tennis_event_provider_ids corroborating
@@ -83,14 +84,9 @@ export async function resolveCanonicalEventByParticipantNames(
 
   const viable = candidates.rows.filter((row: Row) => {
     if (!row.tournament_name || !tournamentCompatible(input.tournamentName!, String(row.tournament_name))) return false;
-    if (input.competitionLabel && row.competition_label) {
-      const incomingFamily = categoryFamily(input.competitionLabel);
-      const existingFamily = categoryFamily(String(row.competition_label));
-      if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
-    }
-    // A matching surname token is sufficient for each participant. Given names
-    // and initials vary between bookmakers; uniqueness comes from requiring
-    // both players, tournament, tour family, start time and corroboration.
+    // Both participants must independently match by surname. Given names and
+    // initials may differ. Date and tournament are checked separately; clock
+    // time and category labels do not participate in identity matching.
     const direct = participantSurnameAnchorMatches(observedA, String(row.player_a_name)) &&
       participantSurnameAnchorMatches(observedB, String(row.player_b_name));
     const reversed = participantSurnameAnchorMatches(observedA, String(row.player_b_name)) &&
@@ -127,15 +123,16 @@ export async function resolveCanonicalEventByParticipantNames(
     const current = existing.rows[0];
     if (String(current.id) !== targetEventId) {
       const matchesExistingName = (observed: string, existingName: string) =>
-        normalizeIdentityText(observed) === normalizeIdentityText(existingName) ||
-        playerNameCompatible(observed, existingName);
+        participantSurnameAnchorMatches(observed, existingName);
       const oldPairMatches =
         (matchesExistingName(observedA, String(current.player_a_name)) && matchesExistingName(observedB, String(current.player_b_name))) ||
         (matchesExistingName(observedA, String(current.player_b_name)) && matchesExistingName(observedB, String(current.player_a_name)));
-      const oldTime = new Date(current.scheduled_at).getTime();
-      const sameContext = oldPairMatches && Number.isFinite(oldTime) &&
-        Math.abs(oldTime - input.scheduledAt.getTime()) <= EVENT_MATCH_FALLBACK_WINDOW_HOURS * 60 * 60_000 &&
-        current.tournament_name && tournamentCompatible(input.tournamentName, String(current.tournament_name));
+      const oldDate = new Date(current.scheduled_at);
+      const sameLocalDate = Number.isFinite(oldDate.getTime()) &&
+        oldDate.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE }) ===
+        input.scheduledAt.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE });
+      const sameContext = oldPairMatches && sameLocalDate && current.tournament_name &&
+        tournamentCompatible(input.tournamentName, String(current.tournament_name));
       if (!sameContext || current.has_other_provider_links) {
         throw new Error("provider_event_identity_conflict: existing provider mapping is not a provider-only abbreviated-name duplicate");
       }
@@ -266,9 +263,9 @@ function opponentNameMatches(sourceName: unknown, candidateName: unknown): boole
 export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "two_player_names_context" | "two_player_names_context_relinked" | "one_player_context" | "created" }> {
   if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
-  // Shared pair-context fallback applies to every provider. It is intentionally
-  // stricter than player-name lookup: both participants, tournament, tour family,
-  // narrow start-time window and one corroborating bookmaker must agree.
+  // Shared pair-context fallback applies to every provider: both surnames,
+  // tournament, Europe/Warsaw calendar date and one corroborating bookmaker
+  // must agree. Clock time and category labels are not identity criteria.
   if (input.playerNames?.[0] && input.playerNames?.[1] && input.tournamentName) {
     const contextual = await resolveCanonicalEventByParticipantNames(client, {
       provider: input.provider,
