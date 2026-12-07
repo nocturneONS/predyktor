@@ -106,6 +106,50 @@ def exact_name_token_signature(value: object) -> str | None:
     return " ".join(sorted(tokens))
 
 
+def build_archive_identity_candidate_indexes(
+    index: dict[str, set[str]],
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Build token-order suggestions without weakening exact identity matching."""
+    token_index: dict[str, set[str]] = defaultdict(set)
+    id_names: dict[str, set[str]] = defaultdict(set)
+    for archive_name, archive_ids in index.items():
+        signature = exact_name_token_signature(archive_name)
+        for archive_id in archive_ids:
+            id_names[archive_id].add(archive_name)
+            if signature:
+                token_index[signature].add(archive_id)
+    return dict(token_index), dict(id_names)
+
+
+def suggest_archive_identity_candidates(
+    name: object,
+    index: dict[str, set[str]],
+    token_index: dict[str, set[str]],
+    id_names: dict[str, set[str]],
+) -> tuple[list[dict], str]:
+    """Suggest exact or full-token archive IDs for admin review; never auto-approve."""
+    candidates = set(index.get(normalize_name(name), set()))
+    if not candidates:
+        signature = exact_name_token_signature(name)
+        if signature:
+            candidates.update(token_index.get(signature, set()))
+
+    details = [
+        {
+            "archive_player_id": archive_id,
+            "archive_names": sorted(id_names.get(archive_id, set()))[:5],
+        }
+        for archive_id in sorted(candidates)
+    ]
+    if not candidates:
+        reason = "no_archive_match"
+    elif len(candidates) == 1:
+        reason = "unique_candidate_requires_review"
+    else:
+        reason = "ambiguous_archive_match"
+    return details, reason
+
+
 def build_canonical_archive_player_index_from_rows(
     rows: list[dict],
     indexes: dict[str, dict[str, set[str]]],
@@ -228,6 +272,72 @@ def build_canonical_archive_player_index(
         cur.execute(sql)
         rows = cur.fetchall()
     resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+    # Record every active canonical player that the archive bridge could not resolve.
+    # Suggestions are deliberately non-authoritative; only an admin decision writes
+    # the predyktor_archive provider ID used by the next workflow run.
+    token_indexes: dict[str, dict[str, set[str]]] = {}
+    id_names_by_tour: dict[str, dict[str, set[str]]] = {}
+    for tour, index in indexes.items():
+        token_indexes[tour], id_names_by_tour[tour] = build_archive_identity_candidate_indexes(index)
+
+    active_sql = """
+        SELECT e.id::text AS event_id, e.competition_label, e.tournament_name,
+               e.scheduled_at, p.id::text AS player_id, p.display_name,
+               op.display_name AS opponent_name
+        FROM tennis_events e
+        JOIN LATERAL (VALUES (e.player_a_id, e.player_b_id),
+                             (e.player_b_id, e.player_a_id)) pair(player_id, opponent_id) ON TRUE
+        JOIN tennis_players p ON p.id=pair.player_id
+        JOIN tennis_players op ON op.id=pair.opponent_id
+        WHERE e.scheduled_at > now()
+          AND lower(COALESCE(e.status, '')) IN ('scheduled','upcoming','not_started','prematch')
+        ORDER BY e.scheduled_at
+    """
+    with conn.cursor() as cur:
+        cur.execute(active_sql)
+        active_players = cur.fetchall()
+
+    queued = 0
+    for player in active_players:
+        label = str(player.get("competition_label") or "").upper()
+        tour = "WTA" if "WTA" in label else ("CHALLENGER" if "CHALLENGER" in label else "ATP")
+        archive_tour = "WTA" if tour == "WTA" else "ATP"
+        if player["player_id"] in resolved.get(archive_tour, {}):
+            continue
+        name = str(player.get("display_name") or "").strip()
+        candidate_details, candidate_reason = suggest_archive_identity_candidates(
+            name,
+            indexes.get(archive_tour, {}),
+            token_indexes.get(archive_tour, {}),
+            id_names_by_tour.get(archive_tour, {}),
+        )
+        context = {
+            "event_id": player["event_id"],
+            "tournament": player.get("tournament_name"),
+            "scheduled_at": player["scheduled_at"].isoformat() if player.get("scheduled_at") else None,
+            "opponent_name": player.get("opponent_name"),
+            "reason": candidate_reason,
+        }
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO prediction_archive_identity_reviews
+                  (event_id, player_id, tour, observed_name, candidate_archive_ids, source_context)
+                VALUES (%s::uuid, %s::uuid, %s, %s, %s, %s)
+                ON CONFLICT (event_id, player_id) DO UPDATE
+                  SET observed_name=EXCLUDED.observed_name,
+                      candidate_archive_ids=EXCLUDED.candidate_archive_ids,
+                      source_context=EXCLUDED.source_context,
+                      updated_at=now()
+                WHERE prediction_archive_identity_reviews.status='pending'
+                """,
+                (player["event_id"], player["player_id"], tour, name,
+                 Jsonb(candidate_details), Jsonb(context)),
+            )
+            queued += cur.rowcount
+
+    LOG.info("Archive identity review queue: %s active player records refreshed", queued)
     LOG.info(
         "Canonical archive identity bridge: %s",
         {tour: len(players) for tour, players in resolved.items()},

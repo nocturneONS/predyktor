@@ -10,12 +10,14 @@ on:
       - "src/player_identity_merge.py"
       - "src/player_registry.py"
       - "src/neon_events.py"
+      - "src/pipeline.py"
       - "scripts/backfill_player_registry.py"
       - "scripts/merge_player_identities.py"
       - "scripts/preview_player_identity_merges.py"
       - "scripts/reconcile_exact_name_player_duplicates.py"
       - "reports/player-identity-merge-candidates.json"
       - "db/migrations/**"
+      - "migrations/**"
       - "db/schema.sql"
       - "docs/TENNIS_PLAYER_REGISTRY.md"
       - "tests/test_archive_presence_audit.py"
@@ -23,6 +25,7 @@ on:
       - "tests/test_player_registry.py"
       - "tests/test_player_registry_backfill_dry_run.py"
       - "tests/test_archive_player_resolution.py"
+      - "tests/test_prediction_archive_identity_review.py"
       - "tests/test_neon_events.py"
       - ".github/workflows/player-registry-tests.yml"
   pull_request:
@@ -75,4 +78,5 @@ jobs:
             tests/test_player_registry.py \
             tests/test_neon_events.py \
             tests/test_player_registry_backfill_dry_run.py \
-            tests/test_archive_player_resolution.py
+            tests/test_archive_player_resolution.py \
+            tests/test_prediction_archive_identity_review.py
