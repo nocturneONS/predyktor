@@ -882,12 +882,30 @@ export default {
       if (message === "auth_not_configured" || message === "database_not_configured") {
         return errorResponse(request, env, 503, "service_not_configured", "Service is not configured");
       }
-      console.error("[predyktor-user-api] request failed", { stage: failureStage, message, path: url.pathname });
+      const dbError = error && typeof error === "object" ? error as {
+        code?: unknown; constraint?: unknown; detail?: unknown; hint?: unknown; name?: unknown;
+      } : {};
+      const errorCode = typeof dbError.code === "string" && /^[0-9A-Z]{5}$/.test(dbError.code)
+        ? dbError.code : "runtime_error";
+      const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
+      console.error("[predyktor-user-api] request failed", {
+        stage: failureStage,
+        path: url.pathname,
+        request_id: requestId,
+        error_code: errorCode,
+        error_name: typeof dbError.name === "string" ? dbError.name : "Error",
+        message,
+        constraint: typeof dbError.constraint === "string" ? dbError.constraint : undefined,
+        detail: typeof dbError.detail === "string" ? dbError.detail : undefined,
+        hint: typeof dbError.hint === "string" ? dbError.hint : undefined,
+        stack: error instanceof Error ? error.stack : undefined,
+      });
       return json(request, env, {
         error: "internal_error",
         message: "Internal server error",
         stage: failureStage,
-        request_id: request.headers.get("cf-ray") ?? null,
+        error_code: errorCode,
+        request_id: requestId,
       }, 500);
     }
   },
