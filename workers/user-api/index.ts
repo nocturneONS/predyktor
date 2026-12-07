@@ -143,7 +143,7 @@ export default {
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
 
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
-    if (!["/me", "/settings", "/favorites", "/saved-predictions"].includes(url.pathname) && !isAdminUsersRoute) {
+    if (!["/me", "/settings", "/favorites", "/saved-predictions"].includes(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
 
@@ -153,6 +153,196 @@ export default {
       const profile = await loadProfile(user, env);
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
       const sql = neon(env.NEON_DATABASE_URL!);
+
+      if (isAdminRoute && profile.role !== "admin") {
+        return errorResponse(request, env, 403, "admin_required", "Administrator access required");
+      }
+
+      if (url.pathname === "/admin/overview" && request.method === "GET") {
+        const rows = await sql`
+          WITH event_pairs AS (
+            SELECT LEAST(player_a_id::text, player_b_id::text) AS p1,
+                   GREATEST(player_a_id::text, player_b_id::text) AS p2,
+                   (scheduled_at AT TIME ZONE 'Europe/Warsaw')::date AS local_date,
+                   COUNT(*) AS n
+            FROM tennis_events
+            WHERE scheduled_at >= now() - interval '14 days'
+              AND scheduled_at < now() + interval '14 days'
+            GROUP BY 1,2,3
+          ), duplicate_groups AS (
+            SELECT COUNT(*) AS n FROM event_pairs WHERE n > 1
+          ), cross_day_pairs AS (
+            SELECT COUNT(*) AS n FROM (
+              SELECT p1,p2 FROM event_pairs GROUP BY 1,2 HAVING COUNT(DISTINCT local_date) > 1
+            ) q
+          ), prediction_stats AS (
+            SELECT COUNT(*) FILTER (WHERE status = 'settled') AS settled,
+                   COUNT(*) FILTER (WHERE status <> 'settled') AS unsettled,
+                   COUNT(*) FILTER (WHERE model_correct IS TRUE) AS model_correct,
+                   COUNT(*) FILTER (WHERE model_correct IS FALSE) AS model_wrong
+            FROM predictions
+          )
+          SELECT
+            (SELECT COUNT(*) FROM tennis_player_identity_review WHERE status = 'pending')::int AS pending_identity_reviews,
+            (SELECT COUNT(*) FROM betfan_alias_review WHERE status = 'pending')::int AS pending_betfan_aliases,
+            (SELECT n FROM duplicate_groups)::int AS same_day_duplicate_groups,
+            (SELECT n FROM cross_day_pairs)::int AS cross_day_candidate_pairs,
+            (SELECT settled FROM prediction_stats)::int AS settled_predictions,
+            (SELECT unsettled FROM prediction_stats)::int AS unsettled_predictions,
+            (SELECT model_correct FROM prediction_stats)::int AS model_correct,
+            (SELECT model_wrong FROM prediction_stats)::int AS model_wrong,
+            (SELECT COUNT(*) FROM admin_csv_import_batches WHERE status IN ('staging','review'))::int AS csv_batches_in_review
+        `;
+        const pickStats = await sql`
+          SELECT COALESCE(result_type, 'unknown') AS result_type,
+                 COUNT(*)::int AS total,
+                 COUNT(*) FILTER (WHERE model_correct IS TRUE)::int AS correct,
+                 COUNT(*) FILTER (WHERE model_correct IS FALSE)::int AS incorrect
+          FROM predictions WHERE status = 'settled'
+          GROUP BY result_type ORDER BY total DESC
+        `;
+        return json(request, env, { overview: rows[0], pick_stats: pickStats });
+      }
+
+      if (url.pathname === "/admin/identity-review" && request.method === "GET") {
+        const status = url.searchParams.get("status") ?? "pending";
+        if (!["pending", "resolved", "rejected"].includes(status)) {
+          return errorResponse(request, env, 400, "invalid_status", "Invalid review status");
+        }
+        const rows = await sql`
+          SELECT r.id, r.observed_name, r.normalized_name, r.provider,
+                 r.provider_player_id, r.candidate_player_ids, r.source_context,
+                 r.status, r.created_at, r.updated_at,
+                 COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                     'id', p.id::text, 'display_name', p.display_name,
+                     'country_code', p.country_code, 'is_verified', p.is_verified
+                   ) ORDER BY p.display_name)
+                   FROM tennis_players p
+                   WHERE p.id::text IN (
+                     SELECT jsonb_array_elements_text(r.candidate_player_ids)
+                   )
+                 ), '[]'::jsonb) AS candidates
+          FROM tennis_player_identity_review r
+          WHERE r.status = ${status}
+          ORDER BY r.created_at DESC LIMIT 200
+        `;
+        return json(request, env, { reviews: rows });
+      }
+
+      if (url.pathname === "/admin/events/review" && request.method === "GET") {
+        const rows = await sql`
+          WITH recent AS (
+            SELECT e.id, e.player_a_id, e.player_b_id, e.scheduled_at,
+                   e.tournament_name, e.competition_label,
+                   pa.display_name AS player_a, pb.display_name AS player_b,
+                   LEAST(e.player_a_id::text, e.player_b_id::text) AS p1,
+                   GREATEST(e.player_a_id::text, e.player_b_id::text) AS p2,
+                   (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date AS local_date,
+                   COALESCE(jsonb_agg(DISTINCT jsonb_build_object(
+                     'provider', m.provider, 'provider_event_id', m.provider_event_id,
+                     'mapping_method', m.mapping_method, 'confidence', m.confidence,
+                     'is_verified', m.is_verified
+                   )) FILTER (WHERE m.id IS NOT NULL), '[]'::jsonb) AS providers
+            FROM tennis_events e
+            JOIN tennis_players pa ON pa.id=e.player_a_id
+            JOIN tennis_players pb ON pb.id=e.player_b_id
+            LEFT JOIN tennis_event_provider_ids m ON m.event_id=e.id
+            WHERE e.scheduled_at >= now() - interval '14 days'
+              AND e.scheduled_at < now() + interval '14 days'
+            GROUP BY e.id,pa.display_name,pb.display_name
+          ), paired AS (
+            SELECT *, COUNT(*) OVER (PARTITION BY p1,p2,local_date) AS same_day_count,
+                   COUNT(DISTINCT local_date) OVER (PARTITION BY p1,p2) AS date_count
+            FROM recent
+          )
+          SELECT id::text AS event_id, player_a, player_b, scheduled_at,
+                 local_date, tournament_name, competition_label, providers,
+                 CASE WHEN same_day_count > 1 THEN 'same_day_duplicate' ELSE 'cross_day_candidate' END AS review_reason
+          FROM paired WHERE same_day_count > 1 OR date_count > 1
+          ORDER BY local_date DESC, player_a, player_b LIMIT 300
+        `;
+        return json(request, env, { events: rows, note: "Read-only candidate list. No event is merged automatically." });
+      }
+
+      if (url.pathname === "/admin/csv/batches" && request.method === "GET") {
+        const rows = await sql`
+          SELECT id::text, original_filename, source_tour, file_sha256, schema_version,
+                 total_rows, accepted_rows, rejected_rows, status, metadata,
+                 created_at, updated_at, reviewed_at
+          FROM admin_csv_import_batches ORDER BY created_at DESC LIMIT 100
+        `;
+        return json(request, env, { batches: rows });
+      }
+
+      if (url.pathname === "/admin/csv/batches" && request.method === "POST") {
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["original_filename","source_tour","file_sha256","schema_version","total_rows","metadata"].includes(key))
+          || !validString(body.original_filename, 240)
+          || !["ATP","WTA","CHALLENGER","QUALIFY","WTA125"].includes(String(body.source_tour))
+          || !/^[a-f0-9]{64}$/i.test(String(body.file_sha256 ?? ""))
+          || !validString(body.schema_version, 40)
+          || !Number.isInteger(body.total_rows) || Number(body.total_rows) < 0 || Number(body.total_rows) > 500000) {
+          return errorResponse(request, env, 400, "invalid_csv_batch", "Invalid CSV batch metadata");
+        }
+        const rows = await sql`
+          INSERT INTO admin_csv_import_batches
+            (original_filename, source_tour, file_sha256, schema_version, total_rows, metadata, created_by)
+          VALUES
+            (${String(body.original_filename).trim()}, ${body.source_tour},
+             ${String(body.file_sha256).toLowerCase()}, ${String(body.schema_version)},
+             ${Number(body.total_rows)}, ${JSON.stringify(body.metadata ?? {})}::jsonb, ${user.id}::uuid)
+          ON CONFLICT (file_sha256, source_tour, schema_version) DO NOTHING
+          RETURNING id::text, original_filename, source_tour, total_rows, status
+        `;
+        if (!rows.length) return errorResponse(request, env, 409, "csv_batch_exists", "This file has already been submitted for this tour and schema");
+        return json(request, env, { batch: rows[0] }, 201);
+      }
+
+      const csvRowsMatch = url.pathname.match(/^\\/admin\\/csv\\/batches\\/([0-9a-f-]{36})\\/rows$/i);
+      if (csvRowsMatch && request.method === "POST") {
+        const batchId = csvRowsMatch[1];
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => key !== "rows") || !Array.isArray(body.rows)
+          || body.rows.length < 1 || body.rows.length > 100) {
+          return errorResponse(request, env, 400, "invalid_csv_rows", "Submit between 1 and 100 CSV rows per request");
+        }
+        const batch = await sql`SELECT id, status FROM admin_csv_import_batches WHERE id=${batchId}::uuid LIMIT 1`;
+        if (!batch.length) return errorResponse(request, env, 404, "csv_batch_not_found", "CSV batch not found");
+        if (batch[0].status !== "staging") return errorResponse(request, env, 409, "csv_batch_locked", "CSV batch is no longer accepting rows");
+        let inserted = 0;
+        for (const item of body.rows) {
+          if (!item || typeof item !== "object" || Array.isArray(item)) {
+            return errorResponse(request, env, 400, "invalid_csv_row", "Each row must be an object");
+          }
+          const row = item as Record<string, unknown>;
+          if (!Number.isInteger(row.row_number) || Number(row.row_number) < 1
+            || !row.source_record || typeof row.source_record !== "object" || Array.isArray(row.source_record)
+            || JSON.stringify(row.source_record).length > 12000) {
+            return errorResponse(request, env, 400, "invalid_csv_row", "Invalid CSV row payload");
+          }
+          const errors = Array.isArray(row.validation_errors) ? row.validation_errors.slice(0, 20) : [];
+          const result = await sql`
+            INSERT INTO admin_csv_import_rows
+              (batch_id, row_number, source_record, normalized_record, validation_status, validation_errors)
+            VALUES
+              (${batchId}::uuid, ${Number(row.row_number)},
+               ${JSON.stringify(row.source_record)}::jsonb,
+               ${row.normalized_record ? JSON.stringify(row.normalized_record) : null}::jsonb,
+               ${["valid","invalid","duplicate","needs_review"].includes(String(row.validation_status)) ? String(row.validation_status) : "pending"},
+               ${JSON.stringify(errors)}::jsonb)
+            ON CONFLICT (batch_id, row_number) DO NOTHING
+            RETURNING id
+          `;
+          inserted += result.length;
+        }
+        await sql`
+          UPDATE admin_csv_import_batches
+          SET status='review', updated_at=now()
+          WHERE id=${batchId}::uuid AND status='staging'
+        `;
+        return json(request, env, { inserted });
+      }
 
       if (url.pathname === "/admin/users") {
         if (profile.role !== "admin") return errorResponse(request, env, 403, "admin_required", "Administrator access required");
