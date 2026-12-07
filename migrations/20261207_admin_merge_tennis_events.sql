@@ -94,7 +94,7 @@ AS $function$
         'duplicate_mappings',s.duplicate_mappings),
       jsonb_build_object('survivor_event_id',d.survivor_event_id,
         'removed_event_id',d.removed_event_id,'merge_audit_id',d.audit_id),
-      'Manual admin merge; guarded by player pair, tournament, date and 35-minute window'
+      'Manual admin merge guarded by player pair, tournament, date and 35-minute window'
     FROM deleted d
     JOIN snapshots s ON s.survivor_id=d.survivor_event_id
     CROSS JOIN actor
