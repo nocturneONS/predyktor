@@ -650,7 +650,7 @@ export default {
             FROM inserted i,alias_write a
             WHERE r.id=${reviewId}
               AND (r.provider_player_id IS NULL OR EXISTS (SELECT 1 FROM provider_write))
-            RETURNING r.id,i.id AS player_id
+            RETURNING r.id
           ), audited AS (
             INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
             SELECT ${user.id}::uuid,'create_player','player_identity_review',${String(reviewId)},
@@ -659,7 +659,7 @@ export default {
             FROM review_write
             RETURNING id
           )
-          SELECT review_write.id,review_write.player_id FROM review_write CROSS JOIN audited
+          SELECT review_write.id,inserted.id AS player_id FROM review_write CROSS JOIN inserted CROSS JOIN audited
         `;
         if (!created.length) {
           const state = await sql`
