@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { normalizeIdentityText, tournamentCompatible } from "./event-identity";
+import { normalizeIdentityText, playerNameCompatible, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 const EVENT_MATCH_WINDOW_MINUTES = 35;
@@ -14,6 +14,63 @@ function categoryFamily(value: string): string | null {
   // Some providers store a country/region in competition_label rather than
   // a tennis category. Treat that as unknown metadata, not a conflicting tour.
   return null;
+}
+
+
+/**
+ * Resolve a complete provider fixture from both participant names plus event context.
+ * This is intentionally pair-scoped: abbreviated names (e.g. "Pieleanu R.T.")
+ * are not promoted to global aliases. Both names must independently match the
+ * two players of exactly one scheduled event within the narrow time window.
+ */
+export async function resolveCanonicalEventByParticipantNames(
+  client: Client,
+  input: {
+    participantNames: [string, string];
+    scheduledAt: Date;
+    tournamentName: string | null;
+    competitionLabel: string | null;
+  },
+): Promise<{ eventId: string; playerIds: [string, string]; method: "two_player_names_context" } | null> {
+  const [observedA, observedB] = input.participantNames.map(value => String(value ?? "").trim()) as [string, string];
+  if (!observedA || !observedB || !Number.isFinite(input.scheduledAt.getTime()) ||
+      !input.tournamentName || !observedA.localeCompare(observedB)) return null;
+
+  const candidates = await client.query(
+    `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
+            pa.display_name AS player_a_name,pb.display_name AS player_b_name
+       FROM tennis_events e
+       JOIN tennis_players pa ON pa.id=e.player_a_id
+       JOIN tennis_players pb ON pb.id=e.player_b_id
+      WHERE e.scheduled_at BETWEEN $1::timestamptz-interval '35 minutes'
+                               AND $1::timestamptz+interval '35 minutes'
+        AND COALESCE(e.status,'scheduled')='scheduled'`,
+    [input.scheduledAt],
+  );
+
+  const viable = candidates.rows.filter((row: Row) => {
+    if (!row.tournament_name || !tournamentCompatible(input.tournamentName!, String(row.tournament_name))) return false;
+    if (input.competitionLabel && row.competition_label) {
+      const incomingFamily = categoryFamily(input.competitionLabel);
+      const existingFamily = categoryFamily(String(row.competition_label));
+      if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
+    }
+    const direct = playerNameCompatible(observedA, String(row.player_a_name)) &&
+      playerNameCompatible(observedB, String(row.player_b_name));
+    const reversed = playerNameCompatible(observedA, String(row.player_b_name)) &&
+      playerNameCompatible(observedB, String(row.player_a_name));
+    return direct || reversed;
+  });
+  if (viable.length > 1) {
+    throw new Error("canonical_event_name_context_ambiguous: multiple scheduled events match both participant names and tournament");
+  }
+  if (!viable.length) return null;
+  const row = viable[0];
+  return {
+    eventId: String(row.id),
+    playerIds: [String(row.player_a_id), String(row.player_b_id)],
+    method: "two_player_names_context",
+  };
 }
 
 export async function resolveCanonicalEventByExternalId(
