@@ -1,9 +1,24 @@
 import type { Client } from "pg";
-import { normalizeIdentityText, playerNameCompatible, tournamentCompatible } from "./event-identity";
+import { normalizeIdentityText, playerNameCompatible, splitPlayerName, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 const EVENT_MATCH_WINDOW_MINUTES = 35;
 const EVENT_MATCH_FALLBACK_WINDOW_HOURS = 4;
+
+/**
+ * Contextual bookmaker matching: a shortened participant name is anchored by
+ * any exact, non-particle surname token it shares with the canonical name.
+ * Initials and given-name spelling are deliberately not required to agree.
+ * This is only used for a complete two-player fixture with tournament/time
+ * context and a unique event corroborated by another bookmaker.
+ */
+function participantSurnameAnchorMatches(observed: string, canonical: string): boolean {
+  const source = splitPlayerName(observed);
+  const target = splitPlayerName(canonical);
+  if (!source.fullTokens.length || !target.fullTokens.length) return false;
+  const targetTokens = new Set(target.surnameCandidates);
+  return source.fullTokens.some(token => targetTokens.has(token));
+}
 
 function categoryFamily(value: string): string | null {
   const normalized = normalizeIdentityText(value);
@@ -73,10 +88,13 @@ export async function resolveCanonicalEventByParticipantNames(
       const existingFamily = categoryFamily(String(row.competition_label));
       if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
     }
-    const direct = playerNameCompatible(observedA, String(row.player_a_name)) &&
-      playerNameCompatible(observedB, String(row.player_b_name));
-    const reversed = playerNameCompatible(observedA, String(row.player_b_name)) &&
-      playerNameCompatible(observedB, String(row.player_a_name));
+    // A matching surname token is sufficient for each participant. Given names
+    // and initials vary between bookmakers; uniqueness comes from requiring
+    // both players, tournament, tour family, start time and corroboration.
+    const direct = participantSurnameAnchorMatches(observedA, String(row.player_a_name)) &&
+      participantSurnameAnchorMatches(observedB, String(row.player_b_name));
+    const reversed = participantSurnameAnchorMatches(observedA, String(row.player_b_name)) &&
+      participantSurnameAnchorMatches(observedB, String(row.player_a_name));
     return direct || reversed;
   });
   if (viable.length > 1) {
