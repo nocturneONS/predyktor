@@ -242,12 +242,28 @@ function opponentNameMatches(sourceName: unknown, candidateName: unknown): boole
   return overlap >= 2 && overlap / Math.max(source.length, candidate.length) >= 0.5;
 }
 
-export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "one_player_context" | "created" }> {
+export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "two_player_names_context" | "two_player_names_context_relinked" | "one_player_context" | "created" }> {
+  if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
+
+  // Shared pair-context fallback applies to every provider. It is intentionally
+  // stricter than player-name lookup: both participants, tournament, tour family,
+  // narrow start-time window and one corroborating bookmaker must agree.
+  if (input.playerNames?.[0] && input.playerNames?.[1] && input.tournamentName) {
+    const contextual = await resolveCanonicalEventByParticipantNames(client, {
+      provider: input.provider,
+      providerEventId: input.providerEventId,
+      participantNames: [input.playerNames[0], input.playerNames[1]],
+      scheduledAt: input.scheduledAt,
+      tournamentName: input.tournamentName,
+      competitionLabel: input.competitionLabel,
+    });
+    if (contextual) return { eventId: contextual.eventId, method: contextual.method };
+  }
+
   const knownPlayers = input.playerIds.filter((id): id is string => Boolean(id));
   if (!knownPlayers.length || new Set(knownPlayers).size !== knownPlayers.length) {
     throw new Error("canonical_event_requires_at_least_one_distinct_player");
   }
-  if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
   // Serialize all resolutions sharing a known player. This also protects the
   // one-player inference path, where the opponent is learned from one unique event.
