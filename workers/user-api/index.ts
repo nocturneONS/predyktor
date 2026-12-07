@@ -195,6 +195,7 @@ export default {
             (SELECT unsettled FROM prediction_stats)::int AS unsettled_predictions,
             (SELECT model_correct FROM prediction_stats)::int AS model_correct,
             (SELECT model_wrong FROM prediction_stats)::int AS model_wrong,
+            (SELECT COUNT(*) FROM prediction_archive_identity_reviews WHERE status='pending')::int AS pending_archive_identity_reviews,
             (SELECT COUNT(*) FROM admin_csv_import_batches WHERE status IN ('staging','review'))::int AS csv_batches_in_review
         `;
         const pickStats = await sql`

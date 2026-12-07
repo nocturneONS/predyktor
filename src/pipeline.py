@@ -265,17 +265,18 @@ def build_canonical_archive_player_index(
     for player in active_players:
         label = str(player.get("competition_label") or "").upper()
         tour = "WTA" if "WTA" in label else ("CHALLENGER" if "CHALLENGER" in label else "ATP")
-        if player["player_id"] in resolved.get(tour, {}):
+        archive_tour = "WTA" if tour == "WTA" else "ATP"
+        if player["player_id"] in resolved.get(archive_tour, {}):
             continue
         name = str(player.get("display_name") or "").strip()
         key = normalize_name(name)
-        candidates = set(indexes.get(tour, {}).get(key, set()))
+        candidates = set(indexes.get(archive_tour, {}).get(key, set()))
         signature = exact_name_token_signature(name)
         if not candidates and signature:
-            candidates.update(token_index.get(tour, {}).get(signature, set()))
+            candidates.update(token_index.get(archive_tour, {}).get(signature, set()))
         candidate_details = [
             {"archive_player_id": archive_id,
-             "archive_names": sorted(id_names.get(tour, {}).get(archive_id, set()))[:5]}
+             "archive_names": sorted(id_names.get(archive_tour, {}).get(archive_id, set()))[:5]}
             for archive_id in sorted(candidates)
         ]
         context = {
