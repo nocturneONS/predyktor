@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { normalizeIdentityText, splitPlayerName, tournamentCompatible } from "./event-identity";
+import { splitPlayerName, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 const EVENT_DATE_TIME_ZONE = "Europe/Warsaw";
@@ -313,11 +313,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
         if (!Number.isFinite(linkedDate.getTime()) || linkedDate.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE }) !== input.scheduledAt.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE })) return false;
         if (!input.tournamentName || !candidate.tournament_name ||
             !tournamentCompatible(input.tournamentName, String(candidate.tournament_name))) return false;
-        if (input.competitionLabel && candidate.competition_label) {
-          const incomingFamily = categoryFamily(input.competitionLabel);
-          const existingFamily = categoryFamily(String(candidate.competition_label));
-          if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
-        }
         return true;
       });
       if (compatible.length > 1) {
