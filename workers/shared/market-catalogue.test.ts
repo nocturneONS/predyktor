@@ -231,3 +231,16 @@ describe("match Total Games excludes player-specific totals", () => {
     expect(filterApprovedMarkets([market])).toEqual([]);
   });
 });
+
+
+it("rejects LVBet player-specific total games markets", () => {
+  const market = {
+    name: "Gracz 2 - Suma gemów",
+    label: "player 2 total games",
+    kind: "Zakłady specjalne na zawodników",
+    specifiers: { line: 12.5 },
+    outcomes: [{ name: "Powyżej", odds: 1.8 }, { name: "Poniżej", odds: 1.9 }],
+  };
+  expect(classifyApprovedMarket(market)).toBeNull();
+  expect(filterApprovedMarkets([market])).toEqual([]);
+});
