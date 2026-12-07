@@ -2,16 +2,14 @@ import type { Client } from "pg";
 import { identityTokenCompatible, normalizeIdentityText, splitPlayerName, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
-const EVENT_DATE_TIME_ZONE = "Europe/Warsaw";
 function timestamp(value: string | Date): number {
   const parsed = value instanceof Date ? value.getTime() : Date.parse(String(value));
   return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
-function localDateOrdinal(value: string | Date): number {
+function utcDateOrdinal(value: string | Date): number {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return Number.NEGATIVE_INFINITY;
-  const local = date.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE });
-  return Date.parse(`${local}T00:00:00Z`) / 86_400_000;
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 86_400_000;
 }
 
 /**
@@ -68,8 +66,8 @@ export async function resolveCanonicalEventByParticipantNames(
        FROM tennis_events e
        JOIN tennis_players pa ON pa.id=e.player_a_id
        JOIN tennis_players pb ON pb.id=e.player_b_id
-      WHERE ABS((e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
-                  ($1::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7
+      WHERE (e.scheduled_at AT TIME ZONE 'UTC')::date =
+            ($1::timestamptz AT TIME ZONE 'UTC')::date
         AND COALESCE(e.status,'scheduled')='scheduled'
         AND EXISTS (
           SELECT 1 FROM tennis_event_provider_ids corroborating
@@ -90,16 +88,13 @@ export async function resolveCanonicalEventByParticipantNames(
     return direct || reversed;
   });
   if (!viable.length) return null;
-  // A postponed fixture keeps the latest published local date. Earlier feeds
-  // are stale; they must never move a canonical match backwards.
-  viable.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
-  const latestTime = timestamp(viable[0].scheduled_at);
-  const latestCandidates = viable.filter((row: Row) => timestamp(row.scheduled_at) === latestTime);
-  if (latestCandidates.length > 1) {
-    throw new Error("canonical_event_name_context_ambiguous: multiple shared events match the latest fixture date");
+  // Start time is never an identity signal. Multiple canonical matches on the
+  // same UTC date are ambiguous and must fail closed rather than pick by time.
+  if (viable.length > 1) {
+    throw new Error("canonical_event_name_context_ambiguous: multiple shared events match the same fixture date");
   }
 
-  const target = latestCandidates[0];
+  const target = viable[0];
   const targetEventId = String(target.id);
   await client.query(
     "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
@@ -130,9 +125,9 @@ export async function resolveCanonicalEventByParticipantNames(
         (matchesExistingName(observedA, String(current.player_b_name)) && matchesExistingName(observedB, String(current.player_a_name)));
       const oldDate = new Date(current.scheduled_at);
       const dayDelta = Number.isFinite(oldDate.getTime())
-        ? Math.abs(localDateOrdinal(oldDate) - localDateOrdinal(input.scheduledAt))
+        ? Math.abs(utcDateOrdinal(oldDate) - utcDateOrdinal(input.scheduledAt))
         : Infinity;
-      const sameContext = oldPairMatches && dayDelta <= 7 && current.tournament_name &&
+      const sameContext = oldPairMatches && dayDelta === 0 && current.tournament_name &&
         tournamentCompatible(input.tournamentName, String(current.tournament_name));
       if (!sameContext || current.has_other_provider_links) {
         throw new Error("provider_event_identity_conflict: existing provider mapping is shared or does not match the abbreviated-name duplicate context");
@@ -278,7 +273,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
   // Shared pair-context fallback applies to every provider: both surnames,
-  // tournament, Europe/Warsaw calendar date and one corroborating bookmaker
+  // tournament, UTC calendar date and one corroborating bookmaker
   // must agree. Clock time and category labels are not identity criteria.
   if (input.playerNames?.[0] && input.playerNames?.[1] && input.tournamentName) {
     const contextual = await resolveCanonicalEventByParticipantNames(client, {
@@ -332,8 +327,8 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
          FROM tennis_events e
          WHERE e.id<>$3
            AND ((e.player_a_id=$1 AND e.player_b_id=$2) OR (e.player_a_id=$2 AND e.player_b_id=$1))
-           AND ABS((e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
-                   ($4::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7
+           AND (e.scheduled_at AT TIME ZONE 'UTC')::date =
+                   ($4::timestamptz AT TIME ZONE 'UTC')::date
            AND COALESCE(e.status,'scheduled')='scheduled'
            AND EXISTS(SELECT 1 FROM tennis_event_provider_ids other WHERE other.event_id=e.id AND other.provider<>$5)`,
         [playerA, playerB, String(row.id), input.scheduledAt, input.provider],
@@ -342,17 +337,15 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
         const linkedDate = new Date(row.scheduled_at);
         const candidateDate = new Date(candidate.scheduled_at);
         const dayDelta = Number.isFinite(linkedDate.getTime()) && Number.isFinite(candidateDate.getTime())
-          ? Math.abs(localDateOrdinal(linkedDate) - localDateOrdinal(candidateDate))
+          ? Math.abs(utcDateOrdinal(linkedDate) - utcDateOrdinal(candidateDate))
           : Infinity;
-        if (dayDelta > 7 || !input.tournamentName || !candidate.tournament_name ||
+        if (dayDelta !== 0 || !input.tournamentName || !candidate.tournament_name ||
             !tournamentCompatible(input.tournamentName, String(candidate.tournament_name))) return false;
         return true;
       });
-      compatible.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
-      if (compatible.length > 1 && timestamp(compatible[0].scheduled_at) === timestamp(compatible[1].scheduled_at)) {
-        throw new Error("canonical_event_ambiguous_extended_time_relink: multiple shared events match the latest fixture date");
+      if (compatible.length > 1) {
+        throw new Error("canonical_event_ambiguous_same_day_relink: multiple shared events match the same fixture date");
       }
-      if (compatible.length > 1) compatible.splice(1);
       if (compatible.length === 1) {
         const targetEventId = String(compatible[0].id);
         const collision = await client.query(
@@ -380,8 +373,8 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     return { eventId: String(row.id), method: "provider_id" };
   }
 
-  // Match by player identity and compatible tournament across a bounded
-  // seven-day rescheduling window. The latest published start is authoritative.
+  // Match by unordered player pair, compatible tournament and exact UTC date;
+  // clock time is not part of event identity.
   const exact = await client.query(
     knownPlayers.length === 2
       ? `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
@@ -390,16 +383,16 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
          LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
          LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
-           AND ABS((scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
-                   ($3::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7`
+           AND (scheduled_at AT TIME ZONE 'UTC')::date =
+                   ($3::timestamptz AT TIME ZONE 'UTC')::date`
       : `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
                 pa.display_name AS player_a_name,pb.display_name AS player_b_name
          FROM tennis_events e
          LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
          LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE (player_a_id=$1 OR player_b_id=$1)
-           AND ABS((scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
-                   ($2::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7`,
+           AND (scheduled_at AT TIME ZONE 'UTC')::date =
+                   ($2::timestamptz AT TIME ZONE 'UTC')::date`,
     knownPlayers.length === 2 ? [playerA, playerB, input.scheduledAt] : [playerA, input.scheduledAt],
   );
   const viable = exact.rows.filter((row: Row) => {
@@ -418,11 +411,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     return true;
   });
   if (viable.length > 1) {
-    viable.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
-    const latestTime = timestamp(viable[0].scheduled_at);
-    const latestCandidates = viable.filter((row: Row) => timestamp(row.scheduled_at) === latestTime);
-    if (latestCandidates.length > 1) throw new Error("canonical_event_ambiguous: multiple events share the latest player pair and tournament date");
-    viable.splice(0, viable.length, latestCandidates[0]);
+    throw new Error("canonical_event_ambiguous: multiple events share the same player pair and tournament UTC date");
   }
   if (viable.length === 1) {
     await client.query(
