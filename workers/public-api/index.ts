@@ -301,6 +301,12 @@ export default {
           ORDER BY event_start, provider, market_name, provider_market_id
         `;
         const output = buildOddsCatalogue(rows as Array<Record<string, any>>, marketCatalogueOptionsFromEnv(env));
+        console.info(JSON.stringify({
+          event: "catalogue_response",
+          row_count: rows.length,
+          event_count: output.length,
+          provider_events: output.reduce((sum, item) => sum + Object.keys(item.bookmakers ?? {}).length, 0),
+        }));
         return json({ generated_at: new Date().toISOString(), count: output.length, events: output });
       }
       const [betfanRows, efortunaRows, lvbetRows, superbetRows, betclicRows] = await Promise.all([
@@ -888,3 +894,5 @@ export default {
     }
   },
 };
+// PREDYKTOR catalogue diagnostic patch marker: 2026-12-07
+// The diagnostic log records only aggregate counts, never database rows or credentials.
