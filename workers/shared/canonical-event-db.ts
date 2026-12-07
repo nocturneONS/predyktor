@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { normalizeIdentityText, playerNameCompatible, splitPlayerName, tournamentCompatible } from "./event-identity";
+import { normalizeIdentityText, splitPlayerName, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 const EVENT_DATE_TIME_ZONE = "Europe/Warsaw";
@@ -18,18 +18,6 @@ function participantSurnameAnchorMatches(observed: string, canonical: string): b
   const targetTokens = new Set(target.surnameCandidates);
   return source.surnameCandidates.some(token => targetTokens.has(token));
 }
-
-function categoryFamily(value: string): string | null {
-  const normalized = normalizeIdentityText(value);
-  if (normalized.includes("wta")) return normalized.includes("125") ? "wta_125" : "wta";
-  if (normalized.includes("challenger")) return "challenger";
-  if (normalized.includes("itf")) return "itf";
-  if (normalized.includes("atp")) return "atp";
-  // Some providers store a country/region in competition_label rather than
-  // a tennis category. Treat that as unknown metadata, not a conflicting tour.
-  return null;
-}
-
 
 /**
  * Resolve a complete provider fixture from both participant names plus event context.
@@ -321,7 +309,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
         [playerA, playerB, String(row.id), input.scheduledAt, input.provider],
       );
       const compatible = alternatives.rows.filter((candidate: Row) => {
-        const candidateTime = new Date(candidate.scheduled_at).getTime();
         const linkedDate = new Date(row.scheduled_at);
         if (!Number.isFinite(linkedDate.getTime()) || linkedDate.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE }) !== input.scheduledAt.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE })) return false;
         if (!input.tournamentName || !candidate.tournament_name ||
