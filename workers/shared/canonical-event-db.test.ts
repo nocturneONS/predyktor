@@ -157,6 +157,37 @@ describe("canonical event database resolver", () => {
   });
 
 
+  it("does not partially re-home a provider mapping from an event already shared with other providers", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "canonical-event", player_a_id: "player-a", player_b_id: "player-b",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER",
+          player_a_name: "Player A", player_b_name: "Player B",
+        }], rowCount: 1 };
+      }
+      if (sql.includes("FROM tennis_event_provider_ids own")) {
+        return { rows: [{
+          id: "already-shared-event", player_a_id: "player-a", player_b_id: "player-b",
+          scheduled_at: new Date("2026-12-06T10:00:00.000Z"),
+          tournament_name: "Soma Bay Challenger",
+          player_a_name: "Player A", player_b_name: "Player B",
+          has_other_provider_links: true,
+        }], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    });
+    await expect(resolveCanonicalEventByParticipantNames(client, {
+      provider: "betclic", providerEventId: "fixture-shared",
+      participantNames: ["Player A", "Player B"],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      tournamentName: "Soma Bay Challenger",
+      competitionLabel: "CHALLENGER",
+    })).rejects.toThrow("provider_event_identity_conflict");
+    expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
+  });
+
   it("relinks an existing provider-only event by date and tournament without clock-time comparison", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
