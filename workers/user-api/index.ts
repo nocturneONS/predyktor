@@ -205,6 +205,19 @@ export default {
         return json(request, env, { overview: rows[0], pick_stats: pickStats });
       }
 
+      if (url.pathname === "/admin/players/search" && request.method === "GET") {
+        const query = (url.searchParams.get("q") ?? "").trim().slice(0,80);
+        if (query.length < 2) return json(request, env, { players: [] });
+        const pattern = `%${query.replace(/[\\%_]/g, "")}%`;
+        const rows = await sql`
+          SELECT id::text,display_name,country_code,is_verified
+          FROM tennis_players
+          WHERE merged_into_player_id IS NULL AND display_name ILIKE ${pattern}
+          ORDER BY is_verified DESC,display_name LIMIT 30
+        `;
+        return json(request, env, { players: rows });
+      }
+
       if (url.pathname === "/admin/identity-review" && request.method === "GET") {
         const status = url.searchParams.get("status") ?? "pending";
         if (!["pending", "resolved", "rejected"].includes(status)) {
