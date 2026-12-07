@@ -42,10 +42,16 @@ AS $function$
           =(d.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date
       AND abs(extract(epoch FROM (s.scheduled_at-d.scheduled_at)))<=2100
       AND coalesce(s.tournament_name,'')<>''
-      AND lower(regexp_replace(s.tournament_name,'[^a-zA-Z0-9]+','','g'))
-          =lower(regexp_replace(coalesce(d.tournament_name,''),'[^a-zA-Z0-9]+','','g'))
-      AND EXISTS (SELECT 1 FROM public.tennis_event_provider_ids m WHERE m.event_id=s.id)
-      AND EXISTS (SELECT 1 FROM public.tennis_event_provider_ids m WHERE m.event_id=d.id)
+      AND (
+        lower(regexp_replace(s.tournament_name,'[^a-zA-Z0-9]+','','g'))
+          LIKE '%' || lower(regexp_replace(d.tournament_name,'[^a-zA-Z0-9]+','','g')) || '%'
+        OR lower(regexp_replace(d.tournament_name,'[^a-zA-Z0-9]+','','g'))
+          LIKE '%' || lower(regexp_replace(s.tournament_name,'[^a-zA-Z0-9]+','','g')) || '%'
+      )
+      AND (
+        EXISTS (SELECT 1 FROM public.tennis_event_provider_ids m WHERE m.event_id=s.id)
+        OR EXISTS (SELECT 1 FROM public.tennis_event_provider_ids m WHERE m.event_id=d.id)
+      )
       AND NOT EXISTS (
         SELECT 1 FROM public.tennis_event_provider_ids dm
         JOIN public.tennis_event_provider_ids sm
@@ -81,7 +87,6 @@ AS $function$
     DELETE FROM public.tennis_events e
     USING audit a
     WHERE e.id=a.removed_event_id
-      AND EXISTS (SELECT 1 FROM moved)
     RETURNING a.survivor_event_id,a.removed_event_id,a.id AS audit_id
   ), admin_audit AS (
     INSERT INTO public.admin_action_audit(
