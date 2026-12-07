@@ -212,10 +212,12 @@ export async function resolveCanonicalEventByExternalId(
     const candidatePair = [String(row.player_a_id), String(row.player_b_id)].sort();
     return candidatePair[0] === incomingSorted[0] && candidatePair[1] === incomingSorted[1];
   });
-  if (matchingCandidates.length > 1) {
-    throw new Error("canonical_event_external_id_ambiguous: multiple events share the same external event ID and player pair");
-  }
   if (!matchingCandidates.length) return null;
+  matchingCandidates.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
+  if (matchingCandidates.length > 1 &&
+      timestamp(matchingCandidates[0].scheduled_at) === timestamp(matchingCandidates[1].scheduled_at)) {
+    throw new Error("canonical_event_external_id_ambiguous: multiple latest events share the same external event ID and player pair");
+  }
 
   const candidate = matchingCandidates[0];
   const eventId = String(candidate.id);
@@ -239,6 +241,11 @@ export async function resolveCanonicalEventByExternalId(
       [eventId, input.provider, input.providerEventId],
     );
   }
+
+  await client.query(
+    "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
+    [eventId, input.scheduledAt],
+  );
 
   return { eventId, playerIds: [playerA, playerB], method: "external_event_id" };
 }
@@ -315,10 +322,10 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
       throw new Error("provider_event_identity_conflict: existing provider ID is linked to a different player");
     }
 
-    // Existing mappings normally remain authoritative. The exception is a
-    // provider-only event outside the narrow window: it may be re-homed when
-    // one already-shared canonical event has the exact same player pair,
-    // compatible tournament and category within four hours.
+    // Existing mappings remain authoritative unless another corroborated
+    // canonical event represents the same pair/tournament on a later date.
+    // In that case only this provider mapping is re-homed; its market/odds rows
+    // remain attached to the mapping ID.
     if (knownPlayers.length === 2) {
       const alternatives = await client.query(
         `SELECT e.id,e.scheduled_at,e.tournament_name,e.competition_label
@@ -372,8 +379,8 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     return { eventId: String(row.id), method: "provider_id" };
   }
 
-  // First pass: both canonical players. The inclusive 35-minute window
-  // accommodates provider start-time offsets while remaining deliberately narrow.
+  // Match by player identity and compatible tournament across a bounded
+  // seven-day rescheduling window. The latest published start is authoritative.
   const exact = await client.query(
     knownPlayers.length === 2
       ? `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
