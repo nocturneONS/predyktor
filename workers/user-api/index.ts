@@ -271,24 +271,30 @@ export default {
                            FROM tennis_players p
                            CROSS JOIN LATERAL (
                              SELECT
-                               CASE
-                                 WHEN length((regexp_split_to_array(r.normalized_name,' '))[1])<=2
-                                   THEN (regexp_split_to_array(r.normalized_name,' '))[array_length(regexp_split_to_array(r.normalized_name,' '),1)]
-                                 WHEN EXISTS (
-                                   SELECT 1 FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
-                                   WHERE t.position>1 AND length(t.token)<=2
-                                 ) THEN (regexp_split_to_array(r.normalized_name,' '))[1]
-                                 ELSE (regexp_split_to_array(r.normalized_name,' '))[array_length(regexp_split_to_array(r.normalized_name,' '),1)]
-                               END AS observed_surname,
-                               CASE
-                                 WHEN length((regexp_split_to_array(p.normalized_name,' '))[1])<=2
-                                   THEN (regexp_split_to_array(p.normalized_name,' '))[array_length(regexp_split_to_array(p.normalized_name,' '),1)]
-                                 WHEN EXISTS (
-                                   SELECT 1 FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
-                                   WHERE t.position>1 AND length(t.token)<=2
-                                 ) THEN (regexp_split_to_array(p.normalized_name,' '))[1]
-                                 ELSE (regexp_split_to_array(p.normalized_name,' '))[array_length(regexp_split_to_array(p.normalized_name,' '),1)]
-                               END AS player_surname
+                               CASE WHEN observed_parts.first_initial_position > observed_parts.first_full_position
+                                          AND observed_parts.first_initial_position < observed_parts.last_full_position
+                                    THEN observed_parts.first_full ELSE observed_parts.last_full END AS observed_surname,
+                               CASE WHEN player_parts.first_initial_position > player_parts.first_full_position
+                                          AND player_parts.first_initial_position < player_parts.last_full_position
+                                    THEN player_parts.first_full ELSE player_parts.last_full END AS player_surname
+                             FROM (
+                               SELECT
+                                 (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
+                                 min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
+                                 min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
+                                 max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
+                                 (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
+                               FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                             ) observed_parts
+                             CROSS JOIN LATERAL (
+                               SELECT
+                                 (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
+                                 min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
+                                 min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
+                                 max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
+                                 (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
+                               FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                             ) player_parts
                            ) surnames
                            CROSS JOIN LATERAL (
                              SELECT
@@ -296,17 +302,10 @@ export default {
                                CASE WHEN EXISTS (
                                  SELECT 1 FROM tennis_player_aliases a
                                  WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
-                                   AND (
-                                     CASE
-                                       WHEN length((regexp_split_to_array(a.normalized_alias,' '))[1])<=2
-                                         THEN (regexp_split_to_array(a.normalized_alias,' '))[array_length(regexp_split_to_array(a.normalized_alias,' '),1)]
-                                       WHEN EXISTS (
-                                         SELECT 1 FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
-                                         WHERE t.position>1 AND length(t.token)<=2
-                                       ) THEN (regexp_split_to_array(a.normalized_alias,' '))[1]
-                                       ELSE (regexp_split_to_array(a.normalized_alias,' '))[array_length(regexp_split_to_array(a.normalized_alias,' '),1)]
-                                     END
-                                   )=surnames.observed_surname
+                                   AND EXISTS (
+                                     SELECT 1 FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
+                                     WHERE token=surnames.observed_surname
+                                   )
                                ) THEN 1 ELSE 0 END AS alias_hits
                            ) matched
                            WHERE p.merged_into_player_id IS NULL
@@ -555,31 +554,51 @@ export default {
                OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
                OR EXISTS (
                  SELECT 1
-                 FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                 WHERE observed.token = CASE
-                   WHEN length((regexp_split_to_array(r.normalized_name,' '))[1])<=2
-                     THEN (regexp_split_to_array(r.normalized_name,' '))[array_length(regexp_split_to_array(r.normalized_name,' '),1)]
-                   WHEN EXISTS (
-                     SELECT 1 FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
-                     WHERE t.position>1 AND length(t.token)<=2
-                   ) THEN (regexp_split_to_array(r.normalized_name,' '))[1]
-                   ELSE (regexp_split_to_array(r.normalized_name,' '))[array_length(regexp_split_to_array(r.normalized_name,' '),1)]
-                 END
-                 AND (
-                   observed.token = CASE
-                     WHEN length((regexp_split_to_array(p.normalized_name,' '))[1])<=2
-                       THEN (regexp_split_to_array(p.normalized_name,' '))[array_length(regexp_split_to_array(p.normalized_name,' '),1)]
-                     WHEN EXISTS (
-                       SELECT 1 FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
-                       WHERE t.position>1 AND length(t.token)<=2
-                     ) THEN (regexp_split_to_array(p.normalized_name,' '))[1]
-                     ELSE (regexp_split_to_array(p.normalized_name,' '))[array_length(regexp_split_to_array(p.normalized_name,' '),1)]
-                   END
-                   OR EXISTS (
-                     SELECT 1 FROM tennis_player_aliases a
-                     WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
-                       AND observed.token=ANY(regexp_split_to_array(a.normalized_alias,' '))
-                   )
+                 FROM (
+                   SELECT CASE WHEN observed_parts.first_initial_position > observed_parts.first_full_position
+                                    AND observed_parts.first_initial_position < observed_parts.last_full_position
+                               THEN observed_parts.first_full ELSE observed_parts.last_full END AS surname
+                   FROM (
+                     SELECT
+                       (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
+                       min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
+                       min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
+                       max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
+                       (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
+                     FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                   ) observed_parts
+                 ) observed
+                 WHERE observed.surname = (
+                   SELECT CASE WHEN player_parts.first_initial_position > player_parts.first_full_position
+                                    AND player_parts.first_initial_position < player_parts.last_full_position
+                               THEN player_parts.first_full ELSE player_parts.last_full END
+                   FROM (
+                     SELECT
+                       (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
+                       min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
+                       min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
+                       max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
+                       (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
+                     FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                   ) player_parts
+                 )
+                 OR EXISTS (
+                   SELECT 1 FROM tennis_player_aliases a
+                   WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
+                     AND observed.surname = (
+                       SELECT CASE WHEN alias_parts.first_initial_position > alias_parts.first_full_position
+                                        AND alias_parts.first_initial_position < alias_parts.last_full_position
+                                   THEN alias_parts.first_full ELSE alias_parts.last_full END
+                       FROM (
+                         SELECT
+                           (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
+                           min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
+                           min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
+                           max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
+                           (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
+                         FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
+                       ) alias_parts
+                     )
                  )
                )
           ), collision AS (
