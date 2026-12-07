@@ -85,17 +85,38 @@ function timestamp(value: string | Date): number {
   return Number.isFinite(n) ? n : NaN;
 }
 function tournamentTokens(value: string): Set<string> {
-  const ignored = new Set(["atp","wta","itf","challenger","chall","tour","tennis","men","women","singles","singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde","ziemne","trawiaste","oglad","ogladac","ogladal","ogladac","ogladaj","zywo","live","watch","stream","transmisja","m","k"]);
+  const ignored = new Set(["atp","wta","itf","challenger","chall","tour","tennis","men","women","singles","singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde","ziemne","trawiaste","oglad","ogladac","ogladal","ogladac","ogladaj","zywo","live","watch","stream","transmisja","m","k","qualification","qualifications","qualifying","qualifier","qualifiers","kwalifikacje","kwalifikacja","singiel","singles","main draw"]);
   let normalized = normalizeIdentityText(value);
   // French Open and Roland-Garros are provider-specific names for the same event.
   if (/\bfrench open\b/.test(normalized)) normalized = normalized.replace(/\bfrench open\b/g, "roland garros");
   return new Set(normalized.split(" ").filter(t => t.length > 1 && !ignored.has(t)));
 }
+function tournamentTokenCompatible(a: string, b: string): boolean {
+  if (a === b) return true;
+  // Providers sometimes differ by a single character in a transliterated
+  // tournament token (e.g. Trnava / Trnawa). Restrict fuzzy matching to
+  // longer tokens and edit distance 1 to avoid broad city-name collisions.
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+}
 export function tournamentCompatible(a: string, b: string): boolean {
   const aa = tournamentTokens(a), bb = tournamentTokens(b);
   if (!aa.size || !bb.size) return false;
-  const intersection = [...aa].filter(t => bb.has(t)).length;
-  return intersection > 0 && intersection / Math.max(aa.size, bb.size) >= 0.5;
+  const matched = new Set<string>();
+  for (const tokenA of aa) {
+    const tokenB = [...bb].find(candidate => !matched.has(candidate) && tournamentTokenCompatible(tokenA, candidate));
+    if (tokenB) matched.add(tokenB);
+  }
+  return matched.size > 0 && matched.size / Math.max(aa.size, bb.size) >= 0.5;
 }
 export function resolveFixtureAgainstEvents(
   incoming: ProviderFixture,

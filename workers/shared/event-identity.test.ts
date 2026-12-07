@@ -37,6 +37,7 @@ describe("cross-bookmaker event identity", () => {
     expect(tournamentCompatible("ATP Challenger Soma Bay", "Soma Bay Challenger")).toBe(true);
     expect(tournamentCompatible("ATP Challenger Soma Bay - korty twarde (Oglądaj na żywo!)", "m-atp-chall-soma-bay-singiel")).toBe(true);
     expect(tournamentCompatible("m-atp-chall-trnava-singiel", "ATP Challenger Trnava - korty twarde")).toBe(true);
+    expect(tournamentCompatible("m-atp-chall-monastir-singiel", "Monastir 3 Challenger Kwalifikacje")).toBe(true);
     expect(tournamentCompatible("k-wta-angers-singiel", "WTA Angers - korty twarde")).toBe(true);
     expect(tournamentCompatible("m-atp-chall-hersonissos-5-singiel", "ATP Challenger Hersonissos - korty twarde (Oglądaj na żywo!)")).toBe(true);
   });

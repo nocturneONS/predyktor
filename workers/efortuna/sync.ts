@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId } from "../shared/canonical-event-db";
+import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
@@ -53,9 +53,24 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   markets = filterApprovedMarkets(markets, fixtureOptions);
-  // Resolve participants first; an external ID cannot override a different player pair.
-  const resolved: Array<string | null> = [];
-  for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
+  // Resolve both abbreviated names against a unique canonical fixture before
+  // resolving players independently. This prevents provider-only profiles such
+  // as "Carboni L." / "Sahtali T." from creating a second event.
+  const participantNames = fixture.participants.map(participant => participantFields(participant).name) as [string, string];
+  const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
+    provider: "efortuna",
+    providerEventId: String(fixture.id),
+    participantNames,
+    scheduledAt,
+    tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
+    competitionLabel: fixture.categorySeoName ?? fixture.categoryName ?? null,
+  });
+  const resolved: Array<string | null> = contextualEvent
+    ? [...contextualEvent.playerIds]
+    : [];
+  if (!contextualEvent) {
+    for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
+  }
   const externalEventId = String(((fixture as Row).sportradarIds as unknown[] | undefined)?.[0] ?? "").trim();
   const externalEvent = externalEventId
     ? await resolveCanonicalEventByExternalId(client, {
@@ -70,7 +85,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   const playerA = resolved[0];
   const playerB = resolved[1];
 
-  const resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
+  const resolvedEvent = externalEvent ?? contextualEvent ?? await resolveOrCreateCanonicalEvent(client, {
     provider: "efortuna",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
