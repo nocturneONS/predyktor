@@ -236,13 +236,43 @@ export default {
                  COALESCE((
                    SELECT jsonb_agg(jsonb_build_object(
                      'id', p.id::text, 'display_name', p.display_name,
-                     'country_code', p.country_code, 'is_verified', p.is_verified
+                     'country_code', p.country_code, 'is_verified', p.is_verified,
+                     'match_type', 'stored', 'match_score', 100
                    ) ORDER BY p.display_name)
                    FROM tennis_players p
                    WHERE p.id::text IN (
                      SELECT jsonb_array_elements_text(r.candidate_player_ids)
                    )
-                 ), '[]'::jsonb) AS candidates
+                 ), (
+                   SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                     'id', ranked.id::text, 'display_name', ranked.display_name,
+                     'country_code', ranked.country_code, 'is_verified', ranked.is_verified,
+                     'match_type', 'suggested', 'match_score', ranked.match_score
+                   ) ORDER BY ranked.match_score DESC, ranked.is_verified DESC, ranked.display_name), '[]'::jsonb)
+                   FROM (
+                     SELECT p.id,p.display_name,p.country_code,p.is_verified,
+                       (SELECT COUNT(*)::int
+                        FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
+                        WHERE length(observed.token)>1
+                          AND observed.token = ANY(regexp_split_to_array(p.normalized_name,' '))) * 10
+                       + CASE WHEN (regexp_split_to_array(r.normalized_name,' '))[1]
+                              = ANY(ARRAY(SELECT left(token,1) FROM unnest(regexp_split_to_array(p.normalized_name,' ')) token))
+                              THEN 2 ELSE 0 END AS match_score
+                     FROM tennis_players p
+                     WHERE p.merged_into_player_id IS NULL
+                       AND (
+                         regexp_split_to_array(p.normalized_name,' ')
+                           && ARRAY(SELECT token FROM unnest(regexp_split_to_array(r.normalized_name,' ')) token WHERE length(token)>1)
+                       )
+                       AND (SELECT COUNT(*)
+                            FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
+                            WHERE length(observed.token)>1
+                              AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) >= 2
+                       AND NOT (p.id::text = ANY(ARRAY(SELECT jsonb_array_elements_text(r.candidate_player_ids))))
+                     ORDER BY match_score DESC,p.is_verified DESC,p.display_name
+                     LIMIT 8
+                   ) ranked
+                 )) AS candidates
           FROM tennis_player_identity_review r
           WHERE r.status = ${status}
           ORDER BY r.created_at DESC LIMIT 200
@@ -353,39 +383,88 @@ export default {
       if (url.pathname === "/admin/events/review" && request.method === "GET") {
         const rows = await sql`
           WITH recent AS (
-            SELECT e.id, e.player_a_id, e.player_b_id, e.scheduled_at,
-                   e.tournament_name, e.competition_label,
-                   pa.display_name AS player_a, pb.display_name AS player_b,
-                   LEAST(e.player_a_id::text, e.player_b_id::text) AS p1,
-                   GREATEST(e.player_a_id::text, e.player_b_id::text) AS p2,
-                   (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date AS local_date,
-                   COALESCE(jsonb_agg(DISTINCT jsonb_build_object(
-                     'provider', m.provider, 'provider_event_id', m.provider_event_id,
-                     'mapping_method', m.mapping_method, 'confidence', m.confidence,
-                     'is_verified', m.is_verified
-                   )) FILTER (WHERE m.id IS NOT NULL), '[]'::jsonb) AS providers
+            SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,
+                   e.competition_label,e.status,e.created_at,
+                   pa.display_name AS player_a,pb.display_name AS player_b,
+                   LEAST(e.player_a_id::text,e.player_b_id::text) AS p1,
+                   GREATEST(e.player_a_id::text,e.player_b_id::text) AS p2
             FROM tennis_events e
             JOIN tennis_players pa ON pa.id=e.player_a_id
             JOIN tennis_players pb ON pb.id=e.player_b_id
-            LEFT JOIN tennis_event_provider_ids m ON m.event_id=e.id
-            WHERE e.scheduled_at >= now() - interval '14 days'
-              AND e.scheduled_at < now() + interval '14 days'
-            GROUP BY e.id,pa.display_name,pb.display_name
-          ), pair_counts AS (
-            SELECT p1,p2,COUNT(DISTINCT local_date) AS date_count
-            FROM recent GROUP BY p1,p2
-          ), paired AS (
-            SELECT r.*, COUNT(*) OVER (PARTITION BY r.p1,r.p2,r.local_date) AS same_day_count,
-                   pc.date_count
-            FROM recent r JOIN pair_counts pc ON pc.p1=r.p1 AND pc.p2=r.p2
+            WHERE e.status='scheduled'
+              AND e.scheduled_at >= now()-interval '14 days'
+              AND e.scheduled_at < now()+interval '14 days'
+          ), pairs AS (
+            SELECT a.*,b.id AS other_id,b.scheduled_at AS other_scheduled_at,
+                   b.tournament_name AS other_tournament_name,
+                   b.competition_label AS other_competition_label,
+                   b.created_at AS other_created_at,
+                   abs(extract(epoch FROM (a.scheduled_at-b.scheduled_at)))::int AS time_delta_seconds,
+                   b.player_a AS other_player_a,b.player_b AS other_player_b
+            FROM recent a JOIN recent b
+              ON a.p1=b.p1 AND a.p2=b.p2 AND a.id::text < b.id::text
+             AND (a.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date
+                 = (b.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date
+             AND abs(extract(epoch FROM (a.scheduled_at-b.scheduled_at))) <= 35*60
+             AND coalesce(a.tournament_name,'') <> ''
+             AND (
+               lower(regexp_replace(a.tournament_name,'[^a-z0-9]+','','g'))
+                 LIKE '%' || lower(regexp_replace(b.tournament_name,'[^a-z0-9]+','','g')) || '%'
+               OR lower(regexp_replace(b.tournament_name,'[^a-z0-9]+','','g'))
+                 LIKE '%' || lower(regexp_replace(a.tournament_name,'[^a-z0-9]+','','g')) || '%'
+             )
+             AND (
+               EXISTS (SELECT 1 FROM tennis_event_provider_ids m WHERE m.event_id=a.id)
+               OR EXISTS (SELECT 1 FROM tennis_event_provider_ids m WHERE m.event_id=b.id)
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM tennis_event_provider_ids dm
+               JOIN tennis_event_provider_ids sm ON sm.event_id=a.id AND sm.provider=dm.provider
+               WHERE dm.event_id=b.id
+             )
           )
-          SELECT id::text AS event_id, player_a, player_b, scheduled_at,
-                 local_date, tournament_name, competition_label, providers,
-                 CASE WHEN same_day_count > 1 THEN 'same_day_duplicate' ELSE 'cross_day_candidate' END AS review_reason
-          FROM paired WHERE same_day_count > 1 OR date_count > 1
-          ORDER BY local_date DESC, player_a, player_b LIMIT 300
+          SELECT p.id::text AS event_a_id,p.other_id::text AS event_b_id,
+                 p.player_a,p.player_b,p.scheduled_at AS scheduled_a,
+                 p.other_scheduled_at AS scheduled_b,p.tournament_name,
+                 p.competition_label,p.time_delta_seconds,
+                 (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                    'provider',m.provider,'provider_event_id',m.provider_event_id,
+                    'mapping_method',m.mapping_method,'confidence',m.confidence,
+                    'is_verified',m.is_verified) ORDER BY m.provider),'[]'::jsonb)
+                  FROM tennis_event_provider_ids m WHERE m.event_id=p.id) AS providers_a,
+                 (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                    'provider',m.provider,'provider_event_id',m.provider_event_id,
+                    'mapping_method',m.mapping_method,'confidence',m.confidence,
+                    'is_verified',m.is_verified) ORDER BY m.provider),'[]'::jsonb)
+                  FROM tennis_event_provider_ids m WHERE m.event_id=p.other_id) AS providers_b,
+                 CASE WHEN p.created_at<=p.other_created_at THEN p.id::text ELSE p.other_id::text END AS suggested_survivor_id
+          FROM pairs p
+          ORDER BY p.scheduled_at DESC,p.player_a,p.player_b LIMIT 300
         `;
-        return json(request, env, { events: rows, note: "Read-only candidate list. No event is merged automatically." });
+        return json(request, env, { events: rows, note: "Manual merge candidates only. Each merge is revalidated and audited in the database." });
+      }
+
+      const eventMerge = url.pathname.match(/^\/admin\/events\/([0-9a-f-]{36})\/merge$/i);
+      if (eventMerge && request.method === "POST") {
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["survivor_event_id","duplicate_event_id"].includes(key))
+          || !UUID_PATTERN.test(String(body.survivor_event_id ?? ""))
+          || !UUID_PATTERN.test(String(body.duplicate_event_id ?? ""))
+          || String(body.survivor_event_id) === String(body.duplicate_event_id)) {
+          return errorResponse(request, env, 400, "invalid_event_merge", "Invalid event merge request");
+        }
+        if (String(body.survivor_event_id) !== eventMerge[1]) {
+          return errorResponse(request, env, 400, "event_merge_path_mismatch", "Survivor event ID must match the request path");
+        }
+        const merged = await sql`
+          SELECT * FROM public.admin_merge_tennis_events(
+            ${String(body.survivor_event_id)}::uuid,
+            ${String(body.duplicate_event_id)}::uuid,
+            ${user.id}::uuid
+          )
+        `;
+        if (!merged.length) return errorResponse(request, env, 409, "event_merge_rejected", "The events failed the safety checks");
+        return json(request, env, { merge: merged[0] });
       }
 
       const identityDecision = url.pathname.match(/^\/admin\/identity-review\/(\d+)\/decision$/);
