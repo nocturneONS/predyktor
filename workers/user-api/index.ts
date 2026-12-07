@@ -402,9 +402,13 @@ export default {
              AND (a.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date
                  = (b.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date
              AND abs(extract(epoch FROM (a.scheduled_at-b.scheduled_at))) <= 35*60
-             AND lower(regexp_replace(coalesce(a.tournament_name,''),'[^a-z0-9]+','','g'))
-                 = lower(regexp_replace(coalesce(b.tournament_name,''),'[^a-z0-9]+','','g'))
              AND coalesce(a.tournament_name,'') <> ''
+             AND (
+               lower(regexp_replace(a.tournament_name,'[^a-z0-9]+','','g'))
+                 LIKE '%' || lower(regexp_replace(b.tournament_name,'[^a-z0-9]+','','g')) || '%'
+               OR lower(regexp_replace(b.tournament_name,'[^a-z0-9]+','','g'))
+                 LIKE '%' || lower(regexp_replace(a.tournament_name,'[^a-z0-9]+','','g')) || '%'
+             )
           )
           SELECT p.id::text AS event_a_id,p.other_id::text AS event_b_id,
                  p.player_a,p.player_b,p.scheduled_at AS scheduled_a,
