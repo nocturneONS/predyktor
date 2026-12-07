@@ -283,32 +283,9 @@ export default {
                              (80 + matched.given_hits*15 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
                            FROM tennis_players p
                            CROSS JOIN LATERAL (
-                             SELECT
-                               CASE WHEN observed_parts.first_initial_position > observed_parts.first_full_position
-                                          AND observed_parts.first_initial_position < observed_parts.last_full_position
-                                    THEN observed_parts.first_full ELSE observed_parts.last_full END AS observed_surname,
-                               CASE WHEN player_parts.first_initial_position > player_parts.first_full_position
-                                          AND player_parts.first_initial_position < player_parts.last_full_position
-                                    THEN player_parts.first_full ELSE player_parts.last_full END AS player_surname
-                             FROM (
-                               SELECT
-                                 (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
-                                 min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
-                                 min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
-                                 max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
-                                 (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
-                               FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
-                             ) observed_parts
-                             CROSS JOIN LATERAL (
-                               SELECT
-                                 (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
-                                 min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
-                                 min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
-                                 max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
-                                 (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
-                               FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
-                             ) player_parts
-                           ) surnames
+                             SELECT public.tennis_player_surname_key(r.normalized_name) AS observed_surname,
+                                    public.tennis_player_surname_key(p.normalized_name) AS player_surname
+                           ) surnames                 ) surnames
                            CROSS JOIN LATERAL (
                              SELECT
                                CASE WHEN surnames.observed_surname=surnames.player_surname THEN 1 ELSE 0 END AS name_hits,
@@ -570,54 +547,11 @@ export default {
             FROM review r JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
             WHERE jsonb_array_length(r.candidate_player_ids)=0
                OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
+               OR public.tennis_player_surname_key(r.normalized_name)=public.tennis_player_surname_key(p.normalized_name)
                OR EXISTS (
-                 SELECT 1
-                 FROM (
-                   SELECT CASE WHEN observed_parts.first_initial_position > observed_parts.first_full_position
-                                    AND observed_parts.first_initial_position < observed_parts.last_full_position
-                               THEN observed_parts.first_full ELSE observed_parts.last_full END AS surname
-                   FROM (
-                     SELECT
-                       (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
-                       min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
-                       min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
-                       max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
-                       (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
-                     FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
-                   ) observed_parts
-                 ) observed
-                 WHERE observed.surname = (
-                   SELECT CASE WHEN player_parts.first_initial_position > player_parts.first_full_position
-                                    AND player_parts.first_initial_position < player_parts.last_full_position
-                               THEN player_parts.first_full ELSE player_parts.last_full END
-                   FROM (
-                     SELECT
-                       (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
-                       min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
-                       min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
-                       max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
-                       (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
-                     FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
-                   ) player_parts
-                 )
-                 OR EXISTS (
-                   SELECT 1 FROM tennis_player_aliases a
-                   WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
-                     AND observed.surname = (
-                       SELECT CASE WHEN alias_parts.first_initial_position > alias_parts.first_full_position
-                                        AND alias_parts.first_initial_position < alias_parts.last_full_position
-                                   THEN alias_parts.first_full ELSE alias_parts.last_full END
-                       FROM (
-                         SELECT
-                           (array_agg(token ORDER BY position) FILTER (WHERE position=1 AND length(token)>=3))[1] AS first_full,
-                           min(position) FILTER (WHERE length(token)>=3 AND position=1) AS first_full_position,
-                           min(position) FILTER (WHERE length(token)=1) AS first_initial_position,
-                           max(position) FILTER (WHERE length(token)>=3) AS last_full_position,
-                           (array_agg(token ORDER BY position DESC) FILTER (WHERE length(token)>=3))[1] AS last_full
-                         FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
-                       ) alias_parts
-                     )
-                 )
+                 SELECT 1 FROM tennis_player_aliases a
+                 WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
+                   AND public.tennis_player_surname_key(a.normalized_alias)=public.tennis_player_surname_key(r.normalized_name)
                )
           ), collision AS (
             SELECT 1 FROM target t JOIN tennis_player_provider_ids x
