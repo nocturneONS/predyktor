@@ -213,10 +213,15 @@ export default {
         if (query.length < 2) return json(request, env, { players: [] });
         const pattern = `%${query.replace(/[\\%_]/g, "")}%`;
         const rows = await sql`
-          SELECT id::text,display_name,country_code,is_verified
-          FROM tennis_players
-          WHERE merged_into_player_id IS NULL AND display_name ILIKE ${pattern}
-          ORDER BY is_verified DESC,display_name LIMIT 30
+          SELECT p.id::text,p.display_name,p.country_code,p.is_verified
+          FROM tennis_players p
+          WHERE p.merged_into_player_id IS NULL
+            AND (
+              p.display_name ILIKE ${pattern}
+              OR EXISTS (SELECT 1 FROM tennis_player_aliases a WHERE a.player_id=p.id AND a.normalized_alias ILIKE ${pattern})
+              OR EXISTS (SELECT 1 FROM tennis_player_provider_ids x WHERE x.player_id=p.id AND x.provider_name ILIKE ${pattern})
+            )
+          ORDER BY p.is_verified DESC,p.display_name LIMIT 30
         `;
         return json(request, env, { players: rows });
       }
@@ -235,44 +240,62 @@ export default {
                  r.status, r.created_at, r.updated_at,
                  COALESCE((
                    SELECT jsonb_agg(jsonb_build_object(
-                     'id', p.id::text, 'display_name', p.display_name,
-                     'country_code', p.country_code, 'is_verified', p.is_verified,
-                     'match_type', 'stored', 'match_score', 100
-                   ) ORDER BY p.display_name)
-                   FROM tennis_players p
-                   WHERE p.id::text IN (
-                     SELECT jsonb_array_elements_text(r.candidate_player_ids)
-                   )
-                 ), (
-                   SELECT COALESCE(jsonb_agg(jsonb_build_object(
                      'id', ranked.id::text, 'display_name', ranked.display_name,
                      'country_code', ranked.country_code, 'is_verified', ranked.is_verified,
-                     'match_type', 'suggested', 'match_score', ranked.match_score
-                   ) ORDER BY ranked.match_score DESC, ranked.is_verified DESC, ranked.display_name), '[]'::jsonb)
+                     'match_type', ranked.match_type, 'match_score', ranked.match_score
+                   ) ORDER BY ranked.match_score DESC, ranked.is_verified DESC, ranked.display_name)
                    FROM (
-                     SELECT p.id,p.display_name,p.country_code,p.is_verified,
-                       (SELECT COUNT(*)::int
-                        FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                        WHERE length(observed.token)>1
-                          AND observed.token = ANY(regexp_split_to_array(p.normalized_name,' '))) * 10
-                       + CASE WHEN (regexp_split_to_array(r.normalized_name,' '))[1]
-                              = ANY(ARRAY(SELECT left(token,1) FROM unnest(regexp_split_to_array(p.normalized_name,' ')) token))
-                              THEN 2 ELSE 0 END AS match_score
-                     FROM tennis_players p
-                     WHERE p.merged_into_player_id IS NULL
-                       AND (
-                         regexp_split_to_array(p.normalized_name,' ')
-                           && ARRAY(SELECT token FROM unnest(regexp_split_to_array(r.normalized_name,' ')) token WHERE length(token)>1)
-                       )
-                       AND (SELECT COUNT(*)
-                            FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                            WHERE length(observed.token)>1
-                              AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) >= 2
-                       AND NOT (p.id::text = ANY(ARRAY(SELECT jsonb_array_elements_text(r.candidate_player_ids))))
-                     ORDER BY match_score DESC,p.is_verified DESC,p.display_name
+                     SELECT grouped.*
+                     FROM (
+                       SELECT candidates.*,
+                         row_number() OVER (
+                           PARTITION BY candidates.token_key
+                           ORDER BY candidates.is_verified DESC, candidates.match_score DESC, candidates.display_name
+                         ) AS duplicate_rank
+                       FROM (
+                         SELECT DISTINCT ON (raw.id)
+                           raw.id,raw.display_name,raw.country_code,raw.is_verified,raw.match_type,raw.match_score,
+                           (SELECT string_agg(DISTINCT token,' ' ORDER BY token)
+                            FROM unnest(regexp_split_to_array(raw.normalized_name,' ')) token
+                            WHERE length(token)>=2) AS token_key
+                         FROM (
+                           SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
+                                  'stored'::text AS match_type,100::int AS match_score
+                           FROM tennis_players p
+                           WHERE p.merged_into_player_id IS NULL
+                             AND p.id::text IN (SELECT jsonb_array_elements_text(r.candidate_player_ids))
+                           UNION ALL
+                           SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
+                             CASE WHEN matched.name_hits>=2 THEN 'multi-token' ELSE 'single-token' END AS match_type,
+                             (matched.name_hits*20 + matched.alias_hits*12 + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
+                           FROM tennis_players p
+                           CROSS JOIN LATERAL (
+                             SELECT
+                               (SELECT COUNT(DISTINCT observed.token)::int
+                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
+                                WHERE length(observed.token)>=4
+                                  AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) AS name_hits,
+                               (SELECT COUNT(DISTINCT observed.token)::int
+                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
+                                WHERE length(observed.token)>=4
+                                  AND EXISTS (
+                                    SELECT 1 FROM tennis_player_aliases a
+                                    WHERE a.player_id=p.id
+                                      AND a.status IN ('confirmed','active')
+                                      AND observed.token=ANY(regexp_split_to_array(a.normalized_alias,' '))
+                                  )) AS alias_hits
+                           ) matched
+                           WHERE p.merged_into_player_id IS NULL
+                             AND (matched.name_hits + matched.alias_hits) >= 1
+                         ) raw
+                         ORDER BY raw.id,raw.match_score DESC,raw.is_verified DESC
+                       ) candidates
+                     ) grouped
+                     WHERE grouped.duplicate_rank=1
+                     ORDER BY grouped.match_score DESC,grouped.is_verified DESC,grouped.display_name
                      LIMIT 8
                    ) ranked
-                 )) AS candidates
+                 ), '[]'::jsonb) AS candidates
           FROM tennis_player_identity_review r
           WHERE r.status = ${status}
           ORDER BY r.created_at DESC LIMIT 200
