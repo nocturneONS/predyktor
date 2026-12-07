@@ -1,6 +1,9 @@
 /**
  * Cross-bookmaker tennis event resolution.
  *
+ * Deployment note: this shared resolver is bundled by every bookmaker adapter;
+ * changes here must trigger the production deployment workflow for each provider.
+ *
  * The resolver works on complete singles fixtures, not isolated player strings.
  * It only auto-links a fixture when the candidate event is unique and the
  * supplied evidence is internally consistent. Ambiguous cases remain unresolved.
