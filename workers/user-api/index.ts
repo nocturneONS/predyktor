@@ -603,18 +603,18 @@ export default {
         return json(request, env, { id: reviewId, status: "resolved", player_id: String(body.player_id) });
       }
 
-      const identityCreate = url.pathname.match(/^\\/admin\\/identity-review\\/(\\d+)\\/create-player$/);
+      const identityCreate = url.pathname.match(/^\/admin\/identity-review\/(\d+)\/create-player$/);
       if (identityCreate && request.method === "POST") {
         const reviewId = Number(identityCreate[1]);
         const body = await readJson(request);
-        const displayName = typeof body?.display_name === "string" ? body.display_name.trim().replace(/\\s+/g," ").slice(0,120) : "";
+        const displayName = typeof body?.display_name === "string" ? body.display_name.trim().replace(/\s+/g," ").slice(0,120) : "";
         const countryCode = body?.country_code == null || body.country_code === "" ? null : String(body.country_code).trim().toUpperCase();
         if (!displayName || (countryCode && !/^[A-Z]{2}$/.test(countryCode))
           || Object.keys(body || {}).some((key) => !["display_name","country_code"].includes(key))) {
           return errorResponse(request, env, 400, "invalid_player_profile", "A valid display name and optional two-letter country code are required");
         }
-        const normalizedName = displayName.normalize("NFKD").replace(/\\p{Diacritic}/gu,"").toLowerCase()
-          .replace(/[^a-z0-9]+/g," ").trim().replace(/\\s+/g," ");
+        const normalizedName = displayName.normalize("NFKD").replace(/\p{Diacritic}/gu,"").toLowerCase()
+          .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
         if (!normalizedName) return errorResponse(request, env, 400, "invalid_player_profile", "The display name cannot be normalized");
         const created = await sql`
           WITH lock_name AS MATERIALIZED (
