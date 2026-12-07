@@ -8,7 +8,7 @@ PARALLEL SAFE
 AS $$
   WITH tokens AS (
     SELECT token, position, length(token) AS token_length
-    FROM regexp_split_to_table(lower(coalesce(input_name,'')), '[[:space:]]+') WITH ORDINALITY AS parts(token,position)
+    FROM regexp_split_to_table(regexp_replace(lower(coalesce(input_name,'')), '[^a-z0-9]+', ' ', 'g'), '[[:space:]]+') WITH ORDINALITY AS parts(token,position)
     WHERE token ~ '[a-z]'
   ), stats AS (
     SELECT
