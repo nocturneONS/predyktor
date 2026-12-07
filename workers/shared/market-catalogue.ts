@@ -111,9 +111,8 @@ function classify(market: MarketLike): ApprovedMarketKind | null {
   const specifiers = market.specifiers && typeof market.specifiers === "object"
     ? market.specifiers as Record<string, unknown> : {};
   // Player-specific game totals are not the approved match Total Games market.
-  if (/(?:player[_\\s-]*(?:total|games)|(?:total|games)[_\\s-]*player)/.test(normalizedKind)
-    || specifiers.player != null
-    || /(?:player|gracz|zawodnik)\\s*\\d*.*(?:total games|suma gemow|liczba gemow)/.test(label)) return null;
+  if (normalizedKind.includes("player_total") || normalizedKind.includes("player total")
+    || specifiers.player != null) return null;
   if (/(?:set\s*[1-5]|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
   if (!label && !normalizedKind) return null;
   // Betclic normalizes the source market taxonomy to this explicit kind even when its Polish label is "Wynik w setach".
