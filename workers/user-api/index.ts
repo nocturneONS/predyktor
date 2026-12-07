@@ -213,15 +213,28 @@ export default {
         if (query.length < 2) return json(request, env, { players: [] });
         const pattern = `%${query.replace(/[\\%_]/g, "")}%`;
         const rows = await sql`
-          SELECT p.id::text,p.display_name,p.country_code,p.is_verified
-          FROM tennis_players p
-          WHERE p.merged_into_player_id IS NULL
-            AND (
-              p.display_name ILIKE ${pattern}
-              OR EXISTS (SELECT 1 FROM tennis_player_aliases a WHERE a.player_id=p.id AND a.normalized_alias ILIKE ${pattern})
-              OR EXISTS (SELECT 1 FROM tennis_player_provider_ids x WHERE x.player_id=p.id AND x.provider_name ILIKE ${pattern})
-            )
-          ORDER BY p.is_verified DESC,p.display_name LIMIT 30
+          SELECT ranked.id::text,ranked.display_name,ranked.country_code,ranked.is_verified
+          FROM (
+            SELECT p.id,p.display_name,p.country_code,p.is_verified,
+              (SELECT string_agg(DISTINCT token,' ' ORDER BY token)
+               FROM unnest(regexp_split_to_array(p.normalized_name,' ')) token
+               WHERE length(token)>=2) AS token_key,
+              row_number() OVER (
+                PARTITION BY (SELECT string_agg(DISTINCT token,' ' ORDER BY token)
+                              FROM unnest(regexp_split_to_array(p.normalized_name,' ')) token
+                              WHERE length(token)>=2)
+                ORDER BY p.is_verified DESC,p.display_name
+              ) AS duplicate_rank
+            FROM tennis_players p
+            WHERE p.merged_into_player_id IS NULL
+              AND (
+                p.display_name ILIKE ${pattern}
+                OR EXISTS (SELECT 1 FROM tennis_player_aliases a WHERE a.player_id=p.id AND a.normalized_alias ILIKE ${pattern})
+                OR EXISTS (SELECT 1 FROM tennis_player_provider_ids x WHERE x.player_id=p.id AND x.provider_name ILIKE ${pattern})
+              )
+          ) ranked
+          WHERE ranked.duplicate_rank=1
+          ORDER BY ranked.is_verified DESC,ranked.display_name LIMIT 30
         `;
         return json(request, env, { players: rows });
       }
@@ -266,7 +279,7 @@ export default {
                              AND p.id::text IN (SELECT jsonb_array_elements_text(r.candidate_player_ids))
                            UNION ALL
                            SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
-                             CASE WHEN matched.name_hits>=2 THEN 'multi-token' ELSE 'single-token' END AS match_type,
+                             'surname'::text AS match_type,
                              (80 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
                            FROM tennis_players p
                            CROSS JOIN LATERAL (
