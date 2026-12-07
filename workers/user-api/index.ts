@@ -679,9 +679,10 @@ export default {
           ), audited AS (
             INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
             SELECT ${user.id}::uuid,'create_player','player_identity_review',${String(reviewId)},
-              jsonb_build_object('player_id',player_id,'display_name',${displayName}),
+              jsonb_build_object('player_id',inserted.id,'display_name',${displayName}),
               'Created canonical player from identity review'
             FROM review_write
+            CROSS JOIN inserted
             RETURNING id
           )
           SELECT review_write.id,inserted.id AS player_id FROM review_write CROSS JOIN inserted CROSS JOIN audited
