@@ -27,7 +27,7 @@ function participantSurnameAnchorMatches(observed: string, canonical: string): b
  * Resolve a complete provider fixture from both participant names plus event context.
  * This is intentionally pair-scoped: abbreviated names (e.g. "Pieleanu R.T.")
  * are not promoted to global aliases. Both names must independently match the
- * two players of exactly one scheduled event within the four-hour tolerance.
+ * two players of exactly one scheduled event on the same UTC calendar date.
  */
 /**
  * Resolve a complete provider fixture from both participant names plus event context.
