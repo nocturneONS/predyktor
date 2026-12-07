@@ -106,6 +106,50 @@ def exact_name_token_signature(value: object) -> str | None:
     return " ".join(sorted(tokens))
 
 
+def build_archive_identity_candidate_indexes(
+    index: dict[str, set[str]],
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Build token-order suggestions without weakening exact identity matching."""
+    token_index: dict[str, set[str]] = defaultdict(set)
+    id_names: dict[str, set[str]] = defaultdict(set)
+    for archive_name, archive_ids in index.items():
+        signature = exact_name_token_signature(archive_name)
+        for archive_id in archive_ids:
+            id_names[archive_id].add(archive_name)
+            if signature:
+                token_index[signature].add(archive_id)
+    return dict(token_index), dict(id_names)
+
+
+def suggest_archive_identity_candidates(
+    name: object,
+    index: dict[str, set[str]],
+    token_index: dict[str, set[str]],
+    id_names: dict[str, set[str]],
+) -> tuple[list[dict], str]:
+    """Suggest exact or full-token archive IDs for admin review; never auto-approve."""
+    candidates = set(index.get(normalize_name(name), set()))
+    if not candidates:
+        signature = exact_name_token_signature(name)
+        if signature:
+            candidates.update(token_index.get(signature, set()))
+
+    details = [
+        {
+            "archive_player_id": archive_id,
+            "archive_names": sorted(id_names.get(archive_id, set()))[:5],
+        }
+        for archive_id in sorted(candidates)
+    ]
+    if not candidates:
+        reason = "no_archive_match"
+    elif len(candidates) == 1:
+        reason = "unique_candidate_requires_review"
+    else:
+        reason = "ambiguous_archive_match"
+    return details, reason
+
+
 def build_canonical_archive_player_index_from_rows(
     rows: list[dict],
     indexes: dict[str, dict[str, set[str]]],
@@ -232,17 +276,10 @@ def build_canonical_archive_player_index(
     # Record every active canonical player that the archive bridge could not resolve.
     # Suggestions are deliberately non-authoritative; only an admin decision writes
     # the predyktor_archive provider ID used by the next workflow run.
-    token_index: dict[str, dict[str, set[str]]] = {}
-    id_names: dict[str, dict[str, set[str]]] = {}
+    token_indexes: dict[str, dict[str, set[str]]] = {}
+    id_names_by_tour: dict[str, dict[str, set[str]]] = {}
     for tour, index in indexes.items():
-        token_index[tour] = defaultdict(set)
-        id_names[tour] = defaultdict(set)
-        for archive_name, archive_ids in index.items():
-            signature = exact_name_token_signature(archive_name)
-            for archive_id in archive_ids:
-                id_names[tour][archive_id].add(archive_name)
-                if signature:
-                    token_index[tour][signature].add(archive_id)
+        token_indexes[tour], id_names_by_tour[tour] = build_archive_identity_candidate_indexes(index)
 
     active_sql = """
         SELECT e.id::text AS event_id, e.competition_label, e.tournament_name,
@@ -269,22 +306,18 @@ def build_canonical_archive_player_index(
         if player["player_id"] in resolved.get(archive_tour, {}):
             continue
         name = str(player.get("display_name") or "").strip()
-        key = normalize_name(name)
-        candidates = set(indexes.get(archive_tour, {}).get(key, set()))
-        signature = exact_name_token_signature(name)
-        if not candidates and signature:
-            candidates.update(token_index.get(archive_tour, {}).get(signature, set()))
-        candidate_details = [
-            {"archive_player_id": archive_id,
-             "archive_names": sorted(id_names.get(archive_tour, {}).get(archive_id, set()))[:5]}
-            for archive_id in sorted(candidates)
-        ]
+        candidate_details, candidate_reason = suggest_archive_identity_candidates(
+            name,
+            indexes.get(archive_tour, {}),
+            token_indexes.get(archive_tour, {}),
+            id_names_by_tour.get(archive_tour, {}),
+        )
         context = {
             "event_id": player["event_id"],
             "tournament": player.get("tournament_name"),
             "scheduled_at": player["scheduled_at"].isoformat() if player.get("scheduled_at") else None,
             "opponent_name": player.get("opponent_name"),
-            "reason": "no_archive_match" if not candidates else "ambiguous_archive_match",
+            "reason": candidate_reason,
         }
         with conn.cursor() as cur:
             cur.execute(
