@@ -29,4 +29,5 @@ GRANT UPDATE (status, updated_at)
 
 GRANT INSERT (actor_user_id, action, entity_type, entity_id, before_state, after_state, note)
   ON public.admin_action_audit TO predyktor_user_api;
+GRANT SELECT (id) ON public.admin_action_audit TO predyktor_user_api;
 GRANT USAGE, SELECT ON SEQUENCE public.admin_action_audit_id_seq TO predyktor_user_api;
