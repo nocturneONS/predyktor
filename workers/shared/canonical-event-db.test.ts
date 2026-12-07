@@ -511,6 +511,11 @@ describe("canonical event database resolver", () => {
       method: "external_event_id",
     });
     expect(calls.some(({ sql }) => sql.includes("sportradarIds"))).toBe(true);
+    const lookup = calls.find(({ sql }) => sql.includes("raw_payload->>'betradar_id'"))?.sql ?? "";
+    expect(lookup).toContain("(e.scheduled_at AT TIME ZONE 'UTC')::date");
+    expect(lookup).toContain("($3::timestamptz AT TIME ZONE 'UTC')::date");
+    expect(lookup).not.toContain("Europe/Warsaw");
+    expect(lookup).not.toContain("interval");
   });
 
 
@@ -559,8 +564,8 @@ describe("canonical event database resolver", () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("raw_payload->>'betradar_id'")) {
         return { rows: [
-          { id: "event-1", player_a_id: "player-a", player_b_id: "player-b" },
-          { id: "event-2", player_a_id: "player-a", player_b_id: "player-b" },
+          { id: "event-1", player_a_id: "player-a", player_b_id: "player-b", scheduled_at: new Date("2026-12-06T09:00:00.000Z") },
+          { id: "event-2", player_a_id: "player-a", player_b_id: "player-b", scheduled_at: new Date("2026-12-06T19:00:00.000Z") },
         ], rowCount: 2 };
       }
       throw new Error("Unexpected SQL: " + sql);
