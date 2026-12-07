@@ -219,7 +219,7 @@ describe("canonical event database resolver", () => {
     await resolveOrCreateCanonicalEvent(client, { ...base, playerIds: ["player-a", null], playerNames: ["Known Player", "Opponent Name"] });
 
     const eventQueries = calls.filter(({ sql }) => sql.includes("FROM tennis_events"));
-    expect(eventQueries).toHaveLength(2);
+    expect(eventQueries).toHaveLength(3);
     for (const { sql } of eventQueries) {
       expect(sql).toContain("interval '35 minutes'");
       expect(sql).not.toContain("interval '30 minutes'");
