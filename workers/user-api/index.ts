@@ -292,7 +292,7 @@ export default {
                            CROSS JOIN LATERAL (
                              SELECT public.tennis_player_surname_key(r.normalized_name) AS observed_surname,
                                     public.tennis_player_surname_key(p.normalized_name) AS player_surname
-                           ) surnames                 ) surnames
+                           ) surnames
                            CROSS JOIN LATERAL (
                              SELECT
                                CASE WHEN surnames.observed_surname=surnames.player_surname THEN 1 ELSE 0 END AS name_hits,
