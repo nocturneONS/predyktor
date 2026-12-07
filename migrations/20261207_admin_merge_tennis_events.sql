@@ -83,9 +83,11 @@ AS $function$
     FROM audit a
     WHERE m.event_id=a.removed_event_id
     RETURNING m.id
+  ), moved_count AS MATERIALIZED (
+    SELECT COUNT(*) AS n FROM moved
   ), deleted AS (
     DELETE FROM public.tennis_events e
-    USING audit a
+    USING audit a,moved_count
     WHERE e.id=a.removed_event_id
     RETURNING a.survivor_event_id,a.removed_event_id,a.id AS audit_id
   ), admin_audit AS (
