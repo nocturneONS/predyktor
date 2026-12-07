@@ -108,9 +108,12 @@ export async function resolveCanonicalEventByParticipantNames(
   if (existing.rowCount) {
     const current = existing.rows[0];
     if (String(current.id) !== targetEventId) {
+      const matchesExistingName = (observed: string, existingName: string) =>
+        normalizeIdentityText(observed) === normalizeIdentityText(existingName) ||
+        playerNameCompatible(observed, existingName);
       const oldPairMatches =
-        (playerNameCompatible(observedA, String(current.player_a_name)) && playerNameCompatible(observedB, String(current.player_b_name))) ||
-        (playerNameCompatible(observedA, String(current.player_b_name)) && playerNameCompatible(observedB, String(current.player_a_name)));
+        (matchesExistingName(observedA, String(current.player_a_name)) && matchesExistingName(observedB, String(current.player_b_name))) ||
+        (matchesExistingName(observedA, String(current.player_b_name)) && matchesExistingName(observedB, String(current.player_a_name)));
       const oldTime = new Date(current.scheduled_at).getTime();
       const sameContext = oldPairMatches && Number.isFinite(oldTime) &&
         Math.abs(oldTime - input.scheduledAt.getTime()) <= EVENT_MATCH_WINDOW_MINUTES * 60_000 &&
