@@ -146,6 +146,7 @@ describe("Superbet winner outcome normalization", () => {
 
 
 it("does not expose historical player-specific totals as match Total Games", () => {
+  const base = { event_id: "event-player-total", event_start: "2026-12-10T12:00:00Z", tournament_name: "ATP Auckland", competition_label: "ATP", home_player: "Player A", away_player: "Player B" };
   const events = buildOddsCatalogue([
     { ...base, provider: "betclic", provider_market_id: "player-tg-5.5", market_kind: "total_games", source_market_kind: "player_total", market_name: "Corban Crowther Suma Gemów", specifiers: { line: "5.5", player: "Corban Crowther" }, provider_outcome_id: "p1", outcome_name: "Powyżej 5,5", odds: 1.68 },
     { ...base, provider: "betclic", provider_market_id: "match-tg-22.5", market_kind: "total_games", source_market_kind: "total", market_name: "Łączna liczba gemów", specifiers: { line: "22.5" }, provider_outcome_id: "m1", outcome_name: "Powyżej 22,5", odds: 1.9 },
