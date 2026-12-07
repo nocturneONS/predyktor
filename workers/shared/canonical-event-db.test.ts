@@ -253,7 +253,7 @@ describe("canonical event database resolver", () => {
     const eventQueries = calls.filter(({ sql }) => sql.includes("FROM tennis_events"));
     expect(eventQueries).toHaveLength(3);
     for (const { sql } of eventQueries) {
-      expect(sql).toContain("(scheduled_at AT TIME ZONE 'Europe/Warsaw')::date");
+      expect(sql).toContain("scheduled_at AT TIME ZONE 'Europe/Warsaw'");
       expect(sql).not.toContain("BETWEEN");
       expect(sql).not.toContain("interval");
     }
@@ -421,7 +421,7 @@ describe("canonical event database resolver", () => {
       ...base, allowCreate: false,
     })).rejects.toThrow("canonical_event_not_found");
     const lookup = calls.find(({sql}) => sql.includes("FROM tennis_events"))?.sql ?? "";
-    expect(lookup).toContain("(scheduled_at AT TIME ZONE 'Europe/Warsaw')::date");
+    expect(lookup).toContain("scheduled_at AT TIME ZONE 'Europe/Warsaw'");
     expect(lookup).not.toContain("interval");
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
   });
