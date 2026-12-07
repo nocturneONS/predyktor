@@ -2,8 +2,6 @@ import type { Client } from "pg";
 import { normalizeIdentityText, playerNameCompatible, splitPlayerName, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
-const EVENT_MATCH_WINDOW_MINUTES = 35;
-const EVENT_MATCH_FALLBACK_WINDOW_HOURS = 4;
 const EVENT_DATE_TIME_ZONE = "Europe/Warsaw";
 
 /**
@@ -187,8 +185,7 @@ export async function resolveCanonicalEventByExternalId(
          OR p.raw_payload->>'sid'=$2
          OR COALESCE(p.raw_payload->'sportradarIds','[]'::jsonb) ? $2
        )
-       AND e.scheduled_at BETWEEN $3::timestamptz-interval '35 minutes'
-                              AND $3::timestamptz+interval '35 minutes'
+       AND (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ($3::timestamptz AT TIME ZONE 'Europe/Warsaw')::date
        AND COALESCE(e.status,'scheduled')='scheduled'`,
     [input.provider, externalEventId, input.scheduledAt],
   );
@@ -319,17 +316,14 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
          FROM tennis_events e
          WHERE e.id<>$3
            AND ((e.player_a_id=$1 AND e.player_b_id=$2) OR (e.player_a_id=$2 AND e.player_b_id=$1))
-           AND e.scheduled_at BETWEEN $4::timestamptz-interval '${EVENT_MATCH_FALLBACK_WINDOW_HOURS} hours'
-                                  AND $4::timestamptz+interval '${EVENT_MATCH_FALLBACK_WINDOW_HOURS} hours'
-           AND EXISTS(SELECT 1 FROM tennis_event_provider_ids other
-                      WHERE other.event_id=e.id AND other.provider<>$5)
-         ORDER BY abs(extract(epoch FROM (e.scheduled_at-$4::timestamptz)))`,
+           AND (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ($4::timestamptz AT TIME ZONE 'Europe/Warsaw')::date
+           AND EXISTS(SELECT 1 FROM tennis_event_provider_ids other WHERE other.event_id=e.id AND other.provider<>$5)`,
         [playerA, playerB, String(row.id), input.scheduledAt, input.provider],
       );
       const compatible = alternatives.rows.filter((candidate: Row) => {
         const candidateTime = new Date(candidate.scheduled_at).getTime();
-        if (Number.isFinite(linkedTime) && Number.isFinite(candidateTime) &&
-            Math.abs(candidateTime - linkedTime) <= EVENT_MATCH_WINDOW_MINUTES * 60_000) return false;
+        const linkedDate = new Date(row.scheduled_at);
+        if (!Number.isFinite(linkedDate.getTime()) || linkedDate.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE }) !== input.scheduledAt.toLocaleDateString("en-CA", { timeZone: EVENT_DATE_TIME_ZONE })) return false;
         if (!input.tournamentName || !candidate.tournament_name ||
             !tournamentCompatible(input.tournamentName, String(candidate.tournament_name))) return false;
         if (input.competitionLabel && candidate.competition_label) {
@@ -371,35 +365,20 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
          LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
          LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
-           AND scheduled_at BETWEEN $3::timestamptz-interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
-                                AND $3::timestamptz+interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
-         ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz)))`
+           AND (scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ($3::timestamptz AT TIME ZONE 'Europe/Warsaw')::date`
       : `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
                 pa.display_name AS player_a_name,pb.display_name AS player_b_name
          FROM tennis_events e
          LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
          LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE (player_a_id=$1 OR player_b_id=$1)
-           AND scheduled_at BETWEEN $2::timestamptz-interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
-                                AND $2::timestamptz+interval '${EVENT_MATCH_WINDOW_MINUTES} minutes'
-         ORDER BY abs(extract(epoch FROM (scheduled_at-$2::timestamptz)))`,
+           AND (scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ($2::timestamptz AT TIME ZONE 'Europe/Warsaw')::date`,
     knownPlayers.length === 2 ? [playerA, playerB, input.scheduledAt] : [playerA, input.scheduledAt],
   );
   const viable = exact.rows.filter((row: Row) => {
-    if (input.competitionLabel && row.competition_label) {
-      const incomingFamily = categoryFamily(input.competitionLabel);
-      const existingFamily = categoryFamily(String(row.competition_label));
-      if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
-    }
-    // With both player IDs known, player pair + narrow time window is the
-    // primary identity. Tournament labels vary heavily by provider and locale
-    // (Trnava/Trnawa, Copenhagen/Kopenhaga, Monastir/Monastyr), so use them
-    // to rank multiple candidates, not to reject a unique two-player match.
-    // With only one known player, tournament context remains mandatory before
-    // inferring the opponent.
+    if (!input.tournamentName || !row.tournament_name ||
+        !tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
     if (knownPlayers.length === 1) {
-      if (input.tournamentName && row.tournament_name &&
-          !tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
       const knownInputIndex = input.playerIds[0] ? 0 : 1;
       const sourceOpponentName = input.playerNames?.[1 - knownInputIndex] ?? null;
       const candidateOpponentName = String(row.player_a_id) === playerA
@@ -411,54 +390,18 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     }
     return true;
   });
-  const tournamentMatches = viable.filter((row: Row) =>
-    Boolean(input.tournamentName && row.tournament_name &&
-      tournamentCompatible(input.tournamentName, String(row.tournament_name)))
-  );
-  const ranked = tournamentMatches.length ? tournamentMatches : viable;
-  if (ranked.length > 1) throw new Error("canonical_event_ambiguous: multiple events share player pair, time and competition context");
-  if (ranked.length === 1) {
+  if (viable.length > 1) throw new Error("canonical_event_ambiguous: multiple events share player pair, date and tournament");
+  if (viable.length === 1) {
     if (knownPlayers.length === 1) {
-      const row = ranked[0];
+      const row = viable[0];
       const inferred = String(row.player_a_id) === playerA ? String(row.player_b_id) : String(row.player_a_id);
       if (!inferred || inferred === playerA) throw new Error("canonical_event_cannot_infer_opponent");
       return { eventId: String(row.id), method: "one_player_context" };
     }
-    return { eventId: String(ranked[0].id), method: "two_player_pair" };
+    return { eventId: String(viable[0].id), method: "two_player_pair" };
   }
 
-  // Controlled fallback: only a fully resolved two-player pair may use the
-  // wider window. Unlike the primary pass, the fallback requires a compatible
-  // tournament name as well as a non-conflicting competition family. This
-  // avoids joining another round/match involving the same player pair context.
-  // One-player inference deliberately remains limited to the narrow window.
-  if (knownPlayers.length === 2) {
-    const extended = await client.query(
-      `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label
-       FROM tennis_events e
-       WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
-         AND scheduled_at BETWEEN $3::timestamptz-interval '${EVENT_MATCH_FALLBACK_WINDOW_HOURS} hours'
-                              AND $3::timestamptz+interval '${EVENT_MATCH_FALLBACK_WINDOW_HOURS} hours'
-       ORDER BY abs(extract(epoch FROM (scheduled_at-$3::timestamptz)))`,
-      [playerA, playerB, input.scheduledAt],
-    );
-    const extendedViable = extended.rows.filter((row: Row) => {
-      if (!input.tournamentName || !row.tournament_name ||
-          !tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
-      if (input.competitionLabel && row.competition_label) {
-        const incomingFamily = categoryFamily(input.competitionLabel);
-        const existingFamily = categoryFamily(String(row.competition_label));
-        if (incomingFamily && existingFamily && incomingFamily !== existingFamily) return false;
-      }
-      return true;
-    });
-    if (extendedViable.length > 1) {
-      throw new Error("canonical_event_ambiguous_extended_time: multiple events share player pair and tournament within four hours");
-    }
-    if (extendedViable.length === 1) {
-      return { eventId: String(extendedViable[0].id), method: "two_player_pair_extended_time" };
-    }
-  }
+  // No clock-time fallback: date, tournament and player identity must select one event.
 
   if (knownPlayers.length === 1) {
     throw new Error("canonical_event_insufficient_identity: one player is known but no unique existing event provides the opponent");
