@@ -65,6 +65,23 @@ describe("provider-neutral odds catalogue contract", () => {
     away_player: "Player B",
   };
 
+  it("retains a previous-local-day event in the catalogue payload for the Yesterday view", () => {
+    const rows = [
+      {
+        ...base,
+        event_id: "yesterday-event",
+        event_start: "2026-12-06T12:00:00.000Z",
+        provider: null,
+        provider_market_id: null,
+        provider_outcome_id: null,
+      },
+    ];
+    const events = buildOddsCatalogue(rows);
+    expect(events).toHaveLength(1);
+    expect(events[0].event_id).toBe("yesterday-event");
+    expect(events[0].event_start).toBe("2026-12-06T12:00:00.000Z");
+  });
+
   it("keeps an event and other bookmakers when one provider has no qualifying market", () => {
     const rows = [
       { ...base, provider: "efortuna", provider_market_id: "mw-1", market_name: "Match Winner", market_type_name: "Match Winner", provider_outcome_id: "a1", outcome_name: "Player A", odds: 1.8 },
