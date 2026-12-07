@@ -312,6 +312,11 @@ export default {
                            CROSS JOIN LATERAL (
                              SELECT
                                CASE WHEN surnames.observed_surname=surnames.player_surname THEN 1 ELSE 0 END AS name_hits,
+                               (SELECT COUNT(DISTINCT observed.token)::int
+                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
+                                WHERE length(observed.token)>=3
+                                  AND observed.token<>surnames.observed_surname
+                                  AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) AS given_hits,
                                CASE WHEN EXISTS (
                                  SELECT 1 FROM tennis_player_aliases a
                                  WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
