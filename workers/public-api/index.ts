@@ -245,9 +245,16 @@ export default {
             AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
           LEFT JOIN tennis_event_markets m ON m.event_provider_id = ep.id AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
           LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
-          WHERE e.scheduled_at > now()
+          WHERE e.scheduled_at >= (
+              (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
+              AT TIME ZONE 'Europe/Warsaw'
+            )
             AND e.scheduled_at <= now() + interval '7 days'
-            AND COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
+            AND (
+              (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date <
+                (now() AT TIME ZONE 'Europe/Warsaw')::date
+              OR COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
+            )
           UNION ALL
           SELECT
             e.id::text AS event_id,
