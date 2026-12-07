@@ -41,6 +41,7 @@ on:
       - "scripts/preview_player_identity_merges.py"
       - "reports/player-identity-merge-candidates.json"
       - "db/migrations/**"
+      - "workers/user-api/index.ts"
       - "db/schema.sql"
       - "docs/TENNIS_PLAYER_REGISTRY.md"
       - "tests/test_archive_presence_audit.py"
