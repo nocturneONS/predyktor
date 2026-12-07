@@ -264,6 +264,10 @@ export default {
                          regexp_split_to_array(p.normalized_name,' ')
                            && ARRAY(SELECT token FROM unnest(regexp_split_to_array(r.normalized_name,' ')) token WHERE length(token)>1)
                        )
+                       AND (SELECT COUNT(*)
+                            FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
+                            WHERE length(observed.token)>1
+                              AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) >= 2
                        AND NOT (p.id::text = ANY(ARRAY(SELECT jsonb_array_elements_text(r.candidate_player_ids))))
                      ORDER BY match_score DESC,p.is_verified DESC,p.display_name
                      LIMIT 8
