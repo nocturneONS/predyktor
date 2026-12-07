@@ -273,6 +273,13 @@ export default {
                             WHERE length(token)>=2) AS token_key
                          FROM (
                            SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
+                                  'provider-id'::text AS match_type,150::int AS match_score
+                           FROM tennis_player_provider_ids x
+                           JOIN tennis_players p ON p.id=x.player_id AND p.merged_into_player_id IS NULL
+                           WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+                             AND r.provider_player_id IS NOT NULL
+                           UNION ALL
+                           SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
                                   'stored'::text AS match_type,100::int AS match_score
                            FROM tennis_players p
                            WHERE p.merged_into_player_id IS NULL
@@ -548,6 +555,11 @@ export default {
             FROM review r JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
             WHERE jsonb_array_length(r.candidate_player_ids)=0
                OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
+               OR EXISTS (
+                 SELECT 1 FROM tennis_player_provider_ids x
+                 WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+                   AND x.player_id=p.id AND r.provider_player_id IS NOT NULL
+               )
                OR ${body.manual === true}
                OR public.tennis_player_surname_key(r.normalized_name)=public.tennis_player_surname_key(p.normalized_name)
                OR EXISTS (
