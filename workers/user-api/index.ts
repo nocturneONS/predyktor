@@ -269,6 +269,155 @@ export default {
         return json(request, env, { events: rows, note: "Read-only candidate list. No event is merged automatically." });
       }
 
+      const identityDecision = url.pathname.match(/^\\/admin\\/identity-review\\/(\\d+)\\/decision$/);
+      if (identityDecision && request.method === "POST") {
+        const reviewId = Number(identityDecision[1]);
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["action","player_id","note"].includes(key))
+          || !["approve","reject"].includes(String(body.action))
+          || (body.action === "approve" && !UUID_PATTERN.test(String(body.player_id ?? "")))
+          || (body.note !== undefined && typeof body.note !== "string")) {
+          return errorResponse(request, env, 400, "invalid_identity_decision", "Invalid identity review decision");
+        }
+        if (body.action === "reject") {
+          const rejected = await sql`
+            UPDATE tennis_player_identity_review
+            SET status='rejected', updated_at=now()
+            WHERE id=${reviewId} AND status='pending'
+            RETURNING id
+          `;
+          if (!rejected.length) return errorResponse(request, env, 409, "review_not_pending", "Review is no longer pending");
+          await sql`
+            INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+            VALUES (${user.id}::uuid,'reject','player_identity_review',${String(reviewId)},'{"status":"rejected"}'::jsonb,${typeof body.note === "string" ? body.note.slice(0,500) : null})
+          `;
+          return json(request, env, { id: reviewId, status: "rejected" });
+        }
+        const result = await sql`
+          WITH review AS MATERIALIZED (
+            SELECT * FROM tennis_player_identity_review
+            WHERE id=${reviewId} AND status='pending' FOR UPDATE
+          ), target AS MATERIALIZED (
+            SELECT p.id, r.observed_name, r.normalized_name, r.provider,
+                   r.provider_player_id, r.id AS review_id
+            FROM review r JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
+            WHERE jsonb_array_length(r.candidate_player_ids)=0
+               OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
+          ), collision AS (
+            SELECT 1 FROM target t JOIN tennis_player_provider_ids x
+              ON x.provider=t.provider AND x.provider_player_id=t.provider_player_id
+            WHERE t.provider_player_id IS NOT NULL AND x.player_id<>t.id
+          ), alias_write AS (
+            INSERT INTO tennis_player_aliases
+              (player_id,alias,normalized_alias,provider,alias_type,confidence,status,is_verified)
+            SELECT id,observed_name,normalized_name,provider,'display_name',1,'confirmed',true
+            FROM target WHERE NOT EXISTS (SELECT 1 FROM collision)
+            ON CONFLICT (player_id,provider,normalized_alias,alias_type)
+            DO UPDATE SET alias=EXCLUDED.alias,status='confirmed',is_verified=true,confidence=1
+            RETURNING id
+          ), provider_write AS (
+            INSERT INTO tennis_player_provider_ids
+              (player_id,provider,provider_player_id,provider_name,metadata)
+            SELECT id,provider,provider_player_id,observed_name,
+                   jsonb_build_object('source','admin_identity_review','review_id',review_id)
+            FROM target
+            WHERE provider_player_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM collision)
+            ON CONFLICT (provider,provider_player_id)
+            DO UPDATE SET provider_name=EXCLUDED.provider_name,
+                          metadata=tennis_player_provider_ids.metadata || EXCLUDED.metadata,
+                          last_seen_at=now()
+            WHERE tennis_player_provider_ids.player_id=EXCLUDED.player_id
+            RETURNING id
+          ), review_write AS (
+            UPDATE tennis_player_identity_review r
+            SET status='resolved',updated_at=now()
+            FROM target t,alias_write a
+            WHERE r.id=t.review_id
+              AND (t.provider_player_id IS NULL OR EXISTS (SELECT 1 FROM provider_write)
+                   OR EXISTS (SELECT 1 FROM tennis_player_provider_ids x
+                     WHERE x.provider=t.provider AND x.provider_player_id=t.provider_player_id AND x.player_id=t.id))
+            RETURNING r.id
+          )
+          SELECT id FROM review_write
+        `;
+        if (!result.length) return errorResponse(request, env, 409, "identity_conflict", "The selected player is not an allowed candidate or the provider ID is already assigned elsewhere");
+        await sql`
+          INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+          VALUES (${user.id}::uuid,'approve','player_identity_review',${String(reviewId)},
+            jsonb_build_object('player_id',${String(body.player_id)}),
+            ${typeof body.note === "string" ? body.note.slice(0,500) : null})
+        `;
+        return json(request, env, { id: reviewId, status: "resolved", player_id: String(body.player_id) });
+      }
+
+      const csvRowsList = url.pathname.match(/^\\/admin\\/csv\\/batches\\/([0-9a-f-]{36})\\/rows$/i);
+      if (csvRowsList && request.method === "GET") {
+        const rows = await sql`
+          SELECT id,row_number,source_record,normalized_record,validation_status,
+                 approval_status,validation_errors,decision_note,reviewed_at
+          FROM admin_csv_import_rows WHERE batch_id=${csvRowsList[1]}::uuid
+          ORDER BY row_number LIMIT 2000
+        `;
+        return json(request, env, { rows });
+      }
+
+      const csvRowDecision = url.pathname.match(/^\\/admin\\/csv\\/batches\\/([0-9a-f-]{36})\\/rows\\/(\\d+)$/i);
+      if (csvRowDecision && request.method === "PATCH") {
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["action","note"].includes(key))
+          || !["approve","reject"].includes(String(body.action))
+          || (body.note !== undefined && typeof body.note !== "string")) {
+          return errorResponse(request, env, 400, "invalid_csv_decision", "Invalid CSV row decision");
+        }
+        const rows = await sql`
+          UPDATE admin_csv_import_rows
+          SET approval_status=${body.action === "approve" ? "approved" : "rejected"},
+              decision_note=${typeof body.note === "string" ? body.note.slice(0,500) : null},
+              reviewed_by=${user.id}::uuid, reviewed_at=now()
+          WHERE batch_id=${csvRowDecision[1]}::uuid AND id=${Number(csvRowDecision[2])}
+            AND approval_status='pending'
+            AND (${body.action === "reject"} OR validation_status='valid')
+          RETURNING id,approval_status
+        `;
+        if (!rows.length) return errorResponse(request, env, 409, "csv_row_not_reviewable", "Row is already reviewed or has validation errors");
+        await sql`
+          UPDATE admin_csv_import_batches b
+          SET accepted_rows=(SELECT COUNT(*) FROM admin_csv_import_rows r WHERE r.batch_id=b.id AND r.approval_status='approved'),
+              rejected_rows=(SELECT COUNT(*) FROM admin_csv_import_rows r WHERE r.batch_id=b.id AND r.approval_status='rejected'),
+              updated_at=now()
+          WHERE b.id=${csvRowDecision[1]}::uuid
+        `;
+        await sql`
+          INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state)
+          VALUES (${user.id}::uuid,${String(body.action)},'csv_import_row',${csvRowDecision[2]},
+            jsonb_build_object('batch_id',${csvRowDecision[1]},'approval_status',${rows[0].approval_status}))
+        `;
+        return json(request, env, { row: rows[0] });
+      }
+
+      const csvBatchDecision = url.pathname.match(/^\\/admin\\/csv\\/batches\\/([0-9a-f-]{36})\\/decision$/i);
+      if (csvBatchDecision && request.method === "POST") {
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => key !== "action") || !["approve","reject"].includes(String(body.action))) {
+          return errorResponse(request, env, 400, "invalid_csv_batch_decision", "Invalid batch decision");
+        }
+        const rows = await sql`
+          UPDATE admin_csv_import_batches b
+          SET status=${body.action === "approve" ? "approved" : "rejected"},
+              reviewed_by=${user.id}::uuid,reviewed_at=now(),updated_at=now()
+          WHERE b.id=${csvBatchDecision[1]}::uuid AND b.status='review'
+            AND NOT EXISTS (SELECT 1 FROM admin_csv_import_rows r WHERE r.batch_id=b.id AND r.approval_status='pending')
+            AND EXISTS (SELECT 1 FROM admin_csv_import_rows r WHERE r.batch_id=b.id)
+          RETURNING id::text,status,total_rows,accepted_rows,rejected_rows
+        `;
+        if (!rows.length) return errorResponse(request, env, 409, "csv_batch_not_ready", "Review every CSV row before approving or rejecting the batch");
+        await sql`
+          INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state)
+          VALUES (${user.id}::uuid,${String(body.action)},'csv_import_batch',${csvBatchDecision[1]},to_jsonb(${JSON.stringify(rows[0])}::jsonb))
+        `;
+        return json(request, env, { batch: rows[0] });
+      }
+
       if (url.pathname === "/admin/csv/batches" && request.method === "GET") {
         const rows = await sql`
           SELECT id::text, original_filename, source_tour, file_sha256, schema_version,
