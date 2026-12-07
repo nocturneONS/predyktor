@@ -112,10 +112,12 @@ function classify(market: MarketLike): ApprovedMarketKind | null {
     ? market.specifiers as Record<string, unknown> : {};
   // Player-specific game totals are not the approved match Total Games market.
   const normalizedLabel = text(label);
+  const rawLabel = String(label ?? "").toLocaleLowerCase("pl-PL");
   const playerSpecific = normalizedKind.includes("player_total")
     || normalizedKind.includes("player total")
     || normalizedKind.includes("zaklady specjalne na zawodnikow")
-    || /(?:gracz|player|zawodnik)\\s*[12]\\b/.test(normalizedLabel)
+    || normalizedKind.includes("zakłady specjalne na zawodników")
+    || ["gracz 1", "gracz 2", "player 1", "player 2", "zawodnik 1", "zawodnik 2"].some(part => normalizedLabel.includes(part) || rawLabel.includes(part))
     || specifiers.player != null;
   if (playerSpecific) return null;
   if (/(?:set\s*[1-5]|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
