@@ -214,7 +214,7 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
   });
 
-  it("does not relink an existing provider-only event when multiple shared candidates match", async () => {
+  it("selects the latest shared candidate when multiple postponed-event candidates match", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
         return { rows: [{
@@ -229,16 +229,17 @@ describe("canonical event database resolver", () => {
       }
       if (sql.includes("FROM tennis_events e") && sql.includes("EXISTS(SELECT 1 FROM tennis_event_provider_ids other")) {
         return { rows: [
-          { id: "event-shared-1", tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
-          { id: "event-shared-2", tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
+          { id: "event-shared-1", scheduled_at: new Date("2026-12-06T10:00:00.000Z"), tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
+          { id: "event-shared-2", scheduled_at: new Date("2026-12-07T10:00:00.000Z"), tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
         ], rowCount: 2 };
       }
       throw new Error("Unexpected SQL: " + sql);
     });
-    await expect(resolveOrCreateCanonicalEvent(client, {
+    const result = await resolveOrCreateCanonicalEvent(client, {
       ...base, scheduledAt: new Date("2026-12-06T12:15:00.000Z"),
-    })).rejects.toThrow("canonical_event_ambiguous_extended_time_relink");
-    expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
+    });
+    expect(result).toEqual({ eventId: "event-shared-2", method: "two_player_pair_extended_time_relinked" });
+    expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(true);
   });
 
   it("uses the same Europe/Warsaw calendar date for two-player and one-player lookups", async () => {
