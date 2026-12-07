@@ -7,6 +7,8 @@ on:
       - "workers/efortuna/index.ts"
       - "workers/efortuna/sync.ts"
       - "workers/shared/market-catalogue.ts"
+      - "workers/shared/canonical-event-db.ts"
+      - "workers/shared/event-identity.ts"
       - "wrangler.efortuna.production.toml"
       - "package.json"
       - "package-lock.json"
