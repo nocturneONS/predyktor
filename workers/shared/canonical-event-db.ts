@@ -2,10 +2,6 @@ import type { Client } from "pg";
 import { identityTokenCompatible, normalizeIdentityText, splitPlayerName, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
-function timestamp(value: string | Date): number {
-  const parsed = value instanceof Date ? value.getTime() : Date.parse(String(value));
-  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
-}
 function utcDateOrdinal(value: string | Date): number {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return Number.NEGATIVE_INFINITY;
@@ -192,8 +188,8 @@ export async function resolveCanonicalEventByExternalId(
          OR p.raw_payload->>'sid'=$2
          OR COALESCE(p.raw_payload->'sportradarIds','[]'::jsonb) ? $2
        )
-       AND ABS((e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date -
-               ($3::timestamptz AT TIME ZONE 'Europe/Warsaw')::date) <= 7
+       AND (e.scheduled_at AT TIME ZONE 'UTC')::date =
+               ($3::timestamptz AT TIME ZONE 'UTC')::date
        AND COALESCE(e.status,'scheduled')='scheduled'`,
     [input.provider, externalEventId, input.scheduledAt],
   );
@@ -208,10 +204,10 @@ export async function resolveCanonicalEventByExternalId(
     return candidatePair[0] === incomingSorted[0] && candidatePair[1] === incomingSorted[1];
   });
   if (!matchingCandidates.length) return null;
-  matchingCandidates.sort((a: Row, b: Row) => timestamp(b.scheduled_at) - timestamp(a.scheduled_at));
-  if (matchingCandidates.length > 1 &&
-      timestamp(matchingCandidates[0].scheduled_at) === timestamp(matchingCandidates[1].scheduled_at)) {
-    throw new Error("canonical_event_external_id_ambiguous: multiple latest events share the same external event ID and player pair");
+  // External IDs can be reused or stale. Start time must never choose
+  // between canonical events; multiple same-day pair matches are ambiguous.
+  if (matchingCandidates.length > 1) {
+    throw new Error("canonical_event_external_id_ambiguous: multiple same-day events share the external event ID and player pair");
   }
 
   const candidate = matchingCandidates[0];
