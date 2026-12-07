@@ -350,7 +350,10 @@ export default {
           JOIN betfan_catalog_odds_current boc ON boc.outcome_id = bo.outcome_id
           WHERE ep.provider = 'betfan'
             AND bm.approved_market_kind = 'match_winner'
-            AND e.scheduled_at >= now() - interval '24 hours'
+            AND e.scheduled_at >= (
+              (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
+              AT TIME ZONE 'Europe/Warsaw'
+            )
             AND e.scheduled_at <= now() + interval '7 days'
             AND lower(trim(bm.game_name)) = 'zwycięzca'
             AND bm.game_type = '6'
@@ -408,7 +411,10 @@ export default {
           JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
           WHERE ep.provider = 'efortuna'
             AND m.approved_market_kind = 'match_winner'
-            AND e.scheduled_at >= now()
+            AND e.scheduled_at >= (
+              (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
+              AT TIME ZONE 'Europe/Warsaw'
+            )
             AND replace(m.market_type_name, chr(160), ' ') = 'Zwycięzca meczu (krecz=zwrot)'
             AND o.outcome_name IN ('1', '2')
             AND o.odds > 1
@@ -467,7 +473,10 @@ export default {
           JOIN tennis_event_outcomes AS o ON o.market_id = m.id AND o.approved_selection = true
           WHERE ep.provider = 'lvbet'
             AND m.approved_market_kind = 'match_winner'
-            AND e.scheduled_at >= now()
+            AND e.scheduled_at >= (
+              (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
+              AT TIME ZONE 'Europe/Warsaw'
+            )
             AND m.market_name = 'Zwycięzca meczu'
             AND m.market_type_name = 'match winner'
             AND o.display_status = 'open'
@@ -506,7 +515,10 @@ export default {
             JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
             WHERE ep.provider = 'superbet'
             AND m.approved_market_kind = 'match_winner'
-              AND e.scheduled_at >= now() - interval '24 hours'
+              AND e.scheduled_at >= (
+              (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
+              AT TIME ZONE 'Europe/Warsaw'
+            )
               AND e.scheduled_at <= now() + interval '7 days'
               AND (
                 lower(trim(m.market_name)) IN ('zwycięzca', 'zwyciezca', 'winner')
@@ -619,7 +631,10 @@ export default {
           JOIN tennis_event_outcomes AS o ON o.market_id = m.id AND o.approved_selection = true
           WHERE ep.provider = 'betclic'
             AND m.approved_market_kind = 'match_winner'
-            AND e.scheduled_at >= now()
+            AND e.scheduled_at >= (
+              (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
+              AT TIME ZONE 'Europe/Warsaw'
+            )
             AND e.scheduled_at <= now() + interval '7 days'
             AND m.market_type_id = 'match_winner'
             AND m.market_kind = 'winner'
@@ -684,7 +699,10 @@ export default {
         JOIN tennis_event_markets AS m ON m.event_provider_id = ep.id
         JOIN tennis_event_outcomes AS o ON o.market_id = m.id
         WHERE ep.provider = 'iforbet'
-          AND e.scheduled_at >= now()
+          AND e.scheduled_at >= (
+              (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
+              AT TIME ZONE 'Europe/Warsaw'
+            )
           AND m.market_type_id = '6'
           AND m.market_name = 'Zwycięzca'
           AND o.display_status = '100'
@@ -735,7 +753,10 @@ export default {
         JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
         WHERE ep.provider = 'sts'
             AND m.approved_market_kind = 'match_winner'
-          AND e.scheduled_at >= now()
+          AND e.scheduled_at >= (
+              (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
+              AT TIME ZONE 'Europe/Warsaw'
+            )
           AND m.market_type_id = '259'
           AND o.display_status = '1'
           AND o.odds > 1
@@ -767,7 +788,7 @@ export default {
       ].filter((row) => {
         const start = Date.parse(String(row.event_start));
         const now = Date.now();
-        return Number.isFinite(start) && start > now && start <= now + 7 * 24 * 60 * 60 * 1000;
+        return Number.isFinite(start) && start <= now + 7 * 24 * 60 * 60 * 1000;
       });
 
       const eventIds = [...new Set(providerRows.map((row) => row.event_id).filter(Boolean))];
