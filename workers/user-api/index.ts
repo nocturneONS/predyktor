@@ -512,10 +512,11 @@ export default {
       if (identityDecision && request.method === "POST") {
         const reviewId = Number(identityDecision[1]);
         const body = await readJson(request);
-        if (!body || Object.keys(body).some((key) => !["action","player_id","note"].includes(key))
+        if (!body || Object.keys(body).some((key) => !["action","player_id","note","manual"].includes(key))
           || !["approve","reject"].includes(String(body.action))
           || (body.action === "approve" && !UUID_PATTERN.test(String(body.player_id ?? "")))
-          || (body.note !== undefined && typeof body.note !== "string")) {
+          || (body.note !== undefined && typeof body.note !== "string")
+          || (body.manual !== undefined && typeof body.manual !== "boolean")) {
           return errorResponse(request, env, 400, "invalid_identity_decision", "Invalid identity review decision");
         }
         if (body.action === "reject") {
@@ -547,6 +548,7 @@ export default {
             FROM review r JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
             WHERE jsonb_array_length(r.candidate_player_ids)=0
                OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
+               OR ${body.manual === true}
                OR public.tennis_player_surname_key(r.normalized_name)=public.tennis_player_surname_key(p.normalized_name)
                OR EXISTS (
                  SELECT 1 FROM tennis_player_aliases a
