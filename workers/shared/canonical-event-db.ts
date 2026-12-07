@@ -134,8 +134,8 @@ export async function resolveCanonicalEventByParticipantNames(
         : Infinity;
       const sameContext = oldPairMatches && dayDelta <= 7 && current.tournament_name &&
         tournamentCompatible(input.tournamentName, String(current.tournament_name));
-      if (!sameContext) {
-        throw new Error("provider_event_identity_conflict: existing provider mapping is not a provider-only abbreviated-name duplicate");
+      if (!sameContext || current.has_other_provider_links) {
+        throw new Error("provider_event_identity_conflict: existing provider mapping is shared or does not match the abbreviated-name duplicate context");
       }
       const collision = await client.query(
         "SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3",
