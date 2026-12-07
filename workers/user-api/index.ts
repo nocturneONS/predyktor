@@ -413,6 +413,15 @@ export default {
                OR lower(regexp_replace(b.tournament_name,'[^a-z0-9]+','','g'))
                  LIKE '%' || lower(regexp_replace(a.tournament_name,'[^a-z0-9]+','','g')) || '%'
              )
+             AND (
+               EXISTS (SELECT 1 FROM tennis_event_provider_ids m WHERE m.event_id=a.id)
+               OR EXISTS (SELECT 1 FROM tennis_event_provider_ids m WHERE m.event_id=b.id)
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM tennis_event_provider_ids dm
+               JOIN tennis_event_provider_ids sm ON sm.event_id=a.id AND sm.provider=dm.provider
+               WHERE dm.event_id=b.id
+             )
           )
           SELECT p.id::text AS event_a_id,p.other_id::text AS event_b_id,
                  p.player_a,p.player_b,p.scheduled_at AS scheduled_a,
