@@ -326,7 +326,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     // canonical event represents the same pair/tournament on a later date.
     // In that case only this provider mapping is re-homed; its market/odds rows
     // remain attached to the mapping ID.
-    if (knownPlayers.length === 2) {
+    if (knownPlayers.length === 2 && !row.has_other_provider_links) {
       const alternatives = await client.query(
         `SELECT e.id,e.scheduled_at,e.tournament_name,e.competition_label
          FROM tennis_events e
