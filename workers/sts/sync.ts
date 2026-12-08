@@ -7,16 +7,17 @@ import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } 
 
 type Row = Record<string, any>;
 
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
+async function resolvePlayer(client: Client, name: string, sourceContext: Row, providerPlayerId?: string | null): Promise<string | null> {
   const tokens = normalizeName(name).split(" ").filter(Boolean);
   if (tokens.length < 2) {
     throw new Error("STS player identity requires at least two name tokens");
   }
-  // STS is a bookmaker feed, not a source of canonical player identities.
-  // Only an existing historical-CSV-backed profile may be selected. Unknown
-  // or ambiguous names are persisted to the identity-review queue.
+  // STS is not a canonical identity source. It may resolve an exact, confirmed
+  // STS alias to an existing non-provisional profile, even when that profile
+  // has no archive match. Unknown/ambiguous names remain review-only.
   return tryResolveCanonicalPlayer(client, {
-    name, provider: "sts", sourceContext, createIfMissing: false,
+    name, provider: "sts", providerPlayerId: providerPlayerId ?? null,
+    providerName: name, sourceContext, createIfMissing: false,
   });
 }
 
@@ -104,8 +105,10 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
       fixture_name: fixture.name ?? null,
     },
   };
-  const homePlayer = await resolvePlayer(client, fixture.home, identityContext);
-  const awayPlayer = await resolvePlayer(client, fixture.away, identityContext);
+  const homeProviderPlayerId = fixture.raw?.H?.i == null ? null : String(fixture.raw.H.i);
+  const awayProviderPlayerId = fixture.raw?.A?.i == null ? null : String(fixture.raw.A.i);
+  const homePlayer = await resolvePlayer(client, fixture.home, identityContext, homeProviderPlayerId);
+  const awayPlayer = await resolvePlayer(client, fixture.away, identityContext, awayProviderPlayerId);
   if (!homePlayer || !awayPlayer) {
     return {
       provider: "sts",

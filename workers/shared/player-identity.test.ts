@@ -448,6 +448,56 @@ describe("Betfan provider player-name disambiguators", () => {
 });
 
 
+describe("STS confirmed provider alias resolution", () => {
+  it("allows an exact confirmed STS alias to resolve a non-provisional profile without archive history", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({ sql, values });
+        if (sql.includes("a.normalized_alias=$1 AND a.provider=$2")) {
+          return { rows: [{ player_id: "canonical-sts-player", normalized_name: "pieleanu rares teodor" }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    const resolved = await resolveCanonicalPlayer(client, {
+      name: "Pieleanu Rares Teodor",
+      provider: "sts",
+      providerPlayerId: "24645",
+      createIfMissing: false,
+    });
+
+    expect(resolved).toBe("canonical-sts-player");
+    const exactTokenLookup = calls.find(({ sql }) => sql.includes("ARRAY("));
+    expect(exactTokenLookup?.values[2]).toBe(true);
+    const aliasLookup = calls.find(({ sql }) => sql.includes("a.normalized_alias=$1 AND a.provider=$2"));
+    expect(aliasLookup?.values).toEqual(["pieleanu rares teodor", "sts", false, true]);
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_player_provider_ids"))).toBe(true);
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(false);
+  });
+
+  it("does not grant the archive-gate exception to other bookmaker providers", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({ sql, values });
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Unknown Player",
+      provider: "betclic",
+      createIfMissing: false,
+    })).rejects.toThrow(/no canonical player match/);
+
+    const aliasLookup = calls.find(({ sql }) => sql.includes("a.normalized_alias=$1 AND a.provider=$2"));
+    expect(aliasLookup?.values[3]).toBe(false);
+  });
+});
+
+
 describe("historical archive identity gate", () => {
   it("restricts every non-creating canonical candidate query to archive-backed profiles", async () => {
     const calls: string[] = [];
