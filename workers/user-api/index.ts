@@ -317,8 +317,8 @@ export default {
                            UNION ALL
                            SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
                              CASE
-                               WHEN matched.alias_hits=1 THEN 'confirmed-alias'
                                WHEN r.normalized_name=p.normalized_name THEN 'exact'
+                               WHEN matched.alias_hits=1 THEN 'confirmed-alias'
                                ELSE 'given-name+surname'
                              END::text AS match_type,
                              (80 + matched.given_hits*15 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
@@ -345,7 +345,7 @@ export default {
                                           AND given_names.observed_given=given_names.player_given THEN 1 ELSE 0 END AS given_hits,
                                CASE WHEN EXISTS (
                                  SELECT 1 FROM tennis_player_aliases a
-                                 WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
+                                 WHERE a.player_id=p.id AND a.status='confirmed' AND a.alias_type='display_name'
                                    AND public.tennis_player_surname_key(a.normalized_alias)=surnames.observed_surname
                                    AND (SELECT t.token
                                         FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
