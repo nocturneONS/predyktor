@@ -63,6 +63,7 @@ class CanonicalArchivePlayerResolutionTests(unittest.TestCase):
             "archive_player_id": None,
             "normalized_name": "same name",
             "normalized_alias": "same name",
+            "model_tour": "ATP",
         }]
         indexes = {
             "ATP": {"same name": {"ATP-42"}},
@@ -72,7 +73,72 @@ class CanonicalArchivePlayerResolutionTests(unittest.TestCase):
         resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
 
         self.assertEqual(resolved["ATP"]["player-shared-name"], "ATP-42")
-        self.assertEqual(resolved["WTA"]["player-shared-name"], "WTA-17")
+        self.assertNotIn("player-shared-name", resolved["WTA"])
+
+    def test_tour_scoped_provider_id_is_never_reused_in_the_other_tour(self):
+        rows = [{
+            "canonical_player_id": "player-atp",
+            "archive_provider": "predyktor_archive:ATP",
+            "archive_player_id": "SHARED-42",
+            "normalized_name": "same full name",
+            "normalized_alias": "same full name",
+            "model_tour": "ATP",
+        }]
+        indexes = {
+            "ATP": {"same full name": {"SHARED-42"}},
+            "WTA": {"same full name": {"SHARED-42"}},
+        }
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertEqual(resolved["ATP"], {"player-atp": "SHARED-42"})
+        self.assertNotIn("player-atp", resolved["WTA"])
+
+    def test_legacy_unscoped_id_shared_by_tours_is_not_authoritative(self):
+        rows = [{
+            "canonical_player_id": "player-atp",
+            "archive_provider": "predyktor_archive",
+            "archive_player_id": "SHARED-42",
+            "normalized_name": "unmatched canonical name",
+            "normalized_alias": None,
+            "model_tour": "ATP",
+        }]
+        indexes = {
+            "ATP": {"archive atp name": {"SHARED-42"}},
+            "WTA": {"archive wta name": {"SHARED-42"}},
+        }
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertNotIn("player-atp", resolved["ATP"])
+        self.assertNotIn("player-atp", resolved["WTA"])
+
+    def test_profile_active_in_both_model_tours_is_not_mapped(self):
+        rows = [
+            {
+                "canonical_player_id": "cross-tour-profile",
+                "archive_player_id": None,
+                "normalized_name": "same full name",
+                "normalized_alias": "same full name",
+                "model_tour": "ATP",
+            },
+            {
+                "canonical_player_id": "cross-tour-profile",
+                "archive_player_id": None,
+                "normalized_name": "same full name",
+                "normalized_alias": "same full name",
+                "model_tour": "WTA",
+            },
+        ]
+        indexes = {
+            "ATP": {"same full name": {"ATP-42"}},
+            "WTA": {"same full name": {"WTA-17"}},
+        }
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertNotIn("cross-tour-profile", resolved["ATP"])
+        self.assertNotIn("cross-tour-profile", resolved["WTA"])
 
     def test_direct_archive_id_outside_tour_can_fall_back_to_unique_alias(self):
         rows = [{
