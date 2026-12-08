@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { identityTokenCompatible, normalizeIdentityText, splitPlayerName, tournamentCompatible } from "./event-identity";
+import { identityTokenCompatible, normalizeIdentityText, tournamentCompatible } from "./event-identity";
 import { participantHasSharedNamePhrase, participantPairMatchesByNamePhrases } from "./name-phrase-match";
 
 type Row = Record<string, any>;
@@ -22,12 +22,6 @@ function participantNameMatches(observed: string, canonical: string): boolean {
   return participantHasSharedNamePhrase(observed, canonical);
 }
 
-/**
- * Resolve a complete provider fixture from both participant names plus event context.
- * This is intentionally pair-scoped: abbreviated names (e.g. "Pieleanu R.T.")
- * are not promoted to global aliases. Both names must independently match the
- * two players of exactly one scheduled event on the same Europe/Warsaw calendar date.
- */
 /**
  * Resolve a complete provider fixture from both participant names plus event context.
  * Abbreviated names are never promoted to global aliases. Both names must match
