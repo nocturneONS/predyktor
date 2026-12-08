@@ -171,7 +171,7 @@ def upsert_player(
                        ORDER BY token
                     ) = %s::text[]
                   ORDER BY p.created_at, p.id""",
-            (not allow_create, list(signature)),
+            (allow_create, list(signature)),
         )
         exact_token_ids = sorted({str(row["id"]) for row in cur.fetchall()})
         if len(exact_token_ids) > 1:
