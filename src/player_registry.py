@@ -174,6 +174,19 @@ def upsert_player(
             (allow_create, list(signature)),
         )
         exact_token_ids = sorted({str(row["id"]) for row in cur.fetchall()})
+        if len(exact_token_ids) > 1 and not allow_create:
+            cur.execute(
+                """INSERT INTO tennis_player_identity_review
+                   (observed_name, normalized_name, provider, provider_player_id,
+                    candidate_player_ids, source_context)
+                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                (display_name, normalized, provider, provider_player_id,
+                 Jsonb(exact_token_ids), Jsonb({
+                     **(metadata or {}),
+                     "reason": "ambiguous_archive_backed_full_name_duplicates",
+                 })),
+            )
+            return None
         if len(exact_token_ids) > 1:
             cur.execute(
                 "SELECT to_regprocedure('public.merge_exact_name_player_duplicates(uuid[])') IS NOT NULL AS available"
@@ -380,6 +393,27 @@ def upsert_player(
                    VALUES (%s,%s,%s,%s,%s,%s)""",
                 (display_name, normalized, provider, provider_player_id,
                  Jsonb(candidates), Jsonb({**(metadata or {}), "reason": "abbreviated_name_unresolved"})),
+            )
+        return None
+
+    if not player_id and not allow_create:
+        cur.execute(
+            """SELECT id FROM tennis_player_identity_review
+               WHERE provider=%s AND normalized_name=%s AND status='pending'
+               LIMIT 1""",
+            (provider, normalized),
+        )
+        if not cur.fetchone():
+            cur.execute(
+                """INSERT INTO tennis_player_identity_review
+                   (observed_name, normalized_name, provider, provider_player_id,
+                    candidate_player_ids, source_context)
+                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                (display_name, normalized, provider, provider_player_id,
+                 Jsonb(candidates), Jsonb({
+                     **(metadata or {}),
+                     "reason": "no_archive_backed_match" if not candidates else "ambiguous_archive_backed_match",
+                 })),
             )
         return None
 
