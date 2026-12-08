@@ -100,6 +100,18 @@ class OfficialSettlementParserTests(unittest.TestCase):
               Daniil Medvedev wins the match 6-2 7-6(1).
             </div>
           </div>
+          <div class="match">
+            <div class="stats-item">
+              <a href="/en/players/player-one/a001/overview">Player One</a>
+              <div class="winner"></div>
+              <div class="score-item">6</div>
+            </div>
+            <div class="stats-item">
+              <a href="/en/players/player-two/a002/overview">Player Two</a>
+              <div class="score-item">4</div>
+            </div>
+            <div class="match-duration">01:20:00</div>
+          </div>
         </body></html>
         """
         results = parse_atp_results_page(
