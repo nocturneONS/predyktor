@@ -264,6 +264,20 @@ function opponentNameMatches(sourceName: unknown, candidateName: unknown): boole
   return overlap >= 2 && overlap / Math.max(source.length, candidate.length) >= 0.5;
 }
 
+function mappedParticipantPairMatches(
+  observed: [string | null, string | null],
+  canonical: [string | null, string | null],
+): boolean {
+  const matches = (source: string | null, target: string | null) => {
+    if (!source || !target) return false;
+    return normalizeIdentityText(source) === normalizeIdentityText(target)
+      || playerNameCompatible(source, target)
+      || opponentNameMatches(source, target);
+  };
+  return (matches(observed[0], canonical[0]) && matches(observed[1], canonical[1]))
+    || (matches(observed[0], canonical[1]) && matches(observed[1], canonical[0]));
+}
+
 export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "two_player_names_context" | "two_player_names_context_relinked" | "one_player_context" | "created" }> {
   if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
@@ -299,9 +313,13 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
 
   const linked = await client.query(
     `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
+            pa.display_name AS player_a_name,pb.display_name AS player_b_name,
             EXISTS(SELECT 1 FROM tennis_event_provider_ids other
                    WHERE other.event_id=e.id AND other.provider<>p.provider) AS has_other_provider_links
-     FROM tennis_event_provider_ids p JOIN tennis_events e ON e.id=p.event_id
+     FROM tennis_event_provider_ids p
+     JOIN tennis_events e ON e.id=p.event_id
+     JOIN tennis_players pa ON pa.id=e.player_a_id
+     JOIN tennis_players pb ON pb.id=e.player_b_id
      WHERE p.provider=$1 AND p.provider_event_id=$2`,
     [input.provider, input.providerEventId],
   );
@@ -309,6 +327,20 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     const row = linked.rows[0];
     const pair = [String(row.player_a_id), String(row.player_b_id)];
     if (!knownPlayers.every(id => pair.includes(id))) {
+      const sameProviderFixture = input.playerNames?.[0] && input.playerNames?.[1]
+        && utcDateOrdinal(new Date(row.scheduled_at)) === utcDateOrdinal(input.scheduledAt)
+        && Boolean(input.tournamentName && row.tournament_name
+          && tournamentCompatible(input.tournamentName, String(row.tournament_name)))
+        && mappedParticipantPairMatches(
+          input.playerNames,
+          [String(row.player_a_name ?? ""), String(row.player_b_name ?? "")],
+        );
+      if (sameProviderFixture) {
+        // A provider event ID plus matching date, tournament and both participant
+        // names is stronger evidence than a duplicate abbreviated player profile.
+        // Keep the existing canonical event link; do not rewrite player identities.
+        return { eventId: String(row.id), method: "provider_id" };
+      }
       throw new Error("provider_event_identity_conflict: existing provider ID is linked to a different player");
     }
 
