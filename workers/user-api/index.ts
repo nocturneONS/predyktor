@@ -614,36 +614,58 @@ export default {
           return errorResponse(request, env, 400, "invalid_archive_merge", "Invalid archive identity merge request");
         }
         try {
-          const merged = await sql`
-            WITH review AS MATERIALIZED (
-              SELECT id,player_id,candidate_archive_ids
-              FROM prediction_archive_identity_reviews
-              WHERE id=${reviewId} AND status='pending'
-              FOR UPDATE
-            ), merged AS (
-              SELECT r.id AS review_id,
-                     public.admin_merge_player_into_archive_owner(
-                       r.player_id,${String(body.archive_player_id)}::text,${user.id}::uuid
-                     ) AS survivor_id
-              FROM review r
-              WHERE EXISTS (
-                SELECT 1 FROM jsonb_array_elements(r.candidate_archive_ids) c
-                WHERE c->>'archive_player_id'=${String(body.archive_player_id)}::text
-              )
-            ), audited AS (
-              INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
-              SELECT ${user.id}::uuid,'merge_abbreviated_player_profile',
-                'prediction_archive_identity_review',${String(reviewId)},
-                jsonb_build_object('survivor_player_id',survivor_id::text,
-                  'archive_player_id',${String(body.archive_player_id)}::text),
-                'Admin-approved merge using an archive identity'
-              FROM merged RETURNING id
-            )
-            SELECT merged.review_id,merged.survivor_id::text
-            FROM merged CROSS JOIN audited
+          const selectedArchiveId = String(body.archive_player_id);
+          const review = await sql`
+            SELECT id,player_id::text,candidate_archive_ids
+            FROM prediction_archive_identity_reviews
+            WHERE id=${reviewId} AND status='pending'
           `;
-          if (!merged.length) return errorResponse(request, env, 409, "archive_merge_not_allowed", "Review is no longer pending or this archive ID is not a saved candidate");
-          return json(request, env, { id: reviewId, survivor_player_id: merged[0].survivor_id, status: "merged" });
+          if (!review.length) return errorResponse(request, env, 409, "archive_merge_not_allowed", "Review is no longer pending");
+          const isCandidate = Array.isArray(review[0].candidate_archive_ids)
+            && review[0].candidate_archive_ids.some((candidate: { archive_player_id?: string }) => candidate?.archive_player_id === selectedArchiveId);
+          if (!isCandidate) return errorResponse(request, env, 409, "archive_merge_not_allowed", "This archive ID is not a saved candidate");
+
+          const archiveOwner = await sql`
+            SELECT player_id::text
+            FROM tennis_player_provider_ids
+            WHERE provider='predyktor_archive' AND provider_player_id=${selectedArchiveId}
+            LIMIT 1
+          `;
+          if (!archiveOwner.length) return errorResponse(request, env, 409, "archive_id_not_assigned", "Selected archive ID is not assigned to a canonical player");
+
+          // If the merge already succeeded earlier, the review's player now equals
+          // the archive owner. Treat this as completion, not as a second merge.
+          let survivorId = String(archiveOwner[0].player_id);
+          if (String(review[0].player_id) !== survivorId) {
+            const merged = await sql`
+              SELECT public.admin_merge_player_into_archive_owner(
+                ${String(review[0].player_id)}::uuid,${selectedArchiveId},${user.id}::uuid
+              )::text AS survivor_id
+            `;
+            survivorId = String(merged[0]?.survivor_id || "");
+            if (!survivorId) throw new Error("archive_merge_did_not_return_survivor");
+          }
+
+          const resolved = await sql`
+            UPDATE prediction_archive_identity_reviews
+            SET status='approved',
+                selected_archive_player_id=${selectedArchiveId},
+                reviewed_by=${user.id}::uuid,
+                reviewed_at=now(),
+                updated_at=now()
+            WHERE id=${reviewId} AND status='pending'
+            RETURNING id,status,player_id::text
+          `;
+          if (!resolved.length) return errorResponse(request, env, 409, "archive_review_already_resolved", "Profile merge completed, but this review was already resolved");
+          await sql`
+            INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+            VALUES (${user.id}::uuid,'merge_abbreviated_player_profile',
+              'prediction_archive_identity_review',${String(reviewId)},
+              jsonb_build_object('survivor_player_id',${survivorId}::text,
+                'archive_player_id',${selectedArchiveId}::text),
+              'Admin-approved archive identity merge; review closed')
+          `;
+          return json(request, env, { id: reviewId, survivor_player_id: survivorId, status: "approved" });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           if (/archive_id_not_assigned|profiles_already_same|duplicate_profile_missing|duplicate_name_not_abbreviated|surname_does_not_match|initial_does_not_match|provider_id_conflict|player_facts_conflict|duplicate_event_review_collision|archive_review_collision/i.test(message)) {
