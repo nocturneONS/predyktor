@@ -444,7 +444,6 @@ async function persistCatalog(env: Env, rows: any[]) {
                 stats.canonical_events_unmatched++;
               } else {
                 const resolved = contextual;
-              if (resolved) {
                 const linked = await client.query(
                   `INSERT INTO tennis_event_provider_ids
                    (event_id,provider,provider_event_id,provider_category_id,mapping_method,confidence,is_verified,raw_payload,first_seen_at,last_seen_at)
