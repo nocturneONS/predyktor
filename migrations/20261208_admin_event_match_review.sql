@@ -52,6 +52,10 @@ DECLARE
   v_event_count integer;
   v_existing_event_id uuid;
   v_provider_collision boolean;
+  v_direct_name_match boolean;
+  v_reverse_name_match boolean;
+  v_observed_a_player_id uuid;
+  v_observed_b_player_id uuid;
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM app_private.user_profiles up
@@ -84,9 +88,11 @@ BEGIN
     RAISE EXCEPTION 'invalid_observed_player_aliases' USING ERRCODE='22023';
   END IF;
 
-  -- Require the two observed names to match the two selected archive-backed
-  -- players as a pair. Some providers reverse participant A/B orientation.
-  IF NOT (
+  -- Match the selected pair against the observed provider names in either
+  -- orientation. Keep the resolved participant-to-player mapping explicit:
+  -- aliases and collision checks below must follow observed names, not the
+  -- arbitrary order in which the admin selected the two canonical players.
+  SELECT
     (
       (
         EXISTS (
@@ -115,8 +121,7 @@ BEGIN
             AND public.tennis_player_has_archive_identity(a.player_id)
         )
       )
-    )
-    OR
+    ),
     (
       (
         EXISTS (
@@ -146,8 +151,18 @@ BEGIN
         )
       )
     )
-  ) THEN
+  INTO v_direct_name_match,v_reverse_name_match;
+
+  IF NOT (v_direct_name_match OR v_reverse_name_match) THEN
     RAISE EXCEPTION 'observed_names_do_not_match_selected_players' USING ERRCODE='23514';
+  END IF;
+
+  IF v_direct_name_match THEN
+    v_observed_a_player_id := p_player_a_id;
+    v_observed_b_player_id := p_player_b_id;
+  ELSE
+    v_observed_a_player_id := p_player_b_id;
+    v_observed_b_player_id := p_player_a_id;
   END IF;
 
   IF NOT EXISTS (
@@ -182,14 +197,14 @@ BEGIN
     JOIN public.tennis_players p ON p.id=a.player_id
     WHERE a.normalized_alias=p_normalized_player_a_name
       AND a.status IN ('confirmed','active')
-      AND a.player_id<>p_player_a_id
+      AND a.player_id<>v_observed_a_player_id
       AND p.merged_into_player_id IS NULL
   ) OR EXISTS (
     SELECT 1 FROM public.tennis_player_aliases a
     JOIN public.tennis_players p ON p.id=a.player_id
     WHERE a.normalized_alias=p_normalized_player_b_name
       AND a.status IN ('confirmed','active')
-      AND a.player_id<>p_player_b_id
+      AND a.player_id<>v_observed_b_player_id
       AND p.merged_into_player_id IS NULL
   ) THEN
     RAISE EXCEPTION 'player_alias_collision' USING ERRCODE='23505';
@@ -198,12 +213,12 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM public.tennis_player_aliases a
     WHERE a.normalized_alias=p_normalized_player_a_name
-      AND a.player_id=p_player_b_id
+      AND a.player_id=v_observed_b_player_id
       AND a.status IN ('confirmed','active')
   ) OR EXISTS (
     SELECT 1 FROM public.tennis_player_aliases a
     WHERE a.normalized_alias=p_normalized_player_b_name
-      AND a.player_id=p_player_a_id
+      AND a.player_id=v_observed_a_player_id
       AND a.status IN ('confirmed','active')
   ) THEN
     RAISE EXCEPTION 'player_alias_pair_collision' USING ERRCODE='23505';
@@ -283,8 +298,8 @@ BEGIN
   SELECT alias_rows.player_id,alias_rows.alias,alias_rows.normalized_alias,
          v_review.provider,'display_name',1,'confirmed',true
   FROM (VALUES
-    (p_player_a_id,v_name_a,p_normalized_player_a_name),
-    (p_player_b_id,v_name_b,p_normalized_player_b_name)
+    (v_observed_a_player_id,v_name_a,p_normalized_player_a_name),
+    (v_observed_b_player_id,v_name_b,p_normalized_player_b_name)
   ) AS alias_rows(player_id,alias,normalized_alias)
   WHERE NOT EXISTS (
     SELECT 1 FROM regexp_split_to_table(alias_rows.normalized_alias,'[[:space:]]+') token
@@ -313,8 +328,10 @@ BEGIN
     (p_actor_user_id,'approve','event_match_identity_review',v_review.id::text,
      jsonb_build_object('status',v_review.status,'candidate_event_ids',v_review.candidate_event_ids),
      jsonb_build_object('status','approved','event_id',v_event_id,
-       'player_a_id',p_player_a_id,'player_b_id',p_player_b_id,
-       'player_a_alias',v_name_a,'player_b_alias',v_name_b),
+       'selected_player_a_id',p_player_a_id,'selected_player_b_id',p_player_b_id,
+       'participant_a_player_id',v_observed_a_player_id,
+       'participant_b_player_id',v_observed_b_player_id,
+       'participant_a_alias',v_name_a,'participant_b_alias',v_name_b),
      LEFT(COALESCE(p_note,'Manual player identity match approved'),500));
 
   RETURN QUERY SELECT v_review.id,v_event_id;
