@@ -284,14 +284,18 @@ def parse_atp_archive_cards(html: str, year: int) -> list[dict]:
         slug, event_id, event_year = match.groups()
         parent = anchor.parent
         card_text = ""
+        fallback_text = ""
         while parent:
             candidate = parent.text()
             if len(candidate) >= 45 and re.search(r"\bResults\b", candidate, re.I):
-                card_text = candidate
-                break
+                if not fallback_text:
+                    fallback_text = candidate
+                if parse_tournament_date_range(candidate, year):
+                    card_text = candidate
+                    break
             parent = parent.parent
         if not card_text:
-            card_text = anchor.text()
+            card_text = fallback_text or anchor.text()
         date_range = parse_tournament_date_range(card_text, year)
         cards.append({
             "slug": slug, "event_id": event_id, "year": int(event_year),
@@ -440,6 +444,14 @@ def parse_atp_results_page(html: str, tour: str, event_id: str, year: int, page_
                 visit(child)
 
     visit(parser.root)
+    match_cards = [
+        node for node in descendants(parser.root)
+        if node.tag == "div" and "match" in classes(node)
+    ]
+    if match_cards and not results:
+        raise SourceUnavailable(
+            "ATP results page contains match cards, but no dated singles results could be parsed"
+        )
     return results
 
 
@@ -459,6 +471,10 @@ def fetch_atp_results(predictions: list[dict], tour: str) -> list[dict]:
             archive_url = f"{ATP_ROOT}/en/scores/results-archive?{urlencode({'tournamentType': tournament_type, 'year': year})}"
             archive_html = fetch_text(archive_url)
             archive_cache[year] = parse_atp_archive_cards(archive_html, year)
+            if not archive_cache[year]:
+                raise SourceUnavailable(f"ATP {tour} archive returned no tournament result links for {year}")
+            if not any(card.get("date_start") and card.get("date_end") for card in archive_cache[year]):
+                raise SourceUnavailable(f"ATP {tour} archive dates could not be parsed for {year}")
 
         candidates = []
         for card in archive_cache[year]:
