@@ -19,7 +19,7 @@
 
 ## Publikowane selekcje
 
-- Zawsze publikowany jest typ zwycięzcy z najlepszym dostępnym kursem z pierwszego odświeżenia.
+- Zawsze publikowany jest typ zwycięzcy z najlepszym aktualnym, otwartym kursem po zakończeniu pierwszej rundy odświeżeń.
 - Dodatkowo publikowany jest dokładny wynik 2:0, jeżeli istnieje zatwierdzony i otwarty rynek dokładnego wyniku.
 - Jeżeli rynek zawiera wyniki best-of-five (np. 3:0, 3:1 lub 3:2), dokładny wynik nie jest publikowany.
 - Kurs dla każdej selekcji i bukmacher, który go wystawił, są zapisywane w historii.
