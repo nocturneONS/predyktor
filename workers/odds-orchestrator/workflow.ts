@@ -169,7 +169,7 @@ function addCategoryMapDiagnostics(summary: ProviderSummary, categories: Record<
 
 function addBatchDiagnostics(summary: ProviderSummary, result: any): void {
   const diagnostics = summary.diagnostics ?? {};
-  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed", "api_errors", "write_errors", "excluded_tournaments"] as const) {
+  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed", "api_errors", "write_errors", "excluded_tournaments", "skipped_no_valid_match_details"] as const) {
     diagnostics[key] = (diagnostics[key] ?? 0) + Number(result?.[key] ?? 0);
   }
   const market = result?.market_diagnostics;
@@ -540,6 +540,23 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
           try {
             const result = await step.do("sts-sync-" + offset, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
               const payload = await writeJsonWithLockRetry(new URL("/sync", this.env.STS_WORKER_URL).toString(), this.env.STS_SYNC_TOKEN, { event_ids: eventIds });
+              if (payload.skipped === "no_valid_match_details" && Number(payload.events_saved ?? 0) === 0) {
+                console.warn(JSON.stringify({
+                  event: "sts_batch_no_valid_match_details",
+                  offset,
+                  event_ids: eventIds,
+                }));
+                return {
+                  processed_matches: 0,
+                  saved_matches: 0,
+                  markets_saved: 0,
+                  outcomes_saved: 0,
+                  odds_changed: 0,
+                  api_errors: 0,
+                  write_errors: 0,
+                  skipped_no_valid_match_details: eventIds.length,
+                };
+              }
               if (payload.error || payload.skipped) throw new Error("STS batch was skipped or rejected");
               return compactResult("sts", payload);
             });
