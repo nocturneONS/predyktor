@@ -44,7 +44,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   // resolving players independently. This prevents provider-only profiles such
   // as "Carboni L." / "Sahtali T." from creating a second event.
   const participantNames = fixture.participants.map(participant => participantFields(participant).name) as [string, string];
-  let contextualEvent;
+  let contextualEvent: Awaited<ReturnType<typeof resolveCanonicalEventByParticipantNames>>;
   try {
     contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
       provider: "efortuna",
