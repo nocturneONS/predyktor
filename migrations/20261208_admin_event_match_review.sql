@@ -28,6 +28,31 @@ REVOKE ALL ON FUNCTION public.tennis_player_has_archive_identity(uuid) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.tennis_player_has_archive_identity(uuid) TO predyktor_user_api;
 
 
+-- Preserve prior provider-event identity versions and their complete market/odds graph
+-- before an administrator explicitly reassigns a reused provider event ID.
+ALTER TABLE public.tennis_event_provider_ids
+  ADD COLUMN IF NOT EXISTS mapping_version integer NOT NULL DEFAULT 1;
+
+CREATE TABLE IF NOT EXISTS public.tennis_event_provider_id_history (
+  id bigserial PRIMARY KEY,
+  provider_mapping_id bigint NOT NULL,
+  provider text NOT NULL,
+  provider_event_id text NOT NULL,
+  mapping_version integer NOT NULL,
+  event_id uuid NOT NULL,
+  snapshot jsonb NOT NULL,
+  source_review_id bigint,
+  archived_by uuid,
+  archive_reason text NOT NULL,
+  archived_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(provider,provider_event_id,mapping_version)
+);
+CREATE INDEX IF NOT EXISTS tennis_event_provider_id_history_lookup_idx
+  ON public.tennis_event_provider_id_history(provider,provider_event_id,mapping_version DESC);
+
+REVOKE ALL ON public.tennis_event_provider_id_history FROM PUBLIC;
+GRANT SELECT ON public.tennis_event_provider_id_history TO predyktor_user_api;
+
 CREATE OR REPLACE FUNCTION public.admin_resolve_event_match_review(
   p_review_id bigint,
   p_player_a_id uuid,
@@ -51,6 +76,9 @@ DECLARE
   v_event_id uuid;
   v_event_count integer;
   v_existing_event_id uuid;
+  v_existing_mapping_id bigint;
+  v_existing_mapping_version integer;
+  v_mapping_snapshot jsonb;
   v_provider_collision boolean;
   v_direct_name_match boolean;
   v_reverse_name_match boolean;
@@ -274,13 +302,56 @@ BEGIN
     RAISE EXCEPTION 'canonical_event_pair_not_unique_for_date_and_tournament' USING ERRCODE='23514';
   END IF;
 
-  SELECT ep.event_id INTO v_existing_event_id
+  SELECT ep.id,ep.event_id,ep.mapping_version
+    INTO v_existing_mapping_id,v_existing_event_id,v_existing_mapping_version
   FROM public.tennis_event_provider_ids ep
   WHERE ep.provider=v_review.provider AND ep.provider_event_id=v_review.provider_event_id
   FOR UPDATE;
 
   IF v_existing_event_id IS NOT NULL AND v_existing_event_id<>v_event_id THEN
-    RAISE EXCEPTION 'provider_event_id_already_mapped_to_another_event' USING ERRCODE='23505';
+    SELECT jsonb_build_object(
+      'provider_mapping',to_jsonb(ep),
+      'canonical_event',(SELECT to_jsonb(e) FROM public.tennis_events e WHERE e.id=ep.event_id),
+      'markets',COALESCE((
+        SELECT jsonb_agg(
+          jsonb_build_object(
+            'market',to_jsonb(m),
+            'outcomes',COALESCE((
+              SELECT jsonb_agg(
+                jsonb_build_object(
+                  'outcome',to_jsonb(o),
+                  'odds_history',COALESCE((
+                    SELECT jsonb_agg(to_jsonb(h) ORDER BY h.observed_at,h.id)
+                    FROM public.tennis_event_odds_history h WHERE h.outcome_id=o.id
+                  ),'[]'::jsonb)
+                ) ORDER BY o.id
+              )
+              FROM public.tennis_event_outcomes o WHERE o.market_id=m.id
+            ),'[]'::jsonb)
+          ) ORDER BY m.id
+        )
+        FROM public.tennis_event_markets m WHERE m.event_provider_id=ep.id
+      ),'[]'::jsonb)
+    ) INTO v_mapping_snapshot
+    FROM public.tennis_event_provider_ids ep
+    WHERE ep.id=v_existing_mapping_id;
+
+    INSERT INTO public.tennis_event_provider_id_history
+      (provider_mapping_id,provider,provider_event_id,mapping_version,event_id,snapshot,source_review_id,archived_by,archive_reason)
+    VALUES
+      (v_existing_mapping_id,v_review.provider,v_review.provider_event_id,
+       COALESCE(v_existing_mapping_version,1),v_existing_event_id,v_mapping_snapshot,
+       v_review.id,p_actor_user_id,'admin_review_reassignment');
+
+    -- Markets/outcomes/odds history are now durably preserved in the version
+    -- snapshot. Remove the active graph so it cannot appear under the new event.
+    DELETE FROM public.tennis_event_markets WHERE event_provider_id=v_existing_mapping_id;
+
+    UPDATE public.tennis_event_provider_ids
+    SET event_id=v_event_id,mapping_version=COALESCE(mapping_version,1)+1,
+        mapping_method='admin_manual_identity_review',confidence=1,is_verified=true,
+        raw_payload=v_review.observed_fixture,last_seen_at=now()
+    WHERE id=v_existing_mapping_id;
   END IF;
 
   SELECT EXISTS (
