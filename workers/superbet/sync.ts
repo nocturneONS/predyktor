@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId } from "../shared/canonical-event-db";
+import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
@@ -87,10 +87,18 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("Superbet fixture has invalid date");
 
-  // Resolve the incoming names first. External event IDs may be duplicated or
-  // mispublished across providers and must never override a conflicting player pair.
-  const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
+  // Match both participant phrases against the STS-seeded canonical pair before
+  // any provider-specific player resolution can create an abbreviated profile.
+  const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
+    provider: "superbet",
+    providerEventId: String(fixture.id),
+    participantNames: [fixture.home, fixture.away],
+    scheduledAt,
+    tournamentName: null,
+    competitionLabel: null,
+  });
+  const homePlayer = contextualEvent?.playerIds[0] ?? await resolvePlayer(client, fixture.home, fixture.raw);
+  const awayPlayer = contextualEvent?.playerIds[1] ?? await resolvePlayer(client, fixture.away, fixture.raw);
   const externalEventId = String(fixture.raw?.betradar_id ?? "").trim();
   const externalEvent = externalEventId
     ? await resolveCanonicalEventByExternalId(client, {
@@ -106,7 +114,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const playerB = awayPlayer;
 
 
-  const resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
+  const resolvedEvent = contextualEvent ?? externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
     provider: "superbet",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
