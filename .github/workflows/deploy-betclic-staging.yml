@@ -61,8 +61,6 @@ jobs:
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/health" | tee /tmp/betclic-health.json
           jq -e '.service == "predyktor-betclic-ingest" and .provider == "betclic" and .locale == "pl" and .regulation == "PL" and .write_enabled == true and .enabled == true and .database_configured == true and .sync_token_configured == true and .gateway_vpc_configured == true' /tmp/betclic-health.json
       - name: Probe discovery, preview markets and persisted database rows
-        env:
-          SYNC_TOKEN: ${{ env.SYNC_TOKEN }}
         run: |
           set -euo pipefail
           URL="https://predyktor-betclic-ingest-staging.psz3ola4.workers.dev"
