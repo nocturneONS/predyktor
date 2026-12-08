@@ -85,7 +85,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   const playerA = resolved[0];
   const playerB = resolved[1];
 
-  const resolvedEvent = externalEvent ?? contextualEvent ?? await resolveOrCreateCanonicalEvent(client, {
+  const resolvedEvent = contextualEvent ?? externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
     provider: "efortuna",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
