@@ -53,7 +53,10 @@ def test_index_deduplicates_names_and_keeps_source_season_provenance(tmp_path):
 
 def test_index_fails_closed_when_archive_source_is_missing(tmp_path):
     for folder in ("ATP", "Challanger", "WTA"):
-        (tmp_path / "archiwum" / folder).mkdir(parents=True)
+        write_csv(tmp_path / "archiwum" / folder / "2025.csv", [{
+            "winner_id": "A1", "winner_name": "Alex Player",
+            "loser_id": "B1", "loser_name": "Other Player",
+        }])
     try:
         build_archive_search_index(tmp_path)
     except FileNotFoundError as exc:
