@@ -801,7 +801,7 @@ export default {
         try {
           const result = await sql`
             SELECT * FROM public.admin_update_event_match_review(
-              ${reviewId}::bigint,${action},NULL,NULL,${user.id}::uuid,${note}
+              ${reviewId}::bigint,${action},NULL,NULL,${profile.auth_user_id}::uuid,${note}
             )
           `;
           if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
