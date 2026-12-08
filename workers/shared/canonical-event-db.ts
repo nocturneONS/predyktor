@@ -25,6 +25,16 @@ function participantNameMatches(observed: string, canonical: string, aliases: un
   return candidates.some(candidate => participantHasSharedNamePhrase(observed, candidate));
 }
 
+function hasMeaningfulTournamentName(value: unknown): boolean {
+  const generic = new Set([
+    "atp","wta","itf","challenger","chall","tour","tennis","men","women","singles",
+    "singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde",
+    "ziemne","trawiaste","qualification","qualifications","qualifying","qualifier",
+    "qualifiers","kwalifikacje","kwalifikacja","main","draw","live","watch","stream",
+  ]);
+  return normalizeIdentityText(value).split(" ").some(token => token.length > 1 && !generic.has(token));
+}
+
 /**
  * Resolve a complete provider fixture from both participant names plus event context.
  * Abbreviated names are never promoted to global aliases. Both names must match
@@ -132,14 +142,24 @@ export async function resolveCanonicalEventByParticipantNames(
     [input.scheduledAt, input.provider],
   );
 
-  const viable = candidates.rows.filter((row: Row) => {
+  const pairNameMatches = (row: Row) => {
     // Both participants independently need one shared complete word/phrase.
-    // The pair is unordered; no tournament or kickoff-time comparison is used.
+    // The pair is unordered; neither a shared surname alone nor an initial is enough.
     const direct = participantNameMatches(observedA, String(row.player_a_name), row.player_a_aliases) &&
       participantNameMatches(observedB, String(row.player_b_name), row.player_b_aliases);
     const reversed = participantNameMatches(observedA, String(row.player_b_name), row.player_b_aliases) &&
       participantNameMatches(observedB, String(row.player_a_name), row.player_a_aliases);
     return direct || reversed;
+  };
+  const pairNameCandidates = candidates.rows.filter(pairNameMatches);
+  const viable = pairNameCandidates.filter((row: Row) => {
+    // Tournament is a corroborating consistency guard when both sides provide
+    // meaningful tournament names. Generic category labels and missing values
+    // are not treated as contradictions; kickoff clock time is never identity evidence.
+    const observedHasTournament = hasMeaningfulTournamentName(input.tournamentName);
+    const canonicalHasTournament = hasMeaningfulTournamentName(row.tournament_name);
+    return !observedHasTournament || !canonicalHasTournament
+      || tournamentCompatible(String(input.tournamentName), String(row.tournament_name));
   });
   const candidateEventIds = [...new Set(candidates.rows
     .filter((row: Row) => {
@@ -182,7 +202,12 @@ export async function resolveCanonicalEventByParticipantNames(
     throw new Error("canonical_event_name_context_ambiguous: multiple shared events match the same fixture date");
   }
   if (!viable.length) {
-    await recordUnresolved(candidateEventIds.length ? "no_two_sided_name_match" : "no_corroborated_event_candidates", candidateEventIds);
+    const reason = pairNameCandidates.length
+      ? "tournament_context_mismatch"
+      : candidateEventIds.length ? "no_two_sided_name_match" : "no_corroborated_event_candidates";
+    await recordUnresolved(reason, pairNameCandidates.length
+      ? pairNameCandidates.map((row: Row) => String(row.id))
+      : candidateEventIds);
     return null;
   }
 
