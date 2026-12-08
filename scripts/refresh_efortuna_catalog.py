@@ -46,6 +46,7 @@ def main() -> int:
         "discovery": discovery["stats"],
         "fixtures_discovered": len(fixtures),
         "fixtures_synced": 0,
+        "fixtures_unresolved_identity": 0,
         "fixtures_without_markets": 0,
         "errors": 0,
     }
@@ -82,6 +83,14 @@ def main() -> int:
                     f"{category}/{tournament}/{slug}?tab=offer"
                 )
                 result = sync_fixture(conn, fixture, markets, source_url=source_url)
+                if result.get("status") == "unresolved_player_identity":
+                    summary["fixtures_unresolved_identity"] += 1
+                    LOG.warning(
+                        "Queued unresolved identity for %s (%s): %s",
+                        fixture.get("name"), fixture["id"],
+                        result.get("unresolved_players", []),
+                    )
+                    continue
                 summary["fixtures_synced"] += 1
                 LOG.info(
                     "Synced %s (%s): %s markets, %s outcomes",
