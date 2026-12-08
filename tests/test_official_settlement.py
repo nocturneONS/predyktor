@@ -6,6 +6,7 @@ from unittest.mock import patch
 from src.settlement import (
     completed_score,
     fetch_wta_results,
+    find_match_candidates,
     normalize_name,
     parse_atp_archive_cards,
     parse_atp_results_page,
@@ -30,6 +31,25 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertTrue(completed_score((3, 2), 5))
         self.assertFalse(completed_score((2, 0), 5))
         self.assertFalse(completed_score((1, 1), 3))
+
+    def test_exact_player_pair_allows_one_day_timezone_boundary(self):
+        prediction = {
+            "kickoff_utc": __import__("datetime").datetime(2026, 12, 7, 0, 30),
+            "player_a": "Matisse Bobichon",
+            "player_b": "Daniel Rincon",
+        }
+        official = [{
+            "match_date": date(2026, 12, 6),
+            "player_a": "Daniel Rincon",
+            "player_b": "Matisse Bobichon",
+        }]
+        self.assertEqual(len(find_match_candidates(prediction, official)), 1)
+        official.append({
+            "match_date": date(2026, 12, 8),
+            "player_a": "Daniel Rincon",
+            "player_b": "Matisse Bobichon",
+        })
+        self.assertEqual(len(find_match_candidates(prediction, official)), 2)
 
     def test_archive_date_range_supports_same_and_cross_month_events(self):
         same_month = parse_tournament_date_range("6 - 11 January, 2026", 2026)
