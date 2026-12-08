@@ -86,18 +86,21 @@ function compactResult(provider: ProviderName, payload: any): any {
     write_errors: 0,
     market_diagnostics: payload.market_diagnostics,
   };
-  if (provider === "betfan") return {
-    processed_matches: Number(payload.batch?.detailed ?? 0),
-    saved_matches: Number(payload.catalog_persistence?.events_saved ?? 0),
-    markets_saved: Number(payload.catalog_persistence?.markets_saved ?? 0),
-    outcomes_saved: Number(payload.catalog_persistence?.outcomes_saved ?? 0),
-    odds_changed: Number(payload.catalog_persistence?.odds_history_rows ?? 0),
-    api_errors: Number(payload.detail_fetch?.failed ?? 0) + Number(payload.detail_fetch?.missing_event ?? 0),
-    write_errors: 0,
-    market_diagnostics: payload.catalog_persistence?.market_diagnostics,
-    excluded_tournaments: Number(payload.detail_fetch?.excluded_tournaments ?? 0),
-    elapsed_ms: payload.elapsed_ms,
-  };
+  if (provider === "betfan") {
+    const persistence = payload.shared_persistence ?? payload.catalog_persistence ?? {};
+    return {
+      processed_matches: Number(payload.batch?.detailed ?? 0),
+      saved_matches: Number(persistence.events_saved ?? 0),
+      markets_saved: Number(persistence.markets_saved ?? 0),
+      outcomes_saved: Number(persistence.outcomes_saved ?? 0),
+      odds_changed: Number(persistence.odds_history_rows ?? 0),
+      api_errors: Number(payload.detail_fetch?.failed ?? 0) + Number(payload.detail_fetch?.missing_event ?? 0),
+      write_errors: 0,
+      market_diagnostics: persistence.market_diagnostics,
+      excluded_tournaments: Number(payload.detail_fetch?.excluded_tournaments ?? 0),
+      elapsed_ms: payload.elapsed_ms,
+    };
+  }
   if (provider === "sts") return {
     processed_matches: Number(payload.events_saved ?? 0),
     saved_matches: Number(payload.events_saved ?? 0),
@@ -324,10 +327,20 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
               { events: batch },
               420_000,
             );
+            const requested = Number(payload.batch?.requested ?? batch.length);
+            const detailed = Number(payload.batch?.detailed ?? 0);
+            const legitimatelySkipped = Number(payload.detail_fetch?.started_or_live_skipped ?? 0)
+              + Number(payload.detail_fetch?.excluded_tournaments ?? 0);
+            const persistence = payload.shared_persistence ?? payload.catalog_persistence ?? {};
+            const persisted = Number(persistence.events_saved ?? 0);
             if (payload.skipped || payload.prediction_tables_touched !== false
-                || Number(payload.batch?.detailed ?? 0) !== batch.length
-                || Number(payload.catalog_persistence?.events_saved ?? 0) !== batch.length) {
-              throw new Error("BETFAN odds-only batch did not persist every eligible listing event");
+                || requested !== batch.length
+                || detailed + legitimatelySkipped !== requested
+                || persisted !== detailed) {
+              throw new Error(
+                "BETFAN odds-only batch was incomplete: " +
+                JSON.stringify({ requested, detailed, legitimatelySkipped, persisted }),
+              );
             }
             return compactResult("betfan", payload);
           });
