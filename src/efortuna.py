@@ -275,10 +275,40 @@ def sync_fixture(
     if start is None:
         raise ValueError("eFortuna fixture has no valid startDatetime")
 
+    fixture_identity_context = {
+        "provider_event_id": str(fixture.get("id") or ""),
+        "participant_a_name": _participant_fields(participants[0])[0],
+        "participant_b_name": _participant_fields(participants[1])[0],
+        "scheduled_at": start.isoformat(),
+        "tournament_name": fixture.get("tournamentSeoName"),
+        "competition_label": fixture.get("categorySeoName"),
+        "fixture_name": fixture.get("name"),
+    }
     with conn.cursor() as cur:
-        player_ids = register_event_players(cur, fixture, provider="efortuna")
-        if len(player_ids) != 2 or player_ids[0] == player_ids[1]:
-            raise ValueError("Could not resolve two distinct eFortuna players")
+        player_ids = register_event_players(
+            cur, fixture, provider="efortuna",
+            source_context=fixture_identity_context,
+        )
+        unresolved_names = [
+            _participant_fields(participant)[0] or f"Participant {index + 1}"
+            for index, (participant, player_id) in enumerate(zip(participants, player_ids))
+            if not player_id
+        ]
+        if len(player_ids) != 2 or unresolved_names:
+            if commit:
+                conn.commit()
+            return {
+                "provider": "efortuna",
+                "provider_event_id": str(fixture.get("id") or ""),
+                "event_id": None,
+                "status": "unresolved_player_identity",
+                "unresolved_players": unresolved_names,
+                "markets_saved": 0,
+                "outcomes_saved": 0,
+                "odds_changed": 0,
+            }
+        if player_ids[0] == player_ids[1]:
+            raise ValueError("eFortuna fixture resolves to the same canonical player twice")
         player_a, player_b = sorted(player_ids)
 
         # Match resolver lock: all provider workers serialize event resolution
