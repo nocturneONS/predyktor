@@ -270,7 +270,7 @@ async function databaseHealth(env: Env) {
 async function syncBatch(env: Env, fixtures: any[]) {
   const started = Date.now();
   const marketsByFixture = new Map<string, any[]>();
-  const stats = { requested: fixtures.length, fetched: 0, without_markets: 0, failed: 0, markets: 0, outcomes: 0 };
+  const stats = { requested: fixtures.length, fetched: 0, without_markets: 0, failed: 0, identity_unmatched: 0, markets: 0, outcomes: 0 };
   const errors: Array<{ fixture_id: string; error: string }> = [];
   let writeErrors = 0;
 
@@ -303,10 +303,23 @@ async function syncBatch(env: Env, fixtures: any[]) {
       try {
         persisted.push(...await syncFixtures(client, [fixture], marketsByFixture, marketCatalogueOptionsFromEnv(env)));
       } catch (error) {
-        writeErrors++;
         const message = error instanceof Error ? error.message : String(error);
+        const identityMiss = [
+          "canonical_event_pair_phrase_not_found",
+          "canonical_event_name_context_ambiguous",
+          "canonical_event_name_context_provider_collision",
+          "provider_event_identity_conflict",
+        ].some(prefix => message.startsWith(prefix));
+        if (identityMiss) stats.identity_unmatched++;
+        else writeErrors++;
         errors.push({ fixture_id: String(fixture.id), error: message });
-        console.error(JSON.stringify({ event: "efortuna_fixture_persist_failed", fixture_id: String(fixture.id), error: message }));
+        const log = JSON.stringify({
+          event: identityMiss ? "efortuna_fixture_identity_unmatched" : "efortuna_fixture_persist_failed",
+          fixture_id: String(fixture.id),
+          error: message,
+        });
+        if (identityMiss) console.warn(log);
+        else console.error(log);
       }
     }
   } finally {
