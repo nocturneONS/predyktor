@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
@@ -116,10 +116,18 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     betclic_tournament_name: fixture.competitionName ?? null,
     betclic_competition_label: label,
   };
-  let homePlayer = await resolvePlayer(client, fixture.home, {
+  const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
+    provider: "betclic",
+    providerEventId: String(fixture.id),
+    participantNames: [fixture.home, fixture.away],
+    scheduledAt,
+    tournamentName: null,
+    competitionLabel: label,
+  });
+  let homePlayer = contextualEvent?.playerIds[0] ?? await resolvePlayer(client, fixture.home, {
     ...identityContext, betclic_opponent_name: fixture.away,
   }, null, false);
-  let awayPlayer = await resolvePlayer(client, fixture.away, {
+  let awayPlayer = contextualEvent?.playerIds[1] ?? await resolvePlayer(client, fixture.away, {
     ...identityContext, betclic_opponent_name: fixture.home,
   }, homePlayer, Boolean(homePlayer));
 
@@ -144,7 +152,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   const playerB = awayPlayer;
 
 
-  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+  const resolvedEvent = contextualEvent ?? await resolveOrCreateCanonicalEvent(client, {
     provider: "betclic",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
