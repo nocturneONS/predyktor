@@ -86,7 +86,7 @@ def _player_name_match_score(observed: str, canonical: str) -> int:
         unmatched.remove(match)
     return int(len(full) + len(initials) == len(target))
 
-def _initial_surname_candidates(cur, name: str) -> list[str]:
+def _initial_surname_candidates(cur, name: str, *, archive_only: bool = False) -> list[str]:
     key = _initial_surname_key(name)
     if not key:
         return []
@@ -98,8 +98,9 @@ def _initial_surname_candidates(cur, name: str) -> list[str]:
              AND ARRAY(
                SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
                ORDER BY token
-             ) @> %s::text[]""",
-        (full_tokens,),
+             ) @> %s::text[]
+             AND (NOT %s::boolean OR public.tennis_player_has_archive_identity(tennis_players.id))""",
+        (full_tokens, archive_only),
     )
     candidates = []
     for row in cur.fetchall():
@@ -126,6 +127,7 @@ def upsert_player(
     provider_slug: str | None = None,
     source_url: str | None = None,
     metadata: dict | None = None,
+    allow_create: bool = True,
 ) -> str | None:
     """Resolve/create one canonical player and attach this provider's identity.
 
