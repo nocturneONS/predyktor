@@ -1,17 +1,10 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
+import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { normalizeName, type LvbetFixture, type LvbetMarket } from "./normalization";
 
 type Row = Record<string, any>;
-
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
-  return tryResolveCanonicalPlayer(client, {
-    name, provider: "lvbet", sourceContext,
-  });
-}
 
 export async function syncFixture(
   client: Client,
@@ -37,25 +30,10 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     tournamentName: null,
     competitionLabel: null,
   });
-  const homePlayer = contextualEvent?.playerIds[0] ?? await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = contextualEvent?.playerIds[1] ?? await resolvePlayer(client, fixture.away, fixture.raw);
-  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("LVBet fixture resolves to the same canonical player twice");
-  const playerA = homePlayer;
-  const playerB = awayPlayer;
-  const categoryName = fixture.categoryId ? groupNames.get(fixture.categoryId) ?? null : null;
-  const tournamentName = fixture.tournamentId ? groupNames.get(fixture.tournamentId) ?? null : null;
-
-
-  const resolvedEvent = contextualEvent ?? await resolveOrCreateCanonicalEvent(client, {
-    provider: "lvbet",
-    providerEventId: String(fixture.id),
-    playerIds: [playerA, playerB],
-    playerNames: [fixture.home, fixture.away],
-    scheduledAt,
-    tournamentName: tournamentName ?? null,
-    competitionLabel: categoryName ?? null,
-    sourcePayload: { fixture_name: fixture.name ?? null },
-  });
+  if (!contextualEvent) {
+    throw new Error("canonical_event_pair_phrase_not_found: LVBet fixture does not match one STS event by date and both player phrases");
+  }
+  const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
