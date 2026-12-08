@@ -114,12 +114,19 @@ def _dedupe_rows(rows: Iterable[dict]) -> list[dict]:
     return [by_rank[key] for key in sorted(by_rank)]
 
 
-def previous_snapshot_map(tour: str) -> dict[str, int]:
-    path = OUT / tour.lower() / "latest.json"
+def previous_snapshot_map(tour: str, before_date: str) -> dict[str, int]:
+    folder = OUT / tour.lower()
+    # Prefer the latest dated snapshot strictly before this ranking date. This
+    # keeps reruns of the same weekly import from treating the current rank as
+    # the previous week's rank.
+    dated = sorted(path for path in folder.glob("????-??-??.json") if path.stem < before_date)
+    path = dated[-1] if dated else folder / "latest.json"
     if not path.exists():
         return {}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
+        if str(payload.get("ranking_date") or "") >= before_date:
+            return {}
         return {
             token_signature(row.get("name")): int(row["rank"])
             for row in payload.get("players", [])
@@ -137,7 +144,7 @@ def download_and_parse(tour: str) -> tuple[str, list[dict], bytes]:
         raise ValueError(f"{tour} source did not return a PDF")
     text = extract_pdf_text(response.content)
     ranking_date, rows = parse_atp(text) if tour == "ATP" else parse_wta(text)
-    prior = previous_snapshot_map(tour)
+    prior = previous_snapshot_map(tour, ranking_date)
     for row in rows:
         if row["previous_ranking"] is None:
             row["previous_ranking"] = prior.get(token_signature(row["name"]))
