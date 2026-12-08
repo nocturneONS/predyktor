@@ -19,7 +19,7 @@ function participantNameMatches(observed: string, canonical: string): boolean {
   // Require the complete name evidence, including initials, rather than a
   // surname-only anchor. Common surnames can occur in multiple same-day
   // fixtures in one tournament; surname-only matching creates false ambiguity.
-  return playerNameCompatible(observed, canonical);
+  return normalizeIdentityText(observed) === normalizeIdentityText(canonical) || playerNameCompatible(observed, canonical);
 }
 
 /**
