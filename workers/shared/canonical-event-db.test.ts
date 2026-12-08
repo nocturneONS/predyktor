@@ -850,4 +850,39 @@ describe("canonical event database resolver", () => {
     expect(observed.reason).toBe("tournament_context_mismatch");
     expect(JSON.parse(String(insert?.values?.[3]))).toEqual(["wrong-tournament-event"]);
   });
+
+  it("marks a deferred event review approved after both confirmed aliases resolve safely", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "resolved-deferred-event",
+          player_a_id: "canonical-a",
+          player_b_id: "canonical-b",
+          scheduled_at: new Date("2026-12-08T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          competition_label: "CHALLENGER",
+          player_a_name: "Lorenzo Carboni",
+          player_b_name: "Toufik Sahtali",
+          player_a_aliases: ["Ace Alpha"],
+          player_b_aliases: ["Ace Beta"],
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "deferred-fixture-now-resolved",
+      participantNames: ["Ace Alpha", "Ace Beta"],
+      scheduledAt: new Date("2026-12-08T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    });
+
+    expect(result?.eventId).toBe("resolved-deferred-event");
+    const queueUpdate = calls.find(({ sql }) => sql.includes("UPDATE admin_event_match_reviews")
+      && sql.includes("status='approved'"));
+    expect(queueUpdate?.values).toEqual(["efortuna","deferred-fixture-now-resolved","resolved-deferred-event"]);
+  });
 });
