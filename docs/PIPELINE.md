@@ -66,23 +66,15 @@ Oba outcome'y muszą być zatwierdzone, dostępne i mieć zapisany pierwszy snap
 11. Błąd źródła wyników nie zatrzymuje generowania predykcji. Pipeline zapisuje status częściowy i diagnostykę w `settlement_checks`.
 12. Jeżeli aktywny turniej nie pojawił się jeszcze w archiwum ATP, jego mecze pozostają nierozliczone. Pipeline ponawia sprawdzanie w kolejnych uruchomieniach; nie próbuje zgadywać wyniku na podstawie bieżącego/live score.
 13. Usunięcie nierozliczonych predykcji starszych niż 14 dni; klasyfikacje walkowerów/kreczów pozostają przez 30 dni. Prawidłowo rozliczone historyczne rekordy są zachowywane.
-14. Wygenerowanie strategii. Hera może korzystać z aktualnego kursu zwycięzcy z tego samego bukmachera, który został zamrożony przy predykcji. Strategia nie przełącza bukmachera.
-15. Przetworzenie strategii Zeus: zapis decyzji i opublikowanych selekcji po pierwszym odświeżeniu kursów u dostępnych bukmacherów.
-16. Eksport danych predykcji, historycznych metryk i strategii do JSON.
+14. Przetworzenie strategii Zeus: zapis decyzji i opublikowanych selekcji po pierwszym odświeżeniu kursów u dostępnych bukmacherów.
+15. Eksport danych predykcji, historycznych metryk i strategii do JSON.
 16. Publikacja wygenerowanych danych do `predyktor-www`.
 
 Plik `betfan-upcoming.json` pozostaje pustym plikiem zgodności w eksporcie statycznym. Aktualna lista fixture'ów i kursy są pobierane przez frontend z read-only Cloudflare Worker `predyktor-public-api`, który odczytuje NeonDB.
 
 ## Strategie
 
-- Hades: Over 2.5 seta, EDGE od 5 pp do poniżej 15 pp.
-- Zeus: modelowy faworyt 2:0, wyłącznie BO3, EDGE od 15 pp do poniżej 25 pp.
-- Hera: zwycięstwo faworyta modelu, EDGE od 5 pp do poniżej 25 pp.
-- Każda strategia wymaga rozbieżności faworyta modelu i rynku.
-- Kurs strategii musi pochodzić z tego samego wydarzenia i bukmachera, który został wybrany dla `first odds`. Nie wykonujemy osobnego dopasowania wydarzenia do innego bukmachera.
-- Predykcja ML i prawdopodobieństwo rynku nadal korzystają wyłącznie z głównego rynku zwycięzcy. Strategie mogą dodatkowo odczytać z tego samego `provider_link_id` zatwierdzony rynek `total_sets` lub `correct_score`; nie wpływa to na model ani jego prawdopodobieństwo.
-- Jeśli wybrany bukmacher nie ma odpowiedniego rynku dodatkowego, dana strategia nie generuje typu. Nie podstawiamy za Hades/Zeus kursu zwycięzcy ani kursu z innego bukmachera.
-- W chwili audytu produkcyjna baza zawierała dla STS/eFortuna głównie rynki zwycięzcy, więc dostępność Hades/Zeus zależy od dalszego zasilenia rynkami dodatkowymi.
+Jedyną aktywną strategią jest Zeus. Szczegółowe reguły kwalifikacji VALUE, pierwszego odświeżenia kursów, wyboru WIN i dokładnego wyniku opisuje `docs/ZEUS_STRATEGY.md`. Hades i Hera zostały wycofane.
 
 ## Sekrety
 
