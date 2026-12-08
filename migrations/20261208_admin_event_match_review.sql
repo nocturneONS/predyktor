@@ -103,7 +103,7 @@ BEGIN
     RAISE EXCEPTION 'player_alias_pair_collision' USING ERRCODE='23505';
   END IF;
 
-  SELECT count(*)::int, min(e.id)
+  SELECT count(*)::int, min(e.id::text)::uuid
     INTO v_event_count,v_event_id
   FROM public.tennis_events e
   WHERE e.status='scheduled'
