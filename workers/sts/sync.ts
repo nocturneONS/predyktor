@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { normalizePlayerIdentityName, tryResolveCanonicalPlayer } from "../shared/player-identity";
+import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
