@@ -44,8 +44,6 @@ jobs:
           python -m unittest discover -s tests -v
       - name: Refresh current-season archives
         run: python scripts/update_archives.py
-      - name: Build compact archive search index
-        run: python scripts/build_archive_search_index.py --output "$RUNNER_TEMP/archive-search-index.json"
       - name: Commit refreshed private archives
         run: |
           if [ -n "$(git status --porcelain -- archiwum)" ]; then
@@ -98,7 +96,6 @@ jobs:
           test -f "$SITE_DIR/index.html"
           mkdir -p "$SITE_DIR/data"
           cp "$RUNNER_TEMP"/predyktor-export/data/*.json "$SITE_DIR/data/"
-          cp "$RUNNER_TEMP/archive-search-index.json" "$SITE_DIR/data/archive-search-index.json"
           cd "$SITE_DIR"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
