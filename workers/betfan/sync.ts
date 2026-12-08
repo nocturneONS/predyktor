@@ -123,7 +123,7 @@ export async function syncFixture(
     throw new Error("canonical_event_pair_phrase_not_found: BETFAN fixture does not match one canonical event by date and both player names");
   }
 
-  const categoryName = row.categoryName ?? null;
+  const categoryName = row.categoryName === "WTA_125" ? "WTA" : row.categoryName ?? null;
   const tournamentName = row.tournament ?? row.location ?? null;
   const rawPayload = eventPayload(row);
   const providerEvent = await client.query(
