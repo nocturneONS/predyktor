@@ -120,7 +120,7 @@ function classify(market: MarketLike): ApprovedMarketKind | null {
     || ["gracz 1", "gracz 2", "player 1", "player 2", "zawodnik 1", "zawodnik 2"].some(part => normalizedLabel.includes(part) || rawLabel.includes(part))
     || specifiers.player != null;
   if (playerSpecific) return null;
-  if (/(?:set\s*[1-5]|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
+  if (/(?:set\s*[1-5]|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|set winner|winner of set|zwyciezca seta|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
   if (!label && !normalizedKind) return null;
   // Betclic normalizes the source market taxonomy to this explicit kind even when its Polish label is "Wynik w setach".
   if (normalizedKind === "correct score") return "correct_score";

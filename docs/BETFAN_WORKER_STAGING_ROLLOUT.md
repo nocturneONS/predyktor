@@ -1,4 +1,6 @@
-# BETFAN Worker — rollout and operations record
+# BETFAN Worker — historical rollout and operations record
+
+> Historical snapshot of the catalogue-only implementation as of 2026-12-06. The shared-provider refactor on `refactor/betfan-shared-provider-schema` supersedes the storage and API statements below. The legacy catalogue tables are retained only for migration/rollback until the shared-schema cutover is verified.
 
 ## Current production architecture
 

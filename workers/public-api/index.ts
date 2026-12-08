@@ -304,52 +304,9 @@ export default {
           JOIN tennis_players pb ON pb.id = e.player_b_id
           LEFT JOIN tennis_event_provider_ids ep
             ON ep.event_id = e.id
-            AND ep.provider IN ('efortuna','lvbet','superbet','betclic','sts')
+            AND ep.provider IN ('betfan','efortuna','lvbet','superbet','betclic','sts')
           LEFT JOIN tennis_event_markets m ON m.event_provider_id = ep.id AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
           LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id AND o.approved_selection = true
-          WHERE e.scheduled_at >= (
-              (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
-              AT TIME ZONE 'Europe/Warsaw'
-            )
-            AND e.scheduled_at <= now() + interval '7 days'
-            AND (
-              (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date <
-                (now() AT TIME ZONE 'Europe/Warsaw')::date
-              OR COALESCE(e.status, 'scheduled') NOT IN ('started','live','in_play','inplay','in_progress','running','finished','completed','ended','settled')
-            )
-          UNION ALL
-          SELECT
-            e.id::text AS event_id,
-            e.scheduled_at AS event_start,
-            COALESCE(e.tournament_name, be.tournament_name, '') AS tournament_name,
-            COALESCE(e.competition_label, '') AS competition_label,
-            pa.display_name AS home_player,
-            pb.display_name AS away_player,
-            'betfan'::text AS provider,
-            be.event_id::text AS provider_event_id,
-            m.game_id::text AS market_id,
-            m.game_id::text AS provider_market_id,
-            m.game_type AS market_type_id,
-            m.game_name AS market_name,
-            m.game_name AS market_type_name,
-            m.approved_market_kind AS market_kind,
-            m.game_type AS source_market_kind,
-            jsonb_build_object('line', m.argument) AS specifiers,
-            o.outcome_id::text AS provider_outcome_id,
-            o.outcome_name,
-            oc.odds::double precision AS odds,
-            NULL::double precision AS previous_odds,
-            o.outcome_status AS display_status,
-            COALESCE(oc.observed_at, o.updated_at) AS updated_at
-          FROM betfan_catalog_events be
-          JOIN tennis_event_provider_ids ep
-            ON ep.provider = 'betfan' AND ep.provider_event_id = be.event_id::text
-          JOIN tennis_events e ON e.id = ep.event_id
-          JOIN tennis_players pa ON pa.id = e.player_a_id
-          JOIN tennis_players pb ON pb.id = e.player_b_id
-          LEFT JOIN betfan_catalog_markets m ON m.event_id = be.event_id AND m.approved_market_kind IN ('match_winner','total_sets','correct_score','total_games')
-          LEFT JOIN betfan_catalog_outcomes o ON o.game_id = m.game_id AND o.approved_selection = true
-          LEFT JOIN betfan_catalog_odds_current oc ON oc.outcome_id = o.outcome_id
           WHERE e.scheduled_at >= (
               (date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') - interval '1 day')
               AT TIME ZONE 'Europe/Warsaw'
@@ -370,46 +327,34 @@ export default {
           SELECT
               ep.event_id::text AS event_id,
               e.scheduled_at AS event_start,
-              COALESCE(be.event_name, '') AS event_name,
-              COALESCE(be.team1, '') AS home_player,
-              COALESCE(be.team2, '') AS away_player,
-              COALESCE(e.tournament_name, be.tournament_name, '') AS tournament_name,
+              COALESCE(ep.raw_payload->>'event_name', '') AS event_name,
+              COALESCE(ep.raw_payload->'participants'->>0, '') AS home_player,
+              COALESCE(ep.raw_payload->'participants'->>1, '') AS away_player,
+              COALESCE(e.tournament_name, '') AS tournament_name,
               COALESCE(e.competition_label, '') AS competition_label,
               jsonb_object_agg(
-                  CASE WHEN lower(trim(bo.outcome_name)) = lower(trim(be.team1)) THEN '1' ELSE '2' END,
+                  CASE
+                    WHEN lower(trim(bo.outcome_name)) = lower(trim(ep.raw_payload->'participants'->>0)) THEN '1'
+                    ELSE '2'
+                  END,
                   jsonb_build_object(
-                      'odds', boc.odds::double precision,
-                      'previous_odds', (
-                          SELECT h.odds::double precision
-                          FROM betfan_catalog_odds_history h
-                          WHERE h.outcome_id = bo.outcome_id AND h.odds <> boc.odds
-                          ORDER BY h.observed_at DESC LIMIT 1
-                      ),
-                      'updated_at', boc.observed_at,
+                      'odds', bo.odds::double precision,
+                      'previous_odds', bo.previous_odds::double precision,
+                      'updated_at', bo.updated_at,
                       'history', COALESCE((
                           SELECT jsonb_agg(
                               jsonb_build_object('odds', history_row.odds::double precision, 'updated_at', history_row.observed_at)
                               ORDER BY history_row.observed_at DESC
                           )
-                          FROM (
-                              SELECT odds, observed_at
-                              FROM (
-                                  SELECT odds, observed_at,
-                                         lag(odds) OVER (ORDER BY observed_at) AS prior_observed_odds
-                                  FROM betfan_catalog_odds_history
-                                  WHERE outcome_id = bo.outcome_id
-                              ) ordered_history
-                              WHERE prior_observed_odds IS DISTINCT FROM odds
-                          ) history_row
+                          FROM tennis_event_odds_history history_row
+                          WHERE history_row.outcome_id = bo.id
                       ), '[]'::jsonb)
                   )
               ) AS odds
           FROM tennis_event_provider_ids ep
           JOIN tennis_events e ON e.id = ep.event_id
-          JOIN betfan_catalog_events be ON be.event_id::text = ep.provider_event_id
-          JOIN betfan_catalog_markets bm ON bm.event_id = be.event_id
-          JOIN betfan_catalog_outcomes bo ON bo.game_id = bm.game_id AND bo.approved_selection = true
-          JOIN betfan_catalog_odds_current boc ON boc.outcome_id = bo.outcome_id
+          JOIN tennis_event_markets bm ON bm.event_provider_id = ep.id
+          JOIN tennis_event_outcomes bo ON bo.market_id = bm.id AND bo.approved_selection = true
           WHERE ep.provider = 'betfan'
             AND bm.approved_market_kind = 'match_winner'
             AND e.scheduled_at >= (
@@ -417,13 +362,15 @@ export default {
               AT TIME ZONE 'Europe/Warsaw'
             )
             AND e.scheduled_at <= now() + interval '7 days'
-            AND lower(trim(bm.game_name)) = 'zwycięzca'
-            AND bm.game_type = '6'
-            AND bo.outcome_status = '100'
-            AND boc.odds > 1
-            AND lower(trim(bo.outcome_name)) IN (lower(trim(be.team1)), lower(trim(be.team2)))
-          GROUP BY ep.event_id, e.scheduled_at, be.event_name, be.team1, be.team2,
-                   e.tournament_name, be.tournament_name, e.competition_label
+            AND bm.market_type_id = '6'
+            AND lower(trim(bm.market_name)) = 'zwycięzca'
+            AND bo.display_status = '100'
+            AND bo.odds > 1
+            AND lower(trim(bo.outcome_name)) IN (
+              lower(trim(ep.raw_payload->'participants'->>0)),
+              lower(trim(ep.raw_payload->'participants'->>1))
+            )
+          GROUP BY ep.event_id, e.scheduled_at, ep.raw_payload, e.tournament_name, e.competition_label
           HAVING COUNT(DISTINCT lower(trim(bo.outcome_name))) = 2
           ORDER BY e.scheduled_at
           LIMIT 500

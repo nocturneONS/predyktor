@@ -1,6 +1,5 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
+import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
@@ -32,18 +31,6 @@ export function numericOdds(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-async function resolvePlayer(client: Client, participant: Participant): Promise<string | null> {
-  const fields = participantFields(participant);
-  return tryResolveCanonicalPlayer(client, {
-    name: fields.name,
-    provider: "efortuna",
-    providerPlayerId: fields.providerId,
-    providerName: fields.name,
-    providerSlug: fields.slug,
-    sourceContext: typeof participant === "object" ? participant : { name: fields.name },
-  });
-}
-
 export async function syncFixture(client: Client, fixture: Fixture, markets: Market[], options: MarketCatalogueOptions = {}): Promise<Row> {
   if (!fixture?.id || !Array.isArray(fixture.participants) || fixture.participants.length !== 2) {
     throw new Error("Only two-participant singles fixtures are supported");
@@ -65,36 +52,10 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
     competitionLabel: fixture.categorySeoName ?? fixture.categoryName ?? null,
   });
-  const resolved: Array<string | null> = contextualEvent
-    ? [...contextualEvent.playerIds]
-    : [];
   if (!contextualEvent) {
-    for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
+    throw new Error("canonical_event_pair_phrase_not_found: eFortuna fixture does not match one STS event by date and both player phrases");
   }
-  const externalEventId = String(((fixture as Row).sportradarIds as unknown[] | undefined)?.[0] ?? "").trim();
-  const externalEvent = externalEventId
-    ? await resolveCanonicalEventByExternalId(client, {
-        provider: "efortuna",
-        providerEventId: String(fixture.id),
-        externalEventId,
-        scheduledAt,
-        playerIds: [resolved[0], resolved[1]],
-      })
-    : null;
-  if (resolved[0] && resolved[1] && resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
-  const playerA = resolved[0];
-  const playerB = resolved[1];
-
-  const resolvedEvent = externalEvent ?? contextualEvent ?? await resolveOrCreateCanonicalEvent(client, {
-    provider: "efortuna",
-    providerEventId: String(fixture.id),
-    playerIds: [playerA, playerB],
-    playerNames: [participantFields(fixture.participants[0]).name, participantFields(fixture.participants[1]).name],
-    scheduledAt,
-    tournamentName: fixture.tournamentSeoName ?? null,
-    competitionLabel: fixture.categorySeoName ?? null,
-    sourcePayload: { fixture_name: fixture.name ?? null },
-  });
+  const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(

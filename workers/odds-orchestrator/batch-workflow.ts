@@ -25,7 +25,7 @@ interface Env {
   PUBLIC_SNAPSHOTS: R2Bucket;
 }
 
-const BASE_PROVIDERS: ProviderName[] = ["betfan", "efortuna", "lvbet", "superbet", "sts"];
+const BASE_PROVIDERS: ProviderName[] = ["sts", "efortuna", "lvbet", "superbet", "betfan"];
 const TERMINAL_STATUSES = new Set(["complete", "errored", "terminated", "failed", "cancelled"]);
 
 function bindingFor(env: Env, provider: ProviderName): ProviderWorkflowBinding {
@@ -71,32 +71,36 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
   async run(event: WorkflowEvent<{ source?: string; runKey: string }>, step: WorkflowStep) {
     const source = event.payload?.source ?? "manual";
     const runKey = String(event.payload?.runKey ?? event.instanceId);
-    const started = await step.do("start-five-base-providers", async () => Promise.all(
-      BASE_PROVIDERS.map((provider) => createOrReuse(
-        bindingFor(this.env, provider),
-        `odds-${provider}-${runKey}`,
-        source,
-        provider,
-      )),
-    ));
-
     const completed: Array<{ provider: ProviderName; instance_id: string; status: string }> = [];
-    // Wait for every base provider to reach a terminal state before Betclic
-    // starts. This is a real dependency, not merely creation order.
-    for (const item of started) {
-      const result = await step.do(`wait-for-${item.provider}`, {
+    // Run providers sequentially. STS must finish seeding canonical player/event
+    // rows before any other bookmaker is allowed to resolve or persist its fixtures.
+    for (const provider of BASE_PROVIDERS) {
+      const started = await step.do(`start-${provider}`, async () =>
+        createOrReuse(
+          bindingFor(this.env, provider),
+          `odds-${provider}-${runKey}`,
+          source,
+          provider,
+        ),
+      );
+      const result = await step.do(`wait-for-${provider}`, {
         timeout: "6 hours",
         retries: { limit: 0, delay: "1 second" },
       }, async () => {
         while (true) {
-          const instance = await bindingFor(this.env, item.provider).get(item.instance_id);
+          const instance = await bindingFor(this.env, provider).get(started.instance_id);
           const rawStatus = await instance.status();
           const status = statusName(rawStatus);
-          if (TERMINAL_STATUSES.has(status)) return { provider: item.provider, instance_id: item.instance_id, status };
+          if (TERMINAL_STATUSES.has(status)) {
+            return { provider, instance_id: started.instance_id, status };
+          }
           await new Promise((resolve) => setTimeout(resolve, 10_000));
         }
       });
       completed.push(result as { provider: ProviderName; instance_id: string; status: string });
+      if (provider === "sts" && result.status !== "complete") {
+        throw new Error("STS canonical seed failed; downstream bookmaker ingestion was stopped to prevent non-STS event/player creation");
+      }
     }
 
     const betclic = await step.do("start-betclic-after-base-providers", async () =>

@@ -1,11 +1,29 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import type { BetclicMatch, BetclicMarket } from "./normalization";
 
 type Row = Record<string, any>;
+
+function isCanonicalPairUnmatched(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return [
+    "canonical_event_pair_phrase_not_found",
+    "canonical_event_name_context_ambiguous",
+    "canonical_event_name_context_provider_collision",
+    "provider_event_identity_conflict",
+  ].some(prefix => message.startsWith(prefix));
+}
+
+function logCanonicalPairUnmatched(provider: string, providerEventId: string, error: unknown): void {
+  console.warn(JSON.stringify({
+    event: "canonical_event_unmatched",
+    provider,
+    provider_event_id: String(providerEventId),
+    reason: error instanceof Error ? error.message : String(error),
+  }));
+}
 
 export function competitionLabel(value: string | null): string {
   const name = String(value ?? "").toLowerCase();
@@ -17,29 +35,8 @@ export function competitionLabel(value: string | null): string {
   return "TENNIS";
 }
 
-// Betclic ingestion is fail-closed. A partial-name fallback is permitted only
-// when the already-resolved opponent, tournament and scheduled start identify
-// one unique canonical event participant.
-async function resolvePlayer(
-  client: Client,
-  name: string,
-  sourceContext: Row,
-  opponentId: string | null,
-  recordReview = true,
-): Promise<string | null> {
-  return tryResolveCanonicalPlayer(client, {
-    name,
-    provider: "betclic",
-    sourceContext,
-    createIfMissing: false,
-    contextualOpponentId: opponentId,
-    scheduledAt: sourceContext.betclic_scheduled_at as string,
-    tournamentName: sourceContext.betclic_tournament_name as string,
-    competitionLabel: sourceContext.betclic_competition_label as string,
-    deferIdentityReview: !recordReview,
-  });
-}
-
+// Betclic ingestion is fail-closed: both complete participant phrases and the
+// Europe/Warsaw fixture date must identify one STS-seeded canonical event.
 const UPSERT_MARKETS_SQL = [
   "WITH input AS (",
   "  SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(",
@@ -102,58 +99,32 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   if (!Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
     throw new Error("Betclic fixture is not upcoming");
   }
-  // A qualifying fixture must be persisted even when the bookmaker exposes no approved markets.
-  // The shared filter is intentionally allowed to produce an empty list; the event/provider mapping
-  // below is still upserted, while the empty market batch stores no odds rows.
+  // A qualifying fixture must be persisted even when the bookmaker exposes no markets.
+  // An empty catalogue still upserts the event/provider mapping and stores no market or odds rows.
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
-const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
-  markets = filterApprovedMarkets(markets, fixtureOptions);
+  const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+
+  // Persist the complete Betclic catalogue, not only the markets currently
+  // approved for prediction. The allowlist remains an annotation: approved
+  // markets/selections are flagged, while secondary and unknown markets stay
+  // available for audit and future catalogue support.
+  const approvedMarketsById = new Map(
+    filterApprovedMarkets(markets, fixtureOptions).map((market) => [market.id, market]),
+  );
 
   const label = competitionLabel(fixture.competitionName);
-  const identityContext = {
-    ...fixture.raw,
-    betclic_scheduled_at: fixture.startDatetime,
-    betclic_tournament_name: fixture.competitionName ?? null,
-    betclic_competition_label: label,
-  };
-  let homePlayer = await resolvePlayer(client, fixture.home, {
-    ...identityContext, betclic_opponent_name: fixture.away,
-  }, null, false);
-  let awayPlayer = await resolvePlayer(client, fixture.away, {
-    ...identityContext, betclic_opponent_name: fixture.home,
-  }, homePlayer, Boolean(homePlayer));
-
-  // If the first participant did not resolve, retry it with the now-known
-  // opponent. This handles full-name / abbreviated-name variants without
-  // weakening global player matching or creating provisional identities.
-  if (!homePlayer && awayPlayer) {
-    homePlayer = await resolvePlayer(client, fixture.home, {
-      ...identityContext, betclic_opponent_name: fixture.away,
-    }, awayPlayer, true);
-  }
-  if (!homePlayer && !awayPlayer) {
-    await resolvePlayer(client, fixture.home, {
-      ...identityContext, betclic_opponent_name: fixture.away,
-    }, null, true);
-    await resolvePlayer(client, fixture.away, {
-      ...identityContext, betclic_opponent_name: fixture.home,
-    }, null, true);
-  }
-  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("Betclic fixture resolves to the same canonical player twice");
-  const playerA = homePlayer;
-  const playerB = awayPlayer;
-
-
-  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+  const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
     provider: "betclic",
     providerEventId: String(fixture.id),
-    playerIds: [playerA, playerB],
-    playerNames: [fixture.home, fixture.away],
+    participantNames: [fixture.home, fixture.away],
     scheduledAt,
-    tournamentName: fixture.competitionName ?? null,
-    competitionLabel: label ?? null,
-    sourcePayload: { fixture_name: fixture.name ?? null },
+    tournamentName: null,
+    competitionLabel: label,
   });
+  if (!contextualEvent) {
+    throw new Error("canonical_event_pair_phrase_not_found: Betclic fixture does not match one STS event by date and both player phrases");
+  }
+  const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
@@ -197,10 +168,12 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   for (const market of markets) {
     const marketId = marketIds.get(market.id);
     if (!marketId) throw new Error("Betclic market upsert did not return id for " + market.id);
+    const approvedMarket = approvedMarketsById.get(market.id);
+    const approvedOutcomeIds = new Set((approvedMarket?.outcomes ?? []).map((outcome) => outcome.id));
     for (const outcome of market.outcomes) {
       outcomeRows.push({
         market_id: marketId,
-        approved_selection: true,
+        approved_selection: approvedOutcomeIds.has(outcome.id),
         provider_outcome_id: outcome.id,
         outcome_name: outcome.name,
         odds: outcome.odds !== null && outcome.odds > 1 ? outcome.odds : null,
@@ -225,7 +198,12 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     market_diagnostics: marketDiagnostics,
 
     markets_saved: marketRows.length,
+    approved_markets_saved: marketRows.filter((market) => market.approved_market_kind !== null).length,
+    unapproved_markets_saved: marketRows.filter((market) => market.approved_market_kind === null).length,
+    line_markets_saved: marketRows.filter((market) => market.specifiers?.line !== undefined && market.specifiers?.line !== null).length,
     outcomes_saved: uniqueOutcomes.length,
+    approved_outcomes_saved: uniqueOutcomes.filter((outcome) => outcome.approved_selection === true).length,
+    unapproved_outcomes_saved: uniqueOutcomes.filter((outcome) => outcome.approved_selection !== true).length,
     odds_changed: Number(history.rowCount ?? 0),
   };
 }
@@ -239,9 +217,17 @@ export async function syncFixtures(
   const results: Row[] = [];
   for (const item of fixtures) {
     if (lockKey) {
-      const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, item.fixture, item.markets, options));
-      if (!locked.locked) throw new Error("sync_lock_busy");
-      results.push(locked.value as Row);
+      try {
+        const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, item.fixture, item.markets, options));
+        if (!locked.locked) throw new Error("sync_lock_busy");
+        results.push(locked.value as Row);
+      } catch (error) {
+        if (isCanonicalPairUnmatched(error)) {
+          logCanonicalPairUnmatched("betclic", item.fixture.id, error);
+          continue;
+        }
+        throw error;
+      }
       continue;
     }
     await client.query("BEGIN");
@@ -250,6 +236,10 @@ export async function syncFixtures(
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
+      if (isCanonicalPairUnmatched(error)) {
+        logCanonicalPairUnmatched("betclic", item.fixture.id, error);
+        continue;
+      }
       throw error;
     }
   }

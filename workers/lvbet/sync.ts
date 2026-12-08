@@ -1,16 +1,28 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { normalizeName, type LvbetFixture, type LvbetMarket } from "./normalization";
 
 type Row = Record<string, any>;
 
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
-  return tryResolveCanonicalPlayer(client, {
-    name, provider: "lvbet", sourceContext,
-  });
+function isCanonicalPairUnmatched(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return [
+    "canonical_event_pair_phrase_not_found",
+    "canonical_event_name_context_ambiguous",
+    "canonical_event_name_context_provider_collision",
+    "provider_event_identity_conflict",
+  ].some(prefix => message.startsWith(prefix));
+}
+
+function logCanonicalPairUnmatched(provider: string, providerEventId: string, error: unknown): void {
+  console.warn(JSON.stringify({
+    event: "canonical_event_unmatched",
+    provider,
+    provider_event_id: String(providerEventId),
+    reason: error instanceof Error ? error.message : String(error),
+  }));
 }
 
 export async function syncFixture(
@@ -29,25 +41,18 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("LVBet fixture has invalid date");
 
-  const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
-  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("LVBet fixture resolves to the same canonical player twice");
-  const playerA = homePlayer;
-  const playerB = awayPlayer;
-  const categoryName = fixture.categoryId ? groupNames.get(fixture.categoryId) ?? null : null;
-  const tournamentName = fixture.tournamentId ? groupNames.get(fixture.tournamentId) ?? null : null;
-
-
-  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+  const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
     provider: "lvbet",
     providerEventId: String(fixture.id),
-    playerIds: [playerA, playerB],
-    playerNames: [fixture.home, fixture.away],
+    participantNames: [fixture.home, fixture.away],
     scheduledAt,
-    tournamentName: tournamentName ?? null,
-    competitionLabel: categoryName ?? null,
-    sourcePayload: { fixture_name: fixture.name ?? null },
+    tournamentName: null,
+    competitionLabel: null,
   });
+  if (!contextualEvent) {
+    throw new Error("canonical_event_pair_phrase_not_found: LVBet fixture does not match one STS event by date and both player phrases");
+  }
+  const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
@@ -64,6 +69,8 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const providerEventId = String(providerEvent.rows[0].id);
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
 
+  const categoryName = fixture.categoryId ? groupNames.get(fixture.categoryId) ?? null : null;
+  const tournamentName = fixture.tournamentId ? groupNames.get(fixture.tournamentId) ?? null : null;
   await client.query(
     `UPDATE tennis_events SET tournament_name=COALESCE($1,tournament_name),
      competition_label=COALESCE($2,competition_label),
@@ -146,9 +153,17 @@ export async function syncFixtures(
   const results: Row[] = [];
   for (const fixture of fixtures) {
     if (lockKey) {
-      const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, fixture, marketsByFixture.get(fixture.id) ?? [], groupNames, options));
-      if (!locked.locked) throw new Error("sync_lock_busy");
-      results.push(locked.value as Row);
+      try {
+        const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, fixture, marketsByFixture.get(fixture.id) ?? [], groupNames, options));
+        if (!locked.locked) throw new Error("sync_lock_busy");
+        results.push(locked.value as Row);
+      } catch (error) {
+        if (isCanonicalPairUnmatched(error)) {
+          logCanonicalPairUnmatched("lvbet", fixture.id, error);
+          continue;
+        }
+        throw error;
+      }
       continue;
     }
     await client.query("BEGIN");
@@ -157,6 +172,10 @@ export async function syncFixtures(
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
+      if (isCanonicalPairUnmatched(error)) {
+        logCanonicalPairUnmatched("lvbet", fixture.id, error);
+        continue;
+      }
       throw error;
     }
   }

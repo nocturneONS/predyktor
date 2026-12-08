@@ -1,9 +1,6 @@
 import { Client } from "pg";
-import { selectUniqueCanonicalEventId } from "./mapping";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
-import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
-// Shared market catalogue recognizes Polish winner labels even when Betfan appends its numeric game type.
-import { classifyApprovedMarket, emptyMarketCatalogueSummary, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
+import { syncFixtures, type BetfanSyncRow } from "./sync";
+import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -324,180 +321,22 @@ async function databaseHealth(env: Env) {
 
 async function persistCatalog(env: Env, rows: any[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-  const marketOptions = marketCatalogueOptionsFromEnv(env);
-  const stats = { events_saved: 0, markets_saved: 0, outcomes_saved: 0, current_odds_saved: 0, odds_history_rows: 0, started_prices_cleared: 0, canonical_events_matched: 0, canonical_events_unmatched: 0, canonical_events_ambiguous: 0, canonical_mapping_conflicts: 0, market_diagnostics: emptyMarketCatalogueSummary(marketOptions) };
   try {
     await client.connect();
-    for (const row of rows) {
-        console.log(JSON.stringify({ event: "betfan_catalog_event_persist_started", event_id: row.eventId, market_count: Array.isArray(row.event?.games) ? row.event.games.length : 0 }));
-        await client.query("BEGIN");
-        try {
-          await client.query("SELECT pg_advisory_xact_lock(20261203, 1)");
-          const event = row.event;
-          const eventName = event.eventName ?? row.names.join(" - ");
-          const tournament = row.tournament ?? row.location;
-          const eventMarketOptions = marketCatalogueOptionsForFixture(marketOptions, event);
-          const normalizedGames = (Array.isArray(event.games) ? event.games : []).map((game: any) => ({
-            source: game,
-            name: game.gameName,
-            marketTypeName: game.gameType == null ? null : String(game.gameType),
-            specifiers: { line: game.argument ?? null },
-            outcomes: (Array.isArray(game.outcomes) ? game.outcomes : []).map((outcome: any) => ({
-              source: outcome,
-              name: outcome.outcomeName,
-              odds: outcome.outcomeOdds,
-            })),
-          }));
-          stats.market_diagnostics = mergeMarketCatalogueSummaries([
-            stats.market_diagnostics,
-            summarizeMarketCatalogue(normalizedGames, eventMarketOptions),
-          ]);
-          const approvedGames = filterApprovedMarkets(normalizedGames, eventMarketOptions) as Array<any>;
-          const eventPayload = eventPayloadWithoutMarkets(event);
-          await client.query(
-            `INSERT INTO betfan_catalog_events
-             (event_id,category_id,event_name,event_start,event_date,participants,team1,team2,tournament_name,location,raw_payload,first_seen_at,last_seen_at)
-             VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11::jsonb,now(),now())
-             ON CONFLICT(event_id) DO UPDATE SET category_id=EXCLUDED.category_id,event_name=EXCLUDED.event_name,
-             event_start=EXCLUDED.event_start,event_date=EXCLUDED.event_date,participants=EXCLUDED.participants,
-             team1=EXCLUDED.team1,team2=EXCLUDED.team2,tournament_name=COALESCE(EXCLUDED.tournament_name,betfan_catalog_events.tournament_name),
-             location=COALESCE(EXCLUDED.location,betfan_catalog_events.location),raw_payload=EXCLUDED.raw_payload,last_seen_at=now()`,
-            [row.eventId,row.categoryId,eventName,row.start,row.eventDate,JSON.stringify(row.names),row.names[0],row.names[1],tournament,row.location,JSON.stringify(eventPayload)],
-          );
-          stats.events_saved++;
-          await client.query("UPDATE betfan_catalog_markets SET approved_market_kind=NULL WHERE event_id=$1", [row.eventId]);
-          await client.query("UPDATE betfan_catalog_outcomes SET approved_selection=false WHERE event_id=$1", [row.eventId]);
-          for (const approved of approvedGames) {
-            const selectedOutcomes = (Array.isArray(approved.outcomes) ? approved.outcomes : []).map((item: any) => item.source).filter(Boolean);
-            const game = { ...approved.source, outcomes: selectedOutcomes };
-            const gameId = Number(game.gameId);
-            if (!Number.isSafeInteger(gameId) || gameId <= 0) continue;
-            await client.query(
-              `INSERT INTO betfan_catalog_markets(game_id,event_id,game_name,game_type,argument,market_status,approved_market_kind,raw_payload,updated_at)
-               VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,now())
-               ON CONFLICT(game_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_name=EXCLUDED.game_name,
-               game_type=EXCLUDED.game_type,argument=EXCLUDED.argument,market_status=EXCLUDED.market_status,
-               approved_market_kind=EXCLUDED.approved_market_kind,raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
-              [gameId,row.eventId,game.gameName ?? null,game.gameType == null ? null : String(game.gameType),
-               game.argument == null ? null : String(game.argument),game.status == null ? null : String(game.status),
-               classifyApprovedMarket(approved, eventMarketOptions),JSON.stringify(game)],
-            );
-            stats.markets_saved++;
-            for (const outcome of selectedOutcomes) {
-              const outcomeId = Number(outcome.outcomeId);
-              if (!Number.isSafeInteger(outcomeId) || outcomeId <= 0) continue;
-              const odds = normalizeOdds(outcome.outcomeOdds);
-              await client.query(
-                `INSERT INTO betfan_catalog_outcomes(outcome_id,event_id,game_id,approved_selection,outcome_name,outcome_status,raw_payload,updated_at)
-                 VALUES($1,$2,$3,true,$4,$5,$6::jsonb,now())
-                 ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
-                 approved_selection=true,outcome_name=EXCLUDED.outcome_name,outcome_status=EXCLUDED.outcome_status,
-                 raw_payload=EXCLUDED.raw_payload,updated_at=now()`,
-                [outcomeId,row.eventId,gameId,String(outcome.outcomeName ?? ""),outcome.status == null ? null : String(outcome.status),JSON.stringify(outcome)],
-              );
-              stats.outcomes_saved++;
-              if (odds !== null) {
-                const previousCurrent = await client.query(
-                  "SELECT odds FROM betfan_catalog_odds_current WHERE outcome_id=$1",
-                  [outcomeId],
-                );
-                const previousOdds = previousCurrent.rowCount && previousCurrent.rows[0].odds != null
-                  ? Number(previousCurrent.rows[0].odds) : null;
-                const recordHistory = shouldRecordOddsHistory(previousOdds, odds);
-                await client.query(
-                  `INSERT INTO betfan_catalog_odds_current(outcome_id,event_id,game_id,odds,observed_at,last_seen_at)
-                   VALUES($1,$2,$3,$4,now(),now())
-                   ON CONFLICT(outcome_id) DO UPDATE SET event_id=EXCLUDED.event_id,game_id=EXCLUDED.game_id,
-                   odds=EXCLUDED.odds,
-                   observed_at=CASE WHEN betfan_catalog_odds_current.odds IS DISTINCT FROM EXCLUDED.odds
-                     THEN now() ELSE betfan_catalog_odds_current.observed_at END,
-                   last_seen_at=now()`,
-                  [outcomeId,row.eventId,gameId,odds],
-                );
-                if (recordHistory) {
-                  await client.query(
-                    "INSERT INTO betfan_catalog_odds_history(outcome_id,event_id,game_id,odds,observed_at) SELECT $1,$2,$3,$4,now() WHERE NOT EXISTS (SELECT 1 FROM betfan_catalog_odds_history WHERE outcome_id=$1)",
-                    [outcomeId,row.eventId,gameId,odds],
-                  );
-                  stats.odds_history_rows++;
-                }
-                stats.current_odds_saved++;
-              } else {
-                await client.query("DELETE FROM betfan_catalog_odds_current WHERE outcome_id=$1", [outcomeId]);
-              }
-            }
-          }
-
-          // Link BETFAN to the shared canonical event registry. This provider is
-          // lookup-only: it may reuse an existing event (including safe one-player
-          // inference), but must never create a new canonical event or player.
-          const names = Array.isArray(row.names) ? row.names.map((name: unknown) => String(name ?? "").trim()) : [];
-          if (names.length === 2 && row.start instanceof Date && !Number.isNaN(row.start.getTime())) {
-            try {
-              const playerA = await tryResolveCanonicalPlayer(client, {
-                name: names[0], provider: "betfan", createIfMissing: false,
-                sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
-              });
-              const playerB = await tryResolveCanonicalPlayer(client, {
-                name: names[1], provider: "betfan", createIfMissing: false,
-                sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
-              });
-              if (!playerA && !playerB) {
-                stats.canonical_events_unmatched++;
-              } else if (playerA && playerB && playerA === playerB) {
-                stats.canonical_events_unmatched++;
-              } else {
-                const categoryLabel = CATEGORIES.find((item) => item.id === Number(row.categoryId))?.name ?? null;
-                const resolved = await resolveOrCreateCanonicalEvent(client, {
-                  provider: "betfan",
-                  providerEventId: String(row.eventId),
-                  playerIds: [playerA, playerB],
-                  playerNames: [names[0] ?? null, names[1] ?? null],
-                  scheduledAt: row.start,
-                  tournamentName: row.tournament ?? row.location ?? null,
-                  competitionLabel: categoryLabel,
-                  sourcePayload: {
-                    event_name: row.event?.eventName ?? names.join(" - "),
-                    category_id: row.categoryId,
-                  },
-                  allowCreate: false,
-                });
-                const linked = await client.query(
-                  `INSERT INTO tennis_event_provider_ids
-                   (event_id,provider,provider_event_id,provider_category_id,mapping_method,confidence,is_verified,raw_payload,first_seen_at,last_seen_at)
-                   VALUES($1,'betfan',$2,$3,$4,0.900,FALSE,$5::jsonb,now(),now())
-                   ON CONFLICT(provider,provider_event_id) DO UPDATE
-                     SET last_seen_at=now()
-                     WHERE tennis_event_provider_ids.event_id=EXCLUDED.event_id
-                   RETURNING event_id`,
-                  [resolved.eventId, String(row.eventId), String(row.categoryId), resolved.method,
-                    JSON.stringify({ event_name: row.event?.eventName ?? names.join(" - "), tournament: row.tournament ?? row.location ?? null })],
-                );
-                if (linked.rowCount === 1) stats.canonical_events_matched++;
-                else stats.canonical_mapping_conflicts++;
-              }
-            } catch (identityError) {
-              const message = identityError instanceof Error ? identityError.message : String(identityError);
-              if (message.includes("canonical_event_ambiguous")) stats.canonical_events_ambiguous++;
-              else if (message.includes("provider_event_identity_conflict")) stats.canonical_mapping_conflicts++;
-              else stats.canonical_events_unmatched++;
-              console.log(JSON.stringify({
-                event: "betfan_canonical_event_unmatched",
-                betfan_event_id: String(row.eventId),
-                reason: message,
-              }));
-            }
-          } else {
-            stats.canonical_events_unmatched++;
-          }
-          await client.query("COMMIT");
-        } catch (error) {
-          await client.query("ROLLBACK");
-          throw error;
-        }
-    }
-    return stats;
-  } finally { await client.end(); }
+    const fixtures: BetfanSyncRow[] = rows.map((row) => ({
+      eventId: row.eventId,
+      categoryId: row.categoryId,
+      categoryName: CATEGORIES.find((item) => item.id === Number(row.categoryId))?.name ?? null,
+      names: row.names as [string, string],
+      start: row.start,
+      tournament: row.tournament ?? null,
+      location: row.location ?? null,
+      event: row.event ?? {},
+    }));
+    return await syncFixtures(client, fixtures, marketCatalogueOptionsFromEnv(env));
+  } finally {
+    await client.end();
+  }
 }
 
 function authorized(request: Request, env: Env): boolean {
@@ -513,7 +352,7 @@ export async function run(env: Env, write: boolean) {
     events_discovered: discovered.events.length,
     categories: discovered.stats,
     database_write: write,
-    source_of_truth: "betfan_catalog_*",
+    source_of_truth: "tennis_event_*",
     prediction_tables_touched: false,
   };
   if (!write) return { ...totals, preview: detailed.details.map((row) => ({
@@ -589,11 +428,11 @@ export default {
         return json({
           service: "predyktor-betfan-ingest",
           mode: "write",
-          scope: "catalog_only",
+          scope: "shared_provider_schema",
           source_of_truth: "betfan_catalog_*",
           batch: { requested: events.length, detailed: detailed.details.length },
           detail_fetch: detailed.stats,
-          catalog_persistence: saved,
+          shared_persistence: saved,
           api_errors: detailed.stats.failed + detailed.stats.missing_event,
           prediction_tables_touched: false,
           elapsed_ms: Date.now() - started,

@@ -1,15 +1,19 @@
 import type { Client } from "pg";
 import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
+import { normalizePlayerIdentityName, tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
 type Row = Record<string, any>;
 
 async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
+  const tokens = normalizeName(name).split(" ").filter(Boolean);
+  if (tokens.length < 2 || tokens.some(token => token.length === 1)) {
+    throw new Error("STS canonical player names must contain at least two complete name tokens");
+  }
   return tryResolveCanonicalPlayer(client, {
-    name, provider: "sts", sourceContext, createIfMissing: false,
+    name, provider: "sts", sourceContext, createIfMissing: true,
   });
 }
 
@@ -82,8 +86,18 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("STS fixture has invalid date");
 
   // Resolve participants first; an external ID cannot override a different player pair.
+  // STS is the first provider in every collection cycle and owns the canonical
+  // display spelling. Full STS names may create the initial player registry rows.
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
   const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
+  if (!homePlayer || !awayPlayer) throw new Error("STS must resolve/create both full canonical player names");
+  if (homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
+  for (const [playerId, displayName] of [[homePlayer, fixture.home], [awayPlayer, fixture.away]] as const) {
+    await client.query(
+      "UPDATE tennis_players SET display_name=$2,normalized_name=$3,updated_at=now() WHERE id=$1",
+      [playerId, displayName, normalizePlayerIdentityName(displayName)],
+    );
+  }
   const externalEventId = String(fixture.raw?.sid ?? "").trim();
   const externalEvent = externalEventId
     ? await resolveCanonicalEventByExternalId(client, {

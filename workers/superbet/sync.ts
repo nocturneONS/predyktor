@@ -1,22 +1,28 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId } from "../shared/canonical-event-db";
+import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
 
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
-  return tryResolveCanonicalPlayer(client, {
-    name,
-    provider: "superbet",
-    providerName: name,
-    sourceContext,
-    // Existing aliases and canonical names are reused. Unknown names are registered
-    // once and their Superbet spelling is stored as a provider-specific alias.
-    createIfMissing: true,
-  });
+function isCanonicalPairUnmatched(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return [
+    "canonical_event_pair_phrase_not_found",
+    "canonical_event_name_context_ambiguous",
+    "canonical_event_name_context_provider_collision",
+    "provider_event_identity_conflict",
+  ].some(prefix => message.startsWith(prefix));
+}
+
+function logCanonicalPairUnmatched(provider: string, providerEventId: string, error: unknown): void {
+  console.warn(JSON.stringify({
+    event: "canonical_event_unmatched",
+    provider,
+    provider_event_id: String(providerEventId),
+    reason: error instanceof Error ? error.message : String(error),
+  }));
 }
 
 const UPSERT_MARKETS_SQL = [
@@ -87,35 +93,20 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("Superbet fixture has invalid date");
 
-  // Resolve the incoming names first. External event IDs may be duplicated or
-  // mispublished across providers and must never override a conflicting player pair.
-  const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
-  const externalEventId = String(fixture.raw?.betradar_id ?? "").trim();
-  const externalEvent = externalEventId
-    ? await resolveCanonicalEventByExternalId(client, {
-        provider: "superbet",
-        providerEventId: String(fixture.id),
-        externalEventId,
-        scheduledAt,
-        playerIds: [homePlayer, awayPlayer],
-      })
-    : null;
-  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("Superbet fixture resolves to the same canonical player twice");
-  const playerA = homePlayer;
-  const playerB = awayPlayer;
-
-
-  const resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
+  // No other bookmaker may seed a canonical event or player. Superbet must
+  // match the date and both full-word participant phrases to an STS event.
+  const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
     provider: "superbet",
     providerEventId: String(fixture.id),
-    playerIds: [playerA, playerB],
-    playerNames: [fixture.home, fixture.away],
+    participantNames: [fixture.home, fixture.away],
     scheduledAt,
-    tournamentName: fixture.tournamentName ?? null,
-    competitionLabel: fixture.categoryName ?? null,
-    sourcePayload: { fixture_name: fixture.name ?? null },
+    tournamentName: null,
+    competitionLabel: null,
   });
+  if (!contextualEvent) {
+    throw new Error("canonical_event_pair_phrase_not_found: Superbet fixture does not match one STS event by date and both player phrases");
+  }
+  const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
@@ -202,9 +193,17 @@ export async function syncFixtures(
   const results: Row[] = [];
   for (const item of fixtures) {
     if (lockKey) {
-      const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, item.fixture, item.markets, options));
-      if (!locked.locked) throw new Error("sync_lock_busy");
-      results.push(locked.value as Row);
+      try {
+        const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, item.fixture, item.markets, options));
+        if (!locked.locked) throw new Error("sync_lock_busy");
+        results.push(locked.value as Row);
+      } catch (error) {
+        if (isCanonicalPairUnmatched(error)) {
+          logCanonicalPairUnmatched("superbet", item.fixture.id, error);
+          continue;
+        }
+        throw error;
+      }
       continue;
     }
     await client.query("BEGIN");
@@ -213,6 +212,10 @@ export async function syncFixtures(
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
+      if (isCanonicalPairUnmatched(error)) {
+        logCanonicalPairUnmatched("superbet", item.fixture.id, error);
+        continue;
+      }
       throw error;
     }
   }

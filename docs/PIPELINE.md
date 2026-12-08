@@ -37,11 +37,18 @@ Oba outcome'y muszą być zatwierdzone, dostępne i mieć zapisany pierwszy snap
 - Kolejne aktualizacje `current odds` nie uruchamiają modelu i nie nadpisują pierwszej predykcji. Mogą być odczytywane przez strategie i frontend.
 - Wybrany bukmacher, ID rynku, ID obu outcome'ów, kursy otwarcia i czas pierwszego kompletnego zapisu są zachowywane w `predictions.source_payload`.
 
-## Tożsamość zawodników
+## Tożsamość zawodników i meczów w Odds ingestion
 
-- Nazwy zawodników muszą być pełne: imię i nazwisko, bez inicjałów i skrótów.
-- Kanoniczne nazwy z `tennis_players` są dopasowywane dokładnie do nazw w archiwach CSV.
-- Nie stosujemy fuzzy matchingu ani automatycznego rozwijania inicjałów. Brak jednoznacznego dopasowania oznacza pominięcie wydarzenia.
+- STS jest pierwszym dostawcą w każdym cyklu orkiestratora. Jego pełne nazwy zawodników tworzą/aktualizują kanoniczne rekordy `tennis_players` i nazwy referencyjne meczów w `tennis_events`.
+- Dostawcy są wykonywani sekwencyjnie: STS → eFortuna → LVBet → Superbet → BETFAN → Betclic. Następny provider startuje dopiero po zakończeniu poprzedniego Workera.
+- Dopasowanie meczu wymaga tej samej daty kalendarzowej w strefie `Europe/Warsaw` oraz co najmniej jednej wspólnej pełnej frazy w nazwie każdego z dwóch zawodników.
+- Fraza musi być pełnym słowem zawierającym co najmniej dwie litery; słowo zakończone kropką traktujemy jako skrót i odrzucamy (np. `C.`, `H.`, `Alc.`). Wielkość liter, diakrytyki i interpunkcja separatorów są normalizowane.
+- Myślnik wewnątrz podwójnego nazwiska jest dozwolony: `Moutet-Carreno` może odpowiadać `Moutet Carreno`.
+- Kolejność zawodników nie ma znaczenia. Obie nazwy muszą niezależnie pasować do dwóch różnych zawodników tego samego meczu.
+- Nie wymagamy zgodności godziny rozpoczęcia ani nazwy turnieju. Te pola nie są kryteriami tożsamości meczu.
+- Dopasowanie musi wskazać dokładnie jeden kanoniczny mecz. Brak wyniku lub więcej niż jeden kandydat oznacza pominięcie danego fixture i zapis diagnostyczny; nie może zatrzymać ingestu pozostałych poprawnych meczów tego bukmachera.
+- Dopasowanie nie tworzy globalnych aliasów z krótkich nazw dostawcy. Potwierdzone powiązanie bukmachera zapisujemy w `tennis_event_provider_ids`; nazwy źródłowe pozostają w danych dostawcy.
+- STS jest źródłem referencyjnym tylko dla katalogu kursowego. Nie zmieniamy identyfikatorów UUID ani historycznych powiązań bez kontrolowanej migracji.
 - Challenger używa uniwersum zawodników ATP i modelu ATP; WTA 125 używa modelu WTA.
 
 ## Główny pipeline

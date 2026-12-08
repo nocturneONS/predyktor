@@ -1,0 +1,50 @@
+/**
+ * Strict participant-name evidence for bookmaker fixture matching.
+ *
+ * A valid phrase is a complete alphanumeric word (or a hyphenated compound)
+ * longer than one character. Initials such as "C." and "H." are discarded.
+ * Token order is irrelevant; a hyphenated compound also matches the same
+ * adjacent words written with a space.
+ */
+function phraseKeys(value: unknown): Set<string> {
+  const normalized = String(value ?? "")
+    .replace(/[ßẞ]/g, "ss").replace(/[æÆ]/g, "ae").replace(/[œŒ]/g, "oe")
+    .replace(/[øØ]/g, "o").replace(/[łŁ]/g, "l").replace(/[đĐ]/g, "d")
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const tokens: string[] = [];
+  for (const match of normalized.matchAll(/[a-z]+(?:-[a-z]+)*/g)) {
+    const token = match[0];
+    const end = (match.index ?? 0) + token.length;
+    // A dot immediately after a token marks an abbreviation (e.g. "Alc.",
+    // "C.", or "G."); it must never be treated as a full-word phrase.
+    if (normalized[end] === ".") continue;
+    if (token.replace(/-/g, "").length > 1) tokens.push(token);
+  }
+  const keys = new Set(tokens);
+  for (let index = 0; index < tokens.length - 1; index++) {
+    keys.add(tokens[index] + "-" + tokens[index + 1]);
+  }
+  return keys;
+}
+
+export function participantHasSharedNamePhrase(observed: unknown, canonical: unknown): boolean {
+  const observedPhrases = phraseKeys(observed);
+  const canonicalPhrases = phraseKeys(canonical);
+  for (const phrase of observedPhrases) {
+    if (canonicalPhrases.has(phrase)) return true;
+  }
+  return false;
+}
+
+export function participantPairMatchesByNamePhrases(
+  observed: readonly [unknown, unknown],
+  canonical: readonly [unknown, unknown],
+): boolean {
+  return (
+    participantHasSharedNamePhrase(observed[0], canonical[0]) &&
+    participantHasSharedNamePhrase(observed[1], canonical[1])
+  ) || (
+    participantHasSharedNamePhrase(observed[0], canonical[1]) &&
+    participantHasSharedNamePhrase(observed[1], canonical[0])
+  );
+}
