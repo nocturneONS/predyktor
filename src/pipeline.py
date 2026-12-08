@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 
 from src.strategy_ledger import export_strategy_data
 from src.neon_events import create_predictions_from_neondb
+from src.settlement import settle_predictions
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
@@ -592,16 +593,18 @@ def parse_kickoff(value: object) -> datetime | None:
 
 
 def should_delete_prediction(row: dict, now: datetime | None = None) -> bool:
-    """Void records are disposable immediately; every other non-regular row expires at 72h."""
-    if row.get("status") == "void":
-        return True
+    """Keep unsettled fixtures for a 14-day official-results backfill and voids for 30 days."""
     kickoff = parse_kickoff(row.get("kickoff_utc"))
     if kickoff is None:
         return False
     current = now or utc_now()
     if current.tzinfo is None:
         current = current.replace(tzinfo=timezone.utc)
-    return kickoff < current.astimezone(timezone.utc) - timedelta(hours=72) and not is_regular_completed_prediction(row)
+    current = current.astimezone(timezone.utc)
+    kickoff = kickoff.astimezone(timezone.utc) if kickoff.tzinfo else kickoff.replace(tzinfo=timezone.utc)
+    if row.get("status") == "void":
+        return kickoff < current - timedelta(days=30)
+    return kickoff < current - timedelta(days=14) and not is_regular_completed_prediction(row)
 
 
 def is_void_result(result: dict, score_raw: object = "") -> bool:
@@ -644,17 +647,18 @@ def is_completed_match_score(score_a: object, score_b: object, best_of: object =
 
 
 def cleanup_expired_predictions(conn) -> dict[str, int]:
-    """Delete void fixtures immediately and all non-regular fixtures after 72h.
+    """Retain unresolved fixtures for 14 days and void classifications for 30 days.
 
-    Historical settled predictions remain available; unresolved fixtures expire after 72 hours.
+    Historical settled predictions remain available; unresolved fixtures expire after 14 days.
     """
     with conn.cursor() as cur:
         cur.execute(
             """SELECT p.id
                FROM predictions p
-               WHERE p.status='void'
+               WHERE (p.status='void' AND p.kickoff_utc < now() - interval '30 days')
                   OR (
-                    p.kickoff_utc < now() - interval '72 hours'
+                    p.status <> 'void'
+                    AND p.kickoff_utc < now() - interval '14 days'
                     AND NOT (
                       p.status='settled'
                       AND p.result_type='regular'
@@ -683,7 +687,7 @@ def cleanup_expired_predictions(conn) -> dict[str, int]:
         deleted = max(0, cur.rowcount)
     conn.commit()
     LOG.info(
-        "Prediction cleanup: deleted=%d (non-regular fixtures expire after 72h)",
+        "Prediction cleanup: deleted=%d (unresolved expire after 14d; void after 30d)",
         deleted,
     )
     return {"expired_deleted": deleted}
@@ -696,7 +700,7 @@ def brier(rows: list[dict], probability_key: str, outcome_key: str) -> float | N
 
 
 def summarize(rows: list[dict]) -> dict:
-    regular = [r for r in rows if r.get("result_type") == "regular" and r.get("winner_side") in ("A", "B") and is_completed_bo3_score(r.get("set_score_a"), r.get("set_score_b"))]
+    regular = [r for r in rows if r.get("result_type") == "regular" and r.get("winner_side") in ("A", "B") and is_completed_match_score(r.get("set_score_a"), r.get("set_score_b"), r.get("best_of", 3))]
     result: dict = {}
     for name, tour_rows in [("overall", regular)] + [(tour, [r for r in regular if r["tour"] == tour]) for tour in ("ATP", "WTA", "CHALLENGER")]:
         n = len(tour_rows)
@@ -734,7 +738,7 @@ def build_match_intelligence(rows: list[dict]) -> dict:
         and r.get("winner_side") in ("A", "B")
         and r.get("set_score_a") is not None
         and r.get("set_score_b") is not None
-        and is_completed_bo3_score(r.get("set_score_a"), r.get("set_score_b"))
+        and is_completed_match_score(r.get("set_score_a"), r.get("set_score_b"), r.get("best_of", 3))
     ]
 
     def bucket(items: list[dict]) -> dict:
@@ -944,12 +948,14 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     settled = [r for r in rows if r["status"] == "settled"]
     pending = [r for r in rows if r["status"] == "pending"]
     unresolved = [r for r in rows if r["status"] == "unresolved"]
+    void_rows = [r for r in rows if r["status"] == "void"]
+    unsettled_all = unresolved + void_rows
     for row in rows:
         if row.get("set_score_a") is not None and row.get("set_score_b") is not None:
             row["outcome_a"] = 1.0 if row.get("winner_side") == "A" else 0.0
     stats = summarize(settled)
     match_intelligence = build_match_intelligence(settled)
-    reason_counts = Counter(r.get("settlement_reason") or "awaiting_result" for r in unresolved)
+    reason_counts = Counter(r.get("settlement_reason") or "awaiting_result" for r in unsettled_all)
     def iso(value):
         return value.isoformat() if hasattr(value, "isoformat") else value
     def clean(row):
@@ -959,7 +965,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         item["first_odds_observed_at"] = source.get("first_odds_observed_at")
         return item
     unsettled_rows = []
-    for row in unresolved:
+    for row in unsettled_all:
         item = clean(row)
         item["hours_since_kickoff"] = round((utc_now() - row["kickoff_utc"]).total_seconds() / 3600, 1)
         unsettled_rows.append(item)
@@ -979,12 +985,12 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "generated_at": generated, "total_predictions": total, "pending_count": len(pending),
         "overall": stats["overall"], "by_tour": {k: stats[k] for k in ("ATP", "WTA", "CHALLENGER")},
         "match_intelligence": match_intelligence,
-        "unsettled": {"count": len(unresolved), "by_reason": dict(reason_counts)},
+        "unsettled": {"count": len(unsettled_all), "by_reason": dict(reason_counts)},
     }
     payloads = {
         "predictions.json": {"generated_at": generated, "predictions": pending_rows},
         "stats.json": stats_payload,
-        "unsettled.json": {"generated_at": generated, "count": len(unresolved), "by_reason": dict(reason_counts), "predictions": unsettled_rows},
+        "unsettled.json": {"generated_at": generated, "count": len(unsettled_all), "by_reason": dict(reason_counts), "predictions": unsettled_rows},
         "settled.json": {"generated_at": generated, "count": len(settled), "matches": settled_rows},
         "strategies.json": strategy_payload,
     }
@@ -996,7 +1002,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "total": total,
         "pending": len(pending),
         "settled": len(settled),
-        "unsettled": len(unresolved),
+        "unsettled": len(unsettled_all),
         "mto_alerts": len(mto_alerts),
         "strategy_picks": sum(len(items) for items in strategy_payload.get("allocations", {}).values()),
     }
@@ -1014,6 +1020,14 @@ def main() -> int:
             build_training_tables()
             indexes = {tour: build_player_index(tour) for tour in ("ATP", "WTA")}
             prediction = create_predictions(conn, indexes)
+            conn.commit()
+
+            try:
+                settlement = settle_predictions(conn)
+            except Exception as exc:
+                conn.rollback()
+                settlement = {"checked": 0, "settled": 0, "void": 0, "unresolved": 0, "error": str(exc)}
+                LOG.warning("Official result settlement failed; prediction generation continues: %s", exc)
 
             try:
                 mto_alerts = refresh_mto_alerts(conn)
@@ -1025,17 +1039,19 @@ def main() -> int:
             website = export_website_data(conn, mto_alerts)
             metrics = {
                 "prediction": prediction,
+                "settlement": settlement,
                 "cleanup": cleanup,
                 "mto": {"matched_players": len(mto_alerts)},
                 "website": website,
             }
             with conn.cursor() as cur:
+                run_status = "partial" if settlement.get("error") or settlement.get("source_errors") else "succeeded"
                 cur.execute(
-                    "UPDATE prediction_runs SET status='succeeded',finished_at=now(),metrics=%s WHERE id=%s",
-                    (Jsonb(metrics), run_id),
+                    "UPDATE prediction_runs SET status=%s,finished_at=now(),metrics=%s WHERE id=%s",
+                    (run_status, Jsonb(metrics), run_id),
                 )
             conn.commit()
-            LOG.info("Pipeline succeeded: %s", json.dumps(metrics, ensure_ascii=False))
+            LOG.info("Pipeline %s: %s", run_status, json.dumps(metrics, ensure_ascii=False))
             return 0
         except Exception as exc:
             conn.rollback()

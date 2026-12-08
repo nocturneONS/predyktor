@@ -60,10 +60,15 @@ Oba outcome'y muszą być zatwierdzone, dostępne i mieć zapisany pierwszy snap
 5. Ścisłe dopasowanie pełnych nazw zawodników do archiwów CSV.
 6. Jednorazowe wygenerowanie predykcji ATP/WTA i zapis do NeonDB.
 7. Kontrola MTO i przypisanie znaczników do aktywnych predykcji. MTO nie zmienia prawdopodobieństwa modelu.
-8. Usunięcie operacyjnych predykcji starszych niż 72 godziny, z zachowaniem wcześniej rozliczonych historycznych rekordów.
-9. Wygenerowanie strategii. Hera może korzystać z aktualnego kursu zwycięzcy z tego samego bukmachera, który został zamrożony przy predykcji. Strategia nie przełącza bukmachera.
-10. Eksport danych predykcji, historycznych metryk i strategii do JSON.
-11. Publikacja wygenerowanych danych do `predyktor-www`.
+8. Pobranie oficjalnych wyników WTA przez API oraz ATP Tour/Grand Slam i ATP Challenger z oficjalnych archiwów ATP.
+9. Dopasowanie wyniku do istniejącej predykcji wymaga tej samej daty i dokładnej pary zawodników (kolejność nie ma znaczenia); turniej jest dodatkowym kontekstem ograniczającym kandydatów. Nie rozliczamy meczów LIVE ani wyników niejednoznacznych.
+10. Zwykły, kompletny wynik końcowy otrzymuje status `settled`. Walkower i krecz są klasyfikowane osobno jako `void`; mecze przerwane, anulowane lub bez pełnego wyniku pozostają `unresolved`. Nie są wliczane do skuteczności modelu ani rynku.
+11. Błąd źródła wyników nie zatrzymuje generowania predykcji. Pipeline zapisuje status częściowy i diagnostykę w `settlement_checks`.
+12. Jeżeli aktywny turniej nie pojawił się jeszcze w archiwum ATP, jego mecze pozostają nierozliczone. Pipeline ponawia sprawdzanie w kolejnych uruchomieniach; nie próbuje zgadywać wyniku na podstawie bieżącego/live score.
+13. Usunięcie nierozliczonych predykcji starszych niż 14 dni; klasyfikacje walkowerów/kreczów pozostają przez 30 dni. Prawidłowo rozliczone historyczne rekordy są zachowywane.
+14. Wygenerowanie strategii. Hera może korzystać z aktualnego kursu zwycięzcy z tego samego bukmachera, który został zamrożony przy predykcji. Strategia nie przełącza bukmachera.
+15. Eksport danych predykcji, historycznych metryk i strategii do JSON.
+16. Publikacja wygenerowanych danych do `predyktor-www`.
 
 Plik `betfan-upcoming.json` pozostaje pustym plikiem zgodności w eksporcie statycznym. Aktualna lista fixture'ów i kursy są pobierane przez frontend z read-only Cloudflare Worker `predyktor-public-api`, który odczytuje NeonDB.
 
@@ -91,7 +96,6 @@ Sekretów dostawców kursów nie przekazujemy do głównego pipeline. Poświadcz
 - Nie pobiera fixture'ów ani kursów z MoviOdds.
 - Nie synchronizuje BETFAN ani nie dopasowuje wydarzeń BETFAN do predykcji.
 - Nie przelicza istniejącej predykcji po zmianie `current odds`.
-- Nie pobiera wyników meczów i nie rozlicza nowych predykcji.
 - Nie zapisuje stawek, progresji, bankrolla, ROI ani statystyk strategii.
 - Nie publikuje connection stringa NeonDB do przeglądarki.
 
@@ -99,4 +103,4 @@ Sekretów dostawców kursów nie przekazujemy do głównego pipeline. Poświadcz
 
 W bazie mogą pozostać wyniki rozliczone przed wyłączeniem procesu settlement. Nie będą aktualizowane o nowe wyniki. Dashboardowe statystyki i historia wyników są więc historycznym snapshotem, a nie bieżącą oceną nowych predykcji.
 
-Oczekujące predykcje starsze niż 72 godziny są usuwane. Wcześniej rozliczone, prawidłowe wyniki historyczne pozostają w bazie.
+Nierozliczone predykcje pozostają dostępne do ponownego sprawdzenia przez 14 dni, co pozwala nadrobić opóźnione wyniki lub awarię źródła. Rekordy walkowerów i kreczów są zachowywane przez 30 dni jako osobna klasyfikacja. Wcześniej rozliczone, prawidłowe wyniki historyczne pozostają w bazie.

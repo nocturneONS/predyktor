@@ -1,0 +1,202 @@
+import json
+import unittest
+from datetime import date
+from unittest.mock import patch
+
+from src.settlement import (
+    completed_score,
+    fetch_wta_results,
+    find_match_candidates,
+    normalize_name,
+    parse_atp_archive_cards,
+    parse_atp_results_page,
+    parse_score_sets,
+    parse_tournament_date_range,
+    tournament_name_matches,
+)
+
+
+class OfficialSettlementParserTests(unittest.TestCase):
+    def test_name_normalization_is_accent_and_punctuation_insensitive(self):
+        self.assertEqual(normalize_name("Łukasz Kubot"), "lukasz kubot")
+        self.assertEqual(normalize_name("Moutet-Carreno"), "moutet carreno")
+
+    def test_score_parser_counts_sets_not_tiebreak_points(self):
+        self.assertEqual(parse_score_sets("6-2 7-6(1)"), (2, 0))
+        self.assertEqual(parse_score_sets("5-7, 7-6(4), 6-4"), (2, 1))
+        self.assertIsNone(parse_score_sets("6-4, 2-1 RET"))
+
+    def test_completed_score_respects_match_format(self):
+        self.assertTrue(completed_score((2, 1), 3))
+        self.assertTrue(completed_score((3, 2), 5))
+        self.assertFalse(completed_score((2, 0), 5))
+        self.assertFalse(completed_score((1, 1), 3))
+
+    def test_exact_player_pair_allows_one_day_timezone_boundary(self):
+        prediction = {
+            "kickoff_utc": __import__("datetime").datetime(2026, 12, 7, 0, 30),
+            "player_a": "Matisse Bobichon",
+            "player_b": "Daniel Rincon",
+        }
+        official = [{
+            "match_date": date(2026, 12, 6),
+            "player_a": "Daniel Rincon",
+            "player_b": "Matisse Bobichon",
+        }]
+        self.assertEqual(len(find_match_candidates(prediction, official)), 1)
+        official.append({
+            "match_date": date(2026, 12, 8),
+            "player_a": "Daniel Rincon",
+            "player_b": "Matisse Bobichon",
+        })
+        self.assertEqual(len(find_match_candidates(prediction, official)), 2)
+
+    def test_archive_date_range_supports_same_and_cross_month_events(self):
+        same_month = parse_tournament_date_range("6 - 11 January, 2026", 2026)
+        cross_month = parse_tournament_date_range("30 December, 2025 - 4 January, 2026", 2026)
+        self.assertEqual(same_month, (date(2026, 1, 6), date(2026, 1, 11)))
+        self.assertEqual(cross_month, (date(2025, 12, 30), date(2026, 1, 4)))
+
+    def test_archive_cards_extract_results_url_and_tournament_context(self):
+        html = """
+        <div class="tournament-card">
+          <h3>Copenhagen Challenger</h3>
+          <p>Copenhagen, Denmark | 30 November, 2026 - 6 December, 2026</p>
+          <a href="/en/scores/archive/copenhagen/3179/2026/results">Results</a>
+        </div>
+        """
+        cards = parse_atp_archive_cards(html, 2026)
+        self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0]["event_id"], "3179")
+        self.assertEqual(cards[0]["date_start"], date(2026, 11, 30))
+        self.assertEqual(cards[0]["date_end"], date(2026, 12, 6))
+        self.assertTrue(tournament_name_matches("Kopenhaga", cards[0]["text"]))
+
+    def test_atp_results_page_extracts_date_players_winner_and_score(self):
+        html = """
+        <html><body>
+          <div class="match-day-heading">Sun, 06 December, 2026 Day (1)</div>
+          <div class="match">
+            <div class="match-stats">
+              <div class="stats-item">
+                <div class="player-info"><div class="name">
+                  <a href="/en/players/daniel-medvedev/mm58/overview">Daniil Medvedev</a>
+                </div></div>
+                <div class="winner"></div>
+                <div class="scores"><div class="score-item"><span>6</span></div></div>
+              </div>
+              <div class="stats-item">
+                <div class="player-info"><div class="name">
+                  <a href="/en/players/brandon-nakashima/n0ae/overview">Brandon Nakashima</a>
+                </div></div>
+                <div class="scores"><div class="score-item"><span>2</span></div></div>
+              </div>
+            </div>
+            <div class="match-footer">
+              <a href="/en/scores/stats-centre/archive/2026/339/ms100">Stats</a>
+            </div>
+            <div class="match-notes">
+              Game Set and Match Daniil Medvedev.
+              Daniil Medvedev wins the match 6-2 7-6(1).
+            </div>
+          </div>
+          <div class="match">
+            <div class="stats-item">
+              <a href="/en/players/player-one/a001/overview">Player One</a>
+              <div class="winner"></div>
+              <div class="score-item">6</div>
+            </div>
+            <div class="stats-item">
+              <a href="/en/players/player-two/a002/overview">Player Two</a>
+              <div class="score-item">4</div>
+            </div>
+            <div class="match-duration">01:20:00</div>
+          </div>
+        </body></html>
+        """
+        results = parse_atp_results_page(
+            html, "ATP", "339", 2026,
+            "https://www.atptour.com/en/scores/archive/brisbane/339/2026/results",
+        )
+        self.assertEqual(len(results), 1)
+        result = results[0]
+        self.assertEqual(result["match_date"], date(2026, 12, 6))
+        self.assertEqual(result["player_a"], "Daniil Medvedev")
+        self.assertEqual(result["player_b"], "Brandon Nakashima")
+        self.assertEqual(result["winner_side"], "A")
+        self.assertEqual((result["set_score_a"], result["set_score_b"]), (2, 0))
+        self.assertEqual(result["source_match_id"], "ATP:339:2026:ms100")
+
+    def test_atp_parser_ignores_doubles_cards(self):
+        html = """
+        <div class="match-day-heading">Sun, 06 December, 2026 Day (1)</div>
+        <div class="match">
+          <div class="stats-item">
+            <a href="/en/players/player-one/a001/overview">Player One</a>
+            <a href="/en/players/player-two/a002/overview">Player Two</a>
+          </div>
+          <div class="stats-item">
+            <a href="/en/players/player-three/a003/overview">Player Three</a>
+            <a href="/en/players/player-four/a004/overview">Player Four</a>
+          </div>
+          <div class="match-notes">Game Set and Match Player One. Player One wins the match 6-2 6-2.</div>
+        </div>
+        """
+        results = parse_atp_results_page(
+            html, "CHALLENGER", "3179", 2026,
+            "https://www.atptour.com/en/scores/archive/copenhagen/3179/2026/results",
+        )
+        self.assertEqual(results, [])
+
+    @patch("src.settlement.fetch_text")
+    def test_wta_api_uses_final_singles_and_player_order_codes(self, fetch_mock):
+        tournaments = {
+            "pageInfo": {"numPages": 1},
+            "content": [{
+                "tournamentGroup": {"id": 1118, "name": "QUITO 125"},
+                "year": 2026,
+                "title": "Quito Open - Quito, ECU",
+            }],
+        }
+        matches = {
+            "matches": [
+                {
+                    "MatchID": "LS001", "MatchState": "F", "DrawMatchType": "S",
+                    "MatchTimeStamp": "2026-12-06T15:52:28.797+00:00",
+                    "PlayerIDA": "321834", "PlayerIDB": "329457",
+                    "PlayerNameFirstA": "Ipek", "PlayerNameLastA": "Oz",
+                    "PlayerNameFirstB": "Darja", "PlayerNameLastB": "Semenistaja",
+                    "Winner": "2", "ScoreString": "6-1,6-0",
+                    "ResultString": "I. Oz d D. Semenistaja 6-1,6-0",
+                },
+                {
+                    "MatchID": "LIVE1", "MatchState": "P", "DrawMatchType": "S",
+                    "MatchTimeStamp": "2026-12-06T16:00:00+00:00",
+                    "PlayerNameFirstA": "Live", "PlayerNameLastA": "Player",
+                    "PlayerNameFirstB": "Other", "PlayerNameLastB": "Player",
+                    "Winner": "", "ScoreString": "6-4",
+                },
+                {
+                    "MatchID": "DBL1", "MatchState": "F", "DrawMatchType": "D",
+                    "MatchTimeStamp": "2026-12-06T16:00:00+00:00",
+                    "PlayerNameFirstA": "Doubles", "PlayerNameLastA": "Player",
+                    "PlayerNameFirstB": "Other", "PlayerNameLastB": "Player",
+                    "Winner": "2", "ScoreString": "6-4,6-4",
+                },
+            ]
+        }
+
+        def fake_fetch(url, origin=None):
+            return json.dumps(tournaments if "/matches?" not in url else matches)
+
+        fetch_mock.side_effect = fake_fetch
+        results = fetch_wta_results(date(2026, 12, 6), date(2026, 12, 6))
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["winner_side"], "A")
+        self.assertEqual(results[0]["player_a"], "Ipek Oz")
+        self.assertEqual(results[0]["source_match_id"], "WTA:1118:2026:LS001")
+        self.assertEqual((results[0]["set_score_a"], results[0]["set_score_b"]), (2, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
