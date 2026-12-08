@@ -533,7 +533,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
 
   const linked = await client.query(
     `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
-            pa.display_name AS player_a_name,pb.display_name AS player_b_name,
+            p.mapping_method,pa.display_name AS player_a_name,pb.display_name AS player_b_name,
             EXISTS(SELECT 1 FROM tennis_event_provider_ids other
                    WHERE other.event_id=e.id AND other.provider<>p.provider) AS has_other_provider_links
      FROM tennis_event_provider_ids p
