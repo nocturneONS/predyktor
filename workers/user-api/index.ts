@@ -321,7 +321,7 @@ export default {
                                WHEN matched.alias_hits=1 THEN 'confirmed-alias'
                                ELSE 'given-name+surname'
                              END::text AS match_type,
-                             (80 + matched.given_hits*15 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
+                             (80 + matched.given_hits*15 + CASE WHEN r.normalized_name=p.normalized_name THEN 16 WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
                            FROM tennis_players p
                            CROSS JOIN LATERAL (
                              SELECT public.tennis_player_surname_key(r.normalized_name) AS observed_surname,
