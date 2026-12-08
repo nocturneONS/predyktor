@@ -938,4 +938,27 @@ describe("canonical event database resolver", () => {
       scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
     })).rejects.toThrow("admin_manual_identity_mapping_conflict");
   });
+
+  it("does not let an external event ID override a manual mapping when tournament context changes", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("raw_payload->>'betradar_id'")) {
+        return { rows: [{ id: "event-canonical", player_a_id: "player-a", player_b_id: "player-b" }], rowCount: 1 };
+      }
+      if (sql.includes("FROM tennis_event_provider_ids ep") && sql.includes("JOIN tennis_events e")) {
+        return { rows: [{ event_id: "manual-event", mapping_method: "admin_manual_identity_review",
+          player_a_id: "player-a", player_b_id: "player-b", scheduled_at: base.scheduledAt,
+          tournament_name: "Monastir Challenger" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    await expect(resolveCanonicalEventByExternalId(client, {
+      provider: "sts",
+      providerEventId: "manual-fixture",
+      externalEventId: "77533846",
+      scheduledAt: base.scheduledAt,
+      playerIds: ["player-a", "player-b"],
+      tournamentName: "Roland Garros",
+    })).rejects.toThrow("admin_manual_identity_mapping_conflict");
+  });
 });
