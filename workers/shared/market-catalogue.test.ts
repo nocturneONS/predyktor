@@ -10,6 +10,8 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ name: "To Win", outcomes: winnerOutcomes })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "Game Winner", outcomes: winnerOutcomes })).toBe("match_winner");
     expect(classifyApprovedMarket({ name: "Match Winner", outcomes: [{ name: "Player A" }, { name: "Draw" }] })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Zwycięzca seta", kind: "winner", outcomes: [{ name: "Player A" }, { name: "Player B" }] })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Winner of Set", outcomes: [{ name: "Player A" }, { name: "Player B" }] })).toBeNull();
     expect(classifyApprovedMarket({ name: "Dokładny wynik" })).toBeNull();
     expect(classifyApprovedMarket({ name: "Dokładny wynik meczu", outcomes: [{ name: "2:0" }] })).toBe("correct_score");
     expect(classifyApprovedMarket({ name: "Wynik w setach", kind: "correct_score", outcomes: [{ name: "2:1" }] })).toBe("correct_score");
