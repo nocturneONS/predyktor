@@ -636,7 +636,7 @@ export default {
             return json(request, env, { id: reviewId, status: "approved", event_id: resolved[0].event_id });
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            if (/canonical_event_pair_not_unique|provider_event_id_already_mapped|event_already_has_another_fixture|player_alias_collision|canonical_player_not_active|event_match_review_not_pending|generic_bookmaker_placeholder/i.test(message)) {
+            if (/canonical_event_pair_not_unique|provider_event_id_already_mapped|event_already_has_another_fixture|player_alias_collision|canonical_player_not_active|canonical_player_not_archive_backed|event_match_review_not_pending|generic_bookmaker_placeholder/i.test(message)) {
               return errorResponse(request, env, 409, "event_match_review_conflict", "The selected players conflict with an existing identity or do not resolve to one unique canonical event");
             }
             throw error;
