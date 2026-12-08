@@ -199,6 +199,7 @@ describe("strict canonical player resolution", () => {
     })).rejects.toThrow(/Refusing to create a provisional superbet player identity/);
 
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_aliases"))).toBe(false);
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
   });
 
