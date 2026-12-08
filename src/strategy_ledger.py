@@ -156,6 +156,7 @@ def _winner_market_groups(rows: list[dict], prediction: dict) -> tuple[list[dict
             "first_update_status": row.get("first_update_display_status"),
             "first_update_approved": row.get("first_update_approved_selection"),
             "current": current,
+            "updated_at": row.get("updated_at"),
             "outcome_id": row.get("outcome_id"),
             "market_name": row.get("market_name"),
         }
@@ -177,16 +178,10 @@ def _winner_market_groups(rows: list[dict], prediction: dict) -> tuple[list[dict
         group = candidates[0]
         available.append(group)
         sides = group["sides"]
-        # Both outcomes must have completed their first post-opening refresh.
-        if any(sides[side]["first_update"] is None or not sides[side]["first_update_at"] for side in ("A", "B")):
+        # A first-update timestamp completes the observation even when a provider
+        # suspended or removed that price. Such a quote simply cannot signal a drop.
+        if any(not sides[side]["first_update_at"] for side in ("A", "B")):
             waiting = True
-            continue
-        if any(
-            sides[side]["first_update_approved"] is not True
-            or str(sides[side]["first_update_status"] or "").strip().casefold() not in OPEN_STATUSES
-            or sides[side]["first_update"] <= 1
-            for side in ("A", "B")
-        ):
             continue
         ready.append(group)
     return ready, waiting, len(available)
@@ -204,7 +199,14 @@ def evaluate_zeus_decision(prediction: dict, rows: list[dict]) -> dict | None:
     for group in groups:
         quote = group["sides"][underdog_side]
         opening, updated = quote["opening"], quote["first_update"]
-        if opening > 1 and updated <= opening * (Decimal("1") - MIN_ODDS_DROP):
+        if (
+            quote["first_update_approved"] is True
+            and str(quote["first_update_status"] or "").strip().casefold() in OPEN_STATUSES
+            and updated is not None
+            and updated > 1
+            and opening > 1
+            and updated <= opening * (Decimal("1") - MIN_ODDS_DROP)
+        ):
             drops.append({
                 "provider": group["provider"],
                 "opening": float(opening),
@@ -215,10 +217,10 @@ def evaluate_zeus_decision(prediction: dict, rows: list[dict]) -> dict | None:
     selected_quotes = [
         {
             "provider": group["provider"],
-            "odds": float(group["sides"][selected_side]["first_update"]),
+            "odds": float(group["sides"][selected_side]["current"]),
             "outcome_id": int(group["sides"][selected_side]["outcome_id"]),
             "market_id": int(group["market_id"]),
-            "observed_at": group["sides"][selected_side]["first_update_at"],
+            "observed_at": group["sides"][selected_side]["updated_at"],
         }
         for group in groups
     ]
