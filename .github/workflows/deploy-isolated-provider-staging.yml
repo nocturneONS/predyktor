@@ -93,3 +93,12 @@ jobs:
           echo "Checking $URL"
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL" | tee /tmp/health.json
           jq -e '(.service | type == "string") and ((.write_enabled == false) or (.database_writes == false) or (.mode == "preview")) and ((.database.connected == true) or (.database_configured == true))' /tmp/health.json
+          case "$WORKER" in
+            predyktor-sts-ingest-staging) DISCOVER_URL="https://${WORKER}.psz3ola4.workers.dev/discover?horizon_hours=48" ;;
+            predyktor-efortuna-ingest-staging) DISCOVER_URL="https://${WORKER}.psz3ola4.workers.dev/discover?time_filters=today,tomorrow&limit=1" ;;
+            predyktor-lvbet-ingest-staging|predyktor-superbet-ingest-staging|predyktor-betclic-ingest-staging) DISCOVER_URL="https://${WORKER}.psz3ola4.workers.dev/discover?horizon_hours=48" ;;
+            predyktor-betfan-ingest-staging) DISCOVER_URL="https://${WORKER}.psz3ola4.workers.dev/discover" ;;
+            *) echo "Unknown staging Worker: $WORKER"; exit 1 ;;
+          esac
+          curl --retry 2 --retry-delay 3 --retry-all-errors -fsS "$DISCOVER_URL" | tee /tmp/discover.json
+          jq -e '((.service | type == "string") or (.provider | type == "string")) and (((.events // .fixtures) | type) == "array")' /tmp/discover.json
