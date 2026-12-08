@@ -1,7 +1,6 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
+import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import type { BetclicMatch, BetclicMarket } from "./normalization";
 
@@ -20,26 +19,6 @@ export function competitionLabel(value: string | null): string {
 // Betclic ingestion is fail-closed. A partial-name fallback is permitted only
 // when the already-resolved opponent, tournament and scheduled start identify
 // one unique canonical event participant.
-async function resolvePlayer(
-  client: Client,
-  name: string,
-  sourceContext: Row,
-  opponentId: string | null,
-  recordReview = true,
-): Promise<string | null> {
-  return tryResolveCanonicalPlayer(client, {
-    name,
-    provider: "betclic",
-    sourceContext,
-    createIfMissing: false,
-    contextualOpponentId: opponentId,
-    scheduledAt: sourceContext.betclic_scheduled_at as string,
-    tournamentName: sourceContext.betclic_tournament_name as string,
-    competitionLabel: sourceContext.betclic_competition_label as string,
-    deferIdentityReview: !recordReview,
-  });
-}
-
 const UPSERT_MARKETS_SQL = [
   "WITH input AS (",
   "  SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(",
@@ -110,12 +89,6 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   markets = filterApprovedMarkets(markets, fixtureOptions);
 
   const label = competitionLabel(fixture.competitionName);
-  const identityContext = {
-    ...fixture.raw,
-    betclic_scheduled_at: fixture.startDatetime,
-    betclic_tournament_name: fixture.competitionName ?? null,
-    betclic_competition_label: label,
-  };
   const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
     provider: "betclic",
     providerEventId: String(fixture.id),
@@ -124,44 +97,10 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     tournamentName: null,
     competitionLabel: label,
   });
-  let homePlayer = contextualEvent?.playerIds[0] ?? await resolvePlayer(client, fixture.home, {
-    ...identityContext, betclic_opponent_name: fixture.away,
-  }, null, false);
-  let awayPlayer = contextualEvent?.playerIds[1] ?? await resolvePlayer(client, fixture.away, {
-    ...identityContext, betclic_opponent_name: fixture.home,
-  }, homePlayer, Boolean(homePlayer));
-
-  // If the first participant did not resolve, retry it with the now-known
-  // opponent. This handles full-name / abbreviated-name variants without
-  // weakening global player matching or creating provisional identities.
-  if (!homePlayer && awayPlayer) {
-    homePlayer = await resolvePlayer(client, fixture.home, {
-      ...identityContext, betclic_opponent_name: fixture.away,
-    }, awayPlayer, true);
+  if (!contextualEvent) {
+    throw new Error("canonical_event_pair_phrase_not_found: Betclic fixture does not match one STS event by date and both player phrases");
   }
-  if (!homePlayer && !awayPlayer) {
-    await resolvePlayer(client, fixture.home, {
-      ...identityContext, betclic_opponent_name: fixture.away,
-    }, null, true);
-    await resolvePlayer(client, fixture.away, {
-      ...identityContext, betclic_opponent_name: fixture.home,
-    }, null, true);
-  }
-  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("Betclic fixture resolves to the same canonical player twice");
-  const playerA = homePlayer;
-  const playerB = awayPlayer;
-
-
-  const resolvedEvent = contextualEvent ?? await resolveOrCreateCanonicalEvent(client, {
-    provider: "betclic",
-    providerEventId: String(fixture.id),
-    playerIds: [playerA, playerB],
-    playerNames: [fixture.home, fixture.away],
-    scheduledAt,
-    tournamentName: fixture.competitionName ?? null,
-    competitionLabel: label ?? null,
-    sourcePayload: { fixture_name: fixture.name ?? null },
-  });
+  const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
