@@ -525,7 +525,7 @@ describe("canonical event database resolver", () => {
       if (sql.includes("raw_payload->>'betradar_id'")) {
         return { rows: [{ id: "event-external", player_a_id: "player-a", player_b_id: "player-b" }], rowCount: 1 };
       }
-      if (sql.includes("SELECT event_id FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_event_provider_ids ep") && sql.includes("JOIN tennis_events e")) return { rows: [], rowCount: 0 };
       throw new Error("Unexpected SQL: " + sql);
     });
     const result = await resolveCanonicalEventByExternalId(client, {
