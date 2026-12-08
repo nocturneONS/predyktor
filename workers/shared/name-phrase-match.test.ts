@@ -30,7 +30,7 @@ describe("strict date + two-player phrase identity evidence", () => {
     expect(participantHasSharedNamePhrase("Meyer", "Mayer")).toBe(false);
   });
 
-  it("does not match different players who share only a given name", () => {
+  it("rejects one-token overlap between fully specified different players", () => {
     expect(participantHasSharedNamePhrase("Talajka Tomas", "Tomas Lanik")).toBe(false);
     expect(participantHasSharedNamePhrase("Joaquin Aguilar Cardozo", "Federico Aguilar Cardozo")).toBe(false);
   });
