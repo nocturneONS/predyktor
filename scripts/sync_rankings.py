@@ -241,7 +241,18 @@ def sync_tour(tour: str) -> dict:
 
 
 def main() -> int:
-    results = [sync_tour(tour) for tour in ("ATP", "WTA")]
+    # Parse both official PDFs completely before touching the database. A broken
+    # source or parser therefore cannot leave only one tour refreshed.
+    prepared = [(tour, *download_and_parse(tour)) for tour in ("ATP", "WTA")]
+    for tour, ranking_date, rows, pdf in prepared:
+        write_snapshots(tour, ranking_date, rows, pdf)
+
+    results = []
+    for tour, ranking_date, rows, _pdf in prepared:
+        stats = reconcile_to_neon(tour, ranking_date, rows)
+        LOG.info("%s %s: parsed=%d matched=%d ambiguous=%d unmatched=%d",
+                 tour, ranking_date, len(rows), stats["matched"], stats["ambiguous"], stats["unmatched"])
+        results.append({"tour": tour, "ranking_date": ranking_date, "parsed": len(rows), **stats})
     print(json.dumps({"rankings": results}, ensure_ascii=False, indent=2))
     return 0
 
