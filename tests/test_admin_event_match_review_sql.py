@@ -13,8 +13,8 @@ def test_manual_approval_requires_archive_backed_players_and_exact_names():
 
 
 def test_manual_approval_accepts_only_same_pair_in_either_provider_orientation():
-    guard_start = MIGRATION.index("-- Require the two observed names to match")
-    guard_end = MIGRATION.index("observed_names_do_not_match_selected_players", guard_start)
+    guard_start = MIGRATION.index("  SELECT\n    (", MIGRATION.index("v_direct_name_match boolean"))
+    guard_end = MIGRATION.index("INTO v_direct_name_match", guard_start)
     guard = MIGRATION[guard_start:guard_end]
     assert "p.id=p_player_a_id AND p.normalized_name=p_normalized_player_a_name" in guard
     assert "p.id=p_player_b_id AND p.normalized_name=p_normalized_player_b_name" in guard
