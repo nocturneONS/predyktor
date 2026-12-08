@@ -44,7 +44,7 @@ export async function resolveCanonicalEventByParticipantNames(
     fixtureName?: string | null;
     sourcePayload?: Row;
   },
-): Promise<{ eventId: string; playerIds: [string, string]; method: "two_player_names_context" | "two_player_names_context_relinked" } | null> {
+): Promise<{ eventId: string; playerIds: [string, string]; method: "two_player_names_context" | "two_player_names_context_relinked" | "admin_manual_identity_review" } | null> {
   const [observedA, observedB] = input.participantNames.map(value => String(value ?? "").trim()) as [string, string];
   if (!observedA || !observedB || !Number.isFinite(input.scheduledAt.getTime()) ||
       observedA.localeCompare(observedB) === 0) return null;
@@ -53,6 +53,40 @@ export async function resolveCanonicalEventByParticipantNames(
     "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
     ["canonical-event-name-context", `${input.provider}:${input.providerEventId}`],
   );
+
+  // An explicitly approved provider-event mapping is durable. Reuse it only
+  // when the same provider event ID still carries the exact approved participant
+  // pair and Warsaw date; a changed payload must be reviewed again.
+  const manualMapping = await client.query(
+    `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,
+            ep.raw_payload->>'participant_a_name' AS approved_participant_a_name,
+            ep.raw_payload->>'participant_b_name' AS approved_participant_b_name
+       FROM tennis_event_provider_ids ep
+       JOIN tennis_events e ON e.id=ep.event_id
+      WHERE ep.provider=$1 AND ep.provider_event_id=$2
+        AND ep.mapping_method='admin_manual_identity_review' AND ep.is_verified=true`,
+    [input.provider, input.providerEventId],
+  );
+  if (manualMapping.rowCount) {
+    const approved = manualMapping.rows[0];
+    const approvedPair = [
+      normalizeIdentityText(approved.approved_participant_a_name),
+      normalizeIdentityText(approved.approved_participant_b_name),
+    ].sort();
+    const observedPair = [normalizeIdentityText(observedA), normalizeIdentityText(observedB)].sort();
+    const sameDate = warsawDateOrdinal(new Date(approved.scheduled_at)) === warsawDateOrdinal(input.scheduledAt);
+    const sameTournament = !input.tournamentName || !approved.tournament_name
+      || tournamentCompatible(input.tournamentName, String(approved.tournament_name));
+    if (!approvedPair[0] || !approvedPair[1] || approvedPair[0] !== observedPair[0]
+      || approvedPair[1] !== observedPair[1] || !sameDate || !sameTournament) {
+      throw new Error("admin_manual_identity_mapping_conflict: provider event payload changed after manual approval");
+    }
+    return {
+      eventId: String(approved.id),
+      playerIds: [String(approved.player_a_id), String(approved.player_b_id)],
+      method: "admin_manual_identity_review",
+    };
+  }
 
   const candidates = await client.query(
     `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
@@ -369,7 +403,7 @@ function mappedParticipantPairMatches(
   );
 }
 
-export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "two_player_names_context" | "two_player_names_context_relinked" | "one_player_context" | "created" }> {
+export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "two_player_names_context" | "two_player_names_context_relinked" | "admin_manual_identity_review" | "one_player_context" | "created" }> {
   if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
   // Non-STS providers can only reuse an STS-seeded event when both complete
