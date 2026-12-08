@@ -581,12 +581,12 @@ export default {
                   WHERE c->>'archive_player_id'=${String(body.archive_player_id)}
                 ) THEN r.candidate_archive_ids
                 ELSE r.candidate_archive_ids || jsonb_build_array(jsonb_build_object(
-                  'archive_player_id',${String(body.archive_player_id)},
-                  'archive_names',jsonb_build_array(${String(body.archive_name)}),
-                  'source',${String(body.source)},
-                  'season',${String(body.season)},
-                  'source_file',${String(body.source_file)},
-                  'occurrences',${Number(body.occurrences || 1)},
+                  'archive_player_id',${String(body.archive_player_id)}::text,
+                  'archive_names',jsonb_build_array(${String(body.archive_name)}::text),
+                  'source',${String(body.source)}::text,
+                  'season',${String(body.season)}::text,
+                  'source_file',${String(body.source_file)}::text,
+                  'occurrences',${Number(body.occurrences || 1)}::integer,
                   'manual_search',true
                 ))
               END,
@@ -599,7 +599,7 @@ export default {
         await sql`
           INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
           VALUES (${user.id}::uuid,'add_archive_candidate','prediction_archive_identity_review',${String(reviewId)},
-            jsonb_build_object('archive_player_id',${String(body.archive_player_id)},'source',${String(body.source)},'season',${String(body.season)}),
+            jsonb_build_object('archive_player_id',${String(body.archive_player_id)}::text,'source',${String(body.source)}::text,'season',${String(body.season)}::text),
             'Manual archive search candidate')
         `;
         return json(request, env, { review: updated[0] });
