@@ -21,6 +21,15 @@ export function normalizePlayerIdentityName(value: unknown): string {
  * Remove only uppercase 2-3 letter tags and four-digit years, and only for
  * exact identity lookup. The original provider spelling is retained as alias.
  */
+const NON_PLAYER_PLACEHOLDER_TOKENS = new Set([
+  "typ", "type", "player", "zawodnik", "zawodniczka", "winner", "loser",
+]);
+
+export function isGenericPlayerPlaceholder(value: unknown): boolean {
+  const tokens = normalizePlayerIdentityName(value).split(" ").filter(Boolean);
+  return !tokens.some(token => token.length > 1 && !NON_PLAYER_PLACEHOLDER_TOKENS.has(token));
+}
+
 export function normalizeProviderPlayerIdentityName(value: unknown, provider: string): string {
   const source = String(value ?? "");
   const identitySource = provider.trim().toLowerCase() === "betfan"
@@ -133,6 +142,9 @@ export async function resolveCanonicalPlayer(
   const provider = String(input.provider ?? "").trim().toLowerCase();
   const normalized = normalizeProviderPlayerIdentityName(name, provider);
   if (!name || !normalized || !provider) throw new Error("Player identity requires name and provider");
+  if (isGenericPlayerPlaceholder(normalized)) {
+    throw new Error("Player identity cannot be resolved from a generic bookmaker placeholder");
+  }
   // An unresolved abbreviated name must never become a canonical/provisional player:
   // a later full-name feed could otherwise create a second record for the same person.
   const hasInitialToken = normalized.split(" ").some((token) => token.length === 1);
