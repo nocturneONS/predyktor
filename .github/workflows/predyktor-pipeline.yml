@@ -5,6 +5,12 @@ on:
     - cron: "0 0,12 * * *"
     - cron: "0 18,19 * * 1"
   workflow_dispatch:
+    inputs:
+      run_rankings:
+        description: Run the initial or an on-demand ATP/WTA ranking sync
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: predyktor-production-${{ github.event.schedule || github.event_name }}
@@ -102,7 +108,7 @@ jobs:
           fi
 
   weekly-rankings:
-    if: github.event_name == 'schedule' && (github.event.schedule == '0 18 * * 1' || github.event.schedule == '0 19 * * 1')
+    if: (github.event_name == 'schedule' && (github.event.schedule == '0 18 * * 1' || github.event.schedule == '0 19 * * 1')) || (github.event_name == 'workflow_dispatch' && inputs.run_rankings)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -118,8 +124,10 @@ jobs:
           cache-dependency-path: requirements.txt
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
-      - name: Run only at 20:00 Europe/Warsaw
+      - name: Run only at 20:00 Europe/Warsaw unless manually requested
         id: local-time
+        env:
+          MANUAL_RANKING_SYNC: ${{ inputs.run_rankings }}
         run: |
           python - <<'PY'
           from datetime import datetime
@@ -127,7 +135,8 @@ jobs:
           import os
           now = datetime.now(ZoneInfo('Europe/Warsaw'))
           print(f'Warsaw local time: {now.isoformat()}')
-          skip = now.weekday() != 0 or now.hour != 20
+          manual = os.environ.get('MANUAL_RANKING_SYNC', '').lower() == 'true'
+          skip = not manual and (now.weekday() != 0 or now.hour != 20)
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write(f'skip={str(skip).lower()}\n')
           PY
