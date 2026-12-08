@@ -52,3 +52,18 @@ def test_candidate_event_id_does_not_bypass_tournament_compatibility():
     assert "OR v_review.candidate_event_ids @> to_jsonb(ARRAY[e.id::text])" in MIGRATION
     assert "AND (\n      v_tournament IS NULL" in MIGRATION
     assert "canonical_event_pair_not_unique_for_date_and_tournament" in MIGRATION
+
+
+
+def test_provider_mapping_reassignment_archives_prior_market_graph_and_versions_mapping():
+    assert "ADD COLUMN IF NOT EXISTS mapping_version integer NOT NULL DEFAULT 1" in MIGRATION
+    assert "CREATE TABLE IF NOT EXISTS public.tennis_event_provider_id_history" in MIGRATION
+    assert "'markets',COALESCE((" in MIGRATION
+    assert "DELETE FROM public.tennis_event_markets WHERE event_provider_id=v_existing_mapping_id" in MIGRATION
+    assert "mapping_version=COALESCE(mapping_version,1)+1" in MIGRATION
+
+
+def test_reopened_fixture_review_preserves_previous_admin_decision():
+    assert "CREATE TABLE IF NOT EXISTS public.admin_event_match_review_history" in MIGRATION
+    assert "INSERT INTO public.tennis_event_provider_id_history" in MIGRATION
+    assert "source_review_id" in MIGRATION
