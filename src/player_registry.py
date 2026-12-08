@@ -511,23 +511,36 @@ def upsert_player(
     return player_id
 
 
-def register_event_players(cur, event: dict, *, provider: str) -> list[str]:
-    """Register every participant in a provider event without relying on list order."""
+def register_event_players(
+    cur,
+    event: dict,
+    *,
+    provider: str,
+    source_context: dict | None = None,
+) -> list[str | None]:
+    """Resolve provider participants only to historical archive-backed identities.
+
+    Bookmaker feeds may attach aliases and provider IDs to an existing archive
+    player, but they must never create canonical player profiles.
+    """
     participants = event.get("participants") or []
     if not isinstance(participants, list):
         return []
-    registered: list[str] = []
+    registered: list[str | None] = []
     for participant in participants:
         name, provider_id, slug = _participant_fields(participant)
         if not name:
+            registered.append(None)
             continue
+        metadata = dict(participant) if isinstance(participant, dict) else {}
+        if source_context:
+            metadata["fixture"] = source_context
         player_id = upsert_player(
             cur, name, provider=provider, provider_player_id=provider_id,
             provider_name=name, provider_slug=slug,
-            metadata=participant if isinstance(participant, dict) else {},
+            metadata=metadata, allow_create=False,
         )
-        if player_id:
-            registered.append(player_id)
+        registered.append(player_id)
     return registered
 
 
@@ -577,5 +590,5 @@ def sync_existing_betfan_catalog_players(cur) -> int:
     for row in rows:
         payload = row.get("raw_payload") or {}
         if isinstance(payload, dict):
-            count += len(register_event_players(cur, payload, provider="betfan"))
+            count += sum(bool(player_id) for player_id in register_event_players(cur, payload, provider="betfan"))
     return count
