@@ -41,6 +41,8 @@ export async function resolveCanonicalEventByParticipantNames(
     scheduledAt: Date;
     tournamentName: string | null;
     competitionLabel: string | null;
+    fixtureName?: string | null;
+    sourcePayload?: Row;
   },
 ): Promise<{ eventId: string; playerIds: [string, string]; method: "two_player_names_context" | "two_player_names_context_relinked" } | null> {
   const [observedA, observedB] = input.participantNames.map(value => String(value ?? "").trim()) as [string, string];
@@ -105,11 +107,49 @@ export async function resolveCanonicalEventByParticipantNames(
       participantNameMatches(observedB, String(row.player_a_name), row.player_a_aliases);
     return direct || reversed;
   });
-  if (!viable.length) return null;
+  const candidateEventIds = [...new Set(candidates.rows
+    .filter((row: Row) => {
+      const firstMatches = participantNameMatches(observedA, String(row.player_a_name), row.player_a_aliases)
+        || participantNameMatches(observedA, String(row.player_b_name), row.player_b_aliases);
+      const secondMatches = participantNameMatches(observedB, String(row.player_a_name), row.player_a_aliases)
+        || participantNameMatches(observedB, String(row.player_b_name), row.player_b_aliases);
+      return firstMatches || secondMatches;
+    })
+    .map((row: Row) => String(row.id)))];
+
+  const recordUnresolved = async (reason: string, ids: string[]) => {
+    const observedFixture = {
+      ...(input.sourcePayload ?? {}),
+      fixture_name: input.fixtureName ?? input.sourcePayload?.name ?? input.sourcePayload?.event_name ?? null,
+      participant_a_name: observedA,
+      participant_b_name: observedB,
+      scheduled_at: input.scheduledAt.toISOString(),
+      tournament_name: input.tournamentName,
+      competition_label: input.competitionLabel,
+      reason,
+    };
+    await client.query(
+      `INSERT INTO admin_event_match_reviews
+         (provider,provider_event_id,observed_fixture,candidate_event_ids,status)
+       VALUES($1,$2,$3::jsonb,$4::jsonb,'pending')
+       ON CONFLICT(provider,provider_event_id) DO UPDATE SET
+         observed_fixture=EXCLUDED.observed_fixture,
+         candidate_event_ids=EXCLUDED.candidate_event_ids,
+         updated_at=now()
+       WHERE admin_event_match_reviews.status IN ('pending','deferred')`,
+      [input.provider, input.providerEventId, JSON.stringify(observedFixture), JSON.stringify(ids)],
+    );
+  };
+
   // Start time is never an identity signal. Multiple canonical matches on the
   // same Europe/Warsaw date are ambiguous and must fail closed rather than pick by time.
   if (viable.length > 1) {
+    await recordUnresolved("multiple_same_day_pair_matches", viable.map((row: Row) => String(row.id)));
     throw new Error("canonical_event_name_context_ambiguous: multiple shared events match the same fixture date");
+  }
+  if (!viable.length) {
+    await recordUnresolved(candidateEventIds.length ? "no_two_sided_name_match" : "no_corroborated_event_candidates", candidateEventIds);
+    return null;
   }
 
   const target = viable[0];
