@@ -75,7 +75,7 @@ class OfficialSettlementParserTests(unittest.TestCase):
     def test_atp_results_page_extracts_date_players_winner_and_score(self):
         html = """
         <html><body>
-          <h4>Sun, 06 December, 2026 Day (1)</h4>
+          <div class="match-day-heading">Sun, 06 December, 2026 Day (1)</div>
           <div class="match">
             <div class="match-stats">
               <div class="stats-item">
@@ -114,6 +114,27 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(result["winner_side"], "A")
         self.assertEqual((result["set_score_a"], result["set_score_b"]), (2, 0))
         self.assertEqual(result["source_match_id"], "ATP:339:2026:ms100")
+
+    def test_atp_parser_ignores_doubles_cards(self):
+        html = """
+        <div class="match-day-heading">Sun, 06 December, 2026 Day (1)</div>
+        <div class="match">
+          <div class="stats-item">
+            <a href="/en/players/player-one/a001/overview">Player One</a>
+            <a href="/en/players/player-two/a002/overview">Player Two</a>
+          </div>
+          <div class="stats-item">
+            <a href="/en/players/player-three/a003/overview">Player Three</a>
+            <a href="/en/players/player-four/a004/overview">Player Four</a>
+          </div>
+          <div class="match-notes">Game Set and Match Player One. Player One wins the match 6-2 6-2.</div>
+        </div>
+        """
+        results = parse_atp_results_page(
+            html, "CHALLENGER", "3179", 2026,
+            "https://www.atptour.com/en/scores/archive/copenhagen/3179/2026/results",
+        )
+        self.assertEqual(results, [])
 
     @patch("src.settlement.fetch_text")
     def test_wta_api_uses_final_singles_and_player_order_codes(self, fetch_mock):
