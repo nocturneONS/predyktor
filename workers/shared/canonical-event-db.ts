@@ -491,14 +491,49 @@ function opponentNameMatches(sourceName: unknown, candidateName: unknown): boole
   return overlap >= 2 && overlap / Math.max(source.length, candidate.length) >= 0.5;
 }
 
+function singleEditApart(a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits === 1;
+}
+
+function mappedNameMatches(observed: string, canonical: string): boolean {
+  if (participantHasSharedNamePhrase(observed, canonical)) return true;
+  const source = comparableNameTokens(observed);
+  const target = comparableNameTokens(canonical);
+  const unmatchedSource = source.filter(token => !target.some(other => identityTokenCompatible(token, other)));
+  const unmatchedTarget = target.filter(token => !source.some(other => identityTokenCompatible(token, other)));
+  const overlap = source.length - unmatchedSource.length;
+  // This exception is deliberately limited to an already-linked provider
+  // fixture: require at least two shared full tokens and a single one-edit
+  // spelling difference (e.g. Conner/Connor). It cannot accept a shared
+  // surname alone or materially different first names.
+  return overlap >= 2
+    && overlap / Math.max(source.length, target.length) >= 0.5
+    && unmatchedSource.length === 1
+    && unmatchedTarget.length === 1
+    && singleEditApart(unmatchedSource[0], unmatchedTarget[0]);
+}
+
 function mappedParticipantPairMatches(
   observed: [string | null, string | null],
   canonical: [string | null, string | null],
 ): boolean {
   if (!observed[0] || !observed[1] || !canonical[0] || !canonical[1]) return false;
-  return participantPairMatchesByNamePhrases(
-    [observed[0], observed[1]],
-    [canonical[0], canonical[1]],
+  return (
+    mappedNameMatches(observed[0], canonical[0]) &&
+    mappedNameMatches(observed[1], canonical[1])
+  ) || (
+    mappedNameMatches(observed[0], canonical[1]) &&
+    mappedNameMatches(observed[1], canonical[0])
   );
 }
 
