@@ -513,6 +513,8 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("interval"))).toBe(false);
   });
 
+  // External event-ID matching retains its independent UTC-date contract; only
+  // bookmaker participant-name matching uses the Warsaw calendar date.
   it("resolves a shared Sportradar/Betradar ID only after the canonical player pair matches", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("raw_payload->>'betradar_id'")) {
