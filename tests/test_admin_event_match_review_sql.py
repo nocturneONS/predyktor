@@ -67,3 +67,22 @@ def test_reopened_fixture_review_preserves_previous_admin_decision():
     assert "CREATE TABLE IF NOT EXISTS public.admin_event_match_review_history" in MIGRATION
     assert "INSERT INTO public.tennis_event_provider_id_history" in MIGRATION
     assert "source_review_id" in MIGRATION
+
+
+
+def test_identity_approval_fails_closed_when_dynamic_candidates_are_not_persisted():
+    start = API.index('const identityDecision =')
+    end = API.index('const identityCreate =', start)
+    decision = API[start:end]
+    assert "r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])" in decision
+    assert "${body.manual === true}" in decision
+    assert "jsonb_array_length(r.candidate_player_ids)=0" not in decision
+    assert "public.tennis_player_surname_key(r.normalized_name)=public.tennis_player_surname_key(p.normalized_name)" not in decision
+
+
+def test_identity_candidate_matching_requires_given_name_and_surname_or_confirmed_alias():
+    assert "given_names.observed_given=given_names.player_given" in API
+    assert "public.tennis_player_surname_key(a.normalized_alias)=surnames.observed_surname" in API
+    assert "matched.given_hits=1" in API
+    assert "matched.name_hits=1 OR matched.alias_hits=1" in API
+    assert "WHERE token=surnames.observed_surname" not in API
