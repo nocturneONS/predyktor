@@ -2,3 +2,7 @@ name = "predyktor-public-api"
 main = "workers/public-api/index.ts"
 compatibility_date = "2026-12-04"
 workers_dev = true
+
+[[r2_buckets]]
+binding = "PUBLIC_SNAPSHOTS"
+bucket_name = "predyktor-public-snapshots"

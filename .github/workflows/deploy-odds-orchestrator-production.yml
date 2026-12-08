@@ -7,6 +7,7 @@ on:
       - "workers/odds-orchestrator/batch-workflow.ts"
       - "workers/odds-orchestrator/index.ts"
       - "workers/odds-orchestrator/safety.ts"
+      - "workers/odds-orchestrator/snapshot-publisher.ts"
       - "workers/odds-orchestrator/workflow.ts"
       - "wrangler.odds-orchestrator.toml"
       - "package.json"

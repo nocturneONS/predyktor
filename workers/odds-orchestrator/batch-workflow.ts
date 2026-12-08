@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { batchFailureMessage, failedProviderNames } from "./result-contract";
+import { publishOddsSnapshot } from "./snapshot-publisher";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
 
@@ -20,6 +21,8 @@ interface Env {
   SUPERBET_WORKFLOW: ProviderWorkflowBinding;
   STS_WORKFLOW: ProviderWorkflowBinding;
   BETCLIC_WORKFLOW: ProviderWorkflowBinding;
+  PUBLIC_API_URL: string;
+  PUBLIC_SNAPSHOTS: R2Bucket;
 }
 
 const BASE_PROVIDERS: ProviderName[] = ["betfan", "efortuna", "lvbet", "superbet", "sts"];
@@ -116,6 +119,10 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       }
     });
 
+    const failedProviders = failedProviderNames([
+      ...completed,
+      betclicResult as { provider: ProviderName; instance_id: string; status: string },
+    ]);
     const summary = {
       workflow: "predyktor-odds-provider-batch",
       instance_id: event.instanceId,
@@ -124,11 +131,23 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       base_providers: completed,
       betclic: betclicResult,
       betclic_started_after_all_base_providers_terminal: completed.length === BASE_PROVIDERS.length,
-      failed_providers: failedProviderNames([...completed, betclicResult as { provider: ProviderName; instance_id: string; status: string }]),
+      failed_providers: failedProviders,
     };
     console.log(JSON.stringify({ event: "odds_provider_batch_completed", ...summary }));
-    const failure = batchFailureMessage(summary.failed_providers);
+    const failure = batchFailureMessage(failedProviders);
+    // Never replace a known-good public snapshot with data from a partial provider cycle.
     if (failure) throw new Error(failure);
-    return summary;
+
+    const snapshot = await step.do("publish-public-snapshot", {
+      timeout: "5 minutes",
+      retries: { limit: 2, delay: "30 seconds", backoff: "exponential" },
+    }, async () => publishOddsSnapshot({
+      bucket: this.env.PUBLIC_SNAPSHOTS,
+      apiBaseUrl: this.env.PUBLIC_API_URL,
+      runKey,
+    }));
+    const completedSummary = { ...summary, snapshot };
+    console.log(JSON.stringify({ event: "odds_public_snapshot_published", ...snapshot }));
+    return completedSummary;
   }
 }

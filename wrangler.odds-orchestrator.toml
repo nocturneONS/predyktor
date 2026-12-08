@@ -3,6 +3,10 @@ main = "workers/odds-orchestrator/index.ts"
 compatibility_date = "2026-12-04"
 workers_dev = true
 
+[[r2_buckets]]
+binding = "PUBLIC_SNAPSHOTS"
+bucket_name = "predyktor-public-snapshots"
+
 [triggers]
 crons = ["7,12,23,34,41,52 * * * *"]
 
@@ -75,3 +79,4 @@ SUPERBET_WORKER_URL = "https://predyktor-superbet-ingest-prod.psz3ola4.workers.d
 SUPERBET_ENABLED = "true"
 STS_WORKER_URL = "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
 BETCLIC_WORKER_URL = "https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev"
+PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "workers/public-api/index.ts"
+      - "wrangler.public-api.toml"
       - "workers/shared/market-catalogue.ts"
       - "wrangler.public-api.toml"
       - "package.json"
