@@ -784,7 +784,7 @@ export default {
           ), audited AS (
             INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
             SELECT ${user.id}::uuid,'approve','player_identity_review',${String(reviewId)},
-              jsonb_build_object('player_id',${String(body.player_id)}::uuid),
+              jsonb_build_object('player_id',${String(body.player_id)}::uuid,'manual_override',${body.manual === true}),
               ${typeof body.note === "string" ? body.note.slice(0,500) : null}
             FROM review_write
             RETURNING id
