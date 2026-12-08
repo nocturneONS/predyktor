@@ -127,7 +127,7 @@ def upsert_player(
     provider_slug: str | None = None,
     source_url: str | None = None,
     metadata: dict | None = None,
-    allow_create: bool = True,
+    allow_create: bool | None = None,
 ) -> str | None:
     """Resolve/create one canonical player and attach this provider's identity.
 
@@ -140,6 +140,11 @@ def upsert_player(
     provider = str(provider or "").strip().lower()
     if not display_name or not normalized or not provider:
         return None
+    archive_source = provider == "predyktor_archive" or provider.startswith("predyktor_archive:")
+    if allow_create is None:
+        allow_create = archive_source
+    if allow_create and not archive_source:
+        raise ValueError("Only historical archive sources may create canonical player profiles")
 
     # Transaction-scoped lock shared by every token rotation so concurrent
     # providers cannot create "First Last" and "Last First" as separate players.
