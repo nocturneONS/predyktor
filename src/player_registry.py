@@ -540,6 +540,7 @@ def register_event_players(
         metadata = dict(participant) if isinstance(participant, dict) else {}
         if source_context:
             metadata["fixture"] = source_context
+            metadata["provider_event_id"] = source_context.get("provider_event_id")
         player_id = upsert_player(
             cur, name, provider=provider, provider_player_id=provider_id,
             provider_name=name, provider_slug=slug,
