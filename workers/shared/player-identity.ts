@@ -148,7 +148,8 @@ export async function resolveCanonicalPlayer(
   // An unresolved abbreviated name must never become a canonical/provisional player:
   // a later full-name feed could otherwise create a second record for the same person.
   const hasInitialToken = normalized.split(" ").some((token) => token.length === 1);
-  const allowProvisionalCreation = input.createIfMissing !== false && !hasInitialToken;
+  const archiveProvider = provider === "predyktor_archive" || provider.startsWith("predyktor_archive:");
+  const allowProvisionalCreation = archiveProvider && input.createIfMissing !== false && !hasInitialToken;
   // Serialize player lookup/create across all token rotations. This prevents
   // simultaneous feeds using "First Last" and "Last First" from inserting
   // separate canonical rows for the same person. Locks live until transaction end.
