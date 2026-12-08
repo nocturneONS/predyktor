@@ -84,31 +84,67 @@ BEGIN
     RAISE EXCEPTION 'invalid_observed_player_aliases' USING ERRCODE='22023';
   END IF;
 
-  -- Confirm selections through the existing canonical archive identity predicate
-  -- and exact normalized canonical/confirmed names; avoid a new permissive helper.
+  -- Require the two observed names to match the two selected archive-backed
+  -- players as a pair. Some providers reverse participant A/B orientation.
   IF NOT (
-    EXISTS (
-      SELECT 1 FROM public.tennis_players p
-      WHERE p.id=p_player_a_id AND p.normalized_name=p_normalized_player_a_name
-        AND public.tennis_player_has_archive_identity(p.id)
-    ) OR EXISTS (
-      SELECT 1 FROM public.tennis_player_aliases a
-      WHERE a.player_id=p_player_a_id AND a.normalized_alias=p_normalized_player_a_name
-        AND a.status='confirmed' AND a.alias_type='display_name'
-        AND (a.provider='predyktor_archive' OR a.provider LIKE 'predyktor_archive:%')
-        AND public.tennis_player_has_archive_identity(a.player_id)
+    (
+      (
+        EXISTS (
+          SELECT 1 FROM public.tennis_players p
+          WHERE p.id=p_player_a_id AND p.normalized_name=p_normalized_player_a_name
+            AND public.tennis_player_has_archive_identity(p.id)
+        ) OR EXISTS (
+          SELECT 1 FROM public.tennis_player_aliases a
+          WHERE a.player_id=p_player_a_id AND a.normalized_alias=p_normalized_player_a_name
+            AND a.status='confirmed' AND a.alias_type='display_name'
+            AND (a.provider='predyktor_archive' OR a.provider LIKE 'predyktor_archive:%')
+            AND public.tennis_player_has_archive_identity(a.player_id)
+        )
+      )
+      AND
+      (
+        EXISTS (
+          SELECT 1 FROM public.tennis_players p
+          WHERE p.id=p_player_b_id AND p.normalized_name=p_normalized_player_b_name
+            AND public.tennis_player_has_archive_identity(p.id)
+        ) OR EXISTS (
+          SELECT 1 FROM public.tennis_player_aliases a
+          WHERE a.player_id=p_player_b_id AND a.normalized_alias=p_normalized_player_b_name
+            AND a.status='confirmed' AND a.alias_type='display_name'
+            AND (a.provider='predyktor_archive' OR a.provider LIKE 'predyktor_archive:%')
+            AND public.tennis_player_has_archive_identity(a.player_id)
+        )
+      )
     )
-  ) OR NOT (
-    EXISTS (
-      SELECT 1 FROM public.tennis_players p
-      WHERE p.id=p_player_b_id AND p.normalized_name=p_normalized_player_b_name
-        AND public.tennis_player_has_archive_identity(p.id)
-    ) OR EXISTS (
-      SELECT 1 FROM public.tennis_player_aliases a
-      WHERE a.player_id=p_player_b_id AND a.normalized_alias=p_normalized_player_b_name
-        AND a.status='confirmed' AND a.alias_type='display_name'
-        AND (a.provider='predyktor_archive' OR a.provider LIKE 'predyktor_archive:%')
-        AND public.tennis_player_has_archive_identity(a.player_id)
+    OR
+    (
+      (
+        EXISTS (
+          SELECT 1 FROM public.tennis_players p
+          WHERE p.id=p_player_a_id AND p.normalized_name=p_normalized_player_b_name
+            AND public.tennis_player_has_archive_identity(p.id)
+        ) OR EXISTS (
+          SELECT 1 FROM public.tennis_player_aliases a
+          WHERE a.player_id=p_player_a_id AND a.normalized_alias=p_normalized_player_b_name
+            AND a.status='confirmed' AND a.alias_type='display_name'
+            AND (a.provider='predyktor_archive' OR a.provider LIKE 'predyktor_archive:%')
+            AND public.tennis_player_has_archive_identity(a.player_id)
+        )
+      )
+      AND
+      (
+        EXISTS (
+          SELECT 1 FROM public.tennis_players p
+          WHERE p.id=p_player_b_id AND p.normalized_name=p_normalized_player_a_name
+            AND public.tennis_player_has_archive_identity(p.id)
+        ) OR EXISTS (
+          SELECT 1 FROM public.tennis_player_aliases a
+          WHERE a.player_id=p_player_b_id AND a.normalized_alias=p_normalized_player_a_name
+            AND a.status='confirmed' AND a.alias_type='display_name'
+            AND (a.provider='predyktor_archive' OR a.provider LIKE 'predyktor_archive:%')
+            AND public.tennis_player_has_archive_identity(a.player_id)
+        )
+      )
     )
   ) THEN
     RAISE EXCEPTION 'observed_names_do_not_match_selected_players' USING ERRCODE='23514';
