@@ -456,7 +456,7 @@ export default {
           ), player_write AS (
             UPDATE tennis_players p
             SET active_ranking=t.ranking_position,
-                previous_ranking=(t.raw_entry->>'previous_ranking')::integer,
+                previous_ranking=COALESCE((t.raw_entry->>'previous_ranking')::integer,p.previous_ranking),
                 ranking_tour=t.tour,
                 country_code=COALESCE(t.country_code,p.country_code),
                 updated_at=now()
