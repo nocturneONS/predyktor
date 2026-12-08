@@ -12,6 +12,7 @@ on:
       - "src/neon_events.py"
       - "src/pipeline.py"
       - "scripts/backfill_player_registry.py"
+      - "scripts/build_archive_search_index.py"
       - "scripts/merge_player_identities.py"
       - "scripts/preview_player_identity_merges.py"
       - "scripts/reconcile_exact_name_player_duplicates.py"
@@ -22,6 +23,7 @@ on:
       - "db/schema.sql"
       - "docs/TENNIS_PLAYER_REGISTRY.md"
       - "tests/test_archive_presence_audit.py"
+      - "tests/test_archive_search_index.py"
       - "tests/test_player_identity_merge.py"
       - "tests/test_player_registry.py"
       - "tests/test_player_registry_backfill_dry_run.py"
@@ -81,6 +83,7 @@ jobs:
         run: |
           python -m pytest -q \
             tests/test_archive_presence_audit.py \
+            tests/test_archive_search_index.py \
             tests/test_player_identity_merge.py \
             tests/test_player_registry.py \
             tests/test_neon_events.py \

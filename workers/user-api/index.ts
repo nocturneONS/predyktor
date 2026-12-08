@@ -559,6 +559,63 @@ export default {
         return json(request, env, { reviews: rows });
       }
 
+      const archiveCandidate = url.pathname.match(/^\/admin\/archive-identity-review\/(\d+)\/candidate$/);
+      if (archiveCandidate && request.method === "POST") {
+        const reviewId = Number(archiveCandidate[1]);
+        const body = await readJson(request);
+        const source = String(body?.source ?? "");
+        const expectedTour = source === "WTA" ? "WTA" : ["ATP","Challanger","Qualify"].includes(source) ? "ATP" : "";
+        const archiveId = String(body?.archive_player_id ?? "").trim();
+        const archiveName = String(body?.archive_name ?? "").trim();
+        const season = String(body?.season ?? "").trim();
+        const seasons = Array.isArray(body?.seasons) ? body.seasons.map(String).slice(0,12) : [];
+        const archiveKeys = Array.isArray(body?.archive_identity_keys) ? body.archive_identity_keys.map(String).slice(0,12) : [];
+        if (!body || Object.keys(body).some((key) => !["source","tour","archive_player_id","archive_name","season","seasons","archive_identity_keys","occurrences"].includes(key))
+          || !expectedTour || !["ATP","WTA","CHALLENGER"].includes(String(body.tour))
+          || (body.tour !== expectedTour && !(source === "Challanger" && body.tour === "CHALLENGER"))
+          || !validString(archiveId,80) || !validString(archiveName,160)
+          || !/^\\d{4}$/.test(season) || !seasons.includes(season)
+          || !archiveKeys.length || archiveKeys.some((key) => !key.startsWith(source + ":") || !key.endsWith(":" + archiveId))
+          || !Number.isInteger(Number(body.occurrences)) || Number(body.occurrences) < 1) {
+          return errorResponse(request, env, 400, "invalid_archive_candidate", "Invalid archive search candidate");
+        }
+        const keysJson = JSON.stringify(archiveKeys);
+        const seasonsJson = JSON.stringify(seasons);
+        const updated = await sql`
+          WITH changed AS (
+            UPDATE prediction_archive_identity_reviews r
+            SET candidate_archive_ids = r.candidate_archive_ids || jsonb_build_array(jsonb_build_object(
+              'archive_player_id',${archiveId},
+              'archive_names',jsonb_build_array(${archiveName}),
+              'source',${source},
+              'tour',${body.tour},
+              'archive_tour',${expectedTour},
+              'season',${season},
+              'seasons',${seasonsJson}::jsonb,
+              'archive_identity_keys',${keysJson}::jsonb,
+              'occurrences',${Number(body.occurrences)},
+              'manual',true
+            )),updated_at=now()
+            WHERE r.id=${reviewId} AND r.status='pending' AND r.tour=${body.tour}
+              AND NOT EXISTS (
+                SELECT 1 FROM jsonb_array_elements(r.candidate_archive_ids) existing
+                WHERE existing->>'archive_player_id'=${archiveId}
+              )
+            RETURNING r.id,r.player_id::text,r.tour
+          ), audited AS (
+            INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+            SELECT ${user.id}::uuid,'add_manual_archive_candidate','prediction_archive_identity_review',${String(reviewId)},
+              jsonb_build_object('archive_player_id',${archiveId},'archive_name',${archiveName},
+                'source',${source},'tour',${body.tour},'season',${season},'archive_identity_keys',${keysJson}::jsonb),
+              'Manual candidate selected from compact CSV archive search index'
+            FROM changed RETURNING id
+          )
+          SELECT changed.* FROM changed CROSS JOIN audited
+        `;
+        if (!updated.length) return errorResponse(request, env, 409, "archive_candidate_not_added", "Review is not pending, tour does not match, or this archive ID is already listed");
+        return json(request, env, { candidate: { archive_player_id: archiveId }, review: updated[0] });
+      }
+
       const archiveDecision = url.pathname.match(/^\/admin\/archive-identity-review\/(\d+)\/decision$/);
       if (archiveDecision && request.method === "POST") {
         const reviewId = Number(archiveDecision[1]);
@@ -595,21 +652,24 @@ export default {
             SELECT * FROM prediction_archive_identity_reviews
             WHERE id=${reviewId} AND status='pending' FOR UPDATE
           ), candidate AS MATERIALIZED (
-            SELECT r.player_id,r.observed_name,r.tour
+            SELECT r.player_id,r.observed_name,r.tour,
+                   COALESCE(c->>'archive_tour',CASE WHEN r.tour='CHALLENGER' THEN 'ATP' ELSE r.tour END) AS archive_tour,
+                   c->>'source' AS archive_source,c->'seasons' AS archive_seasons,
+                   c->'archive_identity_keys' AS archive_identity_keys
             FROM review r
-            WHERE EXISTS (
-              SELECT 1 FROM jsonb_array_elements(r.candidate_archive_ids) c
-              WHERE c->>'archive_player_id'=${selected}
-            )
+            CROSS JOIN LATERAL jsonb_array_elements(r.candidate_archive_ids) c
+            WHERE c->>'archive_player_id'=${selected}
           ), collision AS MATERIALIZED (
             SELECT 1 FROM tennis_player_provider_ids
-            WHERE provider='predyktor_archive' AND provider_player_id=${selected}
+            WHERE provider IN ('predyktor_archive','predyktor_archive:'||(SELECT archive_tour FROM candidate))
+              AND provider_player_id=${selected}
               AND player_id<>(SELECT player_id FROM candidate)
           ), inserted AS (
             INSERT INTO tennis_player_provider_ids
               (player_id,provider,provider_player_id,provider_name,metadata)
-            SELECT player_id,'predyktor_archive',${selected},observed_name,
-              jsonb_build_object('source','admin_prediction_archive_review','review_id',${reviewId},'tour',tour)
+            SELECT player_id,'predyktor_archive:'||archive_tour,${selected},observed_name,
+              jsonb_build_object('source','admin_prediction_archive_review','review_id',${reviewId},'tour',tour,'archive_tour',archive_tour,
+                'archive_source',archive_source,'archive_seasons',archive_seasons,'archive_identity_keys',archive_identity_keys)
             FROM candidate WHERE NOT EXISTS (SELECT 1 FROM collision)
             ON CONFLICT (provider,provider_player_id) DO UPDATE
               SET last_seen_at=now()
