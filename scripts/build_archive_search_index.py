@@ -30,14 +30,14 @@ def normalize(value: Any) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
 
 
-def build_index(root: Path = ROOT) -> dict:
+def build_index(root: Path = ROOT, folders: tuple[str, ...] = FOLDERS) -> dict:
     players: dict[tuple[str, str], dict] = {}
     files: list[dict] = []
     errors: list[str] = []
     total_rows = 0
     skipped_without_id = 0
 
-    for folder in FOLDERS:
+    for folder in folders:
         directory = root / "archiwum" / folder
         if not directory.is_dir():
             errors.append(f"missing directory: archiwum/{folder}")
