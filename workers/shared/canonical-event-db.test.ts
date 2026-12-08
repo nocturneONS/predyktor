@@ -752,4 +752,63 @@ describe("canonical event database resolver", () => {
     });
     expect(JSON.parse(String(insert?.values?.[3]))).toEqual([]);
   });
+
+  it("reuses a manually approved provider-event mapping only for the exact approved participant pair and date", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) {
+        return { rows: [{
+          id: "manual-event-id",
+          player_a_id: "canonical-alcaraz",
+          player_b_id: "canonical-hurkacz",
+          scheduled_at: new Date("2026-12-08T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          approved_participant_a_name: "C. Alcaraz",
+          approved_participant_b_name: "H. Hurkacz",
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "manually-approved-fixture",
+      participantNames: ["C. Alcaraz", "H. Hurkacz"],
+      scheduledAt: new Date("2026-12-08T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    });
+
+    expect(result).toEqual({
+      eventId: "manual-event-id",
+      playerIds: ["canonical-alcaraz", "canonical-hurkacz"],
+      method: "admin_manual_identity_review",
+    });
+    expect(calls.some(({ sql }) => sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))).toBe(false);
+  });
+
+  it("blocks a manually approved provider-event mapping when the participant pair changes", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) {
+        return { rows: [{
+          id: "manual-event-id",
+          player_a_id: "canonical-alcaraz",
+          player_b_id: "canonical-hurkacz",
+          scheduled_at: new Date("2026-12-08T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          approved_participant_a_name: "C. Alcaraz",
+          approved_participant_b_name: "H. Hurkacz",
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    await expect(resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "manually-approved-fixture",
+      participantNames: ["C. Alcaraz", "N. Djokovic"],
+      scheduledAt: new Date("2026-12-08T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    })).rejects.toThrow("admin_manual_identity_mapping_conflict");
+  });
 });
