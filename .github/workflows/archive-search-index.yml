@@ -1,0 +1,59 @@
+name: Build and publish archive player search index
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "archiwum/**"
+      - "scripts/build_archive_search_index.py"
+      - ".github/workflows/archive-search-index.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive-player-search-index
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout private prediction repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build compact index from all archive CSVs
+        run: |
+          python scripts/build_archive_search_index.py --output "$RUNNER_TEMP/archive-player-index.json"
+          ls -lh "$RUNNER_TEMP/archive-player-index.json"
+      - name: Publish index to public dashboard repository
+        env:
+          PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PREDYKTOR_WWW_TOKEN" ]; then
+            echo "::error::Missing PREDYKTOR_WWW_TOKEN secret"
+            exit 1
+          fi
+          SITE_DIR="$RUNNER_TEMP/predyktor-www"
+          AUTH="$(printf 'x-access-token:%s' "$PREDYKTOR_WWW_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone --depth 1 https://github.com/nocturneONS/predyktor-www.git "$SITE_DIR"
+          mkdir -p "$SITE_DIR/data"
+          cp "$RUNNER_TEMP/archive-player-index.json" "$SITE_DIR/data/archive-player-index.json"
+          cd "$SITE_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/archive-player-index.json
+          if git diff --cached --quiet; then
+            echo "Archive player search index unchanged."
+          else
+            git commit -m "Update compact archive player search index"
+            git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:main
+          fi
