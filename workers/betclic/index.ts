@@ -183,11 +183,23 @@ export default {
         const horizon = Number(url.searchParams.get("horizon_hours") ?? "168");
         const pageOffset = Number(url.searchParams.get("page_offset") ?? "0");
         const discovered = await discoverMatches(env, horizon, false, pageOffset);
+        const discoveryDiagnostics = {
+          source_total: discovered.sourceTotal,
+          parsed_match_count: discovered.parsedMatchCount,
+          allowed_tour_count: discovered.allowedTourCount,
+          prematch_count: discovered.prematchCount,
+          pages: discovered.pages,
+          page_offset: pageOffset,
+        };
+        console.log(JSON.stringify({ event: "betclic_discovery_summary", ...discoveryDiagnostics }));
         return json({
           provider: "betclic",
           discovered: discovered.matches.length,
           eligible_singles: discovered.matches.length,
           raw_match_count: discovered.rawMatchCount,
+          parsed_match_count: discovered.parsedMatchCount,
+          allowed_tour_count: discovered.allowedTourCount,
+          prematch_count: discovered.prematchCount,
           source_total: discovered.sourceTotal,
           pages: discovered.pages,
           page_offset: pageOffset,
