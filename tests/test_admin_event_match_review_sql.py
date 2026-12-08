@@ -84,6 +84,13 @@ def test_identity_approval_fails_closed_when_dynamic_candidates_are_not_persiste
 def test_identity_candidate_matching_requires_given_name_and_surname_or_confirmed_alias():
     assert "given_names.observed_given=given_names.player_given" in API
     assert "public.tennis_player_surname_key(a.normalized_alias)=surnames.observed_surname" in API
+    assert "a.status='confirmed' AND a.alias_type='display_name'" in API
     assert "matched.given_hits=1" in API
     assert "matched.name_hits=1 OR matched.alias_hits=1" in API
     assert "WHERE token=surnames.observed_surname" not in API
+
+
+def test_exact_identity_name_is_labeled_before_alias_match():
+    exact = API.index("WHEN r.normalized_name=p.normalized_name THEN 'exact'")
+    alias = API.index("WHEN matched.alias_hits=1 THEN 'confirmed-alias'")
+    assert exact < alias
