@@ -14,7 +14,7 @@ remote = true
 
 [vars]
 BETCLIC_LOCALE = "pl"
-BETCLIC_APP_VERSION = "10.8.1-0"
+BETCLIC_APP_VERSION = "10.9.0-0"
 PROVIDER_MODE = "preview"
 WRITE_ENABLED = "false"
 BETCLIC_ENABLED = "false"
