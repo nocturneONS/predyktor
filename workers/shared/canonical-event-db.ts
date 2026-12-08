@@ -353,8 +353,8 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
          FROM tennis_events e
          WHERE e.id<>$3
            AND ((e.player_a_id=$1 AND e.player_b_id=$2) OR (e.player_a_id=$2 AND e.player_b_id=$1))
-           AND (e.scheduled_at AT TIME ZONE 'UTC')::date =
-                   ($4::timestamptz AT TIME ZONE 'UTC')::date
+           AND (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date =
+                   ($4::timestamptz AT TIME ZONE 'Europe/Warsaw')::date
            AND COALESCE(e.status,'scheduled')='scheduled'
            AND EXISTS(SELECT 1 FROM tennis_event_provider_ids other WHERE other.event_id=e.id AND other.provider<>$5)`,
         [playerA, playerB, String(row.id), input.scheduledAt, input.provider],
@@ -409,16 +409,16 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
          LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
          LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE ((player_a_id=$1 AND player_b_id=$2) OR (player_a_id=$2 AND player_b_id=$1))
-           AND (scheduled_at AT TIME ZONE 'UTC')::date =
-                   ($3::timestamptz AT TIME ZONE 'UTC')::date`
+           AND (scheduled_at AT TIME ZONE 'Europe/Warsaw')::date =
+                   ($3::timestamptz AT TIME ZONE 'Europe/Warsaw')::date`
       : `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
                 pa.display_name AS player_a_name,pb.display_name AS player_b_name
          FROM tennis_events e
          LEFT JOIN tennis_players pa ON pa.id=e.player_a_id
          LEFT JOIN tennis_players pb ON pb.id=e.player_b_id
          WHERE (player_a_id=$1 OR player_b_id=$1)
-           AND (scheduled_at AT TIME ZONE 'UTC')::date =
-                   ($2::timestamptz AT TIME ZONE 'UTC')::date`,
+           AND (scheduled_at AT TIME ZONE 'Europe/Warsaw')::date =
+                   ($2::timestamptz AT TIME ZONE 'Europe/Warsaw')::date`,
     knownPlayers.length === 2 ? [playerA, playerB, input.scheduledAt] : [playerA, input.scheduledAt],
   );
   const viable = exact.rows.filter((row: Row) => {
@@ -437,7 +437,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     return true;
   });
   if (viable.length > 1) {
-    throw new Error("canonical_event_ambiguous: multiple events share the same player pair and tournament UTC date");
+    throw new Error("canonical_event_ambiguous: multiple events share the same player pair and tournament Europe/Warsaw date");
   }
   if (viable.length === 1) {
     await client.query(
