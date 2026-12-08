@@ -53,6 +53,22 @@ CREATE INDEX IF NOT EXISTS tennis_event_provider_id_history_lookup_idx
 REVOKE ALL ON public.tennis_event_provider_id_history FROM PUBLIC;
 GRANT SELECT ON public.tennis_event_provider_id_history TO predyktor_user_api;
 
+-- Keep every prior admin review decision when a reused provider ID is reopened.
+CREATE TABLE IF NOT EXISTS public.admin_event_match_review_history (
+  id bigserial PRIMARY KEY,
+  review_id bigint NOT NULL,
+  provider text NOT NULL,
+  provider_event_id text NOT NULL,
+  previous_status text NOT NULL,
+  previous_review jsonb NOT NULL,
+  reopen_reason text NOT NULL,
+  archived_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS admin_event_match_review_history_lookup_idx
+  ON public.admin_event_match_review_history(provider,provider_event_id,archived_at DESC);
+REVOKE ALL ON public.admin_event_match_review_history FROM PUBLIC;
+GRANT SELECT ON public.admin_event_match_review_history TO predyktor_user_api;
+
 CREATE OR REPLACE FUNCTION public.admin_resolve_event_match_review(
   p_review_id bigint,
   p_player_a_id uuid,
