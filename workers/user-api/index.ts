@@ -535,13 +535,25 @@ export default {
                  r.selected_archive_player_id, r.created_at, r.reviewed_at,
                  p.display_name AS canonical_player_name, p.country_code,
                  e.tournament_name, e.scheduled_at,
-                 COALESCE(op.display_name, '') AS opponent_name
+                 CASE WHEN e.player_a_id=r.player_id THEN e.player_b_id::text ELSE e.player_a_id::text END AS opponent_player_id,
+                 COALESCE(op.display_name, '') AS opponent_name,
+                 COALESCE(r.source_context->>'opponent_name','') AS observed_opponent_name,
+                 COALESCE(jsonb_agg(DISTINCT jsonb_build_object(
+                   'alias',a.alias,'provider',a.provider,'normalized_alias',a.normalized_alias
+                 )) FILTER (WHERE a.id IS NOT NULL),'[]'::jsonb) AS canonical_aliases,
+                 COALESCE(jsonb_agg(DISTINCT jsonb_build_object(
+                   'provider',pid.provider,'provider_player_id',pid.provider_player_id,
+                   'provider_name',pid.provider_name
+                 )) FILTER (WHERE pid.id IS NOT NULL),'[]'::jsonb) AS existing_provider_ids
           FROM prediction_archive_identity_reviews r
           JOIN tennis_players p ON p.id=r.player_id
           JOIN tennis_events e ON e.id=r.event_id
           LEFT JOIN tennis_players op ON op.id=CASE
             WHEN e.player_a_id=r.player_id THEN e.player_b_id ELSE e.player_a_id END
+          LEFT JOIN tennis_player_aliases a ON a.player_id=p.id AND a.status='confirmed'
+          LEFT JOIN tennis_player_provider_ids pid ON pid.player_id=p.id
           WHERE r.status=${status}
+          GROUP BY r.id,p.id,e.id,op.id
           ORDER BY r.created_at DESC LIMIT 300
         `;
         return json(request, env, { reviews: rows });
