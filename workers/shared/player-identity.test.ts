@@ -426,3 +426,33 @@ describe("Betfan provider player-name disambiguators", () => {
     expect(normalizeProviderPlayerIdentityName("Karan (Jr) Singh", "betfan")).toBe("karan jr singh");
   });
 });
+
+
+describe("historical archive identity gate", () => {
+  it("restricts every non-creating canonical candidate query to archive-backed profiles", async () => {
+    const calls: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        calls.push(sql);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Unknown Historical Candidate",
+      provider: "sts",
+      providerPlayerId: "sts-player-unknown",
+      createIfMissing: false,
+    })).rejects.toThrow(/Refusing to create a provisional sts player identity/);
+
+    const playerCandidateQueries = calls.filter(sql =>
+      sql.includes("FROM tennis_players") || sql.includes("JOIN tennis_players")
+    );
+    expect(playerCandidateQueries.length).toBeGreaterThan(0);
+    expect(playerCandidateQueries.every(sql =>
+      sql.includes("public.tennis_player_has_archive_identity")
+    )).toBe(true);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
+  });
+});
