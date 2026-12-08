@@ -33,3 +33,15 @@ def test_admin_api_passes_observed_fixture_names_to_database_guard():
 def test_migration_has_no_dangling_or_duplicated_archive_name_helper():
     assert "tennis_player_has_archive_name" not in MIGRATION
     assert MIGRATION.count("CREATE OR REPLACE FUNCTION public.admin_resolve_event_match_review(") == 1
+
+
+
+def test_reverse_orientation_maps_provider_names_to_the_correct_selected_players():
+    assert "v_observed_a_player_id := p_player_b_id" in MIGRATION
+    assert "v_observed_b_player_id := p_player_a_id" in MIGRATION
+    assert "a.player_id<>v_observed_a_player_id" in MIGRATION
+    assert "a.player_id<>v_observed_b_player_id" in MIGRATION
+    assert "(v_observed_a_player_id,v_name_a,p_normalized_player_a_name)" in MIGRATION
+    assert "(v_observed_b_player_id,v_name_b,p_normalized_player_b_name)" in MIGRATION
+    assert "'participant_a_player_id',v_observed_a_player_id" in MIGRATION
+    assert "'participant_b_player_id',v_observed_b_player_id" in MIGRATION
