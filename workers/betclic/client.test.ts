@@ -43,18 +43,35 @@ describe("Betclic discovery horizon", () => {
 });
 
 describe("Betclic catalogue pagination", () => {
-  it("reads beyond the former ten-page limit and stops on a partial final page", async () => {
+  it("uses overlapping 10-offset windows and stops when the final raw page is partial", async () => {
+    const offsets: number[] = [];
     const result = await collectPagedMatches(async (offset) => {
-      const page = offset / 20;
-      const count = page < 11 ? 20 : 10;
+      offsets.push(offset);
+      const count = Math.max(0, Math.min(20, 230 - offset));
       return {
         matches: Array.from({ length: count }, (_, index) => ({ id: String(offset + index) })),
+        rawCount: count,
         total: 230,
       };
     });
-    expect(result.pages).toBe(12);
+    expect(offsets).toEqual(Array.from({ length: 23 }, (_, index) => index * 10));
+    expect(result.pages).toBe(23);
     expect(result.rawMatchCount).toBe(230);
+    expect(result.lastPageRawCount).toBe(10);
     expect(result.matches).toHaveLength(230);
+  });
+
+  it("continues when a full raw page contains an unparseable match", async () => {
+    const offsets: number[] = [];
+    const result = await collectPagedMatches(async (offset) => {
+      offsets.push(offset);
+      if (offset === 0) return { matches: Array.from({ length: 19 }, (_, i) => ({ id: String(i) })), rawCount: 20, total: null };
+      return { matches: [], rawCount: 0, total: null };
+    });
+    expect(offsets).toEqual([0, 10]);
+    expect(result.pages).toBe(2);
+    expect(result.lastPageRawCount).toBe(0);
+    expect(result.matches).toHaveLength(19);
   });
 
   it("stops cleanly on an empty page without inventing matches", async () => {
@@ -67,14 +84,15 @@ describe("Betclic catalogue pagination", () => {
     expect(result.matches[0].id).toBe("one");
   });
 
-  it("continues a large source catalogue in independent page windows", async () => {
+  it("continues a capped catalogue from the next overlapping window", async () => {
     const fetchPage = async (offset: number) => ({
       matches: offset < 3 ? [{ id: String(offset) }] : [],
+      rawCount: offset < 3 ? 1 : 0,
       total: 3,
     });
-    const first = await collectPagedMatches(fetchPage, 1, 2, 0, true);
+    const first = await collectPagedMatches(fetchPage, 1, 2, 0, true, 1);
     expect(first).toMatchObject({ rawMatchCount: 2, hasMore: true, nextOffset: 2 });
-    const second = await collectPagedMatches(fetchPage, 1, 1, first.nextOffset, true);
+    const second = await collectPagedMatches(fetchPage, 1, 1, first.nextOffset, true, 1);
     expect(second).toMatchObject({ rawMatchCount: 1, hasMore: false, nextOffset: 3 });
     expect([...first.matches, ...second.matches].map((item) => item.id)).toEqual(["0", "1", "2"]);
   });
@@ -82,6 +100,7 @@ describe("Betclic catalogue pagination", () => {
   it("fails closed when the safe page cap would return a partial source catalogue", async () => {
     await expect(collectPagedMatches(async (offset) => ({
       matches: [{ id: String(offset) }],
+      rawCount: 1,
       total: 10,
     }), 1, 3)).rejects.toThrow(/refusing a partial catalogue/);
   });
@@ -89,6 +108,7 @@ describe("Betclic catalogue pagination", () => {
   it("fails closed when the final capped page is full and source total is unavailable", async () => {
     await expect(collectPagedMatches(async (offset) => ({
       matches: Array.from({ length: 20 }, (_, index) => ({ id: String(offset + index) })),
+      rawCount: 20,
       total: null,
     }), 20, 2)).rejects.toThrow(/refusing a partial catalogue/);
   });
