@@ -1,0 +1,200 @@
+-- Durable, admin-only resolution of bookmaker fixtures that cannot be
+-- matched to one canonical event. Uses the existing admin_event_match_reviews
+-- queue and writes both player aliases plus the provider-event mapping atomically.
+
+CREATE OR REPLACE FUNCTION public.admin_resolve_event_match_review(
+  p_review_id bigint,
+  p_player_a_id uuid,
+  p_player_b_id uuid,
+  p_normalized_player_a_name text,
+  p_normalized_player_b_name text,
+  p_actor_user_id uuid,
+  p_note text DEFAULT NULL
+)
+RETURNS TABLE(review_id bigint, event_id uuid)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, app_private
+AS $function$
+DECLARE
+  v_review public.admin_event_match_reviews%ROWTYPE;
+  v_name_a text;
+  v_name_b text;
+  v_scheduled_at timestamptz;
+  v_tournament text;
+  v_event_id uuid;
+  v_event_count integer;
+  v_existing_event_id uuid;
+  v_provider_collision boolean;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM app_private.user_profiles
+    WHERE auth_user_id=p_actor_user_id AND role='admin' AND status='active'
+  ) THEN
+    RAISE EXCEPTION 'admin_required' USING ERRCODE='42501';
+  END IF;
+
+  SELECT * INTO v_review
+  FROM public.admin_event_match_reviews
+  WHERE id=p_review_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'event_match_review_not_found' USING ERRCODE='P0002';
+  END IF;
+
+  IF v_review.status='approved' AND v_review.decision_event_id IS NOT NULL THEN
+    RETURN QUERY SELECT v_review.id,v_review.decision_event_id;
+    RETURN;
+  END IF;
+  IF v_review.status NOT IN ('pending','deferred') THEN
+    RAISE EXCEPTION 'event_match_review_not_pending' USING ERRCODE='55000';
+  END IF;
+  IF p_player_a_id IS NULL OR p_player_b_id IS NULL OR p_player_a_id=p_player_b_id THEN
+    RAISE EXCEPTION 'invalid_canonical_player_pair' USING ERRCODE='22023';
+  END IF;
+  IF COALESCE(p_normalized_player_a_name,'')='' OR COALESCE(p_normalized_player_b_name,'')=''
+     OR p_normalized_player_a_name=p_normalized_player_b_name THEN
+    RAISE EXCEPTION 'invalid_observed_player_aliases' USING ERRCODE='22023';
+  END IF;
+
+  v_name_a := NULLIF(btrim(v_review.observed_fixture->>'participant_a_name'),'');
+  v_name_b := NULLIF(btrim(v_review.observed_fixture->>'participant_b_name'),'');
+  v_scheduled_at := NULLIF(v_review.observed_fixture->>'scheduled_at','')::timestamptz;
+  v_tournament := NULLIF(btrim(v_review.observed_fixture->>'tournament_name'),'');
+  IF v_name_a IS NULL OR v_name_b IS NULL OR v_scheduled_at IS NULL OR v_tournament IS NULL THEN
+    RAISE EXCEPTION 'event_match_review_missing_required_context' USING ERRCODE='22023';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.tennis_players WHERE id=p_player_a_id AND merged_into_player_id IS NULL)
+     OR NOT EXISTS (SELECT 1 FROM public.tennis_players WHERE id=p_player_b_id AND merged_into_player_id IS NULL) THEN
+    RAISE EXCEPTION 'canonical_player_not_active' USING ERRCODE='22023';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.tennis_player_aliases a
+    JOIN public.tennis_players p ON p.id=a.player_id
+    WHERE a.normalized_alias=p_normalized_player_a_name
+      AND a.status IN ('confirmed','active')
+      AND a.player_id<>p_player_a_id
+      AND p.merged_into_player_id IS NULL
+  ) OR EXISTS (
+    SELECT 1 FROM public.tennis_player_aliases a
+    JOIN public.tennis_players p ON p.id=a.player_id
+    WHERE a.normalized_alias=p_normalized_player_b_name
+      AND a.status IN ('confirmed','active')
+      AND a.player_id<>p_player_b_id
+      AND p.merged_into_player_id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'player_alias_collision' USING ERRCODE='23505';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.tennis_player_aliases a
+    WHERE a.normalized_alias=p_normalized_player_a_name
+      AND a.player_id=p_player_b_id
+      AND a.status IN ('confirmed','active')
+  ) OR EXISTS (
+    SELECT 1 FROM public.tennis_player_aliases a
+    WHERE a.normalized_alias=p_normalized_player_b_name
+      AND a.player_id=p_player_a_id
+      AND a.status IN ('confirmed','active')
+  ) THEN
+    RAISE EXCEPTION 'player_alias_pair_collision' USING ERRCODE='23505';
+  END IF;
+
+  SELECT count(*)::int, min(e.id)
+    INTO v_event_count,v_event_id
+  FROM public.tennis_events e
+  WHERE e.status='scheduled'
+    AND (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date=
+        (v_scheduled_at AT TIME ZONE 'Europe/Warsaw')::date
+    AND ((e.player_a_id=p_player_a_id AND e.player_b_id=p_player_b_id)
+      OR (e.player_a_id=p_player_b_id AND e.player_b_id=p_player_a_id))
+    AND (
+      v_review.candidate_event_ids @> to_jsonb(ARRAY[e.id::text])
+      OR NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements_text(v_review.candidate_event_ids) candidate(id)
+      )
+      OR (
+        COALESCE(e.tournament_name,'')<>'' AND
+        (
+          regexp_replace(lower(e.tournament_name),'[^a-z0-9]+','','g')
+            LIKE '%' || regexp_replace(lower(v_tournament),'[^a-z0-9]+','','g') || '%'
+          OR regexp_replace(lower(v_tournament),'[^a-z0-9]+','','g')
+            LIKE '%' || regexp_replace(lower(e.tournament_name),'[^a-z0-9]+','','g') || '%'
+          OR EXISTS (
+            SELECT 1
+            FROM regexp_split_to_table(lower(regexp_replace(e.tournament_name,'[^a-z0-9]+',' ','g')),'[[:space:]]+') et(token)
+            JOIN regexp_split_to_table(lower(regexp_replace(v_tournament,'[^a-z0-9]+',' ','g')),'[[:space:]]+') ot(token)
+              USING (token)
+            WHERE length(et.token)>=5
+              AND et.token NOT IN ('challenger','tournament','tennis','qualifying','singles','atp','wta','itf')
+          )
+        )
+      )
+    );
+
+  IF v_event_count<>1 OR v_event_id IS NULL THEN
+    RAISE EXCEPTION 'canonical_event_pair_not_unique_for_date_and_tournament' USING ERRCODE='23514';
+  END IF;
+
+  SELECT ep.event_id INTO v_existing_event_id
+  FROM public.tennis_event_provider_ids ep
+  WHERE ep.provider=v_review.provider AND ep.provider_event_id=v_review.provider_event_id
+  FOR UPDATE;
+
+  IF v_existing_event_id IS NOT NULL AND v_existing_event_id<>v_event_id THEN
+    RAISE EXCEPTION 'provider_event_id_already_mapped_to_another_event' USING ERRCODE='23505';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.tennis_event_provider_ids ep
+    WHERE ep.event_id=v_event_id AND ep.provider=v_review.provider
+      AND ep.provider_event_id<>v_review.provider_event_id
+  ) INTO v_provider_collision;
+  IF v_provider_collision THEN
+    RAISE EXCEPTION 'event_already_has_another_fixture_from_provider' USING ERRCODE='23505';
+  END IF;
+
+  INSERT INTO public.tennis_player_aliases
+    (player_id,alias,normalized_alias,provider,alias_type,confidence,status,is_verified)
+  VALUES
+    (p_player_a_id,v_name_a,p_normalized_player_a_name,v_review.provider,'display_name',1,'confirmed',true),
+    (p_player_b_id,v_name_b,p_normalized_player_b_name,v_review.provider,'display_name',1,'confirmed',true)
+  ON CONFLICT (player_id,provider,normalized_alias,alias_type)
+  DO UPDATE SET alias=EXCLUDED.alias,confidence=1,status='confirmed',is_verified=true;
+
+  INSERT INTO public.tennis_event_provider_ids
+    (event_id,provider,provider_event_id,mapping_method,confidence,is_verified,raw_payload,last_seen_at)
+  VALUES
+    (v_event_id,v_review.provider,v_review.provider_event_id,'admin_manual_identity_review',1,true,v_review.observed_fixture,now())
+  ON CONFLICT (provider,provider_event_id)
+  DO UPDATE SET event_id=EXCLUDED.event_id,mapping_method=EXCLUDED.mapping_method,
+                confidence=1,is_verified=true,raw_payload=EXCLUDED.raw_payload,last_seen_at=now();
+
+  UPDATE public.admin_event_match_reviews
+  SET status='approved',decision_event_id=v_event_id,
+      decision_note=LEFT(COALESCE(p_note,'Manual player identity match approved'),500),
+      reviewed_by=p_actor_user_id,reviewed_at=now(),updated_at=now()
+  WHERE id=v_review.id;
+
+  INSERT INTO public.admin_action_audit
+    (actor_user_id,action,entity_type,entity_id,before_state,after_state,note)
+  VALUES
+    (p_actor_user_id,'approve','event_match_identity_review',v_review.id::text,
+     jsonb_build_object('status',v_review.status,'candidate_event_ids',v_review.candidate_event_ids),
+     jsonb_build_object('status','approved','event_id',v_event_id,
+       'player_a_id',p_player_a_id,'player_b_id',p_player_b_id,
+       'player_a_alias',v_name_a,'player_b_alias',v_name_b),
+     LEFT(COALESCE(p_note,'Manual player identity match approved'),500));
+
+  RETURN QUERY SELECT v_review.id,v_event_id;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.admin_resolve_event_match_review(bigint,uuid,uuid,text,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_resolve_event_match_review(bigint,uuid,uuid,text,text,uuid,text) TO predyktor_user_api;
+
+GRANT SELECT ON public.admin_event_match_reviews TO predyktor_user_api;
+GRANT SELECT ON public.tennis_events,public.tennis_players,public.tennis_player_aliases,public.tennis_event_provider_ids TO predyktor_user_api;
