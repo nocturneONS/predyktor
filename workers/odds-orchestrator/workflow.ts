@@ -88,6 +88,9 @@ function compactResult(provider: ProviderName, payload: any): any {
   };
   if (provider === "betfan") {
     const persistence = payload.shared_persistence ?? payload.catalog_persistence ?? {};
+    const canonicalEventsUnmatched = Number(persistence.canonical_events_unmatched ?? 0);
+    const canonicalEventsAmbiguous = Number(persistence.canonical_events_ambiguous ?? 0);
+    const canonicalMappingConflicts = Number(persistence.canonical_mapping_conflicts ?? 0);
     return {
       processed_matches: Number(payload.batch?.detailed ?? 0),
       saved_matches: Number(persistence.events_saved ?? 0),
@@ -96,6 +99,10 @@ function compactResult(provider: ProviderName, payload: any): any {
       odds_changed: Number(persistence.odds_history_rows ?? 0),
       api_errors: Number(payload.detail_fetch?.failed ?? 0) + Number(payload.detail_fetch?.missing_event ?? 0),
       write_errors: 0,
+      canonical_events_unmatched: canonicalEventsUnmatched,
+      canonical_events_ambiguous: canonicalEventsAmbiguous,
+      canonical_mapping_conflicts: canonicalMappingConflicts,
+      canonical_event_skips: canonicalEventsUnmatched + canonicalEventsAmbiguous,
       market_diagnostics: persistence.market_diagnostics,
       excluded_tournaments: Number(payload.detail_fetch?.excluded_tournaments ?? 0),
       elapsed_ms: payload.elapsed_ms,
@@ -169,7 +176,7 @@ function addCategoryMapDiagnostics(summary: ProviderSummary, categories: Record<
 
 function addBatchDiagnostics(summary: ProviderSummary, result: any): void {
   const diagnostics = summary.diagnostics ?? {};
-  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed", "api_errors", "write_errors", "excluded_tournaments", "skipped_no_valid_match_details"] as const) {
+  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed", "api_errors", "write_errors", "excluded_tournaments", "skipped_no_valid_match_details", "canonical_events_unmatched", "canonical_events_ambiguous", "canonical_mapping_conflicts", "canonical_event_skips"] as const) {
     diagnostics[key] = (diagnostics[key] ?? 0) + Number(result?.[key] ?? 0);
   }
   const market = result?.market_diagnostics;
@@ -333,13 +340,23 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
               + Number(payload.detail_fetch?.excluded_tournaments ?? 0);
             const persistence = payload.shared_persistence ?? payload.catalog_persistence ?? {};
             const persisted = Number(persistence.events_saved ?? 0);
+            const canonicalEventsUnmatched = Number(persistence.canonical_events_unmatched ?? 0);
+            const canonicalEventsAmbiguous = Number(persistence.canonical_events_ambiguous ?? 0);
+            const canonicalMappingConflicts = Number(persistence.canonical_mapping_conflicts ?? 0);
+            const canonicalSkips = canonicalEventsUnmatched + canonicalEventsAmbiguous;
+            const skippedRows = Array.isArray(persistence.skipped) ? persistence.skipped.length : canonicalSkips + canonicalMappingConflicts;
             if (payload.skipped || payload.prediction_tables_touched !== false
                 || requested !== batch.length
                 || detailed + legitimatelySkipped !== requested
-                || persisted !== detailed) {
+                || persisted + canonicalSkips + canonicalMappingConflicts !== detailed
+                || skippedRows !== canonicalSkips + canonicalMappingConflicts
+                || canonicalMappingConflicts > 0) {
               throw new Error(
                 "BETFAN odds-only batch was incomplete: " +
-                JSON.stringify({ requested, detailed, legitimatelySkipped, persisted }),
+                JSON.stringify({
+                  requested, detailed, legitimatelySkipped, persisted,
+                  canonicalEventsUnmatched, canonicalEventsAmbiguous, canonicalMappingConflicts, skippedRows,
+                }),
               );
             }
             return compactResult("betfan", payload);
