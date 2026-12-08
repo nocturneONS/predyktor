@@ -2,6 +2,31 @@
 -- matched to one canonical event. Uses the existing admin_event_match_reviews
 -- queue and writes both player aliases plus the provider-event mapping atomically.
 
+CREATE OR REPLACE FUNCTION public.tennis_player_has_archive_identity(p_player_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.tennis_players p
+    JOIN public.tennis_player_provider_ids pi ON pi.player_id=p.id
+    JOIN public.tennis_player_aliases a ON a.player_id=p.id
+    WHERE p.id=p_player_id
+      AND p.merged_into_player_id IS NULL
+      AND COALESCE(p.metadata->>'provisional_identity','false') <> 'true'
+      AND (pi.provider='predyktor_archive' OR pi.provider LIKE 'predyktor_archive:%')
+      AND (a.provider='predyktor_archive' OR a.provider LIKE 'predyktor_archive:%')
+      AND a.status='confirmed'
+      AND a.alias_type='display_name'
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION public.tennis_player_has_archive_identity(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tennis_player_has_archive_identity(uuid) TO predyktor_user_api;
+
 CREATE OR REPLACE FUNCTION public.admin_resolve_event_match_review(
   p_review_id bigint,
   p_player_a_id uuid,
@@ -78,6 +103,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.tennis_players WHERE id=p_player_a_id AND merged_into_player_id IS NULL)
      OR NOT EXISTS (SELECT 1 FROM public.tennis_players WHERE id=p_player_b_id AND merged_into_player_id IS NULL) THEN
     RAISE EXCEPTION 'canonical_player_not_active' USING ERRCODE='22023';
+  END IF;
+  IF NOT public.tennis_player_has_archive_identity(p_player_a_id)
+     OR NOT public.tennis_player_has_archive_identity(p_player_b_id) THEN
+    RAISE EXCEPTION 'canonical_player_not_archive_backed' USING ERRCODE='22023';
   END IF;
 
   IF EXISTS (
