@@ -268,7 +268,6 @@ BEGIN
           )
         )
       )
-    )
     );
 
   IF v_event_count<>1 OR v_event_id IS NULL THEN
