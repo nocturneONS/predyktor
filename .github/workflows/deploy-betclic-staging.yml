@@ -50,8 +50,9 @@ jobs:
         run: |
           set -euo pipefail
           SYNC_TOKEN="$(openssl rand -hex 32)"
+          test "${#SYNC_TOKEN}" -eq 64
           echo "::add-mask::$SYNC_TOKEN"
-          printf '%s' "$SYNC_TOKEN" | npx wrangler secret put SYNC_TOKEN --config wrangler.betclic.staging.toml
+          printf '%s\n' "$SYNC_TOKEN" | npx wrangler secret put SYNC_TOKEN --config wrangler.betclic.staging.toml
           echo "SYNC_TOKEN=$SYNC_TOKEN" >> "$GITHUB_ENV"
 
       - name: Verify staging health and database binding
