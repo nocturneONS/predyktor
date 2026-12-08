@@ -27,6 +27,38 @@ $function$;
 REVOKE ALL ON FUNCTION public.tennis_player_has_archive_identity(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.tennis_player_has_archive_identity(uuid) TO predyktor_user_api;
 
+
+CREATE OR REPLACE FUNCTION public.tennis_player_has_archive_name(p_player_id uuid, p_normalized_name text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.tennis_players p
+    JOIN public.tennis_player_provider_ids pi ON pi.player_id=p.id
+    WHERE p.id=p_player_id
+      AND p.merged_into_player_id IS NULL
+      AND (pi.provider='predyktor_archive' OR pi.provider LIKE 'predyktor_archive:%')
+      AND (
+        p.normalized_name=p_normalized_name
+        OR EXISTS (
+          SELECT 1 FROM public.tennis_player_aliases a
+          WHERE a.player_id=p.id
+            AND a.normalized_alias=p_normalized_name
+            AND a.status='confirmed'
+            AND a.alias_type='display_name'
+            AND (a.provider='predyktor_archive' OR a.provider LIKE 'predyktor_archive:%')
+        )
+      )
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION public.tennis_player_has_archive_name(uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tennis_player_has_archive_name(uuid,text) TO predyktor_user_api;
+
 CREATE OR REPLACE FUNCTION public.admin_resolve_event_match_review(
   p_review_id bigint,
   p_player_a_id uuid,
@@ -81,6 +113,19 @@ BEGIN
   IF COALESCE(p_normalized_player_a_name,'')='' OR COALESCE(p_normalized_player_b_name,'')=''
      OR p_normalized_player_a_name=p_normalized_player_b_name THEN
     RAISE EXCEPTION 'invalid_observed_player_aliases' USING ERRCODE='22023';
+  END IF;
+
+  -- Confirm selected players against the observed bookmaker names before
+  -- considering event candidates. Allow the provider to reverse player order,
+  -- but do not approve an unrelated canonical pair on the same date.
+  IF NOT (
+    public.tennis_player_has_archive_name(p_player_a_id, p_normalized_player_a_name)
+    AND public.tennis_player_has_archive_name(p_player_b_id, p_normalized_player_b_name)
+    OR
+    public.tennis_player_has_archive_name(p_player_a_id, p_normalized_player_b_name)
+    AND public.tennis_player_has_archive_name(p_player_b_id, p_normalized_player_a_name)
+  ) THEN
+    RAISE EXCEPTION 'observed_names_do_not_match_selected_players' USING ERRCODE='23514';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM regexp_split_to_table(p_normalized_player_a_name,'[[:space:]]+') token
