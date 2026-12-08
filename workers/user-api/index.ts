@@ -559,6 +559,52 @@ export default {
         return json(request, env, { reviews: rows });
       }
 
+      const archiveCandidate = url.pathname.match(/^\/admin\/archive-identity-review\/(\d+)\/candidate$/);
+      if (archiveCandidate && request.method === "POST") {
+        const reviewId = Number(archiveCandidate[1]);
+        const body = await readJson(request);
+        const allowedSources = ["ATP","Challanger","WTA","Qualify"];
+        if (!body || Object.keys(body).some((key) => !["archive_player_id","archive_name","source","season","source_file","occurrences"].includes(key))
+          || !validString(body.archive_player_id, 80)
+          || !validString(body.archive_name, 160)
+          || !allowedSources.includes(String(body.source))
+          || !/^20\\d{2}$/.test(String(body.season || ""))
+          || !validString(body.source_file, 240)
+          || (body.occurrences !== undefined && (!Number.isInteger(body.occurrences) || body.occurrences < 1))) {
+          return errorResponse(request, env, 400, "invalid_archive_candidate", "Invalid archive search candidate");
+        }
+        const updated = await sql`
+          UPDATE prediction_archive_identity_reviews r
+          SET candidate_archive_ids = CASE
+                WHEN EXISTS (
+                  SELECT 1 FROM jsonb_array_elements(r.candidate_archive_ids) c
+                  WHERE c->>'archive_player_id'=${String(body.archive_player_id)}
+                ) THEN r.candidate_archive_ids
+                ELSE r.candidate_archive_ids || jsonb_build_array(jsonb_build_object(
+                  'archive_player_id',${String(body.archive_player_id)},
+                  'archive_names',jsonb_build_array(${String(body.archive_name)}),
+                  'source',${String(body.source)},
+                  'season',${String(body.season)},
+                  'source_file',${String(body.source_file)},
+                  'occurrences',${Number(body.occurrences || 1)},
+                  'manual_search',true
+                ))
+              END,
+              updated_at=now()
+          WHERE r.id=${reviewId} AND r.status='pending'
+            AND (r.tour='WTA' OR ${String(body.source)}<>'WTA')
+          RETURNING r.id,r.candidate_archive_ids
+        `;
+        if (!updated.length) return errorResponse(request, env, 409, "review_not_pending_or_tour_mismatch", "Review is no longer pending or archive tour does not match");
+        await sql`
+          INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+          VALUES (${user.id}::uuid,'add_archive_candidate','prediction_archive_identity_review',${String(reviewId)},
+            jsonb_build_object('archive_player_id',${String(body.archive_player_id)},'source',${String(body.source)},'season',${String(body.season)}),
+            'Manual archive search candidate')
+        `;
+        return json(request, env, { review: updated[0] });
+      }
+
       const archiveDecision = url.pathname.match(/^\/admin\/archive-identity-review\/(\d+)\/decision$/);
       if (archiveDecision && request.method === "POST") {
         const reviewId = Number(archiveDecision[1]);
