@@ -10,6 +10,21 @@
 
 BEGIN;
 
+-- Backfill canonical provider metadata needed by the shared public API. The
+-- legacy catalog event rows remain intact for rollback and unmatched-event review.
+UPDATE tennis_event_provider_ids ep
+SET raw_payload = COALESCE(ep.raw_payload, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
+      'event_name', bce.event_name,
+      'participants', bce.participants,
+      'category_id', bce.category_id,
+      'tournament_name', bce.tournament_name,
+      'location', bce.location
+    )),
+    last_seen_at = GREATEST(ep.last_seen_at, bce.last_seen_at)
+FROM betfan_catalog_events bce
+WHERE ep.provider = 'betfan'
+  AND ep.provider_event_id = bce.event_id::text;
+
 -- 1. Copy every legacy Betfan market, not only markets approved for prediction.
 INSERT INTO tennis_event_markets (
   event_provider_id,
