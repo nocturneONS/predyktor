@@ -415,7 +415,10 @@ def parse_atp_results_page(html: str, tour: str, event_id: str, year: int, page_
     parser.feed(html)
     results = []
 
-    def visit(node: Node, current_date: date | None):
+    current_date: date | None = None
+
+    def visit(node: Node):
+        nonlocal current_date
         node_text = node.text()
         is_date_label = (
             node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -434,9 +437,9 @@ def parse_atp_results_page(html: str, tour: str, event_id: str, year: int, page_
             return
         for child in node.children:
             if isinstance(child, Node):
-                visit(child, current_date)
+                visit(child)
 
-    visit(parser.root, None)
+    visit(parser.root)
     return results
 
 
