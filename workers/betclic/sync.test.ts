@@ -1,12 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "pg";
 
-vi.mock("../shared/player-identity", () => ({
-  tryResolveCanonicalPlayer: vi.fn(async (_client: unknown, input: { name: string }) =>
-    input.name === "Player A" ? "player-a" : "player-b"
-  ),
-}));
-
 import { competitionLabel, syncFixture } from "./sync";
 
 describe("Betclic fixture persistence", () => {
@@ -23,19 +17,31 @@ describe("Betclic fixture persistence", () => {
 
   beforeEach(() => vi.clearAllMocks());
 
-  it("persists an eligible event when the provider offers no approved markets", async () => {
+  it("links an eligible event from the STS registry when the provider offers no approved markets", async () => {
     const calls: Array<{ sql: string; values: unknown[] }> = [];
     const client = {
       query: vi.fn(async (sql: string, values: unknown[] = []) => {
         calls.push({ sql, values });
-        if (sql.includes("SELECT event_id FROM tennis_event_provider_ids")) {
+        if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+          return { rows: [{
+            id: "canonical-event-id",
+            player_a_id: "player-a",
+            player_b_id: "player-b",
+            scheduled_at: new Date(Date.now() + 60 * 60 * 1000),
+            tournament_name: "Australian Open",
+            competition_label: "ATP",
+            player_a_name: "Player A",
+            player_b_name: "Player B",
+          }], rowCount: 1 };
+        }
+        if (sql.includes("FROM tennis_event_provider_ids own")) {
           return { rows: [], rowCount: 0 };
         }
-        if (sql.includes("SELECT id FROM tennis_events")) {
+        if (sql.startsWith("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3")) {
           return { rows: [], rowCount: 0 };
         }
-        if (sql.includes("INSERT INTO tennis_events")) {
-          return { rows: [{ id: "canonical-event-id" }], rowCount: 1 };
+        if (sql.startsWith("UPDATE tennis_events SET scheduled_at=GREATEST")) {
+          return { rows: [], rowCount: 1 };
         }
         if (sql.includes("INSERT INTO tennis_event_provider_ids")) {
           return { rows: [{ id: "provider-event-id" }], rowCount: 1 };
@@ -69,7 +75,7 @@ describe("Betclic fixture persistence", () => {
       outcomes_saved: 0,
       odds_changed: 0,
     });
-    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(true);
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_event_provider_ids"))).toBe(true);
     expect(calls.some(({ sql, values }) =>
       sql.includes("INSERT INTO tennis_event_markets") && values[1] === "[]"
