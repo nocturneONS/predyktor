@@ -592,7 +592,7 @@ export default {
               END,
               updated_at=now()
           WHERE r.id=${reviewId} AND r.status='pending'
-            AND (r.tour='WTA' OR ${String(body.source)}<>'WTA')
+            AND ((r.tour='WTA' AND ${String(body.source)}='WTA') OR (r.tour IN ('ATP','CHALLENGER') AND ${String(body.source)} IN ('ATP','Challanger','Qualify')))
           RETURNING r.id,r.candidate_archive_ids
         `;
         if (!updated.length) return errorResponse(request, env, 409, "review_not_pending_or_tour_mismatch", "Review is no longer pending or archive tour does not match");
