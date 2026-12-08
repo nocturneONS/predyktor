@@ -393,7 +393,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
         try {
           const result = await step.do(`efortuna-sync-${offset}`, { retries: { limit: 0, delay: "1 second" }, timeout: "7 minutes" }, async () => {
             const payload = await writeJsonWithLockRetry(new URL("/sync", this.env.EFORTUNA_WORKER_URL).toString(), this.env.EFORTUNA_SYNC_TOKEN, { fixtures: batch });
-            if (Array.isArray(payload.errors) && payload.errors.length > 0) throw new Error("eFortuna batch reported fixture errors");
+            if (Array.isArray(payload.errors) && payload.errors.length > 0) throw new Error("eFortuna batch reported fixture errors: " + JSON.stringify(payload.errors.slice(0, 5)));
             return compactResult("efortuna", payload);
           });
           addBatchDiagnostics(efortuna, result);
@@ -488,7 +488,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
               { events: batch },
             );
             if (payload.skipped || (Array.isArray(payload.errors) && payload.errors.length > 0)) {
-              throw new Error("Superbet batch did not complete successfully");
+              throw new Error("Superbet batch did not complete successfully: " + JSON.stringify(payload.errors?.slice?.(0, 5) ?? payload.error ?? "skipped"));
             }
             return compactResult("superbet", payload);
           });

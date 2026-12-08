@@ -213,7 +213,7 @@ describe("canonical event database resolver", () => {
 
   it("relinks an existing provider-only event by date and tournament without clock-time comparison", async () => {
     const { client, calls } = mockClient((sql) => {
-      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [{
           id: "event-betclic-only",
           player_a_id: "player-a",
@@ -251,7 +251,7 @@ describe("canonical event database resolver", () => {
 
   it("keeps an existing mapping when its event is already shared with other providers", async () => {
     const { client, calls } = mockClient((sql) => {
-      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [{
           id: "event-shared",
           player_a_id: "player-a",
@@ -273,7 +273,7 @@ describe("canonical event database resolver", () => {
 
   it("does not choose between same-day canonical events by start time", async () => {
     const { client, calls } = mockClient((sql) => {
-      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [{
           id: "event-betclic-only",
           player_a_id: "player-a",
@@ -557,6 +557,36 @@ describe("canonical event database resolver", () => {
     });
     expect(result).toBeNull();
     expect(calls.some(({ sql }) => sql.includes("SELECT event_id FROM tennis_event_provider_ids"))).toBe(false);
+  });
+
+  it("keeps an existing provider event when both participants match despite duplicate player profiles", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
+        return { rows: [{
+          id: "shared-existing-event",
+          player_a_id: "legacy-player-a",
+          player_b_id: "legacy-player-b",
+          scheduled_at: new Date("2026-12-08T13:00:00.000Z"),
+          tournament_name: "Rio de Janeiro",
+          competition_label: "CHALLENGER",
+          player_a_name: "Huertas Del Pino Connor",
+          player_b_name: "Gonzalo Villanueva",
+          has_other_provider_links: true,
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const result = await resolveOrCreateCanonicalEvent(client, {
+      provider: "superbet",
+      providerEventId: "16286113",
+      playerIds: ["duplicate-conner-profile", "gonzalo-profile"],
+      playerNames: ["Conner Huertas Del Pino", "Gonzalo Villanueva"],
+      scheduledAt: new Date("2026-12-08T13:00:00.000Z"),
+      tournamentName: "Rio de Janeiro",
+      competitionLabel: "ATP Challenger",
+    });
+    expect(result).toEqual({ eventId: "shared-existing-event", method: "provider_id" });
+    expect(calls.some(({ sql }) => sql.startsWith("UPDATE tennis_event_provider_ids"))).toBe(false);
   });
 
   it("re-homes an existing provider mapping only when the external-ID target has no provider collision", async () => {
