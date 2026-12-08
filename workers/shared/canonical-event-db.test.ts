@@ -184,12 +184,13 @@ describe("canonical event database resolver", () => {
 
   it("does not partially re-home a provider mapping from an event already shared with other providers", async () => {
     const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
           id: "canonical-event", player_a_id: "player-a", player_b_id: "player-b",
           scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
           tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER",
-          player_a_name: "Player A", player_b_name: "Player B",
+          player_a_name: "Carlos Alcaraz", player_b_name: "Hubert Hurkacz",
         }], rowCount: 1 };
       }
       if (sql.includes("FROM tennis_event_provider_ids own")) {
@@ -197,7 +198,7 @@ describe("canonical event database resolver", () => {
           id: "already-shared-event", player_a_id: "player-a", player_b_id: "player-b",
           scheduled_at: new Date("2026-12-06T10:00:00.000Z"),
           tournament_name: "Soma Bay Challenger",
-          player_a_name: "Player A", player_b_name: "Player B",
+          player_a_name: "Carlos Alcaraz", player_b_name: "Hubert Hurkacz",
           has_other_provider_links: true,
         }], rowCount: 1 };
       }
@@ -205,7 +206,7 @@ describe("canonical event database resolver", () => {
     });
     await expect(resolveCanonicalEventByParticipantNames(client, {
       provider: "betclic", providerEventId: "fixture-shared",
-      participantNames: ["Player A", "Player B"],
+      participantNames: ["Carlos Alcaraz", "Hubert Hurkacz"],
       scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
       tournamentName: "Soma Bay Challenger",
       competitionLabel: "CHALLENGER",
