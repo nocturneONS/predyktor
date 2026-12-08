@@ -124,13 +124,12 @@ function validString(value: unknown, maxLength: number): value is string {
 }
 
 function normalizePlayerAliasName(value: unknown): string {
-  const latinVariants: Record<string, string> = {
-    "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l",
-    "đ": "dj", "ð": "d", "þ": "th", "ı": "i", "ħ": "h", "ŋ": "n",
+  const special: Record<string, string> = {
+    "ß": "ss", "æ": "ae", "œ": "oe", "ö": "oe", "ø": "o",
+    "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i",
   };
   return String(value ?? "")
-    .replace(/[ßẞæÆœŒøØłŁđĐðÐþÞıİħĦŋŊ]/g, (char) =>
-      latinVariants[char] ?? latinVariants[char.toLowerCase()] ?? char)
+    .replace(/[ßæœöøłđðþı]/gi, (char) => special[char.toLowerCase()] ?? char)
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
