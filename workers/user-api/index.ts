@@ -243,7 +243,8 @@ export default {
         if (query.length < 2) return json(request, env, { players: [] });
         const pattern = `%${query.replace(/[\\%_]/g, "")}%`;
         const rows = await sql`
-          SELECT ranked.id::text,ranked.display_name,ranked.country_code,ranked.is_verified
+          SELECT ranked.id::text,ranked.display_name,ranked.country_code,ranked.is_verified,
+                 public.tennis_player_has_archive_identity(ranked.id) AS has_archive_identity
           FROM (
             SELECT p.id,p.display_name,p.country_code,p.is_verified,
               (SELECT string_agg(DISTINCT token,' ' ORDER BY token)
@@ -502,14 +503,18 @@ export default {
                      'player_b',pb.display_name,
                      'tournament_name',e.tournament_name,
                      'competition_label',e.competition_label,
-                     'scheduled_at',e.scheduled_at
-                   ) ORDER BY e.scheduled_at,e.id)
+                     'scheduled_at',e.scheduled_at,
+                     'time_delta_minutes',CASE WHEN NULLIF(r.observed_fixture->>'scheduled_at','') IS NULL THEN NULL
+                       ELSE round(abs(extract(epoch FROM (e.scheduled_at-NULLIF(r.observed_fixture->>'scheduled_at','')::timestamptz)))/60)::int END,
+                     'player_a_archive',public.tennis_player_has_archive_identity(e.player_a_id),
+                     'player_b_archive',public.tennis_player_has_archive_identity(e.player_b_id)
+                   ) ORDER BY
+                     abs(extract(epoch FROM (e.scheduled_at-NULLIF(r.observed_fixture->>'scheduled_at','')::timestamptz))) NULLS LAST,
+                     e.scheduled_at,e.id)
                    FROM jsonb_array_elements_text(r.candidate_event_ids) candidate(id)
                    JOIN tennis_events e ON e.id=candidate.id::uuid
                    JOIN tennis_players pa ON pa.id=e.player_a_id
                    JOIN tennis_players pb ON pb.id=e.player_b_id
-                   WHERE public.tennis_player_has_archive_identity(e.player_a_id)
-                     AND public.tennis_player_has_archive_identity(e.player_b_id)
                  ),'[]'::jsonb) AS candidate_events
           FROM admin_event_match_reviews r
           WHERE r.status=${status}
@@ -754,7 +759,7 @@ export default {
                 ${String(body.player_b_id)}::uuid,
                 ${normalizedA},
                 ${normalizedB},
-                ${user.id}::uuid,
+                ${profile.auth_user_id}::uuid,
                 ${note}
               )
             `;
@@ -774,7 +779,7 @@ export default {
             const result = await sql`
               SELECT * FROM public.admin_update_event_match_review(
                 ${reviewId}::bigint,'no_candidate',${normalizedA},${normalizedB},
-                ${user.id}::uuid,${note}
+                ${profile.auth_user_id}::uuid,${note}
               )
             `;
             if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
