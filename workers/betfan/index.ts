@@ -453,23 +453,23 @@ async function persistCatalog(env: Env, rows: any[]) {
                 });
                 if ((!playerA && !playerB) || (playerA && playerB && playerA === playerB)) {
                   stats.canonical_events_unmatched++;
-                  continue;
+                } else {
+                  const categoryLabel = CATEGORIES.find((item) => item.id === Number(row.categoryId))?.name ?? null;
+                  resolved = await resolveOrCreateCanonicalEvent(client, {
+                    provider: "betfan",
+                    providerEventId: String(row.eventId),
+                    playerIds: [playerA, playerB],
+                    playerNames: [names[0] ?? null, names[1] ?? null],
+                    scheduledAt: row.start,
+                    tournamentName: row.tournament ?? row.location ?? null,
+                    competitionLabel: categoryLabel,
+                    sourcePayload: {
+                      event_name: row.event?.eventName ?? names.join(" - "),
+                      category_id: row.categoryId,
+                    },
+                    allowCreate: false,
+                  });
                 }
-                const categoryLabel = CATEGORIES.find((item) => item.id === Number(row.categoryId))?.name ?? null;
-                resolved = await resolveOrCreateCanonicalEvent(client, {
-                  provider: "betfan",
-                  providerEventId: String(row.eventId),
-                  playerIds: [playerA, playerB],
-                  playerNames: [names[0] ?? null, names[1] ?? null],
-                  scheduledAt: row.start,
-                  tournamentName: row.tournament ?? row.location ?? null,
-                  competitionLabel: categoryLabel,
-                  sourcePayload: {
-                    event_name: row.event?.eventName ?? names.join(" - "),
-                    category_id: row.categoryId,
-                  },
-                  allowCreate: false,
-                });
               }
               const linked = await client.query(
                 `INSERT INTO tennis_event_provider_ids
