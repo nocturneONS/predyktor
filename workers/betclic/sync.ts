@@ -16,9 +16,8 @@ export function competitionLabel(value: string | null): string {
   return "TENNIS";
 }
 
-// Betclic ingestion is fail-closed. A partial-name fallback is permitted only
-// when the already-resolved opponent, tournament and scheduled start identify
-// one unique canonical event participant.
+// Betclic ingestion is fail-closed: both complete participant phrases and the
+// Europe/Warsaw fixture date must identify one STS-seeded canonical event.
 const UPSERT_MARKETS_SQL = [
   "WITH input AS (",
   "  SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(",
