@@ -677,10 +677,11 @@ export default {
               FROM changed
               RETURNING id
             )
-            SELECT changed.id FROM changed CROSS JOIN audited
+            SELECT changed.id,(SELECT count(*)::int FROM player_reviews) AS player_reviews_created
+            FROM changed CROSS JOIN audited
           `;
           if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
-          return json(request, env, { id: reviewId, status: "deferred", player_reviews_created: 2 });
+          return json(request, env, { id: reviewId, status: "deferred", player_reviews_created: Number(result[0].player_reviews_created || 0) });
         }
 
         const nextStatus = body.action === "reject" ? "rejected" : "deferred";
