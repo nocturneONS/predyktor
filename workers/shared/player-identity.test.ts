@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextualPlayerNameScore, fullNameTokenSignature, initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations, tryResolveCanonicalPlayer } from "./player-identity";
+import { contextualPlayerNameScore, fullNameTokenSignature, initialSurnameKey, normalizePlayerIdentityName, isGenericPlayerPlaceholder, playerNameMatchScore, resolveCanonicalPlayer, rotations, tryResolveCanonicalPlayer } from "./player-identity";
 
 describe("shared player identity name matching", () => {
   it("normalizes accents, punctuation and whitespace", () => {
@@ -50,6 +50,14 @@ describe("shared player identity name matching", () => {
   it("produces the same sorted advisory-lock keys for reversed full names", () => {
     expect(rotations(normalizePlayerIdentityName("Isaac Nortey")).sort())
       .toEqual(rotations(normalizePlayerIdentityName("Nortey Isaac")).sort());
+  });
+
+  it("rejects generic bookmaker placeholders as player identities", () => {
+    expect(isGenericPlayerPlaceholder("Typ A")).toBe(true);
+    expect(isGenericPlayerPlaceholder("Player B")).toBe(true);
+    expect(isGenericPlayerPlaceholder("Winner")).toBe(true);
+    expect(isGenericPlayerPlaceholder("C. Alcaraz")).toBe(false);
+    expect(isGenericPlayerPlaceholder("Carlos Alcaraz")).toBe(false);
   });
 });
 
