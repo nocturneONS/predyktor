@@ -24,7 +24,7 @@ def test_index_deduplicates_player_and_keeps_source_provenance(tmp_path):
     write_csv(tmp_path / "archiwum" / "ATP" / "2024.csv", [row])
     write_csv(tmp_path / "archiwum" / "Challanger" / "2025.csv", [row])
 
-    index = build_index(tmp_path)
+    index = build_index(tmp_path, folders=("ATP", "Challanger"))
 
     assert index["complete"] is True
     assert index["summary"]["unique_player_tour_ids"] == 2
@@ -47,7 +47,7 @@ def test_index_keeps_wta_separate_from_atp(tmp_path):
     write_csv(tmp_path / "archiwum" / "ATP" / "2024.csv", [row])
     write_csv(tmp_path / "archiwum" / "WTA" / "2024.csv", [row])
 
-    index = build_index(tmp_path)
+    index = build_index(tmp_path, folders=("ATP", "WTA"))
     matches = [p for p in index["players"] if p["archive_player_id"] == "SAME"]
     assert {p["tour"] for p in matches} == {"ATP", "WTA"}
 
