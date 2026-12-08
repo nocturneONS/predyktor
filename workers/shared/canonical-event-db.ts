@@ -18,8 +18,11 @@ function warsawDateOrdinal(value: string | Date): number {
  * than an initial. Both players and the Warsaw calendar date must match;
  * tournament labels and kickoff clock time are deliberately not identity keys.
  */
-function participantNameMatches(observed: string, canonical: string): boolean {
-  return participantHasSharedNamePhrase(observed, canonical);
+function participantNameMatches(observed: string, canonical: string, aliases: unknown = []): boolean {
+  const candidates = [canonical, ...(Array.isArray(aliases) ? aliases : [])]
+    .map(value => String(value ?? "").trim())
+    .filter(Boolean);
+  return candidates.some(candidate => participantHasSharedNamePhrase(observed, candidate));
 }
 
 /**
@@ -51,7 +54,35 @@ export async function resolveCanonicalEventByParticipantNames(
 
   const candidates = await client.query(
     `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
-            pa.display_name AS player_a_name,pb.display_name AS player_b_name
+            pa.display_name AS player_a_name,pb.display_name AS player_b_name,
+            COALESCE((
+              SELECT array_agg(DISTINCT a.alias)
+                FROM tennis_player_aliases a
+               WHERE a.player_id=pa.id AND a.status='confirmed'
+                 AND NOT EXISTS (
+                   SELECT 1
+                     FROM tennis_player_aliases conflicting_alias
+                     JOIN tennis_players conflicting_player ON conflicting_player.id=conflicting_alias.player_id
+                    WHERE conflicting_alias.normalized_alias=a.normalized_alias
+                      AND conflicting_alias.status='confirmed'
+                      AND conflicting_alias.player_id<>a.player_id
+                      AND to_jsonb(conflicting_player)->>'merged_into_player_id' IS NULL
+                 )
+            ), ARRAY[]::text[]) AS player_a_aliases,
+            COALESCE((
+              SELECT array_agg(DISTINCT a.alias)
+                FROM tennis_player_aliases a
+               WHERE a.player_id=pb.id AND a.status='confirmed'
+                 AND NOT EXISTS (
+                   SELECT 1
+                     FROM tennis_player_aliases conflicting_alias
+                     JOIN tennis_players conflicting_player ON conflicting_player.id=conflicting_alias.player_id
+                    WHERE conflicting_alias.normalized_alias=a.normalized_alias
+                      AND conflicting_alias.status='confirmed'
+                      AND conflicting_alias.player_id<>a.player_id
+                      AND to_jsonb(conflicting_player)->>'merged_into_player_id' IS NULL
+                 )
+            ), ARRAY[]::text[]) AS player_b_aliases
        FROM tennis_events e
        JOIN tennis_players pa ON pa.id=e.player_a_id
        JOIN tennis_players pb ON pb.id=e.player_b_id
@@ -68,10 +99,10 @@ export async function resolveCanonicalEventByParticipantNames(
   const viable = candidates.rows.filter((row: Row) => {
     // Both participants independently need one shared complete word/phrase.
     // The pair is unordered; no tournament or kickoff-time comparison is used.
-    const direct = participantNameMatches(observedA, String(row.player_a_name)) &&
-      participantNameMatches(observedB, String(row.player_b_name));
-    const reversed = participantNameMatches(observedA, String(row.player_b_name)) &&
-      participantNameMatches(observedB, String(row.player_a_name));
+    const direct = participantNameMatches(observedA, String(row.player_a_name), row.player_a_aliases) &&
+      participantNameMatches(observedB, String(row.player_b_name), row.player_b_aliases);
+    const reversed = participantNameMatches(observedA, String(row.player_b_name), row.player_b_aliases) &&
+      participantNameMatches(observedB, String(row.player_a_name), row.player_a_aliases);
     return direct || reversed;
   });
   if (!viable.length) return null;
@@ -91,6 +122,30 @@ export async function resolveCanonicalEventByParticipantNames(
   const existing = await client.query(
     `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,
             pa.display_name AS player_a_name,pb.display_name AS player_b_name,
+            COALESCE((
+              SELECT array_agg(DISTINCT a.alias)
+                FROM tennis_player_aliases a
+               WHERE a.player_id=pa.id AND a.status='confirmed'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM tennis_player_aliases ca
+                   JOIN tennis_players cp ON cp.id=ca.player_id
+                   WHERE ca.normalized_alias=a.normalized_alias AND ca.status='confirmed'
+                     AND ca.player_id<>a.player_id
+                     AND to_jsonb(cp)->>'merged_into_player_id' IS NULL
+                 )
+            ), ARRAY[]::text[]) AS player_a_aliases,
+            COALESCE((
+              SELECT array_agg(DISTINCT a.alias)
+                FROM tennis_player_aliases a
+               WHERE a.player_id=pb.id AND a.status='confirmed'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM tennis_player_aliases ca
+                   JOIN tennis_players cp ON cp.id=ca.player_id
+                   WHERE ca.normalized_alias=a.normalized_alias AND ca.status='confirmed'
+                     AND ca.player_id<>a.player_id
+                     AND to_jsonb(cp)->>'merged_into_player_id' IS NULL
+                 )
+            ), ARRAY[]::text[]) AS player_b_aliases,
             EXISTS(SELECT 1 FROM tennis_event_provider_ids other
                     WHERE other.event_id=e.id AND other.provider<>$1) AS has_other_provider_links
        FROM tennis_event_provider_ids own
@@ -105,11 +160,11 @@ export async function resolveCanonicalEventByParticipantNames(
   if (existing.rowCount) {
     const current = existing.rows[0];
     if (String(current.id) !== targetEventId) {
-      const matchesExistingName = (observed: string, existingName: string) =>
-        participantNameMatches(observed, existingName);
       const oldPairMatches =
-        (matchesExistingName(observedA, String(current.player_a_name)) && matchesExistingName(observedB, String(current.player_b_name))) ||
-        (matchesExistingName(observedA, String(current.player_b_name)) && matchesExistingName(observedB, String(current.player_a_name)));
+        (participantNameMatches(observedA, String(current.player_a_name), current.player_a_aliases) &&
+          participantNameMatches(observedB, String(current.player_b_name), current.player_b_aliases)) ||
+        (participantNameMatches(observedA, String(current.player_b_name), current.player_b_aliases) &&
+          participantNameMatches(observedB, String(current.player_a_name), current.player_a_aliases));
       const oldDate = new Date(current.scheduled_at);
       const dayDelta = Number.isFinite(oldDate.getTime())
         ? Math.abs(warsawDateOrdinal(oldDate) - warsawDateOrdinal(input.scheduledAt))
