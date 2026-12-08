@@ -160,3 +160,29 @@ jobs:
             git commit -m "Update weekly ATP and WTA ranking snapshots"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
+      - name: Publish latest ranking JSON to public dashboard repository
+        if: steps.local-time.outputs.skip != 'true'
+        env:
+          PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PREDYKTOR_WWW_TOKEN" ]; then
+            echo "::error::Missing PREDYKTOR_WWW_TOKEN secret"
+            exit 1
+          fi
+          SITE_DIR="$RUNNER_TEMP/predyktor-ranking-www"
+          AUTH="$(printf 'x-access-token:%s' "$PREDYKTOR_WWW_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone --depth 1 https://github.com/nocturneONS/predyktor-www.git "$SITE_DIR"
+          mkdir -p "$SITE_DIR/data/rankings/atp" "$SITE_DIR/data/rankings/wta"
+          cp data/rankings/atp/latest.json "$SITE_DIR/data/rankings/atp/latest.json"
+          cp data/rankings/wta/latest.json "$SITE_DIR/data/rankings/wta/latest.json"
+          cd "$SITE_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/rankings/atp/latest.json data/rankings/wta/latest.json
+          if git diff --cached --quiet; then
+            echo "Public ranking snapshots unchanged."
+          else
+            git commit -m "Publish latest ATP and WTA rankings"
+            git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:main
+          fi
