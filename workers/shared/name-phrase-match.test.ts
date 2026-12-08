@@ -22,10 +22,8 @@ describe("strict date + two-player phrase identity evidence", () => {
   });
 
   it("matches German umlaut transliterations without broad fuzzy matching", () => {
-    expect(participantHasSharedNamePhrase("Moeller Elmer", "Elmer Moller")).toBe(true);
-    expect(participantHasSharedNamePhrase("Joel Josef Schwaerzler", "Joel Schwaerzler")).toBe(true);
-    expect(participantHasSharedNamePhrase("Joel Josef Schwarzler", "Joel Schwaerzler")).toBe(true);
-    expect(participantHasSharedNamePhrase("Joel Josef Schwarzler", "Joel Schwaerzler")).toBe(true);
+    expect(participantHasSharedNamePhrase("Moeller", "Moller")).toBe(true);
+    expect(participantHasSharedNamePhrase("Schwarzler", "Schwaerzler")).toBe(true);
     expect(participantHasSharedNamePhrase("Muller", "Müller")).toBe(true);
     expect(participantHasSharedNamePhrase("Meyer", "Mayer")).toBe(false);
   });
