@@ -469,6 +469,8 @@ describe("STS confirmed provider alias resolution", () => {
     });
 
     expect(resolved).toBe("canonical-sts-player");
+    const exactTokenLookup = calls.find(({ sql }) => sql.includes("ARRAY("));
+    expect(exactTokenLookup?.values[2]).toBe(true);
     const aliasLookup = calls.find(({ sql }) => sql.includes("a.normalized_alias=$1 AND a.provider=$2"));
     expect(aliasLookup?.values).toEqual(["pieleanu rares teodor", "sts", false, true]);
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_player_provider_ids"))).toBe(true);
