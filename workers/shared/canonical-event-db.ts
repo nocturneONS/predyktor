@@ -426,9 +426,22 @@ export async function resolveCanonicalEventByExternalId(
   const playerB = String(candidate.player_b_id);
 
   const linked = await client.query(
-    "SELECT event_id FROM tennis_event_provider_ids WHERE provider=$1 AND provider_event_id=$2",
+    `SELECT ep.event_id,ep.mapping_method,e.player_a_id,e.player_b_id,e.scheduled_at
+       FROM tennis_event_provider_ids ep
+       JOIN tennis_events e ON e.id=ep.event_id
+      WHERE ep.provider=$1 AND ep.provider_event_id=$2`,
     [input.provider, input.providerEventId],
   );
+  if (linked.rowCount && linked.rows[0].mapping_method === "admin_manual_identity_review") {
+    const current = linked.rows[0];
+    const currentPair = [String(current.player_a_id), String(current.player_b_id)].sort();
+    const incomingPair = [...incomingSorted];
+    const samePair = currentPair[0] === incomingPair[0] && currentPair[1] === incomingPair[1];
+    const sameDate = warsawDateOrdinal(new Date(current.scheduled_at)) === warsawDateOrdinal(input.scheduledAt);
+    if (!samePair || !sameDate || String(current.event_id) !== eventId) {
+      throw new Error("admin_manual_identity_mapping_conflict: external event evidence cannot override an approved provider mapping");
+    }
+  }
   if (linked.rowCount && String(linked.rows[0].event_id) !== eventId) {
     const collision = await client.query(
       "SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2",
