@@ -207,5 +207,114 @@ $function$;
 REVOKE ALL ON FUNCTION public.admin_resolve_event_match_review(bigint,uuid,uuid,text,text,uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_resolve_event_match_review(bigint,uuid,uuid,text,text,uuid,text) TO predyktor_user_api;
 
+
+
+CREATE OR REPLACE FUNCTION public.admin_update_event_match_review(
+  p_review_id bigint,
+  p_action text,
+  p_normalized_player_a_name text,
+  p_normalized_player_b_name text,
+  p_actor_user_id uuid,
+  p_note text DEFAULT NULL
+)
+RETURNS TABLE(review_id bigint, status text, player_reviews_created integer)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, app_private
+AS $function$
+DECLARE
+  v_review public.admin_event_match_reviews%ROWTYPE;
+  v_name_a text;
+  v_name_b text;
+  v_next_status text;
+  v_inserted integer := 0;
+  v_note text;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM app_private.user_profiles
+    WHERE auth_user_id=p_actor_user_id AND role='admin' AND status='active'
+  ) THEN
+    RAISE EXCEPTION 'admin_required' USING ERRCODE='42501';
+  END IF;
+  IF p_action NOT IN ('no_candidate','reject','defer') THEN
+    RAISE EXCEPTION 'invalid_event_match_review_action' USING ERRCODE='22023';
+  END IF;
+
+  SELECT * INTO v_review
+  FROM public.admin_event_match_reviews
+  WHERE id=p_review_id
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'event_match_review_not_found' USING ERRCODE='P0002';
+  END IF;
+  IF v_review.status NOT IN ('pending','deferred') THEN
+    RAISE EXCEPTION 'event_match_review_not_pending' USING ERRCODE='55000';
+  END IF;
+
+  v_note := LEFT(COALESCE(NULLIF(btrim(p_note),''),CASE
+    WHEN p_action='no_candidate' THEN 'No suitable canonical player candidates; sent to player identity review'
+    WHEN p_action='reject' THEN 'Event match review rejected'
+    ELSE 'Event match review deferred'
+  END),500);
+
+  IF p_action='no_candidate' THEN
+    v_name_a := NULLIF(btrim(v_review.observed_fixture->>'participant_a_name'),'');
+    v_name_b := NULLIF(btrim(v_review.observed_fixture->>'participant_b_name'),'');
+    IF v_name_a IS NULL OR v_name_b IS NULL
+      OR COALESCE(p_normalized_player_a_name,'')=''
+      OR COALESCE(p_normalized_player_b_name,'')=''
+      OR p_normalized_player_a_name=p_normalized_player_b_name THEN
+      RAISE EXCEPTION 'event_match_review_missing_distinct_participant_names' USING ERRCODE='22023';
+    END IF;
+
+    UPDATE public.admin_event_match_reviews
+    SET status='deferred',decision_note=v_note,reviewed_by=p_actor_user_id,
+        reviewed_at=now(),updated_at=now()
+    WHERE id=v_review.id;
+
+    INSERT INTO public.tennis_player_identity_review
+      (observed_name,normalized_name,provider,candidate_player_ids,source_context)
+    SELECT v.observed_name,v.normalized_name,v_review.provider,'[]'::jsonb,
+           jsonb_build_object(
+             'reason','no_candidate_in_event_match_review',
+             'source_event_review_id',v_review.id,
+             'provider_event_id',v_review.provider_event_id,
+             'fixture',v_review.observed_fixture
+           )
+    FROM (VALUES
+      (v_name_a,p_normalized_player_a_name),
+      (v_name_b,p_normalized_player_b_name)
+    ) AS v(observed_name,normalized_name)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM public.tennis_player_identity_review existing
+      WHERE existing.provider=v_review.provider
+        AND existing.normalized_name=v.normalized_name
+        AND existing.status='pending'
+    );
+    GET DIAGNOSTICS v_inserted = ROW_COUNT;
+    v_next_status := 'deferred';
+  ELSE
+    v_next_status := CASE WHEN p_action='reject' THEN 'rejected' ELSE 'deferred' END;
+    UPDATE public.admin_event_match_reviews
+    SET status=v_next_status,decision_note=v_note,reviewed_by=p_actor_user_id,
+        reviewed_at=now(),updated_at=now()
+    WHERE id=v_review.id;
+  END IF;
+
+  INSERT INTO public.admin_action_audit
+    (actor_user_id,action,entity_type,entity_id,before_state,after_state,note)
+  VALUES
+    (p_actor_user_id,p_action,'event_match_identity_review',v_review.id::text,
+     jsonb_build_object('status',v_review.status),
+     jsonb_build_object('status',v_next_status,'player_reviews_created',v_inserted),
+     v_note);
+
+  RETURN QUERY SELECT v_review.id,v_next_status,v_inserted;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.admin_update_event_match_review(bigint,text,text,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_update_event_match_review(bigint,text,text,text,uuid,text) TO predyktor_user_api;
+
 GRANT SELECT ON public.admin_event_match_reviews TO predyktor_user_api;
 GRANT SELECT ON public.tennis_events,public.tennis_players,public.tennis_player_aliases,public.tennis_event_provider_ids TO predyktor_user_api;
