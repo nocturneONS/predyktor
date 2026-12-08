@@ -31,3 +31,9 @@ jobs:
       - name: Smoke test official result source access
         continue-on-error: true
         run: python -m scripts.settlement_source_smoke
+      - name: Read-only dry run against current production predictions
+        if: github.ref == 'refs/heads/feat/official-match-settlement'
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        continue-on-error: true
+        run: python -m scripts.settlement_dry_run
