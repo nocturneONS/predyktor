@@ -448,9 +448,21 @@ def parse_atp_results_page(html: str, tour: str, event_id: str, year: int, page_
         node for node in descendants(parser.root)
         if node.tag == "div" and "match" in classes(node)
     ]
-    if match_cards and not results:
+    singles_cards = []
+    for node in match_cards:
+        sides = descendants(node, cls="stats-item")
+        if len(sides) != 2:
+            continue
+        player_counts = [
+            sum(1 for item in descendants(side, tag="a")
+                if "/players/" in (item.attrs.get("href") or ""))
+            for side in sides
+        ]
+        if player_counts == [1, 1]:
+            singles_cards.append(node)
+    if singles_cards and not results:
         raise SourceUnavailable(
-            "ATP results page contains match cards, but no dated singles results could be parsed"
+            "ATP results page contains singles cards, but no dated singles results could be parsed"
         )
     return results
 
