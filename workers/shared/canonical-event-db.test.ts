@@ -185,6 +185,7 @@ describe("canonical event database resolver", () => {
   it("does not partially re-home a provider mapping from an event already shared with other providers", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("UPDATE admin_event_match_reviews")) return { rows: [], rowCount: 1 };
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
           id: "canonical-event", player_a_id: "player-a", player_b_id: "player-b",
