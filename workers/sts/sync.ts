@@ -134,6 +134,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
           externalEventId,
           scheduledAt,
           playerIds: [homePlayer, awayPlayer],
+          tournamentName: fixture.tournamentName ?? null,
         })
       : null;
     resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
