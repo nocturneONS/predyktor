@@ -642,68 +642,44 @@ export default {
         }
 
         if (body.action === "no_candidate") {
-          const result = await sql`
-            WITH changed AS (
-              UPDATE admin_event_match_reviews
-              SET status='deferred',decision_note='No suitable canonical player candidates; sent to player identity review',
-                  reviewed_by=${user.id}::uuid,reviewed_at=now(),updated_at=now()
-              WHERE id=${reviewId} AND status IN ('pending','deferred')
-              RETURNING id,provider,provider_event_id,observed_fixture
-            ), player_reviews AS (
-              INSERT INTO tennis_player_identity_review
-                (observed_name,normalized_name,provider,candidate_player_ids,source_context)
-              SELECT v.observed_name,v.normalized_name,c.provider,'[]'::jsonb,
-                     jsonb_build_object(
-                       'reason','no_candidate_in_event_match_review',
-                       'source_event_review_id',c.id,
-                       'provider_event_id',c.provider_event_id,
-                       'fixture',c.observed_fixture
-                     )
-              FROM changed c
-              CROSS JOIN LATERAL (VALUES (${nameA},${normalizedA}),(${nameB},${normalizedB}))
-                AS v(observed_name,normalized_name)
-              WHERE NOT EXISTS (
-                SELECT 1 FROM tennis_player_identity_review existing
-                WHERE existing.provider=c.provider AND existing.normalized_name=v.normalized_name
-                  AND existing.status='pending'
+          try {
+            const result = await sql`
+              SELECT * FROM public.admin_update_event_match_review(
+                ${reviewId}::bigint,'no_candidate',${normalizedA},${normalizedB},
+                ${user.id}::uuid,${note}
               )
-              RETURNING id
-            ), audited AS (
-              INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
-              SELECT ${user.id}::uuid,'no_candidate','event_match_identity_review',${String(reviewId)},
-                     jsonb_build_object('status','deferred','player_review_ids',
-                       COALESCE((SELECT jsonb_agg(id) FROM player_reviews),'[]'::jsonb)),
-                     ${note}
-              FROM changed
-              RETURNING id
-            )
-            SELECT changed.id,(SELECT count(*)::int FROM player_reviews) AS player_reviews_created
-            FROM changed CROSS JOIN audited
-          `;
-          if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
-          return json(request, env, { id: reviewId, status: "deferred", player_reviews_created: Number(result[0].player_reviews_created || 0) });
+            `;
+            if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+            return json(request, env, {
+              id: reviewId,
+              status: "deferred",
+              player_reviews_created: Number(result[0].player_reviews_created || 0),
+            });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (/event_match_review_not_pending|event_match_review_missing_distinct_participant_names/i.test(message)) {
+              return errorResponse(request, env, 409, "event_match_review_conflict", "This review cannot be sent to player identity review");
+            }
+            throw error;
+          }
         }
 
-        const nextStatus = body.action === "reject" ? "rejected" : "deferred";
         const action = body.action === "reject" ? "reject" : "defer";
-        const result = await sql`
-          WITH changed AS (
-            UPDATE admin_event_match_reviews
-            SET status=${nextStatus},decision_note=${note},reviewed_by=${user.id}::uuid,
-                reviewed_at=now(),updated_at=now()
-            WHERE id=${reviewId} AND status IN ('pending','deferred')
-            RETURNING id,status
-          ), audited AS (
-            INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
-            SELECT ${user.id}::uuid,${action},'event_match_identity_review',${String(reviewId)},
-                   jsonb_build_object('status',changed.status),${note}
-            FROM changed
-            RETURNING id
-          )
-          SELECT changed.id FROM changed CROSS JOIN audited
-        `;
-        if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
-        return json(request, env, { id: reviewId, status: nextStatus });
+        try {
+          const result = await sql`
+            SELECT * FROM public.admin_update_event_match_review(
+              ${reviewId}::bigint,${action},NULL,NULL,${user.id}::uuid,${note}
+            )
+          `;
+          if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+          return json(request, env, { id: reviewId, status: result[0].status });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (/event_match_review_not_pending/i.test(message)) {
+            return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+          }
+          throw error;
+        }
       }
 
       const identityDecision = url.pathname.match(/^\/admin\/identity-review\/(\d+)\/decision$/);
