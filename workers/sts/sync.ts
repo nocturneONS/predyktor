@@ -8,6 +8,10 @@ import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } 
 type Row = Record<string, any>;
 
 async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
+  const tokens = normalizeName(name).split(" ").filter(Boolean);
+  if (tokens.length < 2 || tokens.some(token => token.length === 1)) {
+    throw new Error("STS canonical player names must contain at least two complete name tokens");
+  }
   return tryResolveCanonicalPlayer(client, {
     name, provider: "sts", sourceContext, createIfMissing: true,
   });
