@@ -221,15 +221,20 @@ export default {
             (SELECT model_wrong FROM prediction_stats)::int AS model_wrong,
             (SELECT COUNT(*) FROM prediction_archive_identity_reviews WHERE status='pending')::int AS pending_archive_identity_reviews
         `;
-        const pickStats = await sql`
-          SELECT COALESCE(result_type, 'unknown') AS result_type,
-                 COUNT(*)::int AS total,
-                 COUNT(*) FILTER (WHERE model_correct IS TRUE)::int AS correct,
-                 COUNT(*) FILTER (WHERE model_correct IS FALSE)::int AS incorrect
-          FROM predictions WHERE status = 'settled'
-          GROUP BY result_type ORDER BY total DESC
+        return json(request, env, { overview: rows[0] });
+      }
+
+      if (url.pathname === "/admin/strategy-picks" && request.method === "GET") {
+        const picks = await sql`
+          SELECT sp.id,sp.prediction_id,sp.pick_type,sp.selection_side,sp.selection,
+                 sp.odds::double precision AS odds,sp.bookmaker,sp.price_observed_at,sp.created_at,
+                 sp.player_a,sp.player_b,sp.tour,sp.tourney_name,sp.kickoff_utc,
+                 sp.decision_reason,sp.underdog_drop_count,sp.available_bookmakers
+          FROM public.zeus_strategy_picks sp
+          ORDER BY sp.kickoff_utc DESC NULLS LAST,sp.created_at DESC,sp.pick_type
+          LIMIT 1000
         `;
-        return json(request, env, { overview: rows[0], pick_stats: pickStats });
+        return json(request, env, { picks });
       }
 
       if (url.pathname === "/admin/players/search" && request.method === "GET") {
