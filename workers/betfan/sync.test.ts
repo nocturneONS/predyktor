@@ -85,7 +85,7 @@ describe("Betfan shared provider persistence", () => {
       id: "6002",
       marketTypeId: "40",
       specifiers: { line: "22.5" },
-      outcomes: [{ id: "7003" }, { id: "7004" }],
+      outcomes: [{ id: "7003" }, { id: "7004" }, { id: "7007" }],
     });
   });
 
