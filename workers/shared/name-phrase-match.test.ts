@@ -11,6 +11,9 @@ describe("strict date + two-player phrase identity evidence", () => {
   it("does not treat initials as valid phrases", () => {
     expect(participantHasSharedNamePhrase("C.G.", "Carlos Garfia")).toBe(false);
     expect(participantHasSharedNamePhrase("H.", "Hubert Hurkacz")).toBe(false);
+    expect(participantHasSharedNamePhrase("Alc.", "Alcaraz")).toBe(false);
+    expect(participantHasSharedNamePhrase("S.Tsitsipas", "Stefanos Tsitsipas")).toBe(true);
+    expect(participantHasSharedNamePhrase("Alc. C.G.", "Carlos Alcaraz Garfia")).toBe(false);
   });
 
   it("supports hyphenated compound surnames and spaced equivalents", () => {
