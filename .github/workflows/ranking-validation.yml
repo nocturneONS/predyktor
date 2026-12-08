@@ -1,0 +1,26 @@
+name: Ranking ingestion validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/sync_rankings.py"
+      - "tests/test_ranking_parser.py"
+      - "db/migrations/*rankings*.sql"
+      - "requirements.txt"
+      - ".github/workflows/predyktor-pipeline.yml"
+      - ".github/workflows/ranking-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - run: python -m compileall -q scripts tests
+      - run: python -m unittest tests.test_ranking_parser -v
