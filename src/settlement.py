@@ -356,7 +356,8 @@ def _parse_atp_match(node: Node, match_date: date, tour: str, event_id: str, yea
             item for item in descendants(side, tag="a")
             if "/players/" in (item.attrs.get("href") or "")
         ]
-        if not links:
+        # Singles cards have exactly one player profile per side; doubles have two.
+        if len(links) != 1:
             return None
         name = links[0].text()
         if not name or "/" in name:
@@ -415,8 +416,14 @@ def parse_atp_results_page(html: str, tour: str, event_id: str, year: int, page_
     results = []
 
     def visit(node: Node, current_date: date | None):
-        if node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"} or ({"day", "date"} & classes(node)):
-            parsed_date = parse_atp_day(node.text())
+        node_text = node.text()
+        is_date_label = (
+            node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"}
+            or bool({"day", "date"} & classes(node))
+            or (len(node_text) <= 100 and parse_atp_day(node_text) is not None)
+        )
+        if is_date_label:
+            parsed_date = parse_atp_day(node_text)
             if parsed_date:
                 current_date = parsed_date
         if node.tag == "div" and "match" in classes(node):
