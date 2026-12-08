@@ -126,6 +126,17 @@ BEGIN
         SELECT 1 FROM jsonb_array_elements_text(v_review.candidate_event_ids) candidate(id)
       )
       OR v_tournament IS NULL
+      OR NOT EXISTS (
+        SELECT 1
+        FROM regexp_split_to_table(lower(regexp_replace(v_tournament,'[^a-z0-9]+',' ','g')),'[[:space:]]+') tournament_token(token)
+        WHERE length(tournament_token.token)>1
+          AND tournament_token.token NOT IN (
+            'atp','wta','itf','challenger','chall','tour','tennis','men','women','singles',
+            'singiel','korty','court','hard','clay','grass','indoor','outdoor','twarde',
+            'ziemne','trawiaste','qualification','qualifications','qualifying','qualifier',
+            'qualifiers','kwalifikacje','kwalifikacja','main','draw','live','watch','stream'
+          )
+      )
       OR (
         COALESCE(e.tournament_name,'')<>'' AND
         (
