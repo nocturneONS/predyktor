@@ -10,6 +10,7 @@ import {
 const API_BASE = "https://offering.begmedia.com/web/offering.access.api";
 const SERVICE = "offering.access.api.MatchService";
 const PAGE_SIZE = 20;
+const PAGE_STEP = 10;
 const MAX_PAGES = 50;
 const MARKET_CODES = ["ca_ten_rslt", "ca_ten_sts", "ca_ten_gms"] as const;
 
@@ -44,7 +45,7 @@ function requestHeaders(env: BetclicEnv): Headers {
     origin: "https://www.betclic.pl",
     referer: "https://www.betclic.pl/",
     "accept-language": "pl-PL",
-    appversion: env.BETCLIC_APP_VERSION || "10.8.1-0",
+    appversion: env.BETCLIC_APP_VERSION || "10.9.0-0",
     "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
     "cache-control": "no-cache",
     pragma: "no-cache",
@@ -140,10 +141,11 @@ async function postGrpc(env: BetclicEnv, method: string, payload: Uint8Array): P
   return { frames, grpcEncoding, httpContentEncoding: response.headers.get("content-encoding") };
 }
 
-async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matches: BetclicMatch[]; total: number | null }> {
+async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matches: BetclicMatch[]; total: number | null; rawCount: number }> {
   const locale = env.BETCLIC_LOCALE || "pl";
   const payload = new Uint8Array([
     ...encodeFieldString(1, "tennis"),
+    ...encodeFieldString(2, "ten_rsm"),
     ...encodeFieldString(3, locale),
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []),
     ...encodeFieldVarint(5, PAGE_SIZE),
@@ -153,30 +155,36 @@ async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matche
 }
 
 export async function collectPagedMatches<T extends { id: string }>(
-  fetchPage: (offset: number) => Promise<{ matches: T[]; total: number | null }>,
+  fetchPage: (offset: number) => Promise<{ matches: T[]; total: number | null; rawCount?: number }>,
   pageSize = PAGE_SIZE,
   maxPages = MAX_PAGES,
   startOffset = 0,
   allowPartial = false,
-): Promise<{ matches: T[]; pages: number; sourceTotal: number | null; rawMatchCount: number; hasMore: boolean; nextOffset: number }> {
-  if (!Number.isInteger(startOffset) || startOffset < 0 || startOffset % pageSize !== 0) {
-    throw new Error("Betclic page offset must be a non-negative multiple of page size");
+  pageStep = Math.max(1, Math.floor(pageSize / 2)),
+): Promise<{ matches: T[]; pages: number; sourceTotal: number | null; rawMatchCount: number; lastPageRawCount: number; hasMore: boolean; nextOffset: number }> {
+  if (!Number.isInteger(startOffset) || startOffset < 0 || startOffset % pageStep !== 0) {
+    throw new Error("Betclic page offset must be a non-negative multiple of page step");
   }
   const collected = new Map<string, T>();
   let sourceTotal: number | null = null;
   let pages = 0;
-  let lastPageCount = 0;
+  let lastPageRawCount = 0;
   for (let page = 0; page < maxPages; page++) {
-    const result = await fetchPage(startOffset + page * pageSize);
+    const result = await fetchPage(startOffset + page * pageStep);
     pages++;
     if (result.total !== null) sourceTotal = result.total;
-    lastPageCount = result.matches.length;
+    // Use the number of source match records in the protobuf response, not the
+    // number of successfully normalized matches. A malformed record must not
+    // make a full provider page look partial.
+    lastPageRawCount = result.rawCount ?? result.matches.length;
     for (const match of result.matches) collected.set(match.id, match);
-    if (!result.matches.length || result.matches.length < pageSize ||
-        (sourceTotal !== null && startOffset + collected.size >= sourceTotal)) break;
+    const pageOffset = startOffset + (page - 0) * pageStep;
+    if (lastPageRawCount < pageSize ||
+        (sourceTotal !== null && pageOffset + lastPageRawCount >= sourceTotal)) break;
   }
-  const hasMore = pages === maxPages && lastPageCount === pageSize
-    && (sourceTotal === null || startOffset + collected.size < sourceTotal);
+  const lastPageOffset = startOffset + (pages - 1) * pageStep;
+  const hasMore = pages === maxPages && lastPageRawCount === pageSize
+    && (sourceTotal === null || lastPageOffset + lastPageRawCount < sourceTotal);
   if (hasMore && !allowPartial) {
     throw new Error(`Betclic discovery pagination cap reached (${pages} pages, ${startOffset + collected.size}/${sourceTotal} matches); refusing a partial catalogue`);
   }
@@ -185,8 +193,9 @@ export async function collectPagedMatches<T extends { id: string }>(
     pages,
     sourceTotal,
     rawMatchCount: collected.size,
+    lastPageRawCount,
     hasMore,
-    nextOffset: startOffset + pages * pageSize,
+    nextOffset: startOffset + pages * pageStep,
   };
 }
 
@@ -195,16 +204,20 @@ export async function discoverMatches(
   horizonHours = 168,
   includePast = false,
   pageOffset = 0,
-): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number; hasMore: boolean; nextOffset: number }> {
+): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number; lastPageRawCount: number; parsedMatchCount: number; allowedTourCount: number; prematchCount: number; hasMore: boolean; nextOffset: number }> {
   if (!Number.isInteger(horizonHours) || horizonHours < 1 || horizonHours > 168) {
     throw new Error("horizon_hours must be an integer from 1 to 168");
   }
-  const collected = await collectPagedMatches((offset) => getMatchesPage(env, offset), PAGE_SIZE, MAX_PAGES, pageOffset, true);
+  const collected = await collectPagedMatches((offset) => getMatchesPage(env, offset), PAGE_SIZE, MAX_PAGES, pageOffset, true, PAGE_STEP);
   const allMatches = collected.matches.sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
   const allowedTourMatches = allMatches.filter(isAllowedTour);
+  const prematchMatches = includePast ? allowedTourMatches : filterPrematch(allowedTourMatches, Date.now(), horizonHours);
   return {
     ...collected,
-    matches: includePast ? allowedTourMatches : filterPrematch(allowedTourMatches, Date.now(), horizonHours),
+    parsedMatchCount: allMatches.length,
+    allowedTourCount: allowedTourMatches.length,
+    prematchCount: prematchMatches.length,
+    matches: prematchMatches,
   };
 }
 

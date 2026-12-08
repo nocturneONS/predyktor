@@ -125,9 +125,10 @@ export function parseMatchMessage(data: Uint8Array): BetclicMatch | null {
   };
 }
 
-export function parseMatchesResponse(frames: GrpcFrame[]): { matches: BetclicMatch[]; total: number | null } {
+export function parseMatchesResponse(frames: GrpcFrame[]): { matches: BetclicMatch[]; total: number | null; rawCount: number } {
   const matches = new Map<string, BetclicMatch>();
   let total: number | null = null;
+  let rawCount = 0;
   for (const frame of frames) {
     if ((frame.flags & 0x80) !== 0) continue;
     const root = decodeAt(frame.data, "response.root");
@@ -136,12 +137,13 @@ export function parseMatchesResponse(frames: GrpcFrame[]): { matches: BetclicMat
     for (const wrapperData of nested(root, 1)) {
       const wrapper = decodeAt(wrapperData, "response.wrapper.field1");
       for (const matchData of nested(wrapper, 3)) {
+        rawCount++;
         const match = parseMatchMessage(matchData);
         if (match) matches.set(match.id, match);
       }
     }
   }
-  return { matches: [...matches.values()], total };
+  return { matches: [...matches.values()], total, rawCount };
 }
 
 function decodeAt(data: Uint8Array, context: string): ProtoFields {

@@ -99,12 +99,18 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   if (!Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
     throw new Error("Betclic fixture is not upcoming");
   }
-  // A qualifying fixture must be persisted even when the bookmaker exposes no approved markets.
-  // The shared filter is intentionally allowed to produce an empty list; the event/provider mapping
-  // below is still upserted, while the empty market batch stores no odds rows.
+  // A qualifying fixture must be persisted even when the bookmaker exposes no markets.
+  // An empty catalogue still upserts the event/provider mapping and stores no market or odds rows.
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
-const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
-  markets = filterApprovedMarkets(markets, fixtureOptions);
+  const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
+
+  // Persist the complete Betclic catalogue, not only the markets currently
+  // approved for prediction. The allowlist remains an annotation: approved
+  // markets/selections are flagged, while secondary and unknown markets stay
+  // available for audit and future catalogue support.
+  const approvedMarketsById = new Map(
+    filterApprovedMarkets(markets, fixtureOptions).map((market) => [market.id, market]),
+  );
 
   const label = competitionLabel(fixture.competitionName);
   const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
@@ -162,10 +168,12 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   for (const market of markets) {
     const marketId = marketIds.get(market.id);
     if (!marketId) throw new Error("Betclic market upsert did not return id for " + market.id);
+    const approvedMarket = approvedMarketsById.get(market.id);
+    const approvedOutcomeIds = new Set((approvedMarket?.outcomes ?? []).map((outcome) => outcome.id));
     for (const outcome of market.outcomes) {
       outcomeRows.push({
         market_id: marketId,
-        approved_selection: true,
+        approved_selection: approvedOutcomeIds.has(outcome.id),
         provider_outcome_id: outcome.id,
         outcome_name: outcome.name,
         odds: outcome.odds !== null && outcome.odds > 1 ? outcome.odds : null,
@@ -190,7 +198,12 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     market_diagnostics: marketDiagnostics,
 
     markets_saved: marketRows.length,
+    approved_markets_saved: marketRows.filter((market) => market.approved_market_kind !== null).length,
+    unapproved_markets_saved: marketRows.filter((market) => market.approved_market_kind === null).length,
+    line_markets_saved: marketRows.filter((market) => market.specifiers?.line !== undefined && market.specifiers?.line !== null).length,
     outcomes_saved: uniqueOutcomes.length,
+    approved_outcomes_saved: uniqueOutcomes.filter((outcome) => outcome.approved_selection === true).length,
+    unapproved_outcomes_saved: uniqueOutcomes.filter((outcome) => outcome.approved_selection !== true).length,
     odds_changed: Number(history.rowCount ?? 0),
   };
 }
