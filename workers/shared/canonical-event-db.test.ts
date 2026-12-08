@@ -300,7 +300,7 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
   });
 
-  it("uses Warsaw date for name-pair matching and UTC date for player-ID fallback", async () => {
+  it("uses Warsaw calendar date for canonical event lookups", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
       if (sql.includes("FROM tennis_events")) return { rows: [candidate], rowCount: 1 };
@@ -311,9 +311,9 @@ describe("canonical event database resolver", () => {
     await resolveOrCreateCanonicalEvent(client, { ...base, playerIds: ["player-a", null], playerNames: ["Known Player", "Opponent Name"] });
 
     const eventQueries = calls.filter(({ sql }) => sql.includes("FROM tennis_events"));
-    expect(eventQueries).toHaveLength(3);
-    expect(eventQueries.filter(({ sql }) => sql.includes("scheduled_at AT TIME ZONE 'Europe/Warsaw'"))).toHaveLength(1);
-    expect(eventQueries.filter(({ sql }) => sql.includes("scheduled_at AT TIME ZONE 'UTC'"))).toHaveLength(2);
+    expect(eventQueries).toHaveLength(2);
+    expect(eventQueries.every(({ sql }) => sql.includes("scheduled_at AT TIME ZONE 'Europe/Warsaw'"))).toBe(true);
+    expect(eventQueries.some(({ sql }) => sql.includes("scheduled_at AT TIME ZONE 'UTC'"))).toBe(false);
     for (const { sql } of eventQueries) {
       expect(sql).not.toContain("BETWEEN");
       expect(sql).not.toContain("interval");
@@ -482,15 +482,15 @@ describe("canonical event database resolver", () => {
       ...base, allowCreate: false,
     })).rejects.toThrow("canonical_event_not_found");
     const lookup = calls.find(({sql}) => sql.includes("FROM tennis_events"))?.sql ?? "";
-    expect(lookup).toContain("scheduled_at AT TIME ZONE 'UTC'");
+    expect(lookup).toContain("scheduled_at AT TIME ZONE 'Europe/Warsaw'");
     expect(lookup).not.toContain("interval");
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
   });
 
-  it("does not merge the same player pair across different UTC dates", async () => {
+  it("does not merge the same player pair across different Warsaw dates", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
-      // The resolver query filters by exact UTC date; neither adjacent-day
+      // The resolver query filters by exact Europe/Warsaw date; neither adjacent-day
       // fixture is returned for the requested 2026-12-07 date.
       if (sql.includes("FROM tennis_events")) return { rows: [], rowCount: 0 };
       return { rows: [], rowCount: 1 };
