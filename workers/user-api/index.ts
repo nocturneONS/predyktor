@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import { normalizePlayerIdentityName } from "../shared/player-identity";
+import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 
 interface Env {
@@ -604,6 +604,9 @@ export default {
         const normalizedB = normalizePlayerIdentityName(nameB);
         if (!nameA || !nameB || !normalizedA || !normalizedB || normalizedA === normalizedB) {
           return errorResponse(request, env, 409, "event_match_review_missing_names", "The review does not contain two distinct participant names");
+        }
+        if (isGenericPlayerPlaceholder(nameA) || isGenericPlayerPlaceholder(nameB)) {
+          return errorResponse(request, env, 409, "generic_bookmaker_placeholder", "A generic bookmaker label such as Typ A or Player B cannot be approved as a player identity");
         }
         const note = typeof body.note === "string" ? body.note.trim().slice(0,500) : null;
 
