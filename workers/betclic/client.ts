@@ -196,7 +196,7 @@ export async function discoverMatches(
   horizonHours = 168,
   includePast = false,
   pageOffset = 0,
-): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number; hasMore: boolean; nextOffset: number }> {
+): Promise<{ matches: BetclicMatch[]; pages: number; sourceTotal: number | null; rawMatchCount: number; parsedMatchCount: number; allowedTourCount: number; prematchCount: number; hasMore: boolean; nextOffset: number }> {
   if (!Number.isInteger(horizonHours) || horizonHours < 1 || horizonHours > 168) {
     throw new Error("horizon_hours must be an integer from 1 to 168");
   }
