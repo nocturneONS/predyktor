@@ -32,6 +32,7 @@ describe("cross-bookmaker event identity", () => {
     expect(playerNameCompatible("Max Moeller", "Max Moller")).toBe(true);
     expect(playerNameCompatible("Max Möller", "Max Moller")).toBe(true);
     expect(playerNameCompatible("Joel Josef Schwarzler", "Joel Schwaerzler")).toBe(true);
+    expect(playerNameCompatible("Joaquin Aguilar Cardozo", "Federico Aguilar Cardozo")).toBe(false);
     expect(identityTokenCompatible("bo", "b")).toBe(false);
     expect(identityTokenCompatible("moeller", "miller")).toBe(false);
     expect(identityTokenCompatible("meyer", "mayer")).toBe(false);
