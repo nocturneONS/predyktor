@@ -122,6 +122,8 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     };
   }
   if (homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
+  const playerA = homePlayer;
+  const playerB = awayPlayer;
   let resolvedEvent: Awaited<ReturnType<typeof resolveOrCreateCanonicalEvent>> | Awaited<ReturnType<typeof resolveCanonicalEventByExternalId>>;
   try {
     const externalEventId = String(fixture.raw?.sid ?? "").trim();
