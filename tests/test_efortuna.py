@@ -67,7 +67,7 @@ class EfortunaAdapterTests(unittest.TestCase):
         fixture = {
             "id": "ufo:mtch:unresolved-1",
             "name": "Unknown Player One - Unknown Player Two",
-            "startDatetime": "2026-12-12T10:00:00Z",
+            "startDatetime": 1797069600000,
             "tournamentSeoName": "Kopenhaga",
             "categorySeoName": "atp-challenger",
             "participants": [
