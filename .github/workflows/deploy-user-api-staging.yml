@@ -49,7 +49,7 @@ jobs:
       - name: Validate staging frontend
         run: |
           node --check frontend/staging/admin.js
-          node --test frontend/tests/admin-fixture-review.test.cjs frontend/tests/staging-admin.test.cjs frontend/tests/clean-frontend.test.cjs
+          node --test frontend/tests/admin-fixture-review.test.cjs frontend/tests/admin-identity-review.test.cjs frontend/tests/staging-admin.test.cjs frontend/tests/clean-frontend.test.cjs
       - name: Validate staging Worker bundle
         run: npx wrangler deploy --dry-run --config wrangler.user-api.staging.toml
 
