@@ -53,6 +53,12 @@ jobs:
             git commit -m "Refresh current-season tennis archives"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
+      - name: Build compact archive player search index
+        env:
+          PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
+        run: |
+          mkdir -p "$PREDYKTOR_EXPORT_DIR"
+          python scripts/build_archive_search_index.py --output "$PREDYKTOR_EXPORT_DIR/archive-player-index.json"
       - name: Generate predictions and export public dashboard data
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
