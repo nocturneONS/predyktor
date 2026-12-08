@@ -212,7 +212,7 @@ describe("Betclic fixture persistence", () => {
 
     const result = await syncFixture(client, {
       id: "1300013792657408",
-      name: "Elmer Moeller - Olle Wallin",
+      name: "Nicolas Jarry - Lorenzo Claverie",
       startDatetime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       isLive: false,
       liveStream: null,
