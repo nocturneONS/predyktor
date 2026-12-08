@@ -21,6 +21,15 @@ describe("strict date + two-player phrase identity evidence", () => {
     expect(participantHasSharedNamePhrase("Corentin Moutet Carreno", "Moutet-Carreno")).toBe(true);
   });
 
+  it("matches German umlaut transliterations without broad fuzzy matching", () => {
+    expect(participantHasSharedNamePhrase("Moeller Elmer", "Elmer Moller")).toBe(true);
+    expect(participantHasSharedNamePhrase("Joel Josef Schwaerzler", "Joel Schwaerzler")).toBe(true);
+    expect(participantHasSharedNamePhrase("Joel Josef Schwarzler", "Joel Schwaerzler")).toBe(true);
+    expect(participantHasSharedNamePhrase("Joel Josef Schwarzler", "Joel Schwaerzler")).toBe(true);
+    expect(participantHasSharedNamePhrase("Muller", "Müller")).toBe(true);
+    expect(participantHasSharedNamePhrase("Meyer", "Mayer")).toBe(false);
+  });
+
   it("matches the unordered pair only when both participants independently match", () => {
     expect(participantPairMatchesByNamePhrases(
       ["S. Tsitsipas", "K. Kozlow"],
