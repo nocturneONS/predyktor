@@ -87,6 +87,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
   const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
   if (!homePlayer || !awayPlayer) throw new Error("STS must resolve/create both full canonical player names");
+  if (homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
   for (const [playerId, displayName] of [[homePlayer, fixture.home], [awayPlayer, fixture.away]] as const) {
     await client.query(
       "UPDATE tennis_players SET display_name=$2,normalized_name=$3,updated_at=now() WHERE id=$1",
