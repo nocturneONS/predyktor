@@ -605,6 +605,54 @@ export default {
         return json(request, env, { review: updated[0] });
       }
 
+      const archiveMerge = url.pathname.match(/^\/admin\/archive-identity-review\/(\\d+)\/merge-duplicate$/);
+      if (archiveMerge && request.method === "POST") {
+        const reviewId = Number(archiveMerge[1]);
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => key !== "archive_player_id")
+          || !validString(body.archive_player_id, 80)) {
+          return errorResponse(request, env, 400, "invalid_archive_merge", "Invalid archive identity merge request");
+        }
+        try {
+          const merged = await sql`
+            WITH review AS MATERIALIZED (
+              SELECT id,player_id,candidate_archive_ids
+              FROM prediction_archive_identity_reviews
+              WHERE id=${reviewId} AND status='pending'
+              FOR UPDATE
+            ), merged AS (
+              SELECT r.id AS review_id,
+                     public.admin_merge_player_into_archive_owner(
+                       r.player_id,${String(body.archive_player_id)}::text,${user.id}::uuid
+                     ) AS survivor_id
+              FROM review r
+              WHERE EXISTS (
+                SELECT 1 FROM jsonb_array_elements(r.candidate_archive_ids) c
+                WHERE c->>'archive_player_id'=${String(body.archive_player_id)}::text
+              )
+            ), audited AS (
+              INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+              SELECT ${user.id}::uuid,'merge_abbreviated_player_profile',
+                'prediction_archive_identity_review',${String(reviewId)},
+                jsonb_build_object('survivor_player_id',survivor_id::text,
+                  'archive_player_id',${String(body.archive_player_id)}::text),
+                'Admin-approved merge using an archive identity'
+              FROM merged RETURNING id
+            )
+            SELECT merged.review_id,merged.survivor_id::text
+            FROM merged CROSS JOIN audited
+          `;
+          if (!merged.length) return errorResponse(request, env, 409, "archive_merge_not_allowed", "Review is no longer pending or this archive ID is not a saved candidate");
+          return json(request, env, { id: reviewId, survivor_player_id: merged[0].survivor_id, status: "merged" });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (/archive_id_not_assigned|profiles_already_same|duplicate_profile_missing|duplicate_name_not_abbreviated|surname_does_not_match|initial_does_not_match|provider_id_conflict|player_facts_conflict|duplicate_event_review_collision|archive_review_collision/i.test(message)) {
+            return errorResponse(request, env, 409, "archive_merge_conflict", message);
+          }
+          throw error;
+        }
+      }
+
       const archiveDecision = url.pathname.match(/^\/admin\/archive-identity-review\/(\d+)\/decision$/);
       if (archiveDecision && request.method === "POST") {
         const reviewId = Number(archiveDecision[1]);
