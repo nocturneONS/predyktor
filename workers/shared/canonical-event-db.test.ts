@@ -602,8 +602,9 @@ describe("canonical event database resolver", () => {
       if (sql.includes("raw_payload->>'betradar_id'")) {
         return { rows: [{ id: "event-canonical", player_a_id: "player-a", player_b_id: "player-b" }], rowCount: 1 };
       }
-      if (sql.includes("SELECT event_id FROM tennis_event_provider_ids")) {
-        return { rows: [{ event_id: "event-duplicate" }], rowCount: 1 };
+      if (sql.includes("FROM tennis_event_provider_ids ep") && sql.includes("JOIN tennis_events e")) {
+        return { rows: [{ event_id: "event-duplicate", mapping_method: "external_event_id",
+          player_a_id: "player-a", player_b_id: "player-b", scheduled_at: base.scheduledAt }], rowCount: 1 };
       }
       if (sql.includes("SELECT 1 FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
       if (sql.includes("UPDATE tennis_event_provider_ids SET event_id")) return { rows: [], rowCount: 1 };
