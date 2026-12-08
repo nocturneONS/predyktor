@@ -24,8 +24,15 @@ describe("strict date + two-player phrase identity evidence", () => {
   it("matches German umlaut transliterations without broad fuzzy matching", () => {
     expect(participantHasSharedNamePhrase("Moeller", "Moller")).toBe(true);
     expect(participantHasSharedNamePhrase("Schwarzler", "Schwaerzler")).toBe(true);
+    expect(participantHasSharedNamePhrase("Moeller Elmer", "Elmer Moller")).toBe(true);
+    expect(participantHasSharedNamePhrase("Joel Josef Schwarzler", "Joel Schwaerzler")).toBe(true);
     expect(participantHasSharedNamePhrase("Muller", "Müller")).toBe(true);
     expect(participantHasSharedNamePhrase("Meyer", "Mayer")).toBe(false);
+  });
+
+  it("does not match different players who share only a given name", () => {
+    expect(participantHasSharedNamePhrase("Talajka Tomas", "Tomas Lanik")).toBe(false);
+    expect(participantHasSharedNamePhrase("Joaquin Aguilar Cardozo", "Federico Aguilar Cardozo")).toBe(false);
   });
 
   it("matches the unordered pair only when both participants independently match", () => {
