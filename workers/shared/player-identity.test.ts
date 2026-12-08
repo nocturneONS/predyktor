@@ -63,6 +63,17 @@ describe("shared player identity name matching", () => {
 
 
 describe("strict canonical player resolution", () => {
+  it("refuses generic bookmaker placeholders before any database lookup", async () => {
+    const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
+    const client = { query } as any;
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Typ A",
+      provider: "efortuna",
+      createIfMissing: true,
+    })).rejects.toThrow("generic bookmaker placeholder");
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("prefers a complete canonical name over an abbreviated duplicate in the same fixture context", async () => {
     const client = {
       query: async (sql: string) => {
