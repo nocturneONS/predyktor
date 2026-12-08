@@ -142,7 +142,7 @@ jobs:
           import psycopg
           migration = Path('db/migrations/20261208_weekly_rankings.sql').read_text(encoding='utf-8')
           with psycopg.connect(os.environ['NEON_DATABASE_URL']) as conn:
-              conn.cursor(cursor_factory=psycopg.ClientCursor).execute(migration)
+              psycopg.ClientCursor(conn).execute(migration)
           print('Ranking schema migration applied.')
           PY
       - name: Download, parse and reconcile ATP/WTA rankings
