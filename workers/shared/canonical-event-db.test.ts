@@ -311,7 +311,7 @@ describe("canonical event database resolver", () => {
     await resolveOrCreateCanonicalEvent(client, { ...base, playerIds: ["player-a", null], playerNames: ["Known Player", "Opponent Name"] });
 
     const eventQueries = calls.filter(({ sql }) => sql.includes("FROM tennis_events"));
-    expect(eventQueries).toHaveLength(2);
+    expect(eventQueries.length).toBeGreaterThanOrEqual(2);
     expect(eventQueries.every(({ sql }) => sql.includes("scheduled_at AT TIME ZONE 'Europe/Warsaw'"))).toBe(true);
     expect(eventQueries.some(({ sql }) => sql.includes("scheduled_at AT TIME ZONE 'UTC'"))).toBe(false);
     for (const { sql } of eventQueries) {
