@@ -28,27 +28,34 @@ export type EventMatchResult =
   | { status: "matched"; eventId: string; method: "two_player_ids" | "one_player_context"; inferredPlayerId?: string; evidence: string[] }
   | { status: "unmatched" | "ambiguous"; candidateEventIds: string[]; reason: string };
 
-const PARTICLES = new Set(["de", "del", "della", "di", "da", "dos", "das", "van", "von", "der", "den", "la", "le", "el", "al"]);
+const PARTICLES = new Set(["de", "del", "della", "di", "da", "dos", "das", "van", "von", "der", "den", "la", "le", "el"]);
 
 export function normalizeIdentityText(value: unknown): string {
-  const special: Record<string, string> = { "ß":"ss", "æ":"ae", "œ":"oe", "ö":"oe", "ø":"o", "ł":"l", "đ":"d", "ð":"d", "þ":"th", "ı":"i" };
-  return String(value ?? "").replace(/[ßæœöøłđðþı]/gi, c => special[c.toLowerCase()] ?? c)
+  const special: Record<string, string> = {
+    "ä":"ae", "ö":"oe", "ü":"ue", "ß":"ss", "æ":"ae", "œ":"oe",
+    "ø":"o", "ł":"l", "đ":"d", "ð":"d", "þ":"th", "ı":"i",
+  };
+  return String(value ?? "").replace(/[äöüßæœøłđðþı]/gi, c => special[c.toLowerCase()] ?? c)
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
 /**
- * Narrow German surname transliteration exception: ö/oe/o may be equivalent
- * inside a sufficiently long name token. Callers must still require the full
- * fixture context and a unique event before linking identities.
+ * Narrow German transliteration equivalence: ä/ae/a, ö/oe/o and ü/ue/u.
+ * Only one digraph-vs-base difference in a sufficiently long token is allowed.
+ * This is a comparison exception, not a fuzzy edit-distance matcher.
  */
 export function identityTokenCompatible(a: string, b: string): boolean {
   if (a === b) return true;
   if (Math.min(a.length, b.length) < 4) return false;
-  const aHasOe = (a.match(/oe/g) ?? []).length === 1;
-  const bHasOe = (b.match(/oe/g) ?? []).length === 1;
-  if (aHasOe === bHasOe) return false;
-  return a.replace(/oe/g, "o") === b.replace(/oe/g, "o");
+  const pairs = [["ae", "a"], ["oe", "o"], ["ue", "u"]] as const;
+  for (const [digraph, plain] of pairs) {
+    const aCount = (a.match(new RegExp(digraph, "g")) ?? []).length;
+    const bCount = (b.match(new RegExp(digraph, "g")) ?? []).length;
+    if (aCount + bCount !== 1) continue;
+    if (a.replace(digraph, plain) === b.replace(digraph, plain)) return true;
+  }
+  return false;
 }
 
 export function splitPlayerName(value: unknown): { tokens: string[]; initials: string[]; fullTokens: string[]; surnameCandidates: string[] } {
