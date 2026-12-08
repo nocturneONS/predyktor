@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
@@ -29,8 +29,16 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("LVBet fixture has invalid date");
 
-  const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
+  const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
+    provider: "lvbet",
+    providerEventId: String(fixture.id),
+    participantNames: [fixture.home, fixture.away],
+    scheduledAt,
+    tournamentName: null,
+    competitionLabel: null,
+  });
+  const homePlayer = contextualEvent?.playerIds[0] ?? await resolvePlayer(client, fixture.home, fixture.raw);
+  const awayPlayer = contextualEvent?.playerIds[1] ?? await resolvePlayer(client, fixture.away, fixture.raw);
   if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("LVBet fixture resolves to the same canonical player twice");
   const playerA = homePlayer;
   const playerB = awayPlayer;
@@ -38,7 +46,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const tournamentName = fixture.tournamentId ? groupNames.get(fixture.tournamentId) ?? null : null;
 
 
-  const resolvedEvent = await resolveOrCreateCanonicalEvent(client, {
+  const resolvedEvent = contextualEvent ?? await resolveOrCreateCanonicalEvent(client, {
     provider: "lvbet",
     providerEventId: String(fixture.id),
     playerIds: [playerA, playerB],
