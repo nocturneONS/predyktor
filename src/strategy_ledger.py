@@ -1,18 +1,17 @@
-"""Generate strategy picks using current prices from the bookmaker locked at prediction time.
-
-The model/market comparison is frozen on first odds. Strategy prices are read
-from the same selected provider event in NeonDB and never trigger model inference.
-"""
+"""Persistent Zeus strategy: VALUE disagreement + first bookmaker refresh."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import json
 import re
 import unicodedata
 from typing import Any
 
-STRATEGIES = ("hades", "zeus", "hera")
-OPEN_STATUSES = {"", "1", "active", "available", "open", "prematch", "true"}
+STRATEGIES = ("zeus",)
+OPEN_STATUSES = {"", "1", "active", "available", "open", "prematch", "true", "100"}
+MIN_VALUE_GAP = Decimal("0.05")
+MIN_ODDS_DROP = Decimal("0.05")
 
 
 def _decimal(value: Any) -> Decimal | None:
@@ -23,213 +22,380 @@ def _decimal(value: Any) -> Decimal | None:
         return None
 
 
-def _normalize_player_name(value: Any) -> str:
+def _normalize(value: Any) -> str:
     text = unicodedata.normalize("NFKD", str(value or ""))
     text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
 
 
 def _name_key(value: Any) -> tuple[str, ...] | None:
-    parts = _normalize_player_name(value).split()
+    parts = _normalize(value).split()
     if len(parts) < 2 or any(len(part) < 2 for part in parts):
         return None
     return tuple(sorted(parts))
 
 
-def _valid_current_outcome(outcome: dict) -> Decimal | None:
-    if outcome.get("approved_selection") is not True:
+def _name_matches(observed: Any, canonical: Any) -> bool:
+    """Match full names or conservative surname + given-name initial."""
+    left = _normalize(observed).split()
+    right = _normalize(canonical).split()
+    full = [token for token in left if len(token) > 1]
+    initials = [token for token in left if len(token) == 1]
+    if not full or not right:
+        return False
+    remaining = list(right)
+    for token in full:
+        if token not in remaining:
+            return False
+        remaining.remove(token)
+    for initial in initials:
+        index = next((i for i, token in enumerate(remaining) if token.startswith(initial)), None)
+        if index is None:
+            return False
+        remaining.pop(index)
+    return True
+
+
+def _provider_participants(raw: Any) -> tuple[str | None, str | None]:
+    raw = raw if isinstance(raw, dict) else {}
+    participants = raw.get("participants")
+    if isinstance(participants, list):
+        if participants and isinstance(participants[0], dict):
+            home = next((str(p.get("name")) for p in participants if str(p.get("type", "")).upper() == "HOME"), None)
+            away = next((str(p.get("name")) for p in participants if str(p.get("type", "")).upper() == "AWAY"), None)
+            if home and away:
+                return home, away
+        elif len(participants) >= 2:
+            return str(participants[0]), str(participants[1])
+    home = raw.get("home") or raw.get("home_player")
+    away = raw.get("away") or raw.get("away_player")
+    if isinstance(home, list):
+        home = home[0] if home else None
+    if isinstance(away, list):
+        away = away[0] if away else None
+    if home and away:
+        return str(home), str(away)
+    event_name = raw.get("event_name") or raw.get("eventName") or raw.get("raw_name") or raw.get("name")
+    if isinstance(event_name, str):
+        parts = re.split(r"\s+(?:-|–|—|·)\s+", event_name, maxsplit=1)
+        if len(parts) == 2:
+            return parts[0].strip(), parts[1].strip()
+    return None, None
+
+
+def _outcome_side(row: dict, player_a: str, player_b: str) -> str | None:
+    label = str(row.get("outcome_name") or "").strip()
+    normalized = _normalize(label)
+    normalized = re.sub(r"\s+wygra$", "", normalized).strip()
+    if _name_matches(normalized, player_a):
+        return "A"
+    if _name_matches(normalized, player_b):
+        return "B"
+    if normalized in {"1", "2"}:
+        home, away = _provider_participants(row.get("provider_payload"))
+        if not home or not away:
+            return None
+        home_side = "A" if _name_matches(home, player_a) else "B" if _name_matches(home, player_b) else None
+        away_side = "A" if _name_matches(away, player_a) else "B" if _name_matches(away, player_b) else None
+        return home_side if normalized == "1" else away_side
+    return None
+
+
+def _valid_quote(row: dict, price_key: str = "odds", status_key: str = "display_status") -> Decimal | None:
+    if row.get("approved_selection") is not True:
         return None
-    if str(outcome.get("display_status") or "").strip().casefold() not in OPEN_STATUSES:
+    if str(row.get(status_key) or "").strip().casefold() not in OPEN_STATUSES:
         return None
-    price = _decimal(outcome.get("odds"))
+    price = _decimal(row.get(price_key))
     return price if price is not None and price > 1 else None
 
 
-def _quote(outcome: dict, row: dict, market: str, selection: str) -> dict | None:
-    price = _valid_current_outcome(outcome)
-    if price is None:
-        return None
-    updated_at = outcome.get("updated_at")
-    return {
-        "odds": float(price),
-        "source": row.get("odds_bookmaker"),
-        "updated_at": updated_at.isoformat() if hasattr(updated_at, "isoformat") else updated_at,
-        "market": market,
-        "selection": selection,
-    }
+def _is_main_winner_market(row: dict) -> bool:
+    label = _normalize(f"{row.get('market_name') or ''} {row.get('market_type_name') or ''}")
+    if "zwrot jezeli" in label or "przegra 1 2" in label:
+        return False
+    return True
 
 
-def _strategy_quotes(row: dict) -> dict:
-    quotes: dict[str, dict] = {}
-    model_side = row.get("model_favorite_side")
-    favorite_name = row.get("player_a") if model_side == "A" else row.get("player_b")
-
-    # Hera always uses the current price of the exact main-market outcome
-    # selected for this prediction. Its bookmaker/outcome IDs are immutable.
-    winner_outcome = {
-        "odds": row.get("current_odds_a") if model_side == "A" else row.get("current_odds_b"),
-        "display_status": row.get("current_status_a") if model_side == "A" else row.get("current_status_b"),
-        "approved_selection": row.get("current_approved_a") if model_side == "A" else row.get("current_approved_b"),
-        "updated_at": row.get("current_odds_updated_at"),
-    }
-    winner_quote = _quote(winner_outcome, row, "match_winner", f"{favorite_name} to win")
-    if winner_quote:
-        quotes["hera"] = winner_quote
-
-    markets = row.get("strategy_markets") or []
-    hades_candidates = []
-    zeus_candidates = []
-    home_key = _name_key(row.get("provider_home_player_name"))
-    favorite_key = _name_key(favorite_name)
-    expected_score = "2:0" if home_key and favorite_key and home_key == favorite_key else (
-        "0:2" if home_key and favorite_key else None
-    )
-
-    for market in markets:
-        kind = str(market.get("kind") or "")
-        specifiers = market.get("specifiers") or {}
-        outcomes = market.get("outcomes") or []
-        if kind == "total_sets":
-            line = specifiers.get("line") or specifiers.get("total") or specifiers.get("value")
-            if line is not None and _decimal(line) != Decimal("2.5"):
-                continue
-            for outcome in outcomes:
-                label = _normalize_player_name(outcome.get("outcome_name"))
-                if not any(term in label for term in ("powyzej 2 5", "over 2 5")):
-                    continue
-                quote = _quote(outcome, row, "total_sets", "Over 2.5 sets")
-                if quote:
-                    hades_candidates.append(quote)
-        elif kind == "correct_score" and expected_score:
-            for outcome in outcomes:
-                label = str(outcome.get("outcome_name") or "").strip().replace("-", ":")
-                score = re.search(r"(?<!\d)([0-2])\s*:\s*([0-2])(?!\d)", label)
-                if not score or f"{score.group(1)}:{score.group(2)}" != expected_score:
-                    continue
-                quote = _quote(outcome, row, "correct_score", f"{favorite_name} {expected_score}")
-                if quote:
-                    zeus_candidates.append(quote)
-
-    if len(hades_candidates) == 1:
-        quotes["hades"] = hades_candidates[0]
-    if len(zeus_candidates) == 1:
-        quotes["zeus"] = zeus_candidates[0]
-    return quotes
+def _score_label(value: Any) -> tuple[int, int] | None:
+    match = re.search(r"(?<!\d)([0-3])\s*[:\-]\s*([0-3])(?!\d)", str(value or ""))
+    return (int(match.group(1)), int(match.group(2))) if match else None
 
 
-def candidate_for(strategy: str, row: dict) -> dict | None:
-    """Return a strategy pick only when the frozen model/first-odds rules qualify."""
-    if strategy not in STRATEGIES:
-        return None
+def _eligible_value(row: dict) -> bool:
     model_side = row.get("model_favorite_side")
     market_side = row.get("market_favorite_side")
     if model_side not in ("A", "B") or market_side not in ("A", "B") or model_side == market_side:
-        return None
-
+        return False
     model = _decimal(row.get("model_probability_a"))
     market = _decimal(row.get("market_probability_a"))
-    if model is None or market is None:
-        return None
-    gap = abs(model - market)
-    if strategy == "hades" and not (Decimal("0.05") <= gap < Decimal("0.15")):
-        return None
-    if strategy == "zeus":
-        try:
-            best_of = int(row.get("best_of") or 3)
-        except (TypeError, ValueError):
-            return None
-        if best_of != 3 or not (Decimal("0.15") <= gap < Decimal("0.25")):
-            return None
-    if strategy == "hera" and not (Decimal("0.05") <= gap < Decimal("0.25")):
-        return None
-
-    quote = (row.get("strategy_odds") or {}).get(strategy) or {}
-    odds = _decimal(quote.get("odds"))
-    if odds is None or odds <= 1:
-        return None
-    probability = _decimal(row.get("model_probability_a" if model_side == "A" else "model_probability_b"))
-    return {
-        "odds": float(odds),
-        "oddsSource": quote.get("source") or row.get("odds_bookmaker"),
-        "oddsUpdatedAt": quote.get("updated_at"),
-        "market": quote.get("market"),
-        "selection": quote.get("selection"),
-        "edgeGap": float(gap),
-        "modelProbability": float(probability) if probability is not None else None,
-    }
+    return model is not None and market is not None and abs(model - market) >= MIN_VALUE_GAP
 
 
-def generate_strategy_picks(rows: list[dict], mto_alerts: dict[str, int] | None = None) -> dict:
-    """Generate upcoming strategy picks, excluding players with a recent MTO flag."""
-    excluded = {_normalize_player_name(name) for name in (mto_alerts or {})}
-    allocations: dict[str, dict] = {}
+def _winner_market_groups(rows: list[dict], prediction: dict) -> tuple[list[dict], bool]:
+    grouped: dict[tuple[str, str], dict] = {}
     for row in rows:
-        if excluded and (
-            _normalize_player_name(row.get("player_a")) in excluded
-            or _normalize_player_name(row.get("player_b")) in excluded
+        if row.get("approved_market_kind") != "match_winner" or not _is_main_winner_market(row):
+            continue
+        side = _outcome_side(row, prediction["player_a"], prediction["player_b"])
+        if side not in ("A", "B"):
+            continue
+        opening = _decimal(row.get("opening_odds"))
+        current = _valid_quote(row)
+        if opening is None or opening <= 1 or current is None:
+            continue
+        key = (str(row.get("provider")), str(row.get("market_id")))
+        group = grouped.setdefault(key, {"provider": str(row.get("provider")), "market_id": row.get("market_id"), "sides": {}})
+        if side in group["sides"]:
+            continue
+        group["sides"][side] = {
+            "opening": opening,
+            "opening_at": row.get("opening_at"),
+            "first_update": _decimal(row.get("first_update_odds")),
+            "first_update_at": row.get("first_update_at"),
+            "first_update_status": row.get("first_update_display_status"),
+            "first_update_approved": row.get("first_update_approved_selection"),
+            "current": current,
+            "outcome_id": row.get("outcome_id"),
+            "market_name": row.get("market_name"),
+        }
+
+    available = []
+    waiting = False
+    for group in grouped.values():
+        sides = group["sides"]
+        if set(sides) != {"A", "B"}:
+            continue
+        # Both outcomes must have completed their first post-opening refresh.
+        if any(sides[side]["first_update"] is None or not sides[side]["first_update_at"] for side in ("A", "B")):
+            waiting = True
+            continue
+        if any(
+            sides[side]["first_update_approved"] is not True
+            or str(sides[side]["first_update_status"] or "").strip().casefold() not in OPEN_STATUSES
+            or sides[side]["first_update"] <= 1
+            for side in ("A", "B")
         ):
             continue
-        prediction_id = str(row.get("id") or "")
-        if not prediction_id:
-            continue
-        for strategy in STRATEGIES:
-            candidate = candidate_for(strategy, row)
-            if candidate:
-                allocations.setdefault(prediction_id, {})[strategy] = candidate
+        group["sides"] = sides
+        available.append(group)
+    return available, waiting
+
+
+def evaluate_zeus_decision(prediction: dict, rows: list[dict]) -> dict | None:
+    """Pure decision helper; None means wait for at least one provider refresh."""
+    if not _eligible_value(prediction):
+        return None
+    groups, waiting = _winner_market_groups(rows, prediction)
+    # A provider is counted only when both sides have valid opening prices.
+    available_count = sum(
+        1 for provider in {str(row.get("provider")) for row in rows if row.get("approved_market_kind") == "match_winner"}
+        if any(group["provider"] == provider for group in groups)
+    )
+    if waiting or not groups:
+        return {"status": "waiting", "available_bookmakers": available_count, "ready_bookmakers": len(groups)}
+    underdog_side = "B" if prediction["market_favorite_side"] == "A" else "A"
+    drops = []
+    for group in groups:
+        quote = group["sides"][underdog_side]
+        opening, updated = quote["opening"], quote["first_update"]
+        if opening > 1 and updated <= opening * (Decimal("1") - MIN_ODDS_DROP):
+            drops.append({
+                "provider": group["provider"],
+                "opening": float(opening),
+                "first_update": float(updated),
+                "drop_percent": float((opening - updated) / opening * Decimal("100")),
+            })
+    selected_side = underdog_side if len(drops) >= 3 else prediction["market_favorite_side"]
+    selected_quotes = [
+        {
+            "provider": group["provider"],
+            "odds": float(group["sides"][selected_side]["first_update"]),
+            "outcome_id": int(group["sides"][selected_side]["outcome_id"]),
+            "market_id": int(group["market_id"]),
+            "observed_at": group["sides"][selected_side]["first_update_at"],
+        }
+        for group in groups
+    ]
+    if not selected_quotes:
+        return {"status": "waiting", "available_bookmakers": available_count, "ready_bookmakers": len(groups)}
+    best_winner = max(selected_quotes, key=lambda quote: quote["odds"])
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "allocations": allocations,
+        "status": "published",
+        "selected_side": selected_side,
+        "decision_reason": "underdog_drop_3plus" if len(drops) >= 3 else "market_favorite_default",
+        "underdog_side": underdog_side,
+        "underdog_drop_count": len(drops),
+        "underdog_drops": drops,
+        "available_bookmakers": available_count,
+        "ready_bookmakers": len(groups),
+        "winner_pick": {
+            "pick_type": "winner",
+            "selection_side": selected_side,
+            "selection": f"{prediction['player_a'] if selected_side == 'A' else prediction['player_b']} WIN",
+            **best_winner,
+        },
     }
+
+
+def _best_correct_score(rows: list[dict], prediction: dict, selected_side: str) -> dict | None:
+    if int(prediction.get("best_of") or 3) != 3:
+        return None
+    # If any provider exposes best-of-five score lines (3:0, 3:1, 3:2, ...),
+    # do not publish a 2:0 score pick.
+    score_rows = [row for row in rows if row.get("approved_market_kind") == "correct_score"]
+    if any((score := _score_label(row.get("outcome_name"))) and 3 in score for row in score_rows):
+        return None
+    candidates = []
+    for row in score_rows:
+        if _valid_quote(row) is None:
+            continue
+        home, _away = _provider_participants(row.get("provider_payload"))
+        if not home:
+            continue
+        home_side = "A" if _name_matches(home, prediction["player_a"]) else "B" if _name_matches(home, prediction["player_b"]) else None
+        if home_side not in ("A", "B"):
+            continue
+        expected = (2, 0) if selected_side == home_side else (0, 2)
+        if _score_label(row.get("outcome_name")) != expected:
+            continue
+        candidates.append({
+            "pick_type": "correct_score",
+            "selection_side": selected_side,
+            "selection": f"{prediction['player_a'] if selected_side == 'A' else prediction['player_b']} 2:0",
+            "odds": float(_decimal(row.get("odds"))),
+            "provider": str(row.get("provider")),
+            "market_id": int(row.get("market_id")),
+            "outcome_id": int(row.get("outcome_id")),
+            "observed_at": row.get("updated_at"),
+        })
+    return max(candidates, key=lambda item: item["odds"]) if candidates else None
+
+
+def process_zeus_strategy(conn) -> dict:
+    """Persist decisions only after each available bookmaker's first odds refresh."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT p.id,p.provider_match_id,p.kickoff_utc,p.tour,p.tourney_name,
+                      p.player_a,p.player_b,p.best_of,p.model_probability_a,p.model_probability_b,
+                      p.market_probability_a,p.market_probability_b,p.model_favorite_side,
+                      p.market_favorite_side,p.source_payload->>'canonical_event_id' AS canonical_event_id
+               FROM predictions p
+               WHERE p.status='pending' AND p.kickoff_utc > now()
+                 AND p.source_payload->>'canonical_event_id' IS NOT NULL
+                 AND p.model_favorite_side <> p.market_favorite_side
+                 AND abs(p.model_probability_a-p.market_probability_a) >= 0.05
+               ORDER BY p.kickoff_utc,p.id"""
+        )
+        predictions = cur.fetchall()
+
+    counts = {"eligible": len(predictions), "waiting": 0, "published": 0, "winner_picks": 0, "score_picks": 0}
+    for prediction in predictions:
+        prediction_id = int(prediction["id"])
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO zeus_strategy_decisions(prediction_id,status)
+                   VALUES (%s,'waiting') ON CONFLICT(prediction_id) DO NOTHING""",
+                (prediction_id,),
+            )
+            cur.execute(
+                "SELECT status FROM zeus_strategy_decisions WHERE prediction_id=%s",
+                (prediction_id,),
+            )
+            existing = cur.fetchone()
+            if not existing or existing["status"] != "waiting":
+                continue
+            cur.execute(
+                """SELECT ep.provider,ep.raw_payload AS provider_payload,
+                          m.id AS market_id,m.approved_market_kind,m.market_name,m.market_type_name,
+                          m.specifiers,o.id AS outcome_id,o.outcome_name,o.odds,
+                          o.display_status,o.approved_selection,o.updated_at,
+                          h.odds AS opening_odds,h.observed_at AS opening_at,
+                          f.first_update_odds,f.first_update_at,
+                          f.first_update_display_status,f.first_update_approved_selection
+                   FROM tennis_event_provider_ids ep
+                   JOIN tennis_event_markets m ON m.event_provider_id=ep.id
+                   JOIN tennis_event_outcomes o ON o.market_id=m.id
+                   LEFT JOIN tennis_event_odds_history h ON h.outcome_id=o.id
+                   LEFT JOIN tennis_event_odds_first_update f ON f.outcome_id=o.id
+                   WHERE ep.event_id=%s::uuid
+                     AND m.approved_market_kind IN ('match_winner','correct_score')
+                     AND o.approved_selection=true
+                   ORDER BY ep.provider,m.id,o.id""",
+                (prediction["canonical_event_id"],),
+            )
+            market_rows = cur.fetchall()
+        decision = evaluate_zeus_decision(prediction, market_rows)
+        if not decision or decision["status"] == "waiting":
+            counts["waiting"] += 1
+            with conn.cursor() as cur:
+                cur.execute(
+                    """UPDATE zeus_strategy_decisions
+                       SET status='waiting',available_bookmakers=%s,ready_bookmakers=%s,
+                           updated_at=now()
+                       WHERE prediction_id=%s AND status='waiting'""",
+                    (decision.get("available_bookmakers", 0) if decision else 0,
+                     decision.get("ready_bookmakers", 0) if decision else 0, prediction_id),
+                )
+            continue
+
+        winner = decision["winner_pick"]
+        score = _best_correct_score(market_rows, prediction, decision["selected_side"])
+        picks = [winner] + ([score] if score else [])
+        with conn.cursor() as cur:
+            for pick in picks:
+                cur.execute(
+                    """INSERT INTO zeus_strategy_picks
+                       (prediction_id,pick_type,selection_side,selection,odds,bookmaker,
+                        market_id,outcome_id,price_observed_at)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       ON CONFLICT(prediction_id,pick_type) DO NOTHING""",
+                    (prediction_id,pick["pick_type"],pick["selection_side"],pick["selection"],
+                     pick["odds"],pick["provider"],pick["market_id"],pick["outcome_id"],pick["observed_at"]),
+                )
+            cur.execute(
+                """UPDATE zeus_strategy_decisions
+                   SET status='published',selected_side=%s,decision_reason=%s,
+                       underdog_drop_count=%s,available_bookmakers=%s,ready_bookmakers=%s,
+                       decision_payload=%s::jsonb,published_at=now(),updated_at=now()
+                   WHERE prediction_id=%s AND status='waiting'""",
+                (decision["selected_side"],decision["decision_reason"],decision["underdog_drop_count"],
+                 decision["available_bookmakers"],decision["ready_bookmakers"],
+                 json.dumps({"underdog_drops":decision["underdog_drops"]},ensure_ascii=False),
+                 prediction_id),
+            )
+        counts["published"] += 1
+        counts["winner_picks"] += 1
+        counts["score_picks"] += int(score is not None)
+    return counts
 
 
 def export_strategy_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
-    """Read current markets from the exact bookmaker event locked at prediction time."""
+    """Export only persistent, published Zeus picks; never calculate settlement stats."""
+    processing = process_zeus_strategy(conn)
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT p.id, p.provider_match_id, p.kickoff_utc, p.tour, p.player_a, p.player_b,
-                      p.model_probability_a, p.model_probability_b, p.market_probability_a,
-                      p.market_probability_b, p.model_favorite_side, p.market_favorite_side,
-                      p.best_of, p.source_payload->>'odds_bookmaker' AS odds_bookmaker,
-                      p.source_payload->>'provider_home_player_name' AS provider_home_player_name,
-                      oa.odds AS current_odds_a, ob.odds AS current_odds_b,
-                      oa.display_status AS current_status_a, ob.display_status AS current_status_b,
-                      oa.approved_selection AS current_approved_a, ob.approved_selection AS current_approved_b,
-                      GREATEST(oa.updated_at, ob.updated_at) AS current_odds_updated_at,
-                      sm.markets AS strategy_markets
-               FROM predictions p
-               LEFT JOIN tennis_event_outcomes oa
-                 ON oa.id = NULLIF(p.source_payload->>'outcome_id_a', '')::bigint
-               LEFT JOIN tennis_event_outcomes ob
-                 ON ob.id = NULLIF(p.source_payload->>'outcome_id_b', '')::bigint
-               LEFT JOIN LATERAL (
-                   SELECT jsonb_agg(
-                       jsonb_build_object(
-                           'kind', m.approved_market_kind,
-                           'market_name', m.market_name,
-                           'market_type_name', m.market_type_name,
-                           'specifiers', m.specifiers,
-                           'outcomes', (
-                               SELECT jsonb_agg(jsonb_build_object(
-                                   'outcome_name', o.outcome_name,
-                                   'odds', o.odds,
-                                   'display_status', o.display_status,
-                                   'approved_selection', o.approved_selection,
-                                   'updated_at', o.updated_at
-                               ) ORDER BY o.id)
-                               FROM tennis_event_outcomes o WHERE o.market_id=m.id
-                           )
-                       ) ORDER BY m.id
-                   ) AS markets
-                   FROM tennis_event_markets m
-                   WHERE m.event_provider_id =
-                       NULLIF(p.source_payload->>'provider_link_id', '')::bigint
-               ) sm ON TRUE
-               WHERE p.provider='tennis_events'
-                 AND p.status='pending' AND p.kickoff_utc > now()
-               ORDER BY p.kickoff_utc, p.id"""
+            """SELECT prediction_id,pick_type,selection_side,selection,odds,bookmaker,
+                      price_observed_at
+               FROM zeus_strategy_picks
+               ORDER BY prediction_id,pick_type"""
         )
         rows = cur.fetchall()
-
+    allocations: dict[str, dict] = {}
     for row in rows:
-        row["strategy_odds"] = _strategy_quotes(row)
-    return generate_strategy_picks(rows, mto_alerts)
+        key = str(row["prediction_id"])
+        allocation = allocations.setdefault(key, {})
+        pick_key = "zeus" if row["pick_type"] == "winner" else "zeus_score"
+        allocation[pick_key] = {
+            "odds": float(row["odds"]),
+            "oddsSource": row["bookmaker"],
+            "selection": row["selection"],
+            "selectionSide": row["selection_side"],
+            "updatedAt": row["price_observed_at"].isoformat() if hasattr(row["price_observed_at"], "isoformat") else row["price_observed_at"],
+        }
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "strategies": ["zeus"],
+        "allocations": allocations,
+        "processing": processing,
+    }
