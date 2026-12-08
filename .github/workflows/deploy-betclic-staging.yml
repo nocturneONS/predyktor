@@ -7,6 +7,8 @@ on:
       - "workers/betclic/**"
       - "workers/shared/player-identity.ts"
       - "workers/shared/player-identity.test.ts"
+      - "workers/shared/market-catalogue.ts"
+      - "workers/shared/market-catalogue.test.ts"
       - "wrangler.betclic.staging.toml"
       - ".github/workflows/deploy-betclic-staging.yml"
   workflow_dispatch:
@@ -33,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           npx tsc --noEmit
-          npx vitest run workers/betclic workers/shared/player-identity.test.ts
+          npx vitest run workers/betclic workers/shared/player-identity.test.ts workers/shared/market-catalogue.test.ts
           npx wrangler deploy --dry-run --config wrangler.betclic.staging.toml
       - name: Deploy isolated Betclic staging Worker (Neon test branch)
         env:
