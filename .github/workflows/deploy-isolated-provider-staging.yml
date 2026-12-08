@@ -69,3 +69,27 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
           npx wrangler deploy --config "${{ matrix.config }}"
+
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        worker:
+          - predyktor-sts-ingest-staging
+          - predyktor-efortuna-ingest-staging
+          - predyktor-lvbet-ingest-staging
+          - predyktor-superbet-ingest-staging
+          - predyktor-betfan-ingest-staging
+          - predyktor-betclic-ingest-staging
+    steps:
+      - name: Verify isolated health and read-only safety
+        env:
+          WORKER: ${{ matrix.worker }}
+        run: |
+          set -euo pipefail
+          URL="https://${WORKER}.psz3ola4.workers.dev/health"
+          echo "Checking $URL"
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL" | tee /tmp/health.json
+          jq -e '(.service | type == "string") and ((.write_enabled == false) or (.database_writes == false) or (.mode == "preview")) and ((.database.connected == true) or (.database_configured == true))' /tmp/health.json
