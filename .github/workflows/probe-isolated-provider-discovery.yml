@@ -40,3 +40,9 @@ jobs:
           curl --retry 3 --retry-delay 3 --retry-all-errors -fsS "$URL" | tee /tmp/discovery.json
           jq -e --arg field "$ARRAY_FIELD" '((.service | type == "string") or (.provider | type == "string")) and (.[$field] | type == "array")' /tmp/discovery.json
           jq -c '{service,provider,mode,write_enabled,fixtures_discovered,discovered,eligible_singles,raw_match_count,source_total,pages,has_more,fixture_count:(.fixtures // .events | length)}' /tmp/discovery.json
+          if [ "$WORKER" = "predyktor-betclic-ingest-staging" ]; then
+            PREVIEW_URL="https://${WORKER}.psz3ola4.workers.dev/preview?include_past=true&limit=1"
+            curl --retry 3 --retry-delay 3 --retry-all-errors -fsS "$PREVIEW_URL" | tee /tmp/preview.json
+            jq -e '.provider == "betclic" and .preview_only == true and .writes_performed == false and (.events | length == 1) and (.events[0].merged_market_count > 0) and (.events[0].merged_outcome_count > 0)' /tmp/preview.json
+            jq -c '.events[0] | {event_id,name,merged_market_count,merged_outcome_count}' /tmp/preview.json
+          fi
