@@ -546,6 +546,18 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   if (linked.rowCount) {
     const row = linked.rows[0];
     const pair = [String(row.player_a_id), String(row.player_b_id)];
+    if (row.mapping_method === "admin_manual_identity_review") {
+      const currentPair = [...pair].sort();
+      const incomingPair = [...knownPlayers].sort();
+      const samePair = currentPair[0] === incomingPair[0] && currentPair[1] === incomingPair[1];
+      const sameDate = warsawDateOrdinal(new Date(row.scheduled_at)) === warsawDateOrdinal(input.scheduledAt);
+      const sameTournament = !input.tournamentName || !row.tournament_name ||
+        tournamentCompatible(input.tournamentName, String(row.tournament_name));
+      if (!samePair || !sameDate || !sameTournament) {
+        throw new Error("admin_manual_identity_mapping_conflict: provider event payload changed after manual approval");
+      }
+      return { eventId: String(row.id), method: "admin_manual_identity_review" };
+    }
     if (!knownPlayers.every(id => pair.includes(id))) {
       const sameProviderFixture = input.playerNames?.[0] && input.playerNames?.[1]
         && warsawDateOrdinal(new Date(row.scheduled_at)) === warsawDateOrdinal(input.scheduledAt)
