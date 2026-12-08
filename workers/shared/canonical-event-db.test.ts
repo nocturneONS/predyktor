@@ -696,10 +696,10 @@ describe("canonical event database resolver", () => {
           scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
           tournament_name: "Monastir Challenger",
           competition_label: "CHALLENGER",
-          player_a_name: "Canonical Player One",
-          player_b_name: "Canonical Player Two",
+          player_a_name: "Canonical Person Alpha",
+          player_b_name: "Canonical Person Beta",
           player_a_aliases: [],
-          player_b_aliases: ["Player Two"],
+          player_b_aliases: ["Ace Beta"],
         }], rowCount: 1 };
       }
       return { rows: [], rowCount: 0 };
@@ -708,7 +708,7 @@ describe("canonical event database resolver", () => {
     const result = await resolveCanonicalEventByParticipantNames(client, {
       provider: "efortuna",
       providerEventId: "fixture-one-ambiguous-alias",
-      participantNames: ["Player One", "Player Two"],
+      participantNames: ["Ace Alpha", "Ace Beta"],
       scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
       tournamentName: "Monastir Challenger",
       competitionLabel: "ATP Challenger",
