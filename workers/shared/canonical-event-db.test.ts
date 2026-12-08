@@ -19,6 +19,7 @@ function mockClient(handler: (sql: string, values?: unknown[]) => any) {
         calls.push({ sql, values });
         if (sql.includes("pg_advisory_xact_lock")) return { rows: [], rowCount: 1 };
         if (sql.startsWith("UPDATE tennis_events SET scheduled_at=GREATEST")) return { rows: [], rowCount: 1 };
+        if (sql.includes("INSERT INTO admin_event_match_reviews")) return { rows: [], rowCount: 1 };
         return handler(sql, values);
       },
     } as any,
@@ -696,8 +697,8 @@ describe("canonical event database resolver", () => {
           scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
           tournament_name: "Monastir Challenger",
           competition_label: "CHALLENGER",
-          player_a_name: "Canonical Person Alpha",
-          player_b_name: "Canonical Person Beta",
+          player_a_name: "Lorenzo Carboni",
+          player_b_name: "Toufik Sahtali",
           player_a_aliases: [],
           player_b_aliases: ["Ace Beta"],
         }], rowCount: 1 };
