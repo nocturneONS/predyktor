@@ -185,6 +185,9 @@ export default {
         const discovered = await discoverMatches(env, horizon, false, pageOffset);
         const discoveryDiagnostics = {
           source_total: discovered.sourceTotal,
+          page_size: 20,
+          page_step: 10,
+          last_page_raw_count: discovered.lastPageRawCount,
           parsed_match_count: discovered.parsedMatchCount,
           allowed_tour_count: discovered.allowedTourCount,
           prematch_count: discovered.prematchCount,
@@ -201,6 +204,9 @@ export default {
           allowed_tour_count: discovered.allowedTourCount,
           prematch_count: discovered.prematchCount,
           source_total: discovered.sourceTotal,
+          page_size: 20,
+          page_step: 10,
+          last_page_raw_count: discovered.lastPageRawCount,
           pages: discovered.pages,
           page_offset: pageOffset,
           has_more: discovered.hasMore,
