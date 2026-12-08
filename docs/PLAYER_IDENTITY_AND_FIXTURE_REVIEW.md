@@ -3,6 +3,7 @@
 ## Identity invariants
 
 - `tennis_players` remains the canonical player registry. Provider names never create a new canonical player unless the provider is the configured canonical source and the existing creation rules allow it.
+- A player is selectable as a historical candidate only when the active profile has both a `predyktor_archive` provider ID (or a tour-scoped `predyktor_archive:*` ID) and a confirmed `predyktor_archive` display-name alias. Provisional profiles are excluded. This is enforced by `tennis_player_has_archive_identity()` in the API and the approval function.
 - Exact normalized canonical names and confirmed aliases are preferred. A confirmed alias is usable across providers only while its normalized value is unique among active canonical players.
 - Initials-only spellings are not promoted to global aliases. Generic labels such as `Typ A`, `Player B`, `Winner` and `Loser` are not player-name evidence.
 - A bookmaker fixture is linked automatically only when both participants independently match one canonical pair, the Warsaw calendar date matches, and any meaningful tournament names do not conflict. Missing or generic tournament labels are treated as unavailable context, not as evidence.
@@ -16,7 +17,7 @@ The existing admin console receives a dedicated **Nierozpoznane mecze** view. It
 
 Admin actions:
 
-- **Approve:** select two existing active canonical players. A guarded database function requires exactly one canonical event for the selected pair and Warsaw date, checks provider mapping and alias collisions, then atomically persists the provider aliases, provider-event mapping, review decision and audit record.
+- **Approve:** select two existing active, archive-backed canonical players. A guarded database function requires both historical archive identities and exactly one canonical event for the selected pair and Warsaw date, checks provider mapping and alias collisions, then atomically persists the provider aliases, provider-event mapping, review decision and audit record.
 - **No suitable candidate:** defer the event review and create individual player identity reviews for both observed names. No player profiles are created.
 - **Reject / defer:** retain the decision and audit it. Neither action enables prediction.
 
@@ -32,7 +33,7 @@ When a previously deferred event later becomes unambiguous through confirmed ali
 
 1. Apply `migrations/20261208_admin_event_match_review.sql` to a staging Neon branch and validate both database functions and the user-API role grants.
 2. Deploy the backend user API and provider Workers only after the staging validation and explicit production approval.
-3. Deploy the companion `predyktor-www` admin-console PR after the backend endpoints are available.
+3. Deploy the companion `predyktor-www` admin-console PR after the backend endpoints are available. Both identity review search and fixture review search request archive-only candidates.
 4. Apply the migration to production before enabling the new API/Worker code. Production schema and data are not changed by the implementation PRs.
 
 ## Current implementation branches
