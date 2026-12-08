@@ -146,4 +146,102 @@ describe("Betclic fixture persistence", () => {
     }
   });
 
+  it("persists secondary markets and line variants while annotating only approved selections", async () => {
+    let savedMarkets: Array<Record<string, any>> = [];
+    let savedOutcomes: Array<Record<string, any>> = [];
+    const client = {
+      query: vi.fn(async (sql: string, values: unknown[] = []) => {
+        if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+          return { rows: [{
+            id: "canonical-event-id",
+            player_a_id: "player-a",
+            player_b_id: "player-b",
+            scheduled_at: new Date(Date.now() + 60 * 60 * 1000),
+            tournament_name: "La Paz",
+            competition_label: "CHALLENGER",
+            player_a_name: "Nicolas Jarry",
+            player_b_name: "Lorenzo Claverie",
+          }], rowCount: 1 };
+        }
+        if (sql.includes("FROM tennis_event_provider_ids own")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3")) {
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.startsWith("UPDATE tennis_events SET scheduled_at=GREATEST")) return { rows: [], rowCount: 1 };
+        if (sql.includes("INSERT INTO tennis_event_provider_ids")) return { rows: [{ id: "provider-event-id" }], rowCount: 1 };
+        if (sql.includes("INSERT INTO tennis_event_markets")) {
+          savedMarkets = JSON.parse(String(values[1]));
+          return {
+            rows: savedMarkets.map((market, index) => ({ id: String(index + 1), provider_market_id: market.provider_market_id })),
+            rowCount: savedMarkets.length,
+          };
+        }
+        if (sql.includes("INSERT INTO tennis_event_outcomes")) {
+          savedOutcomes = JSON.parse(String(values[0]));
+          return { rows: [], rowCount: savedOutcomes.length };
+        }
+        return { rows: [], rowCount: 0 };
+      }),
+    } as unknown as Client;
+
+    const outcome = (id: string, name: string, odds: number) => ({
+      id, name, odds, status: "active", raw: { name, odds },
+    });
+    const markets = [
+      {
+        id: "winner-market", marketTypeId: "match_winner", name: "Zwycięzca meczu",
+        label: "Zwycięzca meczu", kind: "winner", specifiers: {},
+        outcomes: [outcome("winner-a", "Nicolas Jarry", 1.7), outcome("winner-b", "Lorenzo Claverie", 2.1)], raw: {},
+      },
+      {
+        id: "total-games-22.5", marketTypeId: "total_games", name: "Łączna liczba gemów",
+        label: "Łączna liczba gemów", kind: "total", specifiers: { line: "22.5" },
+        outcomes: [outcome("over-22.5", "Powyżej", 1.9), outcome("under-22.5", "Poniżej", 1.9)], raw: {},
+      },
+      {
+        id: "total-games-23.5", marketTypeId: "total_games", name: "Łączna liczba gemów",
+        label: "Łączna liczba gemów", kind: "total", specifiers: { line: "23.5" },
+        outcomes: [outcome("over-23.5", "Powyżej", 1.85), outcome("under-23.5", "Poniżej", 1.95)], raw: {},
+      },
+      {
+        id: "first-ace-market", marketTypeId: "other:first-ace", name: "Pierwszy as serwisowy",
+        label: "Pierwszy as serwisowy", kind: "other", specifiers: {},
+        outcomes: [outcome("first-ace-yes", "Tak", 1.8), outcome("first-ace-no", "Nie", 2.0)], raw: {},
+      },
+    ];
+
+    const result = await syncFixture(client, {
+      id: "1300013792657408",
+      name: "Elmer Moeller - Olle Wallin",
+      startDatetime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      isLive: false,
+      liveStream: null,
+      competitionId: "41717",
+      competitionName: "Copenhagen Challenger",
+      home: "Nicolas Jarry",
+      away: "Lorenzo Claverie",
+      participants: ["Nicolas Jarry", "Lorenzo Claverie"],
+      raw: {},
+    }, markets);
+
+    expect(result).toMatchObject({
+      markets_saved: 4,
+      approved_markets_saved: 3,
+      unapproved_markets_saved: 1,
+      line_markets_saved: 2,
+      outcomes_saved: 8,
+      approved_outcomes_saved: 6,
+      unapproved_outcomes_saved: 2,
+    });
+    expect(savedMarkets).toHaveLength(4);
+    expect(savedMarkets.find((market) => market.provider_market_id === "total-games-22.5"))
+      .toMatchObject({ approved_market_kind: "total_games", specifiers: { line: "22.5" } });
+    expect(savedMarkets.find((market) => market.provider_market_id === "total-games-23.5"))
+      .toMatchObject({ approved_market_kind: "total_games", specifiers: { line: "23.5" } });
+    expect(savedMarkets.find((market) => market.provider_market_id === "first-ace-market"))
+      .toMatchObject({ approved_market_kind: null });
+    expect(savedOutcomes.filter((outcome) => outcome.approved_selection)).toHaveLength(6);
+    expect(savedOutcomes.filter((outcome) => !outcome.approved_selection)).toHaveLength(2);
+  });
+
 });
