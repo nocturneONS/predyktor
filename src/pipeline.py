@@ -647,9 +647,9 @@ def is_completed_match_score(score_a: object, score_b: object, best_of: object =
 
 
 def cleanup_expired_predictions(conn) -> dict[str, int]:
-    """Delete void fixtures immediately and all non-regular fixtures after 72h.
+    """Retain unresolved fixtures for 14 days and void classifications for 30 days.
 
-    Historical settled predictions remain available; unresolved fixtures expire after 72 hours.
+    Historical settled predictions remain available; unresolved fixtures expire after 14 days.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -687,7 +687,7 @@ def cleanup_expired_predictions(conn) -> dict[str, int]:
         deleted = max(0, cur.rowcount)
     conn.commit()
     LOG.info(
-        "Prediction cleanup: deleted=%d (non-regular fixtures expire after 72h)",
+        "Prediction cleanup: deleted=%d (unresolved expire after 14d; void after 30d)",
         deleted,
     )
     return {"expired_deleted": deleted}
@@ -700,7 +700,7 @@ def brier(rows: list[dict], probability_key: str, outcome_key: str) -> float | N
 
 
 def summarize(rows: list[dict]) -> dict:
-    regular = [r for r in rows if r.get("result_type") == "regular" and r.get("winner_side") in ("A", "B") and is_completed_bo3_score(r.get("set_score_a"), r.get("set_score_b"))]
+    regular = [r for r in rows if r.get("result_type") == "regular" and r.get("winner_side") in ("A", "B") and is_completed_match_score(r.get("set_score_a"), r.get("set_score_b"), r.get("best_of", 3))]
     result: dict = {}
     for name, tour_rows in [("overall", regular)] + [(tour, [r for r in regular if r["tour"] == tour]) for tour in ("ATP", "WTA", "CHALLENGER")]:
         n = len(tour_rows)
@@ -738,7 +738,7 @@ def build_match_intelligence(rows: list[dict]) -> dict:
         and r.get("winner_side") in ("A", "B")
         and r.get("set_score_a") is not None
         and r.get("set_score_b") is not None
-        and is_completed_bo3_score(r.get("set_score_a"), r.get("set_score_b"))
+        and is_completed_match_score(r.get("set_score_a"), r.get("set_score_b"), r.get("best_of", 3))
     ]
 
     def bucket(items: list[dict]) -> dict:
