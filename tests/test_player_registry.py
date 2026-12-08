@@ -99,9 +99,9 @@ class PlayerRegistryParserTests(unittest.TestCase):
                 return []
 
         first = Cursor()
-        self.assertEqual(upsert_player(first, "Isaac Nortey", provider="betfan"), "canonical-player")
+        self.assertEqual(upsert_player(first, "Isaac Nortey", provider="predyktor_archive:ATP"), "canonical-player")
         second = Cursor()
-        self.assertEqual(upsert_player(second, "Nortey Isaac", provider="lvbet"), "canonical-player")
+        self.assertEqual(upsert_player(second, "Nortey Isaac", provider="predyktor_archive:ATP"), "canonical-player")
 
         first_locks = [params[1] for sql, params in first.calls if "pg_advisory_xact_lock" in sql]
         second_locks = [params[1] for sql, params in second.calls if "pg_advisory_xact_lock" in sql]
@@ -199,7 +199,8 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
 
         cur = Cursor()
         result = upsert_player(cur, "Karan Singh", provider="betfan")
-        self.assertEqual(result, "provisional-player")
+        self.assertIsNone(result)
+        self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
         self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls))
         exact_lookup = [
             sql for sql, _ in cur.calls
@@ -277,7 +278,7 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
 
         cur = Cursor()
         result = upsert_player(
-            cur, "Perez Brandon", provider="efortuna", provider_player_id="ef-123"
+            cur, "Perez Brandon", provider="predyktor_archive:ATP", provider_player_id="ATP-123"
         )
         self.assertEqual(result, "archive-canonical")
         merge_call = next(
