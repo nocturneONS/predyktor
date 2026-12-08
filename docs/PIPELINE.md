@@ -46,7 +46,7 @@ Oba outcome'y muszą być zatwierdzone, dostępne i mieć zapisany pierwszy snap
 - Myślnik wewnątrz podwójnego nazwiska jest dozwolony: `Moutet-Carreno` może odpowiadać `Moutet Carreno`.
 - Kolejność zawodników nie ma znaczenia. Obie nazwy muszą niezależnie pasować do dwóch różnych zawodników tego samego meczu.
 - Nie wymagamy zgodności godziny rozpoczęcia ani nazwy turnieju. Te pola nie są kryteriami tożsamości meczu.
-- Dopasowanie musi wskazać dokładnie jeden kanoniczny mecz. Brak wyniku lub więcej niż jeden kandydat oznacza brak automatycznego przypisania kursów.
+- Dopasowanie musi wskazać dokładnie jeden kanoniczny mecz. Brak wyniku lub więcej niż jeden kandydat oznacza pominięcie danego fixture i zapis diagnostyczny; nie może zatrzymać ingestu pozostałych poprawnych meczów tego bukmachera.
 - Dopasowanie nie tworzy globalnych aliasów z krótkich nazw dostawcy. Potwierdzone powiązanie bukmachera zapisujemy w `tennis_event_provider_ids`; nazwy źródłowe pozostają w danych dostawcy.
 - STS jest źródłem referencyjnym tylko dla katalogu kursowego. Nie zmieniamy identyfikatorów UUID ani historycznych powiązań bez kontrolowanej migracji.
 - Challenger używa uniwersum zawodników ATP i modelu ATP; WTA 125 używa modelu WTA.
