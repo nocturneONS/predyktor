@@ -20,6 +20,7 @@ function mockClient(handler: (sql: string, values?: unknown[]) => any) {
         if (sql.includes("pg_advisory_xact_lock")) return { rows: [], rowCount: 1 };
         if (sql.startsWith("UPDATE tennis_events SET scheduled_at=GREATEST")) return { rows: [], rowCount: 1 };
         if (sql.includes("INSERT INTO admin_event_match_reviews")) return { rows: [], rowCount: 1 };
+        if (sql.includes("UPDATE admin_event_match_reviews")) return { rows: [], rowCount: 1 };
         return handler(sql, values);
       },
     } as any,
