@@ -10,10 +10,16 @@ function phraseKeys(value: unknown): Set<string> {
   const normalized = String(value ?? "")
     .replace(/[ßẞ]/g, "ss").replace(/[æÆ]/g, "ae").replace(/[œŒ]/g, "oe")
     .replace(/[øØ]/g, "o").replace(/[łŁ]/g, "l").replace(/[đĐ]/g, "d")
-    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9-]+/g, " ").replace(/-+/g, "-")
-    .trim().replace(/\s+/g, " ");
-  const tokens = normalized.split(" ").filter(token => token.replace(/-/g, "").length > 1);
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const tokens: string[] = [];
+  for (const match of normalized.matchAll(/[a-z]+(?:-[a-z]+)*/g)) {
+    const token = match[0];
+    const end = (match.index ?? 0) + token.length;
+    // A dot immediately after a token marks an abbreviation (e.g. "Alc.",
+    // "C.", or "G."); it must never be treated as a full-word phrase.
+    if (normalized[end] === ".") continue;
+    if (token.replace(/-/g, "").length > 1) tokens.push(token);
+  }
   const keys = new Set(tokens);
   for (let index = 0; index < tokens.length - 1; index++) {
     keys.add(tokens[index] + "-" + tokens[index + 1]);
