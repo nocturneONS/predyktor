@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
 import json
 import re
 import unicodedata
@@ -53,7 +54,7 @@ def build_index(root: Path = ROOT) -> dict:
                 raw = path.read_bytes()
                 checksum = hashlib.sha256(raw).hexdigest()
                 text = raw.decode("utf-8-sig")
-                reader = csv.DictReader(text.splitlines(), strict=True)
+                reader = csv.DictReader(io.StringIO(text, newline=""), strict=True)
                 headers = reader.fieldnames or []
                 if len(headers) != len(set(headers)):
                     raise ValueError("duplicate CSV headers")
