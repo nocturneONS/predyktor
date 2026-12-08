@@ -202,9 +202,13 @@ export async function discoverMatches(
   const collected = await collectPagedMatches((offset) => getMatchesPage(env, offset), PAGE_SIZE, MAX_PAGES, pageOffset, true);
   const allMatches = collected.matches.sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
   const allowedTourMatches = allMatches.filter(isAllowedTour);
+  const prematchMatches = includePast ? allowedTourMatches : filterPrematch(allowedTourMatches, Date.now(), horizonHours);
   return {
     ...collected,
-    matches: includePast ? allowedTourMatches : filterPrematch(allowedTourMatches, Date.now(), horizonHours),
+    parsedMatchCount: allMatches.length,
+    allowedTourCount: allowedTourMatches.length,
+    prematchCount: prematchMatches.length,
+    matches: prematchMatches,
   };
 }
 
