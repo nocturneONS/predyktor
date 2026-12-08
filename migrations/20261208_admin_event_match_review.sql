@@ -114,18 +114,6 @@ BEGIN
     RAISE EXCEPTION 'observed_names_do_not_match_selected_players' USING ERRCODE='23514';
   END IF;
 
-  -- Confirm selected players against the observed bookmaker names before
-  -- considering event candidates. Allow the provider to reverse player order,
-  -- but do not approve an unrelated canonical pair on the same date.
-  IF NOT (
-    public.tennis_player_has_archive_name(p_player_a_id, p_normalized_player_a_name)
-    AND public.tennis_player_has_archive_name(p_player_b_id, p_normalized_player_b_name)
-    OR
-    public.tennis_player_has_archive_name(p_player_a_id, p_normalized_player_b_name)
-    AND public.tennis_player_has_archive_name(p_player_b_id, p_normalized_player_a_name)
-  ) THEN
-    RAISE EXCEPTION 'observed_names_do_not_match_selected_players' USING ERRCODE='23514';
-  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM regexp_split_to_table(p_normalized_player_a_name,'[[:space:]]+') token
     WHERE length(token)>1 AND token NOT IN ('typ','type','player','zawodnik','zawodniczka','winner','loser')
