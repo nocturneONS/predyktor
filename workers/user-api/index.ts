@@ -427,7 +427,7 @@ export default {
             ), audited AS (
               INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
               SELECT ${user.id}::uuid,'reject','tennis_ranking_identity_review',${String(reviewId)},
-                     '{"status":"rejected"}'::jsonb,${typeof body.note === "string" ? body.note.slice(0,500) : null}
+                     '{"status":"rejected"}'::jsonb,${typeof body.note === "string" ? body.note.slice(0,500) : null}::text
               FROM changed RETURNING id
             )
             SELECT changed.id FROM changed CROSS JOIN audited
@@ -626,7 +626,7 @@ export default {
             ), audited AS (
               INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
               SELECT ${user.id}::uuid,${String(body.action)},'prediction_archive_identity_review',${String(reviewId)},
-                jsonb_build_object('status',${status}),${typeof body.note === "string" ? body.note.slice(0,500) : null}
+                jsonb_build_object('status',${status}::text),${typeof body.note === "string" ? body.note.slice(0,500) : null}
               FROM changed
               RETURNING id
             )
@@ -655,7 +655,7 @@ export default {
             INSERT INTO tennis_player_provider_ids
               (player_id,provider,provider_player_id,provider_name,metadata)
             SELECT player_id,'predyktor_archive',${selected},observed_name,
-              jsonb_build_object('source','admin_prediction_archive_review','review_id',${reviewId},'tour',tour)
+              jsonb_build_object('source','admin_prediction_archive_review','review_id',${reviewId}::integer,'tour',tour::text)
             FROM candidate WHERE NOT EXISTS (SELECT 1 FROM collision)
             ON CONFLICT (provider,provider_player_id) DO UPDATE
               SET last_seen_at=now()
@@ -671,8 +671,8 @@ export default {
           ), audited AS (
             INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
             SELECT ${user.id}::uuid,'approve','prediction_archive_identity_review',${String(reviewId)},
-              jsonb_build_object('archive_player_id',${selected},'player_id',updated.player_id),
-              ${typeof body.note === "string" ? body.note.slice(0,500) : null}
+              jsonb_build_object('archive_player_id',${selected}::text,'player_id',updated.player_id::text),
+              ${typeof body.note === "string" ? body.note.slice(0,500) : null}::text
             FROM updated
             RETURNING id
           )
