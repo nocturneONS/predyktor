@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import { normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 
 interface Env {
@@ -123,16 +124,6 @@ function validString(value: unknown, maxLength: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
 }
 
-function normalizePlayerAliasName(value: unknown): string {
-  const special: Record<string, string> = {
-    "ß": "ss", "æ": "ae", "œ": "oe", "ö": "oe", "ø": "o",
-    "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i",
-  };
-  return String(value ?? "")
-    .replace(/[ßæœöøłđðþı]/gi, (char) => special[char.toLowerCase()] ?? char)
-    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
-}
 
 function isRole(value: unknown): value is UserRole {
   return value === "user" || value === "premium" || value === "admin";
@@ -609,8 +600,8 @@ export default {
           ? review.observed_fixture as Record<string, unknown> : {};
         const nameA = typeof fixture.participant_a_name === "string" ? fixture.participant_a_name.trim() : "";
         const nameB = typeof fixture.participant_b_name === "string" ? fixture.participant_b_name.trim() : "";
-        const normalizedA = normalizePlayerAliasName(nameA);
-        const normalizedB = normalizePlayerAliasName(nameB);
+        const normalizedA = normalizePlayerIdentityName(nameA);
+        const normalizedB = normalizePlayerIdentityName(nameB);
         if (!nameA || !nameB || !normalizedA || !normalizedB || normalizedA === normalizedB) {
           return errorResponse(request, env, 409, "event_match_review_missing_names", "The review does not contain two distinct participant names");
         }
