@@ -62,10 +62,6 @@ function tokenMatches(a: string, b: string): boolean {
 export function participantHasSharedNamePhrase(observed: unknown, canonical: unknown): boolean {
   const observedName = parseName(observed);
   const canonicalName = parseName(canonical);
-  const observedMatched = observedName.tokens.filter(token =>
-    canonicalName.tokens.some(candidate => tokenMatches(token, candidate)));
-  const canonicalMatched = canonicalName.tokens.filter(token =>
-    observedName.tokens.some(candidate => tokenMatches(token, candidate)));
   const unmatchedObserved = observedName.tokens.filter(token =>
     !canonicalName.tokens.some(candidate => tokenMatches(token, candidate)));
   const unmatchedCanonical = canonicalName.tokens.filter(token =>
