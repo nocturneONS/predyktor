@@ -6,6 +6,25 @@ import { normalizeName, type LvbetFixture, type LvbetMarket } from "./normalizat
 
 type Row = Record<string, any>;
 
+function isCanonicalPairUnmatched(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return [
+    "canonical_event_pair_phrase_not_found",
+    "canonical_event_name_context_ambiguous",
+    "canonical_event_name_context_provider_collision",
+    "provider_event_identity_conflict",
+  ].some(prefix => message.startsWith(prefix));
+}
+
+function logCanonicalPairUnmatched(provider: string, providerEventId: string, error: unknown): void {
+  console.warn(JSON.stringify({
+    event: "canonical_event_unmatched",
+    provider,
+    provider_event_id: String(providerEventId),
+    reason: error instanceof Error ? error.message : String(error),
+  }));
+}
+
 export async function syncFixture(
   client: Client,
   fixture: LvbetFixture,
@@ -134,9 +153,17 @@ export async function syncFixtures(
   const results: Row[] = [];
   for (const fixture of fixtures) {
     if (lockKey) {
-      const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, fixture, marketsByFixture.get(fixture.id) ?? [], groupNames, options));
-      if (!locked.locked) throw new Error("sync_lock_busy");
-      results.push(locked.value as Row);
+      try {
+        const locked = await withAdvisoryXactLock(client, lockKey[0], lockKey[1], async () => syncFixture(client, fixture, marketsByFixture.get(fixture.id) ?? [], groupNames, options));
+        if (!locked.locked) throw new Error("sync_lock_busy");
+        results.push(locked.value as Row);
+      } catch (error) {
+        if (isCanonicalPairUnmatched(error)) {
+          logCanonicalPairUnmatched("lvbet", fixture.id, error);
+          continue;
+        }
+        throw error;
+      }
       continue;
     }
     await client.query("BEGIN");
@@ -145,6 +172,10 @@ export async function syncFixtures(
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
+      if (isCanonicalPairUnmatched(error)) {
+        logCanonicalPairUnmatched("lvbet", fixture.id, error);
+        continue;
+      }
       throw error;
     }
   }
