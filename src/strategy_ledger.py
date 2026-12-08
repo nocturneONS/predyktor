@@ -132,7 +132,7 @@ def _eligible_value(row: dict) -> bool:
     return model is not None and market is not None and abs(model - market) >= MIN_VALUE_GAP
 
 
-def _winner_market_groups(rows: list[dict], prediction: dict) -> tuple[list[dict], bool]:
+def _winner_market_groups(rows: list[dict], prediction: dict) -> tuple[list[dict], bool, int]:
     grouped: dict[tuple[str, str], dict] = {}
     for row in rows:
         if row.get("approved_market_kind") != "match_winner" or not _is_main_winner_market(row):
@@ -161,11 +161,13 @@ def _winner_market_groups(rows: list[dict], prediction: dict) -> tuple[list[dict
         }
 
     available = []
+    ready = []
     waiting = False
     for group in grouped.values():
         sides = group["sides"]
         if set(sides) != {"A", "B"}:
             continue
+        available.append(group)
         # Both outcomes must have completed their first post-opening refresh.
         if any(sides[side]["first_update"] is None or not sides[side]["first_update_at"] for side in ("A", "B")):
             waiting = True
@@ -177,22 +179,16 @@ def _winner_market_groups(rows: list[dict], prediction: dict) -> tuple[list[dict
             for side in ("A", "B")
         ):
             continue
-        group["sides"] = sides
-        available.append(group)
-    return available, waiting
+        ready.append(group)
+    return ready, waiting, len(available)
 
 
 def evaluate_zeus_decision(prediction: dict, rows: list[dict]) -> dict | None:
     """Pure decision helper; None means wait for at least one provider refresh."""
     if not _eligible_value(prediction):
         return None
-    groups, waiting = _winner_market_groups(rows, prediction)
-    # A provider is counted only when both sides have valid opening prices.
-    available_count = sum(
-        1 for provider in {str(row.get("provider")) for row in rows if row.get("approved_market_kind") == "match_winner"}
-        if any(group["provider"] == provider for group in groups)
-    )
-    if waiting or not groups:
+    groups, waiting, available_count = _winner_market_groups(rows, prediction)
+    if waiting or not groups or len(groups) < available_count:
         return {"status": "waiting", "available_bookmakers": available_count, "ready_bookmakers": len(groups)}
     underdog_side = "B" if prediction["market_favorite_side"] == "A" else "A"
     drops = []
