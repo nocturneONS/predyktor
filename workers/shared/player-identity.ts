@@ -300,7 +300,8 @@ export async function resolveCanonicalPlayer(
       client,
       "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
       "WHERE a.normalized_alias = ANY($1::text[]) AND a.status='confirmed' " +
-      "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true') " +
+      "AND ($2::boolean OR public.tennis_player_has_archive_identity(p.id))",
       [rotations(normalized), allowProvisionalCreation],
       hasInitialToken,
     );
