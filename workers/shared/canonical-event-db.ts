@@ -143,6 +143,14 @@ export async function resolveCanonicalEventByParticipantNames(
     }
   }
 
+  const providerCollision = await client.query(
+    "SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3",
+    [targetEventId, input.provider, input.providerEventId],
+  );
+  if (providerCollision.rowCount) {
+    throw new Error("canonical_event_name_context_provider_collision: target already has another event from this provider");
+  }
+
   await client.query(
     "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
     [targetEventId, input.scheduledAt],
