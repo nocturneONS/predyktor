@@ -42,6 +42,53 @@ function hasMeaningfulTournamentName(value: unknown): boolean {
  * An existing provider mapping can be re-homed only when its existing pair also
  * matches the same names/context and the target has no conflicting mapping from that provider.
  */
+export async function reopenChangedProviderEventReview(
+  client: Client,
+  input: {
+    provider: string;
+    providerEventId: string;
+    observedFixture: Row;
+    candidateEventIds?: string[];
+    reason: string;
+  },
+): Promise<void> {
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+    ["canonical-event-name-context", `${input.provider}:${input.providerEventId}`],
+  );
+  const fixture = {
+    ...input.observedFixture,
+    reason: input.reason,
+    provider_event_id: input.providerEventId,
+  };
+  const existing = await client.query(
+    `SELECT * FROM admin_event_match_reviews
+      WHERE provider=$1 AND provider_event_id=$2 FOR UPDATE`,
+    [input.provider, input.providerEventId],
+  );
+  if (existing.rowCount && !["pending", "deferred"].includes(String(existing.rows[0].status))) {
+    await client.query(
+      `INSERT INTO admin_event_match_review_history
+         (review_id,provider,provider_event_id,previous_status,previous_review,reopen_reason)
+       VALUES($1,$2,$3,$4,$5::jsonb,$6)`,
+      [existing.rows[0].id, input.provider, input.providerEventId, existing.rows[0].status,
+        JSON.stringify(existing.rows[0]), input.reason],
+    );
+  }
+  await client.query(
+    `INSERT INTO admin_event_match_reviews
+       (provider,provider_event_id,observed_fixture,candidate_event_ids,status)
+     VALUES($1,$2,$3::jsonb,$4::jsonb,'pending')
+     ON CONFLICT(provider,provider_event_id) DO UPDATE SET
+       observed_fixture=EXCLUDED.observed_fixture,
+       candidate_event_ids=EXCLUDED.candidate_event_ids,
+       status='pending',decision_event_id=NULL,decision_note=EXCLUDED.observed_fixture->>'reason',
+       reviewed_by=NULL,reviewed_at=NULL,updated_at=now()`,
+    [input.provider, input.providerEventId, JSON.stringify(fixture),
+      JSON.stringify(input.candidateEventIds ?? [])],
+  );
+}
+
 export async function resolveCanonicalEventByParticipantNames(
   client: Client,
   input: {
