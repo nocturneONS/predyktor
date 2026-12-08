@@ -99,9 +99,8 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   if (!Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
     throw new Error("Betclic fixture is not upcoming");
   }
-  // A qualifying fixture must be persisted even when the bookmaker exposes no approved markets.
-  // The shared filter is intentionally allowed to produce an empty list; the event/provider mapping
-  // below is still upserted, while the empty market batch stores no odds rows.
+  // A qualifying fixture must be persisted even when the bookmaker exposes no markets.
+  // An empty catalogue still upserts the event/provider mapping and stores no market or odds rows.
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
   const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 
