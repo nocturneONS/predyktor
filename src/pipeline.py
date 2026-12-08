@@ -177,8 +177,11 @@ def build_canonical_archive_player_index_from_rows(
     for row in rows:
         canonical_id = str(row.get("canonical_player_id") or "").strip()
         model_tour = str(row.get("model_tour") or "").strip().upper()
-        if canonical_id and model_tour in ("ATP", "WTA"):
-            profile_tours[canonical_id].add(model_tour)
+        archive_provider = str(row.get("archive_provider") or "").strip().lower()
+        provider_tour = archive_provider.split(":", 1)[1].upper() if archive_provider.startswith("predyktor_archive:") else ""
+        for observed_tour in (model_tour, provider_tour):
+            if canonical_id and observed_tour in ("ATP", "WTA"):
+                profile_tours[canonical_id].add(observed_tour)
 
     for tour, index in indexes.items():
         archive_ids = {player_id for candidates in index.values() for player_id in candidates}
@@ -196,17 +199,16 @@ def build_canonical_archive_player_index_from_rows(
             if not canonical_id:
                 continue
             model_tour = str(row.get("model_tour") or "").strip().upper()
-            if model_tour and model_tour != tour:
+            archive_id = str(row.get("archive_player_id") or "").strip()
+            archive_provider = str(row.get("archive_provider") or "").strip().lower()
+            provider_tour = archive_provider.split(":", 1)[1].upper() if archive_provider.startswith("predyktor_archive:") else ""
+            effective_tour = model_tour or provider_tour
+            if effective_tour and effective_tour != tour:
                 continue
             if profile_tours.get(canonical_id) and profile_tours[canonical_id] != {tour}:
                 continue
 
-            archive_id = str(row.get("archive_player_id") or "").strip()
-            archive_provider = str(row.get("archive_provider") or "").strip().lower()
-            provider_tour = archive_provider.split(":", 1)[1].upper() if archive_provider.startswith("predyktor_archive:") else ""
-            if provider_tour and provider_tour != tour:
-                archive_id = ""
-            elif not provider_tour and archive_id_tours.get(archive_id, set()) != {tour}:
+            if not provider_tour and archive_id_tours.get(archive_id, set()) != {tour}:
                 # Legacy unscoped IDs are authoritative only when the ID is unique
                 # across all archive tours. Otherwise use the event's tour-scoped
                 # full-name evidence below, or leave the identity unresolved.
