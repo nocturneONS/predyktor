@@ -26,7 +26,7 @@ function participantNameMatches(observed: string, canonical: string): boolean {
  * Resolve a complete provider fixture from both participant names plus event context.
  * This is intentionally pair-scoped: abbreviated names (e.g. "Pieleanu R.T.")
  * are not promoted to global aliases. Both names must independently match the
- * two players of exactly one scheduled event on the same UTC calendar date.
+ * two players of exactly one scheduled event on the same Europe/Warsaw calendar date.
  */
 /**
  * Resolve a complete provider fixture from both participant names plus event context.
@@ -82,7 +82,7 @@ export async function resolveCanonicalEventByParticipantNames(
   });
   if (!viable.length) return null;
   // Start time is never an identity signal. Multiple canonical matches on the
-  // same UTC date are ambiguous and must fail closed rather than pick by time.
+  // same Europe/Warsaw date are ambiguous and must fail closed rather than pick by time.
   if (viable.length > 1) {
     throw new Error("canonical_event_name_context_ambiguous: multiple shared events match the same fixture date");
   }
@@ -281,7 +281,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   // Shared pair-context fallback applies to every provider: both surnames,
   // tournament, UTC calendar date and one corroborating bookmaker
   // must agree. Clock time and category labels are not identity criteria.
-  if (input.playerNames?.[0] && input.playerNames?.[1] && input.tournamentName) {
+  if (input.provider !== "sts" && input.playerNames?.[0] && input.playerNames?.[1]) {
     const contextual = await resolveCanonicalEventByParticipantNames(client, {
       provider: input.provider,
       providerEventId: input.providerEventId,
