@@ -178,13 +178,14 @@ def reconcile_to_neon(tour: str, ranking_date: str, rows: list[dict]) -> dict:
             """)
             players = cur.fetchall()
             cur.execute("""
-                SELECT a.player_id::text AS id, a.alias, a.normalized_alias
+                SELECT a.player_id::text AS id, a.alias, a.normalized_alias, a.provider
                 FROM tennis_player_aliases a
                 JOIN tennis_players p ON p.id=a.player_id
                 WHERE a.status='confirmed' AND p.merged_into_player_id IS NULL
             """)
             aliases = cur.fetchall()
             name_index: dict[str, set[str]] = {}
+            ranking_alias_index: dict[str, set[str]] = {}
             for player in players:
                 for value in (player["display_name"], player["normalized_name"]):
                     key = token_signature(value)
@@ -194,6 +195,8 @@ def reconcile_to_neon(tour: str, ranking_date: str, rows: list[dict]) -> dict:
                 key = token_signature(alias["alias"] or alias["normalized_alias"])
                 if key:
                     name_index.setdefault(key, set()).add(alias["id"])
+                    if alias["provider"] == f"{tour.lower()}_ranking":
+                        ranking_alias_index.setdefault(key, set()).add(alias["id"])
 
             # Clear stale current positions for this tour first. Keep the former
             # active position as previous_ranking for players who fell out of
@@ -207,7 +210,9 @@ def reconcile_to_neon(tour: str, ranking_date: str, rows: list[dict]) -> dict:
 
             for row in rows:
                 signature = token_signature(row["name"])
-                candidates = sorted(name_index.get(signature, set())) if signature else []
+                # A previously admin-approved ranking alias is authoritative for
+                # this tour and takes precedence over duplicate canonical names.
+                candidates = sorted(ranking_alias_index.get(signature) or name_index.get(signature, set())) if signature else []
                 if len(candidates) == 1:
                     cur.execute("""
                         UPDATE tennis_players
