@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { publishOddsSnapshot, type SnapshotBucket } from "./snapshot-publisher";
 
 function fakeBucket() {
@@ -18,9 +18,12 @@ function response(events: unknown[]) {
 describe("public odds snapshot publisher", () => {
   it("writes immutable payloads before switching the current manifest", async () => {
     const { bucket, writes } = fakeBucket();
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce(response([{ event_id: "match-1" }]))
-      .mockResolvedValueOnce(response([{ event_id: "match-1", bookmakers: {} }]));
+    const calls: string[] = [];
+    const queued = [response([{ event_id: "match-1" }]), response([{ event_id: "match-1", bookmakers: {} }])];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return queued.shift()!;
+    }) as typeof fetch;
 
     const result = await publishOddsSnapshot({
       bucket,
@@ -30,9 +33,9 @@ describe("public odds snapshot publisher", () => {
       now: () => new Date("2026-12-08T08:01:00.000Z"),
     });
 
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(fetcher.mock.calls[0][0]).toContain("/odds/catalogue?snapshot_run=");
-    expect(fetcher.mock.calls[1][0]).toContain("/odds?snapshot_run=");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain("/odds/catalogue?snapshot_run=");
+    expect(calls[1]).toContain("/odds?snapshot_run=");
     expect(writes.map((item) => item.key)).toEqual([
       "snapshots/cron-2026-12-08T08_00_00Z/catalogue.json",
       "snapshots/cron-2026-12-08T08_00_00Z/odds.json",
@@ -52,9 +55,8 @@ describe("public odds snapshot publisher", () => {
 
   it("does not switch the manifest when either source request fails", async () => {
     const { bucket, writes } = fakeBucket();
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce(response([{ event_id: "match-1" }]))
-      .mockResolvedValueOnce(new Response("database unavailable", { status: 503 }));
+    const queued = [response([{ event_id: "match-1" }]), new Response("database unavailable", { status: 503 })];
+    const fetcher = (async () => queued.shift()!) as typeof fetch;
 
     await expect(publishOddsSnapshot({
       bucket,
@@ -67,9 +69,11 @@ describe("public odds snapshot publisher", () => {
 
   it("rejects malformed source payloads before writing any object", async () => {
     const { bucket, writes } = fakeBucket();
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ count: 2, events: [{ event_id: "one" }] })))
-      .mockResolvedValueOnce(response([]));
+    const queued = [
+      new Response(JSON.stringify({ count: 2, events: [{ event_id: "one" }] })),
+      response([]),
+    ];
+    const fetcher = (async () => queued.shift()!) as typeof fetch;
 
     await expect(publishOddsSnapshot({
       bucket,
