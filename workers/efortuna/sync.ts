@@ -65,36 +65,13 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
     competitionLabel: fixture.categorySeoName ?? fixture.categoryName ?? null,
   });
-  const resolved: Array<string | null> = contextualEvent
-    ? [...contextualEvent.playerIds]
-    : [];
   if (!contextualEvent) {
-    for (const participant of fixture.participants) resolved.push(await resolvePlayer(client, participant));
+    throw new Error("canonical_event_pair_phrase_not_found: eFortuna fixture does not match one STS event by date and both player phrases");
   }
-  const externalEventId = String(((fixture as Row).sportradarIds as unknown[] | undefined)?.[0] ?? "").trim();
-  const externalEvent = externalEventId
-    ? await resolveCanonicalEventByExternalId(client, {
-        provider: "efortuna",
-        providerEventId: String(fixture.id),
-        externalEventId,
-        scheduledAt,
-        playerIds: [resolved[0], resolved[1]],
-      })
-    : null;
-  if (resolved[0] && resolved[1] && resolved[0] === resolved[1]) throw new Error("Fixture resolves to the same canonical player twice");
+  const resolved: Array<string | null> = [...contextualEvent.playerIds];
   const playerA = resolved[0];
   const playerB = resolved[1];
-
-  const resolvedEvent = contextualEvent ?? externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
-    provider: "efortuna",
-    providerEventId: String(fixture.id),
-    playerIds: [playerA, playerB],
-    playerNames: [participantFields(fixture.participants[0]).name, participantFields(fixture.participants[1]).name],
-    scheduledAt,
-    tournamentName: fixture.tournamentSeoName ?? null,
-    competitionLabel: fixture.categorySeoName ?? null,
-    sourcePayload: { fixture_name: fixture.name ?? null },
-  });
+  const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
