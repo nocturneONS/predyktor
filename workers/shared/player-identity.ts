@@ -174,6 +174,7 @@ export async function resolveCanonicalPlayer(
       `SELECT p.id
          FROM tennis_players p
         WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+          AND COALESCE(p.metadata->>'provisional_identity','false') <> 'true'
           AND ARRAY(
             SELECT token
               FROM unnest(string_to_array(p.normalized_name, ' ')) AS t(token)
