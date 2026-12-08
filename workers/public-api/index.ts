@@ -5,6 +5,7 @@ interface Env {
   NEON_DATABASE_URL?: string;
   TOTAL_GAMES_MIN_ODDS?: string;
   TOTAL_GAMES_MAX_ODDS?: string;
+  PUBLIC_SNAPSHOTS?: R2Bucket;
 }
 
 interface OddsEvent {
@@ -29,7 +30,7 @@ interface OddsEvent {
 const CORS_HEADERS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, OPTIONS",
-  "access-control-allow-headers": "Content-Type",
+  "access-control-allow-headers": "Content-Type, If-None-Match",
   "access-control-max-age": "86400",
 };
 
@@ -42,6 +43,53 @@ function json(body: unknown, status = 200): Response {
       "cache-control": "public, max-age=30, stale-while-revalidate=60",
     },
   });
+}
+
+async function servePublicSnapshot(request: Request, env: Env, path: string): Promise<Response> {
+  const bucket = env.PUBLIC_SNAPSHOTS;
+  if (!bucket) return json({ error: "snapshot_storage_not_configured" }, 503);
+
+  try {
+    const manifestObject = await bucket.get("current/manifest.json");
+    if (!manifestObject) return json({ error: "snapshot_not_published" }, 503);
+    const manifestText = await manifestObject.text();
+    const manifest = JSON.parse(manifestText) as {
+      schema_version?: number;
+      files?: { catalogue?: string; odds?: string };
+    };
+
+    let object: R2ObjectBody | null = null;
+    let cacheControl = "public, max-age=5, stale-while-revalidate=15";
+    if (path === "/snapshot/manifest") {
+      object = await bucket.get("current/manifest.json");
+    } else {
+      const key = path === "/snapshot/odds/catalogue" ? manifest.files?.catalogue
+        : path === "/snapshot/odds" ? manifest.files?.odds : undefined;
+      if (!key || !key.startsWith("snapshots/") || key.includes("..")) {
+        return json({ error: "snapshot_manifest_invalid" }, 502);
+      }
+      object = await bucket.get(key);
+      cacheControl = "public, max-age=10, stale-while-revalidate=60";
+    }
+    if (!object) return json({ error: "snapshot_object_missing" }, 503);
+
+    const etag = object.httpEtag;
+    const requestedEtags = (request.headers.get("if-none-match") ?? "").split(",").map(value => value.trim());
+    if (etag && (requestedEtags.includes(etag) || requestedEtags.includes("*"))) {
+      return new Response(null, { status: 304, headers: { ...CORS_HEADERS, etag, "cache-control": cacheControl } });
+    }
+    return new Response(object.body, {
+      headers: {
+        ...CORS_HEADERS,
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": cacheControl,
+        ...(etag ? { etag } : {}),
+      },
+    });
+  } catch (error) {
+    console.error("PREDYKTOR snapshot read failed", error);
+    return json({ error: "snapshot_read_failed" }, 503);
+  }
 }
 
 function inferAllowedTour(event: Pick<OddsEvent, "tournament_name" | "competition_label">): { tour: string; category_id: number } | null {
@@ -212,7 +260,10 @@ export default {
 
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ service: "predyktor-public-api", status: "ok" });
+      return json({ service: "predyktor-public-api", status: "ok", snapshots_enabled: Boolean(env.PUBLIC_SNAPSHOTS) });
+    }
+    if (request.method === "GET" && ["/snapshot/manifest", "/snapshot/odds", "/snapshot/odds/catalogue"].includes(url.pathname)) {
+      return servePublicSnapshot(request, env, url.pathname);
     }
     if (request.method !== "GET" || !["/odds", "/odds/catalogue"].includes(url.pathname)) {
       return json({ error: "not_found" }, 404);
