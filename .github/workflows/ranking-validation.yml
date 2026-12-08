@@ -33,7 +33,8 @@ jobs:
               ranking_date, rows, _pdf = download_and_parse(tour)
               assert len(rows) > 500, f'{tour}: unexpectedly small ranking ({len(rows)})'
               assert all(row.get('name') and row.get('rank') for row in rows)
-              print(f'{tour}: date={ranking_date}, parsed={len(rows)}, first={rows[0][\"name\"]} ({rows[0][\"rank\"]})')
+              first = rows[0]
+              print(f'{tour}: date={ranking_date}, parsed={len(rows)}, first={first["name"]} ({first["rank"]})')
           PY
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
