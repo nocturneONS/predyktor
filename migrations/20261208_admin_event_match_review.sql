@@ -62,7 +62,7 @@ BEGIN
   v_name_b := NULLIF(btrim(v_review.observed_fixture->>'participant_b_name'),'');
   v_scheduled_at := NULLIF(v_review.observed_fixture->>'scheduled_at','')::timestamptz;
   v_tournament := NULLIF(btrim(v_review.observed_fixture->>'tournament_name'),'');
-  IF v_name_a IS NULL OR v_name_b IS NULL OR v_scheduled_at IS NULL OR v_tournament IS NULL THEN
+  IF v_name_a IS NULL OR v_name_b IS NULL OR v_scheduled_at IS NULL THEN
     RAISE EXCEPTION 'event_match_review_missing_required_context' USING ERRCODE='22023';
   END IF;
 
@@ -116,6 +116,7 @@ BEGIN
       OR NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements_text(v_review.candidate_event_ids) candidate(id)
       )
+      OR v_tournament IS NULL
       OR (
         COALESCE(e.tournament_name,'')<>'' AND
         (
