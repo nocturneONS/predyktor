@@ -123,6 +123,18 @@ function validString(value: unknown, maxLength: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
 }
 
+function normalizePlayerAliasName(value: unknown): string {
+  const latinVariants: Record<string, string> = {
+    "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l",
+    "đ": "dj", "ð": "d", "þ": "th", "ı": "i", "ħ": "h", "ŋ": "n",
+  };
+  return String(value ?? "")
+    .replace(/[ßẞæÆœŒøØłŁđĐðÐþÞıİħĦŋŊ]/g, (char) =>
+      latinVariants[char] ?? latinVariants[char.toLowerCase()] ?? char)
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
 function isRole(value: unknown): value is UserRole {
   return value === "user" || value === "premium" || value === "admin";
 }
@@ -209,6 +221,7 @@ export default {
           )
           SELECT
             (SELECT COUNT(*) FROM tennis_player_identity_review WHERE status = 'pending')::int AS pending_identity_reviews,
+            (SELECT COUNT(*) FROM admin_event_match_reviews WHERE status = 'pending')::int AS pending_event_match_reviews,
             (SELECT COUNT(*) FROM betfan_alias_review WHERE status = 'pending')::int AS pending_betfan_aliases,
             (SELECT n FROM duplicate_groups)::int AS same_day_duplicate_groups,
             (SELECT n FROM cross_day_pairs)::int AS cross_day_candidate_pairs,
@@ -345,6 +358,38 @@ export default {
           FROM tennis_player_identity_review r
           WHERE r.status = ${status}
           ORDER BY r.created_at DESC LIMIT 200
+        `;
+        return json(request, env, { reviews: rows });
+      }
+
+      if (url.pathname === "/admin/event-match-review" && request.method === "GET") {
+        const status = url.searchParams.get("status") ?? "pending";
+        if (!["pending", "approved", "rejected", "deferred"].includes(status)) {
+          return errorResponse(request, env, 400, "invalid_status", "Invalid event match review status");
+        }
+        const rows = await sql`
+          SELECT r.id,r.provider,r.provider_event_id,r.observed_fixture,r.candidate_event_ids,
+                 r.status,r.decision_event_id::text,r.decision_note,r.reviewed_at,r.created_at,r.updated_at,
+                 COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                     'id',e.id::text,
+                     'player_a_id',e.player_a_id::text,
+                     'player_b_id',e.player_b_id::text,
+                     'player_a',pa.display_name,
+                     'player_b',pb.display_name,
+                     'tournament_name',e.tournament_name,
+                     'competition_label',e.competition_label,
+                     'scheduled_at',e.scheduled_at
+                   ) ORDER BY e.scheduled_at,e.id)
+                   FROM jsonb_array_elements_text(r.candidate_event_ids) candidate(id)
+                   JOIN tennis_events e ON e.id=candidate.id::uuid
+                   JOIN tennis_players pa ON pa.id=e.player_a_id
+                   JOIN tennis_players pb ON pb.id=e.player_b_id
+                 ),'[]'::jsonb) AS candidate_events
+          FROM admin_event_match_reviews r
+          WHERE r.status=${status}
+          ORDER BY CASE WHEN r.status='pending' THEN 0 ELSE 1 END,r.created_at DESC
+          LIMIT 200
         `;
         return json(request, env, { reviews: rows });
       }
@@ -534,6 +579,130 @@ export default {
         `;
         if (!merged.length) return errorResponse(request, env, 409, "event_merge_rejected", "The events failed the safety checks");
         return json(request, env, { merge: merged[0] });
+      }
+
+      const eventMatchDecision = url.pathname.match(/^\/admin\/event-match-review\/(\d+)\/decision$/);
+      if (eventMatchDecision && request.method === "POST") {
+        const reviewId = Number(eventMatchDecision[1]);
+        const body = await readJson(request);
+        if (!Number.isSafeInteger(reviewId) || reviewId <= 0 || !body
+          || Object.keys(body).some((key) => !["action","player_a_id","player_b_id","note"].includes(key))
+          || !["approve","no_candidate","reject","defer"].includes(String(body.action))
+          || (body.note !== undefined && typeof body.note !== "string")
+          || (body.action === "approve" && (!UUID_PATTERN.test(String(body.player_a_id ?? ""))
+            || !UUID_PATTERN.test(String(body.player_b_id ?? ""))
+            || String(body.player_a_id) === String(body.player_b_id)))) {
+          return errorResponse(request, env, 400, "invalid_event_match_decision", "Invalid event match review decision");
+        }
+
+        const reviewRows = await sql`
+          SELECT id,provider,provider_event_id,observed_fixture,status
+          FROM admin_event_match_reviews
+          WHERE id=${reviewId}
+          LIMIT 1
+        `;
+        const review = reviewRows[0];
+        if (!review) return errorResponse(request, env, 404, "event_match_review_not_found", "Event match review not found");
+        if (!["pending","deferred"].includes(String(review.status))) {
+          return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+        }
+        const fixture = review.observed_fixture && typeof review.observed_fixture === "object"
+          ? review.observed_fixture as Record<string, unknown> : {};
+        const nameA = typeof fixture.participant_a_name === "string" ? fixture.participant_a_name.trim() : "";
+        const nameB = typeof fixture.participant_b_name === "string" ? fixture.participant_b_name.trim() : "";
+        const normalizedA = normalizePlayerAliasName(nameA);
+        const normalizedB = normalizePlayerAliasName(nameB);
+        if (!nameA || !nameB || !normalizedA || !normalizedB || normalizedA === normalizedB) {
+          return errorResponse(request, env, 409, "event_match_review_missing_names", "The review does not contain two distinct participant names");
+        }
+        const note = typeof body.note === "string" ? body.note.trim().slice(0,500) : null;
+
+        if (body.action === "approve") {
+          try {
+            const resolved = await sql`
+              SELECT * FROM public.admin_resolve_event_match_review(
+                ${reviewId}::bigint,
+                ${String(body.player_a_id)}::uuid,
+                ${String(body.player_b_id)}::uuid,
+                ${normalizedA},
+                ${normalizedB},
+                ${user.id}::uuid,
+                ${note}
+              )
+            `;
+            if (!resolved.length) return errorResponse(request, env, 409, "event_match_review_conflict", "The selected players do not resolve to one unique canonical event");
+            return json(request, env, { id: reviewId, status: "approved", event_id: resolved[0].event_id });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (/canonical_event_pair_not_unique|provider_event_id_already_mapped|event_already_has_another_fixture|player_alias_collision|canonical_player_not_active|event_match_review_not_pending/i.test(message)) {
+              return errorResponse(request, env, 409, "event_match_review_conflict", "The selected players conflict with an existing identity or do not resolve to one unique canonical event");
+            }
+            throw error;
+          }
+        }
+
+        if (body.action === "no_candidate") {
+          const result = await sql`
+            WITH changed AS (
+              UPDATE admin_event_match_reviews
+              SET status='deferred',decision_note='No suitable canonical player candidates; sent to player identity review',
+                  reviewed_by=${user.id}::uuid,reviewed_at=now(),updated_at=now()
+              WHERE id=${reviewId} AND status IN ('pending','deferred')
+              RETURNING id,provider,provider_event_id,observed_fixture
+            ), player_reviews AS (
+              INSERT INTO tennis_player_identity_review
+                (observed_name,normalized_name,provider,candidate_player_ids,source_context)
+              SELECT v.observed_name,v.normalized_name,c.provider,'[]'::jsonb,
+                     jsonb_build_object(
+                       'reason','no_candidate_in_event_match_review',
+                       'source_event_review_id',c.id,
+                       'provider_event_id',c.provider_event_id,
+                       'fixture',c.observed_fixture
+                     )
+              FROM changed c
+              CROSS JOIN LATERAL (VALUES (${nameA},${normalizedA}),(${nameB},${normalizedB}))
+                AS v(observed_name,normalized_name)
+              WHERE NOT EXISTS (
+                SELECT 1 FROM tennis_player_identity_review existing
+                WHERE existing.provider=c.provider AND existing.normalized_name=v.normalized_name
+                  AND existing.status='pending'
+              )
+              RETURNING id
+            ), audited AS (
+              INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
+              SELECT ${user.id}::uuid,'no_candidate','event_match_identity_review',${String(reviewId)},
+                     jsonb_build_object('status','deferred','player_review_ids',
+                       COALESCE((SELECT jsonb_agg(id) FROM player_reviews),'[]'::jsonb)),
+                     ${note}
+              FROM changed
+              RETURNING id
+            )
+            SELECT changed.id FROM changed CROSS JOIN audited
+          `;
+          if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+          return json(request, env, { id: reviewId, status: "deferred", player_reviews_created: 2 });
+        }
+
+        const nextStatus = body.action === "reject" ? "rejected" : "deferred";
+        const action = body.action === "reject" ? "reject" : "defer";
+        const result = await sql`
+          WITH changed AS (
+            UPDATE admin_event_match_reviews
+            SET status=${nextStatus},decision_note=${note},reviewed_by=${user.id}::uuid,
+                reviewed_at=now(),updated_at=now()
+            WHERE id=${reviewId} AND status IN ('pending','deferred')
+            RETURNING id,status
+          ), audited AS (
+            INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
+            SELECT ${user.id}::uuid,${action},'event_match_identity_review',${String(reviewId)},
+                   jsonb_build_object('status',changed.status),${note}
+            FROM changed
+            RETURNING id
+          )
+          SELECT changed.id FROM changed CROSS JOIN audited
+        `;
+        if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+        return json(request, env, { id: reviewId, status: nextStatus });
       }
 
       const identityDecision = url.pathname.match(/^\/admin\/identity-review\/(\d+)\/decision$/);
