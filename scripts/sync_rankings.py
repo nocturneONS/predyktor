@@ -59,7 +59,7 @@ def extract_pdf_text(content: bytes) -> str:
 def parse_atp(text: str) -> tuple[str, list[dict]]:
     date_match = re.search(r"Rankings Date:\s*([A-Za-z]{3}\s+\d{1,2},\s+\d{4})", text)
     if not date_match:
-        date_match = re.search(r"Rankings Date:[\\s\\S]{0,400}?([A-Za-z]{3}\\s+\\d{1,2},\\s+\\d{4})", text)
+        date_match = re.search(r"Rankings Date:[\s\S]{0,400}?([A-Za-z]{3}\s+\d{1,2},\s+\d{4})", text)
     if not date_match:
         raise ValueError(f"ATP ranking date not found; extracted PDF text starts with {text[:800]!r}")
     ranking_date = datetime.strptime(date_match.group(1), "%b %d, %Y").date().isoformat()
