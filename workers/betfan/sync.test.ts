@@ -63,6 +63,7 @@ const fixture = {
         outcomes: [
           { outcomeId: 7003, outcomeName: "Powyżej", outcomeOdds: 1.91, status: 100 },
           { outcomeId: 7004, outcomeName: "Poniżej", outcomeOdds: 1.91, status: 100 },
+          { outcomeId: 7007, outcomeName: "Inny wynik", outcomeOdds: 1.8, status: 100 },
         ],
       },
       {
@@ -97,16 +98,16 @@ describe("Betfan shared provider persistence", () => {
       provider_event_id: "987654",
       event_id: "canonical-event",
       markets_saved: 3,
-      outcomes_saved: 6,
-      priced_outcomes: 6,
-      odds_history_rows: 6,
+      outcomes_saved: 7,
+      priced_outcomes: 7,
+      odds_history_rows: 7,
     });
     const marketWrites = calls.filter(({ sql }) => sql.includes("INSERT INTO tennis_event_markets"));
     const outcomeWrites = calls.filter(({ sql }) => sql.includes("INSERT INTO tennis_event_outcomes"));
     const historyWrites = calls.filter(({ sql }) => sql.includes("INSERT INTO tennis_event_odds_history"));
     expect(marketWrites).toHaveLength(3);
-    expect(outcomeWrites).toHaveLength(6);
-    expect(historyWrites).toHaveLength(6);
+    expect(outcomeWrites).toHaveLength(7);
+    expect(historyWrites).toHaveLength(7);
     expect(calls.some(({ sql }) => /betfan_catalog_/.test(sql))).toBe(false);
 
     const winner = marketWrites.find(({ values }) => values[1] === "6001");
@@ -119,7 +120,9 @@ describe("Betfan shared provider persistence", () => {
 
     const approvalFlags = outcomeWrites.map(({ values }) => values[2]);
     expect(approvalFlags.filter(Boolean)).toHaveLength(4);
-    expect(approvalFlags.filter((value) => value === false)).toHaveLength(2);
+    expect(approvalFlags.filter((value) => value === false)).toHaveLength(3);
+    const extraTotalOutcome = outcomeWrites.find(({ values }) => values[1] === "7007");
+    expect(extraTotalOutcome?.values[2]).toBe(false);
   });
 
   it("fails closed and does not persist markets when no canonical STS event matches", async () => {
