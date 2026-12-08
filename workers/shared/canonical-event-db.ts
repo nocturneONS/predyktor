@@ -213,16 +213,6 @@ export async function resolveCanonicalEventByParticipantNames(
 
   const target = viable[0];
   const targetEventId = String(target.id);
-  // A deferred review can become safe automatically after both player aliases
-  // are confirmed. Keep the queue state synchronized with the resolver outcome.
-  await client.query(
-    `UPDATE admin_event_match_reviews
-        SET status='approved',decision_event_id=$3,
-            decision_note='Automatically resolved using both confirmed player identities, Warsaw date and compatible tournament context',
-            reviewed_by=NULL,reviewed_at=now(),updated_at=now()
-      WHERE provider=$1 AND provider_event_id=$2 AND status IN ('pending','deferred')`,
-    [input.provider, input.providerEventId, targetEventId],
-  );
   await client.query(
     "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
     ["canonical-event-name-context-target", targetEventId],
@@ -312,6 +302,17 @@ export async function resolveCanonicalEventByParticipantNames(
   await client.query(
     "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
     [targetEventId, input.scheduledAt],
+  );
+
+  // A deferred review can become safe automatically after both player aliases
+  // are confirmed. Only close it after all provider-mapping collision checks pass.
+  await client.query(
+    `UPDATE admin_event_match_reviews
+        SET status='approved',decision_event_id=$3,
+            decision_note='Automatically resolved using both confirmed player identities, Warsaw date and compatible tournament context',
+            reviewed_by=NULL,reviewed_at=now(),updated_at=now()
+      WHERE provider=$1 AND provider_event_id=$2 AND status IN ('pending','deferred')`,
+    [input.provider, input.providerEventId, targetEventId],
   );
 
   return {
