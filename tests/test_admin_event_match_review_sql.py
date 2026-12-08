@@ -94,3 +94,6 @@ def test_exact_identity_name_is_labeled_before_alias_match():
     exact = API.index("WHEN r.normalized_name=p.normalized_name THEN 'exact'")
     alias = API.index("WHEN matched.alias_hits=1 THEN 'confirmed-alias'")
     assert exact < alias
+
+def test_exact_identity_name_ranks_above_confirmed_alias():
+    assert "CASE WHEN r.normalized_name=p.normalized_name THEN 16 WHEN matched.alias_hits=1 THEN 8 ELSE 0 END" in API
