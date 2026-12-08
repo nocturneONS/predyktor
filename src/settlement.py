@@ -95,6 +95,7 @@ def descendants(node: Node, *, tag: str | None = None, cls: str | None = None) -
 def normalize_name(value: object) -> str:
     raw = unicodedata.normalize("NFKD", str(value or ""))
     raw = "".join(ch for ch in raw if not unicodedata.combining(ch)).casefold()
+    raw = raw.translate(str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ß": "ss", "æ": "ae", "œ": "oe"}))
     raw = raw.replace("’", "'")
     return " ".join(re.sub(r"[^a-z0-9]+", " ", raw).split())
 
