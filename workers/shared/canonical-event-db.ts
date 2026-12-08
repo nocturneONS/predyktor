@@ -1,6 +1,6 @@
 import type { Client } from "pg";
-import { identityTokenCompatible, normalizeIdentityText, playerNameCompatible, splitPlayerName, tournamentCompatible } from "./event-identity";
-import { participantHasSharedNamePhrase } from "./name-phrase-match";
+import { identityTokenCompatible, normalizeIdentityText, splitPlayerName, tournamentCompatible } from "./event-identity";
+import { participantHasSharedNamePhrase, participantPairMatchesByNamePhrases } from "./name-phrase-match";
 
 type Row = Record<string, any>;
 function warsawDateOrdinal(value: string | Date): number {
@@ -273,22 +273,18 @@ function mappedParticipantPairMatches(
   observed: [string | null, string | null],
   canonical: [string | null, string | null],
 ): boolean {
-  const matches = (source: string | null, target: string | null) => {
-    if (!source || !target) return false;
-    return normalizeIdentityText(source) === normalizeIdentityText(target)
-      || playerNameCompatible(source, target)
-      || opponentNameMatches(source, target);
-  };
-  return (matches(observed[0], canonical[0]) && matches(observed[1], canonical[1]))
-    || (matches(observed[0], canonical[1]) && matches(observed[1], canonical[0]));
+  if (!observed[0] || !observed[1] || !canonical[0] || !canonical[1]) return false;
+  return participantPairMatchesByNamePhrases(
+    [observed[0], observed[1]],
+    [canonical[0], canonical[1]],
+  );
 }
 
 export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "two_player_names_context" | "two_player_names_context_relinked" | "one_player_context" | "created" }> {
   if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
-  // Shared pair-context fallback applies to every provider: both surnames,
-  // tournament, UTC calendar date and one corroborating bookmaker
-  // must agree. Clock time and category labels are not identity criteria.
+  // Non-STS providers can only reuse an STS-seeded event when both complete
+  // participant phrases and the Europe/Warsaw calendar date identify one event.
   if (input.provider !== "sts" && input.playerNames?.[0] && input.playerNames?.[1]) {
     const contextual = await resolveCanonicalEventByParticipantNames(client, {
       provider: input.provider,
@@ -334,8 +330,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     if (!knownPlayers.every(id => pair.includes(id))) {
       const sameProviderFixture = input.playerNames?.[0] && input.playerNames?.[1]
         && warsawDateOrdinal(new Date(row.scheduled_at)) === warsawDateOrdinal(input.scheduledAt)
-        && Boolean(input.tournamentName && row.tournament_name
-          && tournamentCompatible(input.tournamentName, String(row.tournament_name)))
         && mappedParticipantPairMatches(
           input.playerNames,
           [String(row.player_a_name ?? ""), String(row.player_b_name ?? "")],
