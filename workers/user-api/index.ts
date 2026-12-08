@@ -7,6 +7,7 @@ interface Env {
   SUPABASE_PUBLISHABLE_KEY?: string;
   ALLOWED_ORIGINS?: string;
   PUBLIC_API_URL?: string;
+  PUBLIC_API?: Fetcher;
   PUBLIC_SNAPSHOTS?: R2Bucket;
 }
 
@@ -166,13 +167,17 @@ export default {
       }
 
       if (url.pathname === "/admin/snapshot/publish" && request.method === "POST") {
-        if (!env.PUBLIC_API_URL || !env.PUBLIC_SNAPSHOTS) {
+        if ((!env.PUBLIC_API && !env.PUBLIC_API_URL) || !env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_publish_not_configured", "Public snapshot storage is not configured");
         }
         const runKey = `admin-${Date.now()}`;
+        const snapshotFetcher: typeof fetch = env.PUBLIC_API
+          ? (input, init) => env.PUBLIC_API!.fetch(new Request(input, init))
+          : fetch;
         const snapshot = await publishOddsSnapshot({
           bucket: env.PUBLIC_SNAPSHOTS,
-          apiBaseUrl: env.PUBLIC_API_URL,
+          apiBaseUrl: env.PUBLIC_API_URL ?? "https://predyktor-public-api.psz3ola4.workers.dev",
+          fetcher: snapshotFetcher,
           runKey,
         });
         return json(request, env, { published: true, snapshot });
