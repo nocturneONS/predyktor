@@ -195,6 +195,16 @@ def reconcile_to_neon(tour: str, ranking_date: str, rows: list[dict]) -> dict:
                 if key:
                     name_index.setdefault(key, set()).add(alias["id"])
 
+            # Clear stale current positions for this tour first. Keep the former
+            # active position as previous_ranking for players who fell out of
+            # the published list; current entries below overwrite it from the
+            # actual prior-week snapshot when available.
+            cur.execute("""
+                UPDATE tennis_players
+                SET previous_ranking=active_ranking, active_ranking=NULL, updated_at=now()
+                WHERE ranking_tour=%s AND active_ranking IS NOT NULL
+            """, (tour,))
+
             for row in rows:
                 signature = token_signature(row["name"])
                 candidates = sorted(name_index.get(signature, set())) if signature else []
