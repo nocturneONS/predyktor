@@ -86,7 +86,7 @@ def _provider_participants(raw: Any) -> tuple[str | None, str | None]:
 def _outcome_side(row: dict, player_a: str, player_b: str) -> str | None:
     label = str(row.get("outcome_name") or "").strip()
     normalized = _normalize(label)
-    normalized = re.sub(r"\s+wygra$", "", normalized).strip()
+    normalized = re.sub(r"\s+(?:wygra|win)$", "", normalized).strip()
     if _name_matches(normalized, player_a):
         return "A"
     if _name_matches(normalized, player_b):
@@ -160,14 +160,23 @@ def _winner_market_groups(rows: list[dict], prediction: dict) -> tuple[list[dict
             "market_name": row.get("market_name"),
         }
 
+    by_provider: dict[str, list[dict]] = {}
+    for group in grouped.values():
+        if set(group["sides"]) == {"A", "B"}:
+            by_provider.setdefault(group["provider"], []).append(group)
+
     available = []
     ready = []
     waiting = False
-    for group in grouped.values():
-        sides = group["sides"]
-        if set(sides) != {"A", "B"}:
-            continue
+    for provider, candidates in by_provider.items():
+        # One bookmaker counts once even if its feed exposes duplicate winner markets.
+        candidates.sort(key=lambda item: (
+            0 if "krecz zwrot" in _normalize(item.get("market_name")) else 1,
+            str(item.get("market_id")),
+        ))
+        group = candidates[0]
         available.append(group)
+        sides = group["sides"]
         # Both outcomes must have completed their first post-opening refresh.
         if any(sides[side]["first_update"] is None or not sides[side]["first_update_at"] for side in ("A", "B")):
             waiting = True
