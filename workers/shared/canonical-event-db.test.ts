@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames, resolveOrCreateCanonicalEvent } from "./canonical-event-db";
+import { reopenChangedProviderEventReview, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames, resolveOrCreateCanonicalEvent } from "./canonical-event-db";
 
 const base = {
   provider: "betclic",
@@ -886,5 +886,55 @@ describe("canonical event database resolver", () => {
     const queueUpdate = calls.find(({ sql }) => sql.includes("UPDATE admin_event_match_reviews")
       && sql.includes("status='approved'"));
     expect(queueUpdate?.values).toEqual(["efortuna","deferred-fixture-now-resolved","resolved-deferred-event"]);
+  });
+
+  it("archives a previous approved review and reopens the same provider fixture as pending", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("SELECT * FROM admin_event_match_reviews")) {
+        return { rows: [{ id: 77, provider: "efortuna", provider_event_id: "fixture-reused",
+          status: "approved", decision_event_id: "old-event", reviewed_by: "admin-1",
+          observed_fixture: { participant_a_name: "Old Player A", participant_b_player: "Old Player B" } }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+
+    await reopenChangedProviderEventReview(client, {
+      provider: "efortuna",
+      providerEventId: "fixture-reused",
+      observedFixture: { participant_a_name: "New Player A", participant_b_name: "New Player B",
+        scheduled_at: "2026-12-09T10:00:00.000Z", tournament_name: "New Tournament" },
+      reason: "provider_event_payload_changed_after_manual_approval",
+    });
+
+    const history = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_review_history"));
+    expect(history).toBeDefined();
+    expect(history?.values?.[0]).toBe(77);
+    const reopen = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_reviews"));
+    expect(reopen?.sql).toContain("status='pending'");
+    expect(reopen?.sql).toContain("decision_event_id=NULL");
+    expect(JSON.parse(String(reopen?.values?.[2]))).toMatchObject({
+      participant_a_name: "New Player A",
+      participant_b_name: "New Player B",
+      reason: "provider_event_payload_changed_after_manual_approval",
+    });
+  });
+
+  it("does not allow a changed STS fixture to reuse a manually approved mapping", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
+        return { rows: [{ id: "manual-event-id", player_a_id: "player-a", player_b_id: "player-b",
+          scheduled_at: new Date("2026-12-06T10:00:00.000Z"), tournament_name: "ATP Challenger Soma Bay",
+          mapping_method: "admin_manual_identity_review" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      provider: "sts",
+      playerIds: ["player-a", "player-c"],
+      playerNames: ["Player A", "Player C"],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+    })).rejects.toThrow("admin_manual_identity_mapping_conflict");
   });
 });
