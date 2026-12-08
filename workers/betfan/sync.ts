@@ -119,6 +119,7 @@ export async function syncFixture(
     scheduledAt: row.start,
     tournamentName: row.tournament ?? null,
     competitionLabel: row.categoryName ?? null,
+    sourcePayload: row,
   });
   if (!resolved) {
     throw new Error("canonical_event_pair_phrase_not_found: BETFAN fixture does not match one canonical event by date and both player names");
