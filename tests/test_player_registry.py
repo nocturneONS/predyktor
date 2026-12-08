@@ -140,6 +140,13 @@ class PlayerRegistryParserTests(unittest.TestCase):
         ]
         self.assertTrue(candidate_queries)
         self.assertTrue(all("public.tennis_player_has_archive_identity" in sql for sql in candidate_queries))
+        review_params = next(
+            params for sql, params in cur.calls
+            if "INSERT INTO tennis_player_identity_review" in sql
+        )
+        saved_context = review_params[5].obj
+        self.assertEqual(saved_context["provider_event_id"], "fixture-1")
+        self.assertEqual(saved_context["fixture"]["participant_b_name"], "Unknown Player Two")
 
     def test_string_participant(self):
         self.assertEqual(_participant_fields("Player Name"), ("Player Name", None, None))
