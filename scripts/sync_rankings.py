@@ -155,7 +155,6 @@ def write_snapshots(tour: str, ranking_date: str, rows: list[dict], pdf: bytes) 
     encoded = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     (folder / f"{ranking_date}.json").write_text(encoded, encoding="utf-8")
     (folder / "latest.json").write_text(encoded, encoding="utf-8")
-    (folder / f"{ranking_date}.pdf").write_bytes(pdf)
 
 
 def reconcile_to_neon(tour: str, ranking_date: str, rows: list[dict]) -> dict:
@@ -219,6 +218,15 @@ def reconcile_to_neon(tour: str, ranking_date: str, rows: list[dict]) -> dict:
                     stats["ambiguous"] += 1
                 else:
                     stats["unmatched"] += 1
+        cur.execute("""
+            INSERT INTO tennis_ranking_sync_runs
+              (tour,ranking_date,parsed_count,matched_count,ambiguous_count,unmatched_count,source_url)
+            VALUES (%s,%s::date,%s,%s,%s,%s,%s)
+            ON CONFLICT (tour,ranking_date) DO UPDATE SET
+              parsed_count=EXCLUDED.parsed_count, matched_count=EXCLUDED.matched_count,
+              ambiguous_count=EXCLUDED.ambiguous_count, unmatched_count=EXCLUDED.unmatched_count,
+              source_url=EXCLUDED.source_url
+        """, (tour, ranking_date, len(rows), stats["matched"], stats["ambiguous"], stats["unmatched"], SOURCES[tour]))
         conn.commit()
     return stats
 
