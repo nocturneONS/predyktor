@@ -354,11 +354,15 @@ def process_zeus_strategy(conn) -> dict:
                 cur.execute(
                     """INSERT INTO zeus_strategy_picks
                        (prediction_id,pick_type,selection_side,selection,odds,bookmaker,
-                        market_id,outcome_id,price_observed_at)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        market_id,outcome_id,price_observed_at,player_a,player_b,tour,
+                        tourney_name,kickoff_utc,decision_reason,underdog_drop_count,available_bookmakers)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        ON CONFLICT(prediction_id,pick_type) DO NOTHING""",
                     (prediction_id,pick["pick_type"],pick["selection_side"],pick["selection"],
-                     pick["odds"],pick["provider"],pick["market_id"],pick["outcome_id"],pick["observed_at"]),
+                     pick["odds"],pick["provider"],pick["market_id"],pick["outcome_id"],pick["observed_at"],
+                     prediction["player_a"],prediction["player_b"],prediction["tour"],prediction.get("tourney_name"),
+                     prediction["kickoff_utc"],decision["decision_reason"],decision["underdog_drop_count"],
+                     decision["available_bookmakers"]),
                 )
             cur.execute(
                 """UPDATE zeus_strategy_decisions
