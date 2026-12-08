@@ -167,6 +167,19 @@ def build_canonical_archive_player_index_from_rows(
     Competing alias proposals also fail closed.
     """
     result: dict[str, dict[str, str]] = {}
+    archive_id_tours: dict[str, set[str]] = defaultdict(set)
+    for index_tour, index in indexes.items():
+        for candidates in index.values():
+            for archive_id in candidates:
+                archive_id_tours[str(archive_id)].add(index_tour)
+
+    profile_tours: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        canonical_id = str(row.get("canonical_player_id") or "").strip()
+        model_tour = str(row.get("model_tour") or "").strip().upper()
+        if canonical_id and model_tour in ("ATP", "WTA"):
+            profile_tours[canonical_id].add(model_tour)
+
     for tour, index in indexes.items():
         archive_ids = {player_id for candidates in index.values() for player_id in candidates}
         token_index: dict[str, set[str]] = defaultdict(set)
@@ -182,7 +195,22 @@ def build_canonical_archive_player_index_from_rows(
             canonical_id = str(row.get("canonical_player_id") or "").strip()
             if not canonical_id:
                 continue
+            model_tour = str(row.get("model_tour") or "").strip().upper()
+            if model_tour and model_tour != tour:
+                continue
+            if profile_tours.get(canonical_id) and profile_tours[canonical_id] != {tour}:
+                continue
+
             archive_id = str(row.get("archive_player_id") or "").strip()
+            archive_provider = str(row.get("archive_provider") or "").strip().lower()
+            provider_tour = archive_provider.split(":", 1)[1].upper() if archive_provider.startswith("predyktor_archive:") else ""
+            if provider_tour and provider_tour != tour:
+                archive_id = ""
+            elif not provider_tour and archive_id_tours.get(archive_id, set()) != {tour}:
+                # Legacy unscoped IDs are authoritative only when the ID is unique
+                # across all archive tours. Otherwise use the event's tour-scoped
+                # full-name evidence below, or leave the identity unresolved.
+                archive_id = ""
             if archive_id and archive_id in archive_ids:
                 direct_ids[canonical_id].add(archive_id)
 
@@ -245,28 +273,39 @@ def build_canonical_archive_player_index(
 ) -> dict[str, dict[str, str]]:
     """Build the active-event canonical UUID -> model archive ID bridge from Neon."""
     sql = """
-        SELECT
+        SELECT DISTINCT
             p.id::text AS canonical_player_id,
             p.normalized_name,
+            pi.provider AS archive_provider,
             pi.provider_player_id AS archive_player_id,
-            a.normalized_alias
+            a.normalized_alias,
+            active_tours.model_tour
         FROM tennis_players p
+        JOIN LATERAL (
+            SELECT DISTINCT CASE
+                WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%WTA%'
+                    THEN 'WTA'
+                WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%ATP%'
+                  OR upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%CHALLENGER%'
+                    THEN 'ATP'
+                ELSE NULL
+            END AS model_tour
+            FROM tennis_events e
+            WHERE e.scheduled_at > now()
+              AND lower(COALESCE(e.status, '')) IN ('scheduled', 'upcoming', 'not_started', 'prematch')
+              AND (e.player_a_id = p.id OR e.player_b_id = p.id)
+        ) active_tours ON active_tours.model_tour IS NOT NULL
         LEFT JOIN tennis_player_provider_ids pi
-          ON pi.player_id = p.id AND pi.provider = 'predyktor_archive'
+          ON pi.player_id = p.id
+         AND (pi.provider = 'predyktor_archive' OR pi.provider LIKE 'predyktor_archive:%')
         LEFT JOIN tennis_player_aliases a
           ON a.player_id = p.id
          AND a.status = 'confirmed'
          AND a.alias_type = 'display_name'
          AND COALESCE(a.confidence, 0) >= 0.90
-        WHERE (pi.id IS NOT NULL OR a.id IS NOT NULL)
+        WHERE p.merged_into_player_id IS NULL
           AND COALESCE(p.metadata->>'provisional_identity', 'false') <> 'true'
-          AND EXISTS (
-              SELECT 1
-              FROM tennis_events e
-              WHERE e.scheduled_at > now()
-                AND lower(COALESCE(e.status, '')) IN ('scheduled', 'upcoming', 'not_started', 'prematch')
-                AND (e.player_a_id = p.id OR e.player_b_id = p.id)
-          )
+          AND (pi.id IS NOT NULL OR a.id IS NOT NULL)
     """
     with conn.cursor() as cur:
         cur.execute(sql)
