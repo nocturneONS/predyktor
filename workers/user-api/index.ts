@@ -228,12 +228,10 @@ export default {
         const picks = await sql`
           SELECT sp.id,sp.prediction_id,sp.pick_type,sp.selection_side,sp.selection,
                  sp.odds::double precision AS odds,sp.bookmaker,sp.price_observed_at,sp.created_at,
-                 p.player_a,p.player_b,p.tour,p.tourney_name,p.kickoff_utc,
-                 d.decision_reason,d.underdog_drop_count,d.available_bookmakers
+                 sp.player_a,sp.player_b,sp.tour,sp.tourney_name,sp.kickoff_utc,
+                 sp.decision_reason,sp.underdog_drop_count,sp.available_bookmakers
           FROM public.zeus_strategy_picks sp
-          JOIN public.zeus_strategy_decisions d ON d.prediction_id=sp.prediction_id
-          JOIN public.predictions p ON p.id=sp.prediction_id
-          ORDER BY p.kickoff_utc DESC,sp.created_at DESC,sp.pick_type
+          ORDER BY sp.kickoff_utc DESC NULLS LAST,sp.created_at DESC,sp.pick_type
           LIMIT 1000
         `;
         return json(request, env, { picks });
