@@ -234,7 +234,7 @@ export async function resolveCanonicalPlayer(
       playerId = String(merged.rows[0].player_id);
     }
   }
-  if (input.providerPlayerId) {
+  if (input.providerPlayerId && !hasInitialToken) {
     const linked = await client.query(
       "SELECT pi.player_id,p.normalized_name FROM tennis_player_provider_ids pi JOIN tennis_players p ON p.id=pi.player_id " +
       "WHERE pi.provider=$1 AND pi.provider_player_id=$2 " +
@@ -254,7 +254,7 @@ export async function resolveCanonicalPlayer(
 
   let ambiguousCandidates: string[] = [];
   let contextualPlayerId: string | null = null;
-  if (!playerId) {
+  if (!playerId && !hasInitialToken) {
     const exactProviderAliases = await candidateIds(
       client,
       "SELECT DISTINCT a.player_id,p.normalized_name FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
@@ -268,7 +268,7 @@ export async function resolveCanonicalPlayer(
     else if (exactProviderAliases.length > 1) ambiguousCandidates = exactProviderAliases;
   }
 
-  if (!playerId && !ambiguousCandidates.length) {
+  if (!playerId && !ambiguousCandidates.length && !hasInitialToken) {
     const exactAliases = await candidateIds(
       client,
       "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
@@ -282,7 +282,7 @@ export async function resolveCanonicalPlayer(
     else if (exactAliases.length > 1) ambiguousCandidates = exactAliases;
   }
 
-  if (!playerId && !ambiguousCandidates.length) {
+  if (!playerId && !ambiguousCandidates.length && !hasInitialToken) {
     const exactPlayers = await candidateIds(
       client,
       "SELECT id,normalized_name FROM tennis_players WHERE normalized_name=$1 " +
@@ -295,7 +295,7 @@ export async function resolveCanonicalPlayer(
     else if (exactPlayers.length > 1) ambiguousCandidates = exactPlayers;
   }
 
-  if (!playerId && !ambiguousCandidates.length) {
+  if (!playerId && !ambiguousCandidates.length && !hasInitialToken) {
     const aliases = await candidateIds(
       client,
       "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
@@ -309,7 +309,7 @@ export async function resolveCanonicalPlayer(
     else if (aliases.length > 1) ambiguousCandidates = aliases;
   }
 
-  if (!playerId && !ambiguousCandidates.length) {
+  if (!playerId && !ambiguousCandidates.length && !hasInitialToken) {
     const fullTokens = normalized.split(" ").filter((part) => part.length > 1);
     if (fullTokens.length) {
       const tokenCandidates = await client.query(
@@ -475,7 +475,7 @@ export async function resolveCanonicalPlayer(
 
   // Context-only matches must not become globally reusable aliases: the same
   // short spelling could refer to another player in a different fixture.
-  if (!contextualPlayerId) {
+  if (!contextualPlayerId && !hasInitialToken) {
     await client.query(
       `INSERT INTO tennis_player_aliases
        (player_id,alias,normalized_alias,provider,alias_type,confidence,status)
