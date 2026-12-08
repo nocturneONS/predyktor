@@ -1,23 +1,10 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
+import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
-
-async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
-  return tryResolveCanonicalPlayer(client, {
-    name,
-    provider: "superbet",
-    providerName: name,
-    sourceContext,
-    // Existing aliases and canonical names are reused. Unknown names are registered
-    // once and their Superbet spelling is stored as a provider-specific alias.
-    createIfMissing: true,
-  });
-}
 
 const UPSERT_MARKETS_SQL = [
   "WITH input AS (",
@@ -87,8 +74,8 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("Superbet fixture has invalid date");
 
-  // Match both participant phrases against the STS-seeded canonical pair before
-  // any provider-specific player resolution can create an abbreviated profile.
+  // No other bookmaker may seed a canonical event or player. Superbet must
+  // match the date and both full-word participant phrases to an STS event.
   const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
     provider: "superbet",
     providerEventId: String(fixture.id),
@@ -97,33 +84,10 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     tournamentName: null,
     competitionLabel: null,
   });
-  const homePlayer = contextualEvent?.playerIds[0] ?? await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = contextualEvent?.playerIds[1] ?? await resolvePlayer(client, fixture.away, fixture.raw);
-  const externalEventId = String(fixture.raw?.betradar_id ?? "").trim();
-  const externalEvent = externalEventId
-    ? await resolveCanonicalEventByExternalId(client, {
-        provider: "superbet",
-        providerEventId: String(fixture.id),
-        externalEventId,
-        scheduledAt,
-        playerIds: [homePlayer, awayPlayer],
-      })
-    : null;
-  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("Superbet fixture resolves to the same canonical player twice");
-  const playerA = homePlayer;
-  const playerB = awayPlayer;
-
-
-  const resolvedEvent = contextualEvent ?? externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
-    provider: "superbet",
-    providerEventId: String(fixture.id),
-    playerIds: [playerA, playerB],
-    playerNames: [fixture.home, fixture.away],
-    scheduledAt,
-    tournamentName: fixture.tournamentName ?? null,
-    competitionLabel: fixture.categoryName ?? null,
-    sourcePayload: { fixture_name: fixture.name ?? null },
-  });
+  if (!contextualEvent) {
+    throw new Error("canonical_event_pair_phrase_not_found: Superbet fixture does not match one STS event by date and both player phrases");
+  }
+  const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(
