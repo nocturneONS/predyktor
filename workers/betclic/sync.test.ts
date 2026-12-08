@@ -132,7 +132,7 @@ describe("Betclic fixture persistence", () => {
       const results = await syncFixtures(client, [
         { fixture: makeFixture("unmatched-event"), markets: [] },
         { fixture: makeFixture("matched-event"), markets: [] },
-      ]);
+      ], [20261205, 74]);
       expect(results).toHaveLength(1);
       expect(results[0]).toMatchObject({
         provider_event_id: "matched-event",
