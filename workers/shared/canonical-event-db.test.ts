@@ -893,7 +893,7 @@ describe("canonical event database resolver", () => {
       if (sql.includes("SELECT * FROM admin_event_match_reviews")) {
         return { rows: [{ id: 77, provider: "efortuna", provider_event_id: "fixture-reused",
           status: "approved", decision_event_id: "old-event", reviewed_by: "admin-1",
-          observed_fixture: { participant_a_name: "Old Player A", participant_b_player: "Old Player B" } }], rowCount: 1 };
+          observed_fixture: { participant_a_name: "Old Player A", participant_b_name: "Old Player B" } }], rowCount: 1 };
       }
       return { rows: [], rowCount: 1 };
     });
