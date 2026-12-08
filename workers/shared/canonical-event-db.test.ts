@@ -40,6 +40,7 @@ const candidate = {
 describe("canonical event database resolver", () => {
   it("resolves abbreviated surname-first participants by Warsaw date and both full-word phrases regardless of clock time", async () => {
     const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
           id: "event-carboni-sahtali",
