@@ -2,6 +2,7 @@ import type { Client } from "pg";
 import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import {
   classifyApprovedMarket,
+  filterApprovedMarkets,
   marketCatalogueOptionsForFixture,
   marketStoragePayload,
   summarizeMarketCatalogue,
@@ -170,6 +171,8 @@ export async function syncFixture(
 
   for (const market of markets) {
     const approvedKind = classifyApprovedMarket(market, fixtureOptions);
+    const approvedMarket = filterApprovedMarkets([market], fixtureOptions)[0] as NormalizedMarket | undefined;
+    const approvedOutcomeIds = new Set((approvedMarket?.outcomes ?? []).map((outcome) => outcome.id));
     const savedMarket = await client.query(
       `INSERT INTO tennis_event_markets
          (event_provider_id,provider_market_id,market_type_id,market_name,market_type_name,market_kind,
@@ -206,7 +209,7 @@ export async function syncFixture(
            odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,
            display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()
          RETURNING id`,
-        [marketId, outcome.id, approvedKind !== null, outcome.name, outcome.odds, outcome.status, JSON.stringify(outcome.raw)],
+        [marketId, outcome.id, approvedOutcomeIds.has(outcome.id), outcome.name, outcome.odds, outcome.status, JSON.stringify(outcome.raw)],
       );
       if (savedOutcome.rowCount !== 1) throw new Error("BETFAN outcome upsert did not return an ID");
       outcomesSaved++;
