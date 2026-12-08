@@ -184,6 +184,25 @@ describe("strict canonical player resolution", () => {
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
   });
 
+  it("never creates a canonical player from a bookmaker even when explicitly requested", async () => {
+    const calls: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        calls.push(sql);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Unknown STS Player",
+      provider: "sts",
+      createIfMissing: true,
+    })).rejects.toThrow(/Refusing to create a provisional sts player identity/);
+
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
+  });
+
   it("refuses to create an unresolved abbreviated player even when creation is normally allowed", async () => {
     const calls: string[] = [];
     const client = {
