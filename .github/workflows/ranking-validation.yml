@@ -1,6 +1,8 @@
 name: Ranking ingestion validation
 
 on:
+  push:
+    branches: [feature/weekly-atp-wta-rankings]
   pull_request:
     paths:
       - "scripts/sync_rankings.py"
