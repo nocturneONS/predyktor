@@ -212,7 +212,7 @@ def reconcile_to_neon(tour: str, ranking_date: str, rows: list[dict]) -> dict:
                     cur.execute("""
                         UPDATE tennis_players
                         SET active_ranking=%s,
-                            previous_ranking=%s,
+                            previous_ranking=COALESCE(%s,previous_ranking),
                             ranking_tour=%s,
                             country_code=COALESCE(%s,country_code),
                             updated_at=now()
