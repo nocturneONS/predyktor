@@ -2,7 +2,7 @@ name: Validate and probe Betclic PL (staging)
 
 on:
   push:
-    branches: [feature/betclic-pl-ingestion-clean]
+    branches: [feature/betclic-pl-ingestion-clean, fix/betclic-feed-discovery]
     paths:
       - "workers/betclic/**"
       - "workers/shared/player-identity.ts"
