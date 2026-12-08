@@ -14,7 +14,7 @@ class ZeusStrategySmokeTest(unittest.TestCase):
             "market_probability_a": 0.50,
         }
         self.assertTrue(_eligible_value(prediction))
-        self.assertIsNone(evaluate_zeus_decision(prediction, []))
+        self.assertEqual(evaluate_zeus_decision(prediction, [])["status"], "waiting")
 
 
 if __name__ == "__main__":
