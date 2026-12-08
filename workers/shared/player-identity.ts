@@ -179,9 +179,9 @@ export async function resolveCanonicalPlayer(
               FROM unnest(string_to_array(p.normalized_name, ' ')) AS t(token)
              ORDER BY token
           ) = $1::text[]
-          AND ($2::boolean OR public.tennis_player_has_archive_identity(p.id))
+          AND ($2::boolean OR $3::boolean OR public.tennis_player_has_archive_identity(p.id))
         ORDER BY p.created_at, p.id`,
-      [tokenSignature.split(" "), allowProvisionalCreation],
+      [tokenSignature.split(" "), allowProvisionalCreation, provider === "sts"],
     );
     const exactTokenIds = [...new Set(exactTokenProfiles.rows.map((row: Row) => String(row.id)))];
     if (exactTokenIds.length > 1) {
