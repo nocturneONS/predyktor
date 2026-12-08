@@ -145,7 +145,7 @@ def _winner_market_groups(rows: list[dict], prediction: dict) -> tuple[list[dict
         if opening is None or opening <= 1 or current is None:
             continue
         key = (str(row.get("provider")), str(row.get("market_id")))
-        group = grouped.setdefault(key, {"provider": str(row.get("provider")), "market_id": row.get("market_id"), "sides": {}})
+        group = grouped.setdefault(key, {"provider": str(row.get("provider")), "market_id": row.get("market_id"), "market_name": row.get("market_name"), "sides": {}})
         if side in group["sides"]:
             continue
         group["sides"][side] = {
