@@ -157,11 +157,21 @@ BEGIN
     RAISE EXCEPTION 'event_already_has_another_fixture_from_provider' USING ERRCODE='23505';
   END IF;
 
+  -- Do not promote initials-only provider spellings into global aliases.
+  -- The verified provider-event mapping below remains durable for this exact
+  -- fixture ID and is reused only while its participant pair/date are unchanged.
   INSERT INTO public.tennis_player_aliases
     (player_id,alias,normalized_alias,provider,alias_type,confidence,status,is_verified)
-  VALUES
-    (p_player_a_id,v_name_a,p_normalized_player_a_name,v_review.provider,'display_name',1,'confirmed',true),
-    (p_player_b_id,v_name_b,p_normalized_player_b_name,v_review.provider,'display_name',1,'confirmed',true)
+  SELECT alias_rows.player_id,alias_rows.alias,alias_rows.normalized_alias,
+         v_review.provider,'display_name',1,'confirmed',true
+  FROM (VALUES
+    (p_player_a_id,v_name_a,p_normalized_player_a_name),
+    (p_player_b_id,v_name_b,p_normalized_player_b_name)
+  ) AS alias_rows(player_id,alias,normalized_alias)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM regexp_split_to_table(alias_rows.normalized_alias,'[[:space:]]+') token
+    WHERE length(token)=1
+  )
   ON CONFLICT (player_id,provider,normalized_alias,alias_type)
   DO UPDATE SET alias=EXCLUDED.alias,confidence=1,status='confirmed',is_verified=true;
 
