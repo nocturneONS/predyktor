@@ -1,0 +1,41 @@
+name: Ranking ingestion validation
+
+on:
+  push:
+    branches: [feature/weekly-atp-wta-rankings]
+  pull_request:
+    paths:
+      - "scripts/sync_rankings.py"
+      - "tests/test_ranking_parser.py"
+      - "db/migrations/*rankings*.sql"
+      - "requirements.txt"
+      - ".github/workflows/predyktor-pipeline.yml"
+      - ".github/workflows/ranking-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - run: python -m compileall -q scripts tests
+      - name: Parse current official ATP and WTA PDFs without database writes
+        run: |
+          python - <<'PY'
+          from scripts.sync_rankings import download_and_parse
+          for tour in ('ATP', 'WTA'):
+              ranking_date, rows, _pdf = download_and_parse(tour)
+              assert len(rows) > 500, f'{tour}: unexpectedly small ranking ({len(rows)})'
+              assert all(row.get('name') and row.get('rank') for row in rows)
+              first = rows[0]
+              print(f'{tour}: date={ranking_date}, parsed={len(rows)}, first={first["name"]} ({first["rank"]})')
+          PY
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: python -m unittest discover -s tests -p 'test_ranking_parser.py' -v

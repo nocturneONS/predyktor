@@ -3,10 +3,17 @@ name: PREDYKTOR production pipeline
 on:
   schedule:
     - cron: "0 0,12 * * *"
+    - cron: "0 18,19 * * 1"
   workflow_dispatch:
+    inputs:
+      run_rankings:
+        description: Run the initial or an on-demand ATP/WTA ranking sync
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
-  group: predyktor-production
+  group: predyktor-production-${{ github.event.schedule || github.event_name }}
   cancel-in-progress: false
 
 permissions:
@@ -14,6 +21,7 @@ permissions:
 
 jobs:
   pipeline:
+    if: github.event_name != 'schedule' || github.event.schedule == '0 0,12 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -96,5 +104,94 @@ jobs:
             echo "Dashboard data unchanged; no public commit needed."
           else
             git commit -m "Update PREDYKTOR dashboard data"
+            git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:main
+          fi
+
+  weekly-rankings:
+    if: (github.event_name == 'schedule' && (github.event.schedule == '0 18 * * 1' || github.event.schedule == '0 19 * * 1')) || (github.event_name == 'workflow_dispatch' && inputs.run_rankings)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout ranking engine
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Run only at 20:00 Europe/Warsaw unless manually requested
+        id: local-time
+        env:
+          MANUAL_RANKING_SYNC: ${{ inputs.run_rankings }}
+        run: |
+          python - <<'PY'
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          import os
+          now = datetime.now(ZoneInfo('Europe/Warsaw'))
+          print(f'Warsaw local time: {now.isoformat()}')
+          manual = os.environ.get('MANUAL_RANKING_SYNC', '').lower() == 'true'
+          skip = not manual and (now.weekday() != 0 or now.hour != 20)
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'skip={str(skip).lower()}\n')
+          PY
+      - name: Apply idempotent ranking schema migration
+        if: steps.local-time.outputs.skip != 'true'
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+          migration = Path('db/migrations/20261208_weekly_rankings.sql').read_text(encoding='utf-8')
+          with psycopg.connect(os.environ['NEON_DATABASE_URL']) as conn:
+              psycopg.ClientCursor(conn).execute(migration)
+          print('Ranking schema migration applied.')
+          PY
+      - name: Download, parse and reconcile ATP/WTA rankings
+        if: steps.local-time.outputs.skip != 'true'
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python scripts/sync_rankings.py
+      - name: Commit ranking JSON snapshots
+        if: steps.local-time.outputs.skip != 'true'
+        run: |
+          if [ -n "$(git status --porcelain -- data/rankings)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/rankings
+            git commit -m "Update weekly ATP and WTA ranking snapshots"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      - name: Publish latest ranking JSON to public dashboard repository
+        if: steps.local-time.outputs.skip != 'true'
+        env:
+          PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PREDYKTOR_WWW_TOKEN" ]; then
+            echo "::error::Missing PREDYKTOR_WWW_TOKEN secret"
+            exit 1
+          fi
+          SITE_DIR="$RUNNER_TEMP/predyktor-ranking-www"
+          AUTH="$(printf 'x-access-token:%s' "$PREDYKTOR_WWW_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone --depth 1 https://github.com/nocturneONS/predyktor-www.git "$SITE_DIR"
+          mkdir -p "$SITE_DIR/data/rankings/atp" "$SITE_DIR/data/rankings/wta"
+          cp data/rankings/atp/latest.json "$SITE_DIR/data/rankings/atp/latest.json"
+          cp data/rankings/wta/latest.json "$SITE_DIR/data/rankings/wta/latest.json"
+          cd "$SITE_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/rankings/atp/latest.json data/rankings/wta/latest.json
+          if git diff --cached --quiet; then
+            echo "Public ranking snapshots unchanged."
+          else
+            git commit -m "Publish latest ATP and WTA rankings"
             git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:main
           fi
