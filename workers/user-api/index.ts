@@ -316,7 +316,11 @@ export default {
                              AND p.id::text IN (SELECT jsonb_array_elements_text(r.candidate_player_ids))
                            UNION ALL
                            SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
-                             CASE WHEN matched.given_hits>0 THEN 'surname+name' ELSE 'surname' END::text AS match_type,
+                             CASE
+                               WHEN matched.alias_hits=1 THEN 'confirmed-alias'
+                               WHEN r.normalized_name=p.normalized_name THEN 'exact'
+                               ELSE 'given-name+surname'
+                             END::text AS match_type,
                              (80 + matched.given_hits*15 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
                            FROM tennis_players p
                            CROSS JOIN LATERAL (
@@ -325,24 +329,35 @@ export default {
                            ) surnames
                            CROSS JOIN LATERAL (
                              SELECT
+                               (SELECT t.token
+                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                                WHERE length(t.token)>=3 AND t.token<>surnames.observed_surname
+                                ORDER BY t.position LIMIT 1) AS observed_given,
+                               (SELECT t.token
+                                FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                                WHERE length(t.token)>=3 AND t.token<>surnames.player_surname
+                                ORDER BY t.position LIMIT 1) AS player_given
+                           ) given_names
+                           CROSS JOIN LATERAL (
+                             SELECT
                                CASE WHEN surnames.observed_surname=surnames.player_surname THEN 1 ELSE 0 END AS name_hits,
-                               (SELECT COUNT(DISTINCT observed.token)::int
-                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                                WHERE length(observed.token)>=3
-                                  AND observed.token<>surnames.observed_surname
-                                  AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) AS given_hits,
+                               CASE WHEN given_names.observed_given IS NOT NULL
+                                          AND given_names.observed_given=given_names.player_given THEN 1 ELSE 0 END AS given_hits,
                                CASE WHEN EXISTS (
                                  SELECT 1 FROM tennis_player_aliases a
                                  WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
-                                   AND EXISTS (
-                                     SELECT 1 FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
-                                     WHERE token=surnames.observed_surname
-                                   )
+                                   AND public.tennis_player_surname_key(a.normalized_alias)=surnames.observed_surname
+                                   AND (SELECT t.token
+                                        FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
+                                        WHERE length(t.token)>=3
+                                          AND t.token<>public.tennis_player_surname_key(a.normalized_alias)
+                                        ORDER BY t.position LIMIT 1)=given_names.observed_given
                                ) THEN 1 ELSE 0 END AS alias_hits
                            ) matched
                            WHERE p.merged_into_player_id IS NULL
                              AND public.tennis_player_has_archive_identity(p.id)
-                             AND (matched.name_hits + matched.alias_hits) >= 1
+                             AND matched.given_hits=1
+                             AND (matched.name_hits=1 OR matched.alias_hits=1)
                          ) raw
                          ORDER BY raw.id,raw.match_score DESC,raw.is_verified DESC
                        ) candidates
@@ -723,20 +738,15 @@ export default {
                    r.provider_player_id, r.id AS review_id
             FROM review r JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
             WHERE public.tennis_player_has_archive_identity(p.id)
-              AND (jsonb_array_length(r.candidate_player_ids)=0
-               OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
-               OR EXISTS (
-                 SELECT 1 FROM tennis_player_provider_ids x
-                 WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
-                   AND x.player_id=p.id AND r.provider_player_id IS NOT NULL
-               )
-               OR ${body.manual === true}
-               OR public.tennis_player_surname_key(r.normalized_name)=public.tennis_player_surname_key(p.normalized_name)
-               OR EXISTS (
-                 SELECT 1 FROM tennis_player_aliases a
-                 WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
-                   AND public.tennis_player_surname_key(a.normalized_alias)=public.tennis_player_surname_key(r.normalized_name)
-               ))
+              AND (
+                r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
+                OR EXISTS (
+                  SELECT 1 FROM tennis_player_provider_ids x
+                  WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+                    AND x.player_id=p.id AND r.provider_player_id IS NOT NULL
+                )
+                OR ${body.manual === true}
+              )
           ), collision AS (
             SELECT 1 FROM target t JOIN tennis_player_provider_ids x
               ON x.provider=t.provider AND x.provider_player_id=t.provider_player_id
