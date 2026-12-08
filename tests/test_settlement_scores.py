@@ -38,30 +38,32 @@ class SettlementScoreTests(unittest.TestCase):
             with self.subTest(status=status):
                 self.assertTrue(is_void_result({"status": status}, ""))
 
-    def test_void_prediction_is_deleted_immediately(self):
+    def test_void_prediction_is_retained_for_30_days(self):
         now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
         row = {
-            "status": "void", "result_type": "void", "best_of": 3,
-            "kickoff_utc": now - timedelta(hours=1),
+            "status": "void", "result_type": "walkover", "best_of": 3,
+            "kickoff_utc": now - timedelta(days=29),
         }
+        self.assertFalse(should_delete_prediction(row, now))
+        row["kickoff_utc"] = now - timedelta(days=31)
         self.assertTrue(should_delete_prediction(row, now))
 
-    def test_pending_and_unresolved_expire_after_72_hours(self):
+    def test_pending_and_unresolved_expire_after_14_days(self):
         now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
         for status in ("pending", "unresolved"):
             with self.subTest(status=status):
                 row = {
                     "status": status, "result_type": None, "best_of": 3,
-                    "kickoff_utc": now - timedelta(hours=73),
+                    "kickoff_utc": now - timedelta(days=15),
                 }
                 self.assertTrue(should_delete_prediction(row, now))
 
-    def test_incomplete_settled_result_expires_after_72_hours(self):
+    def test_incomplete_settled_result_expires_after_14_days(self):
         now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
         row = {
             "status": "settled", "result_type": "regular", "best_of": 3,
             "set_score_a": 1, "set_score_b": 1,
-            "kickoff_utc": now - timedelta(hours=73),
+            "kickoff_utc": now - timedelta(days=15),
         }
         self.assertTrue(should_delete_prediction(row, now))
 
@@ -80,15 +82,15 @@ class SettlementScoreTests(unittest.TestCase):
         now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
         row = {
             "status": "pending", "result_type": None, "best_of": 3,
-            "kickoff_utc": now - timedelta(hours=71),
+            "kickoff_utc": now - timedelta(days=13, hours=23),
         }
         self.assertFalse(should_delete_prediction(row, now))
 
-    def test_exactly_72_hours_is_not_expired_but_anything_older_is(self):
+    def test_exactly_14_days_is_not_expired_but_anything_older_is(self):
         now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
         row = {
             "status": "unresolved", "result_type": None, "best_of": 3,
-            "kickoff_utc": now - timedelta(hours=72),
+            "kickoff_utc": now - timedelta(days=14),
         }
         self.assertFalse(should_delete_prediction(row, now))
         row["kickoff_utc"] -= timedelta(seconds=1)
