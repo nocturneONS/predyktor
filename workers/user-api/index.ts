@@ -379,6 +379,112 @@ export default {
         return json(request, env, { reviews: rows });
       }
 
+
+      if (url.pathname === "/admin/ranking-review" && request.method === "GET") {
+        const status = url.searchParams.get("status") ?? "pending";
+        if (!["pending", "resolved", "rejected"].includes(status)) {
+          return errorResponse(request, env, 400, "invalid_status", "Invalid ranking review status");
+        }
+        const rows = await sql`
+          SELECT r.id, r.tour, r.ranking_date, r.ranking_position, r.observed_name,
+                 r.country_code, r.points, r.status, r.resolution_note,
+                 r.resolved_player_id::text, r.raw_entry,
+                 COALESCE(jsonb_agg(jsonb_build_object(
+                   'id', p.id::text, 'display_name', p.display_name,
+                   'country_code', p.country_code, 'is_verified', p.is_verified
+                 )) FILTER (WHERE p.id IS NOT NULL), '[]'::jsonb) AS candidates
+          FROM tennis_ranking_identity_review r
+          LEFT JOIN LATERAL jsonb_array_elements_text(r.candidate_player_ids) candidate(player_id) ON true
+          LEFT JOIN tennis_players p ON p.id=candidate.player_id::uuid
+          WHERE r.status=${status}
+          GROUP BY r.id
+          ORDER BY r.ranking_date DESC, r.tour, r.ranking_position
+          LIMIT 300
+        `;
+        return json(request, env, { reviews: rows });
+      }
+
+      const rankingDecision = url.pathname.match(/^\\/admin\\/ranking-review\\/(\\d+)\\/decision$/);
+      if (rankingDecision && request.method === "POST") {
+        const reviewId = Number(rankingDecision[1]);
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["action","player_id","note"].includes(key))
+          || !["approve","reject"].includes(String(body.action))
+          || (body.action === "approve" && !UUID_PATTERN.test(String(body.player_id ?? "")))
+          || (body.note !== undefined && typeof body.note !== "string")) {
+          return errorResponse(request, env, 400, "invalid_ranking_decision", "Invalid ranking review decision");
+        }
+        if (body.action === "reject") {
+          const result = await sql`
+            WITH changed AS (
+              UPDATE tennis_ranking_identity_review
+              SET status='rejected', resolved_by=${user.id}::uuid,
+                  resolution_note=${typeof body.note === "string" ? body.note.slice(0,500) : null},
+                  updated_at=now()
+              WHERE id=${reviewId} AND status='pending'
+              RETURNING id
+            ), audited AS (
+              INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+              SELECT ${user.id}::uuid,'reject','tennis_ranking_identity_review',${String(reviewId)},
+                     '{"status":"rejected"}'::jsonb,${typeof body.note === "string" ? body.note.slice(0,500) : null}
+              FROM changed RETURNING id
+            )
+            SELECT changed.id FROM changed CROSS JOIN audited
+          `;
+          if (!result.length) return errorResponse(request, env, 409, "ranking_review_not_pending", "Ranking review is no longer pending");
+          return json(request, env, { id: reviewId, status: "rejected" });
+        }
+        const result = await sql`
+          WITH review AS MATERIALIZED (
+            SELECT * FROM tennis_ranking_identity_review
+            WHERE id=${reviewId} AND status='pending' FOR UPDATE
+          ), target AS MATERIALIZED (
+            SELECT r.*, p.id AS player_id
+            FROM review r
+            JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
+            WHERE r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
+          ), alias_write AS (
+            INSERT INTO tennis_player_aliases
+              (player_id,alias,normalized_alias,provider,alias_type,confidence,status,is_verified)
+            SELECT player_id,observed_name,
+              lower(regexp_replace(observed_name,'[^[:alnum:]]+',' ','g')),
+              lower(tour) || '_ranking','display_name',1,'confirmed',true
+            FROM target
+            ON CONFLICT (player_id,provider,normalized_alias,alias_type)
+            DO UPDATE SET alias=EXCLUDED.alias,status='confirmed',is_verified=true,confidence=1
+            RETURNING id
+          ), player_write AS (
+            UPDATE tennis_players p
+            SET active_ranking=t.ranking_position,
+                previous_ranking=(t.raw_entry->>'previous_ranking')::integer,
+                ranking_tour=t.tour,
+                country_code=COALESCE(t.country_code,p.country_code),
+                updated_at=now()
+            FROM target t
+            WHERE p.id=t.player_id
+            RETURNING p.id
+          ), review_write AS (
+            UPDATE tennis_ranking_identity_review r
+            SET status='resolved',resolved_player_id=t.player_id,
+                resolved_by=${user.id}::uuid,
+                resolution_note=${typeof body.note === "string" ? body.note.slice(0,500) : null},
+                updated_at=now()
+            FROM target t, alias_write a, player_write p
+            WHERE r.id=t.id AND p.id=t.player_id
+            RETURNING r.id,r.resolved_player_id
+          ), audited AS (
+            INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
+            SELECT ${user.id}::uuid,'approve','tennis_ranking_identity_review',${String(reviewId)},
+                   jsonb_build_object('player_id',resolved_player_id),${typeof body.note === "string" ? body.note.slice(0,500) : null}
+            FROM review_write RETURNING id
+          )
+          SELECT review_write.id,review_write.resolved_player_id::text AS player_id
+          FROM review_write CROSS JOIN audited
+        `;
+        if (!result.length) return errorResponse(request, env, 409, "ranking_identity_conflict", "Selected player is not among the stored candidates or review is no longer pending");
+        return json(request, env, { id: reviewId, status: "resolved", player_id: result[0].player_id });
+      }
+
       if (url.pathname === "/admin/event-match-review" && request.method === "GET") {
         const status = url.searchParams.get("status") ?? "pending";
         if (!["pending", "approved", "rejected", "deferred"].includes(status)) {
