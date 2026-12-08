@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
+import { normalizePlayerIdentityName, tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
@@ -95,7 +95,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   for (const [playerId, displayName] of [[homePlayer, fixture.home], [awayPlayer, fixture.away]] as const) {
     await client.query(
       "UPDATE tennis_players SET display_name=$2,normalized_name=$3,updated_at=now() WHERE id=$1",
-      [playerId, displayName, normalizeName(displayName)],
+      [playerId, displayName, normalizePlayerIdentityName(displayName)],
     );
   }
   const externalEventId = String(fixture.raw?.sid ?? "").trim();
