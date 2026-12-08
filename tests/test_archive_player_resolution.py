@@ -95,6 +95,43 @@ class CanonicalArchivePlayerResolutionTests(unittest.TestCase):
         self.assertEqual(resolved["ATP"], {"player-atp": "SHARED-42"})
         self.assertNotIn("player-atp", resolved["WTA"])
 
+    def test_provider_namespace_scopes_alias_matching_even_without_event_tour(self):
+        rows = [{
+            "canonical_player_id": "player-atp",
+            "archive_provider": "predyktor_archive:ATP",
+            "archive_player_id": None,
+            "normalized_name": "same full name",
+            "normalized_alias": "same full name",
+        }]
+        indexes = {
+            "ATP": {"same full name": {"ATP-42"}},
+            "WTA": {"same full name": {"WTA-17"}},
+        }
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertEqual(resolved["ATP"], {"player-atp": "ATP-42"})
+        self.assertNotIn("player-atp", resolved["WTA"])
+
+    def test_archive_provider_tour_conflict_with_event_tour_fails_closed(self):
+        rows = [{
+            "canonical_player_id": "cross-tour-profile",
+            "archive_provider": "predyktor_archive:WTA",
+            "archive_player_id": "WTA-17",
+            "normalized_name": "same full name",
+            "normalized_alias": "same full name",
+            "model_tour": "ATP",
+        }]
+        indexes = {
+            "ATP": {"same full name": {"ATP-42"}},
+            "WTA": {"same full name": {"WTA-17"}},
+        }
+
+        resolved = build_canonical_archive_player_index_from_rows(rows, indexes)
+
+        self.assertNotIn("cross-tour-profile", resolved["ATP"])
+        self.assertNotIn("cross-tour-profile", resolved["WTA"])
+
     def test_legacy_unscoped_id_shared_by_tours_is_not_authoritative(self):
         rows = [{
             "canonical_player_id": "player-atp",
