@@ -568,7 +568,7 @@ export default {
           || !validString(body.archive_player_id, 80)
           || !validString(body.archive_name, 160)
           || !allowedSources.includes(String(body.source))
-          || !/^20\\d{2}$/.test(String(body.season || ""))
+          || !/^20\d{2}$/.test(String(body.season || ""))
           || !validString(body.source_file, 240)
           || (body.occurrences !== undefined && (!Number.isInteger(body.occurrences) || body.occurrences < 1))) {
           return errorResponse(request, env, 400, "invalid_archive_candidate", "Invalid archive search candidate");
