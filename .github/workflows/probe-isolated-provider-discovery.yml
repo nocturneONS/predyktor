@@ -1,0 +1,42 @@
+name: Probe isolated provider discovery
+
+on:
+  push:
+    branches: [staging/isolated-provider-workers]
+    paths:
+      - ".github/workflows/probe-isolated-provider-discovery.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-isolated-provider-probes
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - worker: predyktor-efortuna-ingest-staging
+            path: "/discover?time_filters=today,tomorrow&limit=12"
+            array_field: fixtures
+          - worker: predyktor-betclic-ingest-staging
+            path: "/discover?horizon_hours=168&page_offset=0"
+            array_field: events
+    steps:
+      - name: Probe read-only bookmaker discovery
+        env:
+          WORKER: ${{ matrix.worker }}
+          PATH_QUERY: ${{ matrix.path }}
+          ARRAY_FIELD: ${{ matrix.array_field }}
+        run: |
+          set -euo pipefail
+          URL="https://${WORKER}.psz3ola4.workers.dev${PATH_QUERY}"
+          echo "Checking $URL"
+          curl --retry 3 --retry-delay 3 --retry-all-errors -fsS "$URL" | tee /tmp/discovery.json
+          jq -e --arg field "$ARRAY_FIELD" '((.service | type == "string") or (.provider | type == "string")) and (.[$field] | type == "array")' /tmp/discovery.json
+          jq -c '{service,provider,mode,write_enabled,fixtures_discovered,discovered,eligible_singles,raw_match_count,source_total,pages,has_more,fixture_count:(.fixtures // .events | length)}' /tmp/discovery.json
