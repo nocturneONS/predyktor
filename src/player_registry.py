@@ -140,7 +140,7 @@ def upsert_player(
     provider = str(provider or "").strip().lower()
     if not display_name or not normalized or not provider:
         return None
-    archive_source = provider in ("predyktor_archive", "predyktor_archive:ATP", "predyktor_archive:WTA")
+    archive_source = provider in ("predyktor_archive", "predyktor_archive:atp", "predyktor_archive:wta")
     if allow_create is None:
         allow_create = archive_source
     if allow_create and not archive_source:
