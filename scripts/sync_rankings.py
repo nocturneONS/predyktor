@@ -240,7 +240,7 @@ def reconcile_to_neon(tour: str, ranking_date: str, rows: list[dict]) -> dict:
                     stats["ambiguous"] += 1
                 else:
                     stats["unmatched"] += 1
-        cur.execute("""
+            cur.execute("""
             INSERT INTO tennis_ranking_sync_runs
               (tour,ranking_date,parsed_count,matched_count,ambiguous_count,unmatched_count,source_url)
             VALUES (%s,%s::date,%s,%s,%s,%s,%s)
