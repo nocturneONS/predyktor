@@ -128,13 +128,16 @@ def completed_score(score: tuple[int, int] | None, best_of: int) -> bool:
 
 def fetch_text(url: str, *, origin: str | None = None) -> str:
     headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; PREDYKTOR-results/1.0)",
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
         "Accept": "application/json,text/html,application/xhtml+xml,*/*",
         "Accept-Language": "en-US,en;q=0.9",
     }
     if origin:
         headers["Origin"] = origin
         headers["Referer"] = origin + "/"
+    else:
+        headers["Referer"] = ATP_ROOT + "/"
+        headers["Sec-Fetch-Site"] = "same-origin"
     request = Request(url, headers=headers)
     try:
         with urlopen(request, timeout=25) as response:
@@ -544,6 +547,10 @@ def _apply_official_result(conn, prediction: dict, result: dict) -> str:
     status = "settled" if result_type == "regular" else "void" if result_type in ("walkover", "retirement") else "unresolved"
     score_a, score_b = oriented.get("set_score_a"), oriented.get("set_score_b")
     best_of = int(prediction.get("best_of") or 3)
+
+    if status == "settled" and oriented.get("winner_side") not in ("A", "B"):
+        _record_unresolved(conn, prediction, "official_winner_missing", [result])
+        return "unresolved"
 
     if status == "settled" and not completed_score(
         (score_a, score_b) if score_a is not None and score_b is not None else None,
