@@ -157,9 +157,12 @@ def _wta_name(match: dict, side: str) -> str:
 
 
 def fetch_wta_results(start_date: date, end_date: date) -> list[dict]:
+    # API timestamps and scheduled kickoff timestamps can fall on adjacent UTC/local dates.
+    query_start = start_date - timedelta(days=1)
+    query_end = end_date + timedelta(days=1)
     params = urlencode({
         "page": 0, "pageSize": 100, "excludeLevels": "ITF",
-        "from": start_date.isoformat(), "to": end_date.isoformat(),
+        "from": query_start.isoformat(), "to": query_end.isoformat(),
     })
     url = f"{WTA_API}/tennis/tournaments/?{params}"
     payload = json.loads(fetch_text(url, origin="https://www.wtatennis.com"))
@@ -169,7 +172,7 @@ def fetch_wta_results(start_date: date, end_date: date) -> list[dict]:
     for page in range(1, pages):
         page_params = urlencode({
             "page": page, "pageSize": 100, "excludeLevels": "ITF",
-            "from": start_date.isoformat(), "to": end_date.isoformat(),
+            "from": query_start.isoformat(), "to": query_end.isoformat(),
         })
         page_payload = json.loads(fetch_text(
             f"{WTA_API}/tennis/tournaments/?{page_params}",
@@ -488,7 +491,9 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
     a, b = normalize_name(prediction["player_a"]), normalize_name(prediction["player_b"])
     candidates = []
     for result in official_results:
-        if result["match_date"] != match_date:
+        # ATP archive dates are venue-local; WTA API timestamps are UTC. A
+        # one-day boundary tolerance is safe only with an exact two-player pair.
+        if abs((result["match_date"] - match_date).days) > 1:
             continue
         ra, rb = normalize_name(result["player_a"]), normalize_name(result["player_b"])
         if (a == ra and b == rb) or (a == rb and b == ra):
