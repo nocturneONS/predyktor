@@ -277,14 +277,69 @@ export default {
           if (error instanceof Error && error.message === "sync_lock_busy") return json({ provider: "betclic", skipped: "sync_lock_busy" }, 409);
           throw error;
         }
+        const verificationIds = results.map((item) => String(item.provider_event_id));
+        const verification = verificationIds.length
+          ? await client.query(
+              `SELECT p.provider_event_id,p.event_id,
+                      COUNT(DISTINCT m.id)::int AS markets,
+                      COUNT(DISTINCT m.id) FILTER (WHERE m.approved_market_kind IS NOT NULL)::int AS approved_markets,
+                      COUNT(DISTINCT m.id) FILTER (WHERE m.approved_market_kind IS NULL)::int AS unapproved_markets,
+                      COUNT(DISTINCT m.id) FILTER (WHERE m.specifiers ? 'line')::int AS line_markets,
+                      COUNT(DISTINCT o.id)::int AS outcomes,
+                      COUNT(DISTINCT o.id) FILTER (WHERE o.approved_selection)::int AS approved_outcomes,
+                      COUNT(DISTINCT o.id) FILTER (WHERE NOT o.approved_selection)::int AS unapproved_outcomes,
+                      COUNT(DISTINCT o.id) FILTER (WHERE o.odds IS NOT NULL)::int AS priced_outcomes,
+                      COUNT(DISTINCT h.id)::int AS odds_history_rows
+                 FROM tennis_event_provider_ids p
+                 LEFT JOIN tennis_event_markets m ON m.event_provider_id=p.id
+                 LEFT JOIN tennis_event_outcomes o ON o.market_id=m.id
+                 LEFT JOIN tennis_event_odds_history h ON h.outcome_id=o.id
+                WHERE p.provider='betclic' AND p.provider_event_id = ANY($1::text[])
+                GROUP BY p.provider_event_id,p.event_id`,
+              [verificationIds],
+            )
+          : { rows: [] };
+        const persistedById = new Map(verification.rows.map((row: Row) => [String(row.provider_event_id), row]));
+        const persistedVerification = results.map((item) => {
+          const persisted = persistedById.get(String(item.provider_event_id));
+          const markets = Number(persisted?.markets ?? 0);
+          const outcomes = Number(persisted?.outcomes ?? 0);
+          const matchesReportedCounts = Boolean(persisted)
+            && markets >= Number(item.markets_saved ?? 0)
+            && outcomes >= Number(item.outcomes_saved ?? 0);
+          return {
+            provider_event_id: String(item.provider_event_id),
+            found: Boolean(persisted),
+            markets,
+            approved_markets: Number(persisted?.approved_markets ?? 0),
+            unapproved_markets: Number(persisted?.unapproved_markets ?? 0),
+            line_markets: Number(persisted?.line_markets ?? 0),
+            outcomes,
+            approved_outcomes: Number(persisted?.approved_outcomes ?? 0),
+            unapproved_outcomes: Number(persisted?.unapproved_outcomes ?? 0),
+            priced_outcomes: Number(persisted?.priced_outcomes ?? 0),
+            odds_history_rows: Number(persisted?.odds_history_rows ?? 0),
+            matches_reported_counts: matchesReportedCounts,
+          };
+        });
+        const persistence_verified = results.length === eventIds.length
+          && persistedVerification.length === results.length
+          && persistedVerification.every((item) => item.matches_reported_counts);
         return json({
           provider: "betclic",
           events_saved: results.length,
           markets_saved: results.reduce((sum, item) => sum + Number(item.markets_saved || 0), 0),
+          approved_markets_saved: results.reduce((sum, item) => sum + Number(item.approved_markets_saved || 0), 0),
+          unapproved_markets_saved: results.reduce((sum, item) => sum + Number(item.unapproved_markets_saved || 0), 0),
+          line_markets_saved: results.reduce((sum, item) => sum + Number(item.line_markets_saved || 0), 0),
           outcomes_saved: results.reduce((sum, item) => sum + Number(item.outcomes_saved || 0), 0),
+          approved_outcomes_saved: results.reduce((sum, item) => sum + Number(item.approved_outcomes_saved || 0), 0),
+          unapproved_outcomes_saved: results.reduce((sum, item) => sum + Number(item.unapproved_outcomes_saved || 0), 0),
           odds_changed: results.reduce((sum, item) => sum + Number(item.odds_changed || 0), 0),
           market_fetch_errors: fetched.market_fetch_errors,
           market_diagnostics: mergeMarketCatalogueSummaries(results.map((item) => item.market_diagnostics)),
+          persistence_verified,
+          persisted_verification: persistedVerification,
           results,
           prediction_tables_touched: false,
         });
