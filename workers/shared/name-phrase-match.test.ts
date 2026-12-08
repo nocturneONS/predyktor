@@ -43,4 +43,13 @@ describe("strict date + two-player phrase identity evidence", () => {
     expect(participantPairMatchesByNamePhrases(incoming, first)).toBe(false);
     expect(participantPairMatchesByNamePhrases(incoming, second)).toBe(true);
   });
+
+  it("rejects generic bookmaker placeholders such as Typ A and Player B", () => {
+    expect(participantHasSharedNamePhrase("Typ A", "Typ Alpha")).toBe(false);
+    expect(participantHasSharedNamePhrase("Player B", "Player Brown")).toBe(false);
+    expect(participantPairMatchesByNamePhrases(
+      ["Typ A", "Player B"],
+      ["Typ Alpha", "Player Brown"],
+    )).toBe(false);
+  });
 });
