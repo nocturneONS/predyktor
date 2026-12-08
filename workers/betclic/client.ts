@@ -44,7 +44,7 @@ function requestHeaders(env: BetclicEnv): Headers {
     origin: "https://www.betclic.pl",
     referer: "https://www.betclic.pl/",
     "accept-language": "pl-PL",
-    appversion: env.BETCLIC_APP_VERSION || "10.8.1-0",
+    appversion: env.BETCLIC_APP_VERSION || "10.9.0-0",
     "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
     "cache-control": "no-cache",
     pragma: "no-cache",
@@ -144,6 +144,7 @@ async function getMatchesPage(env: BetclicEnv, offset: number): Promise<{ matche
   const locale = env.BETCLIC_LOCALE || "pl";
   const payload = new Uint8Array([
     ...encodeFieldString(1, "tennis"),
+    ...encodeFieldString(2, "ten_rsm"),
     ...encodeFieldString(3, locale),
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []),
     ...encodeFieldVarint(5, PAGE_SIZE),
