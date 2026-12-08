@@ -404,7 +404,7 @@ export default {
         return json(request, env, { reviews: rows });
       }
 
-      const rankingDecision = url.pathname.match(/^\\/admin\\/ranking-review\\/(\\d+)\\/decision$/);
+      const rankingDecision = url.pathname.match(/^\/admin\/ranking-review\/(\d+)\/decision$/);
       if (rankingDecision && request.method === "POST") {
         const reviewId = Number(rankingDecision[1]);
         const body = await readJson(request);
