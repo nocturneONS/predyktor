@@ -327,7 +327,6 @@ def process_zeus_strategy(conn) -> dict:
                    LEFT JOIN tennis_event_odds_first_update f ON f.outcome_id=o.id
                    WHERE ep.event_id=%s::uuid
                      AND m.approved_market_kind IN ('match_winner','correct_score')
-                     AND o.approved_selection=true
                    ORDER BY ep.provider,m.id,o.id""",
                 (prediction["canonical_event_id"],),
             )
