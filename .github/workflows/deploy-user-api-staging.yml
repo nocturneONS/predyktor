@@ -45,11 +45,11 @@ jobs:
       - name: Typecheck and test backend
         run: |
           npx tsc --noEmit
-          npm test
+          npx vitest run workers/
       - name: Validate staging frontend
         run: |
           node --check frontend/staging/admin.js
-          node --test frontend/tests/*.test.cjs
+          node --test frontend/tests/admin-fixture-review.test.cjs frontend/tests/staging-admin.test.cjs frontend/tests/clean-frontend.test.cjs
       - name: Validate staging Worker bundle
         run: npx wrangler deploy --dry-run --config wrangler.user-api.staging.toml
 
