@@ -1,7 +1,7 @@
 import { Client } from "pg";
 import { selectUniqueCanonicalEventId } from "./mapping";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
-import { resolveOrCreateCanonicalEvent } from "../shared/canonical-event-db";
+import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 // Shared market catalogue recognizes Polish winner labels even when Betfan appends its numeric game type.
 import { classifyApprovedMarket, emptyMarketCatalogueSummary, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
 
@@ -428,27 +428,35 @@ async function persistCatalog(env: Env, rows: any[]) {
             }
           }
 
-          // Link BETFAN to the shared canonical event registry. This provider is
-          // lookup-only: it may reuse an existing event (including safe one-player
-          // inference), but must never create a new canonical event or player.
+          // BETFAN is lookup-only. Prefer the strict two-name/date match against
+          // the STS-seeded registry before attempting any player-level resolution.
           const names = Array.isArray(row.names) ? row.names.map((name: unknown) => String(name ?? "").trim()) : [];
           if (names.length === 2 && row.start instanceof Date && !Number.isNaN(row.start.getTime())) {
             try {
-              const playerA = await tryResolveCanonicalPlayer(client, {
-                name: names[0], provider: "betfan", createIfMissing: false,
-                sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
+              const contextual = await resolveCanonicalEventByParticipantNames(client, {
+                provider: "betfan",
+                providerEventId: String(row.eventId),
+                participantNames: [names[0], names[1]],
+                scheduledAt: row.start,
+                tournamentName: null,
+                competitionLabel: null,
               });
-              const playerB = await tryResolveCanonicalPlayer(client, {
-                name: names[1], provider: "betfan", createIfMissing: false,
-                sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
-              });
-              if (!playerA && !playerB) {
-                stats.canonical_events_unmatched++;
-              } else if (playerA && playerB && playerA === playerB) {
-                stats.canonical_events_unmatched++;
-              } else {
+              let resolved = contextual;
+              if (!resolved) {
+                const playerA = await tryResolveCanonicalPlayer(client, {
+                  name: names[0], provider: "betfan", createIfMissing: false,
+                  sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
+                });
+                const playerB = await tryResolveCanonicalPlayer(client, {
+                  name: names[1], provider: "betfan", createIfMissing: false,
+                  sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
+                });
+                if ((!playerA && !playerB) || (playerA && playerB && playerA === playerB)) {
+                  stats.canonical_events_unmatched++;
+                  continue;
+                }
                 const categoryLabel = CATEGORIES.find((item) => item.id === Number(row.categoryId))?.name ?? null;
-                const resolved = await resolveOrCreateCanonicalEvent(client, {
+                resolved = await resolveOrCreateCanonicalEvent(client, {
                   provider: "betfan",
                   providerEventId: String(row.eventId),
                   playerIds: [playerA, playerB],
@@ -462,20 +470,20 @@ async function persistCatalog(env: Env, rows: any[]) {
                   },
                   allowCreate: false,
                 });
-                const linked = await client.query(
-                  `INSERT INTO tennis_event_provider_ids
-                   (event_id,provider,provider_event_id,provider_category_id,mapping_method,confidence,is_verified,raw_payload,first_seen_at,last_seen_at)
-                   VALUES($1,'betfan',$2,$3,$4,0.900,FALSE,$5::jsonb,now(),now())
-                   ON CONFLICT(provider,provider_event_id) DO UPDATE
-                     SET last_seen_at=now()
-                     WHERE tennis_event_provider_ids.event_id=EXCLUDED.event_id
-                   RETURNING event_id`,
-                  [resolved.eventId, String(row.eventId), String(row.categoryId), resolved.method,
-                    JSON.stringify({ event_name: row.event?.eventName ?? names.join(" - "), tournament: row.tournament ?? row.location ?? null })],
-                );
-                if (linked.rowCount === 1) stats.canonical_events_matched++;
-                else stats.canonical_mapping_conflicts++;
               }
+              const linked = await client.query(
+                `INSERT INTO tennis_event_provider_ids
+                 (event_id,provider,provider_event_id,provider_category_id,mapping_method,confidence,is_verified,raw_payload,first_seen_at,last_seen_at)
+                 VALUES($1,'betfan',$2,$3,$4,0.900,FALSE,$5::jsonb,now(),now())
+                 ON CONFLICT(provider,provider_event_id) DO UPDATE
+                   SET last_seen_at=now()
+                   WHERE tennis_event_provider_ids.event_id=EXCLUDED.event_id
+                 RETURNING event_id`,
+                [resolved.eventId, String(row.eventId), String(row.categoryId), resolved.method,
+                  JSON.stringify({ event_name: row.event?.eventName ?? names.join(" - "), tournament: row.tournament ?? row.location ?? null })],
+              );
+              if (linked.rowCount === 1) stats.canonical_events_matched++;
+              else stats.canonical_mapping_conflicts++;
             } catch (identityError) {
               const message = identityError instanceof Error ? identityError.message : String(identityError);
               if (message.includes("canonical_event_ambiguous")) stats.canonical_events_ambiguous++;
