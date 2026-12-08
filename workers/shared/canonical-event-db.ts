@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { identityTokenCompatible, normalizeIdentityText, splitPlayerName, tournamentCompatible } from "./event-identity";
+import { identityTokenCompatible, normalizeIdentityText, playerNameCompatible, splitPlayerName, tournamentCompatible } from "./event-identity";
 
 type Row = Record<string, any>;
 function utcDateOrdinal(value: string | Date): number {
@@ -15,12 +15,11 @@ function utcDateOrdinal(value: string | Date): number {
  * This is only used for a complete two-player fixture with date/tournament
  * context and a unique event corroborated by another bookmaker.
  */
-function participantSurnameAnchorMatches(observed: string, canonical: string): boolean {
-  const source = splitPlayerName(observed);
-  const target = splitPlayerName(canonical);
-  if (!source.fullTokens.length || !target.fullTokens.length) return false;
-  const targetTokens = new Set(target.surnameCandidates);
-  return source.surnameCandidates.some(token => [...targetTokens].some(candidate => identityTokenCompatible(token, candidate)));
+function participantNameMatches(observed: string, canonical: string): boolean {
+  // Require the complete name evidence, including initials, rather than a
+  // surname-only anchor. Common surnames can occur in multiple same-day
+  // fixtures in one tournament; surname-only matching creates false ambiguity.
+  return normalizeIdentityText(observed) === normalizeIdentityText(canonical) || playerNameCompatible(observed, canonical);
 }
 
 /**
@@ -77,10 +76,10 @@ export async function resolveCanonicalEventByParticipantNames(
     // Both participants must independently match by surname. Given names and
     // initials may differ. Date and tournament are checked separately; clock
     // time and category labels do not participate in identity matching.
-    const direct = participantSurnameAnchorMatches(observedA, String(row.player_a_name)) &&
-      participantSurnameAnchorMatches(observedB, String(row.player_b_name));
-    const reversed = participantSurnameAnchorMatches(observedA, String(row.player_b_name)) &&
-      participantSurnameAnchorMatches(observedB, String(row.player_a_name));
+    const direct = participantNameMatches(observedA, String(row.player_a_name)) &&
+      participantNameMatches(observedB, String(row.player_b_name));
+    const reversed = participantNameMatches(observedA, String(row.player_b_name)) &&
+      participantNameMatches(observedB, String(row.player_a_name));
     return direct || reversed;
   });
   if (!viable.length) return null;
@@ -115,7 +114,7 @@ export async function resolveCanonicalEventByParticipantNames(
     const current = existing.rows[0];
     if (String(current.id) !== targetEventId) {
       const matchesExistingName = (observed: string, existingName: string) =>
-        participantSurnameAnchorMatches(observed, existingName);
+        participantNameMatches(observed, existingName);
       const oldPairMatches =
         (matchesExistingName(observedA, String(current.player_a_name)) && matchesExistingName(observedB, String(current.player_b_name))) ||
         (matchesExistingName(observedA, String(current.player_b_name)) && matchesExistingName(observedB, String(current.player_a_name)));
