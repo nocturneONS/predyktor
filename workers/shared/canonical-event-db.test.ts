@@ -72,10 +72,10 @@ describe("canonical event database resolver", () => {
     });
   });
 
-  it("matches each player by an exact surname token even when given-name initials differ", async () => {
+  it("matches each player by surname and compatible given-name initials", async () => {
     const cases = [
-      { observed: ["Heck X.", "Pieleanu A.B."], canonical: ["Hunter Heck", "Rares Teodor Pieleanu"] },
-      { observed: ["Rejchtman Vinciguerra Q.", "Friberg Z."], canonical: ["William Rejchtman Vinciguerra", "Karl Friberg"] },
+      { observed: ["Heck H.", "Pieleanu R.T."], canonical: ["Hunter Heck", "Rares Teodor Pieleanu"] },
+      { observed: ["Rejchtman Vinciguerra W.", "Friberg K."], canonical: ["William Rejchtman Vinciguerra", "Karl Friberg"] },
     ] as const;
     for (const [index, example] of cases.entries()) {
       const { client } = mockClient((sql) => {
@@ -98,6 +98,28 @@ describe("canonical event database resolver", () => {
       });
       expect(result?.eventId).toBe(`surname-event-${index}`);
     }
+  });
+
+  it("does not match a common surname when the provider initials contradict the canonical name", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "wrong-initial-event", player_a_id: "player-a", player_b_id: "player-b",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "Copenhagen Challenger", competition_label: "CHALLENGER",
+          player_a_name: "Hunter Heck", player_b_name: "Karl Friberg",
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna", providerEventId: "ufo:mtch:wrong-initial",
+      participantNames: ["Heck X.", "Friberg K."],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      tournamentName: "Copenhagen Challenger",
+      competitionLabel: "ATP Challenger",
+    });
+    expect(result).toBeNull();
   });
 
   it("relinks a provider-only abbreviated fixture on the same local date even when clock times differ by more than four hours", async () => {
