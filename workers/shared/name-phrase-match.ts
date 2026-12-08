@@ -12,13 +12,16 @@ function phraseKeys(value: unknown): Set<string> {
     .replace(/[øØ]/g, "o").replace(/[łŁ]/g, "l").replace(/[đĐ]/g, "d")
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const tokens: string[] = [];
+  // Generic bookmaker placeholders are not player-name evidence. In
+  // particular, "Typ A" / "Player B" must never match on "typ" or "player".
+  const nonNameTokens = new Set(["typ", "type", "player", "zawodnik", "zawodniczka", "winner", "loser"]);
   for (const match of normalized.matchAll(/[a-z]+(?:-[a-z]+)*/g)) {
     const token = match[0];
     const end = (match.index ?? 0) + token.length;
     // A dot immediately after a token marks an abbreviation (e.g. "Alc.",
     // "C.", or "G."); it must never be treated as a full-word phrase.
     if (normalized[end] === ".") continue;
-    if (token.replace(/-/g, "").length > 1) tokens.push(token);
+    if (token.replace(/-/g, "").length > 1 && !nonNameTokens.has(token)) tokens.push(token);
   }
   const keys = new Set(tokens);
   for (let index = 0; index < tokens.length - 1; index++) {
