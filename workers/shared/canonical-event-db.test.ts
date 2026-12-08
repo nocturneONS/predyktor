@@ -715,4 +715,40 @@ describe("canonical event database resolver", () => {
     });
     expect(result).toBeNull();
   });
+
+  it("persists an unresolved provider fixture with both participants and context for admin review", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "sts-test-provider",
+      providerEventId: "fixture-unresolved-42",
+      participantNames: ["Unknown Player Alpha", "Unknown Player Beta"],
+      scheduledAt: new Date("2026-12-08T12:00:00.000Z"),
+      tournamentName: "ATP Challenger Example",
+      competitionLabel: "ATP Challenger",
+      fixtureName: "Unknown Player Alpha vs Unknown Player Beta",
+      sourcePayload: { fixture_name: "Unknown Player Alpha vs Unknown Player Beta", source_fixture_id: 42 },
+    });
+
+    expect(result).toBeNull();
+    const insert = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_reviews"));
+    expect(insert).toBeDefined();
+    expect(insert?.sql).toContain("WHERE admin_event_match_reviews.status IN ('pending','deferred')");
+    const observed = JSON.parse(String(insert?.values?.[2]));
+    expect(observed).toMatchObject({
+      fixture_name: "Unknown Player Alpha vs Unknown Player Beta",
+      participant_a_name: "Unknown Player Alpha",
+      participant_b_name: "Unknown Player Beta",
+      tournament_name: "ATP Challenger Example",
+      competition_label: "ATP Challenger",
+      reason: "no_corroborated_event_candidates",
+      source_fixture_id: 42,
+    });
+    expect(JSON.parse(String(insert?.values?.[3]))).toEqual([]);
+  });
 });
