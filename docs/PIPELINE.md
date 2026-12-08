@@ -42,7 +42,7 @@ Oba outcome'y muszą być zatwierdzone, dostępne i mieć zapisany pierwszy snap
 - STS jest pierwszym dostawcą w każdym cyklu orkiestratora. Jego pełne nazwy zawodników tworzą/aktualizują kanoniczne rekordy `tennis_players` i nazwy referencyjne meczów w `tennis_events`.
 - Dostawcy są wykonywani sekwencyjnie: STS → eFortuna → LVBet → Superbet → BETFAN → Betclic. Następny provider startuje dopiero po zakończeniu poprzedniego Workera.
 - Dopasowanie meczu wymaga tej samej daty kalendarzowej w strefie `Europe/Warsaw` oraz co najmniej jednej wspólnej pełnej frazy w nazwie każdego z dwóch zawodników.
-- Fraza musi zawierać co najmniej dwa znaki alfanumeryczne. Jednoliterowe inicjały (np. `C.`, `H.`) nie są dowodem dopasowania. Wielkość liter, diakrytyki i interpunkcja separatorów są normalizowane.
+- Fraza musi być pełnym słowem zawierającym co najmniej dwie litery; słowo zakończone kropką traktujemy jako skrót i odrzucamy (np. `C.`, `H.`, `Alc.`). Wielkość liter, diakrytyki i interpunkcja separatorów są normalizowane.
 - Myślnik wewnątrz podwójnego nazwiska jest dozwolony: `Moutet-Carreno` może odpowiadać `Moutet Carreno`.
 - Kolejność zawodników nie ma znaczenia. Obie nazwy muszą niezależnie pasować do dwóch różnych zawodników tego samego meczu.
 - Nie wymagamy zgodności godziny rozpoczęcia ani nazwy turnieju. Te pola nie są kryteriami tożsamości meczu.
