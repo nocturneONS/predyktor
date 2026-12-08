@@ -813,4 +813,41 @@ describe("canonical event database resolver", () => {
       competitionLabel: "ATP Challenger",
     })).rejects.toThrow("admin_manual_identity_mapping_conflict");
   });
+
+  it("sends a name-matched fixture to review when meaningful tournament context conflicts", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "wrong-tournament-event",
+          player_a_id: "canonical-alcaraz",
+          player_b_id: "canonical-hurkacz",
+          scheduled_at: new Date("2026-12-08T10:00:00.000Z"),
+          tournament_name: "Australian Open",
+          competition_label: "ATP",
+          player_a_name: "Carlos Alcaraz",
+          player_b_name: "Hubert Hurkacz",
+          player_a_aliases: [],
+          player_b_aliases: [],
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "betclic",
+      providerEventId: "fixture-wrong-tournament",
+      participantNames: ["Carlos Alcaraz", "Hubert Hurkacz"],
+      scheduledAt: new Date("2026-12-08T10:00:00.000Z"),
+      tournamentName: "Roland Garros",
+      competitionLabel: "ATP",
+    });
+
+    expect(result).toBeNull();
+    const insert = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_reviews"));
+    expect(insert).toBeDefined();
+    const observed = JSON.parse(String(insert?.values?.[2]));
+    expect(observed.reason).toBe("tournament_context_mismatch");
+    expect(JSON.parse(String(insert?.values?.[3]))).toEqual(["wrong-tournament-event"]);
+  });
 });
