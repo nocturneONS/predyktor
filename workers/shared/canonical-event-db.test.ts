@@ -37,7 +37,7 @@ const candidate = {
 };
 
 describe("canonical event database resolver", () => {
-  it("resolves abbreviated surname-first participants by local date, tournament and both surnames regardless of clock time", async () => {
+  it("resolves abbreviated surname-first participants by Warsaw date and both full-word phrases regardless of clock time", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
@@ -61,8 +61,8 @@ describe("canonical event database resolver", () => {
       competitionLabel: "atp-challenger",
     });
     const candidateQuery = calls.find(({ sql }) => sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))?.sql ?? "";
-    expect(candidateQuery).toContain("(e.scheduled_at AT TIME ZONE 'UTC')::date");
-    expect(candidateQuery).toContain("($1::timestamptz AT TIME ZONE 'UTC')::date");
+    expect(candidateQuery).toContain("(e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date");
+    expect(candidateQuery).toContain("($1::timestamptz AT TIME ZONE 'Europe/Warsaw')::date");
     expect(candidateQuery).not.toContain("interval '4 hours'");
     expect(candidateQuery).not.toContain("scheduled_at BETWEEN");
     expect(result).toEqual({
@@ -100,7 +100,7 @@ describe("canonical event database resolver", () => {
     }
   });
 
-  it("does not match a common surname when the provider initials contradict the canonical name", async () => {
+  it("ignores initials when both participants share a complete name phrase", async () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
@@ -119,7 +119,7 @@ describe("canonical event database resolver", () => {
       tournamentName: "Copenhagen Challenger",
       competitionLabel: "ATP Challenger",
     });
-    expect(result).toBeNull();
+    expect(result).toMatchObject({ eventId: "wrong-initial-event", playerIds: ["player-a", "player-b"] });
   });
 
   it("relinks a provider-only abbreviated fixture on the same local date even when clock times differ by more than four hours", async () => {
@@ -300,7 +300,7 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
   });
 
-  it("uses the same UTC calendar date for two-player and one-player lookups", async () => {
+  it("uses Warsaw date for name-pair matching and UTC date for player-ID fallback", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
       if (sql.includes("FROM tennis_events")) return { rows: [candidate], rowCount: 1 };
@@ -312,8 +312,9 @@ describe("canonical event database resolver", () => {
 
     const eventQueries = calls.filter(({ sql }) => sql.includes("FROM tennis_events"));
     expect(eventQueries).toHaveLength(3);
+    expect(eventQueries.filter(({ sql }) => sql.includes("scheduled_at AT TIME ZONE 'Europe/Warsaw'"))).toHaveLength(1);
+    expect(eventQueries.filter(({ sql }) => sql.includes("scheduled_at AT TIME ZONE 'UTC'"))).toHaveLength(2);
     for (const { sql } of eventQueries) {
-      expect(sql).toContain("scheduled_at AT TIME ZONE 'UTC'");
       expect(sql).not.toContain("BETWEEN");
       expect(sql).not.toContain("interval");
     }
@@ -534,7 +535,7 @@ describe("canonical event database resolver", () => {
     });
     expect(calls.some(({ sql }) => sql.includes("sportradarIds"))).toBe(true);
     const lookup = calls.find(({ sql }) => sql.includes("raw_payload->>'betradar_id'"))?.sql ?? "";
-    expect(lookup).toContain("(e.scheduled_at AT TIME ZONE 'UTC')::date");
+    expect(lookup).toContain("(e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date");
     expect(lookup).toContain("($3::timestamptz AT TIME ZONE 'UTC')::date");
     expect(lookup).not.toContain("Europe/Warsaw");
     expect(lookup).not.toContain("interval");
