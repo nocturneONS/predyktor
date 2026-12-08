@@ -51,6 +51,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     scheduledAt,
     tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
     competitionLabel: fixture.categorySeoName ?? fixture.categoryName ?? null,
+    sourcePayload: fixture,
   });
   if (!contextualEvent) {
     throw new Error("canonical_event_pair_phrase_not_found: eFortuna fixture does not match one STS event by date and both player phrases");
