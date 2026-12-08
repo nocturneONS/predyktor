@@ -45,3 +45,10 @@ def test_reverse_orientation_maps_provider_names_to_the_correct_selected_players
     assert "(v_observed_b_player_id,v_name_b,p_normalized_player_b_name)" in MIGRATION
     assert "'participant_a_player_id',v_observed_a_player_id" in MIGRATION
     assert "'participant_b_player_id',v_observed_b_player_id" in MIGRATION
+
+
+
+def test_candidate_event_id_does_not_bypass_tournament_compatibility():
+    assert "OR v_review.candidate_event_ids @> to_jsonb(ARRAY[e.id::text])" in MIGRATION
+    assert "AND (\n      v_tournament IS NULL" in MIGRATION
+    assert "canonical_event_pair_not_unique_for_date_and_tournament" in MIGRATION
