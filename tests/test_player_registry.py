@@ -75,6 +75,24 @@ class PlayerRegistryParserTests(unittest.TestCase):
         self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
         self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls))
 
+    def test_bookmaker_provider_cannot_opt_in_to_canonical_profile_creation(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+
+            def execute(self, sql, params=None):
+                self.calls.append((sql, params or ()))
+
+        cur = Cursor()
+        with self.assertRaisesRegex(ValueError, "Only historical archive sources"):
+            upsert_player(
+                cur, "Unknown Bookmaker Player",
+                provider="betfan", allow_create=True,
+            )
+        self.assertEqual(cur.calls, [])
+
     def test_bookmaker_participant_registration_never_creates_players(self):
         from src.player_registry import register_event_players
 
