@@ -61,7 +61,7 @@ def parse_atp(text: str) -> tuple[str, list[dict]]:
     if not date_match:
         date_match = re.search(r"Rankings Date:\s*\n\s*([A-Za-z]{3}\s+\d{1,2},\s+\d{4})", text)
     if not date_match:
-        raise ValueError("ATP ranking date not found")
+        raise ValueError(f"ATP ranking date not found; extracted PDF text starts with {text[:800]!r}")
     ranking_date = datetime.strptime(date_match.group(1), "%b %d, %Y").date().isoformat()
     rows = []
     pattern = re.compile(r"^\s*(\d{1,4})\s+(.+?)\s+(?:\(([A-Z]{3})\)\s+)?(\d{1,6})\s+", re.M)
