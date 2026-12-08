@@ -1,6 +1,7 @@
 import unittest
 
 from src.pipeline import (
+    build_canonical_archive_player_index,
     build_canonical_archive_player_index_from_rows,
     resolve_player,
 )
@@ -139,6 +140,55 @@ class CanonicalArchivePlayerResolutionTests(unittest.TestCase):
 
         self.assertNotIn("cross-tour-profile", resolved["ATP"])
         self.assertNotIn("cross-tour-profile", resolved["WTA"])
+
+    def test_database_bridge_reads_namespaced_archive_ids_and_event_tour(self):
+        class FakeCursor:
+            def __init__(self):
+                self.calls = 0
+                self.queries = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, sql):
+                self.calls += 1
+                self.queries.append(sql)
+
+            def fetchall(self):
+                if self.calls == 1:
+                    return [{
+                        "canonical_player_id": "player-atp",
+                        "archive_provider": "predyktor_archive:ATP",
+                        "archive_player_id": "SHARED-42",
+                        "normalized_name": "same full name",
+                        "normalized_alias": "same full name",
+                        "model_tour": "ATP",
+                    }]
+                return []
+
+        class FakeConnection:
+            def __init__(self):
+                self.fake_cursor = FakeCursor()
+
+            def cursor(self):
+                return self.fake_cursor
+
+        conn = FakeConnection()
+        indexes = {
+            "ATP": {"same full name": {"SHARED-42"}},
+            "WTA": {"same full name": {"SHARED-42"}},
+        }
+
+        resolved = build_canonical_archive_player_index(conn, indexes)
+
+        self.assertEqual(resolved["ATP"], {"player-atp": "SHARED-42"})
+        self.assertNotIn("player-atp", resolved["WTA"])
+        self.assertIn("pi.provider LIKE 'predyktor_archive:%'", conn.fake_cursor.queries[0])
+        self.assertIn("AS model_tour", conn.fake_cursor.queries[0])
+        self.assertIn("p.merged_into_player_id IS NULL", conn.fake_cursor.queries[0])
 
     def test_direct_archive_id_outside_tour_can_fall_back_to_unique_alias(self):
         rows = [{
