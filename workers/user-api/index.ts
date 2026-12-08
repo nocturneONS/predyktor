@@ -1,10 +1,13 @@
 import { neon } from "@neondatabase/serverless";
+import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 
 interface Env {
   NEON_DATABASE_URL?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   ALLOWED_ORIGINS?: string;
+  PUBLIC_API_URL?: string;
+  PUBLIC_SNAPSHOTS?: R2Bucket;
 }
 
 interface AuthUser {
@@ -160,6 +163,19 @@ export default {
 
       if (isAdminRoute && profile.role !== "admin") {
         return errorResponse(request, env, 403, "admin_required", "Administrator access required");
+      }
+
+      if (url.pathname === "/admin/snapshot/publish" && request.method === "POST") {
+        if (!env.PUBLIC_API_URL || !env.PUBLIC_SNAPSHOTS) {
+          return errorResponse(request, env, 503, "snapshot_publish_not_configured", "Public snapshot storage is not configured");
+        }
+        const runKey = `admin-${Date.now()}`;
+        const snapshot = await publishOddsSnapshot({
+          bucket: env.PUBLIC_SNAPSHOTS,
+          apiBaseUrl: env.PUBLIC_API_URL,
+          runKey,
+        });
+        return json(request, env, { published: true, snapshot });
       }
 
       if (url.pathname === "/admin/overview" && request.method === "GET") {
