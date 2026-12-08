@@ -4,15 +4,21 @@ ALTER TABLE tennis_players
     ADD COLUMN IF NOT EXISTS previous_ranking INTEGER,
     ADD COLUMN IF NOT EXISTS ranking_tour TEXT;
 
-ALTER TABLE tennis_players
-    ADD CONSTRAINT tennis_players_active_ranking_positive
-      CHECK (active_ranking IS NULL OR active_ranking > 0) NOT VALID;
-ALTER TABLE tennis_players
-    ADD CONSTRAINT tennis_players_previous_ranking_positive
-      CHECK (previous_ranking IS NULL OR previous_ranking > 0) NOT VALID;
-ALTER TABLE tennis_players
-    ADD CONSTRAINT tennis_players_ranking_tour_valid
-      CHECK (ranking_tour IS NULL OR ranking_tour IN ('ATP','WTA')) NOT VALID;
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='tennis_players_active_ranking_positive') THEN
+        ALTER TABLE tennis_players ADD CONSTRAINT tennis_players_active_ranking_positive
+          CHECK (active_ranking IS NULL OR active_ranking > 0) NOT VALID;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='tennis_players_previous_ranking_positive') THEN
+        ALTER TABLE tennis_players ADD CONSTRAINT tennis_players_previous_ranking_positive
+          CHECK (previous_ranking IS NULL OR previous_ranking > 0) NOT VALID;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='tennis_players_ranking_tour_valid') THEN
+        ALTER TABLE tennis_players ADD CONSTRAINT tennis_players_ranking_tour_valid
+          CHECK (ranking_tour IS NULL OR ranking_tour IN ('ATP','WTA')) NOT VALID;
+    END IF;
+END $;
 
 CREATE INDEX IF NOT EXISTS tennis_players_active_ranking_idx
     ON tennis_players(ranking_tour, active_ranking)
