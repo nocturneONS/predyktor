@@ -164,13 +164,14 @@ def upsert_player(
             """SELECT p.id
                    FROM tennis_players p
                   WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+                    AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))
                     AND ARRAY(
                       SELECT token
                         FROM unnest(string_to_array(p.normalized_name, ' ')) AS t(token)
                        ORDER BY token
                     ) = %s::text[]
                   ORDER BY p.created_at, p.id""",
-            (list(signature),),
+            (not allow_create, list(signature)),
         )
         exact_token_ids = sorted({str(row["id"]) for row in cur.fetchall()})
         if len(exact_token_ids) > 1:
@@ -215,14 +216,16 @@ def upsert_player(
 
     existing_id = None
     stale_existing_id = None
-    if provider_player_id:
+    has_initial_token = any(len(part) == 1 for part in normalized.split())
+    if provider_player_id and not has_initial_token:
         cur.execute(
             """SELECT pi.player_id, p.normalized_name,
                       to_jsonb(p)->>'merged_into_player_id' AS merged_into_player_id
                FROM tennis_player_provider_ids pi
                JOIN tennis_players p ON p.id=pi.player_id
-               WHERE pi.provider=%s AND pi.provider_player_id=%s""",
-            (provider, str(provider_player_id)),
+               WHERE pi.provider=%s AND pi.provider_player_id=%s
+                 AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))""",
+            (provider, str(provider_player_id), allow_create),
         )
         row = cur.fetchone()
         if row:
@@ -267,7 +270,7 @@ def upsert_player(
     player_id = existing_id or auto_merged_id
     initial_key = _initial_surname_key(display_name)
     if not player_id and initial_key:
-        candidates = _initial_surname_candidates(cur, display_name)
+        candidates = _initial_surname_candidates(cur, display_name, archive_only=not allow_create)
         # Initial/surname evidence is candidate generation only. Even a single
         # result is not sufficient to auto-assign a canonical identity.
 
