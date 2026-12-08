@@ -26,7 +26,7 @@ on:
       - "tests/test_player_registry.py"
       - "tests/test_player_registry_backfill_dry_run.py"
       - "tests/test_archive_player_resolution.py"
-            tests/test_admin_event_match_review_sql.py \
+      - "tests/test_admin_event_match_review_sql.py"
       - "tests/test_prediction_archive_identity_review.py"
       - "tests/test_neon_events.py"
       - ".github/workflows/player-registry-tests.yml"
@@ -86,7 +86,7 @@ jobs:
             tests/test_neon_events.py \
             tests/test_player_registry_backfill_dry_run.py \
             tests/test_archive_player_resolution.py \
-            tests/test_admin_event_match_review_sql.py \\
+            tests/test_admin_event_match_review_sql.py \
             tests/test_prediction_archive_identity_review.py
 
       - name: Validate admin identity resolution safeguards
