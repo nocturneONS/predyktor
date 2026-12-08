@@ -76,6 +76,25 @@ class ZeusStrategyRulesTest(unittest.TestCase):
         self.assertEqual(result["decision_reason"], "market_favorite_default")
         self.assertEqual(result["underdog_drop_count"], 2)
 
+    def test_exact_five_percent_drop_counts_as_a_confirmed_drop(self):
+        rows = market_rows(drop_providers=3)
+        rows[0]["first_update_odds"] = 2.09
+        result = evaluate_zeus_decision(prediction(), rows)
+        self.assertEqual(result["underdog_drop_count"], 3)
+        self.assertEqual(result["selected_side"], "A")
+
+    def test_duplicate_winner_markets_do_not_double_count_a_bookmaker(self):
+        rows = market_rows(drop_providers=4)
+        duplicates = []
+        for row in rows[:2]:
+            duplicate = dict(row)
+            duplicate["market_id"] = 999
+            duplicate["outcome_id"] += 10000
+            duplicates.append(duplicate)
+        result = evaluate_zeus_decision(prediction(), rows + duplicates)
+        self.assertEqual(result["underdog_drop_count"], 4)
+        self.assertEqual(result["available_bookmakers"], 4)
+
     def test_waits_until_every_available_bookmaker_has_first_refresh(self):
         result = evaluate_zeus_decision(prediction(), market_rows(drop_providers=3, missing_refresh=True))
         self.assertEqual(result["status"], "waiting")
