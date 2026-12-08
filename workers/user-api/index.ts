@@ -571,7 +571,8 @@ export default {
         const seasons = Array.isArray(body?.seasons) ? body.seasons.map(String).slice(0,12) : [];
         const archiveKeys = Array.isArray(body?.archive_identity_keys) ? body.archive_identity_keys.map(String).slice(0,12) : [];
         if (!body || Object.keys(body).some((key) => !["source","tour","archive_player_id","archive_name","season","seasons","archive_identity_keys","occurrences"].includes(key))
-          || !expectedTour || body.tour !== expectedTour
+          || !expectedTour || !["ATP","WTA","CHALLENGER"].includes(String(body.tour))
+          || (body.tour !== expectedTour && !(source === "Challanger" && body.tour === "CHALLENGER"))
           || !validString(archiveId,80) || !validString(archiveName,160)
           || !/^\\d{4}$/.test(season) || !seasons.includes(season)
           || !archiveKeys.length || archiveKeys.some((key) => !key.startsWith(source + ":") || !key.endsWith(":" + archiveId))
@@ -587,14 +588,15 @@ export default {
               'archive_player_id',${archiveId},
               'archive_names',jsonb_build_array(${archiveName}),
               'source',${source},
-              'tour',${expectedTour},
+              'tour',${body.tour},
+              'archive_tour',${expectedTour},
               'season',${season},
               'seasons',${seasonsJson}::jsonb,
               'archive_identity_keys',${keysJson}::jsonb,
               'occurrences',${Number(body.occurrences)},
               'manual',true
             )),updated_at=now()
-            WHERE r.id=${reviewId} AND r.status='pending' AND r.tour=${expectedTour}
+            WHERE r.id=${reviewId} AND r.status='pending' AND r.tour=${body.tour}
               AND NOT EXISTS (
                 SELECT 1 FROM jsonb_array_elements(r.candidate_archive_ids) existing
                 WHERE existing->>'archive_player_id'=${archiveId}
@@ -604,7 +606,7 @@ export default {
             INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
             SELECT ${user.id}::uuid,'add_manual_archive_candidate','prediction_archive_identity_review',${String(reviewId)},
               jsonb_build_object('archive_player_id',${archiveId},'archive_name',${archiveName},
-                'source',${source},'season',${season},'archive_identity_keys',${keysJson}::jsonb),
+                'source',${source},'tour',${body.tour},'season',${season},'archive_identity_keys',${keysJson}::jsonb),
               'Manual candidate selected from compact CSV archive search index'
             FROM changed RETURNING id
           )
@@ -650,21 +652,23 @@ export default {
             SELECT * FROM prediction_archive_identity_reviews
             WHERE id=${reviewId} AND status='pending' FOR UPDATE
           ), candidate AS MATERIALIZED (
-            SELECT r.player_id,r.observed_name,r.tour,c->>'source' AS archive_source,
-                   c->'seasons' AS archive_seasons,c->'archive_identity_keys' AS archive_identity_keys
+            SELECT r.player_id,r.observed_name,r.tour,
+                   COALESCE(c->>'archive_tour',CASE WHEN r.tour='CHALLENGER' THEN 'ATP' ELSE r.tour END) AS archive_tour,
+                   c->>'source' AS archive_source,c->'seasons' AS archive_seasons,
+                   c->'archive_identity_keys' AS archive_identity_keys
             FROM review r
             CROSS JOIN LATERAL jsonb_array_elements(r.candidate_archive_ids) c
             WHERE c->>'archive_player_id'=${selected}
           ), collision AS MATERIALIZED (
             SELECT 1 FROM tennis_player_provider_ids
-            WHERE provider IN ('predyktor_archive','predyktor_archive:'||(SELECT tour FROM candidate))
+            WHERE provider IN ('predyktor_archive','predyktor_archive:'||(SELECT archive_tour FROM candidate))
               AND provider_player_id=${selected}
               AND player_id<>(SELECT player_id FROM candidate)
           ), inserted AS (
             INSERT INTO tennis_player_provider_ids
               (player_id,provider,provider_player_id,provider_name,metadata)
-            SELECT player_id,'predyktor_archive:'||tour,${selected},observed_name,
-              jsonb_build_object('source','admin_prediction_archive_review','review_id',${reviewId},'tour',tour,
+            SELECT player_id,'predyktor_archive:'||archive_tour,${selected},observed_name,
+              jsonb_build_object('source','admin_prediction_archive_review','review_id',${reviewId},'tour',tour,'archive_tour',archive_tour,
                 'archive_source',archive_source,'archive_seasons',archive_seasons,'archive_identity_keys',archive_identity_keys)
             FROM candidate WHERE NOT EXISTS (SELECT 1 FROM collision)
             ON CONFLICT (provider,provider_player_id) DO UPDATE
