@@ -382,6 +382,11 @@ def _parse_atp_match(node: Node, match_date: date, tour: str, event_id: str, yea
     else:
         result_type = "regular"
 
+    # Current ATP pages also contain live score cards. Only a match-completion
+    # statement is accepted as a regular final result.
+    if result_type == "regular" and not re.search(r"\bwins the match\b", lower):
+        return None
+
     score_match = re.search(r"wins the match\s+(.+?)(?:\s*\.)?$", notes, re.I)
     score_raw = score_match.group(1).strip() if score_match else ""
     if not score_raw:
