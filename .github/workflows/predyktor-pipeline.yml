@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: predyktor-production
+  group: predyktor-production-${{ github.event.schedule || github.event_name }}
   cancel-in-progress: false
 
 permissions:
