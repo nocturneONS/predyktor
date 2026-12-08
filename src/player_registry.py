@@ -490,23 +490,24 @@ def upsert_player(
         if linked:
             player_id = str(linked["player_id"])
 
-    cur.execute(
-        """INSERT INTO tennis_player_aliases
-           (player_id, alias, normalized_alias, provider, alias_type, confidence, status)
-           VALUES (%s,%s,%s,%s,'display_name',%s,'confirmed')
-           ON CONFLICT(player_id, provider, normalized_alias, alias_type) DO NOTHING""",
-        (player_id, display_name, normalized, provider, 0.99 if existing_id else 0.95),
-    )
-    if provider_slug:
-        slug_norm = normalize_player_name(provider_slug.replace("-", " "))
-        if slug_norm:
-            cur.execute(
-                """INSERT INTO tennis_player_aliases
-                   (player_id, alias, normalized_alias, provider, alias_type, confidence, status)
-                   VALUES (%s,%s,%s,%s,'slug',0.95,'confirmed')
-                   ON CONFLICT(player_id, provider, normalized_alias, alias_type) DO NOTHING""",
-                (player_id, provider_slug, slug_norm, provider),
-            )
+    if not has_initial_token:
+        cur.execute(
+            """INSERT INTO tennis_player_aliases
+               (player_id, alias, normalized_alias, provider, alias_type, confidence, status)
+               VALUES (%s,%s,%s,%s,'display_name',%s,'confirmed')
+               ON CONFLICT(player_id, provider, normalized_alias, alias_type) DO NOTHING""",
+            (player_id, display_name, normalized, provider, 0.99 if existing_id else 0.95),
+        )
+        if provider_slug:
+            slug_norm = normalize_player_name(provider_slug.replace("-", " "))
+            if slug_norm and all(len(part) > 1 for part in slug_norm.split()):
+                cur.execute(
+                    """INSERT INTO tennis_player_aliases
+                       (player_id, alias, normalized_alias, provider, alias_type, confidence, status)
+                       VALUES (%s,%s,%s,%s,'slug',0.95,'confirmed')
+                       ON CONFLICT(player_id, provider, normalized_alias, alias_type) DO NOTHING""",
+                    (player_id, provider_slug, slug_norm, provider),
+                )
     return player_id
 
 
