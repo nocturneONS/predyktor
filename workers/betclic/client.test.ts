@@ -57,7 +57,7 @@ describe("Betclic catalogue pagination", () => {
     expect(offsets).toEqual(Array.from({ length: 22 }, (_, index) => index * 10));
     expect(result.pages).toBe(22);
     expect(result.rawMatchCount).toBe(230);
-    expect(result.lastPageRawCount).toBe(10);
+    expect(result.lastPageRawCount).toBe(20);
     expect(result.matches).toHaveLength(230);
   });
 
