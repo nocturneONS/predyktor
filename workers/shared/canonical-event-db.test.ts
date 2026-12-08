@@ -535,7 +535,7 @@ describe("canonical event database resolver", () => {
     });
     expect(calls.some(({ sql }) => sql.includes("sportradarIds"))).toBe(true);
     const lookup = calls.find(({ sql }) => sql.includes("raw_payload->>'betradar_id'"))?.sql ?? "";
-    expect(lookup).toContain("(e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date");
+    expect(lookup).toContain("(e.scheduled_at AT TIME ZONE 'UTC')::date");
     expect(lookup).toContain("($3::timestamptz AT TIME ZONE 'UTC')::date");
     expect(lookup).not.toContain("Europe/Warsaw");
     expect(lookup).not.toContain("interval");
