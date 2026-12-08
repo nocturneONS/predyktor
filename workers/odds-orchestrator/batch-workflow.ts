@@ -98,6 +98,9 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         }
       });
       completed.push(result as { provider: ProviderName; instance_id: string; status: string });
+      if (provider === "sts" && result.status !== "complete") {
+        throw new Error("STS canonical seed failed; downstream bookmaker ingestion was stopped to prevent non-STS event/player creation");
+      }
     }
 
     const betclic = await step.do("start-betclic-after-base-providers", async () =>
