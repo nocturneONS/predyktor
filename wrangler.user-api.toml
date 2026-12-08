@@ -12,3 +12,7 @@ PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
 [[r2_buckets]]
 binding = "PUBLIC_SNAPSHOTS"
 bucket_name = "predyktor-public-snapshots"
+
+[[services]]
+binding = "PUBLIC_API"
+service = "predyktor-public-api"
