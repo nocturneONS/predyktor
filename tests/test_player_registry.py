@@ -413,6 +413,7 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
         result = upsert_player(cur, "Meligeni Alves F.", provider="betfan")
         self.assertIsNone(result)
         self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
+        self.assertFalse(any("INSERT INTO tennis_player_aliases" in sql for sql, _ in cur.calls))
         review = next(
             params for sql, params in cur.calls
             if "INSERT INTO tennis_player_identity_review" in sql
