@@ -278,10 +278,11 @@ def upsert_player(
         signature = _full_name_token_signature(display_name)
         if signature:
             cur.execute(
-                """SELECT id FROM tennis_players
-                   WHERE to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
+                """SELECT p.id FROM tennis_players p
+                   WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+                     AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))
                      AND ARRAY(
-                       SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
+                       SELECT token FROM unnest(string_to_array(p.normalized_name,' ')) AS t(token)
                        ORDER BY token
                      ) = %s::text[]
                    UNION
@@ -289,12 +290,13 @@ def upsert_player(
                    FROM tennis_player_aliases a
                    JOIN tennis_players p ON p.id=a.player_id
                    WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+                     AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))
                      AND a.status='confirmed'
                      AND ARRAY(
                        SELECT token FROM unnest(string_to_array(a.normalized_alias,' ')) AS t(token)
                        ORDER BY token
                      ) = %s::text[]""",
-                (list(signature), list(signature)),
+                (allow_create, list(signature), allow_create, list(signature)),
             )
             found = sorted({str(row["id"]) for row in cur.fetchall()})
             if len(found) == 1:
@@ -310,11 +312,12 @@ def upsert_player(
                    JOIN tennis_players p ON p.id=a.player_id
                    WHERE a.normalized_alias=%s AND a.status='confirmed'
                      AND to_jsonb(p)->>'merged_into_player_id' IS NULL
+                     AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))
                      AND NOT EXISTS (
                        SELECT 1 FROM unnest(string_to_array(p.normalized_name,' ')) AS tokens(token)
                        WHERE length(token)=1
                      )""",
-                (candidate_name,),
+                (candidate_name, allow_create),
             )
             found = sorted({str(row["player_id"]) for row in cur.fetchall()})
             if len(found) == 1:
@@ -329,11 +332,12 @@ def upsert_player(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
                  AND to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
+                 AND (%s::boolean OR public.tennis_player_has_archive_identity(tennis_players.id))
                  AND NOT EXISTS (
                    SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
                  )""",
-            (normalized,),
+            (normalized, allow_create),
         )
         found = sorted({str(row["id"]) for row in cur.fetchall()})
         if len(found) == 1:
@@ -341,7 +345,7 @@ def upsert_player(
         elif len(found) > 1:
             candidates = found
 
-    if not player_id:
+    if not player_id and allow_create:
         cur.execute(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
