@@ -1,5 +1,6 @@
 """Non-destructive connectivity and parser smoke test for official result sources."""
 from datetime import date
+import re
 from urllib.parse import urlencode
 
 from src.settlement import (
@@ -48,6 +49,20 @@ def main() -> int:
     except Exception as exc:
         ok = False
         print(f"WTA: ERROR; {exc}")
+
+    try:
+        current_html = fetch_text(f"{ATP_ROOT}/en/scores/current-challenger")
+        current_links = sorted(set(re.findall(
+            r"/en/scores/current-challenger/([^/]+/\\d+/results)",
+            current_html,
+            re.I,
+        )))
+        print(
+            f"ATP CURRENT CHALLENGER INDEX: event_result_pages={len(current_links)}; "
+            f"sample={current_links[:5]}"
+        )
+    except Exception as exc:
+        print(f"ATP CURRENT CHALLENGER INDEX: ERROR; {exc}")
 
     for tour, tournament_type in (("ATP", "atpgs"), ("CHALLENGER", "ch")):
         try:
