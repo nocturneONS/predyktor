@@ -12,12 +12,16 @@ binding = "EGRESS"
 network_id = "cf1:network"
 remote = true
 
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "e779d92266c54ae3a947ca9d99464808"
+
 [vars]
 BETCLIC_LOCALE = "pl"
 BETCLIC_APP_VERSION = "10.9.0-0"
-PROVIDER_MODE = "preview"
-WRITE_ENABLED = "false"
-BETCLIC_ENABLED = "false"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
+BETCLIC_ENABLED = "true"
 BETCLIC_DIAGNOSTICS = "true"
 
 [observability]
