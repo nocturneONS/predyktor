@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames, resolveOrCreateCanonicalEvent } from "./canonical-event-db";
+import { reopenChangedProviderEventReview, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames, resolveOrCreateCanonicalEvent } from "./canonical-event-db";
 
 const base = {
   provider: "betclic",
@@ -19,6 +19,8 @@ function mockClient(handler: (sql: string, values?: unknown[]) => any) {
         calls.push({ sql, values });
         if (sql.includes("pg_advisory_xact_lock")) return { rows: [], rowCount: 1 };
         if (sql.startsWith("UPDATE tennis_events SET scheduled_at=GREATEST")) return { rows: [], rowCount: 1 };
+        if (sql.includes("INSERT INTO admin_event_match_reviews")) return { rows: [], rowCount: 1 };
+        if (sql.includes("UPDATE admin_event_match_reviews")) return { rows: [], rowCount: 1 };
         return handler(sql, values);
       },
     } as any,
@@ -39,6 +41,7 @@ const candidate = {
 describe("canonical event database resolver", () => {
   it("resolves abbreviated surname-first participants by Warsaw date and both full-word phrases regardless of clock time", async () => {
     const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
           id: "event-carboni-sahtali",
@@ -182,12 +185,14 @@ describe("canonical event database resolver", () => {
 
   it("does not partially re-home a provider mapping from an event already shared with other providers", async () => {
     const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("UPDATE admin_event_match_reviews")) return { rows: [], rowCount: 1 };
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
           id: "canonical-event", player_a_id: "player-a", player_b_id: "player-b",
           scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
           tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER",
-          player_a_name: "Player A", player_b_name: "Player B",
+          player_a_name: "Carlos Alcaraz", player_b_name: "Hubert Hurkacz",
         }], rowCount: 1 };
       }
       if (sql.includes("FROM tennis_event_provider_ids own")) {
@@ -195,7 +200,7 @@ describe("canonical event database resolver", () => {
           id: "already-shared-event", player_a_id: "player-a", player_b_id: "player-b",
           scheduled_at: new Date("2026-12-06T10:00:00.000Z"),
           tournament_name: "Soma Bay Challenger",
-          player_a_name: "Player A", player_b_name: "Player B",
+          player_a_name: "Carlos Alcaraz", player_b_name: "Hubert Hurkacz",
           has_other_provider_links: true,
         }], rowCount: 1 };
       }
@@ -203,7 +208,7 @@ describe("canonical event database resolver", () => {
     });
     await expect(resolveCanonicalEventByParticipantNames(client, {
       provider: "betclic", providerEventId: "fixture-shared",
-      participantNames: ["Player A", "Player B"],
+      participantNames: ["Carlos Alcaraz", "Hubert Hurkacz"],
       scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
       tournamentName: "Soma Bay Challenger",
       competitionLabel: "CHALLENGER",
@@ -520,7 +525,7 @@ describe("canonical event database resolver", () => {
       if (sql.includes("raw_payload->>'betradar_id'")) {
         return { rows: [{ id: "event-external", player_a_id: "player-a", player_b_id: "player-b" }], rowCount: 1 };
       }
-      if (sql.includes("SELECT event_id FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_event_provider_ids ep") && sql.includes("JOIN tennis_events e")) return { rows: [], rowCount: 0 };
       throw new Error("Unexpected SQL: " + sql);
     });
     const result = await resolveCanonicalEventByExternalId(client, {
@@ -562,6 +567,34 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("SELECT event_id FROM tennis_event_provider_ids"))).toBe(false);
   });
 
+  it("does not reuse an existing provider mapping for surname-only overlap with a different given name", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
+        return { rows: [{
+          id: "shared-existing-event",
+          player_a_id: "legacy-player-a",
+          player_b_id: "legacy-player-b",
+          scheduled_at: new Date("2026-12-08T13:00:00.000Z"),
+          tournament_name: "Rio de Janeiro",
+          competition_label: "CHALLENGER",
+          player_a_name: "Federico Aguilar Cardozo",
+          player_b_name: "Gonzalo Villanueva",
+          has_other_provider_links: true,
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      provider: "superbet",
+      providerEventId: "16286114",
+      playerIds: ["different-player-a", "gonzalo-profile"],
+      playerNames: ["Joaquin Aguilar Cardozo", "Gonzalo Villanueva"],
+      scheduledAt: new Date("2026-12-08T13:00:00.000Z"),
+      tournamentName: "Rio de Janeiro",
+      competitionLabel: "ATP Challenger",
+    })).rejects.toThrow("provider_event_identity_conflict");
+  });
+
   it("keeps an existing provider event when both participants match despite duplicate player profiles", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
@@ -597,8 +630,9 @@ describe("canonical event database resolver", () => {
       if (sql.includes("raw_payload->>'betradar_id'")) {
         return { rows: [{ id: "event-canonical", player_a_id: "player-a", player_b_id: "player-b" }], rowCount: 1 };
       }
-      if (sql.includes("SELECT event_id FROM tennis_event_provider_ids")) {
-        return { rows: [{ event_id: "event-duplicate" }], rowCount: 1 };
+      if (sql.includes("FROM tennis_event_provider_ids ep") && sql.includes("JOIN tennis_events e")) {
+        return { rows: [{ event_id: "event-duplicate", mapping_method: "external_event_id",
+          player_a_id: "player-a", player_b_id: "player-b", scheduled_at: base.scheduledAt }], rowCount: 1 };
       }
       if (sql.includes("SELECT 1 FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
       if (sql.includes("UPDATE tennis_event_provider_ids SET event_id")) return { rows: [], rowCount: 1 };
@@ -644,5 +678,315 @@ describe("canonical event database resolver", () => {
     await expect(resolveOrCreateCanonicalEvent(client, {
       ...base, playerIds: ["player-a", null],
     })).rejects.toThrow("provider_event_identity_conflict");
+  });
+
+  it("resolves both participants through globally unique confirmed aliases from other providers", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "cross-provider-alias-event",
+          player_a_id: "canonical-a",
+          player_b_id: "canonical-b",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          competition_label: "CHALLENGER",
+          player_a_name: "Lorenzo Carboni",
+          player_b_name: "Toufik Sahtali",
+          player_a_aliases: ["Ace Alpha", "Alpha Ace"],
+          player_b_aliases: ["Ace Beta", "Beta Ace"],
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "fixture-cross-provider-alias",
+      participantNames: ["Ace Alpha", "Ace Beta"],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    });
+
+    const candidateQuery = calls.find(({ sql }) =>
+      sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))?.sql ?? "";
+    expect(candidateQuery).toContain("FROM tennis_player_aliases a");
+    expect(candidateQuery).toContain("conflicting_alias.normalized_alias=a.normalized_alias");
+    expect(candidateQuery).toContain("conflicting_alias.status='confirmed'");
+    expect(result).toEqual({
+      eventId: "cross-provider-alias-event",
+      playerIds: ["canonical-a", "canonical-b"],
+      method: "two_player_names_context",
+    });
+  });
+
+  it("does not match an alias when it is not present in the globally unique confirmed alias set", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "canonical-event",
+          player_a_id: "canonical-a",
+          player_b_id: "canonical-b",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          competition_label: "CHALLENGER",
+          player_a_name: "Lorenzo Carboni",
+          player_b_name: "Toufik Sahtali",
+          player_a_aliases: [],
+          player_b_aliases: ["Ace Beta"],
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "fixture-one-ambiguous-alias",
+      participantNames: ["Ace Alpha", "Ace Beta"],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    });
+    expect(result).toBeNull();
+  });
+
+  it("persists an unresolved provider fixture with both participants and context for admin review", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "sts-test-provider",
+      providerEventId: "fixture-unresolved-42",
+      participantNames: ["Unknown Player Alpha", "Unknown Player Beta"],
+      scheduledAt: new Date("2026-12-08T12:00:00.000Z"),
+      tournamentName: "ATP Challenger Example",
+      competitionLabel: "ATP Challenger",
+      fixtureName: "Unknown Player Alpha vs Unknown Player Beta",
+      sourcePayload: { fixture_name: "Unknown Player Alpha vs Unknown Player Beta", source_fixture_id: 42 },
+    });
+
+    expect(result).toBeNull();
+    const insert = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_reviews"));
+    expect(insert).toBeDefined();
+    expect(insert?.sql).toContain("WHERE admin_event_match_reviews.status IN ('pending','deferred')");
+    const observed = JSON.parse(String(insert?.values?.[2]));
+    expect(observed).toMatchObject({
+      fixture_name: "Unknown Player Alpha vs Unknown Player Beta",
+      participant_a_name: "Unknown Player Alpha",
+      participant_b_name: "Unknown Player Beta",
+      tournament_name: "ATP Challenger Example",
+      competition_label: "ATP Challenger",
+      reason: "no_corroborated_event_candidates",
+      source_fixture_id: 42,
+    });
+    expect(JSON.parse(String(insert?.values?.[3]))).toEqual([]);
+  });
+
+  it("reuses a manually approved provider-event mapping only for the exact approved participant pair and date", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) {
+        return { rows: [{
+          id: "manual-event-id",
+          player_a_id: "canonical-alcaraz",
+          player_b_id: "canonical-hurkacz",
+          scheduled_at: new Date("2026-12-08T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          approved_participant_a_name: "C. Alcaraz",
+          approved_participant_b_name: "H. Hurkacz",
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "manually-approved-fixture",
+      participantNames: ["C. Alcaraz", "H. Hurkacz"],
+      scheduledAt: new Date("2026-12-08T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    });
+
+    expect(result).toEqual({
+      eventId: "manual-event-id",
+      playerIds: ["canonical-alcaraz", "canonical-hurkacz"],
+      method: "admin_manual_identity_review",
+    });
+    expect(calls.some(({ sql }) => sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))).toBe(false);
+  });
+
+  it("blocks a manually approved provider-event mapping when the participant pair changes", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) {
+        return { rows: [{
+          id: "manual-event-id",
+          player_a_id: "canonical-alcaraz",
+          player_b_id: "canonical-hurkacz",
+          scheduled_at: new Date("2026-12-08T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          approved_participant_a_name: "C. Alcaraz",
+          approved_participant_b_name: "H. Hurkacz",
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    await expect(resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "manually-approved-fixture",
+      participantNames: ["C. Alcaraz", "N. Djokovic"],
+      scheduledAt: new Date("2026-12-08T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    })).rejects.toThrow("admin_manual_identity_mapping_conflict");
+  });
+
+  it("sends a name-matched fixture to review when meaningful tournament context conflicts", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "wrong-tournament-event",
+          player_a_id: "canonical-alcaraz",
+          player_b_id: "canonical-hurkacz",
+          scheduled_at: new Date("2026-12-08T10:00:00.000Z"),
+          tournament_name: "Australian Open",
+          competition_label: "ATP",
+          player_a_name: "Carlos Alcaraz",
+          player_b_name: "Hubert Hurkacz",
+          player_a_aliases: [],
+          player_b_aliases: [],
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "betclic",
+      providerEventId: "fixture-wrong-tournament",
+      participantNames: ["Carlos Alcaraz", "Hubert Hurkacz"],
+      scheduledAt: new Date("2026-12-08T10:00:00.000Z"),
+      tournamentName: "Roland Garros",
+      competitionLabel: "ATP",
+    });
+
+    expect(result).toBeNull();
+    const insert = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_reviews"));
+    expect(insert).toBeDefined();
+    const observed = JSON.parse(String(insert?.values?.[2]));
+    expect(observed.reason).toBe("tournament_context_mismatch");
+    expect(JSON.parse(String(insert?.values?.[3]))).toEqual(["wrong-tournament-event"]);
+  });
+
+  it("marks a deferred event review approved after both confirmed aliases resolve safely", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "resolved-deferred-event",
+          player_a_id: "canonical-a",
+          player_b_id: "canonical-b",
+          scheduled_at: new Date("2026-12-08T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          competition_label: "CHALLENGER",
+          player_a_name: "Lorenzo Carboni",
+          player_b_name: "Toufik Sahtali",
+          player_a_aliases: ["Ace Alpha"],
+          player_b_aliases: ["Ace Beta"],
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "deferred-fixture-now-resolved",
+      participantNames: ["Ace Alpha", "Ace Beta"],
+      scheduledAt: new Date("2026-12-08T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    });
+
+    expect(result?.eventId).toBe("resolved-deferred-event");
+    const queueUpdate = calls.find(({ sql }) => sql.includes("UPDATE admin_event_match_reviews")
+      && sql.includes("status='approved'"));
+    expect(queueUpdate?.values).toEqual(["efortuna","deferred-fixture-now-resolved","resolved-deferred-event"]);
+  });
+
+  it("archives a previous approved review and reopens the same provider fixture as pending", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("SELECT * FROM admin_event_match_reviews")) {
+        return { rows: [{ id: 77, provider: "efortuna", provider_event_id: "fixture-reused",
+          status: "approved", decision_event_id: "old-event", reviewed_by: "admin-1",
+          observed_fixture: { participant_a_name: "Old Player A", participant_b_name: "Old Player B" } }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+
+    await reopenChangedProviderEventReview(client, {
+      provider: "efortuna",
+      providerEventId: "fixture-reused",
+      observedFixture: { participant_a_name: "New Player A", participant_b_name: "New Player B",
+        scheduled_at: "2026-12-09T10:00:00.000Z", tournament_name: "New Tournament" },
+      reason: "provider_event_payload_changed_after_manual_approval",
+    });
+
+    const history = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_review_history"));
+    expect(history).toBeDefined();
+    expect(history?.values?.[0]).toBe(77);
+    const reopen = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_reviews"));
+    expect(reopen?.sql).toContain("status='pending'");
+    expect(reopen?.sql).toContain("decision_event_id=NULL");
+    expect(JSON.parse(String(reopen?.values?.[2]))).toMatchObject({
+      participant_a_name: "New Player A",
+      participant_b_name: "New Player B",
+      reason: "provider_event_payload_changed_after_manual_approval",
+    });
+  });
+
+  it("does not allow a changed STS fixture to reuse a manually approved mapping", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
+        return { rows: [{ id: "manual-event-id", player_a_id: "player-a", player_b_id: "player-b",
+          scheduled_at: new Date("2026-12-06T10:00:00.000Z"), tournament_name: "ATP Challenger Soma Bay",
+          mapping_method: "admin_manual_identity_review" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      ...base,
+      provider: "sts",
+      playerIds: ["player-a", "player-c"],
+      playerNames: ["Player A", "Player C"],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+    })).rejects.toThrow("admin_manual_identity_mapping_conflict");
+  });
+
+  it("does not let an external event ID override a manual mapping when tournament context changes", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("raw_payload->>'betradar_id'")) {
+        return { rows: [{ id: "event-canonical", player_a_id: "player-a", player_b_id: "player-b" }], rowCount: 1 };
+      }
+      if (sql.includes("FROM tennis_event_provider_ids ep") && sql.includes("JOIN tennis_events e")) {
+        return { rows: [{ event_id: "manual-event", mapping_method: "admin_manual_identity_review",
+          player_a_id: "player-a", player_b_id: "player-b", scheduled_at: base.scheduledAt,
+          tournament_name: "Monastir Challenger" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    await expect(resolveCanonicalEventByExternalId(client, {
+      provider: "sts",
+      providerEventId: "manual-fixture",
+      externalEventId: "77533846",
+      scheduledAt: base.scheduledAt,
+      playerIds: ["player-a", "player-b"],
+      tournamentName: "Roland Garros",
+    })).rejects.toThrow("admin_manual_identity_mapping_conflict");
   });
 });

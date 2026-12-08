@@ -102,6 +102,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     scheduledAt,
     tournamentName: null,
     competitionLabel: null,
+    sourcePayload: fixture,
   });
   if (!contextualEvent) {
     throw new Error("canonical_event_pair_phrase_not_found: Superbet fixture does not match one STS event by date and both player phrases");

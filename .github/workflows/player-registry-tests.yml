@@ -26,6 +26,7 @@ on:
       - "tests/test_player_registry.py"
       - "tests/test_player_registry_backfill_dry_run.py"
       - "tests/test_archive_player_resolution.py"
+      - "tests/test_admin_event_match_review_sql.py"
       - "tests/test_prediction_archive_identity_review.py"
       - "tests/test_neon_events.py"
       - ".github/workflows/player-registry-tests.yml"
@@ -41,7 +42,10 @@ on:
       - "scripts/preview_player_identity_merges.py"
       - "reports/player-identity-merge-candidates.json"
       - "db/migrations/**"
+      - "migrations/**"
       - "workers/user-api/index.ts"
+      - "workers/shared/player-identity.ts"
+      - "workers/shared/canonical-event-db.ts"
       - "db/schema.sql"
       - "docs/TENNIS_PLAYER_REGISTRY.md"
       - "tests/test_archive_presence_audit.py"
@@ -49,6 +53,7 @@ on:
       - "tests/test_player_registry.py"
       - "tests/test_player_registry_backfill_dry_run.py"
       - "tests/test_archive_player_resolution.py"
+      - "tests/test_admin_event_match_review_sql.py"
       - "tests/test_neon_events.py"
       - ".github/workflows/player-registry-tests.yml"
 
@@ -81,6 +86,7 @@ jobs:
             tests/test_neon_events.py \
             tests/test_player_registry_backfill_dry_run.py \
             tests/test_archive_player_resolution.py \
+            tests/test_admin_event_match_review_sql.py \
             tests/test_prediction_archive_identity_review.py
 
       - name: Validate admin identity resolution safeguards
@@ -90,10 +96,15 @@ jobs:
           api = Path("workers/user-api/index.ts").read_text()
           permissions = Path("migrations/20261207_player_identity_resolution_permissions.sql").read_text()
           surname = Path("migrations/20261207_player_identity_surname_key.sql").read_text()
+          fixture_review = Path("migrations/20261208_admin_event_match_review.sql").read_text()
           assert "public.tennis_player_surname_key(r.normalized_name)" in api
           assert "matched.given_hits" in api
           assert "/create-player" in api
-          assert "pg_advisory_xact_lock" in api
+          assert "player_creation_from_bookmaker_disabled" in api
+          assert "INSERT INTO tennis_players" not in api
+          assert "tennis_player_has_archive_identity" in api
+          assert "tennis_player_has_archive_identity" in fixture_review
+          assert "predyktor_archive" in fixture_review
           assert "'provider-id'::text AS match_type" in api
           assert "x.provider=r.provider AND x.provider_player_id=r.provider_player_id" in api
           assert ") surnames                 ) surnames" not in api

@@ -197,7 +197,7 @@ def main() -> int:
         "provider": "efortuna", "mode": "dry_run" if args.dry_run else "write", "stats": stats,
         "fixtures_discovered": len(fixtures_by_id),
         "fixtures_with_markets": sum(bool(value) for value in markets_by_id.values()),
-        "fixtures_without_markets": stats["fixtures_without_markets"], "fixtures_synced": 0, "errors": 0,
+        "fixtures_without_markets": stats["fixtures_without_markets"], "fixtures_synced": 0, "fixtures_unresolved_identity": 0, "errors": 0,
     }
     if args.dry_run:
         summary["sample_fixtures"] = [
@@ -226,6 +226,13 @@ def main() -> int:
                 conn, fixture, markets, source_url=source_url, commit=False,
             )
             fixture_db_seconds = time.perf_counter() - fixture_db_started
+            if sync_result.get("status") == "unresolved_player_identity":
+                summary["fixtures_unresolved_identity"] += 1
+                LOG.warning(
+                    "IDENTITY_REVIEW fixture_id=%s unresolved_players=%s db_seconds=%.3f",
+                    fixture_id, sync_result.get("unresolved_players", []), fixture_db_seconds,
+                )
+                continue
             summary["fixtures_synced"] += 1
             LOG.info(
                 "DB_SYNC_PROGRESS completed=%s total=%s fixture_id=%s markets=%s outcomes=%s db_seconds=%.3f",

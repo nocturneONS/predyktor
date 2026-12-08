@@ -15,6 +15,7 @@ function makeClient(candidates: Array<Record<string, unknown>> = [{
   let outcomeId = 0;
   const query = vi.fn(async (sql: string, values: unknown[] = []) => {
     calls.push({ sql, values });
+    if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
     if (sql.includes("SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at")) {
       return { rows: candidates, rowCount: candidates.length };
     }

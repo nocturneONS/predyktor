@@ -14,6 +14,10 @@ on:
       - "scripts/reconcile_exact_name_player_duplicates.py"
       - "reports/player-identity-merge-candidates.json"
       - "db/migrations/**"
+      - "migrations/**"
+      - "workers/user-api/index.ts"
+      - "workers/shared/player-identity.ts"
+      - "workers/shared/canonical-event-db.ts"
       - "db/schema.sql"
       - "tests/test_archive_presence_audit.py"
       - "tests/test_player_identity_merge.py"
@@ -26,7 +30,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: predyktor-production
+  group: predyktor-player-registry-preview
   cancel-in-progress: false
 
 jobs:

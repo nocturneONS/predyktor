@@ -75,6 +75,79 @@ class PlayerRegistryParserTests(unittest.TestCase):
         self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
         self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls))
 
+    def test_bookmaker_provider_cannot_opt_in_to_canonical_profile_creation(self):
+        from src.player_registry import upsert_player
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+
+            def execute(self, sql, params=None):
+                self.calls.append((sql, params or ()))
+
+        cur = Cursor()
+        with self.assertRaisesRegex(ValueError, "Only historical archive sources"):
+            upsert_player(
+                cur, "Unknown Bookmaker Player",
+                provider="betfan", allow_create=True,
+            )
+        self.assertEqual(cur.calls, [])
+
+    def test_bookmaker_participant_registration_never_creates_players(self):
+        from src.player_registry import register_event_players
+
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+                self.last_sql = ""
+
+            def execute(self, sql, params=None):
+                self.last_sql = sql
+                self.calls.append((sql, params or ()))
+
+            def fetchone(self):
+                return None
+
+            def fetchall(self):
+                return []
+
+        cur = Cursor()
+        result = register_event_players(
+            cur,
+            {"participants": [
+                {"participantId": "ef-1", "participantName": "Unknown Player One"},
+                {"participantId": "ef-2", "participantName": "Unknown Player Two"},
+            ]},
+            provider="efortuna",
+            source_context={
+                "provider_event_id": "fixture-1",
+                "participant_a_name": "Unknown Player One",
+                "participant_b_name": "Unknown Player Two",
+                "scheduled_at": "2026-12-12T10:00:00+00:00",
+                "tournament_name": "Kopenhaga",
+            },
+        )
+
+        self.assertEqual(result, [None, None])
+        self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
+        self.assertEqual(
+            sum("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls),
+            2,
+        )
+        candidate_queries = [
+            sql for sql, _ in cur.calls
+            if "FROM tennis_players" in sql or "JOIN tennis_players" in sql
+        ]
+        self.assertTrue(candidate_queries)
+        self.assertTrue(all("public.tennis_player_has_archive_identity" in sql for sql in candidate_queries))
+        review_params = next(
+            params for sql, params in cur.calls
+            if "INSERT INTO tennis_player_identity_review" in sql
+        )
+        saved_context = review_params[5].obj
+        self.assertEqual(saved_context["provider_event_id"], "fixture-1")
+        self.assertEqual(saved_context["fixture"]["participant_b_name"], "Unknown Player Two")
+
     def test_string_participant(self):
         self.assertEqual(_participant_fields("Player Name"), ("Player Name", None, None))
 
@@ -99,9 +172,9 @@ class PlayerRegistryParserTests(unittest.TestCase):
                 return []
 
         first = Cursor()
-        self.assertEqual(upsert_player(first, "Isaac Nortey", provider="betfan"), "canonical-player")
+        self.assertEqual(upsert_player(first, "Isaac Nortey", provider="predyktor_archive:ATP"), "canonical-player")
         second = Cursor()
-        self.assertEqual(upsert_player(second, "Nortey Isaac", provider="lvbet"), "canonical-player")
+        self.assertEqual(upsert_player(second, "Nortey Isaac", provider="predyktor_archive:ATP"), "canonical-player")
 
         first_locks = [params[1] for sql, params in first.calls if "pg_advisory_xact_lock" in sql]
         second_locks = [params[1] for sql, params in second.calls if "pg_advisory_xact_lock" in sql]
@@ -199,7 +272,8 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
 
         cur = Cursor()
         result = upsert_player(cur, "Karan Singh", provider="betfan")
-        self.assertEqual(result, "provisional-player")
+        self.assertIsNone(result)
+        self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
         self.assertTrue(any("INSERT INTO tennis_player_identity_review" in sql for sql, _ in cur.calls))
         exact_lookup = [
             sql for sql, _ in cur.calls
@@ -277,7 +351,7 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
 
         cur = Cursor()
         result = upsert_player(
-            cur, "Perez Brandon", provider="efortuna", provider_player_id="ef-123"
+            cur, "Perez Brandon", provider="predyktor_archive:ATP", provider_player_id="ATP-123"
         )
         self.assertEqual(result, "archive-canonical")
         merge_call = next(
@@ -339,6 +413,7 @@ class PersistentIdentityResolutionTests(unittest.TestCase):
         result = upsert_player(cur, "Meligeni Alves F.", provider="betfan")
         self.assertIsNone(result)
         self.assertFalse(any(sql.startswith("INSERT INTO tennis_players") for sql, _ in cur.calls))
+        self.assertFalse(any("INSERT INTO tennis_player_aliases" in sql for sql, _ in cur.calls))
         review = next(
             params for sql, params in cur.calls
             if "INSERT INTO tennis_player_identity_review" in sql

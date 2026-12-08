@@ -21,6 +21,20 @@ describe("strict date + two-player phrase identity evidence", () => {
     expect(participantHasSharedNamePhrase("Corentin Moutet Carreno", "Moutet-Carreno")).toBe(true);
   });
 
+  it("matches German umlaut transliterations without broad fuzzy matching", () => {
+    expect(participantHasSharedNamePhrase("Moeller", "Moller")).toBe(true);
+    expect(participantHasSharedNamePhrase("Schwarzler", "Schwaerzler")).toBe(true);
+    expect(participantHasSharedNamePhrase("Moeller Elmer", "Elmer Moller")).toBe(true);
+    expect(participantHasSharedNamePhrase("Joel Josef Schwarzler", "Joel Schwaerzler")).toBe(true);
+    expect(participantHasSharedNamePhrase("Muller", "Müller")).toBe(true);
+    expect(participantHasSharedNamePhrase("Meyer", "Mayer")).toBe(false);
+  });
+
+  it("rejects one-token overlap between fully specified different players", () => {
+    expect(participantHasSharedNamePhrase("Talajka Tomas", "Tomas Lanik")).toBe(false);
+    expect(participantHasSharedNamePhrase("Joaquin Aguilar Cardozo", "Federico Aguilar Cardozo")).toBe(false);
+  });
+
   it("matches the unordered pair only when both participants independently match", () => {
     expect(participantPairMatchesByNamePhrases(
       ["S. Tsitsipas", "K. Kozlow"],
@@ -42,5 +56,14 @@ describe("strict date + two-player phrase identity evidence", () => {
     const second = ["Petros Tsitsipas", "Hubert Hurkacz"] as const;
     expect(participantPairMatchesByNamePhrases(incoming, first)).toBe(false);
     expect(participantPairMatchesByNamePhrases(incoming, second)).toBe(true);
+  });
+
+  it("rejects generic bookmaker placeholders such as Typ A and Player B", () => {
+    expect(participantHasSharedNamePhrase("Typ A", "Typ Alpha")).toBe(false);
+    expect(participantHasSharedNamePhrase("Player B", "Player Brown")).toBe(false);
+    expect(participantPairMatchesByNamePhrases(
+      ["Typ A", "Player B"],
+      ["Typ Alpha", "Player Brown"],
+    )).toBe(false);
   });
 });

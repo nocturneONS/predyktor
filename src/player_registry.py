@@ -86,7 +86,7 @@ def _player_name_match_score(observed: str, canonical: str) -> int:
         unmatched.remove(match)
     return int(len(full) + len(initials) == len(target))
 
-def _initial_surname_candidates(cur, name: str) -> list[str]:
+def _initial_surname_candidates(cur, name: str, *, archive_only: bool = False) -> list[str]:
     key = _initial_surname_key(name)
     if not key:
         return []
@@ -98,8 +98,9 @@ def _initial_surname_candidates(cur, name: str) -> list[str]:
              AND ARRAY(
                SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
                ORDER BY token
-             ) @> %s::text[]""",
-        (full_tokens,),
+             ) @> %s::text[]
+             AND (NOT %s::boolean OR public.tennis_player_has_archive_identity(tennis_players.id))""",
+        (full_tokens, archive_only),
     )
     candidates = []
     for row in cur.fetchall():
@@ -126,6 +127,7 @@ def upsert_player(
     provider_slug: str | None = None,
     source_url: str | None = None,
     metadata: dict | None = None,
+    allow_create: bool | None = None,
 ) -> str | None:
     """Resolve/create one canonical player and attach this provider's identity.
 
@@ -138,6 +140,11 @@ def upsert_player(
     provider = str(provider or "").strip().lower()
     if not display_name or not normalized or not provider:
         return None
+    archive_source = provider in ("predyktor_archive", "predyktor_archive:atp", "predyktor_archive:wta")
+    if allow_create is None:
+        allow_create = archive_source
+    if allow_create and not archive_source:
+        raise ValueError("Only historical archive sources may create canonical player profiles")
 
     # Transaction-scoped lock shared by every token rotation so concurrent
     # providers cannot create "First Last" and "Last First" as separate players.
@@ -162,15 +169,29 @@ def upsert_player(
             """SELECT p.id
                    FROM tennis_players p
                   WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+                    AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))
                     AND ARRAY(
                       SELECT token
                         FROM unnest(string_to_array(p.normalized_name, ' ')) AS t(token)
                        ORDER BY token
                     ) = %s::text[]
                   ORDER BY p.created_at, p.id""",
-            (list(signature),),
+            (allow_create, list(signature)),
         )
         exact_token_ids = sorted({str(row["id"]) for row in cur.fetchall()})
+        if len(exact_token_ids) > 1 and not allow_create:
+            cur.execute(
+                """INSERT INTO tennis_player_identity_review
+                   (observed_name, normalized_name, provider, provider_player_id,
+                    candidate_player_ids, source_context)
+                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                (display_name, normalized, provider, provider_player_id,
+                 Jsonb(exact_token_ids), Jsonb({
+                     **(metadata or {}),
+                     "reason": "ambiguous_archive_backed_full_name_duplicates",
+                 })),
+            )
+            return None
         if len(exact_token_ids) > 1:
             cur.execute(
                 "SELECT to_regprocedure('public.merge_exact_name_player_duplicates(uuid[])') IS NOT NULL AS available"
@@ -213,14 +234,16 @@ def upsert_player(
 
     existing_id = None
     stale_existing_id = None
-    if provider_player_id:
+    has_initial_token = any(len(part) == 1 for part in normalized.split())
+    if provider_player_id and not has_initial_token:
         cur.execute(
             """SELECT pi.player_id, p.normalized_name,
                       to_jsonb(p)->>'merged_into_player_id' AS merged_into_player_id
                FROM tennis_player_provider_ids pi
                JOIN tennis_players p ON p.id=pi.player_id
-               WHERE pi.provider=%s AND pi.provider_player_id=%s""",
-            (provider, str(provider_player_id)),
+               WHERE pi.provider=%s AND pi.provider_player_id=%s
+                 AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))""",
+            (provider, str(provider_player_id), allow_create),
         )
         row = cur.fetchone()
         if row:
@@ -265,7 +288,7 @@ def upsert_player(
     player_id = existing_id or auto_merged_id
     initial_key = _initial_surname_key(display_name)
     if not player_id and initial_key:
-        candidates = _initial_surname_candidates(cur, display_name)
+        candidates = _initial_surname_candidates(cur, display_name, archive_only=not allow_create)
         # Initial/surname evidence is candidate generation only. Even a single
         # result is not sufficient to auto-assign a canonical identity.
 
@@ -273,10 +296,11 @@ def upsert_player(
         signature = _full_name_token_signature(display_name)
         if signature:
             cur.execute(
-                """SELECT id FROM tennis_players
-                   WHERE to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
+                """SELECT p.id FROM tennis_players p
+                   WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+                     AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))
                      AND ARRAY(
-                       SELECT token FROM unnest(string_to_array(normalized_name,' ')) AS t(token)
+                       SELECT token FROM unnest(string_to_array(p.normalized_name,' ')) AS t(token)
                        ORDER BY token
                      ) = %s::text[]
                    UNION
@@ -284,12 +308,13 @@ def upsert_player(
                    FROM tennis_player_aliases a
                    JOIN tennis_players p ON p.id=a.player_id
                    WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+                     AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))
                      AND a.status='confirmed'
                      AND ARRAY(
                        SELECT token FROM unnest(string_to_array(a.normalized_alias,' ')) AS t(token)
                        ORDER BY token
                      ) = %s::text[]""",
-                (list(signature), list(signature)),
+                (allow_create, list(signature), allow_create, list(signature)),
             )
             found = sorted({str(row["id"]) for row in cur.fetchall()})
             if len(found) == 1:
@@ -305,11 +330,12 @@ def upsert_player(
                    JOIN tennis_players p ON p.id=a.player_id
                    WHERE a.normalized_alias=%s AND a.status='confirmed'
                      AND to_jsonb(p)->>'merged_into_player_id' IS NULL
+                     AND (%s::boolean OR public.tennis_player_has_archive_identity(p.id))
                      AND NOT EXISTS (
                        SELECT 1 FROM unnest(string_to_array(p.normalized_name,' ')) AS tokens(token)
                        WHERE length(token)=1
                      )""",
-                (candidate_name,),
+                (candidate_name, allow_create),
             )
             found = sorted({str(row["player_id"]) for row in cur.fetchall()})
             if len(found) == 1:
@@ -324,11 +350,12 @@ def upsert_player(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
                  AND to_jsonb(tennis_players)->>'merged_into_player_id' IS NULL
+                 AND (%s::boolean OR public.tennis_player_has_archive_identity(tennis_players.id))
                  AND NOT EXISTS (
                    SELECT 1 FROM unnest(string_to_array(normalized_name,' ')) AS tokens(token)
                    WHERE length(token)=1
                  )""",
-            (normalized,),
+            (normalized, allow_create),
         )
         found = sorted({str(row["id"]) for row in cur.fetchall()})
         if len(found) == 1:
@@ -336,7 +363,7 @@ def upsert_player(
         elif len(found) > 1:
             candidates = found
 
-    if not player_id:
+    if not player_id and allow_create:
         cur.execute(
             """SELECT id FROM tennis_players
                WHERE normalized_name=%s
@@ -371,6 +398,27 @@ def upsert_player(
                    VALUES (%s,%s,%s,%s,%s,%s)""",
                 (display_name, normalized, provider, provider_player_id,
                  Jsonb(candidates), Jsonb({**(metadata or {}), "reason": "abbreviated_name_unresolved"})),
+            )
+        return None
+
+    if not player_id and not allow_create:
+        cur.execute(
+            """SELECT id FROM tennis_player_identity_review
+               WHERE provider=%s AND normalized_name=%s AND status='pending'
+               LIMIT 1""",
+            (provider, normalized),
+        )
+        if not cur.fetchone():
+            cur.execute(
+                """INSERT INTO tennis_player_identity_review
+                   (observed_name, normalized_name, provider, provider_player_id,
+                    candidate_player_ids, source_context)
+                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                (display_name, normalized, provider, provider_player_id,
+                 Jsonb(candidates), Jsonb({
+                     **(metadata or {}),
+                     "reason": "no_archive_backed_match" if not candidates else "ambiguous_archive_backed_match",
+                 })),
             )
         return None
 
@@ -447,43 +495,58 @@ def upsert_player(
         if linked:
             player_id = str(linked["player_id"])
 
-    cur.execute(
-        """INSERT INTO tennis_player_aliases
-           (player_id, alias, normalized_alias, provider, alias_type, confidence, status)
-           VALUES (%s,%s,%s,%s,'display_name',%s,'confirmed')
-           ON CONFLICT(player_id, provider, normalized_alias, alias_type) DO NOTHING""",
-        (player_id, display_name, normalized, provider, 0.99 if existing_id else 0.95),
-    )
-    if provider_slug:
-        slug_norm = normalize_player_name(provider_slug.replace("-", " "))
-        if slug_norm:
-            cur.execute(
-                """INSERT INTO tennis_player_aliases
-                   (player_id, alias, normalized_alias, provider, alias_type, confidence, status)
-                   VALUES (%s,%s,%s,%s,'slug',0.95,'confirmed')
-                   ON CONFLICT(player_id, provider, normalized_alias, alias_type) DO NOTHING""",
-                (player_id, provider_slug, slug_norm, provider),
-            )
+    if not has_initial_token:
+        cur.execute(
+            """INSERT INTO tennis_player_aliases
+               (player_id, alias, normalized_alias, provider, alias_type, confidence, status)
+               VALUES (%s,%s,%s,%s,'display_name',%s,'confirmed')
+               ON CONFLICT(player_id, provider, normalized_alias, alias_type) DO NOTHING""",
+            (player_id, display_name, normalized, provider, 0.99 if existing_id else 0.95),
+        )
+        if provider_slug:
+            slug_norm = normalize_player_name(provider_slug.replace("-", " "))
+            if slug_norm and all(len(part) > 1 for part in slug_norm.split()):
+                cur.execute(
+                    """INSERT INTO tennis_player_aliases
+                       (player_id, alias, normalized_alias, provider, alias_type, confidence, status)
+                       VALUES (%s,%s,%s,%s,'slug',0.95,'confirmed')
+                       ON CONFLICT(player_id, provider, normalized_alias, alias_type) DO NOTHING""",
+                    (player_id, provider_slug, slug_norm, provider),
+                )
     return player_id
 
 
-def register_event_players(cur, event: dict, *, provider: str) -> list[str]:
-    """Register every participant in a provider event without relying on list order."""
+def register_event_players(
+    cur,
+    event: dict,
+    *,
+    provider: str,
+    source_context: dict | None = None,
+) -> list[str | None]:
+    """Resolve provider participants only to historical archive-backed identities.
+
+    Bookmaker feeds may attach aliases and provider IDs to an existing archive
+    player, but they must never create canonical player profiles.
+    """
     participants = event.get("participants") or []
     if not isinstance(participants, list):
         return []
-    registered: list[str] = []
+    registered: list[str | None] = []
     for participant in participants:
         name, provider_id, slug = _participant_fields(participant)
         if not name:
+            registered.append(None)
             continue
+        metadata = dict(participant) if isinstance(participant, dict) else {}
+        if source_context:
+            metadata["fixture"] = source_context
+            metadata["provider_event_id"] = source_context.get("provider_event_id")
         player_id = upsert_player(
             cur, name, provider=provider, provider_player_id=provider_id,
             provider_name=name, provider_slug=slug,
-            metadata=participant if isinstance(participant, dict) else {},
+            metadata=metadata, allow_create=False,
         )
-        if player_id:
-            registered.append(player_id)
+        registered.append(player_id)
     return registered
 
 
@@ -533,5 +596,5 @@ def sync_existing_betfan_catalog_players(cur) -> int:
     for row in rows:
         payload = row.get("raw_payload") or {}
         if isinstance(payload, dict):
-            count += len(register_event_players(cur, payload, provider="betfan"))
+            count += sum(bool(player_id) for player_id in register_event_players(cur, payload, provider="betfan"))
     return count

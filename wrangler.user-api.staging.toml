@@ -1,0 +1,9 @@
+name = "predyktor-user-api-staging"
+main = "workers/user-api/index.ts"
+compatibility_date = "2026-12-04"
+workers_dev = true
+
+[vars]
+SUPABASE_URL = "https://aruivojpzsotaenoppti.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Zhx_fahmjbsnlyHbQsCcrg_9BMeEDpq"
+ALLOWED_ORIGINS = "https://staging.predyktor-admin-staging.pages.dev"

@@ -1,0 +1,90 @@
+name: Deploy PREDYKTOR user API and admin staging
+
+on:
+  pull_request:
+    paths:
+      - "workers/user-api/**"
+      - "workers/shared/**"
+      - "wrangler.user-api.staging.toml"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-user-api-staging.yml"
+  push:
+    branches: [feat/player-identity-review-v2]
+    paths:
+      - "workers/user-api/**"
+      - "workers/shared/**"
+      - "wrangler.user-api.staging.toml"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-user-api-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-user-api-staging-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nocturneONS/predyktor-www
+          ref: dc849a36076cb3644e2f1d5d1a940fe162ecdb7e
+          path: frontend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install backend dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Typecheck and test backend
+        run: |
+          npx tsc --noEmit
+          npx vitest run workers/
+      - name: Validate staging frontend
+        run: |
+          node --check frontend/staging/admin.js
+          node --test frontend/tests/admin-fixture-review.test.cjs frontend/tests/admin-identity-review.test.cjs frontend/tests/staging-admin.test.cjs frontend/tests/clean-frontend.test.cjs
+      - name: Validate staging Worker bundle
+        run: npx wrangler deploy --dry-run --config wrangler.user-api.staging.toml
+
+  deploy:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nocturneONS/predyktor-www
+          ref: dc849a36076cb3644e2f1d5d1a940fe162ecdb7e
+          path: frontend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install backend dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Deploy isolated staging Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          npx wrangler deploy --config wrangler.user-api.staging.toml
+      - name: Verify staging Worker health
+        run: |
+          set -euo pipefail
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-user-api-staging.psz3ola4.workers.dev/health" | jq -e '.service == "predyktor-user-api" and .status == "ok"'
+      - name: Deploy isolated admin console to Pages preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        run: |
+          set -euo pipefail
+          npx wrangler pages deploy ./frontend/staging --project-name=predyktor-admin-staging --branch=staging --commit-hash "$GITHUB_SHA" --commit-message "PREDYKTOR admin staging"

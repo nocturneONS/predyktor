@@ -22,13 +22,21 @@ describe("cross-bookmaker event identity", () => {
   it("normalizes diacritics and punctuation", () => {
     expect(normalizeIdentityText("Jiří Lehečka")).toBe("jiri lehecka");
   });
-  it("supports the narrow German ö / oe / o surname exception", () => {
+  it("supports German umlaut transliterations conservatively", () => {
     expect(normalizeIdentityText("Möller")).toBe("moeller");
+    expect(normalizeIdentityText("Schäfer")).toBe("schaefer");
+    expect(normalizeIdentityText("Müller")).toBe("mueller");
     expect(identityTokenCompatible("moeller", "moller")).toBe(true);
+    expect(identityTokenCompatible("schwarzler", "schwaerzler")).toBe(true);
+    expect(identityTokenCompatible("mueller", "muller")).toBe(true);
     expect(playerNameCompatible("Max Moeller", "Max Moller")).toBe(true);
     expect(playerNameCompatible("Max Möller", "Max Moller")).toBe(true);
+    expect(playerNameCompatible("Joel Josef Schwarzler", "Joel Schwaerzler")).toBe(true);
+    expect(playerNameCompatible("Talajka Tomas", "Tomas Lanik")).toBe(false);
+    expect(playerNameCompatible("Joaquin Aguilar Cardozo", "Federico Aguilar Cardozo")).toBe(false);
     expect(identityTokenCompatible("bo", "b")).toBe(false);
     expect(identityTokenCompatible("moeller", "miller")).toBe(false);
+    expect(identityTokenCompatible("meyer", "mayer")).toBe(false);
   });
   it("handles given-name-first, surname-first and initials in either direction", () => {
     for (const [a, b] of [

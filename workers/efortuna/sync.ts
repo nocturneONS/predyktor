@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
+import { resolveCanonicalEventByParticipantNames, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
@@ -44,16 +44,40 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   // resolving players independently. This prevents provider-only profiles such
   // as "Carboni L." / "Sahtali T." from creating a second event.
   const participantNames = fixture.participants.map(participant => participantFields(participant).name) as [string, string];
-  const contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
-    provider: "efortuna",
-    providerEventId: String(fixture.id),
-    participantNames,
-    scheduledAt,
-    tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
-    competitionLabel: fixture.categorySeoName ?? fixture.categoryName ?? null,
-  });
+  let contextualEvent: Awaited<ReturnType<typeof resolveCanonicalEventByParticipantNames>>;
+  try {
+    contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: String(fixture.id),
+      participantNames,
+      scheduledAt,
+      tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
+      competitionLabel: fixture.categorySeoName ?? fixture.categoryName ?? null,
+      sourcePayload: fixture,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.startsWith("admin_manual_identity_mapping_conflict") &&
+        !message.startsWith("provider_event_identity_conflict")) throw error;
+    await reopenChangedProviderEventReview(client, {
+      provider: "efortuna",
+      providerEventId: String(fixture.id),
+      observedFixture: {
+        ...fixture,
+        participant_a_name: participantNames[0],
+        participant_b_name: participantNames[1],
+        scheduled_at: scheduledAt.toISOString(),
+        tournament_name: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
+        competition_label: fixture.categorySeoName ?? fixture.categoryName ?? null,
+      },
+      reason: "provider_event_payload_changed_after_manual_approval",
+    });
+    return { provider: "efortuna", provider_event_id: String(fixture.id), event_id: null,
+      status: "identity_review_reopened", markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+  }
   if (!contextualEvent) {
-    throw new Error("canonical_event_pair_phrase_not_found: eFortuna fixture does not match one STS event by date and both player phrases");
+    return { provider: "efortuna", provider_event_id: String(fixture.id), event_id: null,
+      status: "unresolved_fixture_identity", markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
   }
   const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;

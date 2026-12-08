@@ -21,6 +21,15 @@ export function normalizePlayerIdentityName(value: unknown): string {
  * Remove only uppercase 2-3 letter tags and four-digit years, and only for
  * exact identity lookup. The original provider spelling is retained as alias.
  */
+const NON_PLAYER_PLACEHOLDER_TOKENS = new Set([
+  "typ", "type", "player", "zawodnik", "zawodniczka", "winner", "loser",
+]);
+
+export function isGenericPlayerPlaceholder(value: unknown): boolean {
+  const tokens = normalizePlayerIdentityName(value).split(" ").filter(Boolean);
+  return !tokens.some(token => token.length > 1 && !NON_PLAYER_PLACEHOLDER_TOKENS.has(token));
+}
+
 export function normalizeProviderPlayerIdentityName(value: unknown, provider: string): string {
   const source = String(value ?? "");
   const identitySource = provider.trim().toLowerCase() === "betfan"
@@ -133,10 +142,14 @@ export async function resolveCanonicalPlayer(
   const provider = String(input.provider ?? "").trim().toLowerCase();
   const normalized = normalizeProviderPlayerIdentityName(name, provider);
   if (!name || !normalized || !provider) throw new Error("Player identity requires name and provider");
+  if (isGenericPlayerPlaceholder(normalized)) {
+    throw new Error("Player identity cannot be resolved from a generic bookmaker placeholder");
+  }
   // An unresolved abbreviated name must never become a canonical/provisional player:
   // a later full-name feed could otherwise create a second record for the same person.
   const hasInitialToken = normalized.split(" ").some((token) => token.length === 1);
-  const allowProvisionalCreation = input.createIfMissing !== false && !hasInitialToken;
+  const archiveProvider = provider === "predyktor_archive" || provider.startsWith("predyktor_archive:");
+  const allowProvisionalCreation = archiveProvider && input.createIfMissing !== false && !hasInitialToken;
   // Serialize player lookup/create across all token rotations. This prevents
   // simultaneous feeds using "First Last" and "Last First" from inserting
   // separate canonical rows for the same person. Locks live until transaction end.
@@ -166,8 +179,9 @@ export async function resolveCanonicalPlayer(
               FROM unnest(string_to_array(p.normalized_name, ' ')) AS t(token)
              ORDER BY token
           ) = $1::text[]
+          AND ($2::boolean OR public.tennis_player_has_archive_identity(p.id))
         ORDER BY p.created_at, p.id`,
-      [tokenSignature.split(" ")],
+      [tokenSignature.split(" "), allowProvisionalCreation],
     );
     const exactTokenIds = [...new Set(exactTokenProfiles.rows.map((row: Row) => String(row.id)))];
     if (exactTokenIds.length > 1) {
@@ -221,11 +235,12 @@ export async function resolveCanonicalPlayer(
       playerId = String(merged.rows[0].player_id);
     }
   }
-  if (input.providerPlayerId) {
+  if (input.providerPlayerId && !hasInitialToken) {
     const linked = await client.query(
       "SELECT pi.player_id,p.normalized_name FROM tennis_player_provider_ids pi JOIN tennis_players p ON p.id=pi.player_id " +
       "WHERE pi.provider=$1 AND pi.provider_player_id=$2 " +
-      "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true') " +
+      "AND ($3::boolean OR public.tennis_player_has_archive_identity(p.id))",
       [provider, String(input.providerPlayerId), allowProvisionalCreation],
     );
     if (linked.rowCount) {
@@ -240,12 +255,13 @@ export async function resolveCanonicalPlayer(
 
   let ambiguousCandidates: string[] = [];
   let contextualPlayerId: string | null = null;
-  if (!playerId) {
+  if (!playerId && !hasInitialToken) {
     const exactProviderAliases = await candidateIds(
       client,
       "SELECT DISTINCT a.player_id,p.normalized_name FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
       "WHERE a.normalized_alias=$1 AND a.provider=$2 AND a.status='confirmed' " +
-      "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true') " +
+      "AND ($3::boolean OR public.tennis_player_has_archive_identity(p.id))",
       [normalized, provider, allowProvisionalCreation],
       hasInitialToken,
     );
@@ -253,12 +269,13 @@ export async function resolveCanonicalPlayer(
     else if (exactProviderAliases.length > 1) ambiguousCandidates = exactProviderAliases;
   }
 
-  if (!playerId && !ambiguousCandidates.length) {
+  if (!playerId && !ambiguousCandidates.length && !hasInitialToken) {
     const exactAliases = await candidateIds(
       client,
       "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
       "WHERE a.normalized_alias=$1 AND a.status='confirmed' " +
-      "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true') " +
+      "AND ($2::boolean OR public.tennis_player_has_archive_identity(p.id))",
       [normalized, allowProvisionalCreation],
       hasInitialToken,
     );
@@ -266,11 +283,12 @@ export async function resolveCanonicalPlayer(
     else if (exactAliases.length > 1) ambiguousCandidates = exactAliases;
   }
 
-  if (!playerId && !ambiguousCandidates.length) {
+  if (!playerId && !ambiguousCandidates.length && !hasInitialToken) {
     const exactPlayers = await candidateIds(
       client,
       "SELECT id,normalized_name FROM tennis_players WHERE normalized_name=$1 " +
-      "AND ($2::boolean OR COALESCE(metadata->>'provisional_identity','false') <> 'true')",
+      "AND ($2::boolean OR COALESCE(metadata->>'provisional_identity','false') <> 'true') " +
+      "AND ($2::boolean OR public.tennis_player_has_archive_identity(id))",
       [normalized, allowProvisionalCreation],
       hasInitialToken,
     );
@@ -278,12 +296,13 @@ export async function resolveCanonicalPlayer(
     else if (exactPlayers.length > 1) ambiguousCandidates = exactPlayers;
   }
 
-  if (!playerId && !ambiguousCandidates.length) {
+  if (!playerId && !ambiguousCandidates.length && !hasInitialToken) {
     const aliases = await candidateIds(
       client,
       "SELECT DISTINCT a.player_id FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
       "WHERE a.normalized_alias = ANY($1::text[]) AND a.status='confirmed' " +
-      "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true')",
+      "AND ($2::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true') " +
+      "AND ($2::boolean OR public.tennis_player_has_archive_identity(p.id))",
       [rotations(normalized), allowProvisionalCreation],
       hasInitialToken,
     );
@@ -291,13 +310,14 @@ export async function resolveCanonicalPlayer(
     else if (aliases.length > 1) ambiguousCandidates = aliases;
   }
 
-  if (!playerId && !ambiguousCandidates.length) {
+  if (!playerId && !ambiguousCandidates.length && !hasInitialToken) {
     const fullTokens = normalized.split(" ").filter((part) => part.length > 1);
     if (fullTokens.length) {
       const tokenCandidates = await client.query(
         `SELECT id,normalized_name FROM tennis_players
          WHERE regexp_split_to_array(normalized_name,' ') && $1::text[]
            AND ($2::boolean OR COALESCE(metadata->>'provisional_identity','false') <> 'true')
+           AND ($2::boolean OR public.tennis_player_has_archive_identity(id))
          LIMIT 100`,
         [fullTokens, allowProvisionalCreation],
       );
@@ -324,6 +344,7 @@ export async function resolveCanonicalPlayer(
          JOIN tennis_players candidate ON candidate.id =
            CASE WHEN e.player_a_id=$1 THEN e.player_b_id ELSE e.player_a_id END
          WHERE (e.player_a_id=$1 OR e.player_b_id=$1)
+           AND public.tennis_player_has_archive_identity(candidate.id)
            AND e.scheduled_at BETWEEN $2::timestamptz-interval '35 minutes'
                                   AND $2::timestamptz+interval '35 minutes'`,
         [input.contextualOpponentId, scheduledAt],
@@ -455,7 +476,7 @@ export async function resolveCanonicalPlayer(
 
   // Context-only matches must not become globally reusable aliases: the same
   // short spelling could refer to another player in a different fixture.
-  if (!contextualPlayerId) {
+  if (!contextualPlayerId && !hasInitialToken) {
     await client.query(
       `INSERT INTO tennis_player_aliases
        (player_id,alias,normalized_alias,provider,alias_type,confidence,status)

@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 
 interface Env {
@@ -123,6 +124,7 @@ function validString(value: unknown, maxLength: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
 }
 
+
 function isRole(value: unknown): value is UserRole {
   return value === "user" || value === "premium" || value === "admin";
 }
@@ -209,6 +211,7 @@ export default {
           )
           SELECT
             (SELECT COUNT(*) FROM tennis_player_identity_review WHERE status = 'pending')::int AS pending_identity_reviews,
+            (SELECT COUNT(*) FROM admin_event_match_reviews WHERE status = 'pending')::int AS pending_event_match_reviews,
             (SELECT COUNT(*) FROM betfan_alias_review WHERE status = 'pending')::int AS pending_betfan_aliases,
             (SELECT n FROM duplicate_groups)::int AS same_day_duplicate_groups,
             (SELECT n FROM cross_day_pairs)::int AS cross_day_candidate_pairs,
@@ -231,6 +234,7 @@ export default {
 
       if (url.pathname === "/admin/players/search" && request.method === "GET") {
         const query = (url.searchParams.get("q") ?? "").trim().slice(0,80);
+        const archiveOnly = url.searchParams.get("archive_only") === "1";
         if (query.length < 2) return json(request, env, { players: [] });
         const pattern = `%${query.replace(/[\\%_]/g, "")}%`;
         const rows = await sql`
@@ -248,6 +252,7 @@ export default {
               ) AS duplicate_rank
             FROM tennis_players p
             WHERE p.merged_into_player_id IS NULL
+              AND (${!archiveOnly} OR public.tennis_player_has_archive_identity(p.id))
               AND (
                 p.display_name ILIKE ${pattern}
                 OR EXISTS (SELECT 1 FROM tennis_player_aliases a WHERE a.player_id=p.id AND a.normalized_alias ILIKE ${pattern})
@@ -270,7 +275,9 @@ export default {
                  r.provider_player_id, r.candidate_player_ids,
                  jsonb_build_object('reason',r.source_context->>'reason','resolution_note',r.source_context->>'resolution_note',
                    'known_opponent_name',r.source_context->>'known_opponent_name',
-                   'candidate_canonical_opponent',r.source_context->>'candidate_canonical_opponent') AS source_context,
+                   'candidate_canonical_opponent',r.source_context->>'candidate_canonical_opponent',
+                   'provider_event_id',r.source_context->>'provider_event_id',
+                   'fixture',r.source_context->'fixture') AS source_context,
                  r.status, r.created_at, r.updated_at,
                  COALESCE((
                    SELECT jsonb_agg(jsonb_build_object(
@@ -297,6 +304,7 @@ export default {
                                   'provider-id'::text AS match_type,150::int AS match_score
                            FROM tennis_player_provider_ids x
                            JOIN tennis_players p ON p.id=x.player_id AND p.merged_into_player_id IS NULL
+                             AND public.tennis_player_has_archive_identity(p.id)
                            WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
                              AND r.provider_player_id IS NOT NULL
                            UNION ALL
@@ -304,11 +312,16 @@ export default {
                                   'stored'::text AS match_type,100::int AS match_score
                            FROM tennis_players p
                            WHERE p.merged_into_player_id IS NULL
+                             AND public.tennis_player_has_archive_identity(p.id)
                              AND p.id::text IN (SELECT jsonb_array_elements_text(r.candidate_player_ids))
                            UNION ALL
                            SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
-                             CASE WHEN matched.given_hits>0 THEN 'surname+name' ELSE 'surname' END::text AS match_type,
-                             (80 + matched.given_hits*15 + CASE WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
+                             CASE
+                               WHEN r.normalized_name=p.normalized_name THEN 'exact'
+                               WHEN matched.alias_hits=1 THEN 'confirmed-alias'
+                               ELSE 'given-name+surname'
+                             END::text AS match_type,
+                             (80 + matched.given_hits*15 + CASE WHEN r.normalized_name=p.normalized_name THEN 16 WHEN matched.alias_hits=1 THEN 8 ELSE 0 END + CASE WHEN p.is_verified THEN 5 ELSE 0 END)::int AS match_score
                            FROM tennis_players p
                            CROSS JOIN LATERAL (
                              SELECT public.tennis_player_surname_key(r.normalized_name) AS observed_surname,
@@ -316,23 +329,35 @@ export default {
                            ) surnames
                            CROSS JOIN LATERAL (
                              SELECT
+                               (SELECT t.token
+                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                                WHERE length(t.token)>=3 AND t.token<>surnames.observed_surname
+                                ORDER BY t.position LIMIT 1) AS observed_given,
+                               (SELECT t.token
+                                FROM unnest(regexp_split_to_array(p.normalized_name,' ')) WITH ORDINALITY t(token,position)
+                                WHERE length(t.token)>=3 AND t.token<>surnames.player_surname
+                                ORDER BY t.position LIMIT 1) AS player_given
+                           ) given_names
+                           CROSS JOIN LATERAL (
+                             SELECT
                                CASE WHEN surnames.observed_surname=surnames.player_surname THEN 1 ELSE 0 END AS name_hits,
-                               (SELECT COUNT(DISTINCT observed.token)::int
-                                FROM unnest(regexp_split_to_array(r.normalized_name,' ')) observed(token)
-                                WHERE length(observed.token)>=3
-                                  AND observed.token<>surnames.observed_surname
-                                  AND observed.token=ANY(regexp_split_to_array(p.normalized_name,' '))) AS given_hits,
+                               CASE WHEN given_names.observed_given IS NOT NULL
+                                          AND given_names.observed_given=given_names.player_given THEN 1 ELSE 0 END AS given_hits,
                                CASE WHEN EXISTS (
                                  SELECT 1 FROM tennis_player_aliases a
-                                 WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
-                                   AND EXISTS (
-                                     SELECT 1 FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
-                                     WHERE token=surnames.observed_surname
-                                   )
+                                 WHERE a.player_id=p.id AND a.status='confirmed' AND a.alias_type='display_name'
+                                   AND public.tennis_player_surname_key(a.normalized_alias)=surnames.observed_surname
+                                   AND (SELECT t.token
+                                        FROM unnest(regexp_split_to_array(a.normalized_alias,' ')) WITH ORDINALITY t(token,position)
+                                        WHERE length(t.token)>=3
+                                          AND t.token<>public.tennis_player_surname_key(a.normalized_alias)
+                                        ORDER BY t.position LIMIT 1)=given_names.observed_given
                                ) THEN 1 ELSE 0 END AS alias_hits
                            ) matched
                            WHERE p.merged_into_player_id IS NULL
-                             AND (matched.name_hits + matched.alias_hits) >= 1
+                             AND public.tennis_player_has_archive_identity(p.id)
+                             AND matched.given_hits=1
+                             AND (matched.name_hits=1 OR matched.alias_hits=1)
                          ) raw
                          ORDER BY raw.id,raw.match_score DESC,raw.is_verified DESC
                        ) candidates
@@ -345,6 +370,40 @@ export default {
           FROM tennis_player_identity_review r
           WHERE r.status = ${status}
           ORDER BY r.created_at DESC LIMIT 200
+        `;
+        return json(request, env, { reviews: rows });
+      }
+
+      if (url.pathname === "/admin/event-match-review" && request.method === "GET") {
+        const status = url.searchParams.get("status") ?? "pending";
+        if (!["pending", "approved", "rejected", "deferred"].includes(status)) {
+          return errorResponse(request, env, 400, "invalid_status", "Invalid event match review status");
+        }
+        const rows = await sql`
+          SELECT r.id,r.provider,r.provider_event_id,r.observed_fixture,r.candidate_event_ids,
+                 r.status,r.decision_event_id::text,r.decision_note,r.reviewed_at,r.created_at,r.updated_at,
+                 COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                     'id',e.id::text,
+                     'player_a_id',e.player_a_id::text,
+                     'player_b_id',e.player_b_id::text,
+                     'player_a',pa.display_name,
+                     'player_b',pb.display_name,
+                     'tournament_name',e.tournament_name,
+                     'competition_label',e.competition_label,
+                     'scheduled_at',e.scheduled_at
+                   ) ORDER BY e.scheduled_at,e.id)
+                   FROM jsonb_array_elements_text(r.candidate_event_ids) candidate(id)
+                   JOIN tennis_events e ON e.id=candidate.id::uuid
+                   JOIN tennis_players pa ON pa.id=e.player_a_id
+                   JOIN tennis_players pb ON pb.id=e.player_b_id
+                   WHERE public.tennis_player_has_archive_identity(e.player_a_id)
+                     AND public.tennis_player_has_archive_identity(e.player_b_id)
+                 ),'[]'::jsonb) AS candidate_events
+          FROM admin_event_match_reviews r
+          WHERE r.status=${status}
+          ORDER BY CASE WHEN r.status='pending' THEN 0 ELSE 1 END,r.created_at DESC
+          LIMIT 200
         `;
         return json(request, env, { reviews: rows });
       }
@@ -536,6 +595,110 @@ export default {
         return json(request, env, { merge: merged[0] });
       }
 
+      const eventMatchDecision = url.pathname.match(/^\/admin\/event-match-review\/(\d+)\/decision$/);
+      if (eventMatchDecision && request.method === "POST") {
+        const reviewId = Number(eventMatchDecision[1]);
+        const body = await readJson(request);
+        if (!Number.isSafeInteger(reviewId) || reviewId <= 0 || !body
+          || Object.keys(body).some((key) => !["action","player_a_id","player_b_id","note"].includes(key))
+          || !["approve","no_candidate","reject","defer"].includes(String(body.action))
+          || (body.note !== undefined && typeof body.note !== "string")
+          || (body.action === "approve" && (!UUID_PATTERN.test(String(body.player_a_id ?? ""))
+            || !UUID_PATTERN.test(String(body.player_b_id ?? ""))
+            || String(body.player_a_id) === String(body.player_b_id)))) {
+          return errorResponse(request, env, 400, "invalid_event_match_decision", "Invalid event match review decision");
+        }
+
+        const reviewRows = await sql`
+          SELECT id,provider,provider_event_id,observed_fixture,status
+          FROM admin_event_match_reviews
+          WHERE id=${reviewId}
+          LIMIT 1
+        `;
+        const review = reviewRows[0];
+        if (!review) return errorResponse(request, env, 404, "event_match_review_not_found", "Event match review not found");
+        if (!["pending","deferred"].includes(String(review.status))) {
+          return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+        }
+        const fixture = review.observed_fixture && typeof review.observed_fixture === "object"
+          ? review.observed_fixture as Record<string, unknown> : {};
+        const nameA = typeof fixture.participant_a_name === "string" ? fixture.participant_a_name.trim() : "";
+        const nameB = typeof fixture.participant_b_name === "string" ? fixture.participant_b_name.trim() : "";
+        const normalizedA = normalizePlayerIdentityName(nameA);
+        const normalizedB = normalizePlayerIdentityName(nameB);
+        if (!nameA || !nameB || !normalizedA || !normalizedB || normalizedA === normalizedB) {
+          return errorResponse(request, env, 409, "event_match_review_missing_names", "The review does not contain two distinct participant names");
+        }
+        if (isGenericPlayerPlaceholder(nameA) || isGenericPlayerPlaceholder(nameB)) {
+          return errorResponse(request, env, 409, "generic_bookmaker_placeholder", "A generic bookmaker label such as Typ A or Player B cannot be approved as a player identity");
+        }
+        const note = typeof body.note === "string" ? body.note.trim().slice(0,500) : null;
+
+        if (body.action === "approve") {
+          try {
+            const resolved = await sql`
+              SELECT * FROM public.admin_resolve_event_match_review(
+                ${reviewId}::bigint,
+                ${String(body.player_a_id)}::uuid,
+                ${String(body.player_b_id)}::uuid,
+                ${normalizedA},
+                ${normalizedB},
+                ${user.id}::uuid,
+                ${note}
+              )
+            `;
+            if (!resolved.length) return errorResponse(request, env, 409, "event_match_review_conflict", "The selected players do not resolve to one unique canonical event");
+            return json(request, env, { id: reviewId, status: "approved", event_id: resolved[0].event_id });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (/canonical_event_pair_not_unique|provider_event_id_already_mapped|event_already_has_another_fixture|player_alias_collision|canonical_player_not_active|canonical_player_not_archive_backed|event_match_review_not_pending|generic_bookmaker_placeholder/i.test(message)) {
+              return errorResponse(request, env, 409, "event_match_review_conflict", "The selected players conflict with an existing identity or do not resolve to one unique canonical event");
+            }
+            throw error;
+          }
+        }
+
+        if (body.action === "no_candidate") {
+          try {
+            const result = await sql`
+              SELECT * FROM public.admin_update_event_match_review(
+                ${reviewId}::bigint,'no_candidate',${normalizedA},${normalizedB},
+                ${user.id}::uuid,${note}
+              )
+            `;
+            if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+            return json(request, env, {
+              id: reviewId,
+              status: "deferred",
+              player_reviews_created: Number(result[0].player_reviews_created || 0),
+            });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (/event_match_review_not_pending|event_match_review_missing_distinct_participant_names|generic_bookmaker_placeholder/i.test(message)) {
+              return errorResponse(request, env, 409, "event_match_review_conflict", "This review cannot be sent to player identity review");
+            }
+            throw error;
+          }
+        }
+
+        const action = body.action === "reject" ? "reject" : "defer";
+        try {
+          const result = await sql`
+            SELECT * FROM public.admin_update_event_match_review(
+              ${reviewId}::bigint,${action},NULL,NULL,${user.id}::uuid,${note}
+            )
+          `;
+          if (!result.length) return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+          return json(request, env, { id: reviewId, status: result[0].status });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (/event_match_review_not_pending/i.test(message)) {
+            return errorResponse(request, env, 409, "event_match_review_not_pending", "This event match review has already been decided");
+          }
+          throw error;
+        }
+      }
+
       const identityDecision = url.pathname.match(/^\/admin\/identity-review\/(\d+)\/decision$/);
       if (identityDecision && request.method === "POST") {
         const reviewId = Number(identityDecision[1]);
@@ -574,20 +737,16 @@ export default {
             SELECT p.id, r.observed_name, r.normalized_name, r.provider,
                    r.provider_player_id, r.id AS review_id
             FROM review r JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
-            WHERE jsonb_array_length(r.candidate_player_ids)=0
-               OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
-               OR EXISTS (
-                 SELECT 1 FROM tennis_player_provider_ids x
-                 WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
-                   AND x.player_id=p.id AND r.provider_player_id IS NOT NULL
-               )
-               OR ${body.manual === true}
-               OR public.tennis_player_surname_key(r.normalized_name)=public.tennis_player_surname_key(p.normalized_name)
-               OR EXISTS (
-                 SELECT 1 FROM tennis_player_aliases a
-                 WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
-                   AND public.tennis_player_surname_key(a.normalized_alias)=public.tennis_player_surname_key(r.normalized_name)
-               )
+            WHERE public.tennis_player_has_archive_identity(p.id)
+              AND (
+                r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
+                OR EXISTS (
+                  SELECT 1 FROM tennis_player_provider_ids x
+                  WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
+                    AND x.player_id=p.id AND r.provider_player_id IS NOT NULL
+                )
+                OR ${body.manual === true}
+              )
           ), collision AS (
             SELECT 1 FROM target t JOIN tennis_player_provider_ids x
               ON x.provider=t.provider AND x.provider_player_id=t.provider_player_id
@@ -625,7 +784,7 @@ export default {
           ), audited AS (
             INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
             SELECT ${user.id}::uuid,'approve','player_identity_review',${String(reviewId)},
-              jsonb_build_object('player_id',${String(body.player_id)}::uuid),
+              jsonb_build_object('player_id',${String(body.player_id)}::uuid,'manual_override',${body.manual === true}),
               ${typeof body.note === "string" ? body.note.slice(0,500) : null}
             FROM review_write
             RETURNING id
@@ -638,91 +797,10 @@ export default {
 
       const identityCreate = url.pathname.match(/^\/admin\/identity-review\/(\d+)\/create-player$/);
       if (identityCreate && request.method === "POST") {
-        const reviewId = Number(identityCreate[1]);
-        const body = await readJson(request);
-        const displayName = typeof body?.display_name === "string" ? body.display_name.trim().replace(/\s+/g," ").slice(0,120) : "";
-        const countryCode = body?.country_code == null || body.country_code === "" ? null : String(body.country_code).trim().toUpperCase();
-        if (!displayName || (countryCode && !/^[A-Z]{2}$/.test(countryCode))
-          || Object.keys(body || {}).some((key) => !["display_name","country_code"].includes(key))) {
-          return errorResponse(request, env, 400, "invalid_player_profile", "A valid display name and optional two-letter country code are required");
-        }
-        const normalizedName = displayName.normalize("NFKD").replace(/\p{Diacritic}/gu,"").toLowerCase()
-          .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
-        if (!normalizedName) return errorResponse(request, env, 400, "invalid_player_profile", "The display name cannot be normalized");
-        const created = await sql`
-          WITH lock_name AS MATERIALIZED (
-            SELECT pg_advisory_xact_lock(hashtext(${normalizedName}))
-          ), review AS MATERIALIZED (
-            SELECT r.* FROM tennis_player_identity_review r CROSS JOIN lock_name
-            WHERE r.id=${reviewId} AND r.status='pending' FOR UPDATE
-          ), duplicate AS MATERIALIZED (
-            SELECT p.id FROM tennis_players p,review r
-            WHERE p.merged_into_player_id IS NULL
-              AND (p.normalized_name=${normalizedName}
-                OR EXISTS (SELECT 1 FROM tennis_player_aliases a WHERE a.player_id=p.id AND a.normalized_alias=${normalizedName}))
-            LIMIT 1
-          ), collision AS MATERIALIZED (
-            SELECT x.player_id FROM tennis_player_provider_ids x,review r
-            WHERE r.provider_player_id IS NOT NULL
-              AND x.provider=r.provider AND x.provider_player_id=r.provider_player_id
-            LIMIT 1
-          ), inserted AS (
-            INSERT INTO tennis_players (display_name,normalized_name,country_code,is_verified,metadata)
-            SELECT ${displayName},${normalizedName},${countryCode},false,
-              jsonb_build_object('created_from','admin_identity_review','review_id',r.id)
-            FROM review r
-            WHERE NOT EXISTS (SELECT 1 FROM duplicate) AND NOT EXISTS (SELECT 1 FROM collision)
-            RETURNING id
-          ), alias_write AS (
-            INSERT INTO tennis_player_aliases
-              (player_id,alias,normalized_alias,provider,alias_type,confidence,status,is_verified)
-            SELECT i.id,r.observed_name,r.normalized_name,r.provider,'display_name',1,'confirmed',true
-            FROM inserted i CROSS JOIN review r
-            ON CONFLICT (player_id,provider,normalized_alias,alias_type)
-            DO UPDATE SET status='confirmed',is_verified=true,confidence=1
-            RETURNING id
-          ), provider_write AS (
-            INSERT INTO tennis_player_provider_ids
-              (player_id,provider,provider_player_id,provider_name,metadata)
-            SELECT i.id,r.provider,r.provider_player_id,r.observed_name,
-              jsonb_build_object('source','admin_identity_review_create','review_id',r.id)
-            FROM inserted i CROSS JOIN review r
-            WHERE r.provider_player_id IS NOT NULL
-            ON CONFLICT (provider,provider_player_id) DO NOTHING
-            RETURNING id
-          ), review_write AS (
-            UPDATE tennis_player_identity_review r
-            SET status='resolved',updated_at=now()
-            FROM inserted i,alias_write a
-            WHERE r.id=${reviewId}
-              AND (r.provider_player_id IS NULL OR EXISTS (SELECT 1 FROM provider_write))
-            RETURNING r.id
-          ), audited AS (
-            INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
-            SELECT ${user.id}::uuid,'create_player','player_identity_review',${String(reviewId)},
-              jsonb_build_object('player_id',inserted.id,'display_name',${displayName}::text),
-              'Created canonical player from identity review'
-            FROM review_write
-            CROSS JOIN inserted
-            RETURNING id
-          )
-          SELECT review_write.id,inserted.id AS player_id FROM review_write CROSS JOIN inserted CROSS JOIN audited
-        `;
-        if (!created.length) {
-          const state = await sql`
-            SELECT
-              EXISTS(SELECT 1 FROM tennis_player_identity_review WHERE id=${reviewId} AND status='pending') AS pending,
-              EXISTS(SELECT 1 FROM tennis_players WHERE merged_into_player_id IS NULL AND normalized_name=${normalizedName}) AS duplicate_name,
-              EXISTS(SELECT 1 FROM tennis_player_identity_review r JOIN tennis_player_provider_ids x
-                ON x.provider=r.provider AND x.provider_player_id=r.provider_player_id
-                WHERE r.id=${reviewId} AND r.provider_player_id IS NOT NULL) AS provider_id_collision
-          `;
-          if (!state[0]?.pending) return errorResponse(request, env, 409, "review_not_pending", "Review is no longer pending");
-          if (state[0]?.duplicate_name) return errorResponse(request, env, 409, "player_already_exists", "A canonical profile with this name already exists; search and select it instead");
-          if (state[0]?.provider_id_collision) return errorResponse(request, env, 409, "provider_id_conflict", "This provider ID is already assigned to another player");
-          return errorResponse(request, env, 409, "player_create_conflict", "The profile could not be created safely");
-        }
-        return json(request, env, { id: reviewId, status: "resolved", player_id: created[0].player_id });
+        return errorResponse(
+          request, env, 409, "player_creation_from_bookmaker_disabled",
+          "Canonical player profiles cannot be created from bookmaker names. Select an existing historical player or wait for the canonical STS/CSV registry to include the player.",
+        );
       }
 
       if (url.pathname === "/admin/users") {

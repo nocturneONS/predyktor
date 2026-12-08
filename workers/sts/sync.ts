@@ -1,7 +1,7 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId } from "../shared/canonical-event-db";
+import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
-import { normalizePlayerIdentityName, tryResolveCanonicalPlayer } from "../shared/player-identity";
+import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
@@ -9,11 +9,14 @@ type Row = Record<string, any>;
 
 async function resolvePlayer(client: Client, name: string, sourceContext: Row): Promise<string | null> {
   const tokens = normalizeName(name).split(" ").filter(Boolean);
-  if (tokens.length < 2 || tokens.some(token => token.length === 1)) {
-    throw new Error("STS canonical player names must contain at least two complete name tokens");
+  if (tokens.length < 2) {
+    throw new Error("STS player identity requires at least two name tokens");
   }
+  // STS is a bookmaker feed, not a source of canonical player identities.
+  // Only an existing historical-CSV-backed profile may be selected. Unknown
+  // or ambiguous names are persisted to the identity-review queue.
   return tryResolveCanonicalPlayer(client, {
-    name, provider: "sts", sourceContext, createIfMissing: true,
+    name, provider: "sts", sourceContext, createIfMissing: false,
   });
 }
 
@@ -85,44 +88,86 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
 markets = filterApprovedMarkets(markets, fixtureOptions);
   if (!Number.isFinite(scheduledAt.getTime())) throw new Error("STS fixture has invalid date");
 
-  // Resolve participants first; an external ID cannot override a different player pair.
-  // STS is the first provider in every collection cycle and owns the canonical
-  // display spelling. Full STS names may create the initial player registry rows.
-  const homePlayer = await resolvePlayer(client, fixture.home, fixture.raw);
-  const awayPlayer = await resolvePlayer(client, fixture.away, fixture.raw);
-  if (!homePlayer || !awayPlayer) throw new Error("STS must resolve/create both full canonical player names");
-  if (homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
-  for (const [playerId, displayName] of [[homePlayer, fixture.home], [awayPlayer, fixture.away]] as const) {
-    await client.query(
-      "UPDATE tennis_players SET display_name=$2,normalized_name=$3,updated_at=now() WHERE id=$1",
-      [playerId, displayName, normalizePlayerIdentityName(displayName)],
-    );
+  // Resolve participants only against historical archive-backed identities.
+  // Keep the full source fixture in both review records so the admin can decide
+  // both sides without losing date, tournament or provider-event context.
+  const identityContext = {
+    ...fixture.raw,
+    provider_event_id: String(fixture.id),
+    fixture: {
+      participant_a_name: fixture.home,
+      participant_b_name: fixture.away,
+      scheduled_at: scheduledAt.toISOString(),
+      tournament_name: fixture.tournamentName ?? null,
+      competition_label: fixture.categoryName ?? null,
+      provider_event_id: String(fixture.id),
+      fixture_name: fixture.name ?? null,
+    },
+  };
+  const homePlayer = await resolvePlayer(client, fixture.home, identityContext);
+  const awayPlayer = await resolvePlayer(client, fixture.away, identityContext);
+  if (!homePlayer || !awayPlayer) {
+    return {
+      provider: "sts",
+      provider_event_id: fixture.id,
+      event_id: null,
+      status: "unresolved_player_identity",
+      unresolved_players: [
+        ...(!homePlayer ? [fixture.home] : []),
+        ...(!awayPlayer ? [fixture.away] : []),
+      ],
+      markets_saved: 0,
+      outcomes_saved: 0,
+      odds_changed: 0,
+    };
   }
-  const externalEventId = String(fixture.raw?.sid ?? "").trim();
-  const externalEvent = externalEventId
-    ? await resolveCanonicalEventByExternalId(client, {
-        provider: "sts",
-        providerEventId: String(fixture.id),
-        externalEventId,
-        scheduledAt,
-        playerIds: [homePlayer, awayPlayer],
-      })
-    : null;
-  if (homePlayer && awayPlayer && homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
+  if (homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
   const playerA = homePlayer;
   const playerB = awayPlayer;
-
-
-  const resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
-    provider: "sts",
-    providerEventId: String(fixture.id),
-    playerIds: [playerA, playerB],
-    playerNames: [fixture.home, fixture.away],
-    scheduledAt,
-    tournamentName: fixture.tournamentName ?? null,
-    competitionLabel: fixture.categoryName ?? null,
-    sourcePayload: { fixture_name: fixture.name ?? null },
-  });
+  let resolvedEvent: Awaited<ReturnType<typeof resolveOrCreateCanonicalEvent>> | Awaited<ReturnType<typeof resolveCanonicalEventByExternalId>>;
+  try {
+    const externalEventId = String(fixture.raw?.sid ?? "").trim();
+    const externalEvent = externalEventId
+      ? await resolveCanonicalEventByExternalId(client, {
+          provider: "sts",
+          providerEventId: String(fixture.id),
+          externalEventId,
+          scheduledAt,
+          playerIds: [homePlayer, awayPlayer],
+          tournamentName: fixture.tournamentName ?? null,
+        })
+      : null;
+    resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
+      provider: "sts",
+      providerEventId: String(fixture.id),
+      playerIds: [playerA, playerB],
+      playerNames: [fixture.home, fixture.away],
+      scheduledAt,
+      tournamentName: fixture.tournamentName ?? null,
+      competitionLabel: fixture.categoryName ?? null,
+      sourcePayload: { fixture_name: fixture.name ?? null },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.startsWith("admin_manual_identity_mapping_conflict") &&
+        !message.startsWith("provider_event_identity_conflict")) throw error;
+    await reopenChangedProviderEventReview(client, {
+      provider: "sts",
+      providerEventId: String(fixture.id),
+      observedFixture: {
+        ...fixture.raw,
+        fixture_name: fixture.name ?? null,
+        participant_a_name: fixture.home,
+        participant_b_name: fixture.away,
+        scheduled_at: scheduledAt.toISOString(),
+        tournament_name: fixture.tournamentName ?? null,
+        competition_label: fixture.categoryName ?? null,
+      },
+      reason: "provider_event_payload_changed_after_manual_approval",
+    });
+    return { provider: "sts", provider_event_id: String(fixture.id), event_id: null,
+      status: "identity_review_reopened", markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+  }
   const eventId = resolvedEvent.eventId;
 
   const providerEvent = await client.query(

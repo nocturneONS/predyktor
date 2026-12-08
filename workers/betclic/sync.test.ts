@@ -30,8 +30,8 @@ describe("Betclic fixture persistence", () => {
             scheduled_at: new Date(Date.now() + 60 * 60 * 1000),
             tournament_name: "Australian Open",
             competition_label: "ATP",
-            player_a_name: "Player A",
-            player_b_name: "Player B",
+            player_a_name: "Carlos Alcaraz",
+            player_b_name: "Hubert Hurkacz",
           }], rowCount: 1 };
         }
         if (sql.includes("FROM tennis_event_provider_ids own")) {
@@ -55,15 +55,15 @@ describe("Betclic fixture persistence", () => {
 
     const result = await syncFixture(client, {
       id: "betclic-event-1",
-      name: "Player A - Player B",
+      name: "Carlos Alcaraz - Hubert Hurkacz",
       startDatetime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       isLive: false,
       liveStream: null,
       competitionId: "atp",
       competitionName: "ATP",
-      home: "Player A",
-      away: "Player B",
-      participants: ["Player A", "Player B"],
+      home: "Carlos Alcaraz",
+      away: "Hubert Hurkacz",
+      participants: ["Carlos Alcaraz", "Hubert Hurkacz"],
       raw: {},
     }, []);
 
@@ -100,8 +100,8 @@ describe("Betclic fixture persistence", () => {
             scheduled_at: new Date(Date.now() + 60 * 60 * 1000),
             tournament_name: "Australian Open",
             competition_label: "ATP",
-            player_a_name: "Player A",
-            player_b_name: "Player B",
+            player_a_name: "Carlos Alcaraz",
+            player_b_name: "Hubert Hurkacz",
           }], rowCount: 1 };
         }
         if (sql.includes("FROM tennis_event_provider_ids own")) return { rows: [], rowCount: 0 };
@@ -117,15 +117,15 @@ describe("Betclic fixture persistence", () => {
     const startDatetime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const makeFixture = (id: string) => ({
       id,
-      name: "Player A - Player B",
+      name: "Carlos Alcaraz - Hubert Hurkacz",
       startDatetime,
       isLive: false,
       liveStream: null,
       competitionId: "atp",
       competitionName: "ATP",
-      home: "Player A",
-      away: "Player B",
-      participants: ["Player A", "Player B"],
+      home: "Carlos Alcaraz",
+      away: "Hubert Hurkacz",
+      participants: ["Carlos Alcaraz", "Hubert Hurkacz"],
       raw: {},
     });
     try {

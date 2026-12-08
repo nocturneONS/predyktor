@@ -120,6 +120,7 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
     scheduledAt,
     tournamentName: null,
     competitionLabel: label,
+    sourcePayload: fixture,
   });
   if (!contextualEvent) {
     throw new Error("canonical_event_pair_phrase_not_found: Betclic fixture does not match one STS event by date and both player phrases");

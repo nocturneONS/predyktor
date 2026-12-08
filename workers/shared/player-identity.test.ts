@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { contextualPlayerNameScore, fullNameTokenSignature, initialSurnameKey, normalizePlayerIdentityName, playerNameMatchScore, resolveCanonicalPlayer, rotations, tryResolveCanonicalPlayer } from "./player-identity";
+import { describe, expect, it, vi } from "vitest";
+import { contextualPlayerNameScore, fullNameTokenSignature, initialSurnameKey, normalizePlayerIdentityName, isGenericPlayerPlaceholder, playerNameMatchScore, resolveCanonicalPlayer, rotations, tryResolveCanonicalPlayer } from "./player-identity";
 
 describe("shared player identity name matching", () => {
   it("normalizes accents, punctuation and whitespace", () => {
@@ -51,10 +51,29 @@ describe("shared player identity name matching", () => {
     expect(rotations(normalizePlayerIdentityName("Isaac Nortey")).sort())
       .toEqual(rotations(normalizePlayerIdentityName("Nortey Isaac")).sort());
   });
+
+  it("rejects generic bookmaker placeholders as player identities", () => {
+    expect(isGenericPlayerPlaceholder("Typ A")).toBe(true);
+    expect(isGenericPlayerPlaceholder("Player B")).toBe(true);
+    expect(isGenericPlayerPlaceholder("Winner")).toBe(true);
+    expect(isGenericPlayerPlaceholder("C. Alcaraz")).toBe(false);
+    expect(isGenericPlayerPlaceholder("Carlos Alcaraz")).toBe(false);
+  });
 });
 
 
 describe("strict canonical player resolution", () => {
+  it("refuses generic bookmaker placeholders before any database lookup", async () => {
+    const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
+    const client = { query } as any;
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Typ A",
+      provider: "efortuna",
+      createIfMissing: true,
+    })).rejects.toThrow("generic bookmaker placeholder");
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("prefers a complete canonical name over an abbreviated duplicate in the same fixture context", async () => {
     const client = {
       query: async (sql: string) => {
@@ -165,6 +184,25 @@ describe("strict canonical player resolution", () => {
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
   });
 
+  it("never creates a canonical player from a bookmaker even when explicitly requested", async () => {
+    const calls: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        calls.push(sql);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Unknown STS Player",
+      provider: "sts",
+      createIfMissing: true,
+    })).rejects.toThrow(/Refusing to create a provisional sts player identity/);
+
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
+  });
+
   it("refuses to create an unresolved abbreviated player even when creation is normally allowed", async () => {
     const calls: string[] = [];
     const client = {
@@ -180,6 +218,7 @@ describe("strict canonical player resolution", () => {
     })).rejects.toThrow(/Refusing to create a provisional superbet player identity/);
 
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_aliases"))).toBe(false);
     expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
   });
 
@@ -405,5 +444,35 @@ describe("Betfan provider player-name disambiguators", () => {
     const { normalizeProviderPlayerIdentityName } = await import("./player-identity");
     expect(normalizeProviderPlayerIdentityName("Karan (Ind) Singh", "betfan")).toBe("karan ind singh");
     expect(normalizeProviderPlayerIdentityName("Karan (Jr) Singh", "betfan")).toBe("karan jr singh");
+  });
+});
+
+
+describe("historical archive identity gate", () => {
+  it("restricts every non-creating canonical candidate query to archive-backed profiles", async () => {
+    const calls: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        calls.push(sql);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    await expect(resolveCanonicalPlayer(client, {
+      name: "Unknown Historical Candidate",
+      provider: "sts",
+      providerPlayerId: "sts-player-unknown",
+      createIfMissing: false,
+    })).rejects.toThrow(/Refusing to create a provisional sts player identity/);
+
+    const playerCandidateQueries = calls.filter(sql =>
+      sql.includes("FROM tennis_players") || sql.includes("JOIN tennis_players")
+    );
+    expect(playerCandidateQueries.length).toBeGreaterThan(0);
+    expect(playerCandidateQueries.every(sql =>
+      sql.includes("public.tennis_player_has_archive_identity")
+    )).toBe(true);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+    expect(calls.some(sql => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
   });
 });
