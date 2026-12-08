@@ -605,7 +605,7 @@ export default {
         return json(request, env, { review: updated[0] });
       }
 
-      const archiveMerge = url.pathname.match(/^\/admin\/archive-identity-review\/(\\d+)\/merge-duplicate$/);
+      const archiveMerge = url.pathname.match(/^\/admin\/archive-identity-review\/(\d+)\/merge-duplicate$/);
       if (archiveMerge && request.method === "POST") {
         const reviewId = Number(archiveMerge[1]);
         const body = await readJson(request);
