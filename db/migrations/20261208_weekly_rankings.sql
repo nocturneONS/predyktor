@@ -18,7 +18,7 @@ BEGIN
         ALTER TABLE tennis_players ADD CONSTRAINT tennis_players_ranking_tour_valid
           CHECK (ranking_tour IS NULL OR ranking_tour IN ('ATP','WTA')) NOT VALID;
     END IF;
-END $;
+END $ranking$;
 
 CREATE INDEX IF NOT EXISTS tennis_players_active_ranking_idx
     ON tennis_players(ranking_tour, active_ranking)
