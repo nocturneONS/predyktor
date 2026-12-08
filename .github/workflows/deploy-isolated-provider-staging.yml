@@ -1,6 +1,13 @@
 name: Deploy isolated provider staging
 
 on:
+  push:
+    branches: [staging/isolated-provider-workers]
+    paths:
+      - "workers/**"
+      - "wrangler.*.staging.toml"
+      - "wrangler.betclic.isolated-staging.toml"
+      - ".github/workflows/deploy-isolated-provider-staging.yml"
   workflow_dispatch:
 
 permissions:
