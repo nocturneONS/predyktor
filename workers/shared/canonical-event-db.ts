@@ -377,6 +377,7 @@ export async function resolveCanonicalEventByExternalId(
     externalEventId: string;
     scheduledAt: Date;
     playerIds: [string | null, string | null];
+    tournamentName?: string | null;
   },
 ): Promise<{ eventId: string; playerIds: [string, string]; method: "external_event_id" } | null> {
   const externalEventId = String(input.externalEventId ?? "").trim();
@@ -438,7 +439,9 @@ export async function resolveCanonicalEventByExternalId(
     const incomingPair = [...incomingSorted];
     const samePair = currentPair[0] === incomingPair[0] && currentPair[1] === incomingPair[1];
     const sameDate = warsawDateOrdinal(new Date(current.scheduled_at)) === warsawDateOrdinal(input.scheduledAt);
-    if (!samePair || !sameDate || String(current.event_id) !== eventId) {
+    const sameTournament = !input.tournamentName || !current.tournament_name ||
+      tournamentCompatible(input.tournamentName, String(current.tournament_name));
+    if (!samePair || !sameDate || !sameTournament || String(current.event_id) !== eventId) {
       throw new Error("admin_manual_identity_mapping_conflict: external event evidence cannot override an approved provider mapping");
     }
   }
