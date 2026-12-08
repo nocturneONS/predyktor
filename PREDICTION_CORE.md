@@ -5,6 +5,8 @@ This directory contains the ATP/WTA prediction core and market interpretation lo
 ## Included
 - Frozen ATP and WTA logistic-model artifacts from DarkHorses.
 - Leakage-aware feature generation based on the current `archiwum/` CSV layout.
+- Neon canonical-player IDs are bridged to archive player IDs using tour-scoped `predyktor_archive:ATP` / `predyktor_archive:WTA` identities. Legacy unscoped IDs are accepted only when the ID is unique across archive tours; a canonical profile appearing in both ATP and WTA active fixtures is not auto-mapped.
+- Alias-based archive resolution requires a unique exact normalized name or a unique full-token-order match. Initials and partial-name similarity are never used to assign a model history.
 - A lightweight inference engine that replays only matches before the requested match date.
 - Decimal-odds to no-vig market probabilities and the original market interpretation rules.
 - A retraining script that fits on the full generated history. It does not create validation/test splits or test reports.
