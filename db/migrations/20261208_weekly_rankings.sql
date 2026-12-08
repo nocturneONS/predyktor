@@ -4,7 +4,7 @@ ALTER TABLE tennis_players
     ADD COLUMN IF NOT EXISTS previous_ranking INTEGER,
     ADD COLUMN IF NOT EXISTS ranking_tour TEXT;
 
-DO $
+DO $ranking$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='tennis_players_active_ranking_positive') THEN
         ALTER TABLE tennis_players ADD CONSTRAINT tennis_players_active_ranking_positive
