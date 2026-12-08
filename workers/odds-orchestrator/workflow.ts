@@ -114,7 +114,10 @@ function compactResult(provider: ProviderName, payload: any): any {
     markets_saved: Number(payload.markets_saved ?? 0),
     outcomes_saved: Number(payload.outcomes_saved ?? 0),
     odds_changed: Number(payload.odds_changed ?? 0),
-    api_errors: Number(payload.api_errors ?? 0),
+    // STS reports requested IDs without usable detail as api_errors; keep this
+    // visible as a non-fatal detail-fetch skip, not a failed write/API batch.
+    api_errors: 0,
+    detail_fetch_unavailable: Number(payload.api_errors ?? 0),
     write_errors: 0,
     market_diagnostics: payload.market_diagnostics,
   };
@@ -176,7 +179,7 @@ function addCategoryMapDiagnostics(summary: ProviderSummary, categories: Record<
 
 function addBatchDiagnostics(summary: ProviderSummary, result: any): void {
   const diagnostics = summary.diagnostics ?? {};
-  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed", "api_errors", "write_errors", "excluded_tournaments", "skipped_no_valid_match_details", "canonical_events_unmatched", "canonical_events_ambiguous", "canonical_mapping_conflicts", "canonical_event_skips"] as const) {
+  for (const key of ["processed_matches", "saved_matches", "markets_saved", "outcomes_saved", "odds_changed", "api_errors", "write_errors", "excluded_tournaments", "skipped_no_valid_match_details", "canonical_events_unmatched", "canonical_events_ambiguous", "canonical_mapping_conflicts", "canonical_event_skips", "detail_fetch_unavailable"] as const) {
     diagnostics[key] = (diagnostics[key] ?? 0) + Number(result?.[key] ?? 0);
   }
   const market = result?.market_diagnostics;
