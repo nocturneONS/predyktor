@@ -71,7 +71,9 @@ export function splitPlayerName(value: unknown): { tokens: string[]; initials: s
 /**
  * Compare names independent of token order. Shared full tokens are paired first;
  * remaining full tokens must be uniquely explained by initials on the other side.
- * This handles "Aidan McHugh" <-> "McHugh A." without guessing surname position.
+ * One extra full token is permitted as a middle name only when both full tokens
+ * from the shorter name already match; this avoids surname-only or token-overlap
+ * matches such as two different players sharing a surname.
  */
 export function playerNameCompatible(observed: string, canonical: string): boolean {
   const a = splitPlayerName(observed), b = splitPlayerName(canonical);
@@ -86,6 +88,14 @@ export function playerNameCompatible(observed: string, canonical: string): boole
       remainingB.splice(j, 1);
     }
   }
+
+  const sharedFullTokenCount = Math.min(a.fullTokens.length, b.fullTokens.length)
+    - Math.min(remainingA.length, remainingB.length);
+  const oneOptionalMiddleName = a.initials.length === 0 && b.initials.length === 0
+    && sharedFullTokenCount >= 2
+    && ((remainingA.length === 1 && remainingB.length === 0)
+      || (remainingB.length === 1 && remainingA.length === 0));
+  if (oneOptionalMiddleName) return true;
 
   const matchesInitials = (tokens: string[], initials: string[]) => {
     if (tokens.length !== initials.length) return false;
