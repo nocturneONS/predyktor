@@ -57,6 +57,15 @@ BEGIN
      OR p_normalized_player_a_name=p_normalized_player_b_name THEN
     RAISE EXCEPTION 'invalid_observed_player_aliases' USING ERRCODE='22023';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM regexp_split_to_table(p_normalized_player_a_name,'[[:space:]]+') token
+    WHERE length(token)>1 AND token NOT IN ('typ','type','player','zawodnik','zawodniczka','winner','loser')
+  ) OR NOT EXISTS (
+    SELECT 1 FROM regexp_split_to_table(p_normalized_player_b_name,'[[:space:]]+') token
+    WHERE length(token)>1 AND token NOT IN ('typ','type','player','zawodnik','zawodniczka','winner','loser')
+  ) THEN
+    RAISE EXCEPTION 'generic_bookmaker_placeholder' USING ERRCODE='22023';
+  END IF;
 
   v_name_a := NULLIF(btrim(v_review.observed_fixture->>'participant_a_name'),'');
   v_name_b := NULLIF(btrim(v_review.observed_fixture->>'participant_b_name'),'');
@@ -265,6 +274,15 @@ BEGIN
       OR COALESCE(p_normalized_player_b_name,'')=''
       OR p_normalized_player_a_name=p_normalized_player_b_name THEN
       RAISE EXCEPTION 'event_match_review_missing_distinct_participant_names' USING ERRCODE='22023';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM regexp_split_to_table(p_normalized_player_a_name,'[[:space:]]+') token
+      WHERE length(token)>1 AND token NOT IN ('typ','type','player','zawodnik','zawodniczka','winner','loser')
+    ) OR NOT EXISTS (
+      SELECT 1 FROM regexp_split_to_table(p_normalized_player_b_name,'[[:space:]]+') token
+      WHERE length(token)>1 AND token NOT IN ('typ','type','player','zawodnik','zawodniczka','winner','loser')
+    ) THEN
+      RAISE EXCEPTION 'generic_bookmaker_placeholder' USING ERRCODE='22023';
     END IF;
 
     UPDATE public.admin_event_match_reviews
