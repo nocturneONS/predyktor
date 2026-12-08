@@ -748,7 +748,7 @@ export default {
           )
           SELECT updated.* FROM updated CROSS JOIN audited
         `;
-        if (!result.length) return errorResponse(request, env, 409, "archive_identity_conflict", "Selected archive ID is not a candidate or is already assigned to another player");
+        if (!result.length) return errorResponse(request, env, 409, "archive_identity_conflict", "Wybrane ID nie jest kandydatem albo należy już do innego profilu. Jeśli ID jest przypisane do właściwego zawodnika, użyj „Scal z profilem posiadającym ID”, a nie zwykłego zatwierdzenia.");
         return json(request, env, { review: result[0], archive_player_id: selected });
       }
 
