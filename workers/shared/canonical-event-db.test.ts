@@ -213,7 +213,7 @@ describe("canonical event database resolver", () => {
 
   it("relinks an existing provider-only event by date and tournament without clock-time comparison", async () => {
     const { client, calls } = mockClient((sql) => {
-      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [{
           id: "event-betclic-only",
           player_a_id: "player-a",
@@ -251,7 +251,7 @@ describe("canonical event database resolver", () => {
 
   it("keeps an existing mapping when its event is already shared with other providers", async () => {
     const { client, calls } = mockClient((sql) => {
-      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [{
           id: "event-shared",
           player_a_id: "player-a",
@@ -273,7 +273,7 @@ describe("canonical event database resolver", () => {
 
   it("does not choose between same-day canonical events by start time", async () => {
     const { client, calls } = mockClient((sql) => {
-      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [{
           id: "event-betclic-only",
           player_a_id: "player-a",
@@ -561,7 +561,7 @@ describe("canonical event database resolver", () => {
 
   it("keeps an existing provider event when both participants match despite duplicate player profiles", async () => {
     const { client, calls } = mockClient((sql) => {
-      if (sql.includes("FROM tennis_event_provider_ids p JOIN tennis_events e")) {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [{
           id: "shared-existing-event",
           player_a_id: "legacy-player-a",
