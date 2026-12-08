@@ -28,8 +28,8 @@ DECLARE
   v_provider_collision boolean;
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM app_private.user_profiles
-    WHERE auth_user_id=p_actor_user_id AND role='admin' AND status='active'
+    SELECT 1 FROM app_private.user_profiles up
+    WHERE up.auth_user_id=p_actor_user_id AND up.role='admin' AND up.status='active'
   ) THEN
     RAISE EXCEPTION 'admin_required' USING ERRCODE='42501';
   END IF;
