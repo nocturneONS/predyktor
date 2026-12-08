@@ -567,6 +567,34 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("SELECT event_id FROM tennis_event_provider_ids"))).toBe(false);
   });
 
+  it("does not reuse an existing provider mapping for surname-only overlap with a different given name", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
+        return { rows: [{
+          id: "shared-existing-event",
+          player_a_id: "legacy-player-a",
+          player_b_id: "legacy-player-b",
+          scheduled_at: new Date("2026-12-08T13:00:00.000Z"),
+          tournament_name: "Rio de Janeiro",
+          competition_label: "CHALLENGER",
+          player_a_name: "Federico Aguilar Cardozo",
+          player_b_name: "Gonzalo Villanueva",
+          has_other_provider_links: true,
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    await expect(resolveOrCreateCanonicalEvent(client, {
+      provider: "superbet",
+      providerEventId: "16286114",
+      playerIds: ["different-player-a", "gonzalo-profile"],
+      playerNames: ["Joaquin Aguilar Cardozo", "Gonzalo Villanueva"],
+      scheduledAt: new Date("2026-12-08T13:00:00.000Z"),
+      tournamentName: "Rio de Janeiro",
+      competitionLabel: "ATP Challenger",
+    })).rejects.toThrow("provider_event_identity_conflict");
+  });
+
   it("keeps an existing provider event when both participants match despite duplicate player profiles", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
