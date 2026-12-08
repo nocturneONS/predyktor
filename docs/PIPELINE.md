@@ -67,7 +67,8 @@ Oba outcome'y muszą być zatwierdzone, dostępne i mieć zapisany pierwszy snap
 12. Jeżeli aktywny turniej nie pojawił się jeszcze w archiwum ATP, jego mecze pozostają nierozliczone. Pipeline ponawia sprawdzanie w kolejnych uruchomieniach; nie próbuje zgadywać wyniku na podstawie bieżącego/live score.
 13. Usunięcie nierozliczonych predykcji starszych niż 14 dni; klasyfikacje walkowerów/kreczów pozostają przez 30 dni. Prawidłowo rozliczone historyczne rekordy są zachowywane.
 14. Wygenerowanie strategii. Hera może korzystać z aktualnego kursu zwycięzcy z tego samego bukmachera, który został zamrożony przy predykcji. Strategia nie przełącza bukmachera.
-15. Eksport danych predykcji, historycznych metryk i strategii do JSON.
+15. Przetworzenie strategii Zeus: zapis decyzji i opublikowanych selekcji po pierwszym odświeżeniu kursów u dostępnych bukmacherów.
+16. Eksport danych predykcji, historycznych metryk i strategii do JSON.
 16. Publikacja wygenerowanych danych do `predyktor-www`.
 
 Plik `betfan-upcoming.json` pozostaje pustym plikiem zgodności w eksporcie statycznym. Aktualna lista fixture'ów i kursy są pobierane przez frontend z read-only Cloudflare Worker `predyktor-public-api`, który odczytuje NeonDB.
