@@ -645,4 +645,74 @@ describe("canonical event database resolver", () => {
       ...base, playerIds: ["player-a", null],
     })).rejects.toThrow("provider_event_identity_conflict");
   });
+
+  it("resolves both participants through globally unique confirmed aliases from other providers", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "cross-provider-alias-event",
+          player_a_id: "canonical-a",
+          player_b_id: "canonical-b",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          competition_label: "CHALLENGER",
+          player_a_name: "Canonical Player One",
+          player_b_name: "Canonical Player Two",
+          player_a_aliases: ["Player One", "P. One"],
+          player_b_aliases: ["Player Two", "P. Two"],
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "fixture-cross-provider-alias",
+      participantNames: ["Player One", "Player Two"],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    });
+
+    const candidateQuery = calls.find(({ sql }) =>
+      sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))?.sql ?? "";
+    expect(candidateQuery).toContain("FROM tennis_player_aliases a");
+    expect(candidateQuery).toContain("conflicting_alias.normalized_alias=a.normalized_alias");
+    expect(candidateQuery).toContain("conflicting_alias.status='confirmed'");
+    expect(result).toEqual({
+      eventId: "cross-provider-alias-event",
+      playerIds: ["canonical-a", "canonical-b"],
+      method: "two_player_names_context",
+    });
+  });
+
+  it("does not match an alias when it is not present in the globally unique confirmed alias set", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "canonical-event",
+          player_a_id: "canonical-a",
+          player_b_id: "canonical-b",
+          scheduled_at: new Date("2026-12-07T10:00:00.000Z"),
+          tournament_name: "Monastir Challenger",
+          competition_label: "CHALLENGER",
+          player_a_name: "Canonical Player One",
+          player_b_name: "Canonical Player Two",
+          player_a_aliases: [],
+          player_b_aliases: ["Player Two"],
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "fixture-one-ambiguous-alias",
+      participantNames: ["Player One", "Player Two"],
+      scheduledAt: new Date("2026-12-07T10:00:00.000Z"),
+      tournamentName: "Monastir Challenger",
+      competitionLabel: "ATP Challenger",
+    });
+    expect(result).toBeNull();
+  });
 });
