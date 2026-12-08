@@ -178,9 +178,13 @@ export async function collectPagedMatches<T extends { id: string }>(
     // make a full provider page look partial.
     lastPageRawCount = result.rawCount ?? result.matches.length;
     for (const match of result.matches) collected.set(match.id, match);
-    if (lastPageRawCount < pageSize) break;
+    const pageOffset = startOffset + (page - 0) * pageStep;
+    if (lastPageRawCount < pageSize ||
+        (sourceTotal !== null && pageOffset + lastPageRawCount >= sourceTotal)) break;
   }
-  const hasMore = pages === maxPages && lastPageRawCount === pageSize;
+  const lastPageOffset = startOffset + (pages - 1) * pageStep;
+  const hasMore = pages === maxPages && lastPageRawCount === pageSize
+    && (sourceTotal === null || lastPageOffset + lastPageRawCount < sourceTotal);
   if (hasMore && !allowPartial) {
     throw new Error(`Betclic discovery pagination cap reached (${pages} pages, ${startOffset + collected.size}/${sourceTotal} matches); refusing a partial catalogue`);
   }
