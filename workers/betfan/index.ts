@@ -471,19 +471,21 @@ async function persistCatalog(env: Env, rows: any[]) {
                   });
                 }
               }
-              const linked = await client.query(
-                `INSERT INTO tennis_event_provider_ids
-                 (event_id,provider,provider_event_id,provider_category_id,mapping_method,confidence,is_verified,raw_payload,first_seen_at,last_seen_at)
-                 VALUES($1,'betfan',$2,$3,$4,0.900,FALSE,$5::jsonb,now(),now())
-                 ON CONFLICT(provider,provider_event_id) DO UPDATE
-                   SET last_seen_at=now()
-                   WHERE tennis_event_provider_ids.event_id=EXCLUDED.event_id
-                 RETURNING event_id`,
-                [resolved.eventId, String(row.eventId), String(row.categoryId), resolved.method,
-                  JSON.stringify({ event_name: row.event?.eventName ?? names.join(" - "), tournament: row.tournament ?? row.location ?? null })],
-              );
-              if (linked.rowCount === 1) stats.canonical_events_matched++;
-              else stats.canonical_mapping_conflicts++;
+              if (resolved) {
+                const linked = await client.query(
+                  `INSERT INTO tennis_event_provider_ids
+                   (event_id,provider,provider_event_id,provider_category_id,mapping_method,confidence,is_verified,raw_payload,first_seen_at,last_seen_at)
+                   VALUES($1,'betfan',$2,$3,$4,0.900,FALSE,$5::jsonb,now(),now())
+                   ON CONFLICT(provider,provider_event_id) DO UPDATE
+                     SET last_seen_at=now()
+                     WHERE tennis_event_provider_ids.event_id=EXCLUDED.event_id
+                   RETURNING event_id`,
+                  [resolved.eventId, String(row.eventId), String(row.categoryId), resolved.method,
+                    JSON.stringify({ event_name: row.event?.eventName ?? names.join(" - "), tournament: row.tournament ?? row.location ?? null })],
+                );
+                if (linked.rowCount === 1) stats.canonical_events_matched++;
+                else stats.canonical_mapping_conflicts++;
+              }
             } catch (identityError) {
               const message = identityError instanceof Error ? identityError.message : String(identityError);
               if (message.includes("canonical_event_ambiguous")) stats.canonical_events_ambiguous++;
