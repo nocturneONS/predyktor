@@ -441,7 +441,7 @@ async function persistCatalog(env: Env, rows: any[]) {
                 tournamentName: null,
                 competitionLabel: null,
               });
-              let resolved = contextual;
+              let resolved: { eventId: string; method: string } | null = contextual;
               if (!resolved) {
                 const playerA = await tryResolveCanonicalPlayer(client, {
                   name: names[0], provider: "betfan", createIfMissing: false,
