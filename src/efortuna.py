@@ -275,10 +275,15 @@ def sync_fixture(
     if start is None:
         raise ValueError("eFortuna fixture has no valid startDatetime")
 
+    participant_names = [
+        str(participant.get("participantName") or participant.get("name")
+            or participant.get("displayName") or participant.get("title") or "").strip()
+        for participant in participants
+    ]
     fixture_identity_context = {
         "provider_event_id": str(fixture.get("id") or ""),
-        "participant_a_name": _participant_fields(participants[0])[0],
-        "participant_b_name": _participant_fields(participants[1])[0],
+        "participant_a_name": participant_names[0],
+        "participant_b_name": participant_names[1],
         "scheduled_at": start.isoformat(),
         "tournament_name": fixture.get("tournamentSeoName"),
         "competition_label": fixture.get("categorySeoName"),
@@ -290,8 +295,8 @@ def sync_fixture(
             source_context=fixture_identity_context,
         )
         unresolved_names = [
-            _participant_fields(participant)[0] or f"Participant {index + 1}"
-            for index, (participant, player_id) in enumerate(zip(participants, player_ids))
+            participant_names[index] or f"Participant {index + 1}"
+            for index, player_id in enumerate(player_ids)
             if not player_id
         ]
         if len(player_ids) != 2 or unresolved_names:
