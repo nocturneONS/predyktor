@@ -1,7 +1,6 @@
 import { Client } from "pg";
 import { selectUniqueCanonicalEventId } from "./mapping";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
+import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 // Shared market catalogue recognizes Polish winner labels even when Betfan appends its numeric game type.
 import { classifyApprovedMarket, emptyMarketCatalogueSummary, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "../shared/market-catalogue";
 
@@ -441,36 +440,10 @@ async function persistCatalog(env: Env, rows: any[]) {
                 tournamentName: null,
                 competitionLabel: null,
               });
-              let resolved: { eventId: string; method: string } | null = contextual;
-              if (!resolved) {
-                const playerA = await tryResolveCanonicalPlayer(client, {
-                  name: names[0], provider: "betfan", createIfMissing: false,
-                  sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
-                });
-                const playerB = await tryResolveCanonicalPlayer(client, {
-                  name: names[1], provider: "betfan", createIfMissing: false,
-                  sourceContext: { betfan_event_id: String(row.eventId), category_id: row.categoryId },
-                });
-                if ((!playerA && !playerB) || (playerA && playerB && playerA === playerB)) {
-                  stats.canonical_events_unmatched++;
-                } else {
-                  const categoryLabel = CATEGORIES.find((item) => item.id === Number(row.categoryId))?.name ?? null;
-                  resolved = await resolveOrCreateCanonicalEvent(client, {
-                    provider: "betfan",
-                    providerEventId: String(row.eventId),
-                    playerIds: [playerA, playerB],
-                    playerNames: [names[0] ?? null, names[1] ?? null],
-                    scheduledAt: row.start,
-                    tournamentName: row.tournament ?? row.location ?? null,
-                    competitionLabel: categoryLabel,
-                    sourcePayload: {
-                      event_name: row.event?.eventName ?? names.join(" - "),
-                      category_id: row.categoryId,
-                    },
-                    allowCreate: false,
-                  });
-                }
-              }
+              if (!contextual) {
+                stats.canonical_events_unmatched++;
+              } else {
+                const resolved = contextual;
               if (resolved) {
                 const linked = await client.query(
                   `INSERT INTO tennis_event_provider_ids
