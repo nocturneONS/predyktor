@@ -234,6 +234,7 @@ export default {
 
       if (url.pathname === "/admin/players/search" && request.method === "GET") {
         const query = (url.searchParams.get("q") ?? "").trim().slice(0,80);
+        const archiveOnly = url.searchParams.get("archive_only") === "1";
         if (query.length < 2) return json(request, env, { players: [] });
         const pattern = `%${query.replace(/[\\%_]/g, "")}%`;
         const rows = await sql`
@@ -251,6 +252,7 @@ export default {
               ) AS duplicate_rank
             FROM tennis_players p
             WHERE p.merged_into_player_id IS NULL
+              AND (${!archiveOnly} OR public.tennis_player_has_archive_identity(p.id))
               AND (
                 p.display_name ILIKE ${pattern}
                 OR EXISTS (SELECT 1 FROM tennis_player_aliases a WHERE a.player_id=p.id AND a.normalized_alias ILIKE ${pattern})
@@ -273,7 +275,9 @@ export default {
                  r.provider_player_id, r.candidate_player_ids,
                  jsonb_build_object('reason',r.source_context->>'reason','resolution_note',r.source_context->>'resolution_note',
                    'known_opponent_name',r.source_context->>'known_opponent_name',
-                   'candidate_canonical_opponent',r.source_context->>'candidate_canonical_opponent') AS source_context,
+                   'candidate_canonical_opponent',r.source_context->>'candidate_canonical_opponent',
+                   'provider_event_id',r.source_context->>'provider_event_id',
+                   'fixture',r.source_context->'fixture') AS source_context,
                  r.status, r.created_at, r.updated_at,
                  COALESCE((
                    SELECT jsonb_agg(jsonb_build_object(
@@ -300,6 +304,7 @@ export default {
                                   'provider-id'::text AS match_type,150::int AS match_score
                            FROM tennis_player_provider_ids x
                            JOIN tennis_players p ON p.id=x.player_id AND p.merged_into_player_id IS NULL
+                             AND public.tennis_player_has_archive_identity(p.id)
                            WHERE x.provider=r.provider AND x.provider_player_id=r.provider_player_id
                              AND r.provider_player_id IS NOT NULL
                            UNION ALL
@@ -307,6 +312,7 @@ export default {
                                   'stored'::text AS match_type,100::int AS match_score
                            FROM tennis_players p
                            WHERE p.merged_into_player_id IS NULL
+                             AND public.tennis_player_has_archive_identity(p.id)
                              AND p.id::text IN (SELECT jsonb_array_elements_text(r.candidate_player_ids))
                            UNION ALL
                            SELECT p.id,p.display_name,p.normalized_name,p.country_code,p.is_verified,
@@ -335,6 +341,7 @@ export default {
                                ) THEN 1 ELSE 0 END AS alias_hits
                            ) matched
                            WHERE p.merged_into_player_id IS NULL
+                             AND public.tennis_player_has_archive_identity(p.id)
                              AND (matched.name_hits + matched.alias_hits) >= 1
                          ) raw
                          ORDER BY raw.id,raw.match_score DESC,raw.is_verified DESC
@@ -375,6 +382,8 @@ export default {
                    JOIN tennis_events e ON e.id=candidate.id::uuid
                    JOIN tennis_players pa ON pa.id=e.player_a_id
                    JOIN tennis_players pb ON pb.id=e.player_b_id
+                   WHERE public.tennis_player_has_archive_identity(e.player_a_id)
+                     AND public.tennis_player_has_archive_identity(e.player_b_id)
                  ),'[]'::jsonb) AS candidate_events
           FROM admin_event_match_reviews r
           WHERE r.status=${status}
@@ -713,7 +722,8 @@ export default {
             SELECT p.id, r.observed_name, r.normalized_name, r.provider,
                    r.provider_player_id, r.id AS review_id
             FROM review r JOIN tennis_players p ON p.id=${String(body.player_id)}::uuid
-            WHERE jsonb_array_length(r.candidate_player_ids)=0
+            WHERE public.tennis_player_has_archive_identity(p.id)
+              AND (jsonb_array_length(r.candidate_player_ids)=0
                OR r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])
                OR EXISTS (
                  SELECT 1 FROM tennis_player_provider_ids x
@@ -726,7 +736,7 @@ export default {
                  SELECT 1 FROM tennis_player_aliases a
                  WHERE a.player_id=p.id AND a.status IN ('confirmed','active')
                    AND public.tennis_player_surname_key(a.normalized_alias)=public.tennis_player_surname_key(r.normalized_name)
-               )
+               ))
           ), collision AS (
             SELECT 1 FROM target t JOIN tennis_player_provider_ids x
               ON x.provider=t.provider AND x.provider_player_id=t.provider_player_id
