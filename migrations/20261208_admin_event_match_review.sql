@@ -233,11 +233,13 @@ BEGIN
     AND ((e.player_a_id=p_player_a_id AND e.player_b_id=p_player_b_id)
       OR (e.player_a_id=p_player_b_id AND e.player_b_id=p_player_a_id))
     AND (
-      v_review.candidate_event_ids @> to_jsonb(ARRAY[e.id::text])
-      OR NOT EXISTS (
+      NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements_text(v_review.candidate_event_ids) candidate(id)
       )
-      OR v_tournament IS NULL
+      OR v_review.candidate_event_ids @> to_jsonb(ARRAY[e.id::text])
+    )
+    AND (
+      v_tournament IS NULL
       OR NOT EXISTS (
         SELECT 1
         FROM regexp_split_to_table(lower(regexp_replace(v_tournament,'[^a-z0-9]+',' ','g')),'[[:space:]]+') tournament_token(token)
@@ -250,8 +252,8 @@ BEGIN
           )
       )
       OR (
-        COALESCE(e.tournament_name,'')<>'' AND
-        (
+        COALESCE(e.tournament_name,'')<>''
+        AND (
           regexp_replace(lower(e.tournament_name),'[^a-z0-9]+','','g')
             LIKE '%' || regexp_replace(lower(v_tournament),'[^a-z0-9]+','','g') || '%'
           OR regexp_replace(lower(v_tournament),'[^a-z0-9]+','','g')
@@ -266,6 +268,7 @@ BEGIN
           )
         )
       )
+    )
     );
 
   IF v_event_count<>1 OR v_event_id IS NULL THEN
