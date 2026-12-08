@@ -76,6 +76,7 @@ def test_identity_approval_fails_closed_when_dynamic_candidates_are_not_persiste
     decision = API[start:end]
     assert "r.candidate_player_ids @> to_jsonb(ARRAY[p.id::text])" in decision
     assert "${body.manual === true}" in decision
+    assert "'manual_override',${body.manual === true}" in decision
     assert "jsonb_array_length(r.candidate_player_ids)=0" not in decision
     assert "public.tennis_player_surname_key(r.normalized_name)=public.tennis_player_surname_key(p.normalized_name)" not in decision
 
