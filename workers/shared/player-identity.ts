@@ -260,9 +260,10 @@ export async function resolveCanonicalPlayer(
       client,
       "SELECT DISTINCT a.player_id,p.normalized_name FROM tennis_player_aliases a JOIN tennis_players p ON p.id=a.player_id " +
       "WHERE a.normalized_alias=$1 AND a.provider=$2 AND a.status='confirmed' " +
-      "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true') " +
-      "AND ($3::boolean OR public.tennis_player_has_archive_identity(p.id))",
-      [normalized, provider, allowProvisionalCreation],
+      "AND to_jsonb(p)->>'merged_into_player_id' IS NULL " +
+      "AND COALESCE(p.metadata->>'provisional_identity','false') <> 'true' " +
+      "AND ($3::boolean OR $4::boolean OR public.tennis_player_has_archive_identity(p.id))",
+      [normalized, provider, allowProvisionalCreation, provider === "sts"],
       hasInitialToken,
     );
     if (exactProviderAliases.length === 1) playerId = exactProviderAliases[0];
