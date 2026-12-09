@@ -20,6 +20,7 @@ from psycopg.types.json import Jsonb
 from src.strategy_ledger import export_strategy_data
 from src.neon_events import create_predictions_from_neondb
 from src.settlement import settle_predictions
+from src.user_coupons import settle_user_coupons
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
@@ -1030,6 +1031,13 @@ def main() -> int:
                 LOG.warning("Official result settlement failed; prediction generation continues: %s", exc)
 
             try:
+                coupon_settlement = settle_user_coupons(conn)
+            except Exception as exc:
+                conn.rollback()
+                coupon_settlement = {"checked": 0, "settled_legs": 0, "ambiguous": 0, "coupons_updated": 0, "error": str(exc)}
+                LOG.warning("User coupon settlement failed; prediction pipeline continues: %s", exc)
+
+            try:
                 mto_alerts = refresh_mto_alerts(conn)
             except Exception as exc:
                 mto_alerts = {}
@@ -1040,6 +1048,7 @@ def main() -> int:
             metrics = {
                 "prediction": prediction,
                 "settlement": settlement,
+                "coupon_settlement": coupon_settlement,
                 "cleanup": cleanup,
                 "mto": {"matched_players": len(mto_alerts)},
                 "website": website,
