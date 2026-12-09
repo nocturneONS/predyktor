@@ -1,9 +1,37 @@
 import unittest
 
-from src.user_coupons import calculate_coupon_outcome
+from src.user_coupons import calculate_coupon_outcome, classify_coupon_leg_result
 
 
 class UserCouponSettlementTests(unittest.TestCase):
+    def test_wta_final_result_with_complete_score_settles_exact_selection(self):
+        prediction = {"player_a": "Player One", "player_b": "Player Two"}
+        official = {
+            "player_a": "Player Two", "player_b": "Player One",
+            "winner_side": "A", "winner_name": "Player Two",
+            "source_status": "F", "result_type": "regular",
+            "set_score_a": 2, "set_score_b": 1,
+        }
+        self.assertEqual(classify_coupon_leg_result(prediction, official, "B")[0], "won")
+
+    def test_incomplete_regular_score_is_not_settled(self):
+        prediction = {"player_a": "Player One", "player_b": "Player Two"}
+        official = {
+            "player_a": "Player One", "player_b": "Player Two",
+            "winner_side": "A", "source_status": "final",
+            "result_type": "regular", "set_score_a": 1, "set_score_b": 1,
+        }
+        self.assertIsNone(classify_coupon_leg_result(prediction, official, "A"))
+
+    def test_official_walkover_is_void_without_score(self):
+        prediction = {"player_a": "Player One", "player_b": "Player Two"}
+        official = {
+            "player_a": "Player One", "player_b": "Player Two",
+            "winner_side": "A", "source_status": "final",
+            "result_type": "walkover", "set_score_a": None, "set_score_b": None,
+        }
+        self.assertEqual(classify_coupon_leg_result(prediction, official, "A")[0], "void")
+
     def test_single_winner_returns_stake_times_odds(self):
         result = calculate_coupon_outcome([{"result_status": "won", "odds": 2.4}], 1)
         self.assertEqual(result, {"status": "won", "payout": 2.4, "profit": 1.4})
