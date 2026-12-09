@@ -471,6 +471,8 @@ def _parse_atp_match(node: Node, match_date: date, tour: str, event_id: str, yea
         if found:
             match_code = found.group(3)
     source_id = f"ATP:{event_id}:{year}:{match_code or normalize_name(players[0]) + ':' + normalize_name(players[1])}"
+    slug_match = re.search(r"/scores/(?:archive|current)/([^/]+)/", page_url, re.I)
+    tournament_slug = slug_match.group(1) if slug_match else None
     return {
         "tour": tour, "match_date": match_date,
         "player_a": players[0], "player_b": players[1],
@@ -480,7 +482,7 @@ def _parse_atp_match(node: Node, match_date: date, tour: str, event_id: str, yea
         "result_type": result_type, "source": "ATP",
         "source_match_id": source_id, "source_url": page_url,
         "source_status": "final" if winner_side else "unknown",
-        "tournament": event_id,
+        "tournament": event_id, "tournament_slug": tournament_slug,
     }
 
 
@@ -621,7 +623,12 @@ def _player_surname(value: object) -> str:
     return tokens[-1] if tokens else ""
 
 
-def _same_player_pair(prediction: dict, result: dict) -> bool:
+def _same_player_pair(
+    prediction: dict,
+    result: dict,
+    *,
+    allow_surname_fallback: bool = True,
+) -> bool:
     predicted = (
         normalize_name(prediction["player_a"]),
         normalize_name(prediction["player_b"]),
@@ -637,6 +644,8 @@ def _same_player_pair(prediction: dict, result: dict) -> bool:
     # deliberately surname-only, but it is used only after event selection
     # by city/tour and a +/-1 day date window. Settlement still requires
     # exactly one candidate across all fetched official match cards.
+    if not allow_surname_fallback:
+        return False
     predicted_surnames = (
         _player_surname(prediction["player_a"]),
         _player_surname(prediction["player_b"]),
@@ -664,7 +673,20 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
         # boundary tolerance safe while avoiding fuzzy player-name matching.
         if abs((result["match_date"] - match_date).days) > 1:
             continue
-        if _same_player_pair(prediction, result):
+        tournament_slug = result.get("tournament_slug")
+        if tournament_slug and not tournament_name_matches(
+            str(prediction.get("tourney_name") or ""),
+            str(result.get("tournament") or ""),
+            tournament_slug,
+        ):
+            continue
+        # Surname-only matching is permitted only for ATP pages whose city
+        # slug has been checked above. WTA remains exact-name only.
+        allow_surname_fallback = result.get("tour") != "WTA" and bool(tournament_slug)
+        if _same_player_pair(
+            prediction, result,
+            allow_surname_fallback=allow_surname_fallback,
+        ):
             candidates.append(result)
     return candidates
 
