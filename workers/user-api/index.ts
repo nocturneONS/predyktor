@@ -1295,7 +1295,8 @@ export default {
             || !UUID_PATTERN.test(String(leg.event_id ?? ""))
             || !["A","B"].includes(String(leg.selection_side))
             || !Number.isFinite(Number(leg.odds)) || Number(leg.odds) <= 1 || Number(leg.odds) > 1000
-            || !validString(leg.bookmaker, 80) || seenEvents.has(String(leg.event_id))) {
+            || !["sts","efortuna","betclic","lvbet","superbet"].includes(String(leg.bookmaker))
+            || seenEvents.has(String(leg.event_id))) {
             return errorResponse(request, env, 400, "invalid_coupon_leg", "Each leg must contain a unique upcoming event, a winner selection, odds and bookmaker");
           }
           seenEvents.add(String(leg.event_id));
@@ -1304,6 +1305,40 @@ export default {
             return errorResponse(request, env, 400, "coupon_odds_too_large", "Combined odds exceed the supported maximum");
           }
         }
+        const verifiedOutcomes = await sql`
+          WITH requested AS MATERIALIZED (
+            SELECT * FROM jsonb_to_recordset(${JSON.stringify(body.legs)}::jsonb)
+              AS x(event_id uuid,selection_side text,odds numeric,bookmaker text)
+          )
+          SELECT r.event_id::text AS event_id,r.selection_side,r.bookmaker,
+                 r.odds::double precision AS requested_odds,
+                 pa.display_name AS player_a,pb.display_name AS player_b,
+                 o.outcome_name,o.odds::double precision AS verified_odds
+          FROM requested r
+          JOIN public.tennis_events e ON e.id=r.event_id
+          JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          JOIN public.tennis_event_provider_ids ep ON ep.event_id=e.id AND ep.provider=r.bookmaker
+          JOIN public.tennis_event_markets m ON m.event_provider_id=ep.id AND m.approved_market_kind='match_winner'
+          JOIN public.tennis_event_outcomes o ON o.market_id=m.id
+            AND o.approved_selection=true AND o.odds=r.odds
+          WHERE e.scheduled_at>now() AND e.status='scheduled'
+            AND COALESCE(lower(o.display_status),'') NOT IN ('suspended','closed','removed')
+        `;
+        const normalizeCouponPlayer = (value: string) => String(value ?? "").normalize("NFKD")
+          .replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+        const allOutcomesVerified = body.legs.every((leg: any) => verifiedOutcomes.some((row: any) =>
+          row.event_id === String(leg.event_id)
+          && row.bookmaker === String(leg.bookmaker)
+          && Number(row.verified_odds) === Number(leg.odds)
+          && normalizeCouponPlayer(row.outcome_name) === normalizeCouponPlayer(
+            leg.selection_side === "A" ? row.player_a : row.player_b
+          )
+        ));
+        if (!allOutcomesVerified) {
+          return errorResponse(request, env, 409, "coupon_odds_not_current", "Selected bookmaker, player or odds are no longer available in the approved match-winner market");
+        }
+
         const rows = await sql`
           WITH requested AS MATERIALIZED (
             SELECT * FROM jsonb_to_recordset(${JSON.stringify(body.legs)}::jsonb)
