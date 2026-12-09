@@ -537,7 +537,7 @@ export default {
       const manualResultSearch = url.pathname.match(/^\/admin\/event-results-review\/([0-9a-f-]{36})\/search$/i);
       if (manualResultSearch && request.method === "GET") {
         const eventId = manualResultSearch[1];
-        const query = String(url.searchParams.get("q") || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+        const query = String(url.searchParams.get("q") || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
         if (query.length < 2) return errorResponse(request, env, 400, "query_too_short", "Enter at least two characters to search official results");
         const eventRows = await sql`
           SELECT e.id::text AS event_id,
@@ -562,12 +562,12 @@ export default {
         const html = await response.text();
         const [year,month,day] = event.match_date.split("-");
         const sourceDate = day + "/" + month + "/" + year;
-        const tokens = query.split(/\\s+/).filter(Boolean);
+        const tokens = query.split(/\s+/).filter(Boolean);
         const results = [];
-        const anchorPattern = /<a\\b[^>]*href=["'](\\/en\\/results\\/([0-9a-f-]{36}))["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+        const anchorPattern = /<a\b[^>]*href=["'](\/en\/results\/([0-9a-f-]{36}))["'][^>]*>([\s\\S]*?)<\/a>/gi;
         for (const match of html.matchAll(anchorPattern)) {
-          const label = match[3].replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\\s+/g," ").trim();
-          const normalized = label.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+          const label = match[3].replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\s+/g," ").trim();
+          const normalized = label.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
           if (!label.includes(sourceDate) || !tokens.every(token => normalized.includes(token))) continue;
           results.push({ source_match_id: match[2], source_url: "https://results.tennisdata.com" + match[1], source_label: label, match_date: event.match_date, source: "TDI" });
           if (results.length >= 50) break;
@@ -658,7 +658,7 @@ export default {
               !/^\\d{4}-\\d{2}-\\d{2}$/.test(matchDate) ||
               !["A","B"].includes(winnerSide) ||
               !["regular","walkover","retirement"].includes(resultType) ||
-              (resultType === "regular" && !/^\\d{1,2}-\\d{1,2}(?:\\s+\\d{1,2}-\\d{1,2}){1,4}$/.test(scoreRaw))) {
+              (resultType === "regular" && !/^\\d{1,2}-\\d{1,2}(?:\s+\\d{1,2}-\\d{1,2}){1,4}$/.test(scoreRaw))) {
             return errorResponse(request, env, 400, "invalid_manual_result", "Manual result requires a valid official TDI record, exact date, winner and score");
           }
           const eventRows = await sql`
@@ -682,13 +682,15 @@ export default {
           });
           if (!officialResponse.ok) return errorResponse(request, env, 502, "official_source_unavailable", "Could not re-verify the selected official result");
           const officialHtml = await officialResponse.text();
-          const escapedId = sourceId.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\        if (action === "approve") {
-          if (typeof body.source_match_id !== "string" || body.source_match_id.length > 120) {");
-          const officialPattern = new RegExp('<a\\\\b[^>]*href=["\\\\']\\\\/en\\\\/results\\\\/' + escapedId + '["\\\\'][^>]*>([\\\\s\\\\S]*?)<\\\\/a>', "i");
-          const officialMatch = officialHtml.match(officialPattern);
-          const normalizedLabel = (officialMatch?.[1] || "").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\\s+/g," ").trim().toLowerCase();
+          const hrefNeedle = "/en/results/" + sourceId;
+          const hrefIndex = officialHtml.indexOf(hrefNeedle);
+          const anchorStart = hrefIndex >= 0 ? officialHtml.lastIndexOf("<a", hrefIndex) : -1;
+          const anchorEnd = hrefIndex >= 0 ? officialHtml.indexOf("</a>", hrefIndex) : -1;
+          const officialAnchor = anchorStart >= 0 && anchorEnd > hrefIndex
+            ? officialHtml.slice(anchorStart, anchorEnd + 4) : "";
+          const normalizedLabel = officialAnchor.replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\\s+/g," ").trim().toLowerCase();
           const [year,month,day] = matchDate.split("-");
-          if (!officialMatch || !normalizedLabel.includes(day + "/" + month + "/" + year)) {
+          if (!officialAnchor || !normalizedLabel.includes(day + "/" + month + "/" + year)) {
             return errorResponse(request, env, 409, "manual_source_record_not_found", "Selected record is no longer present in the official TDI results index for this date");
           }
           const sets = [...scoreRaw.matchAll(/(\\d{1,2})-(\\d{1,2})/g)].map(match => [Number(match[1]),Number(match[2])]);
