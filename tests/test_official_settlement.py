@@ -74,6 +74,28 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(cards[0]["date_end"], date(2026, 12, 6))
         self.assertTrue(tournament_name_matches("Kopenhaga", cards[0]["text"]))
 
+    def test_city_alias_matches_atp_url_slug_without_tournament_title(self):
+        # Feed label is localized; ATP's URL slug is English and card text
+        # may contain only the date range.
+        self.assertTrue(tournament_name_matches(
+            "Kopenhaga", "7 - 13 December, 2026", "copenhagen"
+        ))
+        self.assertTrue(tournament_name_matches(
+            "Copenhagen Challenger Kwalifikacje",
+            "7 - 13 December, 2026", "copenhagen"
+        ))
+        self.assertTrue(tournament_name_matches(
+            "Nonthaburi 3 Challenger",
+            "7 - 13 December, 2026", "nonthaburi"
+        ))
+        self.assertTrue(tournament_name_matches(
+            "Rio de Janeiro Challenger",
+            "7 - 13 December, 2026", "rio-de-janeiro"
+        ))
+        self.assertFalse(tournament_name_matches(
+            "Kopenhaga", "7 - 13 December, 2026", "monastir"
+        ))
+
     def test_current_scores_hub_extracts_active_event_results_url(self):
         html = """
         <section class="event-card">
