@@ -59,6 +59,19 @@ jobs:
         run: |
           mkdir -p "$PREDYKTOR_EXPORT_DIR"
           python scripts/build_archive_search_index.py --output "$PREDYKTOR_EXPORT_DIR/archive-player-index.json"
+      - name: Apply idempotent user coupon schema migration
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+          migration = Path('db/migrations/20261209_user_coupons.sql').read_text(encoding='utf-8')
+          with psycopg.connect(os.environ['NEON_DATABASE_URL']) as conn:
+              psycopg.ClientCursor(conn).execute(migration)
+          print('User coupon schema migration applied.')
+          PY
       - name: Generate predictions and export public dashboard data
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
