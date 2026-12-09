@@ -9,6 +9,7 @@ from src.settlement import (
     find_match_candidates,
     normalize_name,
     parse_atp_archive_cards,
+    parse_atp_current_event_cards,
     parse_atp_results_page,
     parse_score_sets,
     parse_tournament_date_range,
@@ -71,6 +72,25 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(cards[0]["date_start"], date(2026, 11, 30))
         self.assertEqual(cards[0]["date_end"], date(2026, 12, 6))
         self.assertTrue(tournament_name_matches("Kopenhaga", cards[0]["text"]))
+
+    def test_current_scores_hub_extracts_active_event_results_url(self):
+        html = """
+        <section class="event-card">
+          <h3>Nonthaburi Challenger</h3>
+          <p>Nonthaburi, Thailand | 7 - 13 December, 2026</p>
+          <a href="/en/scores/current/nonthaburi/2891/results">Results</a>
+        </section>
+        """
+        cards = parse_atp_current_event_cards(html, 2026)
+        self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0]["event_id"], "2891")
+        self.assertEqual(
+            cards[0]["url"],
+            "https://www.atptour.com/en/scores/current/nonthaburi/2891/results",
+        )
+        self.assertEqual(cards[0]["date_start"], date(2026, 12, 7))
+        self.assertEqual(cards[0]["date_end"], date(2026, 12, 13))
+        self.assertTrue(tournament_name_matches("Nonthaburi Challenger", cards[0]["text"]))
 
     def test_atp_results_page_extracts_date_players_winner_and_score(self):
         html = """
