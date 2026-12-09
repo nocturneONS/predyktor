@@ -1,0 +1,178 @@
+"""Populate official final results on canonical tennis_events, independently of predictions."""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from src.settlement import fetch_atp_results, fetch_wta_results, find_match_candidates, _oriented_result
+
+LOG = logging.getLogger("predyktor.event_results")
+WARSAW = ZoneInfo("Europe/Warsaw")
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--date", dest="match_date", help="Local Europe/Warsaw match date; defaults to yesterday.")
+    return parser.parse_args()
+
+
+def event_tour(row: dict) -> str | None:
+    label = f"{row.get('competition_label') or ''} {row.get('tournament_name') or ''}".casefold()
+    if "challenger" in label:
+        return "CHALLENGER"
+    if "wta" in label:
+        return "WTA"
+    if "atp" in label:
+        return "ATP"
+    return None
+
+
+def result_payload(result: dict, oriented: dict, fetched_at: str) -> dict:
+    return {
+        "source": result.get("source"),
+        "source_match_id": result.get("source_match_id"),
+        "source_url": result.get("source_url"),
+        "source_status": result.get("source_status"),
+        "tournament": result.get("tournament"),
+        "tournament_slug": result.get("tournament_slug"),
+        "match_date": result["match_date"].isoformat(),
+        "player_a": oriented["player_a"],
+        "player_b": oriented["player_b"],
+        "winner_side": oriented.get("winner_side"),
+        "winner_name": oriented.get("winner_name"),
+        "score_raw": oriented.get("score_raw"),
+        "set_score_a": oriented.get("set_score_a"),
+        "set_score_b": oriented.get("set_score_b"),
+        "result_type": oriented.get("result_type"),
+        "fetched_at": fetched_at,
+    }
+
+
+def main() -> int:
+    args = parse_args()
+    target_date = date.fromisoformat(args.match_date) if args.match_date else datetime.now(WARSAW).date() - timedelta(days=1)
+    start = datetime.combine(target_date, datetime.min.time(), WARSAW).astimezone(timezone.utc)
+    end = datetime.combine(target_date + timedelta(days=1), datetime.min.time(), WARSAW).astimezone(timezone.utc)
+    database_url = os.environ["NEON_DATABASE_URL"]
+
+    with psycopg.connect(database_url, row_factory=dict_row, connect_timeout=30) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT e.id, e.scheduled_at AS kickoff_utc, e.tournament_name,
+                          e.competition_label, e.status, e.metadata,
+                          pa.display_name AS player_a, pb.display_name AS player_b
+                   FROM tennis_events e
+                   JOIN tennis_players pa ON pa.id=e.player_a_id
+                   JOIN tennis_players pb ON pb.id=e.player_b_id
+                   WHERE e.scheduled_at >= %s AND e.scheduled_at < %s
+                   ORDER BY e.scheduled_at""",
+                (start, end),
+            )
+            events = cur.fetchall()
+
+        grouped = defaultdict(list)
+        for event in events:
+            tour = event_tour(event)
+            if tour:
+                grouped[tour].append(event)
+
+        official: dict[str, list[dict]] = {}
+        source_errors: dict[str, str] = {}
+        if grouped.get("WTA"):
+            try:
+                official["WTA"] = fetch_wta_results(target_date, target_date)
+            except Exception as exc:
+                source_errors["WTA"] = str(exc)
+                LOG.exception("WTA source unavailable")
+        for tour in ("ATP", "CHALLENGER"):
+            rows = grouped.get(tour, [])
+            if not rows:
+                continue
+            lookup_rows = [{
+                "id": str(row["id"]),
+                "tour": tour,
+                "tourney_name": row.get("tournament_name") or row.get("competition_label") or "",
+                "kickoff_utc": row["kickoff_utc"],
+                "player_a": row["player_a"],
+                "player_b": row["player_b"],
+            } for row in rows]
+            try:
+                official[tour] = fetch_atp_results(lookup_rows, tour)
+            except Exception as exc:
+                source_errors[tour] = str(exc)
+                LOG.exception("%s source unavailable", tour)
+
+        metrics = {
+            "date": target_date.isoformat(),
+            "events_in_db": len(events),
+            "supported_events": sum(len(rows) for rows in grouped.values()),
+            "official_results": {tour: len(rows) for tour, rows in official.items()},
+            "source_errors": source_errors,
+            "matched": 0,
+            "unresolved": 0,
+            "already_had_result": 0,
+            "ambiguous": 0,
+            "no_result": 0,
+        }
+        fetched_at = datetime.now(timezone.utc).isoformat()
+        for tour, rows in grouped.items():
+            results = official.get(tour, [])
+            for event in rows:
+                metadata = event.get("metadata") or {}
+                existing = metadata.get("result") if isinstance(metadata, dict) else None
+                if existing and existing.get("source_match_id"):
+                    metrics["already_had_result"] += 1
+                    continue
+                lookup = {
+                    "tour": tour,
+                    "tourney_name": event.get("tournament_name") or event.get("competition_label") or "",
+                    "kickoff_utc": event["kickoff_utc"],
+                    "player_a": event["player_a"],
+                    "player_b": event["player_b"],
+                }
+                if tour in source_errors:
+                    metrics["unresolved"] += 1
+                    continue
+                candidates = find_match_candidates(lookup, results)
+                if len(candidates) != 1:
+                    metrics["unresolved"] += 1
+                    metrics["ambiguous" if candidates else "no_result"] += 1
+                    continue
+                result = candidates[0]
+                oriented = _oriented_result(lookup, result)
+                result_type = oriented.get("result_type")
+                if result_type not in ("regular", "walkover", "retirement") or not oriented.get("winner_side"):
+                    metrics["unresolved"] += 1
+                    continue
+                payload = result_payload(result, oriented, fetched_at)
+                new_metadata = {**metadata, "result": payload}
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """UPDATE tennis_events
+                           SET status='finished', metadata=%s, updated_at=now()
+                           WHERE id=%s
+                             AND COALESCE(metadata->'result'->>'source_match_id','') = ''""",
+                        (Jsonb(new_metadata), event["id"]),
+                    )
+                    if cur.rowcount == 1:
+                        metrics["matched"] += 1
+                    else:
+                        metrics["already_had_result"] += 1
+        conn.commit()
+
+    print(json.dumps(metrics, ensure_ascii=False, indent=2))
+    return 0 if not source_errors else 2
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    raise SystemExit(main())
