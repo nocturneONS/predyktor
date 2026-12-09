@@ -23,7 +23,7 @@ src/user_coupons.py korzysta z tych samych oficjalnych źródeł ATP/Challenger 
 
 Kupon AKO przegrywa, gdy co najmniej jedna noga jest przegrana. Wygrywa, gdy wszystkie nogi są rozliczone jako won lub void i co najmniej jedna jest won. Jeśli wszystkie nogi są void, kupon ma status void i zwraca stawkę.
 
-ROI = suma zysku netto rozliczonych kuponów / suma stawek rozliczonych kuponów × 100%. Trafione typy to nogi won; do mianownika skuteczności wliczane są nogi won i lost, a void są wyłączone.
+ROI = suma zysku netto rozliczonych kuponów / suma stawek rozliczonych kuponów won/lost × 100%. W pełni voidowane kupony są wyłączone z obrotu i ROI. Trafione typy to nogi won; do mianownika skuteczności wliczane są nogi won i lost, a void są wyłączone.
 
 ## API
 
