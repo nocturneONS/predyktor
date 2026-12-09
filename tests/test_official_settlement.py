@@ -58,13 +58,20 @@ class OfficialSettlementParserTests(unittest.TestCase):
             "kickoff_utc": datetime(2026, 12, 8, 10, 0),
             "player_a": "Hernandez Serrano J.A.",
             "player_b": "Ambrogi L.E.",
+            "tourney_name": "Kopenhaga",
         }
         official = [{
+            "tour": "CHALLENGER",
             "match_date": date(2026, 12, 8),
             "player_a": "J.A. Hernandez Serrano",
             "player_b": "L.E. Ambrogi",
+            "tournament": "3179",
+            "tournament_slug": "copenhagen",
         }]
         self.assertEqual(len(find_match_candidates(prediction, official)), 1)
+
+        wrong_city = [{**official[0], "tournament_slug": "monastir"}]
+        self.assertEqual(len(find_match_candidates(prediction, wrong_city)), 0)
 
     def test_archive_date_range_supports_same_and_cross_month_events(self):
         same_month = parse_tournament_date_range("6 - 11 January, 2026", 2026)
