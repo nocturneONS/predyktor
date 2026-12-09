@@ -613,18 +613,58 @@ def fetch_atp_results(predictions: list[dict], tour: str) -> list[dict]:
     return list(unique.values())
 
 
+def _player_surname(value: object) -> str:
+    # Ignore initials at either end: feeds variously emit "A. Player",
+    # "Player A." and "Surname Givenname". The last substantive token is
+    # the stable surname key for the constrained event/date lookup.
+    tokens = [token for token in normalize_name(value).split() if len(token) > 1]
+    return tokens[-1] if tokens else ""
+
+
+def _same_player_pair(prediction: dict, result: dict) -> bool:
+    predicted = (
+        normalize_name(prediction["player_a"]),
+        normalize_name(prediction["player_b"]),
+    )
+    official = (
+        normalize_name(result["player_a"]),
+        normalize_name(result["player_b"]),
+    )
+    if predicted == official or predicted == official[::-1]:
+        return True
+
+    # Fallback for abbreviated and differently ordered feed names. This is
+    # deliberately surname-only, but it is used only after event selection
+    # by city/tour and a +/-1 day date window. Settlement still requires
+    # exactly one candidate across all fetched official match cards.
+    predicted_surnames = (
+        _player_surname(prediction["player_a"]),
+        _player_surname(prediction["player_b"]),
+    )
+    official_surnames = (
+        _player_surname(result["player_a"]),
+        _player_surname(result["player_b"]),
+    )
+    return (
+        all(predicted_surnames)
+        and predicted_surnames == official_surnames
+    ) or (
+        all(predicted_surnames)
+        and predicted_surnames == official_surnames[::-1]
+    )
+
+
 def find_match_candidates(prediction: dict, official_results: list[dict]) -> list[dict]:
     kickoff = prediction["kickoff_utc"]
     match_date = kickoff.date() if isinstance(kickoff, datetime) else date.fromisoformat(str(kickoff)[:10])
-    a, b = normalize_name(prediction["player_a"]), normalize_name(prediction["player_b"])
     candidates = []
     for result in official_results:
-        # ATP archive dates are venue-local; WTA API timestamps are UTC. A
-        # one-day boundary tolerance is safe only with an exact two-player pair.
+        # ATP archive dates are venue-local; WTA API timestamps are UTC. The
+        # city/tour-scoped source lookup plus surname pair makes a one-day
+        # boundary tolerance safe while avoiding fuzzy player-name matching.
         if abs((result["match_date"] - match_date).days) > 1:
             continue
-        ra, rb = normalize_name(result["player_a"]), normalize_name(result["player_b"])
-        if (a == ra and b == rb) or (a == rb and b == ra):
+        if _same_player_pair(prediction, result):
             candidates.append(result)
     return candidates
 
