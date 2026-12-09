@@ -23,9 +23,11 @@ from src.settlement import (
     ATP_ROOT, fetch_text, fetch_wta_results, find_match_candidates,
     parse_atp_archive_cards, parse_atp_current_event_cards,
     parse_atp_results_page, _oriented_result, tournament_name_matches,
+    TreeParser, classes, descendants, normalize_name, parse_score_sets, _tournament_tokens,
 )
 
 LOG = logging.getLogger("predyktor.event_results")
+TDI_ROOT = "https://results.tennisdata.com"
 WARSAW = ZoneInfo("Europe/Warsaw")
 
 
@@ -44,6 +46,162 @@ def event_tour(row: dict) -> str | None:
     if "atp" in label:
         return "ATP"
     return None
+
+
+def _tdi_name_tokens(value: object) -> set[str]:
+    return {token for token in normalize_name(value).split() if len(token) > 1}
+
+
+def _tdi_name_matches(left: object, right: object) -> bool:
+    return bool(_tdi_name_tokens(left) & _tdi_name_tokens(right))
+
+
+def _tdi_pair_matches(event: dict, result: dict) -> bool:
+    direct = (
+        _tdi_name_matches(event["player_a"], result["player_a"])
+        and _tdi_name_matches(event["player_b"], result["player_b"])
+    )
+    reverse = (
+        _tdi_name_matches(event["player_a"], result["player_b"])
+        and _tdi_name_matches(event["player_b"], result["player_a"])
+    )
+    return direct or reverse
+
+
+def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
+    parser = TreeParser()
+    parser.feed(html)
+    completed = next(
+        (node.text() for node in descendants(parser.root, tag="p")
+         if "Completed on" in node.text()),
+        "",
+    )
+    date_match = re.search(r"Completed on\s+(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})", completed)
+    if not date_match:
+        return None
+    try:
+        match_date = datetime.strptime(date_match.group(1), "%d %b %Y").date()
+    except ValueError:
+        return None
+
+    location = re.search(r"\bat\s+(.+?)\s+in\s+(.+?),\s+([^,]+)$", completed)
+    tournament = location.group(1).strip() if location else ""
+    city = location.group(2).strip() if location else ""
+    tournament_slug = normalize_name(city).replace(" ", "-") if city else None
+
+    player_names = []
+    for node in descendants(parser.root, tag="span"):
+        cls = classes(node)
+        if "w-full" in cls and "truncate" in cls and "text-lg" in " ".join(cls):
+            name = node.text().strip()
+            if name and name not in player_names:
+                player_names.append(name)
+        if len(player_names) >= 2:
+            break
+    if len(player_names) != 2:
+        return None
+
+    score_grids = [
+        node for node in descendants(parser.root, tag="div")
+        if "grid" in classes(node) and "gap-0" in classes(node)
+    ]
+    if len(score_grids) < 2:
+        return None
+    score_a = [int(value) for value in re.findall(r"\b\d{1,2}\b", score_grids[0].text())]
+    score_b = [int(value) for value in re.findall(r"\b\d{1,2}\b", score_grids[1].text())]
+    if len(score_a) < 2 or len(score_a) != len(score_b):
+        return None
+    score_raw = " ".join(f"{a}-{b}" for a, b in zip(score_a, score_b))
+    set_score = parse_score_sets(score_raw)
+    if not set_score or max(set_score) < 2 or min(set_score) > 1:
+        return None
+    winner_side = "A" if set_score[0] > set_score[1] else "B"
+    source_match_id = detail_url.rstrip("/").rsplit("/", 1)[-1]
+    if not re.fullmatch(r"[0-9a-f-]{36}", source_match_id, re.I):
+        return None
+    return {
+        "tour": tour, "match_date": match_date,
+        "player_a": player_names[0], "player_b": player_names[1],
+        "winner_side": winner_side, "score_raw": score_raw,
+        "set_score_a": set_score[0], "set_score_b": set_score[1],
+        "result_type": "regular", "source": "TDI",
+        "source_match_id": f"TDI:{source_match_id}",
+        "source_url": detail_url, "source_status": "final",
+        "tournament": f"{tournament} {city}".strip(),
+        "tournament_slug": tournament_slug,
+    }
+
+
+def fetch_tdi_results_for_date(target_date: date, tour: str, events: list[dict]) -> list[dict]:
+    html = fetch_text(f"{TDI_ROOT}/en", origin=TDI_ROOT)
+    parser = TreeParser()
+    parser.feed(html)
+    target_dates = {target_date + timedelta(days=offset) for offset in (-1, 0, 1)}
+    date_strings = {item.strftime("%d/%m/%Y") for item in target_dates}
+    candidate_urls = {}
+    for anchor in descendants(parser.root, tag="a"):
+        href = anchor.attrs.get("href") or ""
+        if not re.fullmatch(r"/en/results/[0-9a-f-]{36}", href, re.I):
+            continue
+        label = anchor.text()
+        date_match = re.search(r"\b(\d{2}/\d{2}/\d{4})\b", label)
+        if not date_match or date_match.group(1) not in date_strings:
+            continue
+        normalized_label = normalize_name(label)
+        likely_events = [
+            event for event in events
+            if _tdi_name_matches(event["player_a"], normalized_label)
+            and _tdi_name_matches(event["player_b"], normalized_label)
+        ]
+        if likely_events:
+            candidate_urls[TDI_ROOT + href] = likely_events
+    if len(candidate_urls) > 180:
+        raise RuntimeError(f"TDI returned too many candidate matches for {target_date}: {len(candidate_urls)}")
+
+    results = []
+    for detail_url in candidate_urls:
+        try:
+            detail_html = fetch_text(detail_url, origin=TDI_ROOT)
+        except Exception as exc:
+            LOG.warning("TDI match detail unavailable %s: %s", detail_url, exc)
+            continue
+        parsed = _parse_tdi_detail(detail_html, detail_url, tour)
+        if parsed:
+            results.append(parsed)
+    unique = {item["source_match_id"]: item for item in results}
+    LOG.info(
+        "TDI %s %s: %d event rows, %d candidate details, %d final results",
+        tour, target_date, len(events), len(candidate_urls), len(unique),
+    )
+    return list(unique.values())
+
+
+def _tdi_candidates(event: dict, results: list[dict]) -> list[dict]:
+    name = str(event.get("tournament_name") or event.get("competition_label") or "")
+    has_city = bool(_tournament_tokens(name))
+    candidates = []
+    for result in results:
+        if abs((result["match_date"] - event["kickoff_utc"].date()).days) > 1:
+            continue
+        if has_city and not tournament_name_matches(
+            name, result.get("tournament") or "", result.get("tournament_slug")
+        ):
+            continue
+        if _tdi_pair_matches(event, result):
+            candidates.append(result)
+    return candidates
+
+
+def _oriented_tdi_result(event: dict, result: dict) -> dict:
+    same_order = (
+        _tdi_name_matches(event["player_a"], result["player_a"])
+        and _tdi_name_matches(event["player_b"], result["player_b"])
+    )
+    winner_side = result.get("winner_side")
+    if not same_order and winner_side in ("A", "B"):
+        winner_side = "B" if winner_side == "A" else "A"
+    winner_name = event["player_a"] if winner_side == "A" else event["player_b"] if winner_side == "B" else None
+    return {**result, "winner_side": winner_side, "winner_name": winner_name}
 
 
 def fetch_atp_results_for_date(target_date: date, tour: str, events: list[dict]) -> list[dict]:
@@ -157,10 +315,13 @@ def main() -> int:
             if not rows:
                 continue
             try:
-                official[tour] = fetch_atp_results_for_date(target_date, tour, rows)
+                official[tour] = fetch_tdi_results_for_date(target_date, tour, rows)
+                if not official[tour]:
+                    LOG.warning("TDI returned no final results for %s; trying ATP archive", tour)
+                    official[tour] = fetch_atp_results_for_date(target_date, tour, rows)
             except Exception as exc:
                 source_errors[tour] = str(exc)
-                LOG.exception("%s source unavailable", tour)
+                LOG.exception("%s result source unavailable", tour)
 
         metrics = {
             "date": target_date.isoformat(),
@@ -193,7 +354,7 @@ def main() -> int:
                 if tour in source_errors:
                     metrics["unresolved"] += 1
                     continue
-                candidates = find_match_candidates(lookup, results)
+                candidates = _tdi_candidates(event, results) if results and results[0].get('source') == 'TDI' else find_match_candidates(lookup, results)
                 if len(candidates) != 1:
                     metrics["unresolved"] += 1
                     metrics["ambiguous" if candidates else "no_result"] += 1
@@ -209,7 +370,7 @@ def main() -> int:
                         )
                     continue
                 result = candidates[0]
-                oriented = _oriented_result(lookup, result)
+                oriented = _oriented_tdi_result(event, result) if result.get('source') == 'TDI' else _oriented_result(lookup, result)
                 result_type = oriented.get("result_type")
                 if result_type not in ("regular", "walkover", "retirement") or not oriented.get("winner_side"):
                     metrics["unresolved"] += 1
