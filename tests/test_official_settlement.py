@@ -53,6 +53,19 @@ class OfficialSettlementParserTests(unittest.TestCase):
         })
         self.assertEqual(len(find_match_candidates(prediction, official)), 2)
 
+    def test_surname_pair_matches_abbreviated_and_reordered_player_names(self):
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 8, 10, 0),
+            "player_a": "Hernandez Serrano J.A.",
+            "player_b": "Ambrogi L.E.",
+        }
+        official = [{
+            "match_date": date(2026, 12, 8),
+            "player_a": "J.A. Hernandez Serrano",
+            "player_b": "L.E. Ambrogi",
+        }]
+        self.assertEqual(len(find_match_candidates(prediction, official)), 1)
+
     def test_archive_date_range_supports_same_and_cross_month_events(self):
         same_month = parse_tournament_date_range("6 - 11 January, 2026", 2026)
         cross_month = parse_tournament_date_range("30 December, 2025 - 4 January, 2026", 2026)
