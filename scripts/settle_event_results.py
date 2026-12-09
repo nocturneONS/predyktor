@@ -154,7 +154,11 @@ def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
     }
 
 
-def fetch_tdi_results_for_date(target_date: date, tour: str, events: list[dict]) -> list[dict]:
+def fetch_tdi_results_for_date(
+    target_date: date, tour: str, events: list[dict], aliases: dict | None = None
+) -> list[dict]:
+    aliases = aliases or {}
+    player_aliases = aliases.get("player", {})
     html = fetch_text(f"{TDI_ROOT}/en", origin=TDI_ROOT)
     parser = TreeParser()
     parser.feed(html)
@@ -172,8 +176,8 @@ def fetch_tdi_results_for_date(target_date: date, tour: str, events: list[dict])
         normalized_label = normalize_name(label)
         likely_events = [
             event for event in events
-            if _tdi_name_matches(event["player_a"], normalized_label)
-            and _tdi_name_matches(event["player_b"], normalized_label)
+            if _tdi_name_matches(event["player_a"], normalized_label, player_aliases)
+            and _tdi_name_matches(event["player_b"], normalized_label, player_aliases)
         ]
         if likely_events:
             candidate_urls[TDI_ROOT + href] = likely_events
@@ -206,14 +210,20 @@ def _tdi_candidates(event: dict, results: list[dict], aliases: dict | None = Non
     has_city = bool(_tournament_tokens(name))
     candidates = []
     for result in results:
-        if abs((result["match_date"] - event["kickoff_utc"].date()).days) > 1:
+        # TDI detail records carry the completed-on date; matching a result
+        # from an adjacent calendar day creates false singles/doubles collisions.
+        if result["match_date"] != event["kickoff_utc"].date():
             continue
         if has_city and not tournament_name_matches(
             name, result.get("tournament") or "", result.get("tournament_slug")
         ):
+            # City/tournament aliases are normalized on both sides and may
+            # resolve localized labels such as "Kopenhaga" or noisy feed labels.
             source_tournament = normalize_name(result.get("tournament") or "")
             canonical_tournament = tournament_aliases.get(source_tournament)
-            if canonical_tournament != name:
+            if not canonical_tournament or not (
+                _tournament_tokens(name) & _tournament_tokens(canonical_tournament)
+            ):
                 continue
         if _tdi_pair_matches(event, result, player_aliases):
             candidates.append(result)
@@ -230,7 +240,15 @@ def _oriented_tdi_result(event: dict, result: dict, aliases: dict | None = None)
     if not same_order and winner_side in ("A", "B"):
         winner_side = "B" if winner_side == "A" else "A"
     winner_name = event["player_a"] if winner_side == "A" else event["player_b"] if winner_side == "B" else None
-    return {**result, "winner_side": winner_side, "winner_name": winner_name}
+    return {
+        **result,
+        "source_player_a": result.get("player_a"),
+        "source_player_b": result.get("player_b"),
+        "player_a": event["player_a"],
+        "player_b": event["player_b"],
+        "winner_side": winner_side,
+        "winner_name": winner_name,
+    }
 
 
 def fetch_atp_results_for_date(target_date: date, tour: str, events: list[dict]) -> list[dict]:
@@ -293,6 +311,8 @@ def result_payload(result: dict, oriented: dict, fetched_at: str) -> dict:
         "match_date": result["match_date"].isoformat(),
         "player_a": oriented["player_a"],
         "player_b": oriented["player_b"],
+        "source_player_a": oriented.get("source_player_a"),
+        "source_player_b": oriented.get("source_player_b"),
         "winner_side": oriented.get("winner_side"),
         "winner_name": oriented.get("winner_name"),
         "score_raw": oriented.get("score_raw"),
