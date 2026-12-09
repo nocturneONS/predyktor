@@ -564,9 +564,11 @@ export default {
         const sourceDate = day + "/" + month + "/" + year;
         const tokens = query.split(/\s+/).filter(Boolean);
         const results = [];
-        const anchorPattern = /<a\b[^>]*href=["'](\/en\/results\/([0-9a-f-]{36}))["'][^>]*>([\s\S]*?)<\/a>/gi;
+        const anchorPattern = /<a\b[^>]*href=["'](\/en\/results\/([0-9a-f-]{36}))["'][^>]*>/gi;
         for (const match of html.matchAll(anchorPattern)) {
-          const label = match[3].replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\s+/g," ").trim();
+          const anchorEnd = html.indexOf("</a>", match.index);
+          if (anchorEnd < 0) continue;
+          const label = html.slice(match.index + match[0].length, anchorEnd).replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\s+/g," ").trim();
           const normalized = label.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
           if (!label.includes(sourceDate) || !tokens.every(token => normalized.includes(token))) continue;
           results.push({ source_match_id: match[2], source_url: "https://results.tennisdata.com" + match[1], source_label: label, match_date: event.match_date, source: "TDI" });
@@ -688,7 +690,8 @@ export default {
           const anchorEnd = hrefIndex >= 0 ? officialHtml.indexOf("</a>", hrefIndex) : -1;
           const officialAnchor = anchorStart >= 0 && anchorEnd > hrefIndex
             ? officialHtml.slice(anchorStart, anchorEnd + 4) : "";
-          const normalizedLabel = officialAnchor.replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\s+/g," ").trim().toLowerCase();
+          const officialLabel = officialAnchor.replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/\s+/g," ").trim();
+          const normalizedLabel = officialLabel.toLowerCase();
           const [year,month,day] = matchDate.split("-");
           const sourcePlayerMatch = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().split(/[^a-z0-9]+/).filter(token => token.length >= 3).some(token => normalizedLabel.includes(token));
           if (!officialAnchor || !normalizedLabel.includes(day + "/" + month + "/" + year) ||
@@ -707,7 +710,7 @@ export default {
             winner_name: winnerSide === "A" ? eventRows[0].player_a : eventRows[0].player_b,
             score_raw: scoreRaw || null,
             set_score_a: sets.map(set => set[0]), set_score_b: sets.map(set => set[1]),
-            result_type: resultType, manual_review: true, source_label: sourceLabel.slice(0,500),
+            result_type: resultType, manual_review: true, source_label: officialLabel.slice(0,500),
             reviewed_at: new Date().toISOString()
           };
           const updated = await sql`
