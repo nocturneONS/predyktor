@@ -1,3 +1,6 @@
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.settlement import fetch_text, TreeParser, descendants
 html = fetch_text("https://results.tennisdata.com/en")
 print("TDI_HTML_LENGTH", len(html))
