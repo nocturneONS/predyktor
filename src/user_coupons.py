@@ -99,7 +99,7 @@ def settle_user_coupons(conn) -> dict:
                     ambiguous += 1
                 continue
             result = _oriented_result(prediction, candidates[0])
-            if result.get("source_status") != "final":
+            if result.get("source_status") not in ("final", "F"):
                 continue
             result_type = str(result.get("result_type") or "")
             if result_type in ("walkover", "retirement"):
