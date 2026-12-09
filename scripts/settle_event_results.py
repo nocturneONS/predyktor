@@ -5,6 +5,8 @@ import argparse
 import json
 import logging
 import os
+import sys
+from pathlib import Path
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -12,6 +14,9 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from src.settlement import fetch_atp_results, fetch_wta_results, find_match_candidates, _oriented_result
 
