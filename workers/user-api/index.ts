@@ -1326,7 +1326,7 @@ export default {
             AND COALESCE(lower(o.display_status),'') NOT IN ('suspended','closed','removed')
         `;
         const normalizeCouponPlayer = (value: string) => String(value ?? "").normalize("NFKD")
-          .replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+          .replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim().split(/\\s+/).filter(Boolean).sort().join(" ");
         const allOutcomesVerified = body.legs.every((leg: any) => verifiedOutcomes.some((row: any) =>
           row.event_id === String(leg.event_id)
           && row.bookmaker === String(leg.bookmaker)
