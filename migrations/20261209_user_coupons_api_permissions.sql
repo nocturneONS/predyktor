@@ -7,3 +7,4 @@ GRANT INSERT (coupon_id,event_id,player_a,player_b,tournament_name,scheduled_at,
               market_kind,selection_side,selection,odds,bookmaker)
   ON app_private.user_coupon_legs TO predyktor_user_api;
 GRANT SELECT ON public.tennis_events,public.tennis_players TO predyktor_user_api;
+GRANT SELECT ON public.tennis_event_markets, public.tennis_event_outcomes TO predyktor_user_api;
