@@ -88,12 +88,17 @@ def settle_user_coupons(conn) -> dict:
 
         for leg in tour_legs:
             checked += 1
-            candidates = find_match_candidates(leg, results)
+            prediction = {
+                "kickoff_utc": leg["scheduled_at"],
+                "player_a": leg["player_a"],
+                "player_b": leg["player_b"],
+            }
+            candidates = find_match_candidates(prediction, results)
             if len(candidates) != 1:
                 if len(candidates) > 1:
                     ambiguous += 1
                 continue
-            result = _oriented_result(leg, candidates[0])
+            result = _oriented_result(prediction, candidates[0])
             if result.get("source_status") != "final" or result.get("winner_side") not in ("A", "B"):
                 continue
             result_status = "won" if result["winner_side"] == leg["selection_side"] else "lost"
