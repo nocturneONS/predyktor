@@ -534,6 +534,135 @@ export default {
         return json(request, env, { id: reviewId, status: "resolved", player_id: result[0].player_id });
       }
 
+      if (url.pathname === "/admin/event-results-review" && request.method === "GET") {
+        const status = url.searchParams.get("status") ?? "pending";
+        if (!["pending", "resolved", "rejected", "deferred", "all"].includes(status)) {
+          return errorResponse(request, env, 400, "invalid_status", "Invalid result review status");
+        }
+        const requestedDate = url.searchParams.get("date");
+        const matchDate = requestedDate && /^\\d{4}-\\d{2}-\\d{2}$/.test(requestedDate)
+          ? requestedDate
+          : null;
+        if (requestedDate && !matchDate) {
+          return errorResponse(request, env, 400, "invalid_date", "Date must use YYYY-MM-DD");
+        }
+        const rows = await sql`
+          SELECT e.id::text AS event_id,
+                 e.scheduled_at,
+                 e.tournament_name,
+                 e.competition_label,
+                 e.status AS event_status,
+                 e.metadata->'result_review' AS review,
+                 pa.display_name AS player_a,
+                 pb.display_name AS player_b,
+                 CASE
+                   WHEN upper(COALESCE(e.tournament_name,'') || ' ' || COALESCE(e.competition_label,'')) LIKE '%WTA%' THEN 'WTA'
+                   WHEN upper(COALESCE(e.tournament_name,'') || ' ' || COALESCE(e.competition_label,'')) LIKE '%CHALLENGER%' THEN 'CHALLENGER'
+                   ELSE 'ATP'
+                 END AS tour
+          FROM tennis_events e
+          JOIN tennis_players pa ON pa.id=e.player_a_id
+          JOIN tennis_players pb ON pb.id=e.player_b_id
+          WHERE (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date =
+                COALESCE(${matchDate}::date, (now() AT TIME ZONE 'Europe/Warsaw')::date - 1)
+            AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
+            AND (
+              ${status}='all'
+              OR COALESCE(e.metadata->'result_review'->>'status','pending')=${status}
+            )
+          ORDER BY e.scheduled_at,e.id
+          LIMIT 300
+        `;
+        return json(request, env, { date: matchDate, reviews: rows });
+      }
+
+      const resultDecision = url.pathname.match(/^\\/admin\\/event-results-review\\/([0-9a-f-]{36})\\/decision$/i);
+      if (resultDecision && request.method === "POST") {
+        const eventId = resultDecision[1];
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["action", "source_match_id", "note"].includes(key))) {
+          return errorResponse(request, env, 400, "invalid_result_decision", "Invalid result review decision");
+        }
+        const action = String(body.action ?? "");
+        if (!["approve", "reject", "defer"].includes(action)) {
+          return errorResponse(request, env, 400, "invalid_result_decision", "Action must be approve, reject or defer");
+        }
+        const note = typeof body.note === "string" ? body.note.slice(0, 500) : null;
+        if (action === "approve") {
+          if (typeof body.source_match_id !== "string" || body.source_match_id.length > 120) {
+            return errorResponse(request, env, 400, "missing_result_candidate", "Select an official result candidate");
+          }
+          const updated = await sql`
+            WITH chosen AS MATERIALIZED (
+              SELECT e.id,candidate.value AS result
+              FROM tennis_events e
+              CROSS JOIN LATERAL jsonb_array_elements(
+                CASE WHEN jsonb_typeof(e.metadata->'result_review'->'candidates')='array'
+                  THEN e.metadata->'result_review'->'candidates' ELSE '[]'::jsonb END
+              ) AS candidate(value)
+              WHERE e.id=${eventId}::uuid
+                AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
+                AND e.metadata->'result_review'->>'status' IN ('pending','deferred')
+                AND candidate.value->>'source_match_id'=${body.source_match_id}
+                AND candidate.value->>'source_status'='final'
+                AND candidate.value->>'winner_side' IN ('A','B')
+                AND candidate.value->>'result_type' IN ('regular','walkover','retirement')
+                AND candidate.value->>'match_date' IS NOT NULL
+            ), written AS (
+              UPDATE tennis_events e
+              SET status='finished',
+                  metadata=jsonb_set(
+                    jsonb_set(COALESCE(e.metadata,'{}'::jsonb),'{result}',chosen.result,true),
+                    '{result_review}',
+                    COALESCE(e.metadata->'result_review','{}'::jsonb) ||
+                      jsonb_build_object('status','resolved','decision_source_match_id',${body.source_match_id},
+                        'reviewed_at',now(),'reviewed_by',${user.id}::text,'decision_note',${note}),
+                    true
+                  ),
+                  updated_at=now()
+              FROM chosen
+              WHERE e.id=chosen.id
+              RETURNING e.id,e.metadata->'result' AS result
+            ), audited AS (
+              INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
+              SELECT ${user.id}::uuid,'approve','tennis_event_result',id::text,
+                     jsonb_build_object('result',result),${note}
+              FROM written
+              RETURNING id
+            )
+            SELECT written.id::text AS event_id,written.result
+            FROM written CROSS JOIN audited
+          `;
+          if (!updated.length) return errorResponse(request, env, 409, "result_candidate_conflict", "Candidate is no longer available or the event already has a result");
+          return json(request, env, { event_id: updated[0].event_id, status: "resolved", result: updated[0].result });
+        }
+        const nextStatus = action === "reject" ? "rejected" : "deferred";
+        const updated = await sql`
+          WITH written AS (
+            UPDATE tennis_events
+            SET metadata=jsonb_set(
+                  COALESCE(metadata,'{}'::jsonb),'{result_review}',
+                  COALESCE(metadata->'result_review','{}'::jsonb) ||
+                    jsonb_build_object('status',${nextStatus},'reviewed_at',now(),
+                      'reviewed_by',${user.id}::text,'decision_note',${note}),
+                  true
+                ),
+                updated_at=now()
+            WHERE id=${eventId}::uuid
+              AND COALESCE(metadata->'result'->>'source_match_id','')=''
+              AND metadata->'result_review'->>'status' IN ('pending','deferred')
+            RETURNING id,metadata->'result_review' AS review
+          ), audited AS (
+            INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
+            SELECT ${user.id}::uuid,${action},'tennis_event_result',id::text,review,${note}
+            FROM written RETURNING id
+          )
+          SELECT written.id::text AS event_id FROM written CROSS JOIN audited
+        `;
+        if (!updated.length) return errorResponse(request, env, 409, "result_review_conflict", "Review is no longer pending or the event already has a result");
+        return json(request, env, { event_id: updated[0].event_id, status: nextStatus });
+      }
+
       if (url.pathname === "/admin/event-match-review" && request.method === "GET") {
         const status = url.searchParams.get("status") ?? "pending";
         if (!["pending", "approved", "rejected", "deferred"].includes(status)) {
