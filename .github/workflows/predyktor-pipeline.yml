@@ -77,6 +77,12 @@ jobs:
                   cursor.execute(path.read_text(encoding='utf-8'))
                   print(f'Applied {path}.')
           PY
+      - name: Settle official ATP, Challenger and WTA event results
+        id: event-results
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python scripts/settle_event_results.py
+        continue-on-error: true
       - name: Generate predictions and export public dashboard data
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
