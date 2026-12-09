@@ -5,6 +5,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 from collections import defaultdict
@@ -316,12 +317,20 @@ def main() -> int:
                 continue
             try:
                 official[tour] = fetch_tdi_results_for_date(target_date, tour, rows)
-                if not official[tour]:
-                    LOG.warning("TDI returned no final results for %s; trying ATP archive", tour)
-                    official[tour] = fetch_atp_results_for_date(target_date, tour, rows)
             except Exception as exc:
-                source_errors[tour] = str(exc)
-                LOG.exception("%s result source unavailable", tour)
+                LOG.warning("TDI source unavailable for %s: %s; trying ATP archive", tour, exc)
+                try:
+                    official[tour] = fetch_atp_results_for_date(target_date, tour, rows)
+                except Exception as fallback_exc:
+                    source_errors[tour] = str(fallback_exc)
+                    LOG.exception("%s official result sources unavailable", tour)
+            if not official.get(tour):
+                LOG.warning("TDI returned no final results for %s; trying ATP archive", tour)
+                try:
+                    official[tour] = fetch_atp_results_for_date(target_date, tour, rows)
+                except Exception as fallback_exc:
+                    source_errors[tour] = str(fallback_exc)
+                    LOG.exception("%s ATP archive fallback unavailable", tour)
 
         metrics = {
             "date": target_date.isoformat(),
