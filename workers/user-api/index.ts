@@ -167,8 +167,8 @@ export default {
               COUNT(*) FILTER (WHERE c.status='lost')::int AS lost_coupons,
               COUNT(*) FILTER (WHERE c.status='void')::int AS void_coupons,
               COUNT(*)::int AS total_coupons,
-              COALESCE(SUM(c.stake) FILTER (WHERE c.status IN ('won','lost','void')),0)::numeric AS settled_stake,
-              COALESCE(SUM(c.profit) FILTER (WHERE c.status IN ('won','lost','void')),0)::numeric AS net_profit
+              COALESCE(SUM(c.stake) FILTER (WHERE c.status IN ('won','lost')),0)::numeric AS settled_stake,
+              COALESCE(SUM(c.profit) FILTER (WHERE c.status IN ('won','lost')),0)::numeric AS net_profit
             FROM app_private.user_coupons c
             GROUP BY c.auth_user_id
           ), hits AS (
@@ -1260,11 +1260,11 @@ export default {
             COUNT(*) FILTER (WHERE status='lost')::int AS lost_coupons,
             COUNT(*) FILTER (WHERE status='void')::int AS void_coupons,
             COUNT(*) FILTER (WHERE status IN ('pending','unresolved'))::int AS open_coupons,
-            COALESCE(SUM(stake) FILTER (WHERE status IN ('won','lost','void')),0)::double precision AS settled_stake,
-            COALESCE(SUM(profit) FILTER (WHERE status IN ('won','lost','void')),0)::double precision AS net_profit,
-            CASE WHEN COALESCE(SUM(stake) FILTER (WHERE status IN ('won','lost','void')),0)>0
-              THEN (SUM(profit) FILTER (WHERE status IN ('won','lost','void')) /
-                    SUM(stake) FILTER (WHERE status IN ('won','lost','void'))*100)::double precision ELSE 0 END AS roi
+            COALESCE(SUM(stake) FILTER (WHERE status IN ('won','lost')),0)::double precision AS settled_stake,
+            COALESCE(SUM(profit) FILTER (WHERE status IN ('won','lost')),0)::double precision AS net_profit,
+            CASE WHEN COALESCE(SUM(stake) FILTER (WHERE status IN ('won','lost')),0)>0
+              THEN (SUM(profit) FILTER (WHERE status IN ('won','lost')) /
+                    SUM(stake) FILTER (WHERE status IN ('won','lost'))*100)::double precision ELSE 0 END AS roi
           FROM app_private.user_coupons WHERE auth_user_id=${user.id}::uuid
         `;
         const hits = await sql`
