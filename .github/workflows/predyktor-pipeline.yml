@@ -67,10 +67,15 @@ jobs:
           import os
           from pathlib import Path
           import psycopg
-          migration = Path('db/migrations/20261209_user_coupons.sql').read_text(encoding='utf-8')
+          migrations = [
+              Path('db/migrations/20261209_user_coupons.sql'),
+              Path('migrations/20261209_user_coupons_api_permissions.sql'),
+          ]
           with psycopg.connect(os.environ['NEON_DATABASE_URL']) as conn:
-              psycopg.ClientCursor(conn).execute(migration)
-          print('User coupon schema migration applied.')
+              cursor = psycopg.ClientCursor(conn)
+              for path in migrations:
+                  cursor.execute(path.read_text(encoding='utf-8'))
+                  print(f'Applied {path}.')
           PY
       - name: Generate predictions and export public dashboard data
         env:
