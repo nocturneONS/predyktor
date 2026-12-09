@@ -23,7 +23,6 @@ concurrency:
 
 jobs:
   settle-event-results:
-    if: github.event_name != 'push' || github.event.head_commit.message == 'PREDYKTOR: execute isolated event settlement once'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
