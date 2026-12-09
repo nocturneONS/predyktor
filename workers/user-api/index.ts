@@ -150,8 +150,56 @@ export default {
 
     const isAdminRoute = url.pathname.startsWith("/admin/");
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
-    if (!["/me", "/settings", "/favorites", "/saved-predictions"].includes(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/favorites", "/saved-predictions", "/coupons", "/stats", "/leaderboard"].includes(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
+    }
+
+    if (url.pathname === "/leaderboard" && request.method === "GET") {
+      if (!env.NEON_DATABASE_URL) return errorResponse(request, env, 503, "database_not_configured", "Service is not configured");
+      try {
+        const sql = neon(env.NEON_DATABASE_URL);
+        const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 50) || 50));
+        const rows = await sql`
+          WITH totals AS (
+            SELECT c.auth_user_id,
+              COUNT(*) FILTER (WHERE c.status IN ('won','lost','void'))::int AS settled_coupons,
+              COUNT(*) FILTER (WHERE c.status='won')::int AS won_coupons,
+              COUNT(*) FILTER (WHERE c.status='lost')::int AS lost_coupons,
+              COUNT(*) FILTER (WHERE c.status='void')::int AS void_coupons,
+              COUNT(*)::int AS total_coupons,
+              COALESCE(SUM(c.stake) FILTER (WHERE c.status IN ('won','lost','void')),0)::numeric AS settled_stake,
+              COALESCE(SUM(c.profit) FILTER (WHERE c.status IN ('won','lost','void')),0)::numeric AS net_profit
+            FROM app_private.user_coupons c
+            GROUP BY c.auth_user_id
+          ), hits AS (
+            SELECT c.auth_user_id,
+              COUNT(*) FILTER (WHERE l.result_status='won')::int AS hit_legs,
+              COUNT(*) FILTER (WHERE l.result_status IN ('won','lost'))::int AS settled_legs
+            FROM app_private.user_coupons c
+            JOIN app_private.user_coupon_legs l ON l.coupon_id=c.id
+            GROUP BY c.auth_user_id
+          )
+          SELECT ROW_NUMBER() OVER (ORDER BY
+                   CASE WHEN t.settled_stake>0 THEN t.net_profit/t.settled_stake ELSE 0 END DESC,
+                   t.net_profit DESC,t.settled_coupons DESC) AS rank,
+                 COALESCE(NULLIF(BTRIM(p.display_name),''),'Gracz '||LEFT(t.auth_user_id::text,6)) AS display_name,
+                 t.total_coupons,t.settled_coupons,t.won_coupons,t.lost_coupons,t.void_coupons,
+                 t.settled_stake::double precision AS settled_stake,
+                 t.net_profit::double precision AS net_profit,
+                 CASE WHEN t.settled_stake>0 THEN (t.net_profit/t.settled_stake*100)::double precision ELSE 0 END AS roi,
+                 COALESCE(h.hit_legs,0)::int AS hit_legs,COALESCE(h.settled_legs,0)::int AS settled_legs
+          FROM totals t
+          JOIN app_private.user_profiles p ON p.auth_user_id=t.auth_user_id AND p.status='active'
+          LEFT JOIN hits h ON h.auth_user_id=t.auth_user_id
+          WHERE t.settled_coupons>0
+          ORDER BY roi DESC,t.net_profit DESC,t.settled_coupons DESC
+          LIMIT ${limit}
+        `;
+        return json(request, env, { leaderboard: rows });
+      } catch (error) {
+        console.error("[predyktor-user-api] leaderboard failed", error);
+        return errorResponse(request, env, 503, "leaderboard_unavailable", "Leaderboard is temporarily unavailable");
+      }
     }
 
     let failureStage = "authenticate";
@@ -1180,6 +1228,123 @@ export default {
           RETURNING id
         `;
         return json(request, env, { deleted: rows.length });
+      }
+
+      if (url.pathname === "/coupons" && request.method === "GET") {
+        const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 50) || 50));
+        const rows = await sql`
+          SELECT c.id::text,c.coupon_type,c.stake::double precision AS stake,
+                 c.total_odds::double precision AS total_odds,c.status,
+                 c.payout::double precision AS payout,c.profit::double precision AS profit,
+                 c.placed_at,c.settled_at,
+                 COALESCE(jsonb_agg(jsonb_build_object(
+                   'id',l.id::text,'event_id',l.event_id::text,'player_a',l.player_a,'player_b',l.player_b,
+                   'tournament_name',l.tournament_name,'scheduled_at',l.scheduled_at,
+                   'market_kind',l.market_kind,'selection_side',l.selection_side,'selection',l.selection,
+                   'odds',l.odds::double precision,'bookmaker',l.bookmaker,
+                   'result_status',l.result_status,'official_winner',l.official_winner,'official_score',l.official_score
+                 ) ORDER BY l.scheduled_at) FILTER (WHERE l.id IS NOT NULL),'[]'::jsonb) AS legs
+          FROM app_private.user_coupons c
+          LEFT JOIN app_private.user_coupon_legs l ON l.coupon_id=c.id
+          WHERE c.auth_user_id=${user.id}::uuid
+          GROUP BY c.id
+          ORDER BY c.placed_at DESC LIMIT ${limit}
+        `;
+        return json(request, env, { coupons: rows });
+      }
+
+      if (url.pathname === "/stats" && request.method === "GET") {
+        const rows = await sql`
+          SELECT COUNT(*)::int AS total_coupons,
+            COUNT(*) FILTER (WHERE status='won')::int AS won_coupons,
+            COUNT(*) FILTER (WHERE status='lost')::int AS lost_coupons,
+            COUNT(*) FILTER (WHERE status='void')::int AS void_coupons,
+            COUNT(*) FILTER (WHERE status IN ('pending','unresolved'))::int AS open_coupons,
+            COALESCE(SUM(stake) FILTER (WHERE status IN ('won','lost','void')),0)::double precision AS settled_stake,
+            COALESCE(SUM(profit) FILTER (WHERE status IN ('won','lost','void')),0)::double precision AS net_profit,
+            CASE WHEN COALESCE(SUM(stake) FILTER (WHERE status IN ('won','lost','void')),0)>0
+              THEN (SUM(profit) FILTER (WHERE status IN ('won','lost','void')) /
+                    SUM(stake) FILTER (WHERE status IN ('won','lost','void'))*100)::double precision ELSE 0 END AS roi
+          FROM app_private.user_coupons WHERE auth_user_id=${user.id}::uuid
+        `;
+        const hits = await sql`
+          SELECT COUNT(*) FILTER (WHERE result_status='won')::int AS hit_legs,
+                 COUNT(*) FILTER (WHERE result_status IN ('won','lost'))::int AS settled_legs
+          FROM app_private.user_coupons c JOIN app_private.user_coupon_legs l ON l.coupon_id=c.id
+          WHERE c.auth_user_id=${user.id}::uuid
+        `;
+        return json(request, env, { stats: { ...rows[0], ...hits[0] } });
+      }
+
+      if (url.pathname === "/coupons" && request.method === "POST") {
+        const body = await readJson(request);
+        const stakes = [0.5,1,2,3,5];
+        if (!body || Object.keys(body).some((key) => !["request_key","coupon_type","stake","legs"].includes(key))
+          || !UUID_PATTERN.test(String(body.request_key ?? ""))
+          || !stakes.includes(Number(body.stake))
+          || !Array.isArray(body.legs) || body.legs.length < 1 || body.legs.length > 12
+          || (body.coupon_type !== "single" && body.coupon_type !== "ako")
+          || (body.coupon_type === "single" && body.legs.length !== 1)
+          || (body.coupon_type === "ako" && body.legs.length < 2)) {
+          return errorResponse(request, env, 400, "invalid_coupon", "Invalid coupon data");
+        }
+        const seenEvents = new Set<string>();
+        for (const leg of body.legs) {
+          if (!leg || Object.keys(leg).some((key) => !["event_id","selection_side","odds","bookmaker"].includes(key))
+            || !UUID_PATTERN.test(String(leg.event_id ?? ""))
+            || !["A","B"].includes(String(leg.selection_side))
+            || !Number.isFinite(Number(leg.odds)) || Number(leg.odds) <= 1 || Number(leg.odds) > 1000
+            || !validString(leg.bookmaker, 80) || seenEvents.has(String(leg.event_id))) {
+            return errorResponse(request, env, 400, "invalid_coupon_leg", "Each leg must contain a unique upcoming event, a winner selection, odds and bookmaker");
+          }
+          seenEvents.add(String(leg.event_id));
+        }
+        const rows = await sql`
+          WITH requested AS MATERIALIZED (
+            SELECT * FROM jsonb_to_recordset(${JSON.stringify(body.legs)}::jsonb)
+              AS x(event_id uuid,selection_side text,odds numeric,bookmaker text)
+          ), event_rows AS MATERIALIZED (
+            SELECT r.event_id,r.selection_side,r.odds,r.bookmaker,e.scheduled_at,e.tournament_name,
+                   pa.display_name AS player_a,pb.display_name AS player_b,
+                   CASE WHEN r.selection_side='A' THEN pa.display_name ELSE pb.display_name END AS selection
+            FROM requested r
+            JOIN public.tennis_events e ON e.id=r.event_id
+            JOIN public.tennis_players pa ON pa.id=e.player_a_id
+            JOIN public.tennis_players pb ON pb.id=e.player_b_id
+            WHERE e.scheduled_at>now() AND e.status='scheduled'
+              AND r.odds>1 AND r.odds<=1000 AND r.selection_side IN ('A','B')
+          ), inserted AS (
+            INSERT INTO app_private.user_coupons
+              (auth_user_id,request_key,coupon_type,stake,total_odds)
+            SELECT ${user.id}::uuid,${String(body.request_key)}::uuid,${String(body.coupon_type)},
+                   ${Number(body.stake)},EXP(SUM(LN(r.odds)))
+            FROM event_rows r
+            HAVING COUNT(*)=${body.legs.length}
+            ON CONFLICT(auth_user_id,request_key) DO NOTHING
+            RETURNING id
+          ), inserted_legs AS (
+            INSERT INTO app_private.user_coupon_legs
+              (coupon_id,event_id,player_a,player_b,tournament_name,scheduled_at,
+               selection_side,selection,odds,bookmaker)
+            SELECT c.id,r.event_id,r.player_a,r.player_b,r.tournament_name,r.scheduled_at,
+                   r.selection_side,r.selection,r.odds,r.bookmaker
+            FROM inserted c CROSS JOIN event_rows r
+            RETURNING id
+          ), target AS (
+            SELECT id FROM inserted
+            UNION ALL
+            SELECT c.id FROM app_private.user_coupons c
+            WHERE c.auth_user_id=${user.id}::uuid AND c.request_key=${String(body.request_key)}::uuid
+              AND NOT EXISTS(SELECT 1 FROM inserted)
+            LIMIT 1
+          )
+          SELECT t.id::text AS coupon_id,
+                 EXISTS(SELECT 1 FROM inserted) AS created,
+                 (SELECT COUNT(*) FROM inserted_legs)::int AS saved_legs
+          FROM target t
+        `;
+        if (!rows.length) return errorResponse(request, env, 409, "coupon_events_unavailable", "At least one selected match has started, is unavailable or is not uniquely mapped");
+        return json(request, env, { coupon: rows[0] }, rows[0].created ? 201 : 200);
       }
 
       if (url.pathname === "/saved-predictions" && request.method === "GET") {
