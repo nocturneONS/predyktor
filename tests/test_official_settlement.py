@@ -1,10 +1,11 @@
 import json
 import unittest
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import patch
 
 from src.settlement import (
     completed_score,
+    fetch_atp_results,
     fetch_wta_results,
     find_match_candidates,
     normalize_name,
@@ -146,6 +147,59 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(result["winner_side"], "A")
         self.assertEqual((result["set_score_a"], result["set_score_b"]), (2, 0))
         self.assertEqual(result["source_match_id"], "ATP:339:2026:ms100")
+
+    @patch("src.settlement.fetch_text")
+    def test_active_challenger_falls_back_to_current_event_results(self, fetch_mock):
+        archive = """
+        <div class="tournament-card">
+          <h3>Other Challenger</h3>
+          <p>Nonthaburi, Thailand | 7 - 13 December, 2026</p>
+          <a href="/en/scores/archive/other/1111/2026/results">Results</a>
+        </div>
+        """
+        current = """
+        <section class="event-card">
+          <h3>Nonthaburi Challenger</h3>
+          <p>Nonthaburi, Thailand | 7 - 13 December, 2026</p>
+          <a href="/en/scores/current/nonthaburi/2891/results">Results</a>
+        </section>
+        """
+        results_page = """
+        <div class="match-day-heading">Tue, 08 December, 2026 Day (2)</div>
+        <div class="match">
+          <div class="stats-item">
+            <a href="/en/players/player-one/a001/overview">Player One</a>
+            <div class="winner"></div>
+            <div class="score-item">6</div>
+          </div>
+          <div class="stats-item">
+            <a href="/en/players/player-two/a002/overview">Player Two</a>
+            <div class="score-item">4</div>
+          </div>
+          <div class="match-notes">Player One wins the match 6-4 6-3.</div>
+        </div>
+        """
+
+        def fake_fetch(url, origin=None):
+            if "results-archive" in url:
+                return archive
+            if url.rstrip("/").endswith("/scores/current"):
+                return current
+            if "/scores/current/nonthaburi/2891/results" in url:
+                return results_page
+            raise AssertionError(f"Unexpected ATP URL: {url}")
+
+        fetch_mock.side_effect = fake_fetch
+        predictions = [{
+            "kickoff_utc": datetime(2026, 12, 8, 10, 0),
+            "tourney_name": "Nonthaburi Challenger",
+            "player_a": "Player One",
+            "player_b": "Player Two",
+        }]
+        results = fetch_atp_results(predictions, "CHALLENGER")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["source_match_id"], "ATP:2891:2026:player one:player two")
+        self.assertEqual(results[0]["winner_side"], "A")
 
     def test_atp_parser_ignores_doubles_cards(self):
         html = """
