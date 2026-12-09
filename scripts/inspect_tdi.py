@@ -24,3 +24,15 @@ for a in descendants(parser.root, tag="a"):
 print("RESULT_LINK_COUNT_SAMPLE", count)
 
 print('TDI_INSPECT_DONE')
+
+target = None
+for a in descendants(parser.root, tag="a"):
+    if "K.Chopra" in a.text() and "/en/results/" in (a.attrs.get("href") or ""):
+        target = a.attrs.get("href")
+        break
+if target:
+    detail = fetch_text("https://results.tennisdata.com" + target)
+    print("DETAIL_URL", target, "DETAIL_LENGTH", len(detail))
+    for token in ("Completed on", "K.Chopra", "B.Arias", "Point by Point", "score", "setScore", "winner"):
+        i = detail.find(token)
+        print("DETAIL_TOKEN", token, "INDEX", i, "SNIP", detail[max(0, i-600):i+1800] if i >= 0 else "")
