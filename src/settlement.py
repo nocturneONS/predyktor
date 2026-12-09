@@ -319,7 +319,7 @@ def parse_atp_current_event_cards(html: str, year: int) -> list[dict]:
     parser = TreeParser()
     parser.feed(html)
     pattern = re.compile(
-        r"/en/scores/current/([^/]+)/(\\d+)/(?:results|daily-schedule)(?:[?#].*)?$",
+        r"/en/scores/current/([^/]+)/(\d+)/(?:results|daily-schedule)(?:[?#].*)?$",
         re.I,
     )
     cards = []
@@ -523,7 +523,6 @@ def fetch_atp_results(predictions: list[dict], tour: str) -> list[dict]:
     page_cache: dict[str, list[dict]] = {}
     archive_cache: dict[int, list[dict]] = {}
     current_event_cache: dict[int, list[dict]] = {}
-    current_hub_cache: dict[int, str] = {}
     tournament_type = "ch" if tour == "CHALLENGER" else "atpgs"
 
     for prediction in predictions:
@@ -556,7 +555,6 @@ def fetch_atp_results(predictions: list[dict], tour: str) -> list[dict]:
                 try:
                     hub_url = f"{ATP_ROOT}/en/scores/current"
                     hub_html = fetch_text(hub_url)
-                    current_hub_cache[year] = hub_url
                     current_event_cache[year] = parse_atp_current_event_cards(hub_html, year)
                 except SourceUnavailable as exc:
                     LOG.info("ATP current scores hub unavailable for %s: %s", tour, exc)
