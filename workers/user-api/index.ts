@@ -1289,6 +1289,7 @@ export default {
           return errorResponse(request, env, 400, "invalid_coupon", "Invalid coupon data");
         }
         const seenEvents = new Set<string>();
+        let combinedOdds = 1;
         for (const leg of body.legs) {
           if (!leg || Object.keys(leg).some((key) => !["event_id","selection_side","odds","bookmaker"].includes(key))
             || !UUID_PATTERN.test(String(leg.event_id ?? ""))
@@ -1298,6 +1299,10 @@ export default {
             return errorResponse(request, env, 400, "invalid_coupon_leg", "Each leg must contain a unique upcoming event, a winner selection, odds and bookmaker");
           }
           seenEvents.add(String(leg.event_id));
+          combinedOdds *= Number(leg.odds);
+          if (!Number.isFinite(combinedOdds) || combinedOdds > 1_000_000_000) {
+            return errorResponse(request, env, 400, "coupon_odds_too_large", "Combined odds exceed the supported maximum");
+          }
         }
         const rows = await sql`
           WITH requested AS MATERIALIZED (
