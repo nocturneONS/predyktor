@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -18,7 +19,11 @@ from psycopg.types.json import Jsonb
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.settlement import fetch_atp_results, fetch_wta_results, find_match_candidates, _oriented_result
+from src.settlement import (
+    ATP_ROOT, fetch_text, fetch_wta_results, find_match_candidates,
+    parse_atp_archive_cards, parse_atp_current_event_cards,
+    parse_atp_results_page, _oriented_result, tournament_name_matches,
+)
 
 LOG = logging.getLogger("predyktor.event_results")
 WARSAW = ZoneInfo("Europe/Warsaw")
@@ -39,6 +44,49 @@ def event_tour(row: dict) -> str | None:
     if "atp" in label:
         return "ATP"
     return None
+
+
+def fetch_atp_results_for_date(target_date: date, tour: str, events: list[dict]) -> list[dict]:
+    """Fetch official ATP event pages for the full date, then match by city/date/players."""
+    year = target_date.year
+    tournament_type = "ch" if tour == "CHALLENGER" else "atpgs"
+    archive_url = f"{ATP_ROOT}/en/scores/results-archive?{urlencode({'tournamentType': tournament_type, 'year': year})}"
+    archive_html = fetch_text(archive_url)
+    cards = parse_atp_archive_cards(archive_html, year)
+    try:
+        current_html = fetch_text(f"{ATP_ROOT}/en/scores/current")
+        cards.extend(parse_atp_current_event_cards(current_html, year))
+    except Exception as exc:
+        LOG.warning("ATP current scores hub unavailable: %s", exc)
+
+    unique_cards = {card["url"]: card for card in cards}
+    selected = []
+    for card in unique_cards.values():
+        start, end = card.get("date_start"), card.get("date_end")
+        if start and end and start - timedelta(days=1) <= target_date <= end + timedelta(days=1):
+            selected.append(card)
+    if not selected:
+        selected = [
+            card for card in unique_cards.values()
+            if any(
+                tournament_name_matches(
+                    str(event.get("tournament_name") or event.get("competition_label") or ""),
+                    str(card.get("text") or ""),
+                    card.get("slug"),
+                )
+                for event in events
+            )
+        ]
+    if len(selected) > 40:
+        raise RuntimeError(f"Too many official ATP event pages for {target_date}: {len(selected)}")
+
+    results = []
+    for card in selected:
+        page_html = fetch_text(card["url"])
+        results.extend(parse_atp_results_page(page_html, tour, card["event_id"], year, card["url"]))
+    unique_results = {item["source_match_id"]: item for item in results}
+    LOG.info("ATP %s %s: fetched %d pages, parsed %d results", tour, target_date, len(selected), len(unique_results))
+    return [item for item in unique_results.values() if abs((item["match_date"] - target_date).days) <= 1]
 
 
 def result_payload(result: dict, oriented: dict, fetched_at: str) -> dict:
@@ -102,16 +150,8 @@ def main() -> int:
             rows = grouped.get(tour, [])
             if not rows:
                 continue
-            lookup_rows = [{
-                "id": str(row["id"]),
-                "tour": tour,
-                "tourney_name": row.get("tournament_name") or row.get("competition_label") or "",
-                "kickoff_utc": row["kickoff_utc"],
-                "player_a": row["player_a"],
-                "player_b": row["player_b"],
-            } for row in rows]
             try:
-                official[tour] = fetch_atp_results(lookup_rows, tour)
+                official[tour] = fetch_atp_results_for_date(target_date, tour, rows)
             except Exception as exc:
                 source_errors[tour] = str(exc)
                 LOG.exception("%s source unavailable", tour)
