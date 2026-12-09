@@ -1,0 +1,21 @@
+from src.settlement import fetch_text, TreeParser, descendants
+html = fetch_text("https://results.tennisdata.com/en")
+print("TDI_HTML_LENGTH", len(html))
+for token in ("Copenhagen", "Chopra", "La Paz", "/en/results/"):
+    i = html.find(token)
+    print("TOKEN", token, "INDEX", i, "SNIP", html[max(0, i-500):i+1200] if i >= 0 else "")
+parser = TreeParser()
+parser.feed(html)
+count = 0
+for a in descendants(parser.root, tag="a"):
+    href = a.attrs.get("href") or ""
+    if "/en/results/" in href:
+        print("RESULT_LINK", href, "TITLE", a.attrs.get("title"), "TEXT", a.text())
+        p = a.parent
+        for depth in range(3):
+            if p is None: break
+            print("PARENT", depth, "TAG", p.tag, "CLASS", p.attrs.get("class"), "TEXT", p.text()[:500])
+            p = p.parent
+        count += 1
+        if count >= 5: break
+print("RESULT_LINK_COUNT_SAMPLE", count)
