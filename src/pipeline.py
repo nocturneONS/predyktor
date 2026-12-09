@@ -1054,7 +1054,7 @@ def main() -> int:
                 "website": website,
             }
             with conn.cursor() as cur:
-                run_status = "partial" if settlement.get("error") or settlement.get("source_errors") else "succeeded"
+                run_status = "partial" if (settlement.get("error") or settlement.get("source_errors") or coupon_settlement.get("error") or coupon_settlement.get("source_errors")) else "succeeded"
                 cur.execute(
                     "UPDATE prediction_runs SET status=%s,finished_at=now(),metrics=%s WHERE id=%s",
                     (run_status, Jsonb(metrics), run_id),
