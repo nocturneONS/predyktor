@@ -60,11 +60,11 @@ Oba outcome'y muszą być zatwierdzone, dostępne i mieć zapisany pierwszy snap
 5. Ścisłe dopasowanie pełnych nazw zawodników do archiwów CSV.
 6. Jednorazowe wygenerowanie predykcji ATP/WTA i zapis do NeonDB.
 7. Kontrola MTO i przypisanie znaczników do aktywnych predykcji. MTO nie zmienia prawdopodobieństwa modelu.
-8. Pobranie oficjalnych wyników WTA przez API oraz ATP Tour/Grand Slam i ATP Challenger z oficjalnych archiwów ATP.
+8. Pobranie oficjalnych wyników WTA przez API oraz ATP Tour/Grand Slam i ATP Challenger: najpierw z archiwum ATP, a gdy aktywny turniej nie jest jeszcze zarchiwizowany — z event-specific stron wyników wskazanych przez oficjalny hub `/en/scores/current`.
 9. Dopasowanie wyniku do istniejącej predykcji wymaga tej samej daty i dokładnej pary zawodników (kolejność nie ma znaczenia); turniej jest dodatkowym kontekstem ograniczającym kandydatów. Nie rozliczamy meczów LIVE ani wyników niejednoznacznych.
 10. Zwykły, kompletny wynik końcowy otrzymuje status `settled`. Walkower i krecz są klasyfikowane osobno jako `void`; mecze przerwane, anulowane lub bez pełnego wyniku pozostają `unresolved`. Nie są wliczane do skuteczności modelu ani rynku.
 11. Błąd źródła wyników nie zatrzymuje generowania predykcji. Pipeline zapisuje status częściowy i diagnostykę w `settlement_checks`.
-12. Jeżeli aktywny turniej nie pojawił się jeszcze w archiwum ATP, jego mecze pozostają nierozliczone. Pipeline ponawia sprawdzanie w kolejnych uruchomieniach; nie próbuje zgadywać wyniku na podstawie bieżącego/live score.
+12. Jeżeli aktywny turniej nie pojawił się jeszcze w archiwum ATP, pipeline próbuje odnaleźć jego oficjalną stronę wyników przez `/en/scores/current/{slug}/{event-id}/results`. Parser akceptuje wyłącznie zakończone mecze z oficjalnym komunikatem wyniku; mecze LIVE są pomijane. Gdy strona bieżących wyników jest niedostępna lub nie zawiera jednoznacznego wyniku, predykcja pozostaje `unresolved` i jest ponawiana w kolejnych uruchomieniach.
 13. Usunięcie nierozliczonych predykcji starszych niż 14 dni; klasyfikacje walkowerów/kreczów pozostają przez 30 dni. Prawidłowo rozliczone historyczne rekordy są zachowywane.
 14. Przetworzenie strategii Zeus: zapis decyzji i opublikowanych selekcji po pierwszym odświeżeniu kursów u dostępnych bukmacherów.
 15. Eksport danych predykcji, historycznych metryk i strategii do JSON.
