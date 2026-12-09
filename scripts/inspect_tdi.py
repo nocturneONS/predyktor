@@ -36,3 +36,15 @@ if target:
     for token in ("Completed on", "K.Chopra", "B.Arias", "Point by Point", "score", "setScore", "winner"):
         i = detail.find(token)
         print("DETAIL_TOKEN", token, "INDEX", i, "SNIP", detail[max(0, i-600):i+1800] if i >= 0 else "")
+
+from src.settlement import classes
+detail_parser = TreeParser()
+detail_parser.feed(detail)
+for node in descendants(detail_parser.root):
+    if node.tag in ("h1", "p") and node.text().strip():
+        if "Completed on" in node.text() or node.tag == "h1":
+            print("DETAIL_HEADING", node.tag, node.attrs.get("class"), repr(node.text()))
+    if node.tag == "span" and ("K.Chopra" in node.text() or "B.Arias" in node.text()):
+        print("DETAIL_PLAYER_SPAN", node.attrs.get("class"), repr(node.text()))
+    if node.tag == "div" and "grid" in classes(node) and "gap-0" in classes(node):
+        print("DETAIL_SCORE_GRID", node.attrs.get("class"), repr(node.text()))
