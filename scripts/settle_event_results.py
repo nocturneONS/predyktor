@@ -377,11 +377,44 @@ def main() -> int:
                 }
                 if tour in source_errors:
                     metrics["unresolved"] += 1
+                    review = {
+                        "status": "pending", "reason": "source_unavailable",
+                        "source_errors": {tour: source_errors[tour]},
+                        "candidates": [], "updated_at": fetched_at,
+                    }
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """UPDATE tennis_events SET metadata=jsonb_set(
+                                 COALESCE(metadata,'{}'::jsonb),'{result_review}',%s::jsonb,true
+                               ),updated_at=now() WHERE id=%s
+                               AND COALESCE(metadata->'result'->>'source_match_id','')=''""",
+                            (json.dumps(review, ensure_ascii=False), event["id"]),
+                        )
                     continue
                 candidates = _tdi_candidates(event, results) if results and results[0].get('source') == 'TDI' else find_match_candidates(lookup, results)
                 if len(candidates) != 1:
                     metrics["unresolved"] += 1
                     metrics["ambiguous" if candidates else "no_result"] += 1
+                    review_candidates = []
+                    for candidate in candidates[:12]:
+                        oriented_candidate = _oriented_tdi_result(event, candidate) if candidate.get("source") == "TDI" else _oriented_result(lookup, candidate)
+                        if oriented_candidate.get("winner_side") and oriented_candidate.get("result_type") in ("regular", "walkover", "retirement"):
+                            review_candidates.append(result_payload(candidate, oriented_candidate, fetched_at))
+                    review = {
+                        "status": "pending",
+                        "reason": "multiple_candidates" if candidates else "no_candidate",
+                        "source": (results[0].get("source") if results else tour),
+                        "candidates": review_candidates,
+                        "updated_at": fetched_at,
+                    }
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """UPDATE tennis_events SET metadata=jsonb_set(
+                                 COALESCE(metadata,'{}'::jsonb),'{result_review}',%s::jsonb,true
+                               ),updated_at=now() WHERE id=%s
+                               AND COALESCE(metadata->'result'->>'source_match_id','')=''""",
+                            (json.dumps(review, ensure_ascii=False), event["id"]),
+                        )
                     if not candidates and metrics["no_result"] <= 8:
                         same_day = [
                             item for item in results
@@ -401,6 +434,7 @@ def main() -> int:
                     continue
                 payload = result_payload(result, oriented, fetched_at)
                 new_metadata = {**metadata, "result": payload}
+                new_metadata.pop("result_review", None)
                 with conn.cursor() as cur:
                     cur.execute(
                         """UPDATE tennis_events
