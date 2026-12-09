@@ -655,10 +655,10 @@ export default {
           const scoreRaw = typeof manual.score_raw === "string" ? manual.score_raw.trim().slice(0,80) : "";
           if (!/^[0-9a-f-]{36}$/i.test(sourceId) ||
               sourceUrl !== "https://results.tennisdata.com/en/results/" + sourceId ||
-              !/^\\d{4}-\\d{2}-\\d{2}$/.test(matchDate) ||
+              !/^\d{4}-\d{2}-\d{2}$/.test(matchDate) ||
               !["A","B"].includes(winnerSide) ||
               !["regular","walkover","retirement"].includes(resultType) ||
-              (resultType === "regular" && !/^\\d{1,2}-\\d{1,2}(?:\s+\\d{1,2}-\\d{1,2}){1,4}$/.test(scoreRaw))) {
+              (resultType === "regular" && !/^\d{1,2}-\d{1,2}(?:\s+\d{1,2}-\d{1,2}){1,4}$/.test(scoreRaw))) {
             return errorResponse(request, env, 400, "invalid_manual_result", "Manual result requires a valid official TDI record, exact date, winner and score");
           }
           const eventRows = await sql`
@@ -690,8 +690,10 @@ export default {
             ? officialHtml.slice(anchorStart, anchorEnd + 4) : "";
           const normalizedLabel = officialAnchor.replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\s+/g," ").trim().toLowerCase();
           const [year,month,day] = matchDate.split("-");
-          if (!officialAnchor || !normalizedLabel.includes(day + "/" + month + "/" + year)) {
-            return errorResponse(request, env, 409, "manual_source_record_not_found", "Selected record is no longer present in the official TDI results index for this date");
+          const sourcePlayerMatch = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().split(/[^a-z0-9]+/).filter(token => token.length >= 3).some(token => normalizedLabel.includes(token));
+          if (!officialAnchor || !normalizedLabel.includes(day + "/" + month + "/" + year) ||
+              !sourcePlayerMatch(eventRows[0].player_a) || !sourcePlayerMatch(eventRows[0].player_b)) {
+            return errorResponse(request, env, 409, "manual_source_record_not_found", "Selected official TDI record does not match both event players and the exact event date");
           }
           const sets = [...scoreRaw.matchAll(/(\d{1,2})-(\d{1,2})/g)].map(match => [Number(match[1]),Number(match[2])]);
           const resultPayload = {
