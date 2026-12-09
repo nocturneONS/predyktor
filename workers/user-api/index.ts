@@ -534,6 +534,47 @@ export default {
         return json(request, env, { id: reviewId, status: "resolved", player_id: result[0].player_id });
       }
 
+      const manualResultSearch = url.pathname.match(/^\/admin\/event-results-review\/([0-9a-f-]{36})\/search$/i);
+      if (manualResultSearch && request.method === "GET") {
+        const eventId = manualResultSearch[1];
+        const query = String(url.searchParams.get("q") || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+        if (query.length < 2) return errorResponse(request, env, 400, "query_too_short", "Enter at least two characters to search official results");
+        const eventRows = await sql`
+          SELECT e.id::text AS event_id,
+                 (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date::text AS match_date,
+                 pa.display_name AS player_a,pb.display_name AS player_b,
+                 e.tournament_name,e.competition_label
+          FROM tennis_events e
+          JOIN tennis_players pa ON pa.id=e.player_a_id
+          JOIN tennis_players pb ON pb.id=e.player_b_id
+          WHERE e.id=${eventId}::uuid
+            AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
+            AND e.metadata->'result_review'->>'status' IN ('pending','deferred')
+          LIMIT 1
+        `;
+        if (!eventRows.length) return errorResponse(request, env, 404, "event_not_reviewable", "Event is no longer available for manual result review");
+        const event = eventRows[0];
+        const response = await fetch("https://results.tennisdata.com/en", {
+          headers: { "accept": "text/html", "user-agent": "PREDYKTOR result-review/1.0" },
+          cf: { cacheTtl: 0 }
+        });
+        if (!response.ok) return errorResponse(request, env, 502, "official_source_unavailable", "Tennis Data Innovations results are temporarily unavailable");
+        const html = await response.text();
+        const [year,month,day] = event.match_date.split("-");
+        const sourceDate = day + "/" + month + "/" + year;
+        const tokens = query.split(/\\s+/).filter(Boolean);
+        const results = [];
+        const anchorPattern = /<a\\b[^>]*href=["'](\\/en\\/results\\/([0-9a-f-]{36}))["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+        for (const match of html.matchAll(anchorPattern)) {
+          const label = match[3].replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\\s+/g," ").trim();
+          const normalized = label.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+          if (!label.includes(sourceDate) || !tokens.every(token => normalized.includes(token))) continue;
+          results.push({ source_match_id: match[2], source_url: "https://results.tennisdata.com" + match[1], source_label: label, match_date: event.match_date, source: "TDI" });
+          if (results.length >= 50) break;
+        }
+        return json(request, env, { event_id: eventId, date: event.match_date, query, results });
+      }
+
       if (url.pathname === "/admin/event-results-review" && request.method === "GET") {
         const status = url.searchParams.get("status") ?? "pending";
         if (!["pending", "resolved", "rejected", "deferred", "all"].includes(status)) {
@@ -583,7 +624,7 @@ export default {
       if (resultDecision && request.method === "POST") {
         const eventId = resultDecision[1];
         const body = await readJson(request);
-        if (!body || Object.keys(body).some((key) => !["action", "source_match_id", "note", "aliases"].includes(key))) {
+        if (!body || Object.keys(body).some((key) => !["action", "source_match_id", "note", "aliases", "manual_result"].includes(key))) {
           return errorResponse(request, env, 400, "invalid_result_decision", "Invalid result review decision");
         }
         const action = String(body.action ?? "");
@@ -602,6 +643,110 @@ export default {
         });
         if (normalizedAliases.some((item) => !item.alias_value || !item.canonical_value || !item.alias_normalized || !["player","tournament","city"].includes(item.alias_type))) {
           return errorResponse(request, env, 400, "invalid_alias", "Provider aliases require a value, canonical value and valid type");
+        }
+        if (action === "approve" && body.manual_result) {
+          const manual = body.manual_result;
+          const sourceId = typeof manual.source_match_id === "string" ? manual.source_match_id : "";
+          const sourceUrl = typeof manual.source_url === "string" ? manual.source_url : "";
+          const sourceLabel = typeof manual.source_label === "string" ? manual.source_label : "";
+          const matchDate = typeof manual.match_date === "string" ? manual.match_date : "";
+          const winnerSide = String(manual.winner_side || "");
+          const resultType = String(manual.result_type || "regular");
+          const scoreRaw = typeof manual.score_raw === "string" ? manual.score_raw.trim().slice(0,80) : "";
+          if (!/^[0-9a-f-]{36}$/i.test(sourceId) ||
+              sourceUrl !== "https://results.tennisdata.com/en/results/" + sourceId ||
+              !/^\\d{4}-\\d{2}-\\d{2}$/.test(matchDate) ||
+              !["A","B"].includes(winnerSide) ||
+              !["regular","walkover","retirement"].includes(resultType) ||
+              (resultType === "regular" && !/^\\d{1,2}-\\d{1,2}(?:\\s+\\d{1,2}-\\d{1,2}){1,4}$/.test(scoreRaw))) {
+            return errorResponse(request, env, 400, "invalid_manual_result", "Manual result requires a valid official TDI record, exact date, winner and score");
+          }
+          const eventRows = await sql`
+            SELECT e.id::text AS event_id,
+                   (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date::text AS match_date,
+                   pa.display_name AS player_a,pb.display_name AS player_b
+            FROM tennis_events e
+            JOIN tennis_players pa ON pa.id=e.player_a_id
+            JOIN tennis_players pb ON pb.id=e.player_b_id
+            WHERE e.id=${eventId}::uuid
+              AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
+              AND e.metadata->'result_review'->>'status' IN ('pending','deferred')
+            LIMIT 1
+          `;
+          if (!eventRows.length || eventRows[0].match_date !== matchDate) {
+            return errorResponse(request, env, 409, "manual_result_date_conflict", "Selected official result date does not match the PREDYKTOR event date");
+          }
+          const officialResponse = await fetch("https://results.tennisdata.com/en", {
+            headers: { "accept": "text/html", "user-agent": "PREDYKTOR result-review/1.0" },
+            cf: { cacheTtl: 0 }
+          });
+          if (!officialResponse.ok) return errorResponse(request, env, 502, "official_source_unavailable", "Could not re-verify the selected official result");
+          const officialHtml = await officialResponse.text();
+          const escapedId = sourceId.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\        if (action === "approve") {
+          if (typeof body.source_match_id !== "string" || body.source_match_id.length > 120) {");
+          const officialPattern = new RegExp('<a\\\\b[^>]*href=["\\\\']\\\\/en\\\\/results\\\\/' + escapedId + '["\\\\'][^>]*>([\\\\s\\\\S]*?)<\\\\/a>', "i");
+          const officialMatch = officialHtml.match(officialPattern);
+          const normalizedLabel = (officialMatch?.[1] || "").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\\s+/g," ").trim().toLowerCase();
+          const [year,month,day] = matchDate.split("-");
+          if (!officialMatch || !normalizedLabel.includes(day + "/" + month + "/" + year)) {
+            return errorResponse(request, env, 409, "manual_source_record_not_found", "Selected record is no longer present in the official TDI results index for this date");
+          }
+          const sets = [...scoreRaw.matchAll(/(\\d{1,2})-(\\d{1,2})/g)].map(match => [Number(match[1]),Number(match[2])]);
+          const resultPayload = {
+            source: "TDI", source_match_id: sourceId, source_url: sourceUrl,
+            source_status: "final", match_date: matchDate,
+            tournament: String(manual.tournament || sourceLabel).slice(0,160),
+            player_a: eventRows[0].player_a, player_b: eventRows[0].player_b,
+            source_player_a: String(manual.source_player_a || "").slice(0,160) || null,
+            source_player_b: String(manual.source_player_b || "").slice(0,160) || null,
+            winner_side: winnerSide,
+            winner_name: winnerSide === "A" ? eventRows[0].player_a : eventRows[0].player_b,
+            score_raw: scoreRaw || null,
+            set_score_a: sets.map(set => set[0]), set_score_b: sets.map(set => set[1]),
+            result_type: resultType, manual_review: true, source_label: sourceLabel.slice(0,500),
+            reviewed_at: new Date().toISOString()
+          };
+          const updated = await sql`
+            WITH written AS (
+              UPDATE tennis_events
+              SET status='finished',
+                  metadata=jsonb_set(
+                    jsonb_set(COALESCE(metadata,'{}'::jsonb),'{result}',${JSON.stringify(resultPayload)}::jsonb,true),
+                    '{result_review}',
+                    COALESCE(metadata->'result_review','{}'::jsonb) ||
+                      jsonb_build_object('status','resolved','decision_source_match_id',${sourceId},
+                        'reviewed_at',now(),'reviewed_by',${user.id}::text,'decision_note',${note},'manual',true),
+                    true
+                  ),
+                  updated_at=now()
+              WHERE id=${eventId}::uuid
+                AND COALESCE(metadata->'result'->>'source_match_id','')=''
+                AND metadata->'result_review'->>'status' IN ('pending','deferred')
+              RETURNING id,metadata->'result' AS result
+            ), alias_write AS (
+              INSERT INTO provider_result_aliases
+                (provider,alias_type,alias_value,alias_normalized,canonical_value,created_by,metadata)
+              SELECT 'TDI',a.alias_type,a.alias_value,a.alias_normalized,a.canonical_value,
+                     ${user.id}::uuid,jsonb_build_object('event_id',written.id::text,'source_match_id',${sourceId})
+              FROM written
+              CROSS JOIN LATERAL jsonb_to_recordset(${JSON.stringify(normalizedAliases)}::jsonb)
+                AS a(alias_type text,alias_value text,alias_normalized text,canonical_value text)
+              ON CONFLICT(provider,alias_type,alias_normalized) DO UPDATE
+                SET updated_at=now()
+                WHERE provider_result_aliases.canonical_value=EXCLUDED.canonical_value
+              RETURNING id
+            ), audited AS (
+              INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
+              SELECT ${user.id}::uuid,'approve','tennis_event_result',id::text,
+                     jsonb_build_object('result',result,'manual',true,'aliases_saved',(SELECT count(*) FROM alias_write)),${note}
+              FROM written RETURNING id
+            )
+            SELECT written.id::text AS event_id,written.result,
+                   (SELECT count(*) FROM alias_write)::int AS aliases_saved
+            FROM written CROSS JOIN audited
+          `;
+          if (!updated.length) return errorResponse(request, env, 409, "result_candidate_conflict", "Event already has a result or is no longer pending");
+          return json(request, env, { event_id: updated[0].event_id, status: "resolved", result: updated[0].result, aliases_saved: updated[0].aliases_saved });
         }
         if (action === "approve") {
           if (typeof body.source_match_id !== "string" || body.source_match_id.length > 120) {
