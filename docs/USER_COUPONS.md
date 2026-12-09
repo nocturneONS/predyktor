@@ -9,7 +9,7 @@
 - Kurs, bukmacher, zawodnicy, turniej, termin i wskazanie są kopiowane do niezmiennego zapisu w momencie zatwierdzenia.
 - Po zatwierdzeniu kuponu nie można go edytować ani usunąć. Wyczyścić można wyłącznie roboczy kupon przed zatwierdzeniem.
 - Klucz idempotencji chroni przed podwójnym złożeniem kuponu po ponowieniu żądania.
-- Backend akceptuje tylko kanoniczne wydarzenie z bazy, którego status to scheduled i termin jeszcze nie nastąpił.
+- Backend akceptuje tylko kanoniczne wydarzenie z bazy, którego status to scheduled i termin jeszcze nie nastąpił. Kurs, bukmacher i wskazany zawodnik muszą odpowiadać aktualnemu, zatwierdzonemu outcome w NeonDB; wartości przesłane z przeglądarki nie są zaufane, a nieaktualny kurs jest odrzucany.
 - W jednym kuponie można dodać najwyżej jeden typ na mecz. Maksymalnie 12 nóg; kurs łączny nie może przekraczać 1 000 000 000.
 
 ## Rozliczenie
