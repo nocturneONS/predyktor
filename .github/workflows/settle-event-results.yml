@@ -1,6 +1,11 @@
 name: PREDYKTOR — settle canonical event results only
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/settle-event-results.yml
+      - scripts/settle_event_results.py
   workflow_dispatch:
     inputs:
       match_date:
@@ -18,6 +23,7 @@ concurrency:
 
 jobs:
   settle-event-results:
+    if: github.event_name != 'push' || github.event.head_commit.message == 'PREDYKTOR: execute isolated event settlement once'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
