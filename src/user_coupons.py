@@ -7,12 +7,31 @@ from datetime import date
 
 from src.settlement import (
     _oriented_result,
+    completed_score,
     fetch_atp_results,
     fetch_wta_results,
     find_match_candidates,
 )
 
 LOG = logging.getLogger("predyktor.user_coupons")
+
+
+def classify_coupon_leg_result(prediction: dict, result: dict, selection_side: str) -> tuple[str, dict] | None:
+    """Accept only a final official result with a complete score, or a void result."""
+    if result.get("source_status") not in ("final", "F"):
+        return None
+    oriented = _oriented_result(prediction, result)
+    result_type = str(oriented.get("result_type") or "")
+    if result_type in ("walkover", "retirement"):
+        return "void", oriented
+    if result_type != "regular" or oriented.get("winner_side") not in ("A", "B"):
+        return None
+    score_a, score_b = oriented.get("set_score_a"), oriented.get("set_score_b")
+    score = (score_a, score_b) if score_a is not None and score_b is not None else None
+    if not completed_score(score, 3):
+        return None
+    status = "won" if oriented["winner_side"] == selection_side else "lost"
+    return status, oriented
 
 
 def calculate_coupon_outcome(legs: list[dict], stake: float) -> dict:
@@ -98,16 +117,10 @@ def settle_user_coupons(conn) -> dict:
                 if len(candidates) > 1:
                     ambiguous += 1
                 continue
-            result = _oriented_result(prediction, candidates[0])
-            if result.get("source_status") not in ("final", "F"):
+            classified = classify_coupon_leg_result(prediction, candidates[0], leg["selection_side"])
+            if classified is None:
                 continue
-            result_type = str(result.get("result_type") or "")
-            if result_type in ("walkover", "retirement"):
-                result_status = "void"
-            elif result_type == "regular" and result.get("winner_side") in ("A", "B"):
-                result_status = "won" if result["winner_side"] == leg["selection_side"] else "lost"
-            else:
-                continue
+            result_status, result = classified
             with conn.cursor() as cur:
                 cur.execute(
                     """
