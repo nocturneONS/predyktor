@@ -53,18 +53,24 @@ def _tdi_name_tokens(value: object) -> set[str]:
     return {token for token in normalize_name(value).split() if len(token) > 1}
 
 
-def _tdi_name_matches(left: object, right: object) -> bool:
-    return bool(_tdi_name_tokens(left) & _tdi_name_tokens(right))
+def _tdi_alias_value(value: object, aliases: dict[str, str] | None = None) -> str:
+    normalized = normalize_name(value)
+    return (aliases or {}).get(normalized, str(value or ""))
 
 
-def _tdi_pair_matches(event: dict, result: dict) -> bool:
+def _tdi_name_matches(left: object, right: object, aliases: dict[str, str] | None = None) -> bool:
+    canonical_right = _tdi_alias_value(right, aliases)
+    return bool(_tdi_name_tokens(left) & _tdi_name_tokens(canonical_right))
+
+
+def _tdi_pair_matches(event: dict, result: dict, player_aliases: dict[str, str] | None = None) -> bool:
     direct = (
-        _tdi_name_matches(event["player_a"], result["player_a"])
-        and _tdi_name_matches(event["player_b"], result["player_b"])
+        _tdi_name_matches(event["player_a"], result["player_a"], player_aliases)
+        and _tdi_name_matches(event["player_b"], result["player_b"], player_aliases)
     )
     reverse = (
-        _tdi_name_matches(event["player_a"], result["player_b"])
-        and _tdi_name_matches(event["player_b"], result["player_a"])
+        _tdi_name_matches(event["player_a"], result["player_b"], player_aliases)
+        and _tdi_name_matches(event["player_b"], result["player_a"], player_aliases)
     )
     return direct or reverse
 
@@ -192,7 +198,10 @@ def fetch_tdi_results_for_date(target_date: date, tour: str, events: list[dict])
     return list(unique.values())
 
 
-def _tdi_candidates(event: dict, results: list[dict]) -> list[dict]:
+def _tdi_candidates(event: dict, results: list[dict], aliases: dict | None = None) -> list[dict]:
+    aliases = aliases or {}
+    player_aliases = aliases.get("player", {})
+    tournament_aliases = aliases.get("tournament", {})
     name = str(event.get("tournament_name") or event.get("competition_label") or "")
     has_city = bool(_tournament_tokens(name))
     candidates = []
@@ -202,16 +211,20 @@ def _tdi_candidates(event: dict, results: list[dict]) -> list[dict]:
         if has_city and not tournament_name_matches(
             name, result.get("tournament") or "", result.get("tournament_slug")
         ):
-            continue
-        if _tdi_pair_matches(event, result):
+            source_tournament = normalize_name(result.get("tournament") or "")
+            canonical_tournament = tournament_aliases.get(source_tournament)
+            if canonical_tournament != name:
+                continue
+        if _tdi_pair_matches(event, result, player_aliases):
             candidates.append(result)
     return candidates
 
 
-def _oriented_tdi_result(event: dict, result: dict) -> dict:
+def _oriented_tdi_result(event: dict, result: dict, aliases: dict | None = None) -> dict:
+    player_aliases = (aliases or {}).get("player", {})
     same_order = (
-        _tdi_name_matches(event["player_a"], result["player_a"])
-        and _tdi_name_matches(event["player_b"], result["player_b"])
+        _tdi_name_matches(event["player_a"], result["player_a"], player_aliases)
+        and _tdi_name_matches(event["player_b"], result["player_b"], player_aliases)
     )
     winner_side = result.get("winner_side")
     if not same_order and winner_side in ("A", "B"):
@@ -312,6 +325,16 @@ def main() -> int:
             )
             events = cur.fetchall()
 
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT alias_type,alias_normalized,canonical_value
+                   FROM provider_result_aliases WHERE provider='TDI'"""
+            )
+            alias_rows = cur.fetchall()
+        provider_aliases = {"player": {}, "tournament": {}, "city": {}}
+        for alias in alias_rows:
+            provider_aliases.setdefault(alias["alias_type"], {})[alias["alias_normalized"]] = alias["canonical_value"]
+
         grouped = defaultdict(list)
         for event in events:
             tour = event_tour(event)
@@ -391,13 +414,13 @@ def main() -> int:
                             (json.dumps(review, ensure_ascii=False), event["id"]),
                         )
                     continue
-                candidates = _tdi_candidates(event, results) if results and results[0].get('source') == 'TDI' else find_match_candidates(lookup, results)
+                candidates = _tdi_candidates(event, results, provider_aliases) if results and results[0].get('source') == 'TDI' else find_match_candidates(lookup, results)
                 if len(candidates) != 1:
                     metrics["unresolved"] += 1
                     metrics["ambiguous" if candidates else "no_result"] += 1
                     review_candidates = []
                     for candidate in candidates[:12]:
-                        oriented_candidate = _oriented_tdi_result(event, candidate) if candidate.get("source") == "TDI" else _oriented_result(lookup, candidate)
+                        oriented_candidate = _oriented_tdi_result(event, candidate, provider_aliases) if candidate.get("source") == "TDI" else _oriented_result(lookup, candidate)
                         if oriented_candidate.get("winner_side") and oriented_candidate.get("result_type") in ("regular", "walkover", "retirement"):
                             review_candidates.append(result_payload(candidate, oriented_candidate, fetched_at))
                     review = {
