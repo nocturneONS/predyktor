@@ -1,57 +1,44 @@
-name: PREDYKTOR — settle canonical event results only
+name: PREDYKTOR event results settlement
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
     paths:
-      - .github/workflows/settle-event-results.yml
       - scripts/settle_event_results.py
+      - .github/workflows/settle-event-results.yml
   workflow_dispatch:
     inputs:
       match_date:
-        description: "Match date in Europe/Warsaw (YYYY-MM-DD); empty = yesterday"
+        description: Match date in Europe/Warsaw (YYYY-MM-DD); empty means yesterday
         required: false
         type: string
-        default: ""
 
 permissions:
   contents: read
 
-concurrency:
-  group: predyktor-event-results-settlement
-  cancel-in-progress: false
-
 jobs:
-  settle-event-results:
+  settle:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
-      - name: Checkout prediction engine
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: main
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements.txt
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
-      - name: Validate code
+      - name: Compile
         run: python -m compileall -q src scripts
-      - name: Inspect Tennis Data Innovations markup
-        if: github.event_name == 'push' && github.event.head_commit.message == 'PREDYKTOR: inspect TDI result markup'
-        run: python scripts/inspect_tdi.py
-      - name: Fetch official results and update only tennis_events
-        if: github.event_name != 'push' || github.event.head_commit.message != 'PREDYKTOR: inspect TDI result markup'
+      - name: Settle requested date
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.match_date != '' }}
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-          MATCH_DATE: ${{ inputs.match_date }}
-        run: |
-          set -euo pipefail
-          if [ -n "$MATCH_DATE" ]; then
-            python scripts/settle_event_results.py --date "$MATCH_DATE"
-          else
-            python scripts/settle_event_results.py
-          fi
+        run: python scripts/settle_event_results.py --date "${{ inputs.match_date }}"
+      - name: Settle yesterday
+        if: ${{ github.event_name == 'push' || inputs.match_date == '' }}
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python scripts/settle_event_results.py
