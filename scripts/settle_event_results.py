@@ -85,8 +85,14 @@ def fetch_atp_results_for_date(target_date: date, tour: str, events: list[dict])
         page_html = fetch_text(card["url"])
         results.extend(parse_atp_results_page(page_html, tour, card["event_id"], year, card["url"]))
     unique_results = {item["source_match_id"]: item for item in results}
-    LOG.info("ATP %s %s: fetched %d pages, parsed %d results", tour, target_date, len(selected), len(unique_results))
-    return [item for item in unique_results.values() if abs((item["match_date"] - target_date).days) <= 1]
+    date_counts = {}
+    for item in unique_results.values():
+        key = item["match_date"].isoformat()
+        date_counts[key] = date_counts.get(key, 0) + 1
+    LOG.info("ATP %s %s: fetched %d pages, parsed %d results; dates=%s", tour, target_date, len(selected), len(unique_results), date_counts)
+    # Keep the whole set from the selected event pages. find_match_candidates
+    # applies the strict +/-1 day boundary for each canonical event.
+    return list(unique_results.values())
 
 
 def result_payload(result: dict, oriented: dict, fetched_at: str) -> dict:
@@ -191,6 +197,16 @@ def main() -> int:
                 if len(candidates) != 1:
                     metrics["unresolved"] += 1
                     metrics["ambiguous" if candidates else "no_result"] += 1
+                    if not candidates and metrics["no_result"] <= 8:
+                        same_day = [
+                            item for item in results
+                            if abs((item["match_date"] - event["kickoff_utc"].date()).days) <= 1
+                        ][:4]
+                        LOG.warning(
+                            "No unique result for %s / %s - %s; nearby official sample=%s",
+                            event.get("tournament_name"), event.get("player_a"), event.get("player_b"),
+                            [(item.get("tournament_slug"), item.get("player_a"), item.get("player_b"), item.get("match_date")) for item in same_day],
+                        )
                     continue
                 result = candidates[0]
                 oriented = _oriented_result(lookup, result)
