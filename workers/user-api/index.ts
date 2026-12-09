@@ -540,7 +540,7 @@ export default {
           return errorResponse(request, env, 400, "invalid_status", "Invalid result review status");
         }
         const requestedDate = url.searchParams.get("date");
-        const matchDate = requestedDate && /^\\d{4}-\\d{2}-\\d{2}$/.test(requestedDate)
+        const matchDate = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
           ? requestedDate
           : null;
         if (requestedDate && !matchDate) {
@@ -565,7 +565,10 @@ export default {
           JOIN tennis_players pb ON pb.id=e.player_b_id
           WHERE (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date =
                 COALESCE(${matchDate}::date, (now() AT TIME ZONE 'Europe/Warsaw')::date - 1)
-            AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
+            AND (
+              COALESCE(e.metadata->'result'->>'source_match_id','')=''
+              OR (${status}='resolved' AND e.metadata->'result_review'->>'status'='resolved')
+            )
             AND (
               ${status}='all'
               OR COALESCE(e.metadata->'result_review'->>'status','pending')=${status}
@@ -576,7 +579,7 @@ export default {
         return json(request, env, { date: matchDate, reviews: rows });
       }
 
-      const resultDecision = url.pathname.match(/^\\/admin\\/event-results-review\\/([0-9a-f-]{36})\\/decision$/i);
+      const resultDecision = url.pathname.match(/^\/admin\/event-results-review\/([0-9a-f-]{36})\/decision$/i);
       if (resultDecision && request.method === "POST") {
         const eventId = resultDecision[1];
         const body = await readJson(request);
