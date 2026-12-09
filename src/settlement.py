@@ -362,13 +362,34 @@ CITY_ALIASES = {
 }
 
 
-def tournament_name_matches(prediction_name: str, card_text: str) -> bool:
-    target = normalize_name(prediction_name)
+def _tournament_tokens(value: str) -> set[str]:
+    normalized = normalize_name(value)
     for local, english in CITY_ALIASES.items():
-        if local in target:
-            target = target.replace(local, english)
-    target_tokens = {token for token in target.split() if len(token) >= 3 and token not in {"challenger", "kwalifikacje", "singiel", "atp", "m"}}
-    card_tokens = set(normalize_name(card_text).split())
+        normalized = normalized.replace(local, english)
+    ignored = {
+        "atp", "m", "ch", "chall", "challenger", "tour", "singiel",
+        "kwalifikacje", "qualifying", "qualification", "qualifications",
+        "main", "draw", "results", "tennis",
+    }
+    return {
+        token for token in normalized.split()
+        if len(token) >= 3 and token not in ignored and not token.isdigit()
+    }
+
+
+def tournament_name_matches(
+    prediction_name: str,
+    card_text: str,
+    card_slug: str | None = None,
+) -> bool:
+    """Match an ATP event by its city, not by a fragile tournament title.
+
+    Prediction feeds use localized/short labels (e.g. "Kopenhaga"), while
+    ATP URLs use stable English city slugs (e.g. "copenhagen"). The exact
+    player pair and date are checked separately before any result is settled.
+    """
+    target_tokens = _tournament_tokens(prediction_name)
+    card_tokens = _tournament_tokens(f"{card_text} {card_slug or ''}")
     if not target_tokens:
         return False
     return bool(target_tokens & card_tokens)
@@ -543,7 +564,7 @@ def fetch_atp_results(predictions: list[dict], tour: str) -> list[dict]:
             start, end = card.get("date_start"), card.get("date_end")
             if start and end and not (start - timedelta(days=1) <= match_date <= end + timedelta(days=1)):
                 continue
-            if not tournament_name_matches(str(prediction.get("tourney_name") or ""), card["text"]):
+            if not tournament_name_matches(str(prediction.get("tourney_name") or ""), card["text"], card.get("slug")):
                 continue
             candidates.append(card)
 
