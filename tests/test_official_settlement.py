@@ -152,8 +152,8 @@ class OfficialSettlementParserTests(unittest.TestCase):
     def test_active_challenger_falls_back_to_current_event_results(self, fetch_mock):
         archive = """
         <div class="tournament-card">
-          <h3>Other Challenger</h3>
-          <p>Nonthaburi, Thailand | 7 - 13 December, 2026</p>
+          <h3>Bangkok Challenger</h3>
+          <p>Bangkok, Thailand | 7 - 13 December, 2026</p>
           <a href="/en/scores/archive/other/1111/2026/results">Results</a>
         </div>
         """
