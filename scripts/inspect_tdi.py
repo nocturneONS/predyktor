@@ -48,3 +48,15 @@ for node in descendants(detail_parser.root):
         print("DETAIL_PLAYER_SPAN", node.attrs.get("class"), repr(node.text()))
     if node.tag == "div" and "grid" in classes(node) and "gap-0" in classes(node):
         print("DETAIL_SCORE_GRID", node.attrs.get("class"), repr(node.text()))
+
+from scripts.settle_event_results import _parse_tdi_detail
+for match_id in (
+    "04f50bf7-5584-4b92-af44-aa69fc5c3ae7",
+    "1f4d4afd-15f6-4117-97b2-45d0e4b36dcd",
+    "1b2ad288-2e65-4623-9f54-e2f1d2eb160c",
+    "33149e92-64d6-4a15-8b88-e0c1f3f9c8fb",
+):
+    url = "https://results.tennisdata.com/en/results/" + match_id
+    page = fetch_text(url, origin="https://results.tennisdata.com")
+    parsed = _parse_tdi_detail(page, url, "CHALLENGER")
+    print("PARSED_TDI_DETAIL", match_id, parsed)
