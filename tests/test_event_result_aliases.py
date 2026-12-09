@@ -72,5 +72,22 @@ class ProviderAliasMatchingTests(unittest.TestCase):
         self.assertEqual(_tdi_candidates(event, [singles, next_day_doubles]), [singles])
 
 
+    def test_tdi_event_exact_local_date_prevents_next_day_candidate(self):
+        event = {
+            "tournament_name": "Nonthaburi 3 Challenger",
+            "kickoff_utc": datetime(2026, 12, 8, 8, 57, tzinfo=timezone.utc),
+            "player_a": "Hoole Casey",
+            "player_b": "Sach Tai Leonard",
+        }
+        singles = {
+            "match_date": date(2026, 12, 8), "tournament": "Bangkok Open 3 Nonthaburi",
+            "tournament_slug": "nonthaburi", "player_a": "T.Sach", "player_b": "C.Hoole",
+        }
+        next_day = {
+            "match_date": date(2026, 12, 9), "tournament": "Bangkok Open 3 Nonthaburi",
+            "tournament_slug": "nonthaburi", "player_a": "C.Hoole", "player_b": "T.Sach",
+        }
+        self.assertEqual(_tdi_candidates(event, [singles, next_day]), [singles])
+
 if __name__ == "__main__":
     unittest.main()
