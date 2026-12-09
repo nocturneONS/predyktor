@@ -688,12 +688,12 @@ export default {
           const anchorEnd = hrefIndex >= 0 ? officialHtml.indexOf("</a>", hrefIndex) : -1;
           const officialAnchor = anchorStart >= 0 && anchorEnd > hrefIndex
             ? officialHtml.slice(anchorStart, anchorEnd + 4) : "";
-          const normalizedLabel = officialAnchor.replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\\s+/g," ").trim().toLowerCase();
+          const normalizedLabel = officialAnchor.replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\s+/g," ").trim().toLowerCase();
           const [year,month,day] = matchDate.split("-");
           if (!officialAnchor || !normalizedLabel.includes(day + "/" + month + "/" + year)) {
             return errorResponse(request, env, 409, "manual_source_record_not_found", "Selected record is no longer present in the official TDI results index for this date");
           }
-          const sets = [...scoreRaw.matchAll(/(\\d{1,2})-(\\d{1,2})/g)].map(match => [Number(match[1]),Number(match[2])]);
+          const sets = [...scoreRaw.matchAll(/(\d{1,2})-(\d{1,2})/g)].map(match => [Number(match[1]),Number(match[2])]);
           const resultPayload = {
             source: "TDI", source_match_id: sourceId, source_url: sourceUrl,
             source_status: "final", match_date: matchDate,
