@@ -583,7 +583,7 @@ export default {
       if (resultDecision && request.method === "POST") {
         const eventId = resultDecision[1];
         const body = await readJson(request);
-        if (!body || Object.keys(body).some((key) => !["action", "source_match_id", "note"].includes(key))) {
+        if (!body || Object.keys(body).some((key) => !["action", "source_match_id", "note", "aliases"].includes(key))) {
           return errorResponse(request, env, 400, "invalid_result_decision", "Invalid result review decision");
         }
         const action = String(body.action ?? "");
@@ -591,6 +591,18 @@ export default {
           return errorResponse(request, env, 400, "invalid_result_decision", "Action must be approve, reject or defer");
         }
         const note = typeof body.note === "string" ? body.note.slice(0, 500) : null;
+        const aliases = Array.isArray(body.aliases) ? body.aliases : [];
+        if (aliases.length > 6) return errorResponse(request, env, 400, "too_many_aliases", "At most six provider aliases can be saved per result");
+        const normalizedAliases = aliases.map((item) => {
+          const aliasValue = typeof item?.alias_value === "string" ? item.alias_value.trim().slice(0,160) : "";
+          const canonicalValue = typeof item?.canonical_value === "string" ? item.canonical_value.trim().slice(0,160) : "";
+          const aliasType = String(item?.alias_type ?? "");
+          const aliasNormalized = aliasValue.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+          return { alias_value: aliasValue, canonical_value: canonicalValue, alias_type: aliasType, alias_normalized: aliasNormalized };
+        });
+        if (normalizedAliases.some((item) => !item.alias_value || !item.canonical_value || !item.alias_normalized || !["player","tournament","city"].includes(item.alias_type))) {
+          return errorResponse(request, env, 400, "invalid_alias", "Provider aliases require a value, canonical value and valid type");
+        }
         if (action === "approve") {
           if (typeof body.source_match_id !== "string" || body.source_match_id.length > 120) {
             return errorResponse(request, env, 400, "missing_result_candidate", "Select an official result candidate");
@@ -626,18 +638,33 @@ export default {
               FROM chosen
               WHERE e.id=chosen.id
               RETURNING e.id,e.metadata->'result' AS result
+            ), alias_write AS (
+              INSERT INTO provider_result_aliases
+                (provider,alias_type,alias_value,alias_normalized,canonical_value,created_by,metadata)
+              SELECT chosen.result->>'source', a.alias_type, a.alias_value, a.alias_normalized,
+                     a.canonical_value, ${user.id}::uuid,
+                     jsonb_build_object('event_id',chosen.id::text,'source_match_id',${body.source_match_id})
+              FROM chosen
+              CROSS JOIN LATERAL jsonb_to_recordset(${JSON.stringify(normalizedAliases)}::jsonb)
+                AS a(alias_type text,alias_value text,alias_normalized text,canonical_value text)
+              WHERE chosen.result->>'source' IN ('TDI','ATP','WTA')
+              ON CONFLICT(provider,alias_type,alias_normalized) DO UPDATE
+                SET updated_at=now()
+                WHERE provider_result_aliases.canonical_value=EXCLUDED.canonical_value
+              RETURNING id
             ), audited AS (
               INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
               SELECT ${user.id}::uuid,'approve','tennis_event_result',id::text,
-                     jsonb_build_object('result',result),${note}
+                     jsonb_build_object('result',result,'aliases_saved',(SELECT count(*) FROM alias_write)),${note}
               FROM written
               RETURNING id
             )
-            SELECT written.id::text AS event_id,written.result
+            SELECT written.id::text AS event_id,written.result,
+                   (SELECT count(*) FROM alias_write)::int AS aliases_saved
             FROM written CROSS JOIN audited
           `;
           if (!updated.length) return errorResponse(request, env, 409, "result_candidate_conflict", "Candidate is no longer available or the event already has a result");
-          return json(request, env, { event_id: updated[0].event_id, status: "resolved", result: updated[0].result });
+          return json(request, env, { event_id: updated[0].event_id, status: "resolved", result: updated[0].result, aliases_saved: updated[0].aliases_saved });
         }
         const nextStatus = action === "reject" ? "rejected" : "deferred";
         const updated = await sql`
