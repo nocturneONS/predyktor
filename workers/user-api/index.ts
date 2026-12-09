@@ -647,7 +647,7 @@ export default {
           return errorResponse(request, env, 400, "invalid_alias", "Provider aliases require a value, canonical value and valid type");
         }
         if (action === "approve" && body.manual_result) {
-          const manual = body.manual_result;
+          const manual = body.manual_result as Record<string, unknown>;
           const sourceId = typeof manual.source_match_id === "string" ? manual.source_match_id : "";
           const sourceUrl = typeof manual.source_url === "string" ? manual.source_url : "";
           const sourceLabel = typeof manual.source_label === "string" ? manual.source_label : "";
