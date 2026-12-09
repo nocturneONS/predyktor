@@ -154,6 +154,23 @@ def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
     }
 
 
+
+def _tdi_event_is_doubles(event: dict) -> bool:
+    label = " ".join(str(event.get(key) or "") for key in ("tournament_name","competition_label")).casefold()
+    return any(token in label for token in ("debel", "doubles", "double", "m-", "w-")) and (
+        "doubles" in label or "debel" in label or "singiel" in label or "singles" in label
+    )
+
+
+def _tdi_candidate_is_doubles(result: dict) -> bool:
+    names = (str(result.get("player_a") or ""), str(result.get("player_b") or ""))
+    # Official TDI result details may put team members in a single player slot.
+    # A parsed singles player is a single surname/initial or a conventional
+    # multi-part personal name; team names are marked by explicit separators.
+    joined = " ".join(names).casefold()
+    return bool(re.search(r"\\b(doubles|double|doubles draw)\\b|&| / |\\+", joined))
+
+
 def fetch_tdi_results_for_date(
     target_date: date, tour: str, events: list[dict], aliases: dict | None = None
 ) -> list[dict]:
@@ -210,9 +227,11 @@ def _tdi_candidates(event: dict, results: list[dict], aliases: dict | None = Non
     has_city = bool(_tournament_tokens(name))
     candidates = []
     for result in results:
-        # TDI detail records carry the completed-on date; matching a result
-        # from an adjacent calendar day creates false singles/doubles collisions.
-        if result["match_date"] != event["kickoff_utc"].date():
+        # Match the local event date exactly; adjacent date is a different fixture,
+        # not a timezone tolerance for TDI's completed-on calendar date.
+        if result["match_date"] != event["kickoff_utc"].astimezone(WARSAW).date():
+            continue
+        if _tdi_event_is_doubles(event) != _tdi_candidate_is_doubles(result):
             continue
         if has_city and not tournament_name_matches(
             name, result.get("tournament") or "", result.get("tournament_slug")
