@@ -584,11 +584,11 @@ def fetch_atp_results(predictions: list[dict], tour: str) -> list[dict]:
                 start, end = card.get("date_start"), card.get("date_end")
                 if start and end and not (start - timedelta(days=1) <= match_date <= end + timedelta(days=1)):
                     continue
-                if tournament_name_matches(str(prediction.get("tourney_name") or ""), card["text"]):
+                if tournament_name_matches(str(prediction.get("tourney_name") or ""), card["text"], card.get("slug")):
                     candidates.append(card)
 
-        # If archive labels are localized/abbreviated, use same-week archive
-        # cards only when the set is small; current-event matching stays named.
+        # If a localized label still cannot be mapped, keep the conservative
+        # small same-week fallback; exact player-pair/date matching follows.
         if not candidates:
             same_week = [
                 card for card in archive_cache[year]
