@@ -310,6 +310,50 @@ def parse_atp_archive_cards(html: str, year: int) -> list[dict]:
     return list(unique.values())
 
 
+def parse_atp_current_event_cards(html: str, year: int) -> list[dict]:
+    """Extract event-specific results pages linked from ATP's current scores hub.
+
+    Active tournaments are not necessarily listed in Results Archive yet. The
+    current scores hub links to /scores/current/<slug>/<event-id>/results.
+    """
+    parser = TreeParser()
+    parser.feed(html)
+    pattern = re.compile(
+        r"/en/scores/current/([^/]+)/(\\d+)/(?:results|daily-schedule)(?:[?#].*)?$",
+        re.I,
+    )
+    cards = []
+    for anchor in descendants(parser.root, tag="a"):
+        href = anchor.attrs.get("href") or ""
+        match = pattern.search(href)
+        if not match:
+            continue
+        slug, event_id = match.groups()
+        parent = anchor.parent
+        card_text = ""
+        fallback_text = ""
+        while parent:
+            candidate = parent.text()
+            if len(candidate) >= 20:
+                if not fallback_text:
+                    fallback_text = candidate
+                if parse_tournament_date_range(candidate, year):
+                    card_text = candidate
+                    break
+            parent = parent.parent
+        card_text = card_text or fallback_text or anchor.text() or slug.replace("-", " ")
+        date_range = parse_tournament_date_range(card_text, year)
+        results_url = urljoin(ATP_ROOT, f"/en/scores/current/{slug}/{event_id}/results")
+        cards.append({
+            "slug": slug, "event_id": event_id, "year": year,
+            "url": results_url, "text": card_text,
+            "date_start": date_range[0] if date_range else None,
+            "date_end": date_range[1] if date_range else None,
+        })
+    unique = {card["url"]: card for card in cards}
+    return list(unique.values())
+
+
 CITY_ALIASES = {
     "kopenhaga": "copenhagen", "monachium": "munich", "rzym": "rome",
     "londyn": "london", "paryz": "paris", "madryt": "madrid",
@@ -478,6 +522,8 @@ def fetch_atp_results(predictions: list[dict], tour: str) -> list[dict]:
     all_results: list[dict] = []
     page_cache: dict[str, list[dict]] = {}
     archive_cache: dict[int, list[dict]] = {}
+    current_event_cache: dict[int, list[dict]] = {}
+    current_hub_cache: dict[int, str] = {}
     tournament_type = "ch" if tour == "CHALLENGER" else "atpgs"
 
     for prediction in predictions:
@@ -502,8 +548,28 @@ def fetch_atp_results(predictions: list[dict], tour: str) -> list[dict]:
                 continue
             candidates.append(card)
 
-        # If source labels are localized/abbreviated, use all same-week cards only
-        # when there are at most six; player pair + exact match date remains decisive.
+        # Active events may not appear in Results Archive until the tournament
+        # has ended. Query ATP's official current-scores hub as a second source
+        # of event-specific /scores/current/<slug>/<id>/results pages.
+        if not candidates:
+            if year not in current_event_cache:
+                try:
+                    hub_url = f"{ATP_ROOT}/en/scores/current"
+                    hub_html = fetch_text(hub_url)
+                    current_hub_cache[year] = hub_url
+                    current_event_cache[year] = parse_atp_current_event_cards(hub_html, year)
+                except SourceUnavailable as exc:
+                    LOG.info("ATP current scores hub unavailable for %s: %s", tour, exc)
+                    current_event_cache[year] = []
+            for card in current_event_cache[year]:
+                start, end = card.get("date_start"), card.get("date_end")
+                if start and end and not (start - timedelta(days=1) <= match_date <= end + timedelta(days=1)):
+                    continue
+                if tournament_name_matches(str(prediction.get("tourney_name") or ""), card["text"]):
+                    candidates.append(card)
+
+        # If archive labels are localized/abbreviated, use same-week archive
+        # cards only when the set is small; current-event matching stays named.
         if not candidates:
             same_week = [
                 card for card in archive_cache[year]
