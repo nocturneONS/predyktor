@@ -549,7 +549,7 @@ export default {
           JOIN tennis_players pb ON pb.id=e.player_b_id
           WHERE e.id=${eventId}::uuid
             AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
-            AND e.metadata->'result_review'->>'status' IN ('pending','deferred')
+            AND COALESCE(e.metadata->'result_review'->>'status','pending') IN ('pending','deferred')
           LIMIT 1
         `;
         if (!eventRows.length) return errorResponse(request, env, 404, "event_not_reviewable", "Event is no longer available for manual result review");
@@ -672,7 +672,7 @@ export default {
             JOIN tennis_players pb ON pb.id=e.player_b_id
             WHERE e.id=${eventId}::uuid
               AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
-              AND e.metadata->'result_review'->>'status' IN ('pending','deferred')
+              AND COALESCE(e.metadata->'result_review'->>'status','pending') IN ('pending','deferred')
             LIMIT 1
           `;
           if (!eventRows.length || eventRows[0].match_date !== matchDate) {
@@ -691,7 +691,7 @@ export default {
           const officialAnchor = anchorStart >= 0 && anchorEnd > hrefIndex
             ? officialHtml.slice(anchorStart, anchorEnd + 4) : "";
           const officialLabel = officialAnchor.replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/\s+/g," ").trim();
-          const normalizedLabel = officialLabel.toLowerCase();
+          const normalizedLabel = officialLabel.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
           const [year,month,day] = matchDate.split("-");
           const sourcePlayerMatch = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().split(/[^a-z0-9]+/).filter(token => token.length >= 3).some(token => normalizedLabel.includes(token));
           if (!officialAnchor || !normalizedLabel.includes(day + "/" + month + "/" + year) ||
@@ -769,7 +769,7 @@ export default {
               ) AS candidate(value)
               WHERE e.id=${eventId}::uuid
                 AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
-                AND e.metadata->'result_review'->>'status' IN ('pending','deferred')
+                AND COALESCE(e.metadata->'result_review'->>'status','pending') IN ('pending','deferred')
                 AND candidate.value->>'source_match_id'=${body.source_match_id}
                 AND candidate.value->>'source_status'='final'
                 AND candidate.value->>'winner_side' IN ('A','B')
