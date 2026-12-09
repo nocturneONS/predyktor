@@ -108,8 +108,23 @@ def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
     ]
     if len(score_grids) < 2:
         return None
-    score_a = [int(value) for value in re.findall(r"\b\d{1,2}\b", score_grids[0].text())]
-    score_b = [int(value) for value in re.findall(r"\b\d{1,2}\b", score_grids[1].text())]
+    def base_set_scores(grid):
+        values = []
+        cells = [child for child in grid.children if getattr(child, "tag", None) == "div"]
+        for cell in cells:
+            score_span = next(
+                (span for span in descendants(cell, tag="span")
+                 if "text-center" in classes(span) and "tabular-nums" in classes(span)),
+                None,
+            )
+            if score_span:
+                found = re.search(r"\b\d{1,2}\b", score_span.text())
+                if found:
+                    values.append(int(found.group(0)))
+        return values
+
+    score_a = base_set_scores(score_grids[0])
+    score_b = base_set_scores(score_grids[1])
     if len(score_a) < 2 or len(score_a) != len(score_b):
         return None
     score_raw = " ".join(f"{a}-{b}" for a, b in zip(score_a, score_b))
