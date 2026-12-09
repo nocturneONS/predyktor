@@ -393,7 +393,7 @@ def main() -> int:
             if not rows:
                 continue
             try:
-                official[tour] = fetch_tdi_results_for_date(target_date, tour, rows)
+                official[tour] = fetch_tdi_results_for_date(target_date, tour, rows, provider_aliases)
             except Exception as exc:
                 LOG.warning("TDI source unavailable for %s: %s; trying ATP archive", tour, exc)
                 try:
