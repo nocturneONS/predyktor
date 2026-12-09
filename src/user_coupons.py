@@ -99,9 +99,15 @@ def settle_user_coupons(conn) -> dict:
                     ambiguous += 1
                 continue
             result = _oriented_result(prediction, candidates[0])
-            if result.get("source_status") != "final" or result.get("winner_side") not in ("A", "B"):
+            if result.get("source_status") != "final":
                 continue
-            result_status = "won" if result["winner_side"] == leg["selection_side"] else "lost"
+            result_type = str(result.get("result_type") or "")
+            if result_type in ("walkover", "retirement"):
+                result_status = "void"
+            elif result_type == "regular" and result.get("winner_side") in ("A", "B"):
+                result_status = "won" if result["winner_side"] == leg["selection_side"] else "lost"
+            else:
+                continue
             with conn.cursor() as cur:
                 cur.execute(
                     """
