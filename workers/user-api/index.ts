@@ -597,7 +597,7 @@ export default {
           const aliasValue = typeof item?.alias_value === "string" ? item.alias_value.trim().slice(0,160) : "";
           const canonicalValue = typeof item?.canonical_value === "string" ? item.canonical_value.trim().slice(0,160) : "";
           const aliasType = String(item?.alias_type ?? "");
-          const aliasNormalized = aliasValue.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+          const aliasNormalized = aliasValue.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
           return { alias_value: aliasValue, canonical_value: canonicalValue, alias_type: aliasType, alias_normalized: aliasNormalized };
         });
         if (normalizedAliases.some((item) => !item.alias_value || !item.canonical_value || !item.alias_normalized || !["player","tournament","city"].includes(item.alias_type))) {
@@ -644,7 +644,8 @@ export default {
               SELECT chosen.result->>'source', a.alias_type, a.alias_value, a.alias_normalized,
                      a.canonical_value, ${user.id}::uuid,
                      jsonb_build_object('event_id',chosen.id::text,'source_match_id',${body.source_match_id})
-              FROM chosen
+              FROM written
+              CROSS JOIN chosen
               CROSS JOIN LATERAL jsonb_to_recordset(${JSON.stringify(normalizedAliases)}::jsonb)
                 AS a(alias_type text,alias_value text,alias_normalized text,canonical_value text)
               WHERE chosen.result->>'source' IN ('TDI','ATP','WTA')
