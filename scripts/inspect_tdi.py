@@ -19,3 +19,5 @@ for a in descendants(parser.root, tag="a"):
         count += 1
         if count >= 5: break
 print("RESULT_LINK_COUNT_SAMPLE", count)
+
+print('TDI_INSPECT_DONE')
