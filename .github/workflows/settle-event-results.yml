@@ -40,7 +40,11 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Validate code
         run: python -m compileall -q src scripts
+      - name: Inspect Tennis Data Innovations markup
+        if: github.event_name == 'push' && github.event.head_commit.message == 'PREDYKTOR: inspect TDI result markup'
+        run: python scripts/inspect_tdi.py
       - name: Fetch official results and update only tennis_events
+        if: github.event_name != 'push' || github.event.head_commit.message != 'PREDYKTOR: inspect TDI result markup'
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           MATCH_DATE: ${{ inputs.match_date }}
