@@ -564,7 +564,7 @@ export default {
         const sourceDate = day + "/" + month + "/" + year;
         const tokens = query.split(/\s+/).filter(Boolean);
         const results = [];
-        const anchorPattern = /<a\b[^>]*href=["'](\/en\/results\/([0-9a-f-]{36}))["'][^>]*>([\s\\S]*?)<\/a>/gi;
+        const anchorPattern = /<a\b[^>]*href=["'](\/en\/results\/([0-9a-f-]{36}))["'][^>]*>([\s\S]*?)<\/a>/gi;
         for (const match of html.matchAll(anchorPattern)) {
           const label = match[3].replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&#x27;|&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\s+/g," ").trim();
           const normalized = label.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
