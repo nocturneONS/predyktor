@@ -1,0 +1,47 @@
+name: Apply PREDYKTOR database schema and migrations
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout production branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Apply schema and idempotent migrations
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+          from src.pipeline import ensure_schema
+
+          with psycopg.connect(os.environ["NEON_DATABASE_URL"], connect_timeout=30) as conn:
+              ensure_schema(conn)
+              cursor = psycopg.ClientCursor(conn)
+              migrations = [
+                  Path("db/migrations/20261209_user_coupons.sql"),
+                  Path("migrations/20261209_user_coupons_api_permissions.sql"),
+              ]
+              for path in migrations:
+                  cursor.execute(path.read_text(encoding="utf-8"))
+                  print(f"Applied {path}.")
+          print("Schema and migrations completed.")
+          PY
