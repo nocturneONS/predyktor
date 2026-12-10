@@ -217,12 +217,16 @@ export async function syncFixture(
       if (outcome.odds !== null) {
         pricedOutcomes++;
         const oldOdds = previous.rowCount && previous.rows[0].odds != null ? Number(previous.rows[0].odds) : null;
+        await client.query(
+          `INSERT INTO tennis_event_odds_first_update
+             (outcome_id,first_update_odds,first_update_at,first_update_display_status,first_update_approved_selection)
+           VALUES($1,$2,now(),$3,$4) ON CONFLICT(outcome_id) DO NOTHING`,
+          [savedOutcome.rows[0].id, outcome.odds, outcome.status, approvedOutcomeIds.has(outcome.id)],
+        );
         if (oldOdds === null || oldOdds !== outcome.odds) {
           const history = await client.query(
             `INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at)
-             SELECT $1,$2,now()
-             WHERE NOT EXISTS (SELECT 1 FROM tennis_event_odds_history WHERE outcome_id=$1)
-             RETURNING id`,
+             VALUES($1,$2,now()) RETURNING id`,
             [savedOutcome.rows[0].id, outcome.odds],
           );
           oddsHistoryRows += Number(history.rowCount ?? 0);
