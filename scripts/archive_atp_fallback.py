@@ -53,7 +53,7 @@ def _events_for_date(target: date) -> list[dict]:
     end = datetime.combine(target + timedelta(days=1), datetime.min.time(), WARSAW).astimezone(timezone.utc)
     sql = """
         SELECT e.id::text AS event_id, e.scheduled_at AS kickoff_utc,
-               e.tournament_name, e.competition_label,
+               e.tournament_name, e.tournament_name AS tourney_name, e.competition_label,
                pa.display_name AS player_a, pb.display_name AS player_b
         FROM public.tennis_events e
         JOIN public.tennis_players pa ON pa.id=e.player_a_id
