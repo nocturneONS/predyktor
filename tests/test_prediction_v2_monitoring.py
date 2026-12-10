@@ -1,4 +1,6 @@
-from src.prediction_v2.monitoring import orient_legacy_prediction, segment_for_legacy
+from datetime import datetime, timezone
+
+from src.prediction_v2.monitoring import forecasts_comparable, orient_legacy_prediction, segment_for_legacy
 
 
 def base_row():
@@ -79,3 +81,22 @@ def test_legacy_prediction_rejects_initials_even_when_both_sides_match():
 
 def test_unknown_tour_is_not_mislabeled_as_atp():
     assert segment_for_legacy({"tour": "ITF", "competition_level": "ITF_MEN"}) is None
+
+
+def test_model_forecasts_are_comparable_only_within_12_hours_before_start():
+    start = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
+    assert forecasts_comparable(
+        datetime(2026, 12, 11, 23, tzinfo=timezone.utc),
+        datetime(2026, 12, 12, 5, tzinfo=timezone.utc),
+        start,
+    )
+    assert not forecasts_comparable(
+        datetime(2026, 12, 11, 18, tzinfo=timezone.utc),
+        datetime(2026, 12, 12, 5, tzinfo=timezone.utc),
+        start,
+    )
+    assert not forecasts_comparable(
+        datetime(2026, 12, 12, 13, tzinfo=timezone.utc),
+        datetime(2026, 12, 12, 5, tzinfo=timezone.utc),
+        start,
+    )
