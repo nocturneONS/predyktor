@@ -26,7 +26,7 @@ class TDIArchiveParserTests(unittest.TestCase):
         row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000001", "now")
         self.assertIsNotNone(row)
         self.assertEqual(row["match_date"], "2026-12-09")
-        self.assertEqual(row["winner"], "Player A")
+        self.assertEqual(row["winner"], "A. Alpha")
         self.assertEqual(row["result_type"], "regular")
         self.assertIn("Sample Open", row["tournament"])
         self.assertNotEqual(row["point_by_point_json"], "[]")
@@ -79,8 +79,8 @@ class TDIArchiveParserTests(unittest.TestCase):
         <html><body>
           <p>Completed on 09 Dec 2026 at 14:00 at Sample Open in Warsaw, Poland</p>
           <h1>Player A vs Player B | 2026#2801#MS012</h1>
-          <span class="w-full truncate text-lg">Player A</span>
-          <span class="w-full truncate text-lg">Player B</span>
+          <span class="w-full truncate text-lg">A. Alpha</span>
+          <span class="w-full truncate text-lg">B. Bravo</span>
           <div class="grid gap-0"><div><span class="text-center tabular-nums">6</span></div><div><span class="text-center tabular-nums">3</span></div></div>
           <div class="grid gap-0"><div><span class="text-center tabular-nums">4</span></div><div><span class="text-center tabular-nums">6</span></div></div>
           <table>
