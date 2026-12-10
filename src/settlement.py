@@ -124,10 +124,8 @@ def completed_score(score: tuple[int, int] | None, best_of: int, *, next_gen: bo
         return False
     a, b = score
     if next_gen:
-        # Next Gen sets are first-to-four, but the match remains best-of-three
-        # or best-of-five sets. The deciding set count is unchanged.
-        required = best_of // 2 + 1
-        return ((a == required and b < required) or (b == required and a < required)) and a + b <= best_of
+        # Next Gen matches are best-of-five sets: first to three sets wins.
+        return ((a == 3 and b < 3) or (b == 3 and a < 3)) and a + b <= 5
     required = best_of // 2 + 1
     return ((a == required and b < required) or (b == required and a < required)) and a + b <= best_of
 
@@ -136,7 +134,11 @@ def parse_next_gen_score_sets(score: object) -> tuple[int, int] | None:
     raw = str(score or "").strip()
     if not raw or re.search(r"\b(ret|retired|retirement|walkover|w\.?o\.?|abandoned|cancelled|canceled)\b", raw, re.I):
         return None
-    pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", raw)
+    # Tiebreak points are commonly appended in parentheses, e.g.
+    # 4-3(7-5). Remove those annotations before counting sets so 7-5
+    # is never mistaken for another set.
+    set_score_text = re.sub(r"\([^)]*\)", " ", raw)
+    pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", set_score_text)
     if not pairs:
         return None
     a = b = 0
