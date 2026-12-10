@@ -102,6 +102,10 @@ def new(row, tour, path, rownum, idx, aliases):
             field,side=m.groups()
             if swapped: side = "b" if side=="a" else "a"
             post["postmatch_"+field+"_"+side] = clean(value) or None
+    winner_is_a = iw == a
+    mto_w, mto_l = clean(row.get("winner_mto")), clean(row.get("loser_mto"))
+    post["postmatch_mto_a"] = mto_w if winner_is_a else mto_l
+    post["postmatch_mto_b"] = mto_l if winner_is_a else mto_w
     tour_label=clean(row.get("tour")).casefold()
     level="CHALLENGER" if "challenger" in tour_label else ("WTA_125" if "125" in tour_label else tour+"_TOUR")
     return ({
@@ -112,8 +116,8 @@ def new(row, tour, path, rownum, idx, aliases):
         "player_b_name":nb if not swapped else na,"target_a_win":y,"score":clean(row.get("score")),
         "result_type":clean(row.get("result_type")) or "unknown","duration_minutes":number(row.get("duration")),
         "source_format":"new_archive_v1","source_file":path.relative_to(ROOT).as_posix(),
-        "source_row":rownum,"has_advanced_stats":bool(post),
-        "has_mto":bool(clean(row.get("winner_mto")) or clean(row.get("loser_mto"))),
+        "source_row":rownum,"has_advanced_stats":any(clean(v) for k,v in post.items() if not k.startswith("postmatch_mto_")),
+        "has_mto":any(number(v) is not None and number(v) > 0 for v in (mto_w,mto_l)),
         "has_duration":bool(clean(row.get("duration"))),"has_prematch_odds":False,
         "stats_completeness":"advanced" if post else "result_only",
         "odds_a":None,"odds_b":None,**post,
