@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from src.prediction_v2.features import build_features, parse_date
-from collections import defaultdict\n\nfrom src.prediction_v2.identity import load_neon_identity_index, merge_identity_indexes\nfrom src.prediction_v2.normalize import load_aliases, norm_name, resolve
+from collections import defaultdict
+
+from src.prediction_v2.identity import load_neon_identity_index, merge_identity_indexes
+from src.prediction_v2.normalize import load_aliases, norm_name, resolve
 
 ROOT = Path(__file__).resolve().parents[2]
 
