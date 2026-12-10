@@ -68,6 +68,8 @@ Oba outcome'y muszą być zatwierdzone, dostępne i mieć zapisany pierwszy snap
 13. Usunięcie nierozliczonych predykcji starszych niż 14 dni; klasyfikacje walkowerów/kreczów pozostają przez 30 dni. Prawidłowo rozliczone historyczne rekordy są zachowywane.
 14. Przetworzenie strategii Zeus: zapis decyzji i opublikowanych selekcji po pierwszym odświeżeniu kursów u dostępnych bukmacherów.
 15. Eksport danych predykcji, historycznych metryk i strategii do JSON.
+16. Przygotowanie `match-intelligence.json` dla wszystkich nadchodzących kanonicznych wydarzeń. Plik zawiera H2H, ostatnie 5 meczów obu zawodników, aktualny ranking oraz zagregowany czas na korcie z 7 i 30 dni oraz procenty serwisowe z 30 dni. Dane są liczone po stronie pipeline z archiwów CSV i tygodniowych rankingów JSON; frontend nie wykonuje obliczeń ani zapytań do NeonDB.
+17. Publikacja wygenerowanych danych do `predyktor-www`.
 16. Publikacja wygenerowanych danych do `predyktor-www`.
 
 Plik `betfan-upcoming.json` pozostaje pustym plikiem zgodności w eksporcie statycznym. Aktualna lista fixture'ów i kursy są pobierane przez frontend z read-only Cloudflare Worker `predyktor-public-api`, który odczytuje NeonDB.
