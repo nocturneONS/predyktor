@@ -934,16 +934,18 @@ def archive_recent_results() -> dict:
 
     for match_day in targets:
         commands = (
-            ("ATP", [sys.executable, str(ROOT / "scripts" / "archive_atp_results_tdi.py"),
-                     "--date", match_day.isoformat(), "--output-dir", str(output_dir), "--include-adjacent"]),
+            ("ATP TDI", [sys.executable, str(ROOT / "scripts" / "archive_atp_results_tdi.py"),
+                         "--date", match_day.isoformat(), "--output-dir", str(output_dir), "--include-adjacent"], 6 * 60),
+            ("ATP fallback", [sys.executable, str(ROOT / "scripts" / "archive_atp_fallback.py"),
+                              "--date", match_day.isoformat(), "--output-dir", str(output_dir)], 3 * 60),
             ("WTA", [sys.executable, str(ROOT / "scripts" / "archive_wta_results_api.py"),
-                     "--date", match_day.isoformat(), "--output-dir", str(output_dir)]),
+                     "--date", match_day.isoformat(), "--output-dir", str(output_dir)], 6 * 60),
         )
-        for tour, command in commands:
+        for tour, command, timeout_seconds in commands:
             try:
                 completed = subprocess.run(
                     command, cwd=ROOT, check=False, capture_output=True,
-                    text=True, timeout=6 * 60,
+                    text=True, timeout=timeout_seconds,
                 )
                 if completed.stdout:
                     LOG.info("%s archive %s: %s", tour, match_day, completed.stdout.strip()[-4000:])
@@ -968,7 +970,6 @@ def archive_recent_results() -> dict:
     ]
     return {"status": "partial" if errors else "succeeded",
             "annual_files": annual_files, "runs": runs, "errors": errors}
-
 
 def main() -> int:
     database_url = env_required("NEON_DATABASE_URL")
