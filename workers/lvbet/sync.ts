@@ -121,9 +121,17 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
       const outcomeId = String(savedOutcome.rows[0].id);
       outcomesSaved++;
       const oldOdds = old.rowCount && old.rows[0].odds != null ? Number(old.rows[0].odds) : null;
+      if (odds !== null && odds > 1) {
+        await client.query(
+          `INSERT INTO tennis_event_odds_first_update
+             (outcome_id,first_update_odds,first_update_at,first_update_display_status,first_update_approved_selection)
+           VALUES($1,$2,now(),$3,true) ON CONFLICT(outcome_id) DO NOTHING`,
+          [outcomeId, odds, outcome.status],
+        );
+      }
       if (odds !== null && (oldOdds === null || oldOdds !== odds)) {
         await client.query(
-          "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at) SELECT $1,$2,now() WHERE NOT EXISTS (SELECT 1 FROM tennis_event_odds_history WHERE outcome_id=$1)",
+          "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at) VALUES($1,$2,now())",
           [outcomeId, odds],
         );
         oddsChanged++;
