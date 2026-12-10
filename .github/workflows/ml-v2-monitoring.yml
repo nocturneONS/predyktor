@@ -1,10 +1,6 @@
 name: PREDYKTOR ML v1 vs v2 prospective monitoring
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/ml-v2-monitoring.yml"
   schedule:
     # Daily at 02:45 UTC (03:45 Warsaw in winter / 04:45 in summer), shortly after the observed v1 prediction batch.
     - cron: "45 2 * * *"
@@ -25,7 +21,7 @@ concurrency:
 
 jobs:
   monitor:
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_writes == true) || (github.event_name == 'push' && github.event.head_commit.message == 'Enable one-time initial ML v1/v2 monitoring run [run-ml-v2-monitoring-once]') }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_writes == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
