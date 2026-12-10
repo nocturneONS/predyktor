@@ -8,6 +8,7 @@ on:
     paths:
       - "src/pipeline.py"
       - "scripts/archive_atp_results_tdi.py"
+      - "scripts/archive_atp_fallback.py"
       - "scripts/archive_wta_results_api.py"
       - "tests/**"
       - ".github/workflows/annual-results-archive-tests.yml"
