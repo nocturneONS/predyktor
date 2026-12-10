@@ -111,7 +111,7 @@ def _text(parser: TreeParser, tag: str) -> list[str]:
 def _has_walkover_marker(parser: TreeParser) -> bool:
     """Recognize explicit walkover/forfeit markers rendered beside a player."""
     marker_pattern = re.compile(
-        r"\\b(?:walk\\s*[- ]?over|w\\.?o\\.?|forfeit(?:ed)?|defaulted)\\b",
+        r"\b(?:walk\s*[- ]?over|w\.?o\.?|forfeit(?:ed)?|defaulted)\b",
         re.I,
     )
     for node in parser.root.walk():
@@ -518,7 +518,8 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     status_text = " ".join(_text(parser, "p")).casefold()
     if re.search(r"\b(cancelled|canceled|postponed|not played)\b", status_text):
         result_type = "cancelled"
-    elif re.search(r"\b(w\.?o\.?|walkover|walk-over)\b", status_text):
+    elif (re.search(r"\b(w\.?o\.?|walkover|walk-over|forfeit|defaulted)\b", status_text)
+          or _has_walkover_marker(parser)):
         result_type = "walkover"
     elif (re.search(r"\b(ret|retired|retirement)\b", status_text)
           or _has_incomplete_final_set(score, next_gen=next_gen)):
