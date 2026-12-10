@@ -847,6 +847,17 @@ def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
                 source_errors[tour] = str(exc)
                 LOG.warning("%s official results unavailable: %s", tour, exc)
 
+    for tour, rows in source_results.items():
+        LOG.info(
+            "Official %s result sample (%d total): %s",
+            tour, len(rows),
+            [
+                (item.get("match_date"), item.get("tournament_slug"),
+                 item.get("player_a"), item.get("player_b"))
+                for item in rows[:12]
+            ],
+        )
+
     counts = {"checked": len(pending), "settled": 0, "void": 0, "unresolved": 0}
     for prediction in pending:
         tour = prediction["tour"]
@@ -857,6 +868,18 @@ def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
         candidates = find_match_candidates(prediction, source_results.get(tour, []))
         if len(candidates) != 1:
             reason = "official_result_not_found_yet" if not candidates else "ambiguous_official_match"
+            if not candidates:
+                same_date = [
+                    item for item in source_results.get(tour, [])
+                    if abs((item["match_date"] - prediction["kickoff_utc"].date()).days) <= 1
+                ][:8]
+                LOG.info(
+                    "No official candidate for prediction %s (%s / %s - %s, %s): same-date sample=%s",
+                    prediction["id"], prediction.get("tourney_name"),
+                    prediction.get("player_a"), prediction.get("player_b"),
+                    prediction["kickoff_utc"].date(),
+                    [(item.get("tournament_slug"), item.get("player_a"), item.get("player_b")) for item in same_date],
+                )
             _record_unresolved(conn, prediction, reason, candidates)
             counts["unresolved"] += 1
             continue
