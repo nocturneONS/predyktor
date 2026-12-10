@@ -74,7 +74,7 @@ def _csv_paths(tour: str):
             match = re.fullmatch(r"(?:atp-|wta-)?(20\\d{2})\\.csv", path.name, re.IGNORECASE)
             if match:
                 annual.append((int(match.group(1)), path))
-        for _, path in sorted(annual, key=lambda item: item[0]):
+        for _, path in sorted(annual, key=lambda item: item[0], reverse=True):
             yield path, folder
 
 
