@@ -179,7 +179,15 @@ def train() -> dict:
         temperature = fit_temperature([r["_label"] for r in calibration_rows], calibration_p)
         test_p_raw = _probabilities(train_model, test_rows)
         test_p = apply_temperature(test_p_raw, temperature)
-        segment_metrics = _metrics([r["_label"] for r in test_rows], test_p)
+        test_labels = [r["_label"] for r in test_rows]
+        elo_p = np.asarray([
+            1.0 / (1.0 + 10 ** (-_float(r.get("elo_diff")) / 400.0))
+            if _float(r.get("elo_diff")) is not None else 0.5
+            for r in test_rows
+        ])
+        segment_metrics = _metrics(test_labels, test_p)
+        segment_metrics["baseline_50pct"] = _metrics(test_labels, np.full(len(test_rows), 0.5))
+        segment_metrics["baseline_elo"] = _metrics(test_labels, elo_p)
 
         # Forward candidate uses all labels available through 2024 after the
         # chronological holdout evaluation has been completed.
@@ -202,12 +210,13 @@ def train() -> dict:
             "candidate_training_rows": len(final_rows),
             "candidate_file": f"{group.lower()}_candidate.joblib",
         }
-        for row, prob in zip(test_rows, test_p):
+        for row, prob, elo_prob in zip(test_rows, test_p, elo_p):
             test_predictions.append({
                 "match_id": row["match_id"], "match_date": row["match_date"],
                 "tour": row["tour"], "competition_level": row["competition_level"],
                 "player_a_id": row["player_a_id"], "player_b_id": row["player_b_id"],
                 "target_a_win": row["_label"], "p_a_win": float(prob),
+                "p_a_win_elo_baseline": float(elo_prob),
                 "model_segment": group, "temperature": temperature,
             })
 
