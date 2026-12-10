@@ -87,6 +87,6 @@ Ostatni pełny przebieg inference (GitHub Actions run `48596960572`) wykonał za
 - 17 predykcji wygenerowanych (ATP i Challenger),
 - 1 event pominięty: Felipe De Dios — brak jednoznacznego archiwalnego ID; nie został dopasowany na siłę,
 - 0 zapisów do NeonDB,
-- 17/17 wygenerowanych predykcji ma brak nawierzchni w kanonicznym evencie i metadata; cechy surface pozostają null i są imputowane medianą modelu. To ograniczenie jakości wejścia, nie potwierdzenie, że nawierzchnia jest nieistotna.
+- 17/17 wygenerowanych predykcji ma brak nawierzchni w kolumnie eventu, zagnieżdżonym metadata i payloadach providerów; cechy surface pozostają null i są imputowane medianą modelu. To ograniczenie jakości wejścia, nie potwierdzenie, że nawierzchnia jest nieistotna.
 
 Przebieg i artefakt: run `48596960572`, artifact `ml-v2-dataset-qa`. Ten dry-run jest testem technicznym, nie rekomendacją zakładów ani oceną ROI.
