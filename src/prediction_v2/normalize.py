@@ -30,10 +30,9 @@ def canonical_pair(id_a, id_b, winner):
     a, b = sorted((str(id_a), str(id_b)))
     return a, b, int(str(winner) == a)
 
-def identity_index():
+def identity_index(tour):
     idx = defaultdict(set)
-    for folders in LEGACY.values():
-        for folder in folders:
+    for folder in LEGACY[tour]:
             d = ROOT / "archiwum" / folder
             if not d.exists(): continue
             for p in d.glob("*.csv"):
@@ -55,6 +54,18 @@ def resolve(name, idx, aliases):
     ids = idx.get(key, set())
     if len(ids) == 1: return next(iter(ids)), "exact_legacy_name"
     if len(ids) > 1: return None, "ambiguous_legacy_name"
+    # Order-independent exact matching is allowed only for complete name tokens.
+    # Initials and abbreviated tokens are intentionally excluded.
+    tokens = key.split()
+    if len(tokens) >= 2 and all(len(token) > 1 for token in tokens):
+        signature = tuple(sorted(tokens))
+        matches = set()
+        for candidate, candidate_ids in idx.items():
+            parts = candidate.split()
+            if len(parts) >= 2 and all(len(token) > 1 for token in parts) and tuple(sorted(parts)) == signature:
+                matches.update(candidate_ids)
+        if len(matches) == 1: return next(iter(matches)), "exact_full_token_set"
+        if len(matches) > 1: return None, "ambiguous_full_token_set"
     return None, "unmapped_name"
 
 def legacy(row, tour, folder, path, rownum):
@@ -123,8 +134,8 @@ def new(row, tour, path, rownum, idx, aliases):
         "odds_a":None,"odds_b":None,**post,
     },None)
 
-def normalize_all():
-    idx,aliases=identity_index(),load_aliases()
+def normalize_all(identity_connection=None):
+    aliases=load_aliases()
     records,rejects=[],[]
     for tour,folders in LEGACY.items():
         for folder in folders:
@@ -136,6 +147,10 @@ def normalize_all():
                     if rec: records.append(rec)
                     else: rejects.append({"source_file":p.relative_to(ROOT).as_posix(),"source_row":n,"reason":reason})
     for tour,rel in NEW.items():
+        idx = identity_index(tour)
+        if identity_connection is not None:
+            from src.prediction_v2.identity import load_neon_identity_index, merge_identity_indexes
+            idx = merge_identity_indexes(idx, load_neon_identity_index(identity_connection, tour))
         p=ROOT/rel
         if not p.exists(): continue
         for n,row in enumerate(read_rows(p),2):
