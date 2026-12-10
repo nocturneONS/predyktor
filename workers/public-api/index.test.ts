@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOddsCatalogue, normalizeSuperbetWinnerOutcomeName, orientOddsToCanonicalPlayers } from "./index";
+import publicApi, { buildOddsCatalogue, normalizeSuperbetWinnerOutcomeName, orientOddsToCanonicalPlayers } from "./index";
 
 const odds = {
   "1": { odds: 1.8, previous_odds: 1.9, updated_at: "2026-12-05T10:00:00Z", history: [] },
@@ -157,4 +157,36 @@ it("does not expose historical player-specific totals as match Total Games", () 
   expect(events).toHaveLength(1);
   expect(events[0].bookmakers.betclic.markets.map((market: any) => market.id)).toEqual(["match-tg-22.5"]);
   expect(events[0].bookmakers.lvbet).toBeUndefined();
+});
+
+
+describe("public API data boundary", () => {
+  it("retires direct database-backed odds endpoints and points to JSON snapshots", async () => {
+    for (const [path, replacement] of [
+      ["/odds", "/snapshot/odds"],
+      ["/odds/catalogue", "/snapshot/odds/catalogue"],
+    ]) {
+      const response = await publicApi.fetch(
+        new Request("https://worker.test" + path),
+        {} as any,
+      );
+      expect(response.status).toBe(410);
+      expect(await response.json()).toMatchObject({
+        error: "endpoint_retired",
+        replacement,
+      });
+    }
+  });
+
+  it("reports that the public Worker has no database access", async () => {
+    const response = await publicApi.fetch(
+      new Request("https://worker.test/health"),
+      {} as any,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data_source: "r2_json_snapshots",
+      database_access: false,
+    });
+  });
 });
