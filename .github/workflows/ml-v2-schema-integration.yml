@@ -66,7 +66,7 @@ jobs:
           with psycopg.connect(conninfo, autocommit=True) as conn:
               cur = conn.cursor()
               cur.execute("CREATE ROLE predyktor_user_api")
-              cur.execute("""
+              psycopg.ClientCursor(conn).execute("""
                   CREATE TABLE public.tennis_players (
                     id UUID PRIMARY KEY,
                     display_name TEXT NOT NULL
@@ -80,7 +80,7 @@ jobs:
               """)
               psycopg.ClientCursor(conn).execute(migration)
 
-              cur.execute("""
+              psycopg.ClientCursor(conn).execute("""
                   INSERT INTO public.tennis_players (id, display_name) VALUES
                     ('00000000-0000-0000-0000-000000000001', 'Player A'),
                     ('00000000-0000-0000-0000-000000000002', 'Player B');
