@@ -22,3 +22,19 @@ def test_challenger_is_separate_from_atp_tour_but_wta_125_uses_wta_group():
     assert _group({"tour": "ATP", "competition_level": "CHALLENGER"}) == "CHALLENGER"
     assert _group({"tour": "ATP", "competition_level": "ATP_TOUR"}) == "ATP"
     assert _group({"tour": "WTA", "competition_level": "WTA_125"}) == "WTA"
+
+
+def test_forward_candidate_uses_all_available_rows_after_holdout_is_frozen():
+    from datetime import date
+    from src.prediction_v2.train import _candidate_training_rows
+
+    rows = [
+        {"_date": date(2023, 12, 31), "_label": 1},
+        {"_date": date(2024, 6, 1), "_label": 0},
+        {"_date": date(2025, 6, 1), "_label": 1},
+        {"_date": date(2026, 12, 10), "_label": 0},
+        {"_date": date(2027, 1, 1), "_label": 1},
+    ]
+    selected = _candidate_training_rows(rows, date(2026, 12, 10))
+    assert len(selected) == 4
+    assert max(row["_date"] for row in selected) == date(2026, 12, 10)
