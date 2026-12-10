@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LEGACY_DATASET_SHA = hashlib.sha256(b"predyktor-ml-v1-legacy-dataset-unknown").hexdigest()
 
 
-def segment_for_legacy(row: dict[str, Any]) -> str:
+def segment_for_legacy(row: dict[str, Any]) -> str | None:
     level = str(row.get("competition_level") or "").upper()
     tour = str(row.get("tour") or "").upper()
     if "CHALLENGER" in level or tour == "CHALLENGER":
@@ -39,8 +39,6 @@ def orient_legacy_prediction(row: dict[str, Any]) -> dict[str, Any] | None:
     old_b_id = str(row.get("player_b_id") or "")
     archive_a = str(row.get("event_player_a_archive_id") or "")
     archive_b = str(row.get("event_player_b_archive_id") or "")
-    event_a = norm_name(row.get("event_player_a_name"))
-    event_b = norm_name(row.get("event_player_b_name"))
     def name_key(value: Any) -> tuple[str, ...]:
         tokens = norm_name(value).split()
         return tuple(sorted(tokens)) if len(tokens) >= 2 and all(len(token) > 1 for token in tokens) else ()
