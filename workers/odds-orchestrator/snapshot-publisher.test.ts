@@ -107,7 +107,6 @@ describe("public odds snapshot publisher", () => {
   it("does not switch the manifest when any source request fails", async () => {
     const { bucket, writes } = fakeBucket();
     const queued = [
-      response([{ event_id: "match-1" }]),
       new Response("database unavailable", { status: 503 }),
       intelligenceResponse({}),
     ];
@@ -126,9 +125,9 @@ describe("public odds snapshot publisher", () => {
   it("rejects malformed source payloads before writing any object", async () => {
     const { bucket, writes } = fakeBucket();
     const queued = [
-      new Response(JSON.stringify({ count: 2, events: [{ event_id: "one" }] })),
       response([]),
       intelligenceResponse({}),
+      new Response(JSON.stringify({ count: 2, events: [{ event_id: "one" }] })),
     ];
     const fetcher = (async () => queued.shift()!) as typeof fetch;
 
@@ -145,9 +144,9 @@ describe("public odds snapshot publisher", () => {
   it("rejects missing match intelligence instead of publishing an incomplete catalogue", async () => {
     const { bucket, writes } = fakeBucket();
     const queued = [
-      response([{ event_id: "match-1" }]),
       response([{ event_id: "match-1", bookmakers: {} }]),
       new Response("missing", { status: 404 }),
+      response([{ event_id: "match-1" }]),
     ];
     const fetcher = (async () => queued.shift()!) as typeof fetch;
 
