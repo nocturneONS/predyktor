@@ -96,6 +96,7 @@ class TDIArchiveParserTests(unittest.TestCase):
         """
         row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000006", "now")
         self.assertEqual(row["duration_minutes"], "75.50")
+        self.assertEqual(row["duration_seconds"], 4530)
         self.assertEqual(row["point_by_point_json"].count('"rows"'), 1)
 
     def test_csv_schema_drops_unwanted_source_and_fetch_columns(self):
