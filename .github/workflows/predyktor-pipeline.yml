@@ -6,7 +6,6 @@ on:
     paths:
       - "src/pipeline.py"
       - "src/settlement.py"
-      - "scripts/settle_event_results.py"
       - ".github/workflows/predyktor-pipeline.yml"
   schedule:
     - cron: "0 0,12 * * *"
@@ -49,48 +48,13 @@ jobs:
         run: |
           python -m compileall -q src scripts tests
           python -m unittest discover -s tests -v
-      - name: Refresh current-season archives
-        run: python scripts/update_archives.py
-      - name: Commit refreshed private archives
-        run: |
-          if [ -n "$(git status --porcelain -- archiwum)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add archiwum
-            git commit -m "Refresh current-season tennis archives"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
       - name: Build compact archive player search index
         env:
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
         run: |
           mkdir -p "$PREDYKTOR_EXPORT_DIR"
           python scripts/build_archive_search_index.py --output "$PREDYKTOR_EXPORT_DIR/archive-player-index.json"
-      - name: Apply idempotent user coupon schema migration
-        env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-          import psycopg
-          migrations = [
-              Path('db/migrations/20261209_user_coupons.sql'),
-              Path('migrations/20261209_user_coupons_api_permissions.sql'),
-          ]
-          with psycopg.connect(os.environ['NEON_DATABASE_URL']) as conn:
-              cursor = psycopg.ClientCursor(conn)
-              for path in migrations:
-                  cursor.execute(path.read_text(encoding='utf-8'))
-                  print(f'Applied {path}.')
-          PY
-      - name: Settle official ATP, Challenger and WTA event results
-        id: event-results
-        env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: python scripts/settle_event_results.py
-        continue-on-error: true
-      - name: Generate predictions and export public dashboard data
+      - name: Generate predictions, settle from CSV archive and export dashboard data
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
