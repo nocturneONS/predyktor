@@ -726,9 +726,18 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
 
 def _oriented_result(prediction: dict, result: dict) -> dict:
     def same_person(left: object, right: object) -> bool:
-        left_tokens = {token for token in normalize_name(left).split() if len(token) > 1}
-        right_tokens = {token for token in normalize_name(right).split() if len(token) > 1}
-        return bool(left_tokens and right_tokens and left_tokens.intersection(right_tokens))
+        left_tokens = normalize_name(left).split()
+        right_tokens = normalize_name(right).split()
+        if not left_tokens or not right_tokens:
+            return False
+        if left_tokens == right_tokens or sorted(left_tokens) == sorted(right_tokens):
+            return True
+        if len(left_tokens) >= 2 and len(right_tokens) >= 2 and left_tokens[-1] == right_tokens[-1]:
+            if len(left_tokens[0]) == 1 and right_tokens[0].startswith(left_tokens[0]):
+                return True
+            if len(right_tokens[0]) == 1 and left_tokens[0].startswith(right_tokens[0]):
+                return True
+        return False
 
     direct = (
         same_person(prediction["player_a"], result["player_a"])
