@@ -1,6 +1,8 @@
 import unittest
 from datetime import date
-from scripts.archive_atp_results_tdi import parse_date, parse_detail
+from scripts.archive_atp_results_tdi import (
+    parse_date, parse_detail, parse_detail_diagnostic, discover_urls,
+)
 
 
 class TDIArchiveParserTests(unittest.TestCase):
@@ -41,3 +43,9 @@ class TDIArchiveParserTests(unittest.TestCase):
         """
         row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000002", "now")
         self.assertEqual(row["result_type"], "retirement")
+
+    def test_diagnostic_reason_when_players_missing(self):
+        html = "<html><body><p>Completed on 09 Dec 2026</p></body></html>"
+        row, reason = parse_detail_diagnostic(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000003", "now")
+        self.assertIsNone(row)
+        self.assertEqual(reason, "players_not_found")
