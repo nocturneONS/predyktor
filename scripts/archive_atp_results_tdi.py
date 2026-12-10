@@ -385,7 +385,10 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
 
     title = next((n.text().strip() for n in descendants(parser.root, tag="h1")
                   if n.text().strip()), "")
-    location = re.search(r"\bat\s+(.+?)\s+in\s+(.+?),\s*([^,]+)", completed, re.I)
+    location = re.search(
+        r"\bat\s+(?:\d{1,2}:\d{2}\s+)?(?:at\s+)?(.+?)\s+in\s+(.+?),\s*([^,]+)",
+        completed, re.I,
+    )
     tournament = location.group(1).strip() if location else ""
     city = location.group(2).strip() if location else ""
     country = location.group(3).strip() if location else ""
