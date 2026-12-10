@@ -25,6 +25,7 @@ from src.settlement import (
     parse_atp_archive_cards, parse_atp_current_event_cards,
     parse_atp_results_page, _oriented_result, tournament_name_matches,
     TreeParser, classes, descendants, normalize_name, parse_score_sets, _tournament_tokens,
+    settle_predictions,
 )
 
 LOG = logging.getLogger("predyktor.event_results")
@@ -510,6 +511,13 @@ def main() -> int:
                     else:
                         metrics["already_had_result"] += 1
         conn.commit()
+
+        # The event-result ingestion and prediction ledger settlement are two
+        # distinct stages. Run the latter after canonical event results have
+        # been refreshed so yesterday's predictions are reconciled in the same
+        # workflow rather than waiting for the twice-daily model pipeline.
+        prediction_settlement = settle_predictions(conn, lookback_days=14)
+        metrics["prediction_settlement"] = prediction_settlement
 
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
     return 0 if not source_errors else 2
