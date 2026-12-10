@@ -1020,6 +1020,52 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "mto_alerts": len(mto_alerts),
         "strategy_picks": sum(len(items) for items in strategy_payload.get("allocations", {}).values()),
     }
+
+def archive_recent_results() -> dict:
+    """Refresh yesterday and today into annual ATP/WTA CSVs within the main pipeline."""
+    import subprocess
+    from zoneinfo import ZoneInfo
+
+    today = datetime.now(ZoneInfo("Europe/Warsaw")).date()
+    targets = (today - timedelta(days=1), today)
+    output_dir = ROOT / "data" / "archives"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    errors = []
+
+    for match_day in targets:
+        commands = (
+            ("ATP", [sys.executable, str(ROOT / "scripts" / "archive_atp_results_tdi.py"),
+                     "--date", match_day.isoformat(), "--output-dir", str(output_dir), "--include-adjacent"]),
+            ("WTA", [sys.executable, str(ROOT / "scripts" / "archive_wta_results_api.py"),
+                     "--date", match_day.isoformat(), "--output-dir", str(output_dir)]),
+        )
+        for tour, command in commands:
+            try:
+                completed = subprocess.run(command, cwd=ROOT, check=False, capture_output=True,
+                                           text=True, timeout=18 * 60)
+                if completed.stdout:
+                    LOG.info("%s archive %s: %s", tour, match_day, completed.stdout.strip()[-6000:])
+                if completed.stderr:
+                    LOG.info("%s archive %s diagnostics: %s", tour, match_day, completed.stderr.strip()[-3000:])
+                if completed.returncode != 0:
+                    detail = (completed.stderr or completed.stdout or "no diagnostic output").strip()
+                    errors.append({"tour": tour, "date": match_day.isoformat(),
+                                   "return_code": completed.returncode, "error": detail[-3000:]})
+                    LOG.warning("%s archive failed for %s (exit %s): %s",
+                                tour, match_day, completed.returncode, detail[-1500:])
+                else:
+                    results.append({"tour": tour, "date": match_day.isoformat(), "status": "succeeded"})
+            except Exception as exc:
+                errors.append({"tour": tour, "date": match_day.isoformat(), "error": str(exc)})
+                LOG.warning("%s archive failed for %s: %s", tour, match_day, exc)
+
+    return {"status": "partial" if errors else "succeeded",
+            "annual_files": [str(output_dir / ("atp-" + str(today.year) + ".csv")),
+                             str(output_dir / ("wta-" + str(today.year) + ".csv"))],
+            "runs": results, "errors": errors}
+
+
 def main() -> int:
     database_url = env_required("NEON_DATABASE_URL")
     run_id = None
@@ -1031,6 +1077,7 @@ def main() -> int:
                 run_id = cur.fetchone()["id"]
             conn.commit()
 
+            archive = archive_recent_results()
             build_training_tables()
             indexes = {tour: build_player_index(tour) for tour in ("ATP", "WTA")}
             prediction = create_predictions(conn, indexes)
@@ -1059,6 +1106,7 @@ def main() -> int:
             cleanup = cleanup_expired_predictions(conn)
             website = export_website_data(conn, mto_alerts)
             metrics = {
+                "archive": archive,
                 "prediction": prediction,
                 "settlement": settlement,
                 "coupon_settlement": coupon_settlement,
@@ -1067,7 +1115,7 @@ def main() -> int:
                 "website": website,
             }
             with conn.cursor() as cur:
-                run_status = "partial" if (settlement.get("error") or settlement.get("source_errors") or coupon_settlement.get("error") or coupon_settlement.get("source_errors")) else "succeeded"
+                run_status = "partial" if (archive.get("errors") or settlement.get("error") or settlement.get("source_errors") or coupon_settlement.get("error") or coupon_settlement.get("source_errors")) else "succeeded"
                 cur.execute(
                     "UPDATE prediction_runs SET status=%s,finished_at=now(),metrics=%s WHERE id=%s",
                     (run_status, Jsonb(metrics), run_id),
