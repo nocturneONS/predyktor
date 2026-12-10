@@ -10,7 +10,6 @@ import csv
 import hashlib
 import json
 import os
-import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -25,11 +24,13 @@ LEGACY_DATASET_SHA = hashlib.sha256(b"predyktor-ml-v1-legacy-dataset-unknown").h
 def segment_for_legacy(row: dict[str, Any]) -> str:
     level = str(row.get("competition_level") or "").upper()
     tour = str(row.get("tour") or "").upper()
-    if "CHALLENGER" in level:
+    if "CHALLENGER" in level or tour == "CHALLENGER":
         return "CHALLENGER"
     if tour == "WTA" or "WTA" in level:
         return "WTA"
-    return "ATP"
+    if tour == "ATP" or "ATP" in level:
+        return "ATP"
+    return None
 
 
 def orient_legacy_prediction(row: dict[str, Any]) -> dict[str, Any] | None:
@@ -40,13 +41,16 @@ def orient_legacy_prediction(row: dict[str, Any]) -> dict[str, Any] | None:
     archive_b = str(row.get("event_player_b_archive_id") or "")
     event_a = norm_name(row.get("event_player_a_name"))
     event_b = norm_name(row.get("event_player_b_name"))
-    pred_a = norm_name(row.get("player_a"))
-    pred_b = norm_name(row.get("player_b"))
-    name_key = lambda value: tuple(sorted(norm_name(value).split()))
-    direct_name = bool(event_a and event_b and name_key(row.get("player_a")) == name_key(row.get("event_player_a_name"))
-                       and name_key(row.get("player_b")) == name_key(row.get("event_player_b_name")))
-    reverse_name = bool(event_a and event_b and name_key(row.get("player_a")) == name_key(row.get("event_player_b_name"))
-                        and name_key(row.get("player_b")) == name_key(row.get("event_player_a_name")))
+    def name_key(value: Any) -> tuple[str, ...]:
+        tokens = norm_name(value).split()
+        return tuple(sorted(tokens)) if len(tokens) >= 2 and all(len(token) > 1 for token in tokens) else ()
+
+    pred_a = name_key(row.get("player_a"))
+    pred_b = name_key(row.get("player_b"))
+    event_a_key = name_key(row.get("event_player_a_name"))
+    event_b_key = name_key(row.get("event_player_b_name"))
+    direct_name = bool(event_a_key and event_b_key and pred_a == event_a_key and pred_b == event_b_key)
+    reverse_name = bool(event_a_key and event_b_key and pred_a == event_b_key and pred_b == event_a_key)
 
     id_orientation = None
     if archive_a:
@@ -256,6 +260,9 @@ def persist_monitoring_snapshots(
                 counts["legacy_identity_skipped"] += 1
                 continue
             segment = segment_for_legacy(row)
+            if not segment:
+                counts["legacy_identity_skipped"] += 1
+                continue
             version = _registry_v1(cur, segment)
             counts["legacy_registered"] += 1
             snapshot = {
