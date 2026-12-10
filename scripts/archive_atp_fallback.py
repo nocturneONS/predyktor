@@ -182,7 +182,7 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
         temporary.replace(output)
 
     diagnostics["date"] = target.isoformat()
-    diagnostics["output"] = str(output_dir / f"{target.isoformat()}.csv")
+    diagnostics["output"] = str(output_dir / f"atp-{target.year}.csv")
     return diagnostics
 
 
