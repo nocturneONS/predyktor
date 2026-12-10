@@ -134,9 +134,39 @@ def new(row, tour, path, rownum, idx, aliases):
         "odds_a":None,"odds_b":None,**post,
     },None)
 
+def ranking_names(tour):
+    path = ROOT / "data" / "rankings" / tour.lower() / "latest.json"
+    if not path.exists(): return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return [clean(p.get("name")) for p in payload.get("players", []) if clean(p.get("name"))]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def initial_surname_suggestions(name, tour, idx, ranked_names):
+    """Suggest, never auto-accept, an initial+surname match cross-checked to legacy IDs."""
+    key = norm_name(name)
+    tokens = key.split()
+    if len(tokens) < 2 or len(tokens[0]) != 1:
+        return []
+    surname_tokens = tokens[1:]
+    suggestions = []
+    for candidate in ranked_names:
+        parts = norm_name(candidate).split()
+        if len(parts) < 2 or parts[1:] != surname_tokens or not parts[0].startswith(tokens[0]):
+            continue
+        ids = idx.get(norm_name(candidate), set())
+        if len(ids) == 1:
+            suggestions.append({"player_name": candidate, "archive_player_id": next(iter(ids))})
+        elif len(ids) > 1:
+            suggestions.append({"player_name": candidate, "archive_player_ids": sorted(ids), "ambiguous_archive_identity": True})
+    return suggestions
+
+
 def normalize_all(identity_connection=None):
     aliases=load_aliases()
-    records,rejects=[],[]
+    records,rejects,suggestions=[],[],[]
     for tour,folders in LEGACY.items():
         for folder in folders:
             d=ROOT/"archiwum"/folder
@@ -151,28 +181,53 @@ def normalize_all(identity_connection=None):
         if identity_connection is not None:
             from src.prediction_v2.identity import load_neon_identity_index, merge_identity_indexes
             idx = merge_identity_indexes(idx, load_neon_identity_index(identity_connection, tour))
+        ranked = ranking_names(tour)
         p=ROOT/rel
         if not p.exists(): continue
         for n,row in enumerate(read_rows(p),2):
             rec,reason=new(row,tour,p,n,idx,aliases)
-            if rec: records.append(rec)
-            else: rejects.append({"source_file":rel,"source_row":n,"reason":reason})
-    return records,rejects
+            if rec:
+                records.append(rec)
+            else:
+                rejects.append({"source_file":rel,"source_row":n,"reason":reason,
+                                "tour":tour,"player_a_name":clean(row.get("player_a")),
+                                "player_b_name":clean(row.get("player_b")),
+                                "winner_name":clean(row.get("winner"))})
+                if str(reason).startswith("unresolved_identity"):
+                    for role in ("player_a","player_b","winner"):
+                        observed = clean(row.get(role))
+                        resolved_id, resolution = resolve(observed,idx,aliases)
+                        if resolved_id is None:
+                            candidates = initial_surname_suggestions(observed,tour,idx,ranked)
+                            suggestions.append({
+                                "tour":tour,"source_file":rel,"source_row":n,
+                                "observed_name":observed,"normalized_name":norm_name(observed),
+                                "resolution":resolution,"candidate_count":len(candidates),
+                                "candidates":json.dumps(candidates,ensure_ascii=False),
+                                "auto_linked":False,
+                            })
+    return records,rejects,suggestions
 
-def write_outputs(records,rejects,out_dir=None):
+
+def write_outputs(records,rejects,suggestions=None,out_dir=None):
     out=Path(out_dir) if out_dir else ROOT/"training"/"ml_v2"
     out.mkdir(parents=True,exist_ok=True)
     fields=sorted({k for r in records for k in r})
     with (out/"unified_matches.csv").open("w",encoding="utf-8",newline="") as f:
         w=csv.DictWriter(f,fieldnames=fields); w.writeheader(); w.writerows(records)
-    reject_fields=("source_file","source_row","reason")
+    reject_fields=("source_file","source_row","reason","tour","player_a_name","player_b_name","winner_name")
     with (out/"rejected_rows.csv").open("w",encoding="utf-8",newline="") as f:
         w=csv.DictWriter(f,fieldnames=reject_fields); w.writeheader(); w.writerows(rejects)
+    suggestion_fields=("tour","source_file","source_row","observed_name","normalized_name","resolution","candidate_count","candidates","auto_linked")
+    with (out/"identity_suggestions.csv").open("w",encoding="utf-8",newline="") as f:
+        w=csv.DictWriter(f,fieldnames=suggestion_fields); w.writeheader(); w.writerows(suggestions or [])
     report={"schema_version":"1.0.0","accepted_rows":len(records),"rejected_rows":len(rejects),
       "by_tour":{t:sum(r["tour"]==t for r in records) for t in ("ATP","WTA")},
       "by_source_format":{s:sum(r["source_format"]==s for r in records) for s in ("legacy_sackmann","new_archive_v1")},
       "unresolved_new_rows":sum(str(r["reason"]).startswith("unresolved_identity") for r in rejects),
+      "identity_suggestions":len(suggestions or []),
+      "identity_suggestions_with_unique_candidate":sum(r["candidate_count"]=="1" or r["candidate_count"]==1 for r in (suggestions or [])),
       "prematch_odds_rows":sum(bool(r.get("has_prematch_odds")) for r in records),
-      "note":"Outcome-oriented winner_odds/loser_odds are excluded; no training is performed."}
+      "note":"Initial/surname suggestions are review-only. Outcome-oriented winner_odds/loser_odds are excluded; no training is performed."}
     (out/"qa_report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
     return report
