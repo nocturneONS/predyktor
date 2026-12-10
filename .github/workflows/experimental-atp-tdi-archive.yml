@@ -34,7 +34,7 @@ jobs:
       - name: Compile
         run: python -m compileall -q src scripts
       - name: Run archive parser tests
-        run: python -m unittest tests.test_atp_tdi_archive -v
+        run: python -m unittest discover -s tests -p 'test_atp_tdi_archive.py' -v
       - name: Export ATP results from TDI
         env:
           MATCH_DATE: ${{ inputs.match_date }}
