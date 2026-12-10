@@ -544,7 +544,8 @@ def create_predictions(
     canonical_archive_ids: dict[str, dict[str, str]] | None = None,
 ) -> dict:
     """Create one prediction per canonical NeonDB event using immutable first odds."""
-    canonical_archive_ids = canonical_archive_ids or build_canonical_archive_player_index(conn, indexes)
+    if canonical_archive_ids is None:
+        canonical_archive_ids = build_canonical_archive_player_index(conn, indexes)
     return create_predictions_from_neondb(
         conn,
         indexes,
