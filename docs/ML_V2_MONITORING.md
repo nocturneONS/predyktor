@@ -56,3 +56,22 @@ Obecny artefakt `ml-v2-dataset-qa` jest artefaktem GitHub Actions z retencją 90
 6. Po zebraniu odpowiedniej próby porównywać modele; żadna promocja do ML v1 nie jest automatyczna.
 
 Nie uruchamiać migracji ani inference na produkcji w ramach walidacji PR.
+
+
+## Porównanie ML v1 vs ML v2 — monitoring dzienny
+
+- Rejestr modeli rozróżnia rodziny `ml_v1` i `ml_v2`. Istniejący model jest kopiowany z `public.predictions` jako niezmienny baseline; oryginalna tabela v1 nie jest modyfikowana.
+- Kolektor `src.prediction_v2.monitoring` zapisuje maksymalnie jeden snapshot każdej rodziny modelu na wydarzenie. Zmiana wersji kandydata ML v2 nie nadpisuje wcześniejszej predykcji dla tego samego meczu.
+- Stara predykcja jest mapowana na kanoniczną kolejność A/B wyłącznie przez zgodne archiwalne ID lub dokładną nazwę pełną. Konflikt orientacji lub brak jednoznacznego mapowania oznacza pominięcie.
+- Rozliczenie z istniejącego pipeline'u jest kopiowane do obu snapshotów tylko dla potwierdzonego wyniku regularnego. Walkovery, krecz, walkout, anulowania i niejednoznaczne wyniki nie obniżają skuteczności żadnego modelu.
+- Widok `v_ml_v2_daily_comparison` uwzględnia wyłącznie mecze, dla których istnieją predykcje obu rodzin i to samo rozliczenie. Dzień meczu liczony jest w strefie `Europe/Warsaw`.
+- API administratora `GET /admin/model-monitoring?segment=ALL|ATP|CHALLENGER|WTA` udostępnia dzienne metryki. Zakładka „Monitoring modeli” pokazuje wspólny wykres Accuracy / Log Loss / Brier Score i tabelę dzień po dniu.
+- Workflow `.github/workflows/ml-v2-monitoring.yml` jest zaplanowany raz dziennie. Zapisy są domyślnie wyłączone: harmonogram wymaga zmiennej repozytorium `ML_V2_MONITORING_ENABLED=true`, a ręczne uruchomienie wymaga zaznaczenia `enable_writes=true`. Skrypt dodatkowo wymaga `PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES=true`.
+- Brak migracji powoduje bezpieczne zakończenie bez zapisów. Migracja nadal jest uruchamiana wyłącznie ręcznie przez workflow schema-maintenance.
+
+### Interpretacja
+
+- Accuracy pokazuje odsetek trafnych wskazań przy progu 50%.
+- Log Loss i Brier Score mierzą jakość prawdopodobieństw; niższy wynik jest lepszy.
+- Wszystkie porównania są sparowane na tych samych meczach. Liczba wspólnych spotkań jest widoczna w panelu.
+- ROI pozostaje poza dashboardem, dopóki kursy i reguły rozliczeń nie zostaną zatwierdzone jako kompletne.
