@@ -29,7 +29,7 @@ from src.settlement import TreeParser, classes, descendants, fetch_text, parse_s
 LOG = logging.getLogger("predyktor.atp_tdi_archive")
 TDI_ROOT = "https://results.tennisdata.com"
 BASE_FIELDS = [
-    "match_date", "tour", "tournament", "city", "country", "surface", "source_match_id", "source_provider", "source_url", "player_a",
+    "match_date", "tour", "tournament", "city", "country", "surface", "source_match_id", "source_provider", "player_a",
     "player_b", "winner", "score", "sets_a", "sets_b", "result_type",
     "duration", "winner_odds", "loser_odds", "winner_mto", "loser_mto",
 ]
@@ -1325,7 +1325,6 @@ def main() -> int:
             if row and row["match_date"] == target.isoformat():
                 row["source_match_id"] = link["source_match_id"]
                 row["source_provider"] = "TDI"
-                row["source_url"] = url
                 rows.append(row)
             else:
                 key = "out_of_target_date" if row else reason
