@@ -488,6 +488,39 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     if len(players) != 2:
         return None, "players_not_found"
 
+    # Temporary structural diagnostic for the confirmed La Paz walkover.
+    # This reveals the real icon/marker markup without assuming its CSS class.
+    if "a1f901e5-70d4-4dc9-a212-9d9c1d3d4617" in url:
+        contexts = []
+        for node in parser.root.walk():
+            if node.tag == "span" and node.text().strip() in players:
+                chain = []
+                current = node
+                for _ in range(5):
+                    if current is None:
+                        break
+                    direct = []
+                    for child in current.children:
+                        if not isinstance(child, str):
+                            direct.append({
+                                "tag": child.tag,
+                                "attrs": child.attrs,
+                                "text": child.text()[:100],
+                            })
+                    chain.append({
+                        "tag": current.tag,
+                        "attrs": current.attrs,
+                        "text": current.text()[:160],
+                        "children": direct,
+                    })
+                    current = current.parent
+                contexts.append(chain)
+        snippets = []
+        for match in list(re.finditer(r"De\\s+Dios", html, re.I))[:4]:
+            snippets.append(html[max(0, match.start()-450):match.end()+450])
+        LOG.warning("JARRY_DE_DIOS_MARKUP_CONTEXT=%s", json.dumps(contexts, ensure_ascii=False))
+        LOG.warning("JARRY_DE_DIOS_HTML_SNIPPETS=%s", json.dumps(snippets, ensure_ascii=False))
+
     # TDI singles entries use individual player names. Doubles entries expose
     # team names separated by "/" and/or a match code beginning with MD.
     player_labels = [
