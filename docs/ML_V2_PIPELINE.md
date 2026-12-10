@@ -13,7 +13,7 @@ ML v2 działa równolegle do ML v1. Nie zmienia produkcyjnego inference ani arte
 - Inicjały i skróty nie są automatycznie linkowane. Generowane są sugestie na podstawie oficjalnego snapshotu rankingu i historycznego ID; sugestie wymagają weryfikacji.
 - Konflikty pozostają w rejected rows / identity suggestions. Nie tworzymy aliasów potwierdzonych na podstawie samego podobieństwa.
 
-## Dataset
+## Dataset i cechy
 
 Uruchomienie: `python run_ml_v2_dataset.py`
 
@@ -33,7 +33,8 @@ Gdy ustawiony jest `NEON_DATABASE_URL`, runner używa połączenia read-only do 
 - Wyniki, H2H, Elo, rolling form, rest i obciążenie aktualizują się dopiero po zamknięciu całej daty.
 - Elo jest aktualizowane wsadowo z ratingów sprzed dnia, więc kolejność wierszy w pliku nie zmienia ratingu na kolejny dzień.
 - Statystyki meczu są przechowywane jako post-match. Mogą aktualizować historię po meczu, ale nigdy nie są cechami tego samego spotkania.
-- `winner_odds` i `loser_odds` nie są wykorzystywane. W dataset v2 nie ma obecnie potwierdzonych przedmeczowych kursów z timestampem, więc ROI nie jest liczone.
+- Wiersze bez wyniku (nadchodzące fixtures) mogą otrzymać cechy, ale nigdy nie aktualizują historii, Elo ani H2H.
+- `winner_odds` i `loser_odds` nie są wykorzystywane. ROI nie jest raportowane bez wiarygodnych kursów przedmeczowych.
 - Walkowery, retirement, default i inne niepełne wyniki są wykluczane z treningu.
 
 ## Cechy
@@ -43,10 +44,10 @@ Gdy ustawiony jest `NEON_DATABASE_URL`, runner używa połączenia read-only do 
 - H2H sprzed meczu.
 - Ranking i punkty rankingowe, gdy źródło je udostępnia.
 - Odpoczynek, mecze z ostatnich 7 i 30 dni.
-- Średnie statystyki z ostatnich 10 zakończonych spotkań (asy, podwójne błędy, punkty serwisowe, pierwsze podanie, break points i wybrane metryki).
+- Średnie statystyki z ostatnich 10 zakończonych spotkań.
 - Brakujące wartości pozostają brakami; model uzupełnia je medianą wyuczoną wyłącznie na zbiorze treningowym.
 
-## Historyczny backtest
+## Historyczny backtest i kandydat forward
 
 Workflow `.github/workflows/ml-v2-validation.yml`:
 1. instaluje zależności ML,
@@ -55,20 +56,26 @@ Workflow `.github/workflows/ml-v2-validation.yml`:
 4. trenuje osobne kandydaty ATP, Challenger i WTA,
 5. zapisuje metryki i artefakty GitHub Actions.
 
-Podział chronologiczny:
+Historyczna ocena jest stała i chronologiczna:
 - train: do 2023-12-31,
 - calibration: rok 2024,
 - untouched test: od 2025-01-01.
 
-Temperatura kalibracji jest dobierana wyłącznie na 2024. Wyniki testowe są liczone na 2025–2026. Po ewaluacji kandydat forward jest trenowany na danych do końca 2024; test nie jest używany do fitowania.
+Temperatura kalibracji jest dobierana wyłącznie na 2024. Wyniki testowe są liczone na 2025–2026 przy modelu fitowanym do końca 2023. Po zamrożeniu tych metryk kandydat forward jest trenowany ponownie na wszystkich eligible wynikach do bieżącej daty (w tym 2025–2026). To nie zmienia historycznego backtestu; artefakt inference jest świeższy niż model użyty do oceny holdoutu. Temperatura pozostaje wyznaczona na 2024 i będzie monitorowana prospektywnie.
 
 Metryki: Log Loss, Brier Score, accuracy przy progu 0.5 i ECE / wykres kalibracji. ROI nie jest raportowane bez wiarygodnych kursów przedmeczowych.
 
-## Uruchamianie i artefakty
+## Inference — tryb dry-run
 
-GitHub Actions workflow: `.github/workflows/ml-v2-validation.yml`.
+`python -m src.prediction_v2.inference --artifact-dir training/ml_v2/models --max-days 7`
 
-- Push / PR uruchamia testy.
-- Gdy skonfigurowany jest sekret `NEON_DATABASE_URL`, workflow buduje pełny dataset, cechy i modele kandydackie.
-- Artefakt `ml-v2-dataset-qa` zawiera CSV, raporty, modele joblib i historyczne predykcje testowe.
-- Nic nie jest wdrażane do produkcji i nic nie nadpisuje ML v1.
+- Łączy się z NeonDB w trybie read-only.
+- Pobiera nadchodzące kanoniczne eventy i wymaga bezpośredniego mapowania `predyktor_archive` dla obu UUID zawodników.
+- Brak mapowania oznacza skip; nie ma fuzzy matching.
+- Używa surface z eventu, jeśli jest dostępne. Gdy brak surface, cecha pozostaje null i jest obsługiwana przez median imputer modelu — runner nie zgaduje nawierzchni.
+- Zapisuje CSV predykcji i raport skipów. Nie zapisuje nic do NeonDB.
+- Model A/B odpowiada dokładnie kolejności zawodników w kanonicznym evencie.
+
+## Artefakty i bezpieczeństwo
+
+Artefakt `ml-v2-dataset-qa` zawiera CSV, raporty i modele joblib; retencja 90 dni jest rozwiązaniem tymczasowym. Model registry i snapshoty predykcji wymagają osobnej migracji ML v2, która nie została wykonana. Nic nie jest wdrażane do produkcji i nic nie nadpisuje ML v1.
