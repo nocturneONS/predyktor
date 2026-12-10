@@ -1,4 +1,4 @@
-"""Read-only official match results and MTO flags from the new daily CSV archives.
+"""Read-only official match results and MTO flags from annual ATP/WTA CSV archives.
 
 The CSV archive is the single source of truth for official results. This module
 never connects to NeonDB and never makes network requests.
@@ -13,7 +13,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_ARCHIVE_ROOT = ROOT / "data" / "results-archive"
+DEFAULT_ARCHIVE_ROOT = ROOT / "data" / "archives"
 WARSAW = ZoneInfo("Europe/Warsaw")
 
 
@@ -65,8 +65,11 @@ def _tour(value: object, folder: str) -> str:
 
 
 def _csv_files(root: Path):
-    # Current archive layout is intentionally independent from the model's
-    # frozen legacy files under archiwum/.
+    # Annual files are the primary layout. Keep support for the former
+    # per-day subdirectories so an explicitly supplied legacy archive root
+    # remains readable during migration.
+    for pattern, folder in (("atp-*.csv", "atp-tdi"), ("wta-*.csv", "wta-api")):
+        yield from ((path, folder) for path in sorted(root.glob(pattern)))
     for folder in ("atp-tdi", "wta-api"):
         directory = root / folder
         if directory.exists():

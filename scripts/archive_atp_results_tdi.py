@@ -1281,10 +1281,15 @@ def _merge_csv_row(old: dict | None, fresh: dict) -> dict:
     return merged
 
 
+def annual_archive_path(output_dir: Path, match_day: date) -> Path:
+    """Return the single ATP results CSV for the match calendar year."""
+    return Path(output_dir) / f"atp-{match_day.year}.csv"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--date", help="Match date YYYY-MM-DD; default is yesterday in Europe/Warsaw")
-    ap.add_argument("--output-dir", default=str(ROOT / "data" / "results-archive" / "atp-tdi"))
+    ap.add_argument("--output-dir", default=str(ROOT / "data" / "archives"))
     ap.add_argument("--delay", type=float, default=0.1)
     ap.add_argument("--max-matches", type=int, default=200)
     ap.add_argument("--include-adjacent", action="store_true")
@@ -1293,12 +1298,11 @@ def main() -> int:
         datetime.now(ZoneInfo("Europe/Warsaw")).date() - timedelta(days=1)
     )
     outdir = Path(args.output_dir)
-    output = outdir / f"{target.isoformat()}.csv"
+    output = annual_archive_path(outdir, target)
     existing_rows = read_existing_archive(output)
+    # All dates for this year live in one CSV, so the annual file is the only
+    # lookup source needed for idempotent matching and stats enrichment.
     lookup_rows = list(existing_rows)
-    if args.include_adjacent:
-        for adjacent_day in (target - timedelta(days=1), target + timedelta(days=1)):
-            lookup_rows.extend(read_existing_archive(outdir / f"{adjacent_day.isoformat()}.csv"))
     links = discover_match_links(target, include_adjacent=args.include_adjacent)
     LOG.info("TDI discovery: %d candidate match links for %s", len(links), target)
     if len(links) > args.max_matches:
