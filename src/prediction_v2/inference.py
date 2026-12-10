@@ -21,6 +21,10 @@ ROOT = Path(__file__).resolve().parents[2]
 EVENTS_SQL = """
 SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
        e.competition_label, e.surface, e.metadata,
+       v.calendar_tournament_id::text AS calendar_tournament_id,
+       v.calendar_season, v.calendar_surface,
+       v.all_aliases_approved AS calendar_mapping_approved,
+       v.mapped_provider_count, v.matched_alias_count,
        e.player_a_id::text AS event_player_a_id,
        e.player_b_id::text AS event_player_b_id,
        pa.display_name AS player_a_name, pb.display_name AS player_b_name,
@@ -30,6 +34,7 @@ SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
        pib.provider_player_id AS player_b_archive_id,
        (SELECT jsonb_agg(ep.raw_payload) FROM public.tennis_event_provider_ids ep WHERE ep.event_id=e.id) AS provider_payloads
 FROM public.tennis_events e
+LEFT JOIN public.v_tennis_event_calendar_mapping v ON v.event_id=e.id
 JOIN public.tennis_players pa ON pa.id=e.player_a_id
 JOIN public.tennis_players pb ON pb.id=e.player_b_id
 LEFT JOIN public.tennis_player_provider_ids pia
@@ -119,6 +124,16 @@ def _surface(event: dict, historical: list[dict] | None = None) -> str | None:
         values.append(direct)
     walk(event.get("metadata") or {})
     walk(event.get("provider_payloads") or [])
+
+    # The canonical tournament calendar is keyed by tournament edition and
+    # provider aliases. Trust its surface only when the event is linked to a
+    # calendar edition and every matched provider alias is approved.
+    if (event.get("calendar_tournament_id")
+            and event.get("calendar_mapping_approved") is True):
+        calendar_surface = normalize(event.get("calendar_surface"))
+        if calendar_surface:
+            values.append(calendar_surface)
+
     unique = set(values)
     if len(unique) == 1:
         return next(iter(unique))
@@ -364,7 +379,8 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         "skipped_events": len(skipped), "history_rows": len(historical),
         "feature_report": feature_report, "read_only": True, "database_writes": 0,
         "identity_policy": "trusted predyktor_archive provider ID or exact normalized/full-token archive-name match with unique identity; no fuzzy/initial matching",
-        "surface_policy": "use explicit canonical/provider surface; otherwise exact normalized tournament-name lookup in historical archive within the same competition tier only when the archived surface is unique; conflicts remain missing",
+        "surface_policy": "combine explicit canonical/provider surface with the edition-linked tennis_tournament_calendar surface only when the canonical event calendar mapping exists and all matched provider aliases are approved; conflicts remain missing; historical exact-name fallback is last resort",
+        "calendar_surface_predictions": sum(1 for event in event_by_id.values() if event.get("calendar_tournament_id") and event.get("calendar_mapping_approved") is True and event.get("calendar_surface") and _surface(event, historical) == event.get("calendar_surface")),
         "odds_used": False,
         "surface_missing_predictions": [row["event_id"] for row in predictions if row["surface_missing"]],
     }
