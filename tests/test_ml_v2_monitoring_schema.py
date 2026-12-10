@@ -32,15 +32,18 @@ def test_settlement_metrics_exclude_non_regular_results():
     assert "v_ml_v2_daily_comparison" in MIGRATION
     assert "HAVING count(DISTINCT model_family) = 2" in MIGRATION
     assert "count(DISTINCT scheduled_at) = 1" in MIGRATION
+    assert "count(DISTINCT winner_player_id) = 1" in MIGRATION
     assert "max(predicted_at) - min(predicted_at) <= interval '12 hours'" in MIGRATION
     assert "CHECK (predicted_at < scheduled_at)" in MIGRATION
 
 
-def test_daily_comparison_view_projects_schedule_before_pairing():
+def test_daily_comparison_view_projects_schedule_and_winner_before_pairing():
     daily_view = MIGRATION.split("CREATE OR REPLACE VIEW public.v_ml_v2_daily_comparison AS", 1)[1]
     scored = daily_view.split("),\npaired_events AS", 1)[0]
     assert "p.scheduled_at" in scored
+    assert "s.winner_player_id" in scored
     assert "count(DISTINCT scheduled_at) = 1" in daily_view
+    assert "count(DISTINCT winner_player_id) = 1" in daily_view
 
 
 def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
