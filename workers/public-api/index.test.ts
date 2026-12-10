@@ -56,6 +56,38 @@ describe("canonical bookmaker odds orientation", () => {
 
 
 describe("provider-neutral odds catalogue contract", () => {
+  it("preserves opening odds for winner and totals outcomes in the public catalogue", () => {
+    const base = {
+      event_id: "match-opening",
+      event_start: "2026-12-10T12:00:00Z",
+      home_player: "Player A",
+      away_player: "Player B",
+      tournament_name: "ATP Example",
+      competition_label: "ATP",
+      event_status: "scheduled",
+      provider: "betclic",
+      market_kind: "total_games",
+      source_market_kind: "total",
+      market_name: "Total Games",
+      specifiers: { line: "22.5" },
+      provider_market_id: "games-22.5",
+      odds: 1.85,
+      first_update_odds: 2.05,
+      display_status: "active",
+      updated_at: "2026-12-10T11:00:00Z",
+    };
+    const catalogue = buildOddsCatalogue([
+      { ...base, provider_outcome_id: "over", outcome_name: "Over 22.5" },
+      { ...base, provider_outcome_id: "under", outcome_name: "Under 22.5", odds: 1.95, first_update_odds: 1.75 },
+    ]);
+    const outcomes = catalogue[0].bookmakers.betclic.markets[0].outcomes;
+    expect(outcomes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "over", odds: 1.85, first_update_odds: 2.05 }),
+      expect.objectContaining({ id: "under", odds: 1.95, first_update_odds: 1.75 }),
+    ]));
+  });
+
+
   const base = {
     event_id: "event-1",
     event_start: "2026-12-10T12:00:00Z",
