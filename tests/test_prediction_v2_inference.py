@@ -3,6 +3,7 @@ import math
 from src.prediction_v2.inference import (
     event_a_probability,
     orient_model_pair,
+    _surface,
     resolve_event_archive_id,
     segment_for_event,
 )
@@ -41,3 +42,12 @@ def test_ambiguous_name_is_not_auto_linked_and_provider_conflict_is_rejected():
     archive_id, method = resolve_event_archive_id("OTHER", "Jane Doe", index, {})
     assert archive_id is None
     assert method == "provider_id_name_conflict"
+
+
+def test_surface_is_read_from_nested_metadata_and_normalized():
+    assert _surface({"surface": None, "metadata": {"tournament": {"surface": "outdoor hard court"}}}) == "Hard"
+
+
+def test_conflicting_surface_metadata_is_left_missing():
+    event = {"surface": None, "metadata": {"surface": "Clay"}, "provider_payloads": [{"court_surface": "Grass"}]}
+    assert _surface(event) is None
