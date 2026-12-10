@@ -59,12 +59,23 @@ def number(value: object) -> float | None:
 
 
 def _csv_paths(tour: str):
+    """Use the annual ATP/WTA CSV archives, always including the newest year.
+
+    Keep older annual files for long-range H2H and form history; recent rolling
+    statistics naturally come from the newest annual file as well.
+    """
     folders = ("ATP", "Challanger", "Qualify") if tour == "ATP" else ("WTA",)
     for folder in folders:
         directory = ARCHIVE / folder
-        if directory.exists():
-            for path in sorted(directory.glob("*.csv")):
-                yield path, folder
+        if not directory.exists():
+            continue
+        annual = []
+        for path in directory.glob("*.csv"):
+            match = re.fullmatch(r"(?:atp-|wta-)?(20\\d{2})\\.csv", path.name, re.IGNORECASE)
+            if match:
+                annual.append((int(match.group(1)), path))
+        for _, path in sorted(annual, key=lambda item: item[0]):
+            yield path, folder
 
 
 def load_matches(tour: str) -> list[dict]:
