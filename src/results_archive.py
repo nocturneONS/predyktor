@@ -211,3 +211,64 @@ def load_mto_alerts(
         except (OSError, UnicodeError, csv.Error):
             continue
     return {name: (current - match_date).days for match_date, name in alerts.values()}
+
+
+def mark_finished_events_from_archive(conn, official_results: list[dict]) -> dict[str, int]:
+    """Mark canonical fixtures finished without copying their official scores into Neon."""
+    if not official_results:
+        return {"checked": 0, "marked_finished": 0, "ambiguous": 0}
+
+    from src.settlement import find_match_candidates
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT e.id,e.scheduled_at AS kickoff_utc,e.tournament_name,
+                   e.tournament_name AS tourney_name,e.competition_label,e.status,
+                   pa.display_name AS player_a,pb.display_name AS player_b
+            FROM public.tennis_events e
+            JOIN public.tennis_players pa ON pa.id=e.player_a_id
+            JOIN public.tennis_players pb ON pb.id=e.player_b_id
+            WHERE e.scheduled_at >= now() - interval '30 days'
+              AND e.scheduled_at <= now()
+              AND lower(COALESCE(e.status,'')) NOT IN ('finished','completed','cancelled')
+            ORDER BY e.scheduled_at
+            """
+        )
+        events = cur.fetchall()
+
+    by_tour = {
+        tour: [
+            row for row in official_results
+            if row.get("tour") == tour
+            and row.get("source_status") == "final"
+            and row.get("result_type") in {"regular", "walkover", "retirement", "cancelled"}
+        ]
+        for tour in ("ATP", "CHALLENGER", "WTA")
+    }
+    checked = marked = ambiguous = 0
+    for event in events:
+        label = f"{event.get('competition_label') or ''} {event.get('tournament_name') or ''}".casefold()
+        tour = "WTA" if "wta" in label else "CHALLENGER" if "challenger" in label else "ATP" if "atp" in label else None
+        if not tour:
+            continue
+        checked += 1
+        candidates = find_match_candidates(event, by_tour[tour])
+        if len(candidates) > 1:
+            ambiguous += 1
+            continue
+        if len(candidates) != 1:
+            continue
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE public.tennis_events
+                SET status='finished',updated_at=now()
+                WHERE id=%s AND lower(COALESCE(status,'')) NOT IN ('finished','completed','cancelled')
+                """,
+                (event["id"],),
+            )
+            marked += max(0, cur.rowcount)
+    if hasattr(conn, "commit"):
+        conn.commit()
+    return {"checked": checked, "marked_finished": marked, "ambiguous": ambiguous}
