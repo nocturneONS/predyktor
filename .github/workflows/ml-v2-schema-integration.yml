@@ -1,0 +1,166 @@
+name: ML v2 monitoring migration PostgreSQL integration
+
+on:
+  pull_request:
+    paths:
+      - "db/migrations/20261210_ml_v2_monitoring.sql"
+      - ".github/workflows/ml-v2-schema-integration.yml"
+  push:
+    branches: [main]
+    paths:
+      - "db/migrations/20261210_ml_v2_monitoring.sql"
+      - ".github/workflows/ml-v2-schema-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: predyktor_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d predyktor_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: predyktor_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL driver
+        run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
+      - name: Apply migration and verify paired metrics in isolated PostgreSQL
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+
+          migration = Path("db/migrations/20261210_ml_v2_monitoring.sql").read_text(encoding="utf-8")
+          conninfo = " ".join(
+              f"{key.lower()}={value}"
+              for key, value in {
+                  "host": os.environ["PGHOST"],
+                  "port": os.environ["PGPORT"],
+                  "user": os.environ["PGUSER"],
+                  "password": os.environ["PGPASSWORD"],
+                  "dbname": os.environ["PGDATABASE"],
+              }.items()
+          )
+
+          with psycopg.connect(conninfo, autocommit=True) as conn:
+              cur = conn.cursor()
+              cur.execute("CREATE ROLE predyktor_user_api")
+              psycopg.ClientCursor(conn).execute("""
+                  CREATE TABLE public.tennis_players (
+                    id UUID PRIMARY KEY,
+                    display_name TEXT NOT NULL
+                  );
+                  CREATE TABLE public.tennis_events (
+                    id UUID PRIMARY KEY,
+                    player_a_id UUID NOT NULL REFERENCES public.tennis_players(id),
+                    player_b_id UUID NOT NULL REFERENCES public.tennis_players(id),
+                    scheduled_at TIMESTAMPTZ
+                  );
+              """)
+              psycopg.ClientCursor(conn).execute(migration)
+
+              psycopg.ClientCursor(conn).execute("""
+                  INSERT INTO public.tennis_players (id, display_name) VALUES
+                    ('00000000-0000-0000-0000-000000000001', 'Player A'),
+                    ('00000000-0000-0000-0000-000000000002', 'Player B');
+                  INSERT INTO public.tennis_events (id, player_a_id, player_b_id, scheduled_at) VALUES
+                    ('10000000-0000-0000-0000-000000000001',
+                     '00000000-0000-0000-0000-000000000001',
+                     '00000000-0000-0000-0000-000000000002', '2026-12-11 12:00:00+00'),
+                    ('10000000-0000-0000-0000-000000000002',
+                     '00000000-0000-0000-0000-000000000001',
+                     '00000000-0000-0000-0000-000000000002', '2026-12-11 13:00:00+00'),
+                    ('10000000-0000-0000-0000-000000000003',
+                     '00000000-0000-0000-0000-000000000001',
+                     '00000000-0000-0000-0000-000000000002', '2026-12-11 14:00:00+00');
+                  INSERT INTO public.ml_v2_model_registry
+                    (model_version, model_family, segment, artifact_uri, artifact_sha256,
+                     feature_schema_version, training_dataset_sha256)
+                  VALUES
+                    ('v1-atp-test', 'ml_v1', 'ATP', 'test://v1', repeat('a',64), 'test-v1', repeat('b',64)),
+                    ('v2-atp-test', 'ml_v2', 'ATP', 'test://v2', repeat('c',64), 'test-v2', repeat('d',64));
+              """)
+
+              for event_id, schedule, predicted_at in [
+                  ("10000000-0000-0000-0000-000000000001", "2026-12-11 12:00:00+00", "2026-12-11 10:00:00+00"),
+                  ("10000000-0000-0000-0000-000000000002", "2026-12-11 13:00:00+00", "2026-12-11 11:00:00+00"),
+              ]:
+                  for family, version in [("ml_v1", "v1-atp-test"), ("ml_v2", "v2-atp-test")]:
+                      cur.execute("""
+                          INSERT INTO public.ml_v2_predictions
+                            (event_id, model_version, model_family, segment, predicted_at, scheduled_at,
+                             player_a_id, player_b_id, probability_a, probability_b,
+                             feature_schema_version, feature_snapshot, feature_snapshot_sha256,
+                             source_dataset_sha256)
+                          VALUES (%s, %s, %s, 'ATP', %s, %s,
+                                  '00000000-0000-0000-0000-000000000001',
+                                  '00000000-0000-0000-0000-000000000002',
+                                  0.6, 0.4, 'test', '{}'::jsonb, repeat('e',64), repeat('f',64))
+                          RETURNING id
+                      """, (event_id, version, family, predicted_at, schedule))
+                      prediction_id = cur.fetchone()[0]
+                      winner_side = "A" if event_id.endswith("0001") or family == "ml_v1" else "B"
+                      winner_id = "00000000-0000-0000-0000-000000000001" if winner_side == "A" else "00000000-0000-0000-0000-000000000002"
+                      cur.execute("""
+                          INSERT INTO public.ml_v2_prediction_settlements
+                            (prediction_id, settlement_status, result_type, winner_player_id,
+                             winner_side, result_source)
+                          VALUES (%s, 'settled', 'regular', %s, %s, 'integration-test')
+                      """, (prediction_id, winner_id, winner_side))
+
+              try:
+                  cur.execute("""
+                      INSERT INTO public.ml_v2_predictions
+                        (event_id, model_version, model_family, segment, predicted_at, scheduled_at,
+                         player_a_id, player_b_id, probability_a, probability_b,
+                         feature_schema_version, feature_snapshot, feature_snapshot_sha256,
+                         source_dataset_sha256)
+                      VALUES ('10000000-0000-0000-0000-000000000003', 'v2-atp-test', 'ml_v2', 'ATP',
+                              '2026-12-11 12:00:00+00', '2026-12-11 15:00:00+00',
+                              '00000000-0000-0000-0000-000000000001',
+                              '00000000-0000-0000-0000-000000000002',
+                              0.6, 0.4, 'test', '{}'::jsonb, repeat('1',64), repeat('2',64))
+                  """)
+              except psycopg.errors.RaiseException as exc:
+                  if "schedule does not match canonical event" not in str(exc):
+                      raise
+              else:
+                  raise AssertionError("Canonical schedule mismatch was accepted")
+
+              cur.execute("""
+                  SELECT model_family, match_count
+                  FROM public.v_ml_v2_daily_comparison
+                  WHERE match_date = DATE '2026-12-11' AND segment = 'ATP'
+                  ORDER BY model_family
+              """)
+              rows = cur.fetchall()
+              assert rows == [("ml_v1", 1), ("ml_v2", 1)], rows
+
+              cur.execute("SELECT has_table_privilege('predyktor_user_api', 'public.v_ml_v2_daily_comparison', 'SELECT')")
+              assert cur.fetchone()[0] is True
+              cur.execute("SELECT has_table_privilege('predyktor_user_api', 'public.ml_v2_predictions', 'SELECT')")
+              assert cur.fetchone()[0] is False
+
+          print("ML v2 migration compiled; canonical schedule trigger, paired-winner filter, metrics, and API ACL checks passed.")
+          PY

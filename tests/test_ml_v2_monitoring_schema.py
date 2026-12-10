@@ -32,8 +32,19 @@ def test_settlement_metrics_exclude_non_regular_results():
     assert "v_ml_v2_daily_comparison" in MIGRATION
     assert "HAVING count(DISTINCT model_family) = 2" in MIGRATION
     assert "count(DISTINCT scheduled_at) = 1" in MIGRATION
+    assert "count(DISTINCT winner_player_id) = 1" in MIGRATION
     assert "max(predicted_at) - min(predicted_at) <= interval '12 hours'" in MIGRATION
     assert "CHECK (predicted_at < scheduled_at)" in MIGRATION
+    assert "event_scheduled_at <> NEW.scheduled_at" in MIGRATION
+
+
+def test_daily_comparison_view_projects_schedule_and_winner_before_pairing():
+    daily_view = MIGRATION.split("CREATE OR REPLACE VIEW public.v_ml_v2_daily_comparison AS", 1)[1]
+    scored = daily_view.split("),\npaired_events AS", 1)[0]
+    assert "p.scheduled_at" in scored
+    assert "s.winner_player_id" in scored
+    assert "count(DISTINCT scheduled_at) = 1" in daily_view
+    assert "count(DISTINCT winner_player_id) = 1" in daily_view
 
 
 def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
@@ -41,9 +52,12 @@ def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
     assert "odds_are_verified_prematch BOOLEAN NOT NULL DEFAULT false" in MIGRATION
 
 
-def test_schema_migration_is_not_run_by_validation_and_is_explicitly_manual():
+def test_schema_migration_is_not_run_by_validation_and_requires_explicit_opt_in():
     assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' not in VALIDATION
-    assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' in SCHEMA_WORKFLOW
+    assert "apply_ml_v2_monitoring:" in SCHEMA_WORKFLOW
+    assert "default: false" in SCHEMA_WORKFLOW
+    assert 'APPLY_ML_V2_MONITORING: ${{ inputs.apply_ml_v2_monitoring }}' in SCHEMA_WORKFLOW
+    assert 'migrations.append(Path("db/migrations/20261210_ml_v2_monitoring.sql"))' in SCHEMA_WORKFLOW
 
 
 def test_admin_api_receives_only_daily_view_access():
