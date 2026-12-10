@@ -30,11 +30,17 @@ def _same_person(left: object, right: object) -> bool:
         return False
     if a == b:
         return True
-    # TDI abbreviates first names (e.g. "M.Bouzige"). Only accept a unique
-    # substantive-token overlap; callers reject a winner matching both players.
-    at = {token for token in a.split() if len(token) > 1}
-    bt = {token for token in b.split() if len(token) > 1}
-    return bool(at and bt and at.intersection(bt))
+    at, bt = a.split(), b.split()
+    if sorted(at) == sorted(bt):
+        return True
+    # TDI abbreviates first names (e.g. "M.Bouzige"). Match an initial only
+    # when the full surname also agrees; never match on a shared first name.
+    if len(at) >= 2 and len(bt) >= 2 and at[-1] == bt[-1]:
+        if len(at[0]) == 1 and bt[0].startswith(at[0]):
+            return True
+        if len(bt[0]) == 1 and at[0].startswith(bt[0]):
+            return True
+    return False
 
 
 def _int_or_none(value: object) -> int | None:
