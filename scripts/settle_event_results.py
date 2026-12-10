@@ -142,9 +142,14 @@ def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
     is_cancelled = bool(re.search(r"\b(cancelled|canceled|postponed|not played)\b", status_lower))
     is_retirement = bool(re.search(r"\b(ret|retired|retirement)\b", status_lower))
     set_score = parse_score_sets(score_raw)
-    if not set_score and "next gen" in f"{tournament} {city}".casefold():
+    # Next Gen uses first-to-four sets. TDI's score grid may not include the
+    # tournament label reliably, so detect its distinctive 4-game set format
+    # when standard tennis parsing found no completed score.
+    if not set_score and tour == "ATP":
         from src.settlement import parse_next_gen_score_sets
-        set_score = parse_next_gen_score_sets(score_raw)
+        next_gen_score = parse_next_gen_score_sets(score_raw)
+        if next_gen_score:
+            set_score = next_gen_score
     if is_cancelled:
         result_type, winner_side = "cancelled", None
     elif is_retirement:
@@ -268,12 +273,20 @@ def _tdi_candidates(event: dict, results: list[dict], aliases: dict | None = Non
 
 def _oriented_tdi_result(event: dict, result: dict, aliases: dict | None = None) -> dict:
     player_aliases = (aliases or {}).get("player", {})
-    same_order = (
+    direct = (
         _tdi_name_matches(event["player_a"], result["player_a"], player_aliases)
         and _tdi_name_matches(event["player_b"], result["player_b"], player_aliases)
     )
+    reverse = (
+        _tdi_name_matches(event["player_a"], result["player_b"], player_aliases)
+        and _tdi_name_matches(event["player_b"], result["player_a"], player_aliases)
+    )
     winner_side = result.get("winner_side")
-    if not same_order and winner_side in ("A", "B"):
+    # Only orient a winner when exactly one participant ordering matches.
+    # Ambiguous token overlaps must never silently award the other player.
+    if direct == reverse:
+        winner_side = None
+    elif reverse and winner_side in ("A", "B"):
         winner_side = "B" if winner_side == "A" else "A"
     winner_name = event["player_a"] if winner_side == "A" else event["player_b"] if winner_side == "B" else None
     return {
