@@ -106,14 +106,16 @@ def _rank_index(tour: str) -> tuple[dict[str, dict], str | None]:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}, None
-    result: dict[str, dict] = {}
+    candidates: dict[str, list[dict]] = defaultdict(list)
     for player in payload.get("players", []):
+        entry = {
+            "rank": player.get("rank"),
+            "points": player.get("points"),
+            "ranking_date": player.get("ranking_date") or payload.get("ranking_date"),
+        }
         for key in name_keys(player.get("name")):
-            result[key] = {
-                "rank": player.get("rank"),
-                "points": player.get("points"),
-                "ranking_date": player.get("ranking_date") or payload.get("ranking_date"),
-            }
+            candidates[key].append(entry)
+    result = {key: values[0] for key, values in candidates.items() if len(values) == 1}
     return result, payload.get("ranking_date")
 
 
@@ -176,11 +178,18 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
 def _match_summary(match: dict, player_id: str) -> dict:
     won = match["_winner_id"] == player_id
     opponent = match["_loser_name"] if won else match["_winner_name"]
+    score = str(match.get("score") or "")
+    if not won:
+        score = re.sub(
+            r"(\\d{1,2})\\s*([-:])\\s*(\\d{1,2})(\\([^)]*\\))?",
+            lambda item: f"{item.group(3)}{item.group(2)}{item.group(1)}{item.group(4) or ''}",
+            score,
+        )
     return {
         "date": match["_day"].isoformat(),
         "opponent": opponent or None,
         "result": "W" if won else "L",
-        "score": match.get("score") or None,
+        "score": score or None,
         "tournament": match.get("tourney_name") or None,
         "surface": match.get("surface") or None,
     }
