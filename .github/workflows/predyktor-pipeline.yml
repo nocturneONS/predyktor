@@ -47,6 +47,18 @@ jobs:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
         run: python scripts/run_pipeline.py
+      - name: Commit annual ATP/WTA result archives
+        if: success()
+        run: |
+          if [ -n "$(git status --porcelain -- data/archives)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/archives
+            git commit -m "Update annual ATP and WTA result archives"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "Annual result archives unchanged."
+          fi
       - name: Validate dashboard export freshness and consistency
         run: |
           python - <<'PY'
