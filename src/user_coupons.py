@@ -3,13 +3,10 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from datetime import date
 
 from src.settlement import (
     _oriented_result,
     completed_score,
-    fetch_atp_results,
-    fetch_wta_results,
     find_match_candidates,
 )
 
@@ -56,12 +53,12 @@ def calculate_coupon_outcome(legs: list[dict], stake: float) -> dict:
     return {"status": status, "payout": round(payout, 2), "profit": round(payout - float(stake), 2)}
 
 
-def settle_user_coupons(conn) -> dict:
-    """Resolve coupon legs against the same official ATP/WTA result sources as predictions.
+def settle_user_coupons(conn, official_results: list[dict] | None = None) -> dict:
+    """Resolve coupon legs exclusively against the prepared official-results CSV archive."""
+    if official_results is None:
+        from src.results_archive import load_official_results
+        official_results = load_official_results()
 
-    Only exact player pairs and a unique match within the existing one-day date
-    tolerance are accepted. Ambiguous or missing results remain pending for retry.
-    """
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -85,32 +82,20 @@ def settle_user_coupons(conn) -> dict:
     for leg in legs:
         grouped[str(leg["tour"])].append(leg)
 
+    source_results = {
+        tour: [item for item in official_results if item.get("tour") == tour]
+        for tour in ("ATP", "WTA", "CHALLENGER")
+    }
     checked = settled = ambiguous = 0
-    source_errors: dict[str, str] = {}
     for tour, tour_legs in grouped.items():
-        predictions = [{
-            "kickoff_utc": leg["scheduled_at"],
-            "player_a": leg["player_a"],
-            "player_b": leg["player_b"],
-            "tourney_name": leg.get("tournament_name") or "",
-        } for leg in tour_legs]
-        try:
-            if tour == "WTA":
-                dates = [leg["scheduled_at"].date() for leg in tour_legs]
-                results = fetch_wta_results(min(dates), max(dates))
-            else:
-                results = fetch_atp_results(predictions, tour)
-        except Exception as exc:
-            source_errors[tour] = str(exc)
-            LOG.warning("User coupon %s result source failed: %s", tour, exc)
-            continue
-
+        results = source_results.get(tour, [])
         for leg in tour_legs:
             checked += 1
             prediction = {
                 "kickoff_utc": leg["scheduled_at"],
                 "player_a": leg["player_a"],
                 "player_b": leg["player_b"],
+                "tourney_name": leg.get("tournament_name") or "",
             }
             candidates = find_match_candidates(prediction, results)
             if len(candidates) != 1:
@@ -174,5 +159,6 @@ def settle_user_coupons(conn) -> dict:
         "settled_legs": settled,
         "ambiguous": ambiguous,
         "coupons_updated": coupons_updated,
-        "source_errors": source_errors,
+        "source_errors": {},
+        "archive_results": len(official_results),
     }
