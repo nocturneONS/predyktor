@@ -24,7 +24,7 @@ concurrency:
 jobs:
   archive:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Checkout experimental branch
         uses: actions/checkout@v4
@@ -46,9 +46,9 @@ jobs:
           MATCH_DATE: ${{ inputs.match_date }}
         run: |
           if [ -n "$MATCH_DATE" ]; then
-            python scripts/archive_atp_results_tdi.py --date "$MATCH_DATE"
+            python scripts/archive_atp_results_tdi.py --date "$MATCH_DATE" --include-adjacent
           else
-            python scripts/archive_atp_results_tdi.py
+            python scripts/archive_atp_results_tdi.py --include-adjacent
           fi
       - name: Commit experimental CSV
         run: |
