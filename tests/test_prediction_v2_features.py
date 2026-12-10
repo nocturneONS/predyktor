@@ -50,3 +50,32 @@ def test_walkovers_and_duplicate_match_rows_are_flagged_or_removed():
     assert len(features) == 2
     assert report["duplicate_rows_removed"] == 1
     assert sum(r["training_eligible"] for r in features) == 1
+
+
+def test_unlabeled_upcoming_fixture_gets_features_without_updating_history():
+    rows = [
+        match("2026-01-01", "A", "B", 1, postmatch_ace_a="12", postmatch_ace_b="3"),
+        {
+            "tour": "ATP", "competition_level": "ATP_TOUR",
+            "match_date": "2026-01-02", "player_a_id": "A", "player_b_id": "C",
+            "event_id": "event-123", "tournament_name": "Test Open",
+            "surface": None, "result_type": "scheduled",
+        },
+        {
+            "tour": "ATP", "competition_level": "ATP_TOUR",
+            "match_date": "2026-01-02", "player_a_id": "A", "player_b_id": "D",
+            "event_id": "event-456", "tournament_name": "Test Open",
+            "surface": None, "result_type": "scheduled",
+        },
+        match("2026-01-03", "A", "E", 1, source_row=5),
+    ]
+    features, report = build_features(rows)
+    upcoming = [row for row in features if row.get("event_id")]
+    next_day = next(row for row in features if row["match_date"] == "2026-01-03")
+    assert len(upcoming) == 2
+    assert all(row["target_a_win"] is None for row in upcoming)
+    assert all(row["training_eligible"] is False for row in upcoming)
+    assert all(row["a_matches_prior"] == 1 for row in upcoming)
+    assert all(row["a_last10_aces_avg"] == 12.0 for row in upcoming)
+    assert next_day["a_matches_prior"] == 1
+    assert report["prediction_only_rows"] == 2
