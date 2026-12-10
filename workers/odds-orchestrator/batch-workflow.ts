@@ -22,6 +22,7 @@ interface Env {
   STS_WORKFLOW: ProviderWorkflowBinding;
   BETCLIC_WORKFLOW: ProviderWorkflowBinding;
   PUBLIC_API_URL: string;
+  MATCH_INTELLIGENCE_URL: string;
   PUBLIC_SNAPSHOTS: R2Bucket;
 }
 
@@ -148,6 +149,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     }, async () => publishOddsSnapshot({
       bucket: this.env.PUBLIC_SNAPSHOTS,
       apiBaseUrl: this.env.PUBLIC_API_URL,
+      matchIntelligenceUrl: this.env.MATCH_INTELLIGENCE_URL,
       runKey,
     }));
     const completedSummary = { ...summary, snapshot };
