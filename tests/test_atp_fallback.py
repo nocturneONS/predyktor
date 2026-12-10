@@ -59,7 +59,7 @@ class ATPFallbackArchiveTests(unittest.TestCase):
 
     def test_atp_com_is_called_only_for_a_match_missing_from_tdi(self):
         with tempfile.TemporaryDirectory() as tmp:
-            output_dir = Path(tmp) / "atp-tdi"
+            output_dir = Path(tmp)
             fallback_result = {
                 "tour": "CHALLENGER", "match_date": date(2026, 12, 9),
                 "player_a": "Alex Smith", "player_b": "Ben Jones",
@@ -78,7 +78,7 @@ class ATPFallbackArchiveTests(unittest.TestCase):
             atp.assert_called_once()
             self.assertEqual(result["fallback_events"], 1)
             self.assertEqual(result["fallback_rows_added"], 1)
-            with (output_dir / "2026-12-09.csv").open("r", encoding="utf-8-sig", newline="") as handle:
+            with (output_dir / "atp-2026.csv").open("r", encoding="utf-8-sig", newline="") as handle:
                 row = next(csv.DictReader(handle))
             self.assertEqual(row["source_provider"], "ATP")
             self.assertEqual(row["winner"], "Ben Jones")
