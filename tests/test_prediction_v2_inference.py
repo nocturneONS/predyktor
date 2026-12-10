@@ -1,6 +1,11 @@
 import math
 
-from src.prediction_v2.inference import event_a_probability, orient_model_pair, segment_for_event
+from src.prediction_v2.inference import (
+    event_a_probability,
+    orient_model_pair,
+    resolve_event_archive_id,
+    segment_for_event,
+)
 
 
 def test_model_order_is_sorted_archive_id_order_not_event_order():
@@ -19,3 +24,20 @@ def test_competition_label_selects_separate_segments():
     assert segment_for_event("ATP") == "ATP"
     assert segment_for_event("CHALLENGER") == "CHALLENGER"
     assert segment_for_event("WTA 125") == "WTA"
+
+
+def test_missing_provider_id_uses_exact_full_name_order_independent_match():
+    index = {"kicker nicolas": {"KC29"}}
+    archive_id, method = resolve_event_archive_id(None, "Nicolas Kicker", index, {})
+    assert archive_id == "KC29"
+    assert method == "exact_full_token_set"
+
+
+def test_ambiguous_name_is_not_auto_linked_and_provider_conflict_is_rejected():
+    index = {"john smith": {"ID1", "ID2"}, "jane doe": {"ID3"}}
+    archive_id, method = resolve_event_archive_id(None, "John Smith", index, {})
+    assert archive_id is None
+    assert method == "ambiguous_legacy_name"
+    archive_id, method = resolve_event_archive_id("OTHER", "Jane Doe", index, {})
+    assert archive_id is None
+    assert method == "provider_id_name_conflict"
