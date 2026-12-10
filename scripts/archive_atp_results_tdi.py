@@ -1208,6 +1208,7 @@ def discover_match_links(target: date, include_adjacent: bool = True) -> list[di
                 "url": urljoin(TDI_ROOT, href),
                 "label": label,
                 "source_match_id": match.group(1),
+                "listing_date": row_date.isoformat(),
             }
     return [links[url] for url in sorted(links)]
 
@@ -1255,9 +1256,10 @@ def _find_existing_tdi_row(link: dict, existing_rows: list[dict], target: date) 
         if len(exact) == 1:
             return exact[0]
     label = str(link.get("label") or "")
+    listing_day = str(link.get("listing_date") or target.isoformat())
     candidates = []
     for row in existing_rows:
-        if str(row.get("match_date") or "") != target.isoformat():
+        if str(row.get("match_date") or "") != listing_day:
             continue
         if not _player_appears_in_tdi_label(row.get("player_a"), label):
             continue
@@ -1293,6 +1295,10 @@ def main() -> int:
     outdir = Path(args.output_dir)
     output = outdir / f"{target.isoformat()}.csv"
     existing_rows = read_existing_archive(output)
+    lookup_rows = list(existing_rows)
+    if args.include_adjacent:
+        for adjacent_day in (target - timedelta(days=1), target + timedelta(days=1)):
+            lookup_rows.extend(read_existing_archive(outdir / f"{adjacent_day.isoformat()}.csv"))
     links = discover_match_links(target, include_adjacent=args.include_adjacent)
     LOG.info("TDI discovery: %d candidate match links for %s", len(links), target)
     if len(links) > args.max_matches:
@@ -1305,10 +1311,10 @@ def main() -> int:
     fetched_at = datetime.now().astimezone().isoformat()
     for index, link in enumerate(links, start=1):
         url = link["url"]
-        old = _find_existing_tdi_row(link, existing_rows, target)
+        old = _find_existing_tdi_row(link, lookup_rows, target)
         if old is not None:
             old["source_match_id"] = link["source_match_id"]
-            matched_existing[url] = old
+            matched_existing[url] = old if any(old is item for item in existing_rows) else None
             if _archive_row_has_stats(old):
                 complete_skips += 1
                 continue
