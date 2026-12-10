@@ -206,6 +206,7 @@ paired_events AS (
   GROUP BY event_id, segment
   HAVING count(DISTINCT model_family) = 2
      AND count(*) = 2
+     AND count(DISTINCT scheduled_at) = 1
      AND max(predicted_at) - min(predicted_at) <= interval '12 hours'
 ),
 paired AS (
