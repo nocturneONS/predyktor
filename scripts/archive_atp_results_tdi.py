@@ -526,6 +526,8 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
         result_type = "retirement"
     else:
         result_type = "regular"
+    if result_type == "walkover" and set_score is None:
+        set_score = (0, 0)
     winner = None
     if set_score and set_score[0] != set_score[1]:
         winner = players[0] if set_score[0] > set_score[1] else players[1]
