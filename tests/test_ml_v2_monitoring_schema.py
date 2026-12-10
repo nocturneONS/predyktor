@@ -51,9 +51,12 @@ def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
     assert "odds_are_verified_prematch BOOLEAN NOT NULL DEFAULT false" in MIGRATION
 
 
-def test_schema_migration_is_not_run_by_validation_and_is_explicitly_manual():
+def test_schema_migration_is_not_run_by_validation_and_requires_explicit_opt_in():
     assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' not in VALIDATION
-    assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' in SCHEMA_WORKFLOW
+    assert "apply_ml_v2_monitoring:" in SCHEMA_WORKFLOW
+    assert "default: false" in SCHEMA_WORKFLOW
+    assert 'APPLY_ML_V2_MONITORING: ${{ inputs.apply_ml_v2_monitoring }}' in SCHEMA_WORKFLOW
+    assert 'migrations.append(Path("db/migrations/20261210_ml_v2_monitoring.sql"))' in SCHEMA_WORKFLOW
 
 
 def test_admin_api_receives_only_daily_view_access():
