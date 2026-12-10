@@ -53,7 +53,7 @@ async function readMatchIntelligence(response: Response): Promise<MatchIntellige
  */
 export async function publishOddsSnapshot(options: PublishSnapshotOptions) {
   const fetcher = options.fetcher ?? fetch;
-  const baseUrl = options.apiBaseUrl.replace(/\\/+$/, "");
+  const baseUrl = options.apiBaseUrl.replace(/\/+$/, "");
   const safeRunKey = options.runKey.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100);
   if (!safeRunKey) throw new Error("A non-empty snapshot run key is required");
   if (!options.matchIntelligenceUrl) throw new Error("A match intelligence URL is required");
