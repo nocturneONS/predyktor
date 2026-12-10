@@ -436,9 +436,9 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
         table for table in candidate_point_tables
         if _point_table_matches_players(table, players)
     ]
-    # Duration spans the complete match timeline, including point tables that
-    # may not pass the stricter participant-label check used for PBP export.
-    duration_minutes, duration_seconds = _duration_from_point_tables(candidate_point_tables)
+    # Only use point tables validated against this match. This prevents a
+    # neighbouring/embedded table from extending the duration incorrectly.
+    duration_minutes, duration_seconds = _duration_from_point_tables(point_tables)
     code = re.search(r"\b\d{4}#\d+#([A-Z]{2}\d+)\b", title, re.I)
     return {
         "match_date": match_date.isoformat(), "tour": "ATP",
