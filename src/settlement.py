@@ -725,15 +725,40 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
 
 
 def _oriented_result(prediction: dict, result: dict) -> dict:
-    same_order = normalize_name(prediction["player_a"]) == normalize_name(result["player_a"])
+    def same_person(left: object, right: object) -> bool:
+        left_tokens = normalize_name(left).split()
+        right_tokens = normalize_name(right).split()
+        if not left_tokens or not right_tokens:
+            return False
+        if left_tokens == right_tokens or sorted(left_tokens) == sorted(right_tokens):
+            return True
+        substantive_left = sorted(token for token in left_tokens if len(token) > 1)
+        substantive_right = sorted(token for token in right_tokens if len(token) > 1)
+        if len(substantive_left) >= 2 and substantive_left == substantive_right:
+            return True
+        if len(left_tokens) >= 2 and len(right_tokens) >= 2 and left_tokens[-1] == right_tokens[-1]:
+            if len(left_tokens[0]) == 1 and right_tokens[0].startswith(left_tokens[0]):
+                return True
+            if len(right_tokens[0]) == 1 and left_tokens[0].startswith(right_tokens[0]):
+                return True
+        return False
+
+    direct = (
+        same_person(prediction["player_a"], result["player_a"])
+        and same_person(prediction["player_b"], result["player_b"])
+    )
+    reverse = (
+        same_person(prediction["player_a"], result["player_b"])
+        and same_person(prediction["player_b"], result["player_a"])
+    )
     winner_side = result.get("winner_side")
-    if not same_order and winner_side in ("A", "B"):
+    # If abbreviated names overlap both sides, fail closed instead of assigning
+    # a winner to a potentially incorrect participant.
+    if direct == reverse:
+        winner_side = None
+    elif reverse and winner_side in ("A", "B"):
         winner_side = "B" if winner_side == "A" else "A"
-    winner_name = None
-    if winner_side == "A":
-        winner_name = prediction["player_a"]
-    elif winner_side == "B":
-        winner_name = prediction["player_b"]
+    winner_name = prediction["player_a"] if winner_side == "A" else prediction["player_b"] if winner_side == "B" else None
     return {**result, "winner_side": winner_side, "winner_name": winner_name}
 
 
@@ -840,108 +865,17 @@ def _apply_official_result(conn, prediction: dict, result: dict) -> str:
     return status
 
 
-def _load_canonical_event_results(conn, predictions: list[dict]) -> dict[str, dict]:
-    """Reuse verified results already attached to canonical tennis_events.
+def settle_predictions(
+    conn,
+    lookback_days: int = LOOKBACK_DAYS,
+    official_results: list[dict] | None = None,
+) -> dict:
+    """Settle predictions exclusively from the prepared official-results CSV archive.
 
-    provider_match_id is the event UUID; participant UUIDs determine result
-    orientation. This avoids a second, independent scrape for the same match.
+    No TDI, ATP.com or WTA API requests are made here. The caller can load the
+    archive once and pass the same in-memory result set to prediction and coupon
+    settlement.
     """
-    event_ids = sorted({
-        str(row.get("provider_match_id"))
-        for row in predictions
-        if row.get("provider_match_id")
-    })
-    if not event_ids:
-        return {}
-
-    with conn.cursor() as cur:
-        cur.execute(
-            """SELECT e.id, e.player_a_id, e.player_b_id,
-                      pa.display_name AS event_player_a,
-                      pb.display_name AS event_player_b,
-                      e.scheduled_at, e.metadata->'result' AS result
-               FROM tennis_events e
-               LEFT JOIN tennis_players pa ON pa.id = e.player_a_id
-               LEFT JOIN tennis_players pb ON pb.id = e.player_b_id
-               WHERE e.id = ANY(%s::uuid[])
-                 AND e.metadata ? 'result'
-                 AND COALESCE(e.metadata->'result'->>'source_match_id','') <> ''""",
-            (event_ids,),
-        )
-        events = {str(row["id"]): row for row in cur.fetchall()}
-
-    canonical: dict[str, dict] = {}
-    for prediction in predictions:
-        event = events.get(str(prediction.get("provider_match_id") or ""))
-        if not event:
-            continue
-        result = event.get("result") or {}
-        if isinstance(result, str):
-            try:
-                result = json.loads(result)
-            except (TypeError, ValueError):
-                continue
-        if not isinstance(result, dict):
-            continue
-
-        # Prediction IDs and tennis_events player UUIDs belong to different
-        # identity namespaces. Resolve orientation through canonical display names.
-        # Provider feeds often reverse "First Last" into "Last First".
-        # Compare complete token signatures (not initials or fuzzy substrings).
-        signature = lambda value: " ".join(sorted(normalize_name(value).split()))
-        pred_a = signature(prediction.get("player_a"))
-        pred_b = signature(prediction.get("player_b"))
-        event_a = signature(event.get("event_player_a"))
-        event_b = signature(event.get("event_player_b"))
-        if pred_a and pred_b and event_a and event_b:
-            if pred_a == event_a and pred_b == event_b:
-                same_order = True
-            elif pred_a == event_b and pred_b == event_a:
-                same_order = False
-            else:
-                LOG.warning(
-                    "Canonical event participant names conflict with prediction %s / event %s: %s vs %s",
-                    prediction["id"], event["id"], event.get("event_player_a"), event.get("event_player_b"),
-                )
-                continue
-        else:
-            LOG.warning(
-                "Canonical result has no complete participant-name mapping for prediction %s",
-                prediction["id"],
-            )
-            continue
-
-        try:
-            match_date = date.fromisoformat(str(result.get("match_date") or "")[:10])
-        except ValueError:
-            continue
-        winner_side = result.get("winner_side")
-        result_type = str(result.get("result_type") or "regular").casefold()
-        if result_type == "regular" and winner_side not in ("A", "B"):
-            continue
-        if result_type not in ("regular", "retirement", "walkover", "cancelled"):
-            continue
-        if not same_order and winner_side in ("A", "B"):
-            winner_side = "B" if winner_side == "A" else "A"
-        canonical[str(prediction["id"])] = {
-            **result,
-            "tour": prediction["tour"],
-            "match_date": match_date,
-            "player_a": prediction["player_a"],
-            "player_b": prediction["player_b"],
-            "winner_side": winner_side,
-            "winner_name": prediction["player_a"] if winner_side == "A" else prediction["player_b"] if winner_side == "B" else None,
-            "source": result.get("source") or "canonical_event",
-            "source_match_id": result.get("source_match_id"),
-            "source_url": result.get("source_url"),
-            "source_status": result.get("source_status") or "final",
-            "result_type": result_type,
-        }
-    return canonical
-
-
-def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
-    """Settle only exact date + exact two-player matches confirmed by official sources."""
     with conn.cursor() as cur:
         cur.execute(
             """SELECT id,tour,competition_level,tourney_name,kickoff_utc,player_a,player_b,
@@ -956,80 +890,42 @@ def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
         )
         pending = cur.fetchall()
     if not pending:
-        return {"checked": 0, "settled": 0, "void": 0, "unresolved": 0, "source_errors": {}}
+        return {"checked": 0, "settled": 0, "void": 0, "unresolved": 0, "source_errors": {}, "archive_results": 0}
 
-    start_date = min(row["kickoff_utc"].date() for row in pending)
-    end_date = max(row["kickoff_utc"].date() for row in pending)
-    source_results: dict[str, list[dict]] = {}
-    source_errors: dict[str, str] = {}
-    canonical_results = _load_canonical_event_results(conn, pending)
-    pending_without_canonical = [
-        row for row in pending if str(row["id"]) not in canonical_results
-    ]
+    if official_results is None:
+        from src.results_archive import load_official_results
+        official_results = load_official_results()
+
+    source_results = {
+        tour: [item for item in official_results if item.get("tour") == tour]
+        for tour in ("ATP", "WTA", "CHALLENGER")
+    }
+    if not official_results:
+        LOG.warning("CSV official-results archive is empty; skipping prediction settlement without changing pending statuses.")
+        return {"checked": 0, "settled": 0, "void": 0, "unresolved": 0, "source_errors": {}, "archive_results": 0, "skipped": "empty_archive"}
     LOG.info(
-        "Canonical event results reused: %d/%d pending predictions; external lookup needed: %d",
-        len(canonical_results), len(pending), len(pending_without_canonical),
+        "CSV official-results archive loaded: total=%d by_tour=%s",
+        len(official_results),
+        {tour: len(items) for tour, items in source_results.items()},
     )
-
-    wta_rows = [row for row in pending_without_canonical if row["tour"] == "WTA"]
-    if wta_rows:
-        try:
-            source_results["WTA"] = fetch_wta_results(
-                min(row["kickoff_utc"].date() for row in wta_rows),
-                max(row["kickoff_utc"].date() for row in wta_rows),
-            )
-        except Exception as exc:
-            source_errors["WTA"] = str(exc)
-            LOG.warning("WTA official results unavailable: %s", exc)
-
-    for tour in ("ATP", "CHALLENGER"):
-        rows = [row for row in pending_without_canonical if row["tour"] == tour]
-        if rows:
-            try:
-                source_results[tour] = fetch_atp_results(rows, tour)
-            except Exception as exc:
-                source_errors[tour] = str(exc)
-                LOG.warning("%s official results unavailable: %s", tour, exc)
-
-    for tour, rows in source_results.items():
-        LOG.info(
-            "Official %s result sample (%d total): %s",
-            tour, len(rows),
-            [
-                (item.get("match_date"), item.get("tournament_slug"),
-                 item.get("player_a"), item.get("player_b"))
-                for item in rows[:12]
-            ],
-        )
 
     counts = {"checked": len(pending), "settled": 0, "void": 0, "unresolved": 0}
     for prediction in pending:
-        prediction_id = str(prediction["id"])
-        canonical_result = canonical_results.get(prediction_id)
-        if canonical_result:
-            outcome = _apply_official_result(conn, prediction, canonical_result)
-            counts[outcome] = counts.get(outcome, 0) + 1
-            continue
-
         tour = prediction["tour"]
-        if tour in source_errors:
-            _record_unresolved(conn, prediction, "official_source_unavailable", [])
-            counts["unresolved"] += 1
-            continue
         candidates = find_match_candidates(prediction, source_results.get(tour, []))
         if len(candidates) != 1:
-            reason = "official_result_not_found_yet" if not candidates else "ambiguous_official_match"
+            reason = "official_result_not_found_in_csv_archive" if not candidates else "ambiguous_csv_archive_match"
             if not candidates:
                 same_date = [
                     item for item in source_results.get(tour, [])
                     if abs((item["match_date"] - prediction["kickoff_utc"].date()).days) <= 1
                 ][:8]
                 LOG.info(
-                    "No official candidate for prediction %s (%s / %s - %s, %s): same-date sample=%s",
+                    "No CSV result for prediction %s (%s / %s - %s, %s): same-date sample=%s",
                     prediction["id"], prediction.get("tourney_name"),
                     prediction.get("player_a"), prediction.get("player_b"),
                     prediction["kickoff_utc"].date(),
-                    [(item.get("tournament_slug"), item.get("player_a"), item.get("player_b")) for item in same_date],
+                    [(item.get("tournament"), item.get("player_a"), item.get("player_b"), item.get("match_date")) for item in same_date],
                 )
             _record_unresolved(conn, prediction, reason, candidates)
             counts["unresolved"] += 1
@@ -1038,9 +934,11 @@ def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
         counts[outcome] = counts.get(outcome, 0) + 1
 
     conn.commit()
-    return {**counts, "source_errors": source_errors,
-            "canonical_results": len(canonical_results),
-            "external_lookup_required": len(pending_without_canonical),
-            "wta_results": len(source_results.get("WTA", [])),
-            "atp_results": len(source_results.get("ATP", [])),
-            "challenger_results": len(source_results.get("CHALLENGER", []))}
+    return {
+        **counts,
+        "source_errors": {},
+        "archive_results": len(official_results),
+        "atp_results": len(source_results["ATP"]),
+        "wta_results": len(source_results["WTA"]),
+        "challenger_results": len(source_results["CHALLENGER"]),
+    }
