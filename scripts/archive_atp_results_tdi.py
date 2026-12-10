@@ -449,11 +449,11 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     left = grid_scores(score_grids[0]) if score_grids else []
     right = grid_scores(score_grids[1]) if len(score_grids) > 1 else []
     score = " ".join(f"{a}-{b}" for a, b in zip(left, right))
+    next_gen = "next gen" in (tournament + " " + title).casefold()
     set_score = _parse_set_counts(score, next_gen=next_gen)
     # Use visible result text only; the full HTML also contains Next.js
     # translation dictionaries and must not trigger status classification.
     status_text = " ".join(_text(parser, "p")).casefold()
-    next_gen = "next gen" in (tournament + " " + title).casefold()
     if re.search(r"\b(cancelled|canceled|postponed|not played)\b", status_text):
         result_type = "cancelled"
     elif re.search(r"\b(w\.?o\.?|walkover|walk-over)\b", status_text):
