@@ -900,12 +900,13 @@ def _load_canonical_event_results(conn, predictions: list[dict]) -> dict[str, di
         except ValueError:
             continue
         winner_side = result.get("winner_side")
-        if winner_side not in ("A", "B"):
-            continue
-        if not same_order:
-            winner_side = "B" if winner_side == "A" else "A"
-
         result_type = str(result.get("result_type") or "regular").casefold()
+        if result_type == "regular" and winner_side not in ("A", "B"):
+            continue
+        if result_type not in ("regular", "retirement", "walkover", "cancelled"):
+            continue
+        if not same_order and winner_side in ("A", "B"):
+            winner_side = "B" if winner_side == "A" else "A"
         canonical[str(prediction["id"])] = {
             **result,
             "tour": prediction["tour"],
@@ -913,7 +914,7 @@ def _load_canonical_event_results(conn, predictions: list[dict]) -> dict[str, di
             "player_a": prediction["player_a"],
             "player_b": prediction["player_b"],
             "winner_side": winner_side,
-            "winner_name": prediction["player_a"] if winner_side == "A" else prediction["player_b"],
+            "winner_name": prediction["player_a"] if winner_side == "A" else prediction["player_b"] if winner_side == "B" else None,
             "source": result.get("source") or "canonical_event",
             "source_match_id": result.get("source_match_id"),
             "source_url": result.get("source_url"),
