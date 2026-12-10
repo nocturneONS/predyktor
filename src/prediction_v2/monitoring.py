@@ -198,7 +198,7 @@ def _legacy_rows(cur) -> list[dict[str, Any]]:
     return list(cur.fetchall())
 
 
-def _insert_prediction(cur, values: tuple[Any, ...]) -> int | None:
+def _insert_prediction(cur, values: tuple[Any, ...]) -> tuple[int | None, bool]:
     cur.execute(
         """
         INSERT INTO public.ml_v2_predictions
@@ -216,13 +216,13 @@ def _insert_prediction(cur, values: tuple[Any, ...]) -> int | None:
     )
     inserted = cur.fetchone()
     if inserted:
-        return int(inserted["id"] if isinstance(inserted, dict) else inserted[0])
+        return int(inserted["id"] if isinstance(inserted, dict) else inserted[0]), True
     cur.execute(
         "SELECT id FROM public.ml_v2_predictions WHERE event_id=%s::uuid AND model_family=%s",
         (values[0], values[2]),
     )
     existing = cur.fetchone()
-    return int(existing["id"] if isinstance(existing, dict) else existing[0]) if existing else None
+    return (int(existing["id"] if isinstance(existing, dict) else existing[0]), False) if existing else (None, False)
 
 
 def _settle(cur, prediction_id: int, winner_player_id: str, score: str | None, source_id: str) -> bool:
@@ -254,8 +254,8 @@ def persist_monitoring_snapshots(
         odds_by_event.setdefault(odds["event_id"], []).append(odds)
 
     counts = {"legacy_registered": 0, "legacy_snapshots": 0, "v2_registered": 0,
-              "v2_snapshots": 0, "settlements": 0, "legacy_identity_skipped": 0,
-              "legacy_time_skipped": 0}
+              "v2_snapshots": 0, "legacy_existing": 0, "v2_existing": 0,
+              "settlements": 0, "legacy_identity_skipped": 0, "legacy_time_skipped": 0}
     with connection.cursor() as cur:
         legacy = _legacy_rows(cur)
         v2_prediction_times: dict[str, datetime] = {}
@@ -302,14 +302,14 @@ def persist_monitoring_snapshots(
             }
             snapshot_json = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
             snapshot_hash = _sha(snapshot_json)
-            prediction_id = _insert_prediction(cur, (
+            prediction_id, inserted = _insert_prediction(cur, (
                 row["event_id"], version, "ml_v1", segment, predicted_at, scheduled_at,
                 oriented["event_player_a_id"], oriented["event_player_b_id"],
                 oriented["probability_a"], oriented["probability_b"], "legacy-v1",
                 snapshot_json, snapshot_hash, LEGACY_DATASET_SHA, "{}",
                 None, None, None, None, None, False,
             ))
-            counts["legacy_snapshots"] += 1
+            counts["legacy_snapshots" if inserted else "legacy_existing"] += 1
             if row.get("result_type") == "regular" and oriented["winner_player_id"]:
                 legacy_results[row["event_id"]] = {
                     "winner_player_id": oriented["winner_player_id"],
@@ -369,7 +369,7 @@ def persist_monitoring_snapshots(
                 ta = datetime.fromisoformat(chosen["observed_at_a"].replace("Z", "+00:00"))
                 tb = datetime.fromisoformat(chosen["observed_at_b"].replace("Z", "+00:00"))
                 observed_at = max(ta, tb)
-            prediction_id = _insert_prediction(cur, (
+            prediction_id, inserted = _insert_prediction(cur, (
                 row["event_id"], row["model_version"], "ml_v2", row["segment"],
                 predicted, scheduled, row["player_a_id"], row["player_b_id"],
                 probability_a, probability_b, "1.0.0", json.dumps(snapshot, sort_keys=True),
@@ -377,7 +377,7 @@ def persist_monitoring_snapshots(
                 odds_json, odds_provider, odds_market_id, odds_a, odds_b, observed_at,
                 bool(chosen),
             ))
-            counts["v2_snapshots"] += 1
+            counts["v2_snapshots" if inserted else "v2_existing"] += 1
             result = legacy_results.get(row["event_id"])
             if prediction_id and result and _settle(
                 cur, prediction_id, result["winner_player_id"], result["score"], result["source_id"]
