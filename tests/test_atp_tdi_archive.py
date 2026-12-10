@@ -141,6 +141,8 @@ class TDIArchiveParserTests(unittest.TestCase):
             "details": [
                 {"id": "first-point", "time": "2026-12-09T04:37:59+00:00",
                  "setNumber": 1, "gameNumber": 1, "pointNumber": 1},
+                {"id": "middle-point", "time": "2026-12-09T05:36:40+00:00",
+                 "setNumber": 2, "gameNumber": 4, "pointNumber": 3},
                 {"id": "last-point", "time": "2026-12-09T06:35:22+00:00",
                  "setNumber": 3, "gameNumber": 9, "pointNumber": 7},
             ]
@@ -463,3 +465,64 @@ class ATPArchiveEnrichmentTests(unittest.TestCase):
         enrich_archive_rows(rows, db_rows, None)
         self.assertEqual(rows[0]["winner_odds"], 2.10)
         self.assertEqual(rows[0]["loser_odds"], 1.75)
+
+
+
+class ATPArchiveRegressionTests(unittest.TestCase):
+    def test_short_tdi_initials_match_multigiven_names_and_compound_surnames(self):
+        from scripts.archive_atp_results_tdi import player_names_match
+        self.assertTrue(player_names_match("J.Gomez", "Gomez Juan Sebastian"))
+        self.assertTrue(player_names_match("F.Gomez", "Gomez Federico Agustin"))
+        self.assertTrue(player_names_match("L.Rodriguez", "Lorenzo Joaquin Rodriguez"))
+        self.assertTrue(player_names_match("D.De Jonge", "Daniel De Jonge"))
+        self.assertTrue(player_names_match("C.Overbeck", "Carl Emil Overbeck"))
+        self.assertTrue(player_names_match("J.Osorio", "Juan Sebastian Osorio"))
+        self.assertTrue(player_names_match("L.Alvarez", "Luis Carlos Alvarez Valdes"))
+        self.assertTrue(player_names_match("A.Ganesan", "Adhithya Ganesan"))
+
+    def test_neon_aliases_and_duplicate_event_ids_are_combined(self):
+        from scripts.archive_atp_results_tdi import _resolve_neon_event
+        match_day = date(2026, 12, 9)
+        row = {
+            "match_date": match_day.isoformat(),
+            "tournament": "KJOBENHAVN OPEN",
+            "player_a": "E.Moller",
+            "player_b": "O.Wallin",
+        }
+        db_rows = [
+            {
+                "event_id": "event-betfan", "event_date": match_day,
+                "tournament_name": "Copenhagen Challenger",
+                "player_a": "Elmer Moller", "player_b": "Wallin Olle",
+                "player_a_aliases": ["Moeller E.", "Elmer Moeller"],
+                "player_b_aliases": ["Wallin O."],
+                "provider": "betfan", "market_id": "bf-market",
+            },
+            {
+                "event_id": "event-sts", "event_date": match_day,
+                "tournament_name": "Kopenhaga",
+                "player_a": "Elmer Moller", "player_b": "Wallin Olle",
+                "player_a_aliases": ["Moeller E."],
+                "player_b_aliases": ["Wallin O."],
+                "provider": "sts", "market_id": "sts-market",
+            },
+        ]
+        event = _resolve_neon_event(row, db_rows)
+        self.assertIsNotNone(event)
+        self.assertEqual(set(event["merged_event_ids"]), {"event-betfan", "event-sts"})
+        self.assertEqual(len(event["rows"]), 2)
+
+    def test_suspended_match_duration_excludes_long_pause(self):
+        import json
+        from scripts.archive_atp_results_tdi import _duration_from_flight_points
+        flight = json.dumps({
+            "details": [
+                {"id": "p1", "time": "2026-12-09T10:00:00+00:00"},
+                {"id": "p2", "time": "2026-12-09T10:02:00+00:00"},
+                # Overnight rain suspension: this interval is not playing time.
+                {"id": "p3", "time": "2026-12-10T08:00:00+00:00"},
+                {"id": "p4", "time": "2026-12-10T08:03:00+00:00"},
+            ]
+        })
+        html = f'<script>self.__next_f.push([1,{json.dumps(flight)}])</script>'
+        self.assertEqual(_duration_from_flight_points(html), "5.00")

@@ -411,10 +411,18 @@ def _duration_from_flight_points(html: str) -> str:
     if len(timestamps) < 2:
         return ""
     ordered = sorted(timestamps.values())
-    elapsed = int((ordered[-1] - ordered[0]).total_seconds())
-    if elapsed < 0:
+    # TDI keeps timestamps on both sides of suspended matches. Do not count
+    # a gap longer than 15 minutes as playing time (rain, overnight pause,
+    # medical interruption, etc.); ordinary points/changeovers remain counted.
+    max_contiguous_gap = 15 * 60
+    active_seconds = 0
+    for earlier, later in zip(ordered, ordered[1:]):
+        gap = int((later - earlier).total_seconds())
+        if 0 <= gap <= max_contiguous_gap:
+            active_seconds += gap
+    if active_seconds <= 0:
         return ""
-    return f"{elapsed // 60}.{elapsed % 60:02d}"
+    return f"{active_seconds // 60}.{active_seconds % 60:02d}"
 
 def extract_summary_stats(html: str) -> dict:
     """Extract every available All-tab metric, preserving values and units.
@@ -482,16 +490,26 @@ def _abbreviation_matches(abbreviated: list[str], full: list[str]) -> bool:
         if full[start:start + len(surname)] != surname:
             continue
         remaining = full[:start] + full[start + len(surname):]
-        if len(remaining) == len(initials) and all(
-            remaining[index].startswith(initials[index])
-            for index in range(len(initials))
-        ):
+        # TDI often keeps only the first given-name initial, while Neon has
+        # two or more given names (e.g. J.Gomez -> Juan Sebastian Gomez).
+        # Match initials as an ordered subsequence, not a same-length list.
+        cursor = 0
+        for initial in initials:
+            found = next(
+                (index for index in range(cursor, len(remaining))
+                 if remaining[index].startswith(initial)),
+                None,
+            )
+            if found is None:
+                break
+            cursor = found + 1
+        else:
             return True
     return False
 
 
 def player_names_match(left: object, right: object) -> bool:
-    """Match full names and initials in either name order, but never guess on partial surnames."""
+    """Match full names and abbreviated first names/surnames in either name order."""
     left_tokens = _normalized_tokens(left)
     right_tokens = _normalized_tokens(right)
     if not left_tokens or not right_tokens:
@@ -502,6 +520,15 @@ def player_names_match(left: object, right: object) -> bool:
         _abbreviation_matches(left_tokens, right_tokens)
         or _abbreviation_matches(right_tokens, left_tokens)
     )
+
+
+def _player_matches_record(source_name: object, canonical_name: object, aliases) -> bool:
+    candidates = [canonical_name]
+    if isinstance(aliases, (list, tuple, set)):
+        candidates.extend(aliases)
+    elif aliases:
+        candidates.append(aliases)
+    return any(player_names_match(source_name, candidate) for candidate in candidates if candidate)
 
 
 def _tournament_match_score(left: object, right: object) -> int:
@@ -532,12 +559,12 @@ def _resolve_neon_event(row: dict, db_rows: list[dict]) -> dict | None:
         if not isinstance(event_day, date) or abs((event_day - match_day).days) > 1:
             continue
         same_order = (
-            player_names_match(row.get("player_a"), item.get("player_a"))
-            and player_names_match(row.get("player_b"), item.get("player_b"))
+            _player_matches_record(row.get("player_a"), item.get("player_a"), item.get("player_a_aliases"))
+            and _player_matches_record(row.get("player_b"), item.get("player_b"), item.get("player_b_aliases"))
         )
         reverse_order = (
-            player_names_match(row.get("player_a"), item.get("player_b"))
-            and player_names_match(row.get("player_b"), item.get("player_a"))
+            _player_matches_record(row.get("player_a"), item.get("player_b"), item.get("player_b_aliases"))
+            and _player_matches_record(row.get("player_b"), item.get("player_a"), item.get("player_a_aliases"))
         )
         if same_order != reverse_order:
             events[event_id] = {
@@ -559,7 +586,31 @@ def _resolve_neon_event(row: dict, db_rows: list[dict]) -> dict | None:
         return candidates[0]
     best_score = max(item["tournament_score"] for item in candidates)
     best = [item for item in candidates if item["tournament_score"] == best_score]
-    return best[0] if best_score > 0 and len(best) == 1 else None
+    if best_score > 0:
+        return best[0] if len(best) == 1 else None
+
+    # Some feeds create separate event IDs for the same match. When all
+    # candidates have the same date and exact canonical player pair, combine
+    # their bookmaker rows instead of treating the match as ambiguous.
+    def pair_signature(candidate):
+        players = [
+            tuple(sorted(_normalized_tokens(candidate.get("player_a")))),
+            tuple(sorted(_normalized_tokens(candidate.get("player_b")))),
+        ]
+        return tuple(sorted(players))
+
+    signatures = {pair_signature(candidate) for candidate in candidates}
+    event_days = {candidate["event_date"] for candidate in candidates}
+    if len(signatures) == 1 and len(event_days) == 1:
+        merged = dict(candidates[0])
+        merged["rows"] = [
+            source_row
+            for candidate in candidates
+            for source_row in candidate["rows"]
+        ]
+        merged["merged_event_ids"] = [candidate["event_id"] for candidate in candidates]
+        return merged
+    return None
 
 
 def _is_main_winner_market(provider: str, market_id: object, approved_kind: object) -> bool:
@@ -654,6 +705,16 @@ def load_neon_odds(match_day: date) -> list[dict]:
             e.tournament_name,
             pa.display_name AS player_a,
             pb.display_name AS player_b,
+            COALESCE((
+                SELECT array_agg(DISTINCT a.alias)
+                FROM public.tennis_player_aliases a
+                WHERE a.player_id = pa.id AND a.status = 'confirmed'
+            ), ARRAY[]::text[]) AS player_a_aliases,
+            COALESCE((
+                SELECT array_agg(DISTINCT a.alias)
+                FROM public.tennis_player_aliases a
+                WHERE a.player_id = pb.id AND a.status = 'confirmed'
+            ), ARRAY[]::text[]) AS player_b_aliases,
             pi.provider,
             m.id::text AS market_id,
             m.market_type_id,
