@@ -173,7 +173,13 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         _write_outputs(out, [], skipped, report)
         return report
 
-    # ML dependencies are loaded only for the inference path so production test discovery\n    # can import this module without requiring scikit-learn/joblib.\n    import joblib\n    import numpy as np\n    from src.prediction_v2.train import FEATURE_COLUMNS, _float, apply_temperature\n\n    features, feature_report = build_features(historical + upcoming)
+        # ML dependencies are loaded only for the inference path so production test discovery
+    # can import this module without requiring scikit-learn/joblib.
+    import joblib
+    import numpy as np
+    from src.prediction_v2.train import FEATURE_COLUMNS, _float, apply_temperature
+
+    features, feature_report = build_features(historical + upcoming)
     predictions = []
     for row in features:
         event_id = row.get("event_id")
