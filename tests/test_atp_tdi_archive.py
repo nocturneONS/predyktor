@@ -139,10 +139,10 @@ class TDIArchiveParserTests(unittest.TestCase):
         from scripts.archive_atp_results_tdi import _duration_from_flight_points
         flight = json.dumps({
             "details": [
-                [{"id": "first-point", "time": "2026-12-09T04:37:59+00:00",
-                  "setNumber": 1, "gameNumber": 1, "pointNumber": 1}],
-                [{"id": "last-point", "time": "2026-12-09T06:35:22+00:00",
-                  "setNumber": 3, "gameNumber": 9, "pointNumber": 7}],
+                {"id": "first-point", "time": "2026-12-09T04:37:59+00:00",
+                 "setNumber": 1, "gameNumber": 1, "pointNumber": 1},
+                {"id": "last-point", "time": "2026-12-09T06:35:22+00:00",
+                 "setNumber": 3, "gameNumber": 9, "pointNumber": 7},
             ]
         })
         html = f"""
@@ -159,6 +159,27 @@ class TDIArchiveParserTests(unittest.TestCase):
         self.assertEqual(_duration_from_flight_points(html), "117.23")
         row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000009", "now")
         self.assertEqual(row["duration"], "117.23")
+    def test_walkover_marker_identifies_awarded_winner_without_score(self):
+        html = """
+        <html><body>
+          <p>Completed on 09 Dec 2026 at 00:05 at La Paz Open in La Paz, Bolivia</p>
+          <h1>Jarry vs De Dios</h1>
+          <div><span class="w-full truncate text-lg text-muted-foreground">N.Jarry</span></div>
+          <div><span class="w-full truncate text-lg font-bold">F.De Dios</span>
+            <svg title="Walkover" aria-hidden="true"><path d="M1 1"></path></svg>
+          </div>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">0</span></div></div>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">0</span></div></div>
+        </body></html>
+        """
+        row = parse_detail(
+            html, "https://results.tennisdata.com/en/results/a1f901e5-70d4-4dc9-a212-9d9c1d3d4617", "now"
+        )
+        self.assertEqual(row["result_type"], "walkover")
+        self.assertEqual(row["winner"], "F.De Dios")
+        self.assertEqual(row["sets_a"], 0)
+        self.assertEqual(row["sets_b"], 0)
+
     def test_rejects_doubles_when_team_names_use_slash(self):
         html = """
         <html><body>
