@@ -136,8 +136,9 @@ def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
     score_a = base_set_scores(score_grids[0]) if len(score_grids) >= 1 else []
     score_b = base_set_scores(score_grids[1]) if len(score_grids) >= 2 else []
     score_raw = " ".join(f"{a}-{b}" for a, b in zip(score_a, score_b))
-    status_text = " ".join(node.text() for node in descendants(parser.root, tag="p"))
-    status_lower = status_text.casefold()
+    # Status markers can appear outside paragraph nodes in TDI's detail page.
+    # Inspect the complete page text; never infer a retirement from a 1:1 set score.
+    status_lower = page_text
     is_cancelled = bool(re.search(r"\b(cancelled|canceled|postponed|not played)\b", status_lower))
     is_retirement = bool(re.search(r"\b(ret|retired|retirement)\b", status_lower))
     set_score = parse_score_sets(score_raw)
@@ -146,9 +147,9 @@ def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
         set_score = parse_next_gen_score_sets(score_raw)
     if is_cancelled:
         result_type, winner_side = "cancelled", None
-    elif is_retirement or (set_score and set_score[0] == 1 and set_score[1] == 1):
+    elif is_retirement:
         result_type = "retirement"
-        winner_side = "A" if set_score and set_score[0] > set_score[1] else "B" if set_score and set_score[1] > set_score[0] else None
+        winner_side = None
     else:
         result_type = "regular"
         if not set_score or max(set_score) < 2 or min(set_score) > 1:
