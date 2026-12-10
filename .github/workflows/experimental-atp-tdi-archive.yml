@@ -31,6 +31,12 @@ jobs:
         with:
           ref: feat/atp-results-archive-v1
           fetch-depth: 0
+      - name: Verify workflow revision
+        run: |
+          grep -q 'git pull --rebase origin feat/atp-results-archive-v1' .github/workflows/experimental-atp-tdi-archive.yml || {
+            echo "Workflow revision is stale; refusing to run archive with unsafe push step."
+            exit 1
+          }
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -43,7 +49,7 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_atp_tdi_archive.py' -v
       - name: Export ATP results from TDI
         env:
-          MATCH_DATE: \${{ inputs.match_date }}
+          MATCH_DATE: ${{ inputs.match_date }}
         run: |
           if [ -n "$MATCH_DATE" ]; then
             python scripts/archive_atp_results_tdi.py --date "$MATCH_DATE" --include-adjacent
