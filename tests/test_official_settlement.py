@@ -65,7 +65,7 @@ class OfficialSettlementParserTests(unittest.TestCase):
 
     def test_next_gen_parser_counts_first_to_four_sets_and_ignores_tiebreak_points(self):
         self.assertEqual(parse_next_gen_score_sets("4-2 2-4 4-1 3-4 4-3"), (3, 2))
-        self.assertEqual(parse_next_gen_score_sets("4-3(7-5) 4-1 3-4 4-2 4-3(8-6)"), (3, 2))
+        self.assertEqual(parse_next_gen_score_sets("4-3(7-5) 3-4 4-1 3-4 4-3(8-6)"), (3, 2))
         self.assertEqual(parse_next_gen_score_sets("4-3 (8:6), 4-2, 4-1"), (3, 0))
         self.assertTrue(completed_score((3, 2), 5, next_gen=True))
         self.assertTrue(completed_score((3, 0), 3, next_gen=True))
