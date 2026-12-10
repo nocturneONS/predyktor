@@ -1,6 +1,8 @@
-"""Chronological ML v2 historical backtest and isolated candidate training.
+"""Chronological ML v2 historical backtest and forward candidate training.
 
 Train: through 2023; calibration: 2024; untouched test: 2025 onward.
+After historical evaluation is frozen, the deployable candidate is refit on
+all eligible observations available through the current date.
 No bookmaker odds or outcome-derived odds fields are used.
 """
 from __future__ import annotations
@@ -67,7 +69,6 @@ def apply_temperature(probabilities: np.ndarray, temperature: float) -> np.ndarr
 
 
 def fit_temperature(labels: list[int], probabilities: np.ndarray) -> float:
-    """One-parameter temperature scaling on the separate 2024 calibration set."""
     y = np.asarray(labels, dtype=int)
     low, high = 0.25, 4.0
     for _ in range(80):
@@ -125,6 +126,11 @@ def _pipeline() -> Pipeline:
     ])
 
 
+def _candidate_training_rows(segment: list[dict], cutoff: date | None = None) -> list[dict]:
+    as_of = cutoff or date.today()
+    return [row for row in segment if row["_date"] <= as_of]
+
+
 def train() -> dict:
     if not FEATURES_PATH.exists():
         raise FileNotFoundError(f"Missing {FEATURES_PATH}; build ML v2 features first.")
@@ -157,7 +163,7 @@ def train() -> dict:
         "feature_columns": FEATURE_COLUMNS,
         "odds_used": False,
         "segments": {},
-        "policy": "Models are candidates only; nothing is promoted to production.",
+        "policy": "Historical holdout is evaluated with the fixed train/calibration split. Forward candidates are refit on all eligible data available through the current date; nothing is promoted to production.",
     }
     test_predictions = []
     for group in ("ATP", "CHALLENGER", "WTA"):
@@ -171,14 +177,13 @@ def train() -> dict:
             metrics["segments"][group] = {"status": "skipped_insufficient_rows", **counts}
             continue
 
-        train_model = _pipeline()
+        evaluation_model = _pipeline()
         x_train = [[_float(r.get(c)) for c in FEATURE_COLUMNS] for r in train_rows]
         y_train = [r["_label"] for r in train_rows]
-        train_model.fit(x_train, y_train)
-        calibration_p = _probabilities(train_model, calibration_rows)
+        evaluation_model.fit(x_train, y_train)
+        calibration_p = _probabilities(evaluation_model, calibration_rows)
         temperature = fit_temperature([r["_label"] for r in calibration_rows], calibration_p)
-        test_p_raw = _probabilities(train_model, test_rows)
-        test_p = apply_temperature(test_p_raw, temperature)
+        test_p = apply_temperature(_probabilities(evaluation_model, test_rows), temperature)
         test_labels = [r["_label"] for r in test_rows]
         elo_p = np.asarray([
             1.0 / (1.0 + 10 ** (-_float(r.get("elo_diff")) / 400.0))
@@ -189,18 +194,21 @@ def train() -> dict:
         segment_metrics["baseline_50pct"] = _metrics(test_labels, np.full(len(test_rows), 0.5))
         segment_metrics["baseline_elo"] = _metrics(test_labels, elo_p)
 
-        # Forward candidate uses all labels available through 2024 after the
-        # chronological holdout evaluation has been completed.
-        final_rows = train_rows + calibration_rows
+        # Historical evaluation is now complete. Refit a forward candidate on
+        # every eligible result available through today's date, including the
+        # former holdout period. The saved holdout metrics remain untouched.
+        final_rows = _candidate_training_rows(segment)
         final_model = _pipeline()
         final_x = [[_float(r.get(c)) for c in FEATURE_COLUMNS] for r in final_rows]
         final_y = [r["_label"] for r in final_rows]
         final_model.fit(final_x, final_y)
+        train_through = max(r["_date"] for r in final_rows).isoformat()
         artifact = {
             "model": final_model, "temperature": temperature,
             "feature_columns": FEATURE_COLUMNS, "segment": group,
-            "train_through": "2024-12-31", "dataset_sha256": dataset_hash,
-            "artifact_version": "ml_v2_historical_candidate_1",
+            "train_through": train_through, "dataset_sha256": dataset_hash,
+            "artifact_version": "ml_v2_forward_candidate_2",
+            "historical_evaluation": "fixed train through 2023, calibration 2024, test from 2025; candidate refit occurs only after test metrics are frozen",
         }
         joblib.dump(artifact, OUT_DIR / f"{group.lower()}_candidate.joblib")
 
@@ -208,6 +216,7 @@ def train() -> dict:
             "status": "evaluated", **counts, "temperature": temperature,
             "historical_test": segment_metrics,
             "candidate_training_rows": len(final_rows),
+            "candidate_train_through": train_through,
             "candidate_file": f"{group.lower()}_candidate.joblib",
         }
         for row, prob, elo_prob in zip(test_rows, test_p, elo_p):
