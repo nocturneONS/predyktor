@@ -276,7 +276,7 @@ def _reverse_score_order(score: object) -> str | None:
     if not raw:
         return None
     return re.sub(
-        r"(?<!\\d)(\\d{1,2})\\s*([-:])\\s*(\\d{1,2})(?!\\d)",
+        r"(?<!\d)(\d{1,2})\s*([-:])\s*(\d{1,2})(?!\d)",
         lambda match: f"{match.group(3)}{match.group(2)}{match.group(1)}",
         raw,
     )
