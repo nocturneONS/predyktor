@@ -85,6 +85,7 @@ DECLARE
   registered_family TEXT;
   event_player_a UUID;
   event_player_b UUID;
+  event_scheduled_at TIMESTAMPTZ;
 BEGIN
   SELECT segment, model_family INTO registered_segment, registered_family
   FROM public.ml_v2_model_registry WHERE model_version = NEW.model_version;
@@ -92,11 +93,15 @@ BEGIN
      OR registered_family <> NEW.model_family THEN
     RAISE EXCEPTION 'ML prediction family or segment does not match registered model';
   END IF;
-  SELECT player_a_id, player_b_id INTO event_player_a, event_player_b
+  SELECT player_a_id, player_b_id, scheduled_at
+    INTO event_player_a, event_player_b, event_scheduled_at
   FROM public.tennis_events WHERE id = NEW.event_id;
   IF event_player_a IS NULL OR event_player_b IS NULL
      OR event_player_a <> NEW.player_a_id OR event_player_b <> NEW.player_b_id THEN
     RAISE EXCEPTION 'ML v2 prediction player orientation does not match canonical event';
+  END IF;
+  IF event_scheduled_at IS NULL OR event_scheduled_at <> NEW.scheduled_at THEN
+    RAISE EXCEPTION 'ML v2 prediction schedule does not match canonical event';
   END IF;
   RETURN NEW;
 END;
