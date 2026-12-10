@@ -924,7 +924,6 @@ def main() -> int:
     run_id = None
     with psycopg.connect(database_url, row_factory=dict_row, connect_timeout=30) as conn:
         try:
-            ensure_schema(conn)
             with conn.cursor() as cur:
                 cur.execute("INSERT INTO prediction_runs(status) VALUES ('running') RETURNING id")
                 run_id = cur.fetchone()["id"]
