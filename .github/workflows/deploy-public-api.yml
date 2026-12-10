@@ -1,4 +1,4 @@
-name: Deploy PREDYKTOR read-only odds API
+name: Deploy PREDYKTOR public JSON snapshot API
 
 on:
   push:
@@ -62,42 +62,46 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Configure Cloudflare credentials
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: |
-          set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
-          test -n "$NEON_DATABASE_URL" || { echo "::error::Missing NEON_DATABASE_URL"; exit 1; }
-          printf '%s' "$NEON_DATABASE_URL" | npx wrangler secret put NEON_DATABASE_URL --config wrangler.public-api.toml
-      - name: Deploy read-only API
+      - name: Deploy snapshot-only public API
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
         run: npx wrangler deploy --config wrangler.public-api.toml
+      - name: Remove legacy Neon secret from public Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+        run: |
+          set -euo pipefail
+          secrets="$(npx wrangler secret list --config wrangler.public-api.toml)"
+          if printf '%s' "$secrets" | jq -e 'any(.[]; .name == "NEON_DATABASE_URL")' >/dev/null; then
+            yes | npx wrangler secret delete NEON_DATABASE_URL --config wrangler.public-api.toml
+          else
+            echo "No legacy Neon secret remains on the public Worker."
+          fi
       - name: Verify API health
         run: |
           set -euo pipefail
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-public-api.psz3ola4.workers.dev/health" | jq -e '.service == "predyktor-public-api" and .status == "ok"'
-      - name: Verify live bookmaker odds queries
+      - name: Verify retired Neon-backed endpoints
         run: |
           set -euo pipefail
-          URL="https://predyktor-public-api.psz3ola4.workers.dev/odds?deploy=$GITHUB_SHA"
-          VALID=false
-          for attempt in $(seq 1 12); do
-            curl --retry 2 --retry-delay 2 --retry-all-errors -fsS "$URL&attempt=$attempt" -o /tmp/odds.json || true
-            if jq -e '(.events | type == "array") and (.count == (.events | length)) and (.events | all(has("event_id") and has("home_player") and has("away_player") and (.bookmakers | type == "object"))) and (([.events[].event_id] | length) == ([.events[].event_id] | unique | length))' /tmp/odds.json >/dev/null 2>&1; then
-              VALID=true
-              break
-            fi
-            echo "Odds API schema not propagated yet (attempt $attempt/12)"
-            sleep 5
+          for spec in "/odds:/snapshot/odds" "/odds/catalogue:/snapshot/odds/catalogue"; do
+            path="${spec%%:*}"
+            replacement="${spec#*:}"
+            code="$(curl --retry 5 --retry-delay 3 --retry-all-errors -sS -o /tmp/retired.json -w '%{http_code}' "https://predyktor-public-api.psz3ola4.workers.dev$path")"
+            test "$code" = "410"
+            jq -e --arg replacement "$replacement" '.error == "endpoint_retired" and .replacement == $replacement' /tmp/retired.json >/dev/null
           done
-          jq '{keys:keys,count:.count,event_count:(.events | length),sample_event:(.events[0] // null),error}' /tmp/odds.json
-          test "$VALID" = true || { echo "::error::Public API response does not match the canonical single-event grouped-bookmaker schema"; exit 1; }
-      - name: Verify live database-first event catalogue
+      - name: Verify published JSON snapshots
+        run: |
+          set -euo pipefail
+          BASE="https://predyktor-public-api.psz3ola4.workers.dev"
+          for path in "/snapshot/manifest" "/snapshot/odds" "/snapshot/odds/catalogue"; do
+            curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE$path" -o /tmp/snapshot.json
+            jq -e 'type == "object"' /tmp/snapshot.json >/dev/null
+          done
+
         run: |
           set -euo pipefail
           URL="https://predyktor-public-api.psz3ola4.workers.dev/odds/catalogue?deploy=$GITHUB_SHA"
