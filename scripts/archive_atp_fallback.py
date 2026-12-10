@@ -33,7 +33,7 @@ WARSAW = ZoneInfo("Europe/Warsaw")
 ARCHIVE_DIR = ROOT / "data" / "results-archive" / "atp-tdi"
 CSV_FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "surface",
-    "source_match_id", "source_provider", "source_url",
+    "source_match_id", "source_provider",
     "player_a", "player_b", "winner", "score", "sets_a", "sets_b",
     "result_type", "duration", "winner_odds", "loser_odds",
     "winner_mto", "loser_mto",
@@ -99,7 +99,6 @@ def _csv_row(event: dict, result: dict, tour: str) -> dict:
         "surface": "",
         "source_match_id": result.get("source_match_id") or "",
         "source_provider": "ATP",
-        "source_url": result.get("source_url") or "",
         "player_a": event["player_a"],
         "player_b": event["player_b"],
         "winner": oriented.get("winner_name") or "",
