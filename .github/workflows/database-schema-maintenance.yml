@@ -2,6 +2,12 @@ name: Apply PREDYKTOR database schema and migrations
 
 on:
   workflow_dispatch:
+    inputs:
+      apply_ml_v2_monitoring:
+        description: Explicitly apply the isolated ML v1/v2 monitoring schema to Neon
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +32,7 @@ jobs:
       - name: Apply schema and idempotent migrations
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          APPLY_ML_V2_MONITORING: ${{ inputs.apply_ml_v2_monitoring }}
         run: |
           python - <<'PY'
           import os
@@ -39,10 +46,13 @@ jobs:
               migrations = [
                   Path("db/migrations/20261209_user_coupons.sql"),
                   Path("migrations/20261209_user_coupons_api_permissions.sql"),
-                  Path("db/migrations/20261210_ml_v2_monitoring.sql"),
               ]
+              if os.environ.get("APPLY_ML_V2_MONITORING", "").lower() == "true":
+                  migrations.append(Path("db/migrations/20261210_ml_v2_monitoring.sql"))
+              else:
+                  print("ML v1/v2 monitoring migration skipped (explicit input is false).")
               for path in migrations:
                   cursor.execute(path.read_text(encoding="utf-8"))
                   print(f"Applied {path}.")
-          print("Schema and migrations completed.")
+          print("Schema and selected migrations completed.")
           PY
