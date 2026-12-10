@@ -1,6 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
+import { buildOddsCatalogue } from "../public-api/index";
 
 interface Env {
   NEON_DATABASE_URL?: string;
@@ -222,6 +223,47 @@ export default {
           return errorResponse(request, env, 503, "snapshot_publish_not_configured", "Public snapshot storage is not configured");
         }
         const runKey = `admin-${Date.now()}`;
+        // Build the catalogue from Neon directly. The public API only reads the
+        // previously published R2 snapshot, so using it as the publisher's source
+        // would republish stale data and could never refresh opening odds.
+        const catalogueRows = await sql`
+          SELECT
+            e.id::text AS event_id,
+            e.scheduled_at AS event_start,
+            pa.display_name AS home_player,
+            pb.display_name AS away_player,
+            e.tournament_name,
+            e.competition_label,
+            e.status AS event_status,
+            e.metadata AS event_metadata,
+            ep.provider,
+            COALESCE(m.approved_market_kind, m.market_kind) AS market_kind,
+            m.market_kind AS source_market_kind,
+            m.market_name,
+            m.market_type_name,
+            m.market_type_id,
+            m.specifiers,
+            m.provider_market_id,
+            o.provider_outcome_id,
+            o.outcome_name,
+            o.odds,
+            f.first_update_odds,
+            o.previous_odds,
+            o.display_status,
+            o.updated_at
+          FROM public.tennis_events e
+          JOIN public.tennis_players pa ON pa.id = e.player_a_id
+          JOIN public.tennis_players pb ON pb.id = e.player_b_id
+          JOIN public.tennis_event_provider_ids ep ON ep.event_id = e.id
+          JOIN public.tennis_event_markets m ON m.event_provider_id = ep.id
+          JOIN public.tennis_event_outcomes o ON o.market_id = m.id
+          LEFT JOIN public.tennis_event_odds_first_update f ON f.outcome_id = o.id
+          WHERE e.scheduled_at >= now() - interval '2 days'
+            AND e.scheduled_at <= now() + interval '30 days'
+            AND m.approved_market_kind IN ('match_winner', 'total_games', 'total_sets', 'correct_score')
+          ORDER BY e.scheduled_at, ep.provider, m.id, o.id
+        `;
+        const catalogueEvents = buildOddsCatalogue(catalogueRows as Array<Record<string, any>>);
         const snapshotFetcher: typeof fetch = env.PUBLIC_API
           ? (input, init) => env.PUBLIC_API!.fetch(new Request(input, init))
           : fetch;
@@ -230,6 +272,7 @@ export default {
           apiBaseUrl: env.PUBLIC_API_URL ?? "https://predyktor-public-api.psz3ola4.workers.dev",
           matchIntelligenceUrl: env.MATCH_INTELLIGENCE_URL ?? "https://nocturneons.github.io/predyktor-www/data/match-intelligence.json",
           fetcher: snapshotFetcher,
+          cataloguePayload: { count: catalogueEvents.length, events: catalogueEvents },
           runKey,
         });
         return json(request, env, { published: true, snapshot });
