@@ -236,6 +236,7 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
         id: String(row.provider_outcome_id),
         name: String(row.outcome_name ?? ''),
         odds: row.odds == null ? null : Number(row.odds),
+        first_update_odds: row.first_update_odds == null ? null : Number(row.first_update_odds),
         previous_odds: row.previous_odds == null ? null : Number(row.previous_odds),
         status: row.display_status == null ? null : String(row.display_status),
         updated_at: row.updated_at ?? null,
