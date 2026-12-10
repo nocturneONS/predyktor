@@ -63,10 +63,14 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(parse_score_sets("5-7, 7-6(4), 6-4"), (2, 1))
         self.assertIsNone(parse_score_sets("6-4, 2-1 RET"))
 
-    def test_next_gen_parser_counts_first_to_four_sets(self):
+    def test_next_gen_parser_counts_first_to_four_sets_and_ignores_tiebreak_points(self):
         self.assertEqual(parse_next_gen_score_sets("4-2 2-4 4-1 3-4 4-3"), (3, 2))
+        self.assertEqual(parse_next_gen_score_sets("4-3(7-5) 4-1 3-4 4-2 4-3(8-6)"), (3, 2))
+        self.assertEqual(parse_next_gen_score_sets("4-3 (8:6), 4-2, 4-1"), (3, 0))
         self.assertTrue(completed_score((3, 2), 5, next_gen=True))
+        self.assertTrue(completed_score((3, 0), 3, next_gen=True))
         self.assertFalse(completed_score((2, 1), 5, next_gen=True))
+        self.assertFalse(completed_score((2, 2), 5, next_gen=True))
 
     def test_completed_score_respects_match_format(self):
         self.assertTrue(completed_score((2, 1), 3))
