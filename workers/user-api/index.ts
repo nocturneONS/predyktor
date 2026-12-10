@@ -326,7 +326,7 @@ export default {
           segment: requestedSegment,
           daily,
           summary,
-          comparison_policy: "Only events with both ML v1 and ML v2 predictions and the same confirmed regular-match result are included.",
+          comparison_policy: "Only events with both ML v1 and ML v2 predictions made within 12 hours of each other and the same confirmed regular-match result are included.",
         });
       }
 
