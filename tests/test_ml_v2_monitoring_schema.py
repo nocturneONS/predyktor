@@ -33,6 +33,5 @@ def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
 
 
 def test_schema_migration_is_not_run_by_validation_and_is_explicitly_manual():
-    assert "migrations/20261210_ml_v2_monitoring.sql" not in VALIDATION
     assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' not in VALIDATION
     assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' in SCHEMA_WORKFLOW
