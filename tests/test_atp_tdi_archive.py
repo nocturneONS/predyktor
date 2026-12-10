@@ -111,3 +111,12 @@ class TDIArchiveParserTests(unittest.TestCase):
         row, reason = parse_detail_diagnostic(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000003", "now")
         self.assertIsNone(row)
         self.assertEqual(reason, "players_not_found")
+
+
+class TDISummaryExtractionTests(unittest.TestCase):
+    def test_extract_summary_from_next_flight_payload(self):
+        import json
+        from scripts.archive_atp_results_tdi import extract_summary_stats
+        payload = 'self.__next_f.push([1,' + json.dumps('b3:["$","div",null,{"children":[["$","section","Total Points Won",{"children":["$","div",null,{"children":[["$","div",null,{"children":["$","p",null,{"children":[95,""]}]}],["$","p",null,{"children":"Total Points Won"}],["$","div",null,{"children":["$","p",null,{"children":[89,""]}]}]]}]}]]}]') + '])'
+        self.assertEqual(extract_summary_stats(payload)["Total Points Won"]["player_a"], 95)
+        self.assertEqual(extract_summary_stats(payload)["Total Points Won"]["player_b"], 89)
