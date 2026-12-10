@@ -1,4 +1,4 @@
-"""Read-only official match results and MTO flags from the new daily CSV archives.
+"""Read-only official match results and MTO flags from annual ATP/WTA CSV archives.
 
 The CSV archive is the single source of truth for official results. This module
 never connects to NeonDB and never makes network requests.
