@@ -65,6 +65,8 @@ jobs:
       - name: Train historical ML v2 candidate models
         if: env.NEON_DATABASE_URL != '' && (github.event_name != 'workflow_dispatch' || inputs.build_dataset)
         run: python -m src.prediction_v2.train
+      - name: Run upcoming-event inference dry-run
+        run: python -m src.prediction_v2.inference --artifact-dir training/ml_v2/models --output-dir training/ml_v2/inference --max-days 7
       - name: Upload dataset QA artifacts
         if: env.NEON_DATABASE_URL != '' && (github.event_name != 'workflow_dispatch' || inputs.build_dataset)
         uses: actions/upload-artifact@v4
@@ -78,5 +80,6 @@ jobs:
             training/ml_v2/features.csv
             training/ml_v2/feature_report.json
             training/ml_v2/models/**
+            training/ml_v2/inference/**
           if-no-files-found: error
           retention-days: 90
