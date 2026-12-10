@@ -339,6 +339,47 @@ def _summary_numeric_pairs(value) -> list[tuple[int | float, str]]:
     return found
 
 
+def _duration_from_flight_points(html: str) -> str:
+    """Calculate match duration from every point in TDI full PBP Flight payload.
+
+    The server-rendered HTML table may show only one expanded game. The
+    Next.js Flight payload contains a separate details array for each game,
+    with a timestamp on every point. Combine arrays and deduplicate point IDs.
+    """
+    flight = _next_flight_text(html)
+    timestamps = {}
+    for match in re.finditer(r'"details"\s*:\s*\[', flight):
+        array_start = flight.find("[", match.start())
+        array_text = _balanced_json_value(flight, array_start)
+        if not array_text:
+            continue
+        try:
+            points = json.loads(array_text)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(points, list):
+            continue
+        for point in points:
+            if not isinstance(point, dict):
+                continue
+            raw_time = point.get("time")
+            if not raw_time:
+                continue
+            try:
+                timestamp = datetime.fromisoformat(str(raw_time).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            point_id = str(point.get("id") or f"{raw_time}:{point.get('pointSequence')}:{point.get('setNumber')}:{point.get('gameNumber')}")
+            timestamps[point_id] = timestamp
+
+    if len(timestamps) < 2:
+        return ""
+    ordered = sorted(timestamps.values())
+    elapsed = int((ordered[-1] - ordered[0]).total_seconds())
+    if elapsed < 0:
+        return ""
+    return f"{elapsed // 60}.{elapsed % 60:02d}"
+
 def extract_summary_stats(html: str) -> dict:
     """Extract every available All-tab metric, preserving values and units.
 
@@ -487,14 +528,9 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
         table for table in candidate_point_tables
         if _point_table_matches_players(table, players)
     ]
-    # Only use point tables validated against this match. This prevents a
-    # neighbouring/embedded table from extending the duration incorrectly.
-    # A PBP table is generally a single game, not a whole match. Only publish
-    # a duration when we have at least one validated table per game in the score.
-    expected_games = _expected_game_count(score)
-    duration = ""
-    if expected_games and len(point_tables) >= expected_games:
-        duration, _ = _duration_from_point_tables(point_tables)
+    # The visible HTML table can contain only the currently expanded game.
+    # Full match point timestamps live in the Next.js Flight details arrays.
+    duration = _duration_from_flight_points(html)
     return {
         "match_date": match_date.isoformat(), "tour": _classify_tour(tournament),
         "tournament": tournament or title, "city": city, "country": country,
