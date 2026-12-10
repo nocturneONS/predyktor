@@ -93,7 +93,7 @@ def _csv_row(event: dict, result: dict, tour: str) -> dict:
     return {
         "match_date": result["match_date"].isoformat(),
         "tour": "Challenger" if tour == "CHALLENGER" else "ATP",
-        "tournament": result.get("tournament") or event.get("tournament_name") or "",
+        "tournament": event.get("tournament_name") or result.get("tournament") or "",
         "city": result.get("tournament_slug") or "",
         "country": "",
         "surface": "",
