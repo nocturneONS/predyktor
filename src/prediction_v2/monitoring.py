@@ -48,11 +48,13 @@ def orient_legacy_prediction(row: dict[str, Any]) -> dict[str, Any] | None:
     direct_name = bool(event_a and event_b and pred_a == event_a and pred_b == event_b)
     reverse_name = bool(event_a and event_b and pred_a == event_b and pred_b == event_a)
 
-    if direct_id and reverse_name or reverse_id and direct_name:
+    if archive_a and archive_b and not (direct_id or reverse_id):
         return None
-    if direct_id or direct_name:
+    if (direct_id and reverse_name) or (reverse_id and direct_name):
+        return None
+    if direct_id or (not archive_a and direct_name) or (not archive_b and direct_name):
         reverse = False
-    elif reverse_id or reverse_name:
+    elif reverse_id or (not archive_a and reverse_name) or (not archive_b and reverse_name):
         reverse = True
     else:
         return None
@@ -294,10 +296,13 @@ def persist_monitoring_snapshots(
                     ta = datetime.fromisoformat(item["observed_at_a"].replace("Z", "+00:00"))
                     tb = datetime.fromisoformat(item["observed_at_b"].replace("Z", "+00:00"))
                     start = datetime.fromisoformat(item["scheduled_at"].replace("Z", "+00:00"))
-                    if oa > 1 and ob > 1 and ta < start and tb < start and
-                            float(item.get("minutes_before_start_a", 0)) >= 5 and
-                            float(item.get("minutes_before_start_b", 0)) >= 5 and
-                            float(item.get("snapshot_skew_minutes", 999)) <= 15:
+                    valid_pair = (
+                        oa > 1 and ob > 1 and ta < start and tb < start
+                        and float(item.get("minutes_before_start_a", 0)) >= 5
+                        and float(item.get("minutes_before_start_b", 0)) >= 5
+                        and float(item.get("snapshot_skew_minutes", 999)) <= 15
+                    )
+                    if valid_pair:
                         verified_odds.append(item)
                         if chosen is None:
                             chosen = item
