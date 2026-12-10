@@ -14,7 +14,7 @@ from src.prediction_v2.features import build_features, parse_date
 from collections import defaultdict
 
 from src.prediction_v2.identity import load_neon_identity_index, merge_identity_indexes
-from src.prediction_v2.normalize import load_aliases, norm_name, resolve
+from src.prediction_v2.normalize import load_aliases, norm_name, normalize_all, resolve
 
 ROOT = Path(__file__).resolve().parents[2]
 
