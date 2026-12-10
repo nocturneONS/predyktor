@@ -62,7 +62,7 @@ class ResultsArchiveTests(unittest.TestCase):
                 {
                     "match_date": "2026-12-08", "tour": "ATP",
                     "player_a": "Player A", "player_b": "Player B",
-                    "winner": "", "score": "6-4 6-4", "sets_a": "2", "sets_b": "0",
+                    "winner": "", "score": "", "sets_a": "", "sets_b": "",
                     "result_type": "regular",
                 },
             ])
