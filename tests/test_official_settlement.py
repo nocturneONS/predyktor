@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from src.settlement import (
     completed_score,
+    parse_next_gen_score_sets,
     fetch_atp_results,
     fetch_wta_results,
     find_match_candidates,
@@ -21,14 +22,15 @@ from src.settlement import (
 
 class OfficialSettlementParserTests(unittest.TestCase):
 
-    def test_canonical_event_result_uses_player_ids_to_orient_winner(self):
+    def test_canonical_event_result_uses_player_names_across_id_namespaces(self):
         class FakeCursor:
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def execute(self, query, params): self.params = params
             def fetchall(self):
                 return [{
-                    "id": "event-1", "player_a_id": "player-b", "player_b_id": "player-a",
+                    "id": "event-1", "player_a_id": "event-player-b", "player_b_id": "event-player-a",
+                    "event_player_a": "Prediction B", "event_player_b": "Prediction A",
                     "result": {
                         "source": "TDI", "source_match_id": "TDI:match-1",
                         "match_date": "2026-12-09", "winner_side": "A",
@@ -41,7 +43,7 @@ class OfficialSettlementParserTests(unittest.TestCase):
 
         predictions = [{
             "id": 123, "provider_match_id": "event-1",
-            "player_a_id": "player-a", "player_b_id": "player-b",
+            "player_a_id": "external-code-a", "player_b_id": "external-code-b",
             "player_a": "Prediction A", "player_b": "Prediction B",
             "tour": "CHALLENGER",
         }]
@@ -60,6 +62,11 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(parse_score_sets("6-2 7-6(1)"), (2, 0))
         self.assertEqual(parse_score_sets("5-7, 7-6(4), 6-4"), (2, 1))
         self.assertIsNone(parse_score_sets("6-4, 2-1 RET"))
+
+    def test_next_gen_parser_counts_first_to_four_sets(self):
+        self.assertEqual(parse_next_gen_score_sets("4-2 2-4 4-1 3-4 4-3"), (3, 2))
+        self.assertTrue(completed_score((3, 2), 5, next_gen=True))
+        self.assertFalse(completed_score((2, 1), 5, next_gen=True))
 
     def test_completed_score_respects_match_format(self):
         self.assertTrue(completed_score((2, 1), 3))
