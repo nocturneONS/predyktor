@@ -42,8 +42,11 @@ def orient_legacy_prediction(row: dict[str, Any]) -> dict[str, Any] | None:
     event_b = norm_name(row.get("event_player_b_name"))
     pred_a = norm_name(row.get("player_a"))
     pred_b = norm_name(row.get("player_b"))
-    direct_name = bool(event_a and event_b and pred_a == event_a and pred_b == event_b)
-    reverse_name = bool(event_a and event_b and pred_a == event_b and pred_b == event_a)
+    name_key = lambda value: tuple(sorted(norm_name(value).split()))
+    direct_name = bool(event_a and event_b and name_key(row.get("player_a")) == name_key(row.get("event_player_a_name"))
+                       and name_key(row.get("player_b")) == name_key(row.get("event_player_b_name")))
+    reverse_name = bool(event_a and event_b and name_key(row.get("player_a")) == name_key(row.get("event_player_b_name"))
+                        and name_key(row.get("player_b")) == name_key(row.get("event_player_a_name")))
 
     id_orientation = None
     if archive_a:
