@@ -56,6 +56,28 @@ class ResultsArchiveTests(unittest.TestCase):
             wta = next(row for row in rows if row["tour"] == "WTA")
             self.assertEqual(wta["source"], "WTA")
 
+
+    def test_loads_flat_annual_archive_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for filename, tour in [("atp-2026.csv", "ATP"), ("wta-2026.csv", "WTA")]:
+                path = root / filename
+                with path.open("w", encoding="utf-8-sig", newline="") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=[
+                        "match_date", "tour", "player_a", "player_b", "winner",
+                        "score", "sets_a", "sets_b", "result_type",
+                    ])
+                    writer.writeheader()
+                    writer.writerow({
+                        "match_date": "2026-12-09", "tour": tour,
+                        "player_a": "Player A", "player_b": "Player B",
+                        "winner": "Player A", "score": "6-4 6-3",
+                        "sets_a": "2", "sets_b": "0", "result_type": "regular",
+                    })
+            rows = load_official_results(root)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({row["tour"] for row in rows}, {"ATP", "WTA"})
+
     def test_filters_by_match_date_and_rejects_regular_without_winner(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.write_csv(tmp, "atp-tdi", "2026-12-08.csv", [
