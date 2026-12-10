@@ -1,5 +1,28 @@
-from src.prediction_v2.normalize import normalize_all, write_outputs
+"""Build the isolated ML v2 unified dataset; Neon aliases are read-only input."""
 import json
+import os
+
+from src.prediction_v2.normalize import normalize_all, write_outputs
+
+
+def main():
+    connection = None
+    database_url = os.environ.get("NEON_DATABASE_URL")
+    try:
+        if database_url:
+            import psycopg
+            from psycopg.rows import dict_row
+            connection = psycopg.connect(database_url, row_factory=dict_row, connect_timeout=15)
+            print("Using live NeonDB player aliases/provider IDs (read-only).")
+        else:
+            print("NEON_DATABASE_URL not set; using local archive identities and reviewed JSON aliases only.")
+        rows, rejected = normalize_all(identity_connection=connection)
+        report = write_outputs(rows, rejected)
+        print(json.dumps(report, indent=2))
+    finally:
+        if connection is not None:
+            connection.close()
+
+
 if __name__ == "__main__":
-    rows, rejected = normalize_all()
-    print(json.dumps(write_outputs(rows, rejected), indent=2))
+    main()
