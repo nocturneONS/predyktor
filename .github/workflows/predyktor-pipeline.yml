@@ -23,7 +23,7 @@ jobs:
   pipeline:
     if: (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.run_rankings)) || github.event.schedule == '0 0,12 * * *'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout private prediction engine
         uses: actions/checkout@v4
