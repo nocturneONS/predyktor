@@ -394,6 +394,22 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
             "history_matches_b": row.get("b_matches_prior"),
         })
 
+    odds_snapshots, odds_report = build_prematch_market_snapshots(odds_rows, cutoff_minutes=5, max_pair_skew_minutes=15)
+    predictions_by_event = {row["event_id"]: row for row in predictions}
+    for odds_snapshot in odds_snapshots:
+        prediction = predictions_by_event.get(odds_snapshot["event_id"])
+        if prediction:
+            odds_snapshot["model_probability_a"] = prediction["probability_a"]
+            odds_snapshot["model_probability_b"] = prediction["probability_b"]
+            odds_snapshot["model_version"] = prediction["model_version"]
+    odds_out = out / "prematch_odds_snapshots.csv"
+    odds_out.parent.mkdir(parents=True, exist_ok=True)
+    odds_fields = list(odds_snapshots[0]) if odds_snapshots else ["event_id", "provider", "market_id", "odds_a", "odds_b"]
+    with odds_out.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=odds_fields)
+        writer.writeheader()
+        writer.writerows(odds_snapshots)
+
     report = {
         "status": "dry_run_complete", "queried_events": len(events),
         "eligible_events": len(upcoming), "predictions": len(predictions),
