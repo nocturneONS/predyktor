@@ -194,9 +194,9 @@ class OfficialSettlementParserTests(unittest.TestCase):
     def test_active_challenger_falls_back_to_current_event_results(self, fetch_mock):
         archive = """
         <div class="tournament-card">
-          <h3>Bangkok Challenger</h3>
-          <p>Bangkok, Thailand | 7 - 13 December, 2026</p>
-          <a href="/en/scores/archive/other/1111/2026/results">Results</a>
+          <h3>Nonthaburi Challenger</h3>
+          <p>Nonthaburi, Thailand | 7 - 13 December, 2026</p>
+          <a href="/en/scores/archive/nonthaburi/2890/2026/results">Results</a>
         </div>
         """
         current = """
@@ -227,6 +227,8 @@ class OfficialSettlementParserTests(unittest.TestCase):
                 return archive
             if url.rstrip("/").endswith("/scores/current"):
                 return current
+            if "/scores/archive/nonthaburi/2890/2026/results" in url:
+                return "<html><body>No completed matches on stale archive page.</body></html>"
             if "/scores/current/nonthaburi/2891/results" in url:
                 return results_page
             raise AssertionError(f"Unexpected ATP URL: {url}")
