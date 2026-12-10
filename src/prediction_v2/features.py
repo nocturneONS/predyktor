@@ -120,7 +120,7 @@ def _diff(a: dict, b: dict, key: str) -> float | None:
 def _training_eligible(row: dict) -> bool:
     result_type = str(row.get("result_type") or "").casefold()
     score = str(row.get("score") or "").casefold()
-    if result_type not in ("regular", "unknown", ""):
+    if result_type != "regular":
         return False
     if any(token in score for token in ("w/o", "walkover", "ret", "default", "abandoned")):
         return False
@@ -200,7 +200,9 @@ def build_features(records: list[dict]) -> tuple[list[dict], dict]:
                     features[f"diff_{key}"] = _diff(fa, fb, key)
             output.append(features)
 
-        # Only after all predictions/features for this date are frozen do we update history.
+        # Update history after the date snapshot. Elo deltas are batched against
+        # the same pre-date ratings so source-row order cannot affect next-day Elo.
+        elo_delta, surface_elo_delta = defaultdict(float), defaultdict(float)
         for row in day_rows:
             tour = str(row.get("tour") or "")
             a, b = str(row["player_a_id"]), str(row["player_b_id"])
@@ -218,14 +220,21 @@ def build_features(records: list[dict]) -> tuple[list[dict], dict]:
                 h2h[pair][0 if won_a else 1] += 1
             else:
                 h2h[pair][1 if won_a else 0] += 1
-            expected_a = 1.0 / (1.0 + 10 ** ((elo[(tour, b)] - elo[(tour, a)]) / 400.0))
+            pre_a, pre_b = elo[(tour, a)], elo[(tour, b)]
+            expected_a = 1.0 / (1.0 + 10 ** ((pre_b - pre_a) / 400.0))
             actual_a = 1.0 if won_a else 0.0
-            elo[(tour, a)] += 32.0 * (actual_a - expected_a)
-            elo[(tour, b)] += 32.0 * ((1.0 - actual_a) - (1.0 - expected_a))
+            elo_delta[(tour, a)] += 32.0 * (actual_a - expected_a)
+            elo_delta[(tour, b)] += 32.0 * ((1.0 - actual_a) - (1.0 - expected_a))
             if surface:
-                expected_sa = 1.0 / (1.0 + 10 ** ((surface_elo[(tour, b, surface)] - surface_elo[(tour, a, surface)]) / 400.0))
-                surface_elo[(tour, a, surface)] += 24.0 * (actual_a - expected_sa)
-                surface_elo[(tour, b, surface)] += 24.0 * ((1.0 - actual_a) - (1.0 - expected_sa))
+                pre_sa = surface_elo[(tour, a, surface)]
+                pre_sb = surface_elo[(tour, b, surface)]
+                expected_sa = 1.0 / (1.0 + 10 ** ((pre_sb - pre_sa) / 400.0))
+                surface_elo_delta[(tour, a, surface)] += 24.0 * (actual_a - expected_sa)
+                surface_elo_delta[(tour, b, surface)] += 24.0 * ((1.0 - actual_a) - (1.0 - expected_sa))
+        for key, delta in elo_delta.items():
+            elo[key] += delta
+        for key, delta in surface_elo_delta.items():
+            surface_elo[key] += delta
 
     report = {
         "input_rows": len(records), "feature_rows": len(output),
