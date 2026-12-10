@@ -11,7 +11,7 @@ import csv
 import hashlib
 import json
 import math
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import joblib
@@ -206,6 +206,7 @@ def train() -> dict:
         artifact = {
             "model": final_model, "temperature": temperature,
             "feature_columns": FEATURE_COLUMNS, "segment": group,
+            "trained_at": datetime.now(timezone.utc).isoformat(),
             "train_through": train_through, "dataset_sha256": dataset_hash,
             "artifact_version": "ml_v2_forward_candidate_2",
             "historical_evaluation": "fixed train through 2023, calibration 2024, test from 2025; candidate refit occurs only after test metrics are frozen",
