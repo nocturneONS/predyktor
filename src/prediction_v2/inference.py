@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from src.prediction_v2.features import build_features, parse_date
-from src.prediction_v2.normalize import normalize_all
+from collections import defaultdict\n\nfrom src.prediction_v2.identity import load_neon_identity_index, merge_identity_indexes\nfrom src.prediction_v2.normalize import load_aliases, norm_name, resolve
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -59,6 +59,18 @@ def orient_model_pair(event_a: str, event_b: str) -> tuple[str, str, bool]:
 
 def event_a_probability(model_a_probability: float, model_a_is_event_a: bool) -> float:
     return float(model_a_probability if model_a_is_event_a else 1.0 - model_a_probability)
+
+
+def resolve_event_archive_id(provider_id: object, player_name: str, index: dict,
+                             aliases: dict) -> tuple[str | None, str]:
+    """Use a trusted provider ID first; otherwise exact normalized/full-token matching only."""
+    direct = str(provider_id or "").strip()
+    resolved, method = resolve(player_name, index, aliases)
+    if direct:
+        if resolved and resolved != direct:
+            return None, "provider_id_name_conflict"
+        return direct, "provider_id"
+    return (resolved, method) if resolved else (None, method)
 
 
 def _surface(event: dict) -> str | None:
@@ -120,6 +132,25 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         and parse_date(row.get("match_date")) <= current.date()
     ]
 
+    # Build an exact archive-name index from the already normalized history,
+    # then enrich it with confirmed Neon aliases/provider IDs. No similarity
+    # matching or initials are accepted.
+    local_indexes = {"ATP": defaultdict(set), "WTA": defaultdict(set)}
+    for record in historical:
+        tour = str(record.get("tour") or "").upper()
+        if tour not in local_indexes:
+            continue
+        for side in ("a", "b"):
+            name = norm_name(record.get(f"player_{side}_name"))
+            player_id = str(record.get(f"player_{side}_id") or "").strip()
+            if name and player_id:
+                local_indexes[tour][name].add(player_id)
+    aliases = load_aliases()
+    identity_indexes = {
+        tour: merge_identity_indexes(dict(local_indexes[tour]), load_neon_identity_index(connection, tour))
+        for tour in ("ATP", "WTA")
+    }
+
     event_by_id, upcoming, skipped = {}, [], []
     for event in events:
         event_id = str(event["event_id"])
@@ -128,12 +159,21 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         except ValueError as exc:
             skipped.append({"event_id": event_id, "reason": str(exc)})
             continue
-        archive_a, archive_b = event.get("player_a_archive_id"), event.get("player_b_archive_id")
+        tour_for_identity = "WTA" if segment == "WTA" else "ATP"
+        archive_a, method_a = resolve_event_archive_id(
+            event.get("player_a_archive_id"), event.get("player_a_name"),
+            identity_indexes[tour_for_identity], aliases,
+        )
+        archive_b, method_b = resolve_event_archive_id(
+            event.get("player_b_archive_id"), event.get("player_b_name"),
+            identity_indexes[tour_for_identity], aliases,
+        )
         if not archive_a or not archive_b or str(archive_a) == str(archive_b):
             skipped.append({
                 "event_id": event_id,
-                "reason": "missing_or_identical_predyktor_archive_provider_ids",
+                "reason": "unresolved_or_conflicting_archive_identity",
                 "player_a": event.get("player_a_name"), "player_b": event.get("player_b_name"),
+                "player_a_resolution": method_a, "player_b_resolution": method_b,
             })
             continue
         scheduled = event.get("scheduled_at")
@@ -147,7 +187,9 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
 
         model_a, model_b, model_a_is_event_a = orient_model_pair(str(archive_a), str(archive_b))
         event.update({
-            "segment": segment, "model_a_archive_id": model_a,
+            "segment": segment, "player_a_archive_id": archive_a, "player_b_archive_id": archive_b,
+            "player_a_identity_resolution": method_a, "player_b_identity_resolution": method_b,
+            "model_a_archive_id": model_a,
             "model_b_archive_id": model_b, "model_a_is_event_a": model_a_is_event_a,
         })
         event_by_id[event_id] = event
@@ -223,6 +265,8 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
             "model_order_archive_ids": [event["model_a_archive_id"], event["model_b_archive_id"]],
             "event_order_archive_ids": [event["player_a_archive_id"], event["player_b_archive_id"]],
             "model_a_is_event_a": bool(event["model_a_is_event_a"]),
+            "player_a_identity_resolution": event["player_a_identity_resolution"],
+            "player_b_identity_resolution": event["player_b_identity_resolution"],
             "surface_missing": row.get("surface") in (None, ""),
             "temperature": float(artifact["temperature"]),
         }
@@ -253,7 +297,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         "eligible_events": len(upcoming), "predictions": len(predictions),
         "skipped_events": len(skipped), "history_rows": len(historical),
         "feature_report": feature_report, "read_only": True, "database_writes": 0,
-        "identity_policy": "exact predyktor_archive provider ID only; no fuzzy matching",
+        "identity_policy": "trusted predyktor_archive provider ID or exact normalized/full-token archive-name match with unique identity; no fuzzy/initial matching",
         "surface_policy": "use canonical event/metadata surface; otherwise keep missing for median imputation",
         "odds_used": False,
     }
