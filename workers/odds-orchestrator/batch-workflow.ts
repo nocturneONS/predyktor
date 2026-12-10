@@ -1,5 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { batchFailureMessage, failedProviderNames } from "./result-contract";
+import { neon } from "@neondatabase/serverless";
+import { buildOddsCatalogue } from "../public-api/index";
 import { publishOddsSnapshot } from "./snapshot-publisher";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
@@ -21,6 +23,7 @@ interface Env {
   SUPERBET_WORKFLOW: ProviderWorkflowBinding;
   STS_WORKFLOW: ProviderWorkflowBinding;
   BETCLIC_WORKFLOW: ProviderWorkflowBinding;
+  NEON_DATABASE_URL?: string;
   PUBLIC_API_URL: string;
   MATCH_INTELLIGENCE_URL: string;
   PUBLIC_SNAPSHOTS: R2Bucket;
@@ -143,6 +146,56 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     // Never replace a known-good public snapshot with data from a partial provider cycle.
     if (failure) throw new Error(failure);
 
+    // Read the canonical catalogue from Neon after all provider workers finish.
+    // The public API is intentionally an R2-only reader and must never be used as
+    // the source for a new snapshot, otherwise each cycle can republish stale data.
+    const cataloguePayload = await step.do("load-canonical-odds-catalogue-from-neon", {
+      timeout: "2 minutes",
+      retries: { limit: 2, delay: "10 seconds", backoff: "exponential" },
+    }, async () => {
+      if (!this.env.NEON_DATABASE_URL) throw new Error("NEON_DATABASE_URL is not configured on the odds orchestrator");
+      const sql = neon(this.env.NEON_DATABASE_URL);
+      const rows = await sql`
+        SELECT
+          e.id::text AS event_id,
+          e.scheduled_at AS event_start,
+          pa.display_name AS home_player,
+          pb.display_name AS away_player,
+          e.tournament_name,
+          e.competition_label,
+          e.status AS event_status,
+          e.metadata AS event_metadata,
+          ep.provider,
+          COALESCE(m.approved_market_kind, m.market_kind) AS market_kind,
+          m.market_kind AS source_market_kind,
+          m.market_name,
+          m.market_type_name,
+          m.market_type_id,
+          m.specifiers,
+          m.provider_market_id,
+          o.provider_outcome_id,
+          o.outcome_name,
+          o.odds,
+          f.first_update_odds,
+          o.previous_odds,
+          o.display_status,
+          o.updated_at
+        FROM public.tennis_events e
+        JOIN public.tennis_players pa ON pa.id = e.player_a_id
+        JOIN public.tennis_players pb ON pb.id = e.player_b_id
+        JOIN public.tennis_event_provider_ids ep ON ep.event_id = e.id
+        JOIN public.tennis_event_markets m ON m.event_provider_id = ep.id
+        JOIN public.tennis_event_outcomes o ON o.market_id = m.id
+        LEFT JOIN public.tennis_event_odds_first_update f ON f.outcome_id = o.id
+        WHERE e.scheduled_at >= now() - interval '2 days'
+          AND e.scheduled_at <= now() + interval '30 days'
+          AND COALESCE(m.approved_market_kind, m.market_kind) IN ('match_winner', 'total_games', 'total_sets', 'correct_score')
+        ORDER BY e.scheduled_at, ep.provider, m.id, o.id
+      `;
+      const events = buildOddsCatalogue(rows as Array<Record<string, any>>);
+      return { count: events.length, events };
+    });
+
     const snapshot = await step.do("publish-public-snapshot", {
       timeout: "5 minutes",
       retries: { limit: 2, delay: "30 seconds", backoff: "exponential" },
@@ -150,6 +203,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       bucket: this.env.PUBLIC_SNAPSHOTS,
       apiBaseUrl: this.env.PUBLIC_API_URL,
       matchIntelligenceUrl: this.env.MATCH_INTELLIGENCE_URL,
+      cataloguePayload,
       runKey,
     }));
     const completedSummary = { ...summary, snapshot };
