@@ -9,6 +9,8 @@ on:
       - "tests/test_prediction_v2_*.py"
       - ".github/workflows/ml-v2-validation.yml"
       - "requirements.txt"
+      - "requirements-ml-v2.txt"
+      - "src/prediction_v2/train.py"
       - "archiwum/**"
       - "data/archives/**"
   push:
@@ -45,7 +47,7 @@ jobs:
           cache-dependency-path: requirements.txt
       - name: Install dependencies
         run: |
-          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m pip install --disable-pip-version-check -r requirements-ml-v2.txt
           python -m pip install --disable-pip-version-check pytest
       - name: Compile ML v2 modules
         run: python -m compileall -q src/prediction_v2 run_ml_v2_dataset.py
@@ -54,6 +56,9 @@ jobs:
       - name: Build unified dataset
         if: env.NEON_DATABASE_URL != '' && (github.event_name != 'workflow_dispatch' || inputs.build_dataset)
         run: python run_ml_v2_dataset.py
+      - name: Train historical ML v2 candidate models
+        if: env.NEON_DATABASE_URL != '' && (github.event_name != 'workflow_dispatch' || inputs.build_dataset)
+        run: python -m src.prediction_v2.train
       - name: Upload dataset QA artifacts
         if: env.NEON_DATABASE_URL != '' && (github.event_name != 'workflow_dispatch' || inputs.build_dataset)
         uses: actions/upload-artifact@v4
@@ -66,5 +71,6 @@ jobs:
             training/ml_v2/qa_report.json
             training/ml_v2/features.csv
             training/ml_v2/feature_report.json
+            training/ml_v2/models/**
           if-no-files-found: error
           retention-days: 30
