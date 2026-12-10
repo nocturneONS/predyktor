@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experimental read-only ATP results archive exporter for Tennis Data Innovations."""
+"""Experimental ATP TDI archive exporter; bounded, diagnostic and append-safe."""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +17,9 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from src.settlement import TreeParser, descendants, fetch_text, parse_score_sets
+from src.settlement import (
+    TreeParser, classes, descendants, fetch_text, parse_score_sets,
+)
 
 LOG = logging.getLogger("predyktor.atp_tdi_archive")
 TDI_ROOT = "https://results.tennisdata.com"
@@ -34,6 +36,7 @@ MONTHS = {
     "sty": 1, "lut": 2, "kwi": 4, "maj": 5, "cze": 6, "lip": 7,
     "sie": 8, "wrz": 9, "paź": 10, "lis": 11, "gru": 12,
 }
+
 
 def parse_date(text: str) -> date | None:
     m = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", text)
@@ -52,6 +55,7 @@ def parse_date(text: str) -> date | None:
                 pass
     return None
 
+
 def extract_tables(parser: TreeParser) -> list[dict]:
     output = []
     for table in descendants(parser.root, tag="table"):
@@ -65,60 +69,95 @@ def extract_tables(parser: TreeParser) -> list[dict]:
             output.append({"rows": rows})
     return output
 
+
 def parse_detail(html: str, url: str, fetched_at: str) -> dict | None:
     parser = TreeParser()
     parser.feed(html)
     page_text = parser.root.text()
-    completed = re.search(r"Completed on\s+(.+?)(?:\s+at\s+|$)", page_text, re.I)
-    completed_text = completed.group(1) if completed else ""
-    match_date = parse_date(completed_text)
+
+    # Match the selectors already used successfully by PREDYKTOR settlement.
+    completed = next(
+        (node.text() for node in descendants(parser.root, tag="p")
+         if "Completed on" in node.text()), ""
+    )
+    date_match = re.search(
+        r"Completed on\s+(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})", completed, re.I
+    )
+    match_date = None
+    if date_match:
+        try:
+            match_date = datetime.strptime(date_match.group(1), "%d %b %Y").date()
+        except ValueError:
+            pass
+    if match_date is None:
+        match_date = parse_date(completed or page_text)
     if not match_date:
         return None
 
-    title = next((n.text().strip() for n in descendants(parser.root, tag="h1") if n.text().strip()), "")
+    title = next((n.text().strip() for n in descendants(parser.root, tag="h1")
+                  if n.text().strip()), "")
+    location = re.search(r"\bat\s+(.+?)\s+in\s+(.+?),\s*([^,]+)", completed, re.I)
+    tournament = location.group(1).strip() if location else ""
+    city = location.group(2).strip() if location else ""
+    country = location.group(3).strip() if location else ""
+
     players = []
     for node in descendants(parser.root, tag="span"):
-        classes = set((node.attrs.get("class") or "").split())
-        if "truncate" in classes and "text-lg" in classes:
+        cls = classes(node)
+        if "w-full" in cls and "truncate" in cls and "text-lg" in cls:
             name = node.text().strip()
             if name and name not in players:
                 players.append(name)
         if len(players) == 2:
             break
     if len(players) != 2:
-        match = re.match(r"(.+?)\s+vs\s+(.+)$", title, re.I)
-        if match:
-            players = [match.group(1).strip(), match.group(2).strip()]
+        for node in descendants(parser.root, tag="span"):
+            cls = classes(node)
+            if "truncate" in cls and "text-lg" in cls:
+                name = node.text().strip()
+                if name and name not in players:
+                    players.append(name)
+            if len(players) == 2:
+                break
+    if len(players) != 2:
+        fallback = re.match(r"(.+?)\s+vs\s+(.+?)(?:\s+\||$)", title, re.I)
+        if fallback:
+            players = [fallback.group(1).strip(), fallback.group(2).strip()]
     if len(players) != 2:
         return None
 
-    location = re.search(r"\bat\s+(.+?)\s+in\s+(.+?),\s*([^,]+)", completed_text, re.I)
-    tournament = location.group(1).strip() if location else ""
-    city = location.group(2).strip() if location else ""
-    country = location.group(3).strip() if location else ""
+    score_grids = [
+        node for node in descendants(parser.root, tag="div")
+        if "grid" in classes(node) and "gap-0" in classes(node)
+    ]
 
-    grids = [n for n in descendants(parser.root, tag="div")
-             if {"grid", "gap-0"}.issubset(set((n.attrs.get("class") or "").split()))]
     def grid_scores(grid):
         values = []
-        for cell in grid.children:
-            if getattr(cell, "tag", None) != "div":
-                continue
-            span = next((s for s in descendants(cell, tag="span")
-                         if "tabular-nums" in (s.attrs.get("class") or "")), None)
-            if span:
-                found = re.search(r"\b\d{1,2}\b", span.text())
+        cells = [child for child in grid.children if getattr(child, "tag", None) == "div"]
+        for cell in cells:
+            score_span = next(
+                (span for span in descendants(cell, tag="span")
+                 if "text-center" in classes(span) and "tabular-nums" in classes(span)),
+                None
+            )
+            if score_span is None:
+                score_span = next((span for span in descendants(cell, tag="span")
+                                   if "tabular-nums" in classes(span)), None)
+            if score_span:
+                found = re.search(r"\b\d{1,2}\b", score_span.text())
                 if found:
                     values.append(int(found.group(0)))
         return values
-    left = grid_scores(grids[0]) if grids else []
-    right = grid_scores(grids[1]) if len(grids) > 1 else []
+
+    left = grid_scores(score_grids[0]) if score_grids else []
+    right = grid_scores(score_grids[1]) if len(score_grids) > 1 else []
     score = " ".join(f"{a}-{b}" for a, b in zip(left, right))
     set_score = parse_score_sets(score)
     low = page_text.casefold()
-    if re.search(r"\b(cancelled|canceled|postponed|not played)\b", low):
+    status_text = " ".join(n.text() for n in descendants(parser.root, tag="p")).casefold()
+    if re.search(r"\b(cancelled|canceled|postponed|not played)\b", status_text):
         result_type = "cancelled"
-    elif re.search(r"\b(ret|retired|retirement)\b", low) or set_score == (1, 1):
+    elif re.search(r"\b(ret|retired|retirement)\b", status_text) or set_score == (1, 1):
         result_type = "retirement"
     elif re.search(r"\b(w\.?o\.?|walkover|walk-over)\b", low):
         result_type = "walkover"
@@ -136,6 +175,7 @@ def parse_detail(html: str, url: str, fetched_at: str) -> dict | None:
             point_tables.append(table)
         else:
             stats_tables.append(table)
+
     match_id = url.rstrip("/").rsplit("/", 1)[-1]
     code = re.search(r"\|\s*\d{4}#\d+#([A-Z0-9]+)", title)
     return {
@@ -153,48 +193,67 @@ def parse_detail(html: str, url: str, fetched_at: str) -> dict | None:
         "fetched_at": fetched_at,
     }
 
-def discover_urls(target: date) -> list[str]:
+
+def discover_urls(target: date, include_adjacent: bool = True) -> list[str]:
     html = fetch_text(f"{TDI_ROOT}/en", origin=TDI_ROOT)
     parser = TreeParser()
     parser.feed(html)
+    targets = {target}
+    if include_adjacent:
+        targets.update({target - timedelta(days=1), target + timedelta(days=1)})
     urls = set()
     for anchor in descendants(parser.root, tag="a"):
         href = anchor.attrs.get("href") or ""
         if not re.fullmatch(r"/en/results/[0-9a-f-]{36}", href, re.I):
             continue
-        context = anchor.text()
-        parent = anchor.parent
-        for _ in range(4):
-            if parent is None:
-                break
-            context += " " + parent.text()
-            parent = parent.parent
-        if target.isoformat() in context or target.strftime("%d/%m/%Y") in context or parse_date(context) == target:
-            urls.add(urljoin(TDI_ROOT, href))
+        label = anchor.text()
+        # TDI's stable list-row date is in the anchor label, not reliably in
+        # broad parent text. Accept its explicit DD/MM/YYYY representation.
+        date_match = re.search(r"\b(\d{2}/\d{2}/\d{4})\b", label)
+        if date_match:
+            try:
+                row_date = datetime.strptime(date_match.group(1), "%d/%m/%Y").date()
+            except ValueError:
+                continue
+            if row_date in targets:
+                urls.add(urljoin(TDI_ROOT, href))
     return sorted(urls)
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--date", help="Match date YYYY-MM-DD; default is yesterday in Europe/Warsaw")
     ap.add_argument("--output-dir", default=str(ROOT / "data" / "experimental" / "atp-tdi"))
-    ap.add_argument("--delay", type=float, default=0.25)
+    ap.add_argument("--delay", type=float, default=0.1)
+    ap.add_argument("--max-matches", type=int, default=200)
+    ap.add_argument("--include-adjacent", action="store_true",
+                    help="Include TDI list rows dated one day before/after target")
     args = ap.parse_args()
-    target = date.fromisoformat(args.date) if args.date else datetime.now(ZoneInfo("Europe/Warsaw")).date() - timedelta(days=1)
-    urls = discover_urls(target)
+    target = date.fromisoformat(args.date) if args.date else (
+        datetime.now(ZoneInfo("Europe/Warsaw")).date() - timedelta(days=1)
+    )
+    urls = discover_urls(target, include_adjacent=args.include_adjacent)
     LOG.info("TDI discovery: %d candidate match links for %s", len(urls), target)
-    rows, failures = [], 0
+    if len(urls) > args.max_matches:
+        raise RuntimeError(f"Refusing to fetch {len(urls)} matches (limit {args.max_matches})")
+    rows, failures, skipped = [], 0, 0
     fetched_at = datetime.now().astimezone().isoformat()
-    for url in urls:
+    for index, url in enumerate(urls, start=1):
         try:
             row = parse_detail(fetch_text(url, origin=TDI_ROOT), url, fetched_at)
             if row and row["match_date"] == target.isoformat():
                 rows.append(row)
             else:
-                LOG.warning("Skipped unparsed or out-of-date match: %s", url)
+                skipped += 1
+                LOG.warning("Skipped unparsed or out-of-date match (%d/%d): %s", index, len(urls), url)
         except Exception:
             failures += 1
-            LOG.exception("TDI detail failed: %s", url)
+            LOG.exception("TDI detail failed (%d/%d): %s", index, len(urls), url)
+        if index % 10 == 0:
+            LOG.info("TDI progress: %d/%d fetched; %d parsed; %d skipped; %d failures",
+                     index, len(urls), len(rows), skipped, failures)
         time.sleep(max(0.0, args.delay))
+
     rows.sort(key=lambda r: (r["tournament"], r["player_a"], r["player_b"]))
     outdir = Path(args.output_dir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -207,12 +266,15 @@ def main() -> int:
     temporary.replace(output)
     print(json.dumps({
         "date": target.isoformat(), "candidate_urls": len(urls),
-        "exported_matches": len(rows), "failures": failures,
+        "exported_matches": len(rows), "skipped": skipped, "failures": failures,
         "stats_tables": sum(r["stats_json"] != "[]" for r in rows),
         "point_by_point_matches": sum(r["point_by_point_json"] != "[]" for r in rows),
         "output": str(output),
     }, ensure_ascii=False, indent=2))
-    return 0 if rows or not urls else 2
+    # A nonempty day can legitimately contain cancellations/no results, but
+    # zero parsed matches with candidates is a failed data-quality run.
+    return 3 if urls and not rows else 0
+
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
