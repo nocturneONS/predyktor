@@ -44,6 +44,67 @@ class TDIArchiveParserTests(unittest.TestCase):
         row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000002", "now")
         self.assertEqual(row["result_type"], "retirement")
 
+    def test_incomplete_final_set_is_retirement_not_regular(self):
+        html = """
+        <html><body>
+          <p>Completed on 09 Dec 2026 at 14:00 at Sample Open in Warsaw, Poland</p>
+          <h1>Player A vs Player B | 2026#2801#MS012</h1>
+          <span class="w-full truncate text-lg">Player A</span>
+          <span class="w-full truncate text-lg">Player B</span>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">6</span></div><div><span class="text-center tabular-nums">3</span></div></div>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">3</span></div><div><span class="text-center tabular-nums">1</span></div></div>
+        </body></html>
+        """
+        row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000004", "now")
+        self.assertEqual(row["score"], "6-3 3-1")
+        self.assertEqual(row["result_type"], "retirement")
+
+    def test_completed_three_set_match_is_regular(self):
+        html = """
+        <html><body>
+          <p>Completed on 09 Dec 2026 at 14:00 at Sample Open in Warsaw, Poland</p>
+          <h1>Player A vs Player B | 2026#2801#MS012</h1>
+          <span class="w-full truncate text-lg">Player A</span>
+          <span class="w-full truncate text-lg">Player B</span>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">6</span></div><div><span class="text-center tabular-nums">3</span></div><div><span class="text-center tabular-nums">3</span></div></div>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">3</span></div><div><span class="text-center tabular-nums">5</span></div><div><span class="text-center tabular-nums">6</span></div></div>
+        </body></html>
+        """
+        row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000005", "now")
+        self.assertEqual(row["score"], "6-3 3-5 3-6")
+        self.assertEqual(row["result_type"], "regular")
+
+    def test_duration_from_first_and_last_point_times_and_filter_doubles(self):
+        html = """
+        <html><body>
+          <p>Completed on 09 Dec 2026 at 14:00 at Sample Open in Warsaw, Poland</p>
+          <h1>Player A vs Player B | 2026#2801#MS012</h1>
+          <span class="w-full truncate text-lg">Player A</span>
+          <span class="w-full truncate text-lg">Player B</span>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">6</span></div><div><span class="text-center tabular-nums">3</span></div></div>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">4</span></div><div><span class="text-center tabular-nums">6</span></div></div>
+          <table>
+            <tr><th>#</th><th>Winner</th><th>Serve</th><th>Outcome</th><th>Last Shot Type</th><th>Rally Length</th><th>Time</th></tr>
+            <tr><td>1</td><td>Player A</td><td>1st Serve</td><td>Winner</td><td>Forehand</td><td>3</td><td>3:00:00 PM</td></tr>
+            <tr><td>2</td><td>Player B</td><td>1st Serve</td><td>Error Out</td><td>Backhand</td><td>2</td><td>4:15:30 PM</td></tr>
+          </table>
+          <table>
+            <tr><th>#</th><th>Winner</th><th>Serve</th><th>Outcome</th><th>Last Shot Type</th><th>Rally Length</th><th>Time</th></tr>
+            <tr><td>1</td><td>Other Player</td><td>1st Serve</td><td>Winner</td><td>Forehand</td><td>3</td><td>4:16:00 PM</td></tr>
+          </table>
+        </body></html>
+        """
+        row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000006", "now")
+        self.assertEqual(row["duration_minutes"], "75.50")
+        self.assertEqual(row["point_by_point_json"].count('"rows"'), 1)
+
+    def test_csv_schema_drops_unwanted_source_and_fetch_columns(self):
+        from scripts.archive_atp_results_tdi import FIELDS
+        self.assertNotIn("source", FIELDS)
+        self.assertNotIn("source_match_id", FIELDS)
+        self.assertNotIn("source_url", FIELDS)
+        self.assertNotIn("fetched_at", FIELDS)
+
     def test_diagnostic_reason_when_players_missing(self):
         html = "<html><body><p>Completed on 09 Dec 2026</p></body></html>"
         row, reason = parse_detail_diagnostic(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000003", "now")
