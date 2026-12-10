@@ -8,6 +8,7 @@ interface Env {
   SUPABASE_PUBLISHABLE_KEY?: string;
   ALLOWED_ORIGINS?: string;
   PUBLIC_API_URL?: string;
+  MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_API?: Fetcher;
   PUBLIC_SNAPSHOTS?: R2Bucket;
 }
@@ -227,6 +228,7 @@ export default {
         const snapshot = await publishOddsSnapshot({
           bucket: env.PUBLIC_SNAPSHOTS,
           apiBaseUrl: env.PUBLIC_API_URL ?? "https://predyktor-public-api.psz3ola4.workers.dev",
+          matchIntelligenceUrl: env.MATCH_INTELLIGENCE_URL ?? "https://nocturneons.github.io/predyktor-www/data/match-intelligence.json",
           fetcher: snapshotFetcher,
           runKey,
         });
