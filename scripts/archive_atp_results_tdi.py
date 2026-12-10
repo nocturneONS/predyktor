@@ -443,7 +443,8 @@ def extract_summary_stats(html: str) -> dict:
             continue
         seen_raw_labels.add(raw_label)
         label = SUMMARY_LABEL_ALIASES.get(raw_label, raw_label)
-        left, right = values        result[label] = {
+        left, right = values
+        result[label] = {
             "player_a": left[0],
             "player_b": right[0],
             "unit": left[1] if left[1] == right[1] else None,
