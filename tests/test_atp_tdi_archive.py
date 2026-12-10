@@ -134,6 +134,31 @@ class TDIArchiveParserTests(unittest.TestCase):
         self.assertEqual(row["point_by_point_json"].count('"rows"'), 1)
 
 
+    def test_duration_uses_all_points_from_next_flight_payload(self):
+        import json
+        from scripts.archive_atp_results_tdi import _duration_from_flight_points
+        flight = json.dumps({
+            "details": [
+                [{"id": "first-point", "time": "2026-12-09T04:37:59+00:00",
+                  "setNumber": 1, "gameNumber": 1, "pointNumber": 1}],
+                [{"id": "last-point", "time": "2026-12-09T06:35:22+00:00",
+                  "setNumber": 3, "gameNumber": 9, "pointNumber": 7}],
+            ]
+        })
+        html = f"""
+        <html><body>
+          <p>Completed on 09 Dec 2026 at 14:00 at Sample Open in Warsaw, Poland</p>
+          <h1>Player A vs Player B</h1>
+          <span class="w-full truncate text-lg">Player A</span>
+          <span class="w-full truncate text-lg">Player B</span>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">6</span></div></div>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">4</span></div></div>
+          <script>self.__next_f.push([1,{json.dumps(flight)}])</script>
+        </body></html>
+        """
+        self.assertEqual(_duration_from_flight_points(html), "117.23")
+        row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000009", "now")
+        self.assertEqual(row["duration"], "117.23")
     def test_rejects_doubles_when_team_names_use_slash(self):
         html = """
         <html><body>
