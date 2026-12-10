@@ -65,7 +65,7 @@ jobs:
         run: python -m src.prediction_v2.train
       - name: Save immutable v1/v2 predictions and confirmed settlements
         if: steps.schema.outputs.ready == 'true'
-        run: python -m src.prediction_v2.monitoring --max-days 7
+        run: python -m src.prediction_v2.monitoring --max-days 1
       - name: Upload monitoring report and model QA
         if: always()
         uses: actions/upload-artifact@v4
