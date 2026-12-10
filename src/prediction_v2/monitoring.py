@@ -398,10 +398,13 @@ def persist_monitoring_snapshots(
 def run_monitoring(connection: Any, artifact_dir: str | Path, output_dir: str | Path,
                    max_days: int = 2, run_id: str = "manual") -> dict[str, Any]:
     with connection.cursor() as cur:
-        cur.execute("SELECT to_regclass('public.ml_v2_model_registry') AS registry")
+        cur.execute("""
+            SELECT to_regclass('public.ml_v2_model_registry') IS NOT NULL
+               AND to_regclass('public.v_ml_v2_daily_comparison') IS NOT NULL AS ready
+        """)
         row = cur.fetchone()
-        registry = row["registry"] if isinstance(row, dict) else row[0]
-    if not registry:
+        ready = row["ready"] if isinstance(row, dict) else row[0]
+    if not ready:
         return {"status": "monitoring_schema_not_applied", "database_writes": 0}
     connection.commit()  # close the schema-probe transaction before inference's READ ONLY transaction
     report = run_dry_run(connection, artifact_dir, output_dir, max_days=max_days)
