@@ -408,19 +408,21 @@ def main() -> int:
             try:
                 official[tour] = fetch_tdi_results_for_date(target_date, tour, rows, provider_aliases)
             except Exception as exc:
-                LOG.warning("TDI source unavailable for %s: %s; trying ATP archive", tour, exc)
-                try:
-                    official[tour] = fetch_atp_results_for_date(target_date, tour, rows)
-                except Exception as fallback_exc:
+                LOG.warning("TDI source unavailable for %s: %s", tour, exc)
+                source_errors[tour] = str(exc)
+            # TDI may have partial coverage. Always query ATP once for the date,
+            # then merge both feeds; per-event matching below chooses only a unique fixture.
+            try:
+                atp_rows = fetch_atp_results_for_date(target_date, tour, rows)
+                existing_ids = {item.get("source_match_id") for item in official.get(tour, [])}
+                official[tour] = official.get(tour, []) + [
+                    item for item in atp_rows if item.get("source_match_id") not in existing_ids
+                ]
+                source_errors.pop(tour, None)
+            except Exception as fallback_exc:
+                if not official.get(tour):
                     source_errors[tour] = str(fallback_exc)
-                    LOG.exception("%s official result sources unavailable", tour)
-            if not official.get(tour):
-                LOG.warning("TDI returned no final results for %s; trying ATP archive", tour)
-                try:
-                    official[tour] = fetch_atp_results_for_date(target_date, tour, rows)
-                except Exception as fallback_exc:
-                    source_errors[tour] = str(fallback_exc)
-                    LOG.exception("%s ATP archive fallback unavailable", tour)
+                LOG.warning("%s ATP complementary fallback unavailable: %s", tour, fallback_exc)
 
         metrics = {
             "date": target_date.isoformat(),
