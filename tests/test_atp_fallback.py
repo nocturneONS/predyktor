@@ -83,6 +83,13 @@ class ATPFallbackArchiveTests(unittest.TestCase):
             self.assertEqual(row["source_provider"], "ATP")
             self.assertEqual(row["winner"], "Ben Jones")
             self.assertEqual(row["tour"], "Challenger")
+            with patch("scripts.archive_atp_fallback._events_for_date", return_value=[self.event()]), \
+                 patch("scripts.archive_atp_fallback._tdi_aliases", return_value={"player": {}, "tournament": {}, "city": {}}), \
+                 patch("scripts.archive_atp_fallback.fetch_atp_results_for_date") as second_atp:
+                second = export_fallback(date(2026, 12, 9), output_dir)
+            second_atp.assert_not_called()
+            self.assertEqual(second["existing_fallback_matches"], 1)
+            self.assertEqual(second["fallback_rows_added"], 0)
 
 
 if __name__ == "__main__":
