@@ -35,7 +35,7 @@ jobs:
         run: python -m compileall -q src scripts
       - name: Export ATP results from TDI
         env:
-          MATCH_DATE: \${{ inputs.match_date }}
+          MATCH_DATE: ${{ inputs.match_date }}
         run: |
           if [ -n "$MATCH_DATE" ]; then
             python scripts/archive_atp_results_tdi.py --date "$MATCH_DATE"
