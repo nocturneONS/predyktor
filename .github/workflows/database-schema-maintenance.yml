@@ -39,6 +39,7 @@ jobs:
               migrations = [
                   Path("db/migrations/20261209_user_coupons.sql"),
                   Path("migrations/20261209_user_coupons_api_permissions.sql"),
+                  Path("db/migrations/20261210_ml_v2_monitoring.sql"),
               ]
               for path in migrations:
                   cursor.execute(path.read_text(encoding="utf-8"))

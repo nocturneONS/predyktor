@@ -317,6 +317,64 @@ export default {
         return json(request, env, { overview: rows[0] });
       }
 
+      if (url.pathname === "/admin/model-monitoring" && request.method === "GET") {
+        const requestedSegment = String(url.searchParams.get("segment") ?? "ALL").toUpperCase();
+        if (!["ALL", "ATP", "CHALLENGER", "WTA"].includes(requestedSegment)) {
+          return errorResponse(request, env, 400, "invalid_monitoring_segment", "Segment must be ALL, ATP, CHALLENGER or WTA");
+        }
+        const readiness = await sql`
+          SELECT to_regclass('public.ml_v2_predictions') IS NOT NULL AS predictions_ready,
+                 to_regclass('public.v_ml_v2_daily_comparison') IS NOT NULL AS daily_view_ready
+        `;
+        if (!readiness[0]?.predictions_ready || !readiness[0]?.daily_view_ready) {
+          return json(request, env, {
+            ready: false,
+            status: "monitoring_schema_not_applied",
+            daily: [],
+            summary: [],
+            message: "Monitoring schema is not installed yet. No production data was changed.",
+          });
+        }
+        const daily = requestedSegment === "ALL"
+          ? await sql`
+              SELECT match_date::text, segment, model_family, match_count,
+                     log_loss, brier_score, accuracy_50pct
+              FROM public.v_ml_v2_daily_comparison
+              WHERE match_date >= (now() AT TIME ZONE 'Europe/Warsaw')::date - 90
+              ORDER BY match_date, segment, model_family
+            `
+          : await sql`
+              SELECT match_date::text, segment, model_family, match_count,
+                     log_loss, brier_score, accuracy_50pct
+              FROM public.v_ml_v2_daily_comparison
+              WHERE segment = ${requestedSegment}
+                AND match_date >= (now() AT TIME ZONE 'Europe/Warsaw')::date - 90
+              ORDER BY match_date, model_family
+            `;
+        const summary = ["ml_v1", "ml_v2"].map((family) => {
+          const values = daily.filter((row: any) => row.model_family === family);
+          const matches = values.reduce((sum: number, row: any) => sum + Number(row.match_count || 0), 0);
+          const weighted = (key: string) => matches
+            ? values.reduce((sum: number, row: any) => sum + Number(row[key] || 0) * Number(row.match_count || 0), 0) / matches
+            : null;
+          return {
+            model_family: family,
+            paired_matches: matches,
+            log_loss: weighted("log_loss"),
+            brier_score: weighted("brier_score"),
+            accuracy_50pct: weighted("accuracy_50pct"),
+          };
+        });
+        return json(request, env, {
+          ready: true,
+          status: daily.length ? "available" : "waiting_for_settlements",
+          segment: requestedSegment,
+          daily,
+          summary,
+          comparison_policy: "Only events with both ML v1 and ML v2 predictions made within 12 hours of each other and the same confirmed regular-match result are included.",
+        });
+      }
+
       if (url.pathname === "/admin/strategy-picks" && request.method === "GET") {
         const picks = await sql`
           SELECT sp.id,sp.prediction_id,sp.pick_type,sp.selection_side,sp.selection,
