@@ -2,7 +2,7 @@ name: Annual results archive tests
 
 on:
   push:
-    branches: [feat/annual-results-archive-pipeline]
+    branches: [feat/annual-results-archive-pipeline, feat/atp-results-archive-v1]
     paths:
       - "src/pipeline.py"
       - "scripts/archive_atp_results_tdi.py"
