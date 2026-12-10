@@ -51,3 +51,43 @@ def test_surface_is_read_from_nested_metadata_and_normalized():
 def test_conflicting_surface_metadata_is_left_missing():
     event = {"surface": None, "metadata": {"surface": "Clay"}, "provider_payloads": [{"court_surface": "Grass"}]}
     assert _surface(event) is None
+
+
+
+def test_surface_falls_back_to_exact_tournament_archive_history():
+    historical = [
+        {"tour": "ATP", "competition_level": "CHALLENGER",
+         "tournament_name": "Tenerife Challenger", "surface": "Hard"},
+        {"tour": "ATP", "competition_level": "CHALLENGER",
+         "tournament_name": "Tenerife Challenger", "surface": "Hard"},
+        {"tour": "ATP", "competition_level": "ATP_TOUR",
+         "tournament_name": "Tenerife Challenger", "surface": "Clay"},
+    ]
+    event = {
+        "surface": None, "tournament_name": "Tenerife Challenger",
+        "competition_label": "ATP Challenger",
+    }
+    assert _surface(event, historical) == "Hard"
+
+
+def test_surface_archive_lookup_keeps_conflicting_tournament_history_missing():
+    historical = [
+        {"competition_level": "CHALLENGER", "tournament_name": "Example Challenger", "surface": "Hard"},
+        {"competition_level": "CHALLENGER", "tournament_name": "Example Challenger", "surface": "Clay"},
+    ]
+    event = {
+        "surface": None, "tournament_name": "Example Challenger",
+        "competition_label": "Challenger",
+    }
+    assert _surface(event, historical) is None
+
+
+def test_surface_archive_lookup_requires_exact_tournament_name():
+    historical = [
+        {"competition_level": "CHALLENGER", "tournament_name": "Example Challenger", "surface": "Hard"},
+    ]
+    event = {
+        "surface": None, "tournament_name": "Example Challenger Finals",
+        "competition_label": "Challenger",
+    }
+    assert _surface(event, historical) is None
