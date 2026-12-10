@@ -28,7 +28,7 @@ def load_neon_identity_index(connection: Any, tour: str) -> dict[str, set[str]]:
         raise ValueError(f"Unsupported tour: {tour!r}")
 
     sql = """
-        SELECT DISTINCT x.normalized_name, x.provider_player_id, x.provider
+        SELECT DISTINCT x.normalized_name, pi.provider_player_id, pi.provider
         FROM (
             SELECT a.player_id, a.normalized_alias AS normalized_name
               FROM public.tennis_player_aliases a
