@@ -1,0 +1,328 @@
+"""Precomputed match intelligence for the public PREDYKTOR dashboard.
+
+All calculations run in the private pipeline. The browser only consumes the
+resulting match-intelligence.json snapshot.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import re
+import unicodedata
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ARCHIVE = ROOT / "archiwum"
+RANKINGS = ROOT / "data" / "rankings"
+
+
+def normalize_name(value: object) -> str:
+    raw = unicodedata.normalize("NFKD", str(value or ""))
+    raw = "".join(ch for ch in raw if not unicodedata.combining(ch)).casefold()
+    raw = raw.translate(str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ß": "ss", "æ": "ae", "œ": "oe"}))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", raw).split())
+
+
+def name_keys(value: object) -> set[str]:
+    normalized = normalize_name(value)
+    if not normalized:
+        return set()
+    tokens = normalized.split()
+    keys = {normalized}
+    if len(tokens) > 1:
+        keys.add(" ".join(sorted(tokens)))
+    return keys
+
+
+def parse_day(value: object) -> date | None:
+    raw = str(value or "").strip()
+    for fmt in ("%Y%m%d", "%Y-%m-%d", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(raw[:10], fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def number(value: object) -> float | None:
+    try:
+        raw = str(value or "").strip()
+        if not raw:
+            return None
+        result = float(raw)
+        return result if result >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _csv_paths(tour: str):
+    folders = ("ATP", "Challanger", "Qualify") if tour == "ATP" else ("WTA",)
+    for folder in folders:
+        directory = ARCHIVE / folder
+        if directory.exists():
+            for path in sorted(directory.glob("*.csv")):
+                yield path, folder
+
+
+def load_matches(tour: str) -> list[dict]:
+    """Load completed archive matches, deduplicating cross-folder copies."""
+    rows: dict[tuple, dict] = {}
+    priority = {"ATP": 0, "WTA": 0, "Qualify": 1, "Challanger": 2}
+    for path, folder in _csv_paths(tour):
+        try:
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                for raw in csv.DictReader(handle):
+                    day = parse_day(raw.get("tourney_date") or raw.get("match_date"))
+                    winner = str(raw.get("winner_id") or "").strip()
+                    loser = str(raw.get("loser_id") or "").strip()
+                    if not day or not winner or not loser or winner == loser:
+                        continue
+                    score = " ".join(str(raw.get("score") or "").split())
+                    key = (day, tuple(sorted((winner, loser))), score)
+                    item = dict(raw)
+                    item.update(
+                        _day=day,
+                        _winner_id=winner,
+                        _loser_id=loser,
+                        _winner_name=str(raw.get("winner_name") or "").strip(),
+                        _loser_name=str(raw.get("loser_name") or "").strip(),
+                        _folder=folder,
+                        _source=path.name,
+                    )
+                    previous = rows.get(key)
+                    if previous is None or priority.get(folder, 99) < priority.get(previous["_folder"], 99):
+                        rows[key] = item
+        except (OSError, UnicodeError, csv.Error):
+            continue
+    return sorted(rows.values(), key=lambda row: (row["_day"], row["_source"]))
+
+
+def _rank_index(tour: str) -> tuple[dict[str, dict], str | None]:
+    path = RANKINGS / tour.lower() / "latest.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, None
+    result: dict[str, dict] = {}
+    for player in payload.get("players", []):
+        for key in name_keys(player.get("name")):
+            result[key] = {
+                "rank": player.get("rank"),
+                "points": player.get("points"),
+                "ranking_date": player.get("ranking_date") or payload.get("ranking_date"),
+            }
+    return result, payload.get("ranking_date")
+
+
+def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
+    own = []
+    for match in matches:
+        if match["_day"] >= before:
+            continue
+        if match["_winner_id"] == player_id:
+            side = "w"
+        elif match["_loser_id"] == player_id:
+            side = "l"
+        else:
+            continue
+        own.append((match, side))
+
+    def within(days: int):
+        cutoff = before - timedelta(days=days)
+        return [(match, side) for match, side in own if cutoff <= match["_day"] < before]
+
+    def court_minutes(items):
+        values = [number(match.get("minutes")) for match, _ in items]
+        values = [value for value in values if value is not None]
+        return round(sum(values), 1) if values else None
+
+    month = within(30)
+    first_in = first_won = second_won = service_points = 0.0
+    serve_rows = 0
+    for match, side in month:
+        svpt = number(match.get(f"{side}_svpt"))
+        first = number(match.get(f"{side}_1stIn"))
+        first_w = number(match.get(f"{side}_1stWon"))
+        second_w = number(match.get(f"{side}_2ndWon"))
+        if svpt is None or first is None or first_w is None or second_w is None:
+            continue
+        if first > svpt:
+            continue
+        service_points += svpt
+        first_in += first
+        first_won += first_w
+        second_won += second_w
+        serve_rows += 1
+    second_attempts = service_points - first_in
+
+    def pct(numerator: float, denominator: float):
+        return round(numerator / denominator * 100, 1) if denominator > 0 else None
+
+    return {
+        "court_minutes_7d": court_minutes(within(7)),
+        "court_minutes_30d": court_minutes(month),
+        "matches_7d": len(within(7)),
+        "matches_30d": len(month),
+        "serve_sample_matches_30d": serve_rows,
+        "first_serve_in_pct_30d": pct(first_in, service_points),
+        "first_serve_points_won_pct_30d": pct(first_won, first_in),
+        "second_serve_points_won_pct_30d": pct(second_won, second_attempts),
+    }
+
+
+def _match_summary(match: dict, player_id: str) -> dict:
+    won = match["_winner_id"] == player_id
+    opponent = match["_loser_name"] if won else match["_winner_name"]
+    return {
+        "date": match["_day"].isoformat(),
+        "opponent": opponent or None,
+        "result": "W" if won else "L",
+        "score": match.get("score") or None,
+        "tournament": match.get("tourney_name") or None,
+        "surface": match.get("surface") or None,
+    }
+
+
+def _ranking_for_player(rank_index: dict[str, dict], name: str) -> dict:
+    for key in name_keys(name):
+        if key in rank_index:
+            return rank_index[key]
+    return {"rank": None, "points": None, "ranking_date": None}
+
+
+def build_match_intelligence(
+    conn,
+    archive_player_ids: dict[str, dict[str, str]],
+) -> dict:
+    """Build per-fixture H2H, player form and recent performance JSON."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
+                   e.competition_label, e.surface,
+                   pa.id::text AS player_a_id, pa.display_name AS player_a,
+                   pb.id::text AS player_b_id, pb.display_name AS player_b,
+                   COALESCE((
+                     SELECT array_agg(DISTINCT a.alias)
+                     FROM tennis_player_aliases a
+                     WHERE a.player_id=pa.id AND a.status='confirmed'
+                   ), ARRAY[]::text[]) AS player_a_aliases,
+                   COALESCE((
+                     SELECT array_agg(DISTINCT a.alias)
+                     FROM tennis_player_aliases a
+                     WHERE a.player_id=pb.id AND a.status='confirmed'
+                   ), ARRAY[]::text[]) AS player_b_aliases
+            FROM tennis_events e
+            JOIN tennis_players pa ON pa.id=e.player_a_id
+            JOIN tennis_players pb ON pb.id=e.player_b_id
+            WHERE e.scheduled_at >= now()
+              AND COALESCE(lower(e.status),'scheduled') IN ('scheduled','upcoming','not_started','prematch')
+            ORDER BY e.scheduled_at
+            """
+        )
+        events = cur.fetchall()
+
+    atp_matches = load_matches("ATP")
+    wta_matches = load_matches("WTA")
+    atp_ranks, atp_rank_date = _rank_index("ATP")
+    wta_ranks, wta_rank_date = _rank_index("WTA")
+    output: dict[str, dict] = {}
+
+    for event in events:
+        label = f"{event.get('competition_label') or ''} {event.get('tournament_name') or ''}".casefold()
+        tour = "WTA" if "wta" in label else "ATP"
+        matches = wta_matches if tour == "WTA" else atp_matches
+        rank_index = wta_ranks if tour == "WTA" else atp_ranks
+        ranking_date = wta_rank_date if tour == "WTA" else atp_rank_date
+        id_map = archive_player_ids.get(tour, {})
+        player_a_id = id_map.get(str(event["player_a_id"]))
+        player_b_id = id_map.get(str(event["player_b_id"]))
+        try:
+            match_day = event["scheduled_at"].date()
+        except AttributeError:
+            match_day = datetime.fromisoformat(str(event["scheduled_at"]).replace("Z", "+00:00")).date()
+
+        if not player_a_id or not player_b_id:
+            output[str(event["event_id"])] = {
+                "tour": tour,
+                "ranking_date": ranking_date,
+                "head_to_head": {"player_a_wins": None, "player_b_wins": None, "matches": [], "available": False},
+                "players": {
+                    "a": {"name": event["player_a"], "ranking": _ranking_for_player(rank_index, event["player_a"]),
+                          "stats": None, "form": []},
+                    "b": {"name": event["player_b"], "ranking": _ranking_for_player(rank_index, event["player_b"]),
+                          "stats": None, "form": []},
+                },
+            }
+            continue
+
+        pair = [
+            match for match in matches
+            if match["_day"] < match_day
+            and {match["_winner_id"], match["_loser_id"]} == {player_a_id, player_b_id}
+        ]
+        pair.sort(key=lambda row: row["_day"], reverse=True)
+        a_wins = sum(match["_winner_id"] == player_a_id for match in pair)
+        b_wins = len(pair) - a_wins
+        h2h_rows = []
+        for match in pair:
+            winner_id = match["_winner_id"]
+            h2h_rows.append({
+                **_match_summary(match, player_a_id),
+                "winner": match["_winner_name"] if winner_id == player_a_id else match["_loser_name"],
+                "player_a_won": winner_id == player_a_id,
+            })
+
+        def player_payload(canonical_id: str, archive_id: str, name: str, aliases) -> dict:
+            history = [
+                match for match in matches
+                if match["_day"] < match_day
+                and archive_id in (match["_winner_id"], match["_loser_id"])
+            ]
+            history.sort(key=lambda row: row["_day"], reverse=True)
+            form = [_match_summary(match, archive_id) for match in history[:5]]
+            # Use canonical display names and confirmed aliases for the ranking lookup.
+            ranking = _ranking_for_player(rank_index, name)
+            if ranking.get("rank") is None:
+                for alias in aliases or []:
+                    ranking = _ranking_for_player(rank_index, alias)
+                    if ranking.get("rank") is not None:
+                        break
+            return {
+                "name": name,
+                "ranking": ranking,
+                "stats": _player_stats(matches, archive_id, match_day),
+                "form": form,
+            }
+
+        output[str(event["event_id"])] = {
+            "tour": tour,
+            "ranking_date": ranking_date,
+            "head_to_head": {
+                "player_a_wins": a_wins,
+                "player_b_wins": b_wins,
+                "total_matches": len(pair),
+                "available": bool(pair),
+                "matches": h2h_rows,
+            },
+            "players": {
+                "a": player_payload(str(event["player_a_id"]), player_a_id, event["player_a"], event.get("player_a_aliases")),
+                "b": player_payload(str(event["player_b_id"]), player_b_id, event["player_b"], event.get("player_b_aliases")),
+            },
+        }
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "count": len(output),
+        "events": output,
+        "sources": {
+            "match_history": "ATP/WTA/Challenger/Qualifying CSV archives",
+            "ranking_atp_date": atp_rank_date,
+            "ranking_wta_date": wta_rank_date,
+            "serve_statistics_window_days": 30,
+            "court_time_windows_days": [7, 30],
+        },
+    }
