@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - scripts/settle_event_results.py
+      - src/settlement.py
       - .github/workflows/settle-event-results.yml
   workflow_dispatch:
     inputs:
