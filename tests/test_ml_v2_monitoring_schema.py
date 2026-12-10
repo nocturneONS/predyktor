@@ -31,6 +31,8 @@ def test_settlement_metrics_exclude_non_regular_results():
     assert "v_ml_v2_weekly_metrics" in MIGRATION
     assert "v_ml_v2_daily_comparison" in MIGRATION
     assert "HAVING count(DISTINCT model_family) = 2" in MIGRATION
+    assert "max(predicted_at) - min(predicted_at) <= interval '12 hours'" in MIGRATION
+    assert "CHECK (predicted_at < scheduled_at)" in MIGRATION
 
 
 def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
@@ -55,3 +57,4 @@ def test_daily_monitoring_is_explicitly_gated_and_checks_schema_first():
     assert "PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES: \"true\"" in MONITORING_WORKFLOW
     assert "Check that the monitoring migration is installed" in MONITORING_WORKFLOW
     assert "if: steps.schema.outputs.ready == 'true'" in MONITORING_WORKFLOW
+    assert "--max-days 2" in MONITORING_WORKFLOW
