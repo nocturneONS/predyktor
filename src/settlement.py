@@ -570,24 +570,25 @@ def fetch_atp_results(predictions: list[dict], tour: str) -> list[dict]:
                 continue
             candidates.append(card)
 
-        # Active events may not appear in Results Archive until the tournament
-        # has ended. Query ATP's official current-scores hub as a second source
-        # of event-specific /scores/current/<slug>/<id>/results pages.
-        if not candidates:
-            if year not in current_event_cache:
-                try:
-                    hub_url = f"{ATP_ROOT}/en/scores/current"
-                    hub_html = fetch_text(hub_url)
-                    current_event_cache[year] = parse_atp_current_event_cards(hub_html, year)
-                except SourceUnavailable as exc:
-                    LOG.info("ATP current scores hub unavailable for %s: %s", tour, exc)
-                    current_event_cache[year] = []
-            for card in current_event_cache[year]:
-                start, end = card.get("date_start"), card.get("date_end")
-                if start and end and not (start - timedelta(days=1) <= match_date <= end + timedelta(days=1)):
-                    continue
-                if tournament_name_matches(str(prediction.get("tourney_name") or ""), card["text"], card.get("slug")):
-                    candidates.append(card)
+        # Always merge the current-scores hub with the archive. During an
+        # ongoing tournament the archive can already expose a matching event
+        # card but its results page is stale/incomplete; using the hub only as
+        # a fallback silently suppresses the current official results.
+        if year not in current_event_cache:
+            try:
+                hub_url = f"{ATP_ROOT}/en/scores/current"
+                hub_html = fetch_text(hub_url)
+                current_event_cache[year] = parse_atp_current_event_cards(hub_html, year)
+            except SourceUnavailable as exc:
+                LOG.info("ATP current scores hub unavailable for %s: %s", tour, exc)
+                current_event_cache[year] = []
+        for card in current_event_cache[year]:
+            start, end = card.get("date_start"), card.get("date_end")
+            if start and end and not (start - timedelta(days=1) <= match_date <= end + timedelta(days=1)):
+                continue
+            if tournament_name_matches(str(prediction.get("tourney_name") or ""), card["text"], card.get("slug")):
+                candidates.append(card)
+        candidates = list({card["url"]: card for card in candidates}.values())
 
         # If a localized label still cannot be mapped, keep the conservative
         # small same-week fallback; exact player-pair/date matching follows.
