@@ -436,3 +436,30 @@ class ATPArchiveEnrichmentTests(unittest.TestCase):
         for column in ("winner_odds", "loser_odds", "winner_mto", "loser_mto"):
             self.assertIn(column, FIELDS)
 
+    def test_reversed_tdi_player_order_keeps_winner_and_loser_odds_correct(self):
+        from scripts.archive_atp_results_tdi import enrich_archive_rows
+        match_day = date(2026, 12, 9)
+        rows = [{
+            "match_date": match_day.isoformat(),
+            "tournament": "La Paz Open",
+            "player_a": "F.De Dios",
+            "player_b": "N.Jarry",
+            "winner": "F.De Dios",
+        }]
+        db_rows = [
+            {"event_id": "event-reversed", "event_date": match_day,
+             "tournament_name": "La Paz Challenger", "player_a": "Jarry Nicolas",
+             "player_b": "Felipe De Dios", "provider": "sts", "market_id": "market-reversed",
+             "market_type_id": "259", "approved_market_kind": "match_winner",
+             "outcome_name": "Jarry Nicolas", "approved_selection": True,
+             "display_status": "1", "first_odds": 1.75},
+            {"event_id": "event-reversed", "event_date": match_day,
+             "tournament_name": "La Paz Challenger", "player_a": "Jarry Nicolas",
+             "player_b": "Felipe De Dios", "provider": "sts", "market_id": "market-reversed",
+             "market_type_id": "259", "approved_market_kind": "match_winner",
+             "outcome_name": "Felipe De Dios", "approved_selection": True,
+             "display_status": "1", "first_odds": 2.10},
+        ]
+        enrich_archive_rows(rows, db_rows, None)
+        self.assertEqual(rows[0]["winner_odds"], 2.10)
+        self.assertEqual(rows[0]["loser_odds"], 1.75)
