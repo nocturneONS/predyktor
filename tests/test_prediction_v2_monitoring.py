@@ -91,7 +91,7 @@ def test_model_forecasts_are_comparable_only_within_12_hours_before_start():
         start,
     )
     assert not forecasts_comparable(
-        datetime(2026, 12, 11, 18, tzinfo=timezone.utc),
+        datetime(2026, 12, 11, 16, tzinfo=timezone.utc),
         datetime(2026, 12, 12, 5, tzinfo=timezone.utc),
         start,
     )
