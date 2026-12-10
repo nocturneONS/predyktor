@@ -539,9 +539,10 @@ def _resolve_neon_event(row: dict, db_rows: list[dict]) -> dict | None:
             player_names_match(row.get("player_a"), item.get("player_b"))
             and player_names_match(row.get("player_b"), item.get("player_a"))
         )
-        if same_order or reverse_order:
+        if same_order != reverse_order:
             events[event_id] = {
                 "event_id": event_id,
+                "tdi_player_a_side": "A" if same_order else "B",
                 "event_date": event_day,
                 "player_a": item.get("player_a"),
                 "player_b": item.get("player_b"),
@@ -812,8 +813,13 @@ def enrich_archive_rows(
             odds = _select_first_bookmaker_pair(event)
             side = _winner_side(row)
             if odds and side:
-                row["winner_odds"] = odds["odds_a"] if side == "A" else odds["odds_b"]
-                row["loser_odds"] = odds["odds_b"] if side == "A" else odds["odds_a"]
+                # The TDI A/B order can be reversed relative to Neon canonical A/B.
+                canonical_winner_side = (
+                    side if event["tdi_player_a_side"] == "A"
+                    else ("B" if side == "A" else "A")
+                )
+                row["winner_odds"] = odds["odds_a"] if canonical_winner_side == "A" else odds["odds_b"]
+                row["loser_odds"] = odds["odds_b"] if canonical_winner_side == "A" else odds["odds_a"]
                 stats["odds_pairs"] += 1
         side = _winner_side(row)
         if mto_entries is not None and side:
