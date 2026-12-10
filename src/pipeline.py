@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 
 from src.strategy_ledger import export_strategy_data
 from src.neon_events import create_predictions_from_neondb
+from src.match_intelligence import build_match_intelligence
 from src.settlement import settle_predictions
 from src.user_coupons import settle_user_coupons
 from src.results_archive import load_mto_alerts, load_official_results, mark_finished_events_from_archive
@@ -537,9 +538,13 @@ def ensure_schema(conn) -> None:
             cur.execute(statement)
 
 
-def create_predictions(conn, indexes: dict[str, dict[str, set[str]]]) -> dict:
+def create_predictions(
+    conn,
+    indexes: dict[str, dict[str, set[str]]],
+    canonical_archive_ids: dict[str, dict[str, str]] | None = None,
+) -> dict:
     """Create one prediction per canonical NeonDB event using immutable first odds."""
-    canonical_archive_ids = build_canonical_archive_player_index(conn, indexes)
+    canonical_archive_ids = canonical_archive_ids or build_canonical_archive_player_index(conn, indexes)
     return create_predictions_from_neondb(
         conn,
         indexes,
@@ -838,8 +843,13 @@ def build_match_intelligence(rows: list[dict]) -> dict:
     }
 
 
-def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
+def export_website_data(
+    conn,
+    mto_alerts: dict[str, int] | None = None,
+    match_intelligence: dict | None = None,
+) -> dict:
     mto_alerts = mto_alerts or {}
+    match_intelligence = match_intelligence or {"generated_at": utc_now().isoformat(), "count": 0, "events": {}}
     mto_by_name = {normalize_name(name): days for name, days in mto_alerts.items()}
     WEB_DATA.mkdir(parents=True, exist_ok=True)
     with conn.cursor() as cur:
@@ -905,6 +915,7 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         "stats.json": stats_payload,
         "unsettled.json": {"generated_at": generated, "count": len(unsettled_all), "by_reason": dict(reason_counts), "predictions": unsettled_rows},
         "settled.json": {"generated_at": generated, "count": len(settled), "matches": settled_rows},
+        "match-intelligence.json": match_intelligence,
         "strategies.json": strategy_payload,
     }
     for filename, payload in payloads.items():
@@ -984,7 +995,8 @@ def main() -> int:
             archive = archive_recent_results()
             build_training_tables()
             indexes = {tour: build_player_index(tour) for tour in ("ATP", "WTA")}
-            prediction = create_predictions(conn, indexes)
+            canonical_archive_ids = build_canonical_archive_player_index(conn, indexes)
+            prediction = create_predictions(conn, indexes, canonical_archive_ids)
             conn.commit()
 
             official_results = load_official_results()
@@ -1010,7 +1022,8 @@ def main() -> int:
                 LOG.warning("CSV coupon settlement failed; prediction pipeline continues: %s", exc)
 
             cleanup = cleanup_expired_predictions(conn)
-            website = export_website_data(conn, mto_alerts)
+            match_intelligence = build_match_intelligence(conn, canonical_archive_ids)
+            website = export_website_data(conn, mto_alerts, match_intelligence)
             metrics = {
                 "archive": archive,
                 "prediction": prediction,
