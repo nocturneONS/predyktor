@@ -8,6 +8,7 @@ SUPABASE_URL = "https://aruivojpzsotaenoppti.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Zhx_fahmjbsnlyHbQsCcrg_9BMeEDpq"
 ALLOWED_ORIGINS = "https://nocturneons.github.io"
 PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
+MATCH_INTELLIGENCE_URL = "https://nocturneons.github.io/predyktor-www/data/match-intelligence.json"
 
 [[r2_buckets]]
 binding = "PUBLIC_SNAPSHOTS"
