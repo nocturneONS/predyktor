@@ -1,6 +1,12 @@
 name: Experimental ATP TDI results archive
 
 on:
+  push:
+    branches: [feat/atp-results-archive-v1]
+    paths:
+      - scripts/archive_atp_results_tdi.py
+      - tests/test_atp_tdi_archive.py
+      - .github/workflows/experimental-atp-tdi-archive.yml
   workflow_dispatch:
     inputs:
       match_date:
