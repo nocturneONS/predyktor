@@ -40,3 +40,8 @@ def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
 def test_schema_migration_is_not_run_by_validation_and_is_explicitly_manual():
     assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' not in VALIDATION
     assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' in SCHEMA_WORKFLOW
+
+
+def test_admin_api_receives_only_daily_view_access():
+    assert "REVOKE ALL ON public.ml_v2_predictions FROM PUBLIC" in MIGRATION
+    assert "GRANT SELECT ON public.v_ml_v2_daily_comparison TO predyktor_user_api" in MIGRATION
