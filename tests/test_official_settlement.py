@@ -61,10 +61,14 @@ class OfficialSettlementParserTests(unittest.TestCase):
         source_result = {
             "player_a": "Kouame Moise", "player_b": "Basile Pierluigi",
             "winner_side": "A", "result_type": "regular",
+            "score_raw": "2-4 2-4 4-1 4-3(11-9) 4-3(9-7)",
+            "set_score_a": 2, "set_score_b": 3,
         }
         oriented = _oriented_tdi_result(event, source_result)
         self.assertEqual(oriented["winner_side"], "B")
         self.assertEqual(oriented["winner_name"], "Kouame Moise")
+        self.assertEqual(oriented["score_raw"], "4-2 4-2 1-4 3-4(9-11) 3-4(7-9)")
+        self.assertEqual((oriented["set_score_a"], oriented["set_score_b"]), (3, 2))
 
     def test_name_normalization_is_accent_and_punctuation_insensitive(self):
         self.assertEqual(normalize_name("Łukasz Kubot"), "lukasz kubot")
