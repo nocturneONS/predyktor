@@ -91,3 +91,41 @@ def test_surface_archive_lookup_requires_exact_tournament_name():
         "competition_label": "Challenger",
     }
     assert _surface(event, historical) is None
+
+
+
+def test_surface_uses_approved_calendar_edition_mapping():
+    event = {
+        "surface": None,
+        "metadata": {},
+        "tournament_name": "Rio de Janeiro Challenger",
+        "competition_label": "CHALLENGER",
+        "calendar_tournament_id": "calendar-edition-2026",
+        "calendar_season": 2026,
+        "calendar_surface": "Clay",
+        "calendar_mapping_approved": True,
+    }
+    assert _surface(event) == "Clay"
+
+
+def test_surface_does_not_use_unapproved_calendar_mapping():
+    event = {
+        "surface": None,
+        "metadata": {},
+        "calendar_tournament_id": "calendar-edition-2026",
+        "calendar_surface": "Hard",
+        "calendar_mapping_approved": False,
+    }
+    assert _surface(event) is None
+
+
+def test_surface_conflict_between_provider_and_calendar_stays_missing():
+    event = {
+        "surface": "Grass",
+        "metadata": {},
+        "provider_payloads": [],
+        "calendar_tournament_id": "calendar-edition-2026",
+        "calendar_surface": "Hard",
+        "calendar_mapping_approved": True,
+    }
+    assert _surface(event) is None
