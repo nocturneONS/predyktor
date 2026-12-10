@@ -126,6 +126,18 @@ def _has_walkover_marker(parser: TreeParser) -> bool:
     return False
 
 
+def _emphasized_player_names(parser: TreeParser, players: list[str]) -> list[str]:
+    """Return player names rendered as the emphasized winner label."""
+    found = []
+    for node in descendants(parser.root, tag="span"):
+        name = node.text().strip()
+        node_classes = classes(node)
+        if (name in players and "font-bold" in node_classes
+                and "text-muted-foreground" not in node_classes and name not in found):
+            found.append(name)
+    return found
+
+
 def extract_tables(parser: TreeParser) -> list[dict]:
     output = []
     for table in descendants(parser.root, tag="table"):
@@ -516,10 +528,14 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     # Use visible result text only; the full HTML also contains Next.js
     # translation dictionaries and must not trigger status classification.
     status_text = " ".join(_text(parser, "p")).casefold()
+    emphasized_players = _emphasized_player_names(parser, players)
+    score_pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", score or "")
+    zero_score = bool(score_pairs) and all(int(a) == 0 and int(b) == 0 for a, b in score_pairs)
     if re.search(r"\b(cancelled|canceled|postponed|not played)\b", status_text):
         result_type = "cancelled"
     elif (re.search(r"\b(w\.?o\.?|walkover|walk-over|forfeit|defaulted)\b", status_text)
-          or _has_walkover_marker(parser)):
+          or _has_walkover_marker(parser)
+          or (zero_score and len(emphasized_players) == 1)):
         result_type = "walkover"
     elif (re.search(r"\b(ret|retired|retirement)\b", status_text)
           or _has_incomplete_final_set(score, next_gen=next_gen)):
@@ -534,12 +550,8 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     elif result_type == "walkover":
         # TDI marks the awarded player as the emphasized (bold) name even
         # when the score is 0-0 and therefore contains no completed sets.
-        for node in descendants(parser.root, tag="span"):
-            name = node.text().strip()
-            node_classes = classes(node)
-            if name in players and "font-bold" in node_classes and "text-muted-foreground" not in node_classes:
-                winner = name
-                break
+        if len(emphasized_players) == 1:
+            winner = emphasized_players[0]
 
     tables = extract_tables(parser)
     candidate_point_tables, stats_tables = [], []
