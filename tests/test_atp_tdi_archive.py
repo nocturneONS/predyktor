@@ -16,11 +16,11 @@ class TDIArchiveParserTests(unittest.TestCase):
         <html><body>
           <p>Completed on 09 Dec 2026 at 14:00 at Sample Open in Warsaw, Poland</p>
           <h1>Player A vs Player B | 2026#2801#MS012</h1>
-          <span class="w-full truncate text-lg">Player A</span>
-          <span class="w-full truncate text-lg">Player B</span>
+          <span class="w-full truncate text-lg">A. Alpha</span>
+          <span class="w-full truncate text-lg">B. Bravo</span>
           <div class="grid gap-0"><div><span class="text-center tabular-nums">6</span></div><div><span class="text-center tabular-nums">6</span></div></div>
           <div class="grid gap-0"><div><span class="text-center tabular-nums">4</span></div><div><span class="text-center tabular-nums">4</span></div></div>
-          <table><tr><th>Serve</th><th>Outcome</th><th>Last Shot</th><th>Rally Length</th></tr><tr><td>A</td><td>Winner</td><td>Forehand</td><td>3</td></tr></table>
+          <table><tr><th>Winner</th><th>Serve</th><th>Outcome</th><th>Last Shot</th><th>Rally Length</th></tr><tr><td>Alpha</td><td>A</td><td>Winner</td><td>Forehand</td><td>3</td></tr></table>
         </body></html>
         """
         row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000001", "now")
@@ -49,8 +49,8 @@ class TDIArchiveParserTests(unittest.TestCase):
         <html><body>
           <p>Completed on 09 Dec 2026 at 14:00 at Sample Open in Warsaw, Poland</p>
           <h1>Player A vs Player B | 2026#2801#MS012</h1>
-          <span class="w-full truncate text-lg">Player A</span>
-          <span class="w-full truncate text-lg">Player B</span>
+          <span class="w-full truncate text-lg">A. Alpha</span>
+          <span class="w-full truncate text-lg">B. Bravo</span>
           <div class="grid gap-0"><div><span class="text-center tabular-nums">6</span></div><div><span class="text-center tabular-nums">3</span></div></div>
           <div class="grid gap-0"><div><span class="text-center tabular-nums">3</span></div><div><span class="text-center tabular-nums">1</span></div></div>
         </body></html>
@@ -85,8 +85,8 @@ class TDIArchiveParserTests(unittest.TestCase):
           <div class="grid gap-0"><div><span class="text-center tabular-nums">4</span></div><div><span class="text-center tabular-nums">6</span></div></div>
           <table>
             <tr><th>#</th><th>Winner</th><th>Serve</th><th>Outcome</th><th>Last Shot Type</th><th>Rally Length</th><th>Time</th></tr>
-            <tr><td>1</td><td>Player A</td><td>1st Serve</td><td>Winner</td><td>Forehand</td><td>3</td><td>3:00:00 PM</td></tr>
-            <tr><td>2</td><td>Player B</td><td>1st Serve</td><td>Error Out</td><td>Backhand</td><td>2</td><td>4:15:30 PM</td></tr>
+            <tr><td>1</td><td>Alpha</td><td>1st Serve</td><td>Winner</td><td>Forehand</td><td>3</td><td>3:00:00 PM</td></tr>
+            <tr><td>2</td><td>Bravo</td><td>1st Serve</td><td>Error Out</td><td>Backhand</td><td>2</td><td>4:15:30 PM</td></tr>
           </table>
           <table>
             <tr><th>#</th><th>Winner</th><th>Serve</th><th>Outcome</th><th>Last Shot Type</th><th>Rally Length</th><th>Time</th></tr>
