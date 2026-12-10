@@ -65,7 +65,7 @@ class ResultsArchiveTests(unittest.TestCase):
                 with path.open("w", encoding="utf-8-sig", newline="") as handle:
                     writer = csv.DictWriter(handle, fieldnames=[
                         "match_date", "tour", "player_a", "player_b", "winner",
-                        "score", "sets_a", "sets_b", "result_type",
+                        "score", "sets_a", "sets_b", "result_type", "winner_mto", "loser_mto",
                     ])
                     writer.writeheader()
                     writer.writerow({
@@ -73,10 +73,12 @@ class ResultsArchiveTests(unittest.TestCase):
                         "player_a": "Player A", "player_b": "Player B",
                         "winner": "Player A", "score": "6-4 6-3",
                         "sets_a": "2", "sets_b": "0", "result_type": "regular",
+                        "winner_mto": "1", "loser_mto": "0",
                     })
             rows = load_official_results(root)
             self.assertEqual(len(rows), 2)
             self.assertEqual({row["tour"] for row in rows}, {"ATP", "WTA"})
+            self.assertEqual(load_mto_alerts(root, today=date(2026, 12, 10)), {"Player A": 1})
 
     def test_filters_by_match_date_and_rejects_regular_without_winner(self):
         with tempfile.TemporaryDirectory() as tmp:
