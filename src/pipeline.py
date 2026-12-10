@@ -970,11 +970,21 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
         item = clean(row)
         item["hours_since_kickoff"] = round((utc_now() - row["kickoff_utc"]).total_seconds() / 3600, 1)
         unsettled_rows.append(item)
+    # Keep a rolling history of recent predictions in the primary dashboard
+    # feed. The frontend needs these rows to render yesterday's completed and
+    # unresolved tips even after the live fixture catalogue drops finished events.
+    history_cutoff = utc_now() - timedelta(days=14)
+    dashboard_rows = [
+        row for row in rows
+        if row["status"] in ("pending", "unresolved")
+        or (row["status"] in ("settled", "void") and row["kickoff_utc"] >= history_cutoff)
+    ]
     pending_rows = []
-    for row in pending:
+    for row in sorted(dashboard_rows, key=lambda x: x["kickoff_utc"], reverse=True):
         item = clean(row)
-        item["mto_a_days_ago"] = mto_by_name.get(normalize_name(row.get("player_a")))
-        item["mto_b_days_ago"] = mto_by_name.get(normalize_name(row.get("player_b")))
+        if row["status"] == "pending":
+            item["mto_a_days_ago"] = mto_by_name.get(normalize_name(row.get("player_a")))
+            item["mto_b_days_ago"] = mto_by_name.get(normalize_name(row.get("player_b")))
         pending_rows.append(item)
     settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)]
     strategy_payload = export_strategy_data(conn, mto_alerts)
