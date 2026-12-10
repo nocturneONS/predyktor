@@ -15,10 +15,43 @@ from src.settlement import (
     parse_score_sets,
     parse_tournament_date_range,
     tournament_name_matches,
+    _load_canonical_event_results,
 )
 
 
 class OfficialSettlementParserTests(unittest.TestCase):
+
+    def test_canonical_event_result_uses_player_ids_to_orient_winner(self):
+        class FakeCursor:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params): self.params = params
+            def fetchall(self):
+                return [{
+                    "id": "event-1", "player_a_id": "player-b", "player_b_id": "player-a",
+                    "result": {
+                        "source": "TDI", "source_match_id": "TDI:match-1",
+                        "match_date": "2026-12-09", "winner_side": "A",
+                        "winner_name": "Canonical B", "score_raw": "6-4 6-2",
+                        "set_score_a": 2, "set_score_b": 0, "result_type": "regular",
+                    },
+                }]
+        class FakeConnection:
+            def cursor(self): return FakeCursor()
+
+        predictions = [{
+            "id": 123, "provider_match_id": "event-1",
+            "player_a_id": "player-a", "player_b_id": "player-b",
+            "player_a": "Prediction A", "player_b": "Prediction B",
+            "tour": "CHALLENGER",
+        }]
+        result = _load_canonical_event_results(FakeConnection(), predictions)["123"]
+        self.assertEqual(result["winner_side"], "B")
+        self.assertEqual(result["winner_name"], "Prediction B")
+        self.assertEqual(result["player_a"], "Prediction A")
+        self.assertEqual(result["player_b"], "Prediction B")
+        self.assertEqual(result["source"], "TDI")
+
     def test_name_normalization_is_accent_and_punctuation_insensitive(self):
         self.assertEqual(normalize_name("Łukasz Kubot"), "lukasz kubot")
         self.assertEqual(normalize_name("Moutet-Carreno"), "moutet carreno")
