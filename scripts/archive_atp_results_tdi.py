@@ -541,7 +541,7 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
                 continue
             def score_values(cell):
                 return [
-                    int(value) for value in re.findall(r"(?<!\\d)\\d{1,2}(?!\\d)", cell.text())
+                    int(value) for value in re.findall(r"(?<!\d)\d{1,2}(?!\d)", cell.text())
                 ]
             desktop_left, desktop_right = score_values(cells[1]), score_values(cells[5])
             if desktop_left and desktop_right:
