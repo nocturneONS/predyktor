@@ -36,6 +36,13 @@ def test_settlement_metrics_exclude_non_regular_results():
     assert "CHECK (predicted_at < scheduled_at)" in MIGRATION
 
 
+def test_daily_comparison_view_projects_schedule_before_pairing():
+    daily_view = MIGRATION.split("CREATE OR REPLACE VIEW public.v_ml_v2_daily_comparison AS", 1)[1]
+    scored = daily_view.split("),\npaired_events AS", 1)[0]
+    assert "p.scheduled_at" in scored
+    assert "count(DISTINCT scheduled_at) = 1" in daily_view
+
+
 def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
     assert "odds_observed_at < scheduled_at" in MIGRATION
     assert "odds_are_verified_prematch BOOLEAN NOT NULL DEFAULT false" in MIGRATION
