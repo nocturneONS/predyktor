@@ -1,0 +1,58 @@
+name: PREDYKTOR ML v1 vs v2 prospective monitoring
+
+on:
+  schedule:
+    # Daily at 05:17 UTC (06:17 Warsaw in winter / 07:17 in summer).
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      enable_writes:
+        description: Explicitly allow immutable monitoring snapshots to be written to Neon
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-ml-v2-monitoring
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    if: ${{ (github.event_name == 'schedule' && vars.ML_V2_MONITORING_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.enable_writes == true) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+      PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ml-v2.txt
+      - name: Install ML v2 dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-ml-v2.txt
+      - name: Compile monitoring pipeline
+        run: python -m compileall -q src/prediction_v2 run_ml_v2_dataset.py
+      - name: Build current unified dataset
+        run: python run_ml_v2_dataset.py
+      - name: Train current forward candidates
+        run: python -m src.prediction_v2.train
+      - name: Save immutable v1/v2 predictions and confirmed settlements
+        run: python -m src.prediction_v2.monitoring --max-days 7
+      - name: Upload monitoring report and model QA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml-model-monitoring-${{ github.run_number }}
+          path: |
+            training/ml_v2/monitoring/**
+            training/ml_v2/models/historical_backtest_metrics.json
+          if-no-files-found: warn
+          retention-days: 90
