@@ -33,6 +33,15 @@ Widok `v_ml_v2_weekly_metrics` agreguje per tydzień, segment i wersję modelu:
 
 ROI nie jest częścią widoku. Można je dodać dopiero po potwierdzeniu kompletności i semantyki kursów przedmeczowych. Wtedy raport powinien liczyć wyłącznie zakłady, dla których snapshot kursu jest zweryfikowany jako sprzed startu.
 
+
+## Rozpoznanie istniejącej bazy (10.12.2026)
+
+- Istniejące `predictions` (158 rekordów), `prediction_runs` (136) i `settlement_checks` są częścią obecnego pipeline'u; ML v2 pozostaje od nich odseparowany.
+- `tennis_events` zawiera 18 nadchodzących eventów w chwili audytu. Są już kanoniczne UUID zawodników i mapowania providerów, więc można oprzeć zapis predykcji na `event_id`, a nie na nazwach z feedu.
+- W `tennis_event_odds_history` znaleziono zatwierdzone rynki `match_winner` z dwoma wybranymi outcome'ami i timestampami `observed_at` wcześniejszymi od planowanego startu dla obecnych nadchodzących eventów u kilku providerów. To dobry kandydat na snapshot kursów przedmeczowych, ale przed użyciem do ROI trzeba jeszcze potwierdzić mapowanie outcome -> kanoniczny zawodnik A/B i rozstrzygnąć duplikaty rynków (np. różne reguły zwrotu).
+- W bieżących 18 eventach `tennis_events.surface` jest puste. Inference musi uzupełnić nawierzchnię z wiarygodnego kalendarza turniejów albo jawnie pozostawić cechy surface jako brakujące; nie wolno zgadywać.
+- Obecny builder historycznych cech operuje na archiwalnych identyfikatorach zawodników. Przed inference trzeba jawnie zmapować UUID z `tennis_players` na archiwalne ID przez zatwierdzone `tennis_player_provider_ids` / aliasy. Brak jednoznacznego mapowania ma skutkować pominięciem eventu, nie fuzzy match.
+
 ## Artefakty modeli — obecne ograniczenie
 
 Obecny artefakt `ml-v2-dataset-qa` jest artefaktem GitHub Actions z retencją 90 dni (po zmianie workflow). To wystarczy do pierwszego etapu testów i pobierania najnowszego udanego kandydata przez workflow inference, ale nie jest trwałym rejestrem modeli. Wersja modelu i SHA256 muszą być zapisane w `ml_v2_model_registry`. Przed długoterminowym uruchomieniem inference należy przenieść zatwierdzone artefakty do prywatnego, trwałego storage (np. prywatny R2 bucket), z kontrolą SHA256; nie używać publicznego bucketu snapshotów.
