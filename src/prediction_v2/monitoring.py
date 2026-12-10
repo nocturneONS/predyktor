@@ -105,6 +105,12 @@ def _sha(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _as_datetime(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
 def _load_csv(path: Path) -> list[dict[str, str]]:
     if not path.exists():
         return []
@@ -248,9 +254,26 @@ def persist_monitoring_snapshots(
         odds_by_event.setdefault(odds["event_id"], []).append(odds)
 
     counts = {"legacy_registered": 0, "legacy_snapshots": 0, "v2_registered": 0,
-              "v2_snapshots": 0, "settlements": 0, "legacy_identity_skipped": 0}
+              "v2_snapshots": 0, "settlements": 0, "legacy_identity_skipped": 0,
+              "legacy_time_skipped": 0}
     with connection.cursor() as cur:
         legacy = _legacy_rows(cur)
+        v2_prediction_times: dict[str, datetime] = {}
+        cur.execute("""
+            SELECT event_id::text, predicted_at
+            FROM public.ml_v2_predictions WHERE model_family='ml_v2'
+        """)
+        for existing in cur.fetchall():
+            event_id = existing["event_id"] if isinstance(existing, dict) else existing[0]
+            predicted_at = existing["predicted_at"] if isinstance(existing, dict) else existing[1]
+            v2_prediction_times[str(event_id)] = predicted_at
+        for item in prediction_rows:
+            if item.get("event_id") and item["event_id"] not in v2_prediction_times:
+                try:
+                    v2_prediction_times[item["event_id"]] = _as_datetime(item["predicted_at"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+
         legacy_results: dict[str, dict[str, Any]] = {}
         for row in legacy:
             oriented = orient_legacy_prediction(row)
@@ -261,6 +284,15 @@ def persist_monitoring_snapshots(
             if not segment:
                 counts["legacy_identity_skipped"] += 1
                 continue
+            predicted_at = row.get("created_at")
+            scheduled_at = row.get("kickoff_utc")
+            v2_predicted_at = v2_prediction_times.get(row["event_id"])
+            if not predicted_at or not scheduled_at or predicted_at >= scheduled_at or not v2_predicted_at:
+                counts["legacy_time_skipped"] += 1
+                continue
+            if abs((v2_predicted_at - predicted_at).total_seconds()) > 12 * 60 * 60:
+                counts["legacy_time_skipped"] += 1
+                continue
             version = _registry_v1(cur, segment)
             counts["legacy_registered"] += 1
             snapshot = {
@@ -270,10 +302,6 @@ def persist_monitoring_snapshots(
             }
             snapshot_json = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
             snapshot_hash = _sha(snapshot_json)
-            predicted_at = row.get("created_at") or datetime.now(timezone.utc)
-            scheduled_at = row.get("kickoff_utc")
-            if not scheduled_at:
-                continue
             prediction_id = _insert_prediction(cur, (
                 row["event_id"], version, "ml_v1", segment, predicted_at, scheduled_at,
                 oriented["event_player_a_id"], oriented["event_player_b_id"],
@@ -301,8 +329,8 @@ def persist_monitoring_snapshots(
             counts["v2_registered"] += 1
             try:
                 snapshot = json.loads(row.get("feature_snapshot") or "{}")
-                scheduled = datetime.fromisoformat(row["scheduled_at"].replace("Z", "+00:00"))
-                predicted = datetime.fromisoformat(row["predicted_at"].replace("Z", "+00:00"))
+                scheduled = _as_datetime(row["scheduled_at"])
+                predicted = _as_datetime(row["predicted_at"])
                 probability_a = float(row["probability_a"])
                 probability_b = float(row["probability_b"])
             except (KeyError, TypeError, ValueError, json.JSONDecodeError):
@@ -360,7 +388,7 @@ def persist_monitoring_snapshots(
 
 
 def run_monitoring(connection: Any, artifact_dir: str | Path, output_dir: str | Path,
-                   max_days: int = 1, run_id: str = "manual") -> dict[str, Any]:
+                   max_days: int = 2, run_id: str = "manual") -> dict[str, Any]:
     with connection.cursor() as cur:
         cur.execute("SELECT to_regclass('public.ml_v2_model_registry') AS registry")
         row = cur.fetchone()
@@ -385,7 +413,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run opt-in prospective ML v1/v2 monitoring.")
     parser.add_argument("--artifact-dir", default=str(ROOT / "training" / "ml_v2" / "models"))
     parser.add_argument("--output-dir", default=str(ROOT / "training" / "ml_v2" / "monitoring"))
-    parser.add_argument("--max-days", type=int, default=1)
+    parser.add_argument("--max-days", type=int, default=2)
     args = parser.parse_args()
     if os.environ.get("PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES") != "true":
         raise RuntimeError("Set PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES=true to enable monitoring writes.")
