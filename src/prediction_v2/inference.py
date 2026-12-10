@@ -106,7 +106,14 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         cur.execute(EVENTS_SQL, (max_days,))
         events = [dict(row) for row in cur.fetchall()]
 
-    historical, rejects, suggestions = normalize_all(identity_connection=connection)
+    normalized_path = ROOT / "training" / "ml_v2" / "unified_matches.csv"
+    if normalized_path.exists():
+        # The validation workflow has just built this exact normalized dataset;
+        # reuse it instead of rescanning every source CSV a second time.
+        with normalized_path.open(encoding="utf-8", newline="") as handle:
+            historical = list(csv.DictReader(handle))
+    else:
+        historical, _, _ = normalize_all(identity_connection=connection)
     historical = [
         row for row in historical
         if parse_date(row.get("match_date")) is not None
