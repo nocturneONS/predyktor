@@ -180,6 +180,25 @@ class TDIArchiveParserTests(unittest.TestCase):
         self.assertEqual(row["sets_a"], 0)
         self.assertEqual(row["sets_b"], 0)
 
+    def test_zero_zero_with_single_emphasized_player_is_walkover(self):
+        html = """
+        <html><body>
+          <p>Completed on 09 Dec 2026 at 00:05 at La Paz Open in La Paz, Bolivia</p>
+          <h1>Jarry vs De Dios</h1>
+          <span class="w-full truncate text-lg text-muted-foreground">N.Jarry</span>
+          <span class="w-full truncate text-lg font-bold">F.De Dios</span>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">0</span></div></div>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">0</span></div></div>
+        </body></html>
+        """
+        row = parse_detail(
+            html, "https://results.tennisdata.com/en/results/a1f901e5-70d4-4dc9-a212-9d9c1d3d4617", "now"
+        )
+        self.assertEqual(row["result_type"], "walkover")
+        self.assertEqual(row["winner"], "F.De Dios")
+        self.assertEqual(row["sets_a"], 0)
+        self.assertEqual(row["sets_b"], 0)
+
     def test_rejects_doubles_when_team_names_use_slash(self):
         html = """
         <html><body>
