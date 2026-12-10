@@ -43,7 +43,7 @@ class MatchIntelligenceTests(unittest.TestCase):
         summary = _match_summary(match, "p2")
         self.assertEqual(summary["opponent"], "Player One")
         self.assertEqual(summary["result"], "L")
-        self.assertEqual(summary["score"], "6-4 6-2")
+        self.assertEqual(summary["score"], "4-6 2-6")
         self.assertEqual(summary["tournament"], "Example Open")
         self.assertEqual(summary["surface"], "Hard")
 
