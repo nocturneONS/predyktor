@@ -21,12 +21,51 @@ from src.settlement import TreeParser, classes, descendants, fetch_text, parse_s
 
 LOG = logging.getLogger("predyktor.atp_tdi_archive")
 TDI_ROOT = "https://results.tennisdata.com"
-FIELDS = [
+BASE_FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "player_a",
     "player_b", "winner", "score", "sets_a", "sets_b", "result_type",
-    "duration_minutes", "duration_seconds", "match_code", "stats_json", "point_by_point_json",
+    "duration_minutes", "duration_seconds", "match_code", "point_by_point_json",
     "source_tables_json", "raw_page_sha256",
 ]
+SUMMARY_METRIC_LABELS = [
+    "Total Points Won", "Total Service Points Won", "Total Return Points Won",
+    "Service Games Played", "Service Games Won", "Aces", "Double Faults",
+    "Break Points Faced", "Break Points Saved", "Return Games Played",
+    "Return Games Won", "Break Points Created", "Break Points Won",
+    "Total Forced Errors", "Total Unforced Errors", "Total Errors",
+    "Total Winners", "Performance Rating (0-10)", "Serve Shot Quality (0-10)",
+    "Return Shot Quality (0-10)", "Backhand Shot Quality (0-10)",
+    "Forehand Shot Quality (0-10)", "Shots In Attack", "Conversion Score",
+    "Steal Score",
+]
+
+
+def _metric_slug(label: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", str(label).casefold()).strip("_")
+    return slug or "unknown"
+
+
+def _metric_columns(labels) -> list[str]:
+    columns = []
+    for label in sorted(set(labels)):
+        slug = _metric_slug(label)
+        columns.extend([f"stat_{slug}_a", f"stat_{slug}_b", f"stat_{slug}_unit"])
+    return columns
+
+
+FIELDS = BASE_FIELDS + _metric_columns(SUMMARY_METRIC_LABELS)
+
+
+def _csv_row(row: dict, labels: list[str]) -> dict:
+    output = {key: row.get(key, "") for key in BASE_FIELDS}
+    stats = row.get("_summary_stats") or {}
+    for label in labels:
+        metric = stats.get(label) or {}
+        slug = _metric_slug(label)
+        output[f"stat_{slug}_a"] = metric.get("player_a", "")
+        output[f"stat_{slug}_b"] = metric.get("player_b", "")
+        output[f"stat_{slug}_unit"] = metric.get("unit") or ""
+    return output
 MONTHS = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
     "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
@@ -327,6 +366,17 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     if len(players) != 2:
         return None, "players_not_found"
 
+    # TDI singles entries use individual player names. Doubles entries expose
+    # team names separated by "/" and/or a match code beginning with MD.
+    player_labels = [
+        node.text().strip() for node in descendants(parser.root, tag="span")
+        if "truncate" in classes(node) and "text-lg" in classes(node)
+    ]
+    match_code_match = re.search(r"\b\d{4}#\d+#([A-Z]{2}\d+)\b", title, re.I)
+    if ("/" in title or any("/" in name for name in player_labels)
+            or (match_code_match and match_code_match.group(1).upper().startswith("MD"))):
+        return None, "doubles_match"
+
     score_grids = [
         node for node in descendants(parser.root, tag="div")
         if "grid" in classes(node) and "gap-0" in classes(node)
@@ -373,7 +423,10 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     candidate_point_tables, stats_tables = [], []
     for table in tables:
         header = " ".join(table["rows"][0]).casefold()
-        if any(term in header for term in ("last shot", "rally length", "outcome", "serve")):
+        if ("time" in re.sub(r"[^a-z]", "", header)
+                and "winner" in re.sub(r"[^a-z]", "", header)) or any(
+                    term in header for term in ("last shot", "rally length", "outcome", "serve")
+                ):
             candidate_point_tables.append(table)
         else:
             stats_tables.append(table)
@@ -383,8 +436,10 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
         table for table in candidate_point_tables
         if _point_table_matches_players(table, players)
     ]
-    duration_minutes, duration_seconds = _duration_from_point_tables(point_tables)
-    code = re.search(r"\|\s*\d{4}#\d+#([A-Z0-9]+)", title)
+    # Duration spans the complete match timeline, including point tables that
+    # may not pass the stricter participant-label check used for PBP export.
+    duration_minutes, duration_seconds = _duration_from_point_tables(candidate_point_tables)
+    code = re.search(r"\b\d{4}#\d+#([A-Z]{2}\d+)\b", title, re.I)
     return {
         "match_date": match_date.isoformat(), "tour": "ATP",
         "tournament": tournament or title, "city": city, "country": country,
@@ -393,7 +448,7 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
         "sets_b": set_score[1] if set_score else "", "result_type": result_type,
         "duration_minutes": duration_minutes, "duration_seconds": duration_seconds,
         "match_code": code.group(1) if code else "",
-        "stats_json": json.dumps(extract_summary_stats(html), ensure_ascii=False, separators=(",", ":")),
+        "_summary_stats": extract_summary_stats(html),
         "point_by_point_json": json.dumps(point_tables, ensure_ascii=False, separators=(",", ":")),
         "source_tables_json": json.dumps(tables, ensure_ascii=False, separators=(",", ":")),
         "raw_page_sha256": hashlib.sha256(html.encode("utf-8")).hexdigest(),
@@ -464,19 +519,23 @@ def main() -> int:
         time.sleep(max(0.0, args.delay))
 
     rows.sort(key=lambda r: (r["tournament"], r["player_a"], r["player_b"]))
+    metric_labels = sorted(set(SUMMARY_METRIC_LABELS).union(*(
+        set((row.get("_summary_stats") or {}).keys()) for row in rows
+    ))) if rows else list(SUMMARY_METRIC_LABELS)
+    csv_fields = BASE_FIELDS + _metric_columns(metric_labels)
     outdir = Path(args.output_dir)
     outdir.mkdir(parents=True, exist_ok=True)
     output = outdir / f"{target.isoformat()}.csv"
     temporary = output.with_suffix(".csv.tmp")
     with temporary.open("w", newline="", encoding="utf-8-sig") as handle:
-        writer = csv.DictWriter(handle, fieldnames=FIELDS, extrasaction="ignore")
+        writer = csv.DictWriter(handle, fieldnames=csv_fields, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(_csv_row(row, metric_labels) for row in rows)
     temporary.replace(output)
     print(json.dumps({
         "date": target.isoformat(), "candidate_urls": len(urls),
         "exported_matches": len(rows), "skipped": skipped, "failures": failures,
-        "stats_tables": sum(r["stats_json"] != "[]" for r in rows),
+        "stats_tables": sum(bool(r.get("_summary_stats")) for r in rows),
         "point_by_point_matches": sum(r["point_by_point_json"] != "[]" for r in rows),
         "output": str(output),
     }, ensure_ascii=False, indent=2))
