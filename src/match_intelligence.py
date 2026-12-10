@@ -181,7 +181,7 @@ def _match_summary(match: dict, player_id: str) -> dict:
     score = str(match.get("score") or "")
     if not won:
         score = re.sub(
-            r"(\\d{1,2})\\s*([-:])\\s*(\\d{1,2})(\\([^)]*\\))?",
+            r"(\d{1,2})\s*([-:])\s*(\d{1,2})(\([^)]*\))?",
             lambda item: f"{item.group(3)}{item.group(2)}{item.group(1)}{item.group(4) or ''}",
             score,
         )
