@@ -2,8 +2,8 @@ name: PREDYKTOR ML v1 vs v2 prospective monitoring
 
 on:
   schedule:
-    # Daily at 05:17 UTC (06:17 Warsaw in winter / 07:17 in summer).
-    - cron: "17 5 * * *"
+    # Daily at 02:45 UTC (03:45 Warsaw in winter / 04:45 in summer), shortly after the observed v1 prediction batch.
+    - cron: "45 2 * * *"
   workflow_dispatch:
     inputs:
       enable_writes:
