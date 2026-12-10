@@ -24,7 +24,7 @@ API_ROOT = "https://api.wtatennis.com/tennis"
 SITE_ROOT = "https://www.wtatennis.com"
 BASE_FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "surface",
-    "source_event_id", "source_event_year", "source_match_id", "source_provider",
+    "source_event_id", "source_event_year", "source_match_id",
     "stats_basic_complete", "stats_advanced_complete", "player_a", "player_b", "winner", "score", "sets_a", "sets_b",
     "result_type", "duration", "winner_odds", "loser_odds",
     "winner_mto", "loser_mto",
@@ -449,10 +449,15 @@ def enrich_odds_and_mto(rows: list[dict], match_day: date) -> dict:
     return stats
 
 
+def annual_archive_path(output_dir: Path, match_day: date) -> Path:
+    """Return the single WTA results CSV for the match calendar year."""
+    return Path(output_dir) / f"wta-{match_day.year}.csv"
+
+
 def export_day(match_day: date, output_dir: Path, *, include_stats: bool = True,
                delay: float = 0.15, max_tournaments: int = 50) -> dict:
     output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / f"{match_day.isoformat()}.csv"
+    output = annual_archive_path(output_dir, match_day)
     existing_rows = read_existing_wta_archive(output)
     rows, diagnostics = fetch_day_matches(
         match_day, delay=delay, include_stats=include_stats,
@@ -508,7 +513,7 @@ def export_day(match_day: date, output_dir: Path, *, include_stats: bool = True,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", help="Match date YYYY-MM-DD; default is yesterday in Europe/Warsaw")
-    parser.add_argument("--output-dir", default=str(ROOT / "data" / "results-archive" / "wta-api"))
+    parser.add_argument("--output-dir", default=str(ROOT / "data" / "archives"))
     parser.add_argument("--delay", type=float, default=0.15)
     parser.add_argument("--max-tournaments", type=int, default=50)
     parser.add_argument("--no-stats", action="store_true", help="Skip per-match stats endpoints")
