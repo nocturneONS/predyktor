@@ -1,0 +1,91 @@
+import csv
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from src.results_archive import load_mto_alerts, load_official_results
+
+
+class ResultsArchiveTests(unittest.TestCase):
+    def write_csv(self, root, folder, filename, rows):
+        directory = Path(root) / folder
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / filename
+        fields = sorted({key for row in rows for key in row})
+        with path.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(rows)
+        return path
+
+    def test_loads_atp_challenger_and_wta_as_canonical_tours(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_csv(tmp, "atp-tdi", "2026-12-09.csv", [
+                {
+                    "match_date": "2026-12-09", "tour": "Challenger",
+                    "tournament": "Bangkok Open", "city": "Nonthaburi",
+                    "player_a": "M.Bouzige", "player_b": "O.Milic",
+                    "winner": "O.Milic", "score": "2-6 1-6",
+                    "sets_a": "0", "sets_b": "2", "result_type": "regular",
+                    "source_match_id": "tdi-1",
+                },
+                {
+                    "match_date": "2026-12-09", "tour": "ATP",
+                    "tournament": "Next Gen Finals", "city": "Jeddah",
+                    "player_a": "Player One", "player_b": "Player Two",
+                    "winner": "Player Two", "score": "2-4 3-4 4-2 4-1 2-4",
+                    "sets_a": "2", "sets_b": "3", "result_type": "regular",
+                    "source_match_id": "tdi-2",
+                },
+            ])
+            self.write_csv(tmp, "wta-api", "2026-12-09.csv", [{
+                "match_date": "2026-12-09", "tour": "WTA 125",
+                "tournament": "Angers", "city": "Angers",
+                "player_a": "Player A", "player_b": "Player B",
+                "winner": "Player A", "score": "6-1 6-2",
+                "sets_a": "2", "sets_b": "0", "result_type": "regular",
+                "source_match_id": "wta-1",
+            }])
+            rows = load_official_results(tmp)
+            self.assertEqual(len(rows), 3)
+            self.assertEqual({row["tour"] for row in rows}, {"ATP", "CHALLENGER", "WTA"})
+            challenger = next(row for row in rows if row["tour"] == "CHALLENGER")
+            self.assertEqual(challenger["winner_side"], "B")
+            self.assertEqual(challenger["source"], "TDI")
+            wta = next(row for row in rows if row["tour"] == "WTA")
+            self.assertEqual(wta["source"], "WTA")
+
+    def test_filters_by_match_date_and_rejects_regular_without_winner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_csv(tmp, "atp-tdi", "2026-12-08.csv", [
+                {
+                    "match_date": "2026-12-08", "tour": "ATP",
+                    "player_a": "Player A", "player_b": "Player B",
+                    "winner": "", "score": "6-4 6-4", "sets_a": "2", "sets_b": "0",
+                    "result_type": "regular",
+                },
+            ])
+            self.assertEqual(load_official_results(tmp), [])
+            self.assertEqual(load_official_results(tmp, start_date=date(2026, 12, 9)), [])
+
+    def test_mto_flags_are_read_from_csv_and_latest_date_wins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_csv(tmp, "atp-tdi", "2026-12-08.csv", [{
+                "match_date": "2026-12-08", "tour": "ATP",
+                "player_a": "Player A", "player_b": "Player B",
+                "winner": "Player A", "winner_mto": "1", "loser_mto": "0",
+            }])
+            self.write_csv(tmp, "wta-api", "2026-12-09.csv", [{
+                "match_date": "2026-12-09", "tour": "WTA",
+                "player_a": "Player C", "player_b": "Player D",
+                "winner": "Player D", "winner_mto": "0", "loser_mto": "1",
+            }])
+            self.assertEqual(
+                load_mto_alerts(tmp, today=date(2026, 12, 10)),
+                {"Player A": 2, "Player C": 1},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
