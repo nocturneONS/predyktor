@@ -74,6 +74,40 @@ class TDIArchiveParserTests(unittest.TestCase):
         self.assertEqual(row["score"], "6-3 3-5 3-6")
         self.assertEqual(row["result_type"], "regular")
 
+
+    def test_next_gen_uses_four_game_set_scoring_and_classifies_tour(self):
+        from scripts.archive_atp_results_tdi import _classify_tour
+        html = """
+        <html><body>
+          <p>Completed on 09 Dec 2026 at 14:00 at Next Gen ATP Finals in Reggio Calabria, Italy</p>
+          <h1>Player A vs Player B</h1>
+          <span class="w-full truncate text-lg">Player A</span>
+          <span class="w-full truncate text-lg">Player B</span>
+          <div class="grid gap-0">
+            <div><span class="text-center tabular-nums">2</span></div>
+            <div><span class="text-center tabular-nums">2</span></div>
+            <div><span class="text-center tabular-nums">4</span></div>
+            <div><span class="text-center tabular-nums">4</span></div>
+            <div><span class="text-center tabular-nums">4</span></div>
+          </div>
+          <div class="grid gap-0">
+            <div><span class="text-center tabular-nums">4</span></div>
+            <div><span class="text-center tabular-nums">4</span></div>
+            <div><span class="text-center tabular-nums">1</span></div>
+            <div><span class="text-center tabular-nums">3</span></div>
+            <div><span class="text-center tabular-nums">3</span></div>
+          </div>
+        </body></html>
+        """
+        row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000008", "now")
+        self.assertEqual(row["tour"], "ATP")
+        self.assertEqual(row["score"], "2-4 2-4 4-1 4-3 4-3")
+        self.assertEqual(row["sets_a"], 3)
+        self.assertEqual(row["sets_b"], 2)
+        self.assertEqual(row["winner"], "Player A")
+        self.assertEqual(_classify_tour("Bangkok Open 3"), "Challenger")
+        self.assertEqual(_classify_tour("Unmapped event"), "Unknown")
+
     def test_duration_from_first_and_last_point_times_and_filter_doubles(self):
         html = """
         <html><body>
@@ -95,8 +129,8 @@ class TDIArchiveParserTests(unittest.TestCase):
         </body></html>
         """
         row = parse_detail(html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000006", "now")
-        self.assertEqual(row["duration_minutes"], "75.50")
-        self.assertEqual(row["duration_seconds"], 4530)
+        # The HTML contains one game's points, not the full match timeline.
+        self.assertEqual(row["duration"], "")
         self.assertEqual(row["point_by_point_json"].count('"rows"'), 1)
 
 
@@ -125,14 +159,17 @@ class TDIArchiveParserTests(unittest.TestCase):
         ]
         minutes, seconds = _duration_from_point_tables(tables)
         self.assertEqual(seconds, 7043)
-        self.assertEqual(minutes, "117.38")
+        self.assertEqual(minutes, "117.23")
 
     def test_csv_has_separate_columns_for_each_summary_metric(self):
         from scripts.archive_atp_results_tdi import FIELDS, _csv_row
         self.assertNotIn("stats_json", FIELDS)
         self.assertIn("stat_total_points_won_a", FIELDS)
         self.assertIn("stat_total_points_won_b", FIELDS)
-        self.assertIn("stat_total_points_won_unit", FIELDS)
+        self.assertNotIn("stat_total_points_won_unit", FIELDS)
+        self.assertIn("stat_shots_in_attack_pct_a", FIELDS)
+        self.assertIn("stat_backhand_shot_quality_a", FIELDS)
+        self.assertNotIn("stat_backhand_shot_quality_0_10_a", FIELDS)
         row = _csv_row({
             "match_date": "2026-12-09",
             "_summary_stats": {
@@ -141,9 +178,17 @@ class TDIArchiveParserTests(unittest.TestCase):
         }, ["Total Points Won"])
         self.assertEqual(row["stat_total_points_won_a"], 95)
         self.assertEqual(row["stat_total_points_won_b"], 89)
+        self.assertNotIn("stat_total_points_won_unit", row)
 
     def test_csv_schema_drops_unwanted_source_and_fetch_columns(self):
         from scripts.archive_atp_results_tdi import FIELDS
+        self.assertIn("duration", FIELDS)
+        self.assertNotIn("duration_minutes", FIELDS)
+        self.assertNotIn("duration_seconds", FIELDS)
+        self.assertNotIn("match_code", FIELDS)
+        self.assertNotIn("point_by_point_json", FIELDS)
+        self.assertNotIn("source_tables_json", FIELDS)
+        self.assertNotIn("raw_page_sha256", FIELDS)
         self.assertNotIn("source", FIELDS)
         self.assertNotIn("source_match_id", FIELDS)
         self.assertNotIn("source_url", FIELDS)
