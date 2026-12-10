@@ -30,7 +30,7 @@ from src.settlement import _oriented_result, find_match_candidates
 
 LOG = logging.getLogger("predyktor.atp_fallback")
 WARSAW = ZoneInfo("Europe/Warsaw")
-ARCHIVE_DIR = ROOT / "data" / "results-archive" / "atp-tdi"
+ARCHIVE_DIR = ROOT / "data" / "archives"
 CSV_FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "surface",
     "source_match_id", "source_provider",
@@ -123,7 +123,7 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
         if tour:
             grouped[tour].append(event)
 
-    existing = load_official_results(output_dir.parent, start_date=target - timedelta(days=1), end_date=target + timedelta(days=1))
+    existing = load_official_results(output_dir, start_date=target - timedelta(days=1), end_date=target + timedelta(days=1))
     aliases = _tdi_aliases()
     added: list[dict] = []
     diagnostics = {"events": len(events), "tdi_matches_found": 0, "fallback_events": 0, "fallback_rows_added": 0, "atp_pages_fetched": {}}
@@ -153,7 +153,7 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
 
     if added:
         output_dir.mkdir(parents=True, exist_ok=True)
-        output = output_dir / f"{target.isoformat()}.csv"
+        output = output_dir / f"atp-{target.year}.csv"
         old_rows: list[dict] = []
         fields = list(CSV_FIELDS)
         if output.exists():
