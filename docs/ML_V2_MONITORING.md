@@ -66,7 +66,7 @@ Nie uruchamiać migracji ani inference na produkcji w ramach walidacji PR.
 - Rozliczenie z istniejącego pipeline'u jest kopiowane do obu snapshotów tylko dla potwierdzonego wyniku regularnego. Walkovery, krecz, walkout, anulowania i niejednoznaczne wyniki nie obniżają skuteczności żadnego modelu.
 - Widok `v_ml_v2_daily_comparison` uwzględnia wyłącznie mecze, dla których istnieją predykcje obu rodzin i to samo rozliczenie. Dzień meczu liczony jest w strefie `Europe/Warsaw`.
 - API administratora `GET /admin/model-monitoring?segment=ALL|ATP|CHALLENGER|WTA` udostępnia dzienne metryki. Zakładka „Monitoring modeli” pokazuje wspólny wykres Accuracy / Log Loss / Brier Score i tabelę dzień po dniu.
-- Workflow `.github/workflows/ml-v2-monitoring.yml` jest zaplanowany raz dziennie. Zapisy są domyślnie wyłączone: harmonogram wymaga zmiennej repozytorium `ML_V2_MONITORING_ENABLED=true`, a ręczne uruchomienie wymaga zaznaczenia `enable_writes=true`. Skrypt dodatkowo wymaga `PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES=true`.
+- Workflow `.github/workflows/ml-v2-monitoring.yml` jest zaplanowany raz dziennie o 02:45 UTC i po zatwierdzeniu uruchamia zapis monitoringu automatycznie. Jednorazowy start początkowy jest ograniczony do dedykowanego komunikatu commita; ręczne uruchomienie nadal wymaga zaznaczenia `enable_writes=true`. Skrypt wymaga `PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES=true`.
 - Brak migracji powoduje bezpieczne zakończenie bez zapisów. Migracja nadal jest uruchamiana wyłącznie ręcznie przez workflow schema-maintenance.
 
 ### Interpretacja
