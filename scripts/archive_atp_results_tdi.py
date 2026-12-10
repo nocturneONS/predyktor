@@ -178,6 +178,61 @@ def _duration_from_point_tables(point_tables: list[dict]) -> tuple[str, int | No
     return f"{elapsed / 60:.2f}", elapsed
 
 
+
+# TDI Summary values are embedded in Next.js Flight payloads in the initial
+# HTML document (no separate Summary request is required).
+SUMMARY_LABELS = [
+    "Total Points Won", "Total Service Points Won", "Total Return Points Won",
+    "Service Games Played", "Service Games Won", "Aces", "Double Faults",
+    "Break Points Faced", "Break Points Saved", "Return Games Played",
+    "Return Games Won", "Break Points Created", "Break Points Won",
+    "Total Forced Errors", "Total Unforced Errors", "Total Errors",
+    "Total Winners", "Performance Rating (0-10)",
+    "Serve Shot Quality (0-10)", "Return Shot Quality (0-10)",
+    "Backhand Shot Quality (0-10)", "Forehand Shot Quality (0-10)",
+    "Shots In Attack", "Conversion Score", "Steal Score",
+]
+
+
+def _next_flight_text(html: str) -> str:
+    chunks = []
+    # The second argument to self.__next_f.push([1, ...]) is a JSON string.
+    pattern = re.compile(r'self\\.__next_f\\.push\\(\\[1,("(?:\\\\.|[^"\\\\])*")\\]\\)')
+    for match in pattern.finditer(html):
+        try:
+            chunks.append(json.loads(match.group(1)))
+        except (json.JSONDecodeError, TypeError):
+            continue
+    return "\\n".join(chunks)
+
+
+def extract_summary_stats(html: str) -> dict:
+    """Return metric -> {player_a, player_b}; only read complete metric sections."""
+    flight = _next_flight_text(html)
+    result = {}
+    number = r"(-?\\d+(?:\\.\\d+)?)"
+    for label in SUMMARY_LABELS:
+        # A TDI section has left value, label, and right value in this order.
+        escaped = re.escape(label)
+        pattern = re.compile(
+            r'\\[\\"\\$\\",\\"section\\",\\"' + escaped +
+            r'\\",\\{.*?\\"children\\":\\[\\[\\"\\$\\",\\"div\\".*?'
+            r'\\"children\\":\\[' + number + r',\\"(.*?)\\"\\].*?'
+            r'\\"children\\":\\"' + escaped + r'\\".*?'
+            r'\\"children\\":\\[' + number + r',\\"(.*?)\\"\\]',
+            re.S,
+        )
+        match = pattern.search(flight)
+        if match:
+            left, left_suffix, right, right_suffix = match.groups()
+            result[label] = {
+                "player_a": float(left) if "." in left else int(left),
+                "player_b": float(right) if "." in right else int(right),
+                "suffix": left_suffix if left_suffix == right_suffix else None,
+            }
+    return result
+
+
 def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict | None, str]:
     parser = TreeParser()
     parser.feed(html)
@@ -283,7 +338,7 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
         "sets_b": set_score[1] if set_score else "", "result_type": result_type,
         "duration_minutes": duration_minutes, "duration_seconds": duration_seconds,
         "match_code": code.group(1) if code else "",
-        "stats_json": json.dumps(stats_tables, ensure_ascii=False, separators=(",", ":")),
+        "stats_json": json.dumps(extract_summary_stats(html), ensure_ascii=False, separators=(",", ":")),
         "point_by_point_json": json.dumps(point_tables, ensure_ascii=False, separators=(",", ":")),
         "source_tables_json": json.dumps(tables, ensure_ascii=False, separators=(",", ":")),
         "raw_page_sha256": hashlib.sha256(html.encode("utf-8")).hexdigest(),
