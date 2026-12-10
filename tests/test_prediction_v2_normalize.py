@@ -16,3 +16,13 @@ def test_full_token_order_variant_resolves_but_initials_do_not():
     idx = {"karan singh": {"123"}}
     assert resolve("Singh Karan", idx, {}) == ("123", "exact_full_token_set")
     assert resolve("K. Singh", idx, {}) == (None, "unmapped_name")
+
+
+def test_initial_surname_match_is_only_a_review_suggestion():
+    from src.prediction_v2.normalize import initial_surname_suggestions
+
+    idx = {"moerani bouzige": {"archive-1"}, "maximus jones": {"archive-2"}, "miles jones": {"archive-3"}}
+    one = initial_surname_suggestions("M.Bouzige", "ATP", idx, ["Moerani Bouzige"])
+    assert one == [{"player_name": "Moerani Bouzige", "archive_player_id": "archive-1"}]
+    ambiguous = initial_surname_suggestions("M.Jones", "ATP", idx, ["Maximus Jones", "Miles Jones"])
+    assert len(ambiguous) == 2
