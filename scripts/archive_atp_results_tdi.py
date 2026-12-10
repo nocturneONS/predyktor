@@ -24,8 +24,7 @@ TDI_ROOT = "https://results.tennisdata.com"
 BASE_FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "player_a",
     "player_b", "winner", "score", "sets_a", "sets_b", "result_type",
-    "duration_minutes", "duration_seconds", "match_code", "point_by_point_json",
-    "source_tables_json", "raw_page_sha256",
+    "duration",
 ]
 SUMMARY_METRIC_LABELS = [
     "Total Points Won", "Total Service Points Won", "Total Return Points Won",
@@ -40,31 +39,44 @@ SUMMARY_METRIC_LABELS = [
 ]
 
 
-def _metric_slug(label: str) -> str:
+PERCENT_METRIC_LABELS = {
+    "Conversion Score", "Shots In Attack", "Steal Score",
+}
+
+
+def _metric_slug(label: str, unit: str = "") -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", str(label).casefold()).strip("_")
+    slug = re.sub(r"_quality_0_10$", "_quality", slug)
+    slug = re.sub(r"_rating_0_10$", "_rating", slug)
+    if unit == "%":
+        slug += "_pct"
+    elif unit:
+        slug += "_" + re.sub(r"[^a-z0-9]+", "_", str(unit).casefold()).strip("_")
     return slug or "unknown"
 
 
-def _metric_columns(labels) -> list[str]:
+def _metric_columns(labels, percent_labels=None) -> list[str]:
+    percent_labels = set(percent_labels or ())
     columns = []
     for label in sorted(set(labels)):
-        slug = _metric_slug(label)
-        columns.extend([f"stat_{slug}_a", f"stat_{slug}_b", f"stat_{slug}_unit"])
+        slug = _metric_slug(label, "%" if label in percent_labels else "")
+        columns.extend([f"stat_{slug}_a", f"stat_{slug}_b"])
     return columns
 
 
-FIELDS = BASE_FIELDS + _metric_columns(SUMMARY_METRIC_LABELS)
+FIELDS = BASE_FIELDS + _metric_columns(SUMMARY_METRIC_LABELS, PERCENT_METRIC_LABELS)
 
 
-def _csv_row(row: dict, labels: list[str]) -> dict:
+def _csv_row(row: dict, labels: list[str], percent_labels=None) -> dict:
     output = {key: row.get(key, "") for key in BASE_FIELDS}
     stats = row.get("_summary_stats") or {}
+    percent_labels = set(percent_labels or ())
     for label in labels:
         metric = stats.get(label) or {}
-        slug = _metric_slug(label)
+        unit = metric.get("unit") or ("%" if label in percent_labels else "")
+        slug = _metric_slug(label, unit)
         output[f"stat_{slug}_a"] = metric.get("player_a", "")
         output[f"stat_{slug}_b"] = metric.get("player_b", "")
-        output[f"stat_{slug}_unit"] = metric.get("unit") or ""
     return output
 MONTHS = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
@@ -154,6 +166,42 @@ def _has_incomplete_final_set(score: str, *, next_gen: bool = False) -> bool:
     return not _completed_set_pair(a, b, next_gen=next_gen)
 
 
+def _expected_game_count(score: str) -> int:
+    pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", score or "")
+    return sum(int(a) + int(b) for a, b in pairs)
+
+
+def _parse_set_counts(score: str, *, next_gen: bool = False) -> tuple[int, int] | None:
+    if not next_gen:
+        return parse_score_sets(score)
+    pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", score or "")
+    if not pairs:
+        return None
+    sets_a = sets_b = 0
+    for raw_a, raw_b in pairs:
+        a, b = int(raw_a), int(raw_b)
+        if _completed_set_pair(a, b, next_gen=True):
+            if a > b:
+                sets_a += 1
+            else:
+                sets_b += 1
+    return sets_a, sets_b
+
+
+def _classify_tour(tournament: str) -> str:
+    key = re.sub(r"[^a-z0-9]+", " ", str(tournament or "").casefold()).strip()
+    known_events = {
+        "next gen atp finals": "ATP",
+        "bangkok open 3": "Challenger",
+        "corcovado tennis open": "Challenger",
+        "empire trnava open 2": "Challenger",
+        "kjobenhavn open": "Challenger",
+        "la paz open": "Challenger",
+        "monastir open 3": "Challenger",
+    }
+    return known_events.get(key, "Unknown")
+
+
 def _name_tokens(value: str) -> set[str]:
     # Generic words such as "Player" must not make unrelated doubles rows
     # look like a participant match.
@@ -214,7 +262,7 @@ def _duration_from_point_tables(point_tables: list[dict]) -> tuple[str, int | No
     elapsed = times[-1] - times[0]
     if elapsed < 0:
         elapsed += 24 * 60 * 60
-    return f"{elapsed / 60:.2f}", elapsed
+    return f"{elapsed // 60}.{elapsed % 60:02d}", elapsed
 
 
 
@@ -401,7 +449,7 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     left = grid_scores(score_grids[0]) if score_grids else []
     right = grid_scores(score_grids[1]) if len(score_grids) > 1 else []
     score = " ".join(f"{a}-{b}" for a, b in zip(left, right))
-    set_score = parse_score_sets(score)
+    set_score = _parse_set_counts(score, next_gen=next_gen)
     # Use visible result text only; the full HTML also contains Next.js
     # translation dictionaries and must not trigger status classification.
     status_text = " ".join(_text(parser, "p")).casefold()
@@ -438,16 +486,19 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     ]
     # Only use point tables validated against this match. This prevents a
     # neighbouring/embedded table from extending the duration incorrectly.
-    duration_minutes, duration_seconds = _duration_from_point_tables(point_tables)
-    code = re.search(r"\b\d{4}#\d+#([A-Z]{2}\d+)\b", title, re.I)
+    # A PBP table is generally a single game, not a whole match. Only publish
+    # a duration when we have at least one validated table per game in the score.
+    expected_games = _expected_game_count(score)
+    duration = ""
+    if expected_games and len(point_tables) >= expected_games:
+        duration, _ = _duration_from_point_tables(point_tables)
     return {
-        "match_date": match_date.isoformat(), "tour": "ATP",
+        "match_date": match_date.isoformat(), "tour": _classify_tour(tournament),
         "tournament": tournament or title, "city": city, "country": country,
         "player_a": players[0], "player_b": players[1], "winner": winner,
         "score": score, "sets_a": set_score[0] if set_score else "",
         "sets_b": set_score[1] if set_score else "", "result_type": result_type,
-        "duration_minutes": duration_minutes, "duration_seconds": duration_seconds,
-        "match_code": code.group(1) if code else "",
+        "duration": duration,
         "_summary_stats": extract_summary_stats(html),
         "point_by_point_json": json.dumps(point_tables, ensure_ascii=False, separators=(",", ":")),
         "source_tables_json": json.dumps(tables, ensure_ascii=False, separators=(",", ":")),
@@ -522,7 +573,11 @@ def main() -> int:
     metric_labels = sorted(set(SUMMARY_METRIC_LABELS).union(*(
         set((row.get("_summary_stats") or {}).keys()) for row in rows
     ))) if rows else list(SUMMARY_METRIC_LABELS)
-    csv_fields = BASE_FIELDS + _metric_columns(metric_labels)
+    percent_labels = {
+        label for row in rows for label, metric in (row.get("_summary_stats") or {}).items()
+        if (metric or {}).get("unit") == "%"
+    } | PERCENT_METRIC_LABELS
+    csv_fields = BASE_FIELDS + _metric_columns(metric_labels, percent_labels)
     outdir = Path(args.output_dir)
     outdir.mkdir(parents=True, exist_ok=True)
     output = outdir / f"{target.isoformat()}.csv"
@@ -530,7 +585,7 @@ def main() -> int:
     with temporary.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=csv_fields, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(_csv_row(row, metric_labels) for row in rows)
+        writer.writerows(_csv_row(row, metric_labels, percent_labels) for row in rows)
     temporary.replace(output)
     print(json.dumps({
         "date": target.isoformat(), "candidate_urls": len(urls),
