@@ -518,6 +518,7 @@ def main() -> int:
         # workflow rather than waiting for the twice-daily model pipeline.
         prediction_settlement = settle_predictions(conn, lookback_days=14)
         metrics["prediction_settlement"] = prediction_settlement
+        LOG.info("Prediction settlement after canonical result refresh: %s", json.dumps(prediction_settlement, ensure_ascii=False))
 
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
     return 0 if not source_errors else 2
