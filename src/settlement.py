@@ -124,8 +124,10 @@ def completed_score(score: tuple[int, int] | None, best_of: int, *, next_gen: bo
         return False
     a, b = score
     if next_gen:
-        # Next Gen sets are first-to-four; the deciding point may be at 4-3.
-        return ((a == 2 and b < 2) or (b == 2 and a < 2)) and a + b <= best_of
+        # Next Gen sets are first-to-four, but the match remains best-of-three
+        # or best-of-five sets. The deciding set count is unchanged.
+        required = best_of // 2 + 1
+        return ((a == required and b < required) or (b == required and a < required)) and a + b <= best_of
     required = best_of // 2 + 1
     return ((a == required and b < required) or (b == required and a < required)) and a + b <= best_of
 
