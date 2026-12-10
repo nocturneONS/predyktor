@@ -52,3 +52,16 @@ def test_legacy_prediction_requires_exact_identity_evidence():
 def test_segment_maps_challenger_separately_and_wta():
     assert segment_for_legacy({"tour": "ATP", "competition_level": "ATP_CHALLENGER"}) == "CHALLENGER"
     assert segment_for_legacy({"tour": "WTA", "competition_level": "WTA_TOUR"}) == "WTA"
+
+
+def test_legacy_prediction_accepts_exact_reordered_full_name_tokens_without_ids():
+    row = base_row()
+    row.update({
+        "event_player_a_archive_id": None, "event_player_b_archive_id": None,
+        "event_player_a_name": "Filip Peliwo", "event_player_b_name": "Max Purcell",
+        "player_a": "Peliwo Filip", "player_b": "Purcell Max",
+    })
+    result = orient_legacy_prediction(row)
+    assert result is not None
+    assert result["reverse"] is False
+    assert result["probability_a"] == 0.7
