@@ -1,0 +1,99 @@
+name: PREDYKTOR ML v2 validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/prediction_v2/**"
+      - "run_ml_v2_dataset.py"
+      - "tests/test_prediction_v2_*.py"
+      - ".github/workflows/ml-v2-validation.yml"
+      - "requirements.txt"
+      - "requirements-ml-v2.txt"
+      - "src/prediction_v2/train.py"
+      - "db/migrations/20261210_ml_v2_monitoring.sql"
+      - "docs/ML_V2_MONITORING.md"
+      - "tests/test_ml_v2_monitoring_schema.py"
+      - "workers/user-api/index.ts"
+      - "workers/**"
+      - "package.json"
+      - "package-lock.json"
+      - "archiwum/**"
+      - "data/archives/**"
+  push:
+    branches: [feature/ml-v2-unified-dataset]
+    paths:
+      - "src/prediction_v2/**"
+      - "run_ml_v2_dataset.py"
+      - "tests/test_prediction_v2_*.py"
+      - ".github/workflows/ml-v2-validation.yml"
+      - "requirements.txt"
+      - "db/migrations/20261210_ml_v2_monitoring.sql"
+      - "docs/ML_V2_MONITORING.md"
+      - "tests/test_ml_v2_monitoring_schema.py"
+  workflow_dispatch:
+    inputs:
+      build_dataset:
+        description: Build the unified ML v2 dataset and upload QA outputs
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements-ml-v2.txt
+          python -m pip install --disable-pip-version-check pytest
+      - name: Compile ML v2 modules
+        run: python -m compileall -q src/prediction_v2 run_ml_v2_dataset.py
+      - name: Run ML v2 tests
+        run: python -m pytest -q tests/test_prediction_v2_*.py tests/test_ml_v2_monitoring_schema.py
+      - name: Build unified dataset
+        if: env.NEON_DATABASE_URL != '' && (github.event_name != 'workflow_dispatch' || inputs.build_dataset)
+        run: python run_ml_v2_dataset.py
+      - name: Train historical ML v2 candidate models
+        if: env.NEON_DATABASE_URL != '' && (github.event_name != 'workflow_dispatch' || inputs.build_dataset)
+        run: python -m src.prediction_v2.train
+      - name: Run upcoming-event inference dry-run
+        if: env.NEON_DATABASE_URL != ''
+        run: python -m src.prediction_v2.inference --artifact-dir training/ml_v2/models --output-dir training/ml_v2/inference --max-days 7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Worker dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Typecheck and test Cloudflare Workers
+        run: |
+          npm run typecheck
+          npm test
+      - name: Upload dataset QA artifacts
+        if: env.NEON_DATABASE_URL != '' && (github.event_name != 'workflow_dispatch' || inputs.build_dataset)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml-v2-dataset-qa
+          path: |
+            training/ml_v2/unified_matches.csv
+            training/ml_v2/rejected_rows.csv
+            training/ml_v2/identity_suggestions.csv
+            training/ml_v2/qa_report.json
+            training/ml_v2/features.csv
+            training/ml_v2/feature_report.json
+            training/ml_v2/models/**
+            training/ml_v2/inference/**
+          if-no-files-found: error
+          retention-days: 90
