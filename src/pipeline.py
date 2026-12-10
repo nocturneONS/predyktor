@@ -974,10 +974,13 @@ def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     # feed. The frontend needs these rows to render yesterday's completed and
     # unresolved tips even after the live fixture catalogue drops finished events.
     history_cutoff = utc_now() - timedelta(days=14)
+    # Keep only the rolling dashboard window plus future fixtures. This makes
+    # yesterday's tips available without leaking arbitrarily old unresolved
+    # records into the live frontend feed.
     dashboard_rows = [
         row for row in rows
-        if row["status"] in ("pending", "unresolved")
-        or (row["status"] in ("settled", "void") and row["kickoff_utc"] >= history_cutoff)
+        if row["status"] in ("pending", "unresolved", "settled", "void")
+        and row["kickoff_utc"] >= history_cutoff
     ]
     pending_rows = []
     for row in sorted(dashboard_rows, key=lambda x: x["kickoff_utc"], reverse=True):
