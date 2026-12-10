@@ -805,11 +805,103 @@ def _apply_official_result(conn, prediction: dict, result: dict) -> str:
     return status
 
 
+def _load_canonical_event_results(conn, predictions: list[dict]) -> dict[str, dict]:
+    """Reuse verified results already attached to canonical tennis_events.
+
+    provider_match_id is the event UUID; participant UUIDs determine result
+    orientation. This avoids a second, independent scrape for the same match.
+    """
+    event_ids = sorted({
+        str(row.get("provider_match_id"))
+        for row in predictions
+        if row.get("provider_match_id")
+    })
+    if not event_ids:
+        return {}
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT e.id, e.player_a_id, e.player_b_id, e.scheduled_at,
+                      e.metadata->'result' AS result
+               FROM tennis_events e
+               WHERE e.id = ANY(%s::uuid[])
+                 AND e.metadata ? 'result'
+                 AND COALESCE(e.metadata->'result'->>'source_match_id','') <> ''""",
+            (event_ids,),
+        )
+        events = {str(row["id"]): row for row in cur.fetchall()}
+
+    canonical: dict[str, dict] = {}
+    for prediction in predictions:
+        event = events.get(str(prediction.get("provider_match_id") or ""))
+        if not event:
+            continue
+        result = event.get("result") or {}
+        if isinstance(result, str):
+            try:
+                result = json.loads(result)
+            except (TypeError, ValueError):
+                continue
+        if not isinstance(result, dict):
+            continue
+
+        prediction_a = str(prediction.get("player_a_id") or "")
+        prediction_b = str(prediction.get("player_b_id") or "")
+        event_a = str(event.get("player_a_id") or "")
+        event_b = str(event.get("player_b_id") or "")
+        if prediction_a and prediction_b and event_a and event_b:
+            if prediction_a == event_a and prediction_b == event_b:
+                same_order = True
+            elif prediction_a == event_b and prediction_b == event_a:
+                same_order = False
+            else:
+                LOG.warning(
+                    "Canonical event participant IDs conflict with prediction %s / event %s",
+                    prediction["id"], event["id"],
+                )
+                continue
+        else:
+            # Do not guess orientation from abbreviated provider strings.
+            LOG.warning(
+                "Canonical result has no complete participant ID mapping for prediction %s",
+                prediction["id"],
+            )
+            continue
+
+        try:
+            match_date = date.fromisoformat(str(result.get("match_date") or "")[:10])
+        except ValueError:
+            continue
+        winner_side = result.get("winner_side")
+        if winner_side not in ("A", "B"):
+            continue
+        if not same_order:
+            winner_side = "B" if winner_side == "A" else "A"
+
+        result_type = str(result.get("result_type") or "regular").casefold()
+        canonical[str(prediction["id"])] = {
+            **result,
+            "tour": prediction["tour"],
+            "match_date": match_date,
+            "player_a": prediction["player_a"],
+            "player_b": prediction["player_b"],
+            "winner_side": winner_side,
+            "winner_name": prediction["player_a"] if winner_side == "A" else prediction["player_b"],
+            "source": result.get("source") or "canonical_event",
+            "source_match_id": result.get("source_match_id"),
+            "source_url": result.get("source_url"),
+            "source_status": result.get("source_status") or "final",
+            "result_type": result_type,
+        }
+    return canonical
+
+
 def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
     """Settle only exact date + exact two-player matches confirmed by official sources."""
     with conn.cursor() as cur:
         cur.execute(
             """SELECT id,tour,competition_level,tourney_name,kickoff_utc,player_a,player_b,
+                      player_a_id,player_b_id,provider_match_id,
                       best_of,model_favorite_side,market_favorite_side
                FROM predictions
                WHERE status IN ('pending','unresolved')
@@ -826,8 +918,16 @@ def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
     end_date = max(row["kickoff_utc"].date() for row in pending)
     source_results: dict[str, list[dict]] = {}
     source_errors: dict[str, str] = {}
+    canonical_results = _load_canonical_event_results(conn, pending)
+    pending_without_canonical = [
+        row for row in pending if str(row["id"]) not in canonical_results
+    ]
+    LOG.info(
+        "Canonical event results reused: %d/%d pending predictions; external lookup needed: %d",
+        len(canonical_results), len(pending), len(pending_without_canonical),
+    )
 
-    wta_rows = [row for row in pending if row["tour"] == "WTA"]
+    wta_rows = [row for row in pending_without_canonical if row["tour"] == "WTA"]
     if wta_rows:
         try:
             source_results["WTA"] = fetch_wta_results(
@@ -839,7 +939,7 @@ def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
             LOG.warning("WTA official results unavailable: %s", exc)
 
     for tour in ("ATP", "CHALLENGER"):
-        rows = [row for row in pending if row["tour"] == tour]
+        rows = [row for row in pending_without_canonical if row["tour"] == tour]
         if rows:
             try:
                 source_results[tour] = fetch_atp_results(rows, tour)
@@ -860,6 +960,13 @@ def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
 
     counts = {"checked": len(pending), "settled": 0, "void": 0, "unresolved": 0}
     for prediction in pending:
+        prediction_id = str(prediction["id"])
+        canonical_result = canonical_results.get(prediction_id)
+        if canonical_result:
+            outcome = _apply_official_result(conn, prediction, canonical_result)
+            counts[outcome] = counts.get(outcome, 0) + 1
+            continue
+
         tour = prediction["tour"]
         if tour in source_errors:
             _record_unresolved(conn, prediction, "official_source_unavailable", [])
@@ -888,6 +995,8 @@ def settle_predictions(conn, lookback_days: int = LOOKBACK_DAYS) -> dict:
 
     conn.commit()
     return {**counts, "source_errors": source_errors,
+            "canonical_results": len(canonical_results),
+            "external_lookup_required": len(pending_without_canonical),
             "wta_results": len(source_results.get("WTA", [])),
             "atp_results": len(source_results.get("ATP", [])),
             "challenger_results": len(source_results.get("CHALLENGER", []))}
