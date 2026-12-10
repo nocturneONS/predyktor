@@ -3,6 +3,7 @@ from pathlib import Path
 MIGRATION = Path("db/migrations/20261210_ml_v2_monitoring.sql").read_text(encoding="utf-8")
 VALIDATION = Path(".github/workflows/ml-v2-validation.yml").read_text(encoding="utf-8")
 SCHEMA_WORKFLOW = Path(".github/workflows/database-schema-maintenance.yml").read_text(encoding="utf-8")
+MONITORING_WORKFLOW = Path(".github/workflows/ml-v2-monitoring.yml").read_text(encoding="utf-8")
 
 
 def test_ml_v2_monitoring_uses_isolated_tables_not_legacy_predictions():
@@ -45,3 +46,12 @@ def test_schema_migration_is_not_run_by_validation_and_is_explicitly_manual():
 def test_admin_api_receives_only_daily_view_access():
     assert "REVOKE ALL ON public.ml_v2_predictions FROM PUBLIC" in MIGRATION
     assert "GRANT SELECT ON public.v_ml_v2_daily_comparison TO predyktor_user_api" in MIGRATION
+
+
+def test_daily_monitoring_is_explicitly_gated_and_checks_schema_first():
+    assert 'cron: "17 5 * * *"' in MONITORING_WORKFLOW
+    assert "vars.ML_V2_MONITORING_ENABLED == 'true'" in MONITORING_WORKFLOW
+    assert "inputs.enable_writes == true" in MONITORING_WORKFLOW
+    assert "PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES: \"true\"" in MONITORING_WORKFLOW
+    assert "Check that the monitoring migration is installed" in MONITORING_WORKFLOW
+    assert "if: steps.schema.outputs.ready == 'true'" in MONITORING_WORKFLOW
