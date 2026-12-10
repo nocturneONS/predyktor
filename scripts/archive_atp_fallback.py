@@ -30,7 +30,7 @@ from src.settlement import _oriented_result, find_match_candidates
 
 LOG = logging.getLogger("predyktor.atp_fallback")
 WARSAW = ZoneInfo("Europe/Warsaw")
-ARCHIVE_DIR = ROOT / "data" / "results-archive" / "atp-tdi"
+ARCHIVE_DIR = ROOT / "data" / "archives"
 CSV_FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "surface",
     "source_match_id", "source_provider",
@@ -123,20 +123,28 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
         if tour:
             grouped[tour].append(event)
 
-    existing = load_official_results(output_dir.parent, start_date=target - timedelta(days=1), end_date=target + timedelta(days=1))
+    existing = load_official_results(output_dir, start_date=target - timedelta(days=1), end_date=target + timedelta(days=1))
     aliases = _tdi_aliases()
     added: list[dict] = []
     diagnostics = {"events": len(events), "tdi_matches_found": 0, "fallback_events": 0, "fallback_rows_added": 0, "atp_pages_fetched": {}}
 
     for tour, tour_events in grouped.items():
-        tdi_results = [row for row in existing if row.get("tour") == tour and row.get("source") == "TDI"]
+        tour_results = [row for row in existing if row.get("tour") == tour]
+        tdi_results = [row for row in tour_results if row.get("source") == "TDI"]
+        fallback_results = [row for row in tour_results if row.get("source") != "TDI"]
         missing = []
         for event in tour_events:
             candidates = _tdi_candidates(event, tdi_results, aliases)
             if len(candidates) == 1:
                 diagnostics["tdi_matches_found"] += 1
-            else:
-                missing.append(event)
+                continue
+            # A previous ATP.com fallback is already a resolved result. Do not
+            # re-query ATP.com on every subsequent pipeline run for the same event.
+            existing_fallback = find_match_candidates(event, fallback_results)
+            if len(existing_fallback) == 1:
+                diagnostics["existing_fallback_matches"] = diagnostics.get("existing_fallback_matches", 0) + 1
+                continue
+            missing.append(event)
         if not missing:
             continue
 
@@ -153,7 +161,7 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
 
     if added:
         output_dir.mkdir(parents=True, exist_ok=True)
-        output = output_dir / f"{target.isoformat()}.csv"
+        output = output_dir / f"atp-{target.year}.csv"
         old_rows: list[dict] = []
         fields = list(CSV_FIELDS)
         if output.exists():
@@ -182,7 +190,7 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
         temporary.replace(output)
 
     diagnostics["date"] = target.isoformat()
-    diagnostics["output"] = str(output_dir / f"{target.isoformat()}.csv")
+    diagnostics["output"] = str(output_dir / f"atp-{target.year}.csv")
     return diagnostics
 
 
