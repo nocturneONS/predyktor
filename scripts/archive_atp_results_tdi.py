@@ -5,6 +5,13 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import os
+import subprocess
+import unicodedata
+from html.parser import HTMLParser
+
+import psycopg
+from psycopg.rows import dict_row
 import json
 import logging
 import re
@@ -24,7 +31,7 @@ TDI_ROOT = "https://results.tennisdata.com"
 BASE_FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "player_a",
     "player_b", "winner", "score", "sets_a", "sets_b", "result_type",
-    "duration",
+    "duration", "winner_odds", "loser_odds", "winner_mto", "loser_mto",
 ]
 SUMMARY_METRIC_LABELS = [
     "Total Points Won", "Total Service Points Won", "Total Return Points Won",
@@ -216,7 +223,6 @@ def _parse_set_counts(score: str, *, next_gen: bool = False) -> tuple[int, int] 
             else:
                 sets_b += 1
     return sets_a, sets_b
-
 
 def _classify_tour(tournament: str) -> str:
     key = re.sub(r"[^a-z0-9]+", " ", str(tournament or "").casefold()).strip()
@@ -437,13 +443,387 @@ def extract_summary_stats(html: str) -> dict:
             continue
         seen_raw_labels.add(raw_label)
         label = SUMMARY_LABEL_ALIASES.get(raw_label, raw_label)
-        left, right = values
-        result[label] = {
+        left, right = values        result[label] = {
             "player_a": left[0],
             "player_b": right[0],
             "unit": left[1] if left[1] == right[1] else None,
         }
     return result
+
+
+
+
+BOOKMAKER_PRIORITY = ("sts", "efortuna", "superbet", "lvbet", "betfan", "betclic")
+BOOKMAKER_MARKET_IDS = {
+    "sts": {"259"},
+    "efortuna": {"ufo:mtyp:0x-01"},  # exclude conditional 1:2-set refund market
+    "superbet": {"521"},
+    "lvbet": {"4162"},
+    "betfan": {"6"},
+    "betclic": {"match_winner"},
+}
+OPEN_ODDS_STATUSES = {"", "1", "100", "active", "available", "open", "prematch", "true"}
+MTO_SOURCE_URL = "https://thetennistrader.com/tennis-medical-timeouts.html"
+
+
+def _normalized_tokens(value: object) -> list[str]:
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    return re.findall(r"[a-z0-9]+", text)
+
+
+def _abbreviation_matches(abbreviated: list[str], full: list[str]) -> bool:
+    initials = [token for token in abbreviated if len(token) == 1]
+    surname = [token for token in abbreviated if len(token) > 1]
+    if not initials or not surname:
+        return False
+    for start in range(len(full) - len(surname) + 1):
+        if full[start:start + len(surname)] != surname:
+            continue
+        remaining = full[:start] + full[start + len(surname):]
+        if len(remaining) == len(initials) and all(
+            remaining[index].startswith(initials[index])
+            for index in range(len(initials))
+        ):
+            return True
+    return False
+
+
+def player_names_match(left: object, right: object) -> bool:
+    """Match full names and initials in either name order, but never guess on partial surnames."""
+    left_tokens = _normalized_tokens(left)
+    right_tokens = _normalized_tokens(right)
+    if not left_tokens or not right_tokens:
+        return False
+    if sorted(left_tokens) == sorted(right_tokens):
+        return True
+    return (
+        _abbreviation_matches(left_tokens, right_tokens)
+        or _abbreviation_matches(right_tokens, left_tokens)
+    )
+
+
+def _tournament_match_score(left: object, right: object) -> int:
+    ignored = {"atp", "wta", "challenger", "open", "tennis", "tour", "the"}
+    a = set(_normalized_tokens(left)) - ignored
+    b = set(_normalized_tokens(right)) - ignored
+    return len(a & b)
+
+
+def _resolve_neon_event(row: dict, db_rows: list[dict]) -> dict | None:
+    try:
+        match_day = date.fromisoformat(str(row["match_date"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    events = {}
+    for item in db_rows:
+        event_id = str(item.get("event_id") or "")
+        if not event_id or event_id in events:
+            continue
+        event_day = item.get("event_date")
+        if isinstance(event_day, datetime):
+            event_day = event_day.date()
+        elif isinstance(event_day, str):
+            try:
+                event_day = date.fromisoformat(event_day[:10])
+            except ValueError:
+                continue
+        if not isinstance(event_day, date) or abs((event_day - match_day).days) > 1:
+            continue
+        same_order = (
+            player_names_match(row.get("player_a"), item.get("player_a"))
+            and player_names_match(row.get("player_b"), item.get("player_b"))
+        )
+        reverse_order = (
+            player_names_match(row.get("player_a"), item.get("player_b"))
+            and player_names_match(row.get("player_b"), item.get("player_a"))
+        )
+        if same_order or reverse_order:
+            events[event_id] = {
+                "event_id": event_id,
+                "event_date": event_day,
+                "player_a": item.get("player_a"),
+                "player_b": item.get("player_b"),
+                "tournament_name": item.get("tournament_name"),
+                "rows": [candidate for candidate in db_rows if str(candidate.get("event_id")) == event_id],
+                "tournament_score": _tournament_match_score(
+                    row.get("tournament"), item.get("tournament_name")
+                ),
+            }
+    candidates = list(events.values())
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+    best_score = max(item["tournament_score"] for item in candidates)
+    best = [item for item in candidates if item["tournament_score"] == best_score]
+    return best[0] if best_score > 0 and len(best) == 1 else None
+
+
+def _is_main_winner_market(provider: str, market_id: object, approved_kind: object) -> bool:
+    return (
+        str(approved_kind or "") == "match_winner"
+        and str(market_id or "").strip().casefold() in BOOKMAKER_MARKET_IDS.get(provider, set())
+    )
+
+
+def _outcome_side(outcome: dict, player_a: str, player_b: str) -> str | None:
+    payload = outcome.get("outcome_payload") or {}
+    metadata = payload.get("metadata") or {}
+    labels = [
+        outcome.get("outcome_name"),
+        payload.get("longName"),
+        payload.get("participantName"),
+        payload.get("name"),
+        payload.get("label"),
+        payload.get("outcomeName"),
+        metadata.get("info"),
+    ]
+    sides = set()
+    for raw_label in labels:
+        label = re.sub(r"\s+(?:wygra|wins?)$", "", str(raw_label or "").strip(), flags=re.I)
+        if not label or label in {"1", "2"}:
+            continue
+        is_a = player_names_match(label, player_a)
+        is_b = player_names_match(label, player_b)
+        if is_a and not is_b:
+            sides.add("A")
+        elif is_b and not is_a:
+            sides.add("B")
+    return next(iter(sides)) if len(sides) == 1 else None
+
+
+def _select_first_bookmaker_pair(event: dict) -> dict | None:
+    for provider in BOOKMAKER_PRIORITY:
+        markets = {}
+        for item in event.get("rows") or []:
+            if item.get("provider") != provider:
+                continue
+            if not _is_main_winner_market(
+                provider, item.get("market_type_id"), item.get("approved_market_kind")
+            ):
+                continue
+            markets.setdefault(str(item.get("market_id")), []).append(item)
+        valid = []
+        for market_rows in markets.values():
+            if len(market_rows) != 2:
+                continue
+            mapped = {}
+            for outcome in market_rows:
+                if outcome.get("approved_selection") is not True:
+                    mapped = {}
+                    break
+                status = str(outcome.get("display_status") or "").strip().casefold()
+                if status not in OPEN_ODDS_STATUSES:
+                    mapped = {}
+                    break
+                try:
+                    price = float(outcome.get("first_odds"))
+                except (TypeError, ValueError):
+                    mapped = {}
+                    break
+                if price <= 1:
+                    mapped = {}
+                    break
+                side = _outcome_side(
+                    outcome, str(event.get("player_a") or ""), str(event.get("player_b") or "")
+                )
+                if side not in ("A", "B") or side in mapped:
+                    mapped = {}
+                    break
+                mapped[side] = price
+            if set(mapped) == {"A", "B"}:
+                valid.append(mapped)
+        # Multiple eligible main markets for one bookmaker are ambiguous: try the next one.
+        if len(valid) == 1:
+            return {"bookmaker": provider, "odds_a": valid[0]["A"], "odds_b": valid[0]["B"]}
+    return None
+
+
+def load_neon_odds(match_day: date) -> list[dict]:
+    """Read opening odds from production Neon without allowing any database writes."""
+    dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not dsn:
+        raise RuntimeError("Missing NEON_DATABASE_URL GitHub Actions secret")
+    sql = """
+        SELECT
+            e.id::text AS event_id,
+            e.scheduled_at::date AS event_date,
+            e.tournament_name,
+            pa.display_name AS player_a,
+            pb.display_name AS player_b,
+            pi.provider,
+            m.id::text AS market_id,
+            m.market_type_id,
+            m.approved_market_kind,
+            o.outcome_name,
+            o.approved_selection,
+            o.display_status,
+            o.raw_payload AS outcome_payload,
+            h.odds AS first_odds
+        FROM public.tennis_events e
+        JOIN public.tennis_players pa ON pa.id = e.player_a_id
+        JOIN public.tennis_players pb ON pb.id = e.player_b_id
+        JOIN public.tennis_event_provider_ids pi ON pi.event_id = e.id
+        JOIN public.tennis_event_markets m
+          ON m.event_provider_id = pi.id AND m.approved_market_kind = 'match_winner'
+        JOIN public.tennis_event_outcomes o ON o.market_id = m.id
+        LEFT JOIN public.tennis_event_odds_history h ON h.outcome_id = o.id
+        WHERE pi.provider = ANY(%s)
+          AND e.scheduled_at >= (%s::date - INTERVAL '1 day')
+          AND e.scheduled_at < (%s::date + INTERVAL '2 days')
+        ORDER BY e.scheduled_at, e.id, pi.provider, m.id, o.id
+    """
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        with conn.cursor() as cur:
+            cur.execute(sql, (list(BOOKMAKER_PRIORITY), match_day, match_day))
+            return list(cur.fetchall())
+
+
+class _MtoPageParser(HTMLParser):
+    """Parse The Tennis Trader's .flagrow entries into player/date pairs."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows = []
+        self.depth = 0
+        self.player_depth = 0
+        self.meta_depth = 0
+        self.player_parts = []
+        self.meta_parts = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = set((attrs.get("class") or "").split())
+        if tag == "div" and self.depth == 0 and "flagrow" in classes:
+            self.depth = 1
+            self.player_depth = 0
+            self.meta_depth = 0
+            self.player_parts = []
+            self.meta_parts = []
+            return
+        if self.depth:
+            if tag == "div":
+                self.depth += 1
+                if "meta" in classes:
+                    self.meta_depth = self.depth
+            elif tag == "b":
+                self.player_depth = self.depth
+
+    def handle_data(self, data):
+        if self.depth:
+            if self.player_depth:
+                self.player_parts.append(data)
+            if self.meta_depth:
+                self.meta_parts.append(data)
+
+    def handle_endtag(self, tag):
+        if not self.depth:
+            return
+        if tag == "b":
+            self.player_depth = 0
+        elif tag == "div":
+            if self.depth == self.meta_depth:
+                self.meta_depth = 0
+            self.depth -= 1
+            if self.depth == 0:
+                player = " ".join("".join(self.player_parts).split())
+                meta = " ".join("".join(self.meta_parts).split())
+                if player and meta:
+                    self.rows.append((player, meta))
+
+
+def _parse_mto_date(value: str) -> date | None:
+    raw = str(value or "").strip()
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError:
+        pass
+    for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%d-%b-%Y", "%d %b %Y"):
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def fetch_mto_entries() -> list[tuple[str, date]]:
+    """Download the full MTO log once; only a successful parse allows zero flags."""
+    result = subprocess.run(
+        [
+            "curl", "--location", "--fail", "--silent", "--show-error",
+            "--compressed", "--max-time", "35",
+            "--retry", "2", "--retry-all-errors", "--retry-delay", "2",
+            "--user-agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
+            "--header", "Accept: text/html,application/xhtml+xml",
+            MTO_SOURCE_URL,
+        ],
+        check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    html = result.stdout
+    if len(html) < 1000:
+        raise RuntimeError(f"MTO source returned suspiciously short HTML ({len(html)} chars)")
+    parser = _MtoPageParser()
+    parser.feed(html)
+    if not parser.rows:
+        raise RuntimeError("MTO source returned no .flagrow entries")
+    entries = []
+    for player, meta in parser.rows:
+        match = re.match(r"\s*(\d{4}-\d{2}-\d{2})\b", meta)
+        if not match:
+            continue
+        event_day = _parse_mto_date(match.group(1))
+        if event_day:
+            entries.append((player, event_day))
+    if not entries:
+        raise RuntimeError("MTO source contained no dated player entries")
+    return entries
+
+
+def _has_mto(player: str, match_day: date, entries: list[tuple[str, date]]) -> bool:
+    return any(
+        event_day == match_day and player_names_match(source_name, player)
+        for source_name, event_day in entries
+    )
+
+
+def _winner_side(row: dict) -> str | None:
+    winner = row.get("winner")
+    is_a = player_names_match(winner, row.get("player_a"))
+    is_b = player_names_match(winner, row.get("player_b"))
+    if is_a and not is_b:
+        return "A"
+    if is_b and not is_a:
+        return "B"
+    return None
+
+
+def enrich_archive_rows(
+    rows: list[dict],
+    db_rows: list[dict],
+    mto_entries: list[tuple[str, date]] | None,
+) -> dict[str, int]:
+    stats = {"neon_event_matches": 0, "odds_pairs": 0, "mto_flagged_players": 0}
+    for row in rows:
+        event = _resolve_neon_event(row, db_rows)
+        if event:
+            stats["neon_event_matches"] += 1
+            odds = _select_first_bookmaker_pair(event)
+            side = _winner_side(row)
+            if odds and side:
+                row["winner_odds"] = odds["odds_a"] if side == "A" else odds["odds_b"]
+                row["loser_odds"] = odds["odds_b"] if side == "A" else odds["odds_a"]
+                stats["odds_pairs"] += 1
+        side = _winner_side(row)
+        if mto_entries is not None and side:
+            winner = row["player_a"] if side == "A" else row["player_b"]
+            loser = row["player_b"] if side == "A" else row["player_a"]
+            winner_mto = _has_mto(winner, date.fromisoformat(row["match_date"]), mto_entries)
+            loser_mto = _has_mto(loser, date.fromisoformat(row["match_date"]), mto_entries)
+            row["winner_mto"] = int(winner_mto)
+            row["loser_mto"] = int(loser_mto)
+            stats["mto_flagged_players"] += int(winner_mto) + int(loser_mto)
+    return stats
 
 
 def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict | None, str]:
@@ -657,8 +1037,7 @@ def main() -> int:
     if len(urls) > args.max_matches:
         raise RuntimeError(f"Refusing to fetch {len(urls)} matches (limit {args.max_matches})")
     rows, failures, skipped = [], 0, {}
-    fetched_at = datetime.now().astimezone().isoformat()
-    for index, url in enumerate(urls, start=1):
+    fetched_at = datetime.now().astimezone().isoformat()    for index, url in enumerate(urls, start=1):
         try:
             detail_html = fetch_text(url, origin=TDI_ROOT)
             row, reason = parse_detail_diagnostic(detail_html, url, fetched_at)
@@ -675,6 +1054,17 @@ def main() -> int:
             LOG.info("TDI progress: %d/%d fetched; %d parsed; %d skipped; %d failures",
                      index, len(urls), len(rows), sum(skipped.values()), failures)
         time.sleep(max(0.0, args.delay))
+
+    enrichment_rows = load_neon_odds(target)
+    LOG.info("Neon production odds lookup returned %d outcome rows", len(enrichment_rows))
+    try:
+        mto_entries = fetch_mto_entries()
+        LOG.info("MTO source parsed: %d dated player entries", len(mto_entries))
+    except Exception as exc:
+        LOG.warning("MTO source unavailable; MTO columns will remain blank: %s", exc)
+        mto_entries = None
+    enrichment_stats = enrich_archive_rows(rows, enrichment_rows, mto_entries)
+    LOG.info("Archive enrichment: %s", json.dumps(enrichment_stats, ensure_ascii=False))
 
     rows.sort(key=lambda r: (r["tournament"], r["player_a"], r["player_b"]))
     metric_labels = sorted(set(SUMMARY_METRIC_LABELS).union(*(
