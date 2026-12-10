@@ -1060,10 +1060,13 @@ def archive_recent_results() -> dict:
                 errors.append({"tour": tour, "date": match_day.isoformat(), "error": str(exc)})
                 LOG.warning("%s archive failed for %s: %s", tour, match_day, exc)
 
+    years = sorted({match_day.year for match_day in targets})
+    annual_files = [
+        str(output_dir / (tour + "-" + str(year) + ".csv"))
+        for year in years for tour in ("atp", "wta")
+    ]
     return {"status": "partial" if errors else "succeeded",
-            "annual_files": [str(output_dir / ("atp-" + str(today.year) + ".csv")),
-                             str(output_dir / ("wta-" + str(today.year) + ".csv"))],
-            "runs": results, "errors": errors}
+            "annual_files": annual_files, "runs": results, "errors": errors}
 
 
 def main() -> int:
