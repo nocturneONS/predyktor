@@ -139,12 +139,19 @@ class TDIArchiveParserTests(unittest.TestCase):
         from scripts.archive_atp_results_tdi import _duration_from_flight_points
         flight = json.dumps({
             "details": [
-                {"id": "first-point", "time": "2026-12-09T04:37:59+00:00",
-                 "setNumber": 1, "gameNumber": 1, "pointNumber": 1},
-                {"id": "middle-point", "time": "2026-12-09T05:36:40+00:00",
-                 "setNumber": 2, "gameNumber": 4, "pointNumber": 3},
-                {"id": "last-point", "time": "2026-12-09T06:35:22+00:00",
-                 "setNumber": 3, "gameNumber": 9, "pointNumber": 7},
+                {"id": "point-1", "time": "2026-12-09T04:37:59+00:00"},
+                {"id": "point-2", "time": "2026-12-09T04:47:59+00:00"},
+                {"id": "point-3", "time": "2026-12-09T04:57:59+00:00"},
+                {"id": "point-4", "time": "2026-12-09T05:07:59+00:00"},
+                {"id": "point-5", "time": "2026-12-09T05:17:59+00:00"},
+                {"id": "point-6", "time": "2026-12-09T05:27:59+00:00"},
+                {"id": "point-7", "time": "2026-12-09T05:37:59+00:00"},
+                {"id": "point-8", "time": "2026-12-09T05:47:59+00:00"},
+                {"id": "point-9", "time": "2026-12-09T05:57:59+00:00"},
+                {"id": "point-10", "time": "2026-12-09T06:07:59+00:00"},
+                {"id": "point-11", "time": "2026-12-09T06:17:59+00:00"},
+                {"id": "point-12", "time": "2026-12-09T06:27:59+00:00"},
+                {"id": "point-13", "time": "2026-12-09T06:35:22+00:00"}
             ]
         })
         html = f"""
