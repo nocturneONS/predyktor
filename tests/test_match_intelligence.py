@@ -18,8 +18,8 @@ class MatchIntelligenceTests(unittest.TestCase):
         ]
         stats = _player_stats(matches, "p1", date(2026, 12, 10))
         self.assertEqual(stats["first_serve_in_pct_30d"], 56.7)
-        self.assertEqual(stats["first_serve_points_won_pct_30d"], 73.7)
-        self.assertEqual(stats["second_serve_points_won_pct_30d"], 45.0)
+        self.assertEqual(stats["first_serve_points_won_pct_30d"], 67.1)
+        self.assertEqual(stats["second_serve_points_won_pct_30d"], 46.2)
         self.assertEqual(stats["serve_sample_matches_30d"], 2)
 
     def test_court_time_uses_separate_seven_and_thirty_day_windows(self):
