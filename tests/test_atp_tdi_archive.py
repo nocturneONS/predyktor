@@ -274,7 +274,7 @@ class TDIArchiveParserTests(unittest.TestCase):
         self.assertNotIn("source_tables_json", FIELDS)
         self.assertNotIn("raw_page_sha256", FIELDS)
         self.assertNotIn("source", FIELDS)
-        self.assertNotIn("source_match_id", FIELDS)
+        self.assertIn("source_match_id", FIELDS)  # stable TDI ID enables incremental skips
         self.assertNotIn("source_url", FIELDS)
         self.assertNotIn("fetched_at", FIELDS)
 
