@@ -966,15 +966,20 @@ def enrich_archive_rows(
     rows: list[dict],
     db_rows: list[dict],
     mto_entries: list[tuple[str, date]] | None,
+    calendar_rows: list[dict] | None = None,
 ) -> dict[str, int]:
     stats = {
         "neon_event_matches": 0, "odds_pairs": 0,
         "mto_rows_checked": 0, "mto_flagged_players": 0,
+        "surface_matches": 0,
     }
     # The existing production MTO integration treats the source as a rolling
     # seven-day log. Older backfills must stay blank rather than being marked 0.
     mto_coverage_start = datetime.now(ZoneInfo("Europe/Warsaw")).date() - timedelta(days=7)
     for row in rows:
+        row["surface"] = _resolve_calendar_surface(row, calendar_rows or [])
+        if row["surface"]:
+            stats["surface_matches"] += 1
         event = _resolve_neon_event(row, db_rows)
         if event:
             stats["neon_event_matches"] += 1
