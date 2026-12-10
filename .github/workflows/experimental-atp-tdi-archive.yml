@@ -50,6 +50,7 @@ jobs:
       - name: Export ATP results from TDI
         env:
           MATCH_DATE: ${{ github.event.inputs.match_date }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
           if [ -n "$MATCH_DATE" ]; then
             python scripts/archive_atp_results_tdi.py --date "$MATCH_DATE" --include-adjacent
