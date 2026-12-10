@@ -533,3 +533,27 @@ class ATPArchiveRegressionTests(unittest.TestCase):
         })
         html = f'<script>self.__next_f.push([1,{json.dumps(flight)}])</script>'
         self.assertEqual(_duration_from_flight_points(html), "5.00")
+
+
+    def test_bookmaker_outcomes_use_neon_player_aliases(self):
+        from scripts.archive_atp_results_tdi import _select_first_bookmaker_pair
+        event = {
+            "player_a": "Elmer Moller",
+            "player_b": "Wallin Olle",
+            "player_a_aliases": ["Moeller Elmer", "Moeller E."],
+            "player_b_aliases": ["Olle Wallin", "Wallin O."],
+            "rows": [
+                {
+                    "provider": "sts", "market_id": "sts-1", "market_type_id": "259",
+                    "approved_market_kind": "match_winner", "approved_selection": True,
+                    "display_status": "1", "outcome_name": "Moeller Elmer", "first_odds": 1.50,
+                },
+                {
+                    "provider": "sts", "market_id": "sts-1", "market_type_id": "259",
+                    "approved_market_kind": "match_winner", "approved_selection": True,
+                    "display_status": "1", "outcome_name": "Wallin Olle", "first_odds": 2.40,
+                },
+            ],
+        }
+        selected = _select_first_bookmaker_pair(event)
+        self.assertEqual(selected, {"bookmaker": "sts", "odds_a": 1.50, "odds_b": 2.40})

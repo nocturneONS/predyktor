@@ -573,6 +573,8 @@ def _resolve_neon_event(row: dict, db_rows: list[dict]) -> dict | None:
                 "event_date": event_day,
                 "player_a": item.get("player_a"),
                 "player_b": item.get("player_b"),
+                "player_a_aliases": item.get("player_a_aliases") or [],
+                "player_b_aliases": item.get("player_b_aliases") or [],
                 "tournament_name": item.get("tournament_name"),
                 "rows": [candidate for candidate in db_rows if str(candidate.get("event_id")) == event_id],
                 "tournament_score": _tournament_match_score(
@@ -620,7 +622,13 @@ def _is_main_winner_market(provider: str, market_id: object, approved_kind: obje
     )
 
 
-def _outcome_side(outcome: dict, player_a: str, player_b: str) -> str | None:
+def _outcome_side(
+    outcome: dict,
+    player_a: str,
+    player_b: str,
+    player_a_aliases=None,
+    player_b_aliases=None,
+) -> str | None:
     payload = outcome.get("outcome_payload") or {}
     metadata = payload.get("metadata") or {}
     labels = [
@@ -637,8 +645,8 @@ def _outcome_side(outcome: dict, player_a: str, player_b: str) -> str | None:
         label = re.sub(r"\s+(?:wygra|wins?)$", "", str(raw_label or "").strip(), flags=re.I)
         if not label or label in {"1", "2"}:
             continue
-        is_a = player_names_match(label, player_a)
-        is_b = player_names_match(label, player_b)
+        is_a = _player_matches_record(label, player_a, player_a_aliases)
+        is_b = _player_matches_record(label, player_b, player_b_aliases)
         if is_a and not is_b:
             sides.add("A")
         elif is_b and not is_a:
@@ -679,7 +687,11 @@ def _select_first_bookmaker_pair(event: dict) -> dict | None:
                     mapped = {}
                     break
                 side = _outcome_side(
-                    outcome, str(event.get("player_a") or ""), str(event.get("player_b") or "")
+                    outcome,
+                    str(event.get("player_a") or ""),
+                    str(event.get("player_b") or ""),
+                    event.get("player_a_aliases"),
+                    event.get("player_b_aliases"),
                 )
                 if side not in ("A", "B") or side in mapped:
                     mapped = {}
