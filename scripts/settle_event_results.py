@@ -505,7 +505,13 @@ def main() -> int:
                             (json.dumps(review, ensure_ascii=False), event["id"]),
                         )
                     continue
-                candidates = _tdi_candidates(event, results, provider_aliases) if results and results[0].get('source') == 'TDI' else find_match_candidates(lookup, results)
+                tdi_results = [item for item in results if item.get("source") == "TDI"]
+                atp_results = [item for item in results if item.get("source") != "TDI"]
+                tdi_candidates = _tdi_candidates(event, tdi_results, provider_aliases)
+                # Prefer a unique TDI match, but if TDI has no candidate for
+                # this specific event, use the ATP archive fallback. Do not
+                # run ATP rows through TDI-specific tournament/date matching.
+                candidates = tdi_candidates if tdi_candidates else find_match_candidates(lookup, atp_results)
                 if len(candidates) != 1:
                     metrics["unresolved"] += 1
                     metrics["ambiguous" if candidates else "no_result"] += 1
