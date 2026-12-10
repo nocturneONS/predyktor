@@ -181,55 +181,108 @@ def _duration_from_point_tables(point_tables: list[dict]) -> tuple[str, int | No
 
 # TDI Summary values are embedded in Next.js Flight payloads in the initial
 # HTML document (no separate Summary request is required).
-SUMMARY_LABELS = [
-    "Total Points Won", "Total Service Points Won", "Total Return Points Won",
-    "Service Games Played", "Service Games Won", "Aces", "Double Faults",
-    "Break Points Faced", "Break Points Saved", "Return Games Played",
-    "Return Games Won", "Break Points Created", "Break Points Won",
-    "Total Forced Errors", "Total Unforced Errors", "Total Errors",
-    "Total Winners", "Performance Rating (0-10)",
-    "Serve Shot Quality (0-10)", "Return Shot Quality (0-10)",
-    "Backhand Shot Quality (0-10)", "Forehand Shot Quality (0-10)",
-    "Shots In Attack", "Conversion Score", "Steal Score",
-]
+SUMMARY_LABEL_ALIASES = {
+    "returnGamesWon": "Return Games Won",
+    "Break Points": "Break Points Created",
+    "Forced Errors": "Total Forced Errors",
+    "Unforced Errors": "Total Unforced Errors",
+    "totalErrors": "Total Errors",
+    "Winners": "Total Winners",
+    "Performance Rating": "Performance Rating (0-10)",
+    "Shot Quality Serve": "Serve Shot Quality (0-10)",
+    "Shot Quality Return": "Return Shot Quality (0-10)",
+    "Shot Quality Backhand": "Backhand Shot Quality (0-10)",
+    "Shot Quality Forehand": "Forehand Shot Quality (0-10)",
+}
 
 
 def _next_flight_text(html: str) -> str:
+    """Decode all Next.js Flight text chunks from the initial HTML response."""
     chunks = []
-    # The second argument to self.__next_f.push([1, ...]) is a JSON string.
-    pattern = re.compile(r'self\\.__next_f\\.push\\(\\[1,("(?:\\\\.|[^"\\\\])*")\\]\\)')
+    pattern = re.compile(r'self\.__next_f\.push\(\[1,("(?:\\.|[^"\\])*")\]\)')
     for match in pattern.finditer(html):
         try:
             chunks.append(json.loads(match.group(1)))
         except (json.JSONDecodeError, TypeError):
             continue
-    return "\\n".join(chunks)
+    return "\n".join(chunks)
+
+
+def _balanced_json_value(text: str, start: int) -> str | None:
+    """Return one balanced JSON array/object beginning at start."""
+    if start >= len(text) or text[start] not in "[{":
+        return None
+    depth = 0
+    in_string = False
+    escaped = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        else:
+            if char == '"':
+                in_string = True
+            elif char in "[{":
+                depth += 1
+            elif char in "]}":
+                depth -= 1
+                if depth == 0:
+                    return text[start:index + 1]
+    return None
+
+
+def _summary_numeric_pairs(value) -> list[tuple[int | float, str]]:
+    """Find the two displayed numeric values in a Summary metric component."""
+    found = []
+    if isinstance(value, dict):
+        for child in value.values():
+            found.extend(_summary_numeric_pairs(child))
+    elif isinstance(value, list):
+        if (len(value) == 2 and isinstance(value[0], (int, float))
+                and not isinstance(value[0], bool) and isinstance(value[1], str)):
+            found.append((value[0], value[1]))
+        else:
+            for child in value:
+                found.extend(_summary_numeric_pairs(child))
+    return found
 
 
 def extract_summary_stats(html: str) -> dict:
-    """Return metric -> {player_a, player_b}; only read complete metric sections."""
+    """Extract every available All-tab metric, preserving values and units.
+
+    The first occurrence of each metric in the Flight payload is the All
+    aggregate; later occurrences are per-set breakdowns and are intentionally
+    not substituted for the match total.
+    """
     flight = _next_flight_text(html)
     result = {}
-    number = r"(-?\\d+(?:\\.\\d+)?)"
-    for label in SUMMARY_LABELS:
-        # A TDI section has left value, label, and right value in this order.
-        escaped = re.escape(label)
-        pattern = re.compile(
-            r'\\[\\"\\$\\",\\"section\\",\\"' + escaped +
-            r'\\",\\{.*?\\"children\\":\\[\\[\\"\\$\\",\\"div\\".*?'
-            r'\\"children\\":\\[' + number + r',\\"(.*?)\\"\\].*?'
-            r'\\"children\\":\\"' + escaped + r'\\".*?'
-            r'\\"children\\":\\[' + number + r',\\"(.*?)\\"\\]',
-            re.S,
-        )
-        match = pattern.search(flight)
-        if match:
-            left, left_suffix, right, right_suffix = match.groups()
-            result[label] = {
-                "player_a": float(left) if "." in left else int(left),
-                "player_b": float(right) if "." in right else int(right),
-                "suffix": left_suffix if left_suffix == right_suffix else None,
-            }
+    pattern = re.compile(r'\["\$","section","([^"]+)",')
+    for match in pattern.finditer(flight):
+        raw_label = match.group(1)
+        if raw_label in result:
+            continue
+        node_text = _balanced_json_value(flight, match.start())
+        if not node_text:
+            continue
+        try:
+            node = json.loads(node_text)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        values = _summary_numeric_pairs(node)
+        if len(values) != 2:
+            continue
+        label = SUMMARY_LABEL_ALIASES.get(raw_label, raw_label)
+        left, right = values
+        result[label] = {
+            "player_a": left[0],
+            "player_b": right[0],
+            "unit": left[1] if left[1] == right[1] else None,
+        }
     return result
 
 
