@@ -3,6 +3,8 @@ import unittest
 from datetime import date, datetime
 from unittest.mock import patch
 
+from scripts.settle_event_results import _oriented_tdi_result
+
 from src.settlement import (
     completed_score,
     parse_next_gen_score_sets,
@@ -54,6 +56,16 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(result["player_b"], "Prediction B")
         self.assertEqual(result["source"], "TDI")
 
+    def test_tdi_result_orientation_flips_winner_for_reversed_players(self):
+        event = {"player_a": "Basile Pierluigi", "player_b": "Kouame Moise"}
+        source_result = {
+            "player_a": "Kouame Moise", "player_b": "Basile Pierluigi",
+            "winner_side": "A", "result_type": "regular",
+        }
+        oriented = _oriented_tdi_result(event, source_result)
+        self.assertEqual(oriented["winner_side"], "B")
+        self.assertEqual(oriented["winner_name"], "Kouame Moise")
+
     def test_name_normalization_is_accent_and_punctuation_insensitive(self):
         self.assertEqual(normalize_name("Łukasz Kubot"), "lukasz kubot")
         self.assertEqual(normalize_name("Moutet-Carreno"), "moutet carreno")
@@ -70,7 +82,7 @@ class OfficialSettlementParserTests(unittest.TestCase):
         # Actual Next Gen score: Kouame won 3:2; parenthetical numbers are TB points.
         self.assertEqual(
             parse_next_gen_score_sets("2-4 2-4 4-1 4-3 (11-9) 4-3 (9-7)"),
-            (2, 3),
+            (3, 2),
         )
         self.assertTrue(completed_score((3, 2), 5, next_gen=True))
         self.assertTrue(completed_score((3, 0), 3, next_gen=True))
