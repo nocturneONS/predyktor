@@ -21,9 +21,9 @@ class ATPFallbackArchiveTests(unittest.TestCase):
         }
 
     def write_tdi(self, root):
-        directory = Path(root) / "atp-tdi"
+        directory = Path(root)
         directory.mkdir(parents=True, exist_ok=True)
-        path = directory / "2026-12-09.csv"
+        path = directory / "atp-2026.csv"
         with path.open("w", encoding="utf-8-sig", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=[
                 "match_date", "tour", "tournament", "city", "player_a", "player_b",
@@ -43,7 +43,7 @@ class ATPFallbackArchiveTests(unittest.TestCase):
 
     def test_atp_com_is_not_called_when_tdi_has_a_unique_match(self):
         with tempfile.TemporaryDirectory() as tmp:
-            output_dir = Path(tmp) / "atp-tdi"
+            output_dir = Path(tmp)
             self.write_tdi(tmp)
             with patch("scripts.archive_atp_fallback._events_for_date", return_value=[self.event()]), \
                  patch("scripts.archive_atp_fallback._tdi_aliases", return_value={"player": {}, "tournament": {}, "city": {}}), \
@@ -52,7 +52,7 @@ class ATPFallbackArchiveTests(unittest.TestCase):
             atp.assert_not_called()
             self.assertEqual(result["tdi_matches_found"], 1)
             self.assertEqual(result["fallback_events"], 0)
-            with (output_dir / "2026-12-09.csv").open("r", encoding="utf-8-sig", newline="") as handle:
+            with (output_dir / "atp-2026.csv").open("r", encoding="utf-8-sig", newline="") as handle:
                 rows = list(csv.DictReader(handle))
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["source_match_id"], "tdi-match-1")
