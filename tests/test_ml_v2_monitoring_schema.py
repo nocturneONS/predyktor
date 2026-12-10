@@ -52,7 +52,7 @@ def test_admin_api_receives_only_daily_view_access():
 
 
 def test_daily_monitoring_is_explicitly_gated_and_checks_schema_first():
-    assert 'cron: "17 5 * * *"' in MONITORING_WORKFLOW
+    assert 'cron: "45 2 * * *"' in MONITORING_WORKFLOW
     assert "vars.ML_V2_MONITORING_ENABLED == 'true'" in MONITORING_WORKFLOW
     assert "inputs.enable_writes == true" in MONITORING_WORKFLOW
     assert "PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES: \"true\"" in MONITORING_WORKFLOW
