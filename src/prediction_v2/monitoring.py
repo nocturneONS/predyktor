@@ -111,6 +111,15 @@ def _as_datetime(value: Any) -> datetime:
     return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
 
 
+def forecasts_comparable(v1_time: Any, v2_time: Any, scheduled_at: Any,
+                         max_skew_hours: float = 12.0) -> bool:
+    try:
+        old_time, new_time, start = map(_as_datetime, (v1_time, v2_time, scheduled_at))
+    except (TypeError, ValueError):
+        return False
+    return old_time < start and new_time < start and abs((old_time - new_time).total_seconds()) <= max_skew_hours * 3600
+
+
 def _load_csv(path: Path) -> list[dict[str, str]]:
     if not path.exists():
         return []
@@ -287,10 +296,9 @@ def persist_monitoring_snapshots(
             predicted_at = row.get("created_at")
             scheduled_at = row.get("kickoff_utc")
             v2_predicted_at = v2_prediction_times.get(row["event_id"])
-            if not predicted_at or not scheduled_at or predicted_at >= scheduled_at or not v2_predicted_at:
-                counts["legacy_time_skipped"] += 1
-                continue
-            if abs((v2_predicted_at - predicted_at).total_seconds()) > 12 * 60 * 60:
+            if not predicted_at or not scheduled_at or not v2_predicted_at or not forecasts_comparable(
+                predicted_at, v2_predicted_at, scheduled_at
+            ):
                 counts["legacy_time_skipped"] += 1
                 continue
             version = _registry_v1(cur, segment)
