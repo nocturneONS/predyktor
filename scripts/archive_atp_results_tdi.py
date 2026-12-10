@@ -108,6 +108,24 @@ def _text(parser: TreeParser, tag: str) -> list[str]:
     return [node.text().strip() for node in descendants(parser.root, tag=tag) if node.text().strip()]
 
 
+def _has_walkover_marker(parser: TreeParser) -> bool:
+    """Recognize explicit walkover/forfeit markers rendered beside a player."""
+    marker_pattern = re.compile(
+        r"\\b(?:walk\\s*[- ]?over|w\\.?o\\.?|forfeit(?:ed)?|defaulted)\\b",
+        re.I,
+    )
+    for node in parser.root.walk():
+        if not isinstance(node, type(parser.root)):
+            continue
+        attributes = " ".join(
+            str(node.attrs.get(key) or "")
+            for key in ("aria-label", "title", "data-status", "data-tooltip", "class")
+        )
+        if marker_pattern.search(attributes):
+            return True
+    return False
+
+
 def extract_tables(parser: TreeParser) -> list[dict]:
     output = []
     for table in descendants(parser.root, tag="table"):
@@ -510,6 +528,15 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     winner = None
     if set_score and set_score[0] != set_score[1]:
         winner = players[0] if set_score[0] > set_score[1] else players[1]
+    elif result_type == "walkover":
+        # TDI marks the awarded player as the emphasized (bold) name even
+        # when the score is 0-0 and therefore contains no completed sets.
+        for node in descendants(parser.root, tag="span"):
+            name = node.text().strip()
+            node_classes = classes(node)
+            if name in players and "font-bold" in node_classes and "text-muted-foreground" not in node_classes:
+                winner = name
+                break
 
     tables = extract_tables(parser)
     candidate_point_tables, stats_tables = [], []
