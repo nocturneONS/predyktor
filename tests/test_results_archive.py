@@ -87,5 +87,63 @@ class ResultsArchiveTests(unittest.TestCase):
             )
 
 
+    def test_mark_finished_updates_only_status_without_persisting_result_payload(self):
+        from datetime import datetime, timezone
+        from src.results_archive import mark_finished_events_from_archive
+
+        event = {
+            "id": "event-1",
+            "kickoff_utc": datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc),
+            "tournament_name": "Nonthaburi Challenger",
+            "tourney_name": "Nonthaburi Challenger",
+            "competition_label": "ATP Challenger",
+            "status": "scheduled",
+            "player_a": "Alex Smith",
+            "player_b": "Ben Jones",
+        }
+        class Cursor:
+            rowcount = 1
+            def __init__(self, connection):
+                self.connection = connection
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params=None):
+                self.connection.queries.append(query)
+                self.connection.params.append(params)
+            def fetchall(self):
+                return [event]
+        class Connection:
+            def __init__(self):
+                self.queries = []
+                self.params = []
+                self.commits = 0
+            def cursor(self): return Cursor(self)
+            def commit(self): self.commits += 1
+
+        conn = Connection()
+        results = [{
+            "tour": "CHALLENGER", "match_date": date(2026, 12, 9),
+            "player_a": "Ben Jones", "player_b": "Alex Smith",
+            "winner_side": "A", "result_type": "regular", "source_status": "final",
+            "tournament": "Nonthaburi Challenger", "tournament_slug": "nonthaburi",
+        }]
+        result = mark_finished_events_from_archive(conn, results)
+        self.assertEqual(result["marked_finished"], 1)
+        update_sql = conn.queries[1].casefold()
+        self.assertIn("set status='finished'", update_sql)
+        self.assertNotIn("metadata", update_sql)
+        self.assertEqual(conn.commits, 1)
+
+    def test_mark_finished_skips_database_when_archive_is_empty(self):
+        from src.results_archive import mark_finished_events_from_archive
+        class Connection:
+            def cursor(self):
+                raise AssertionError("empty archive must not query Neon")
+        self.assertEqual(
+            mark_finished_events_from_archive(Connection(), []),
+            {"checked": 0, "marked_finished": 0, "ambiguous": 0},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
