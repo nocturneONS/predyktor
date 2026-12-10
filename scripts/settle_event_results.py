@@ -271,6 +271,17 @@ def _tdi_candidates(event: dict, results: list[dict], aliases: dict | None = Non
     return candidates
 
 
+def _reverse_score_order(score: object) -> str | None:
+    raw = str(score or "").strip()
+    if not raw:
+        return None
+    return re.sub(
+        r"(?<!\\d)(\\d{1,2})\\s*([-:])\\s*(\\d{1,2})(?!\\d)",
+        lambda match: f"{match.group(3)}{match.group(2)}{match.group(1)}",
+        raw,
+    )
+
+
 def _oriented_tdi_result(event: dict, result: dict, aliases: dict | None = None) -> dict:
     player_aliases = (aliases or {}).get("player", {})
     direct = (
@@ -286,8 +297,17 @@ def _oriented_tdi_result(event: dict, result: dict, aliases: dict | None = None)
     # Ambiguous token overlaps must never silently award the other player.
     if direct == reverse:
         winner_side = None
-    elif reverse and winner_side in ("A", "B"):
-        winner_side = "B" if winner_side == "A" else "A"
+    elif reverse:
+        if winner_side in ("A", "B"):
+            winner_side = "B" if winner_side == "A" else "A"
+        # Scores are oriented to the canonical event participants too, not
+        # just the winner flag. Keep the original order in source_player_*.
+        result = {
+            **result,
+            "score_raw": _reverse_score_order(result.get("score_raw")),
+            "set_score_a": result.get("set_score_b"),
+            "set_score_b": result.get("set_score_a"),
+        }
     winner_name = event["player_a"] if winner_side == "A" else event["player_b"] if winner_side == "B" else None
     return {
         **result,
