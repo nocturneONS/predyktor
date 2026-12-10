@@ -44,8 +44,8 @@ jobs:
       - name: Export WTA results from official API
         if: github.event_name == 'workflow_dispatch'
         env:
-          MATCH_DATE: \${{ github.event.inputs.match_date }}
-          NEON_DATABASE_URL: \${{ secrets.NEON_DATABASE_URL }}
+          MATCH_DATE: ${{ github.event.inputs.match_date }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
           if [ -n "$MATCH_DATE" ]; then
             python scripts/archive_wta_results_api.py --date "$MATCH_DATE"
