@@ -232,6 +232,6 @@ def write_outputs(records,rejects,suggestions=None,out_dir=None):
       "identity_suggestions":len(suggestions or []),
       "identity_suggestions_with_unique_candidate":sum(r["candidate_count"]=="1" or r["candidate_count"]==1 for r in (suggestions or [])),
       "prematch_odds_rows":sum(bool(r.get("has_prematch_odds")) for r in records),
-      "note":"Initial/surname suggestions are review-only. Outcome-oriented winner_odds/loser_odds are excluded; no training is performed."}
+      "note":"Initial/surname suggestions are review-only. Outcome-oriented winner_odds/loser_odds are excluded. Model training is a separate workflow step."}
     (out/"qa_report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
     return report
