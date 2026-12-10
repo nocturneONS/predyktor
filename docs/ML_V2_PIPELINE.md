@@ -79,3 +79,14 @@ Metryki: Log Loss, Brier Score, accuracy przy progu 0.5 i ECE / wykres kalibracj
 ## Artefakty i bezpieczeństwo
 
 Artefakt `ml-v2-dataset-qa` zawiera CSV, raporty i modele joblib; retencja 90 dni jest rozwiązaniem tymczasowym. Model registry i snapshoty predykcji wymagają osobnej migracji ML v2, która nie została wykonana. Nic nie jest wdrażane do produkcji i nic nie nadpisuje ML v1.
+
+## Dry-run na aktualnych eventach Neon (10.12.2026)
+
+Ostatni pełny przebieg inference (GitHub Actions run `48596960572`) wykonał zapytanie read-only do eventów zaplanowanych w horyzoncie 7 dni:
+- 18 eventów pobranych z `tennis_events`,
+- 17 predykcji wygenerowanych (ATP i Challenger),
+- 1 event pominięty: Felipe De Dios — brak jednoznacznego archiwalnego ID; nie został dopasowany na siłę,
+- 0 zapisów do NeonDB,
+- 17/17 wygenerowanych predykcji ma brak nawierzchni w kanonicznym evencie i metadata; cechy surface pozostają null i są imputowane medianą modelu. To ograniczenie jakości wejścia, nie potwierdzenie, że nawierzchnia jest nieistotna.
+
+Przebieg i artefakt: run `48596960572`, artifact `ml-v2-dataset-qa`. Ten dry-run jest testem technicznym, nie rekomendacją zakładów ani oceną ROI.
