@@ -132,9 +132,9 @@ def completed_score(score: tuple[int, int] | None, best_of: int, *, next_gen: bo
 
 def parse_next_gen_score_sets(score: object) -> tuple[int, int] | None:
     raw = str(score or "").strip()
-    if not raw or re.search(r"\\b(ret|retired|retirement|walkover|w\\.?o\\.?|abandoned|cancelled|canceled)\\b", raw, re.I):
+    if not raw or re.search(r"\b(ret|retired|retirement|walkover|w\.?o\.?|abandoned|cancelled|canceled)\b", raw, re.I):
         return None
-    pairs = re.findall(r"(?<!\\d)(\\d{1,2})\\s*[-:]\\s*(\\d{1,2})(?!\\d)", raw)
+    pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", raw)
     if not pairs:
         return None
     a = b = 0
