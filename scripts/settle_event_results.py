@@ -76,7 +76,7 @@ def _tdi_pair_matches(event: dict, result: dict, player_aliases: dict[str, str] 
     return direct or reverse
 
 
-def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
+def _parse_tdi_detail(html: str, detail_url: str, tour: str, expected_date: date | None = None) -> dict | None:
     parser = TreeParser()
     parser.feed(html)
     completed = next(
@@ -85,11 +85,15 @@ def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
         "",
     )
     date_match = re.search(r"Completed on\s+(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})", completed)
-    if not date_match:
-        return None
-    try:
-        match_date = datetime.strptime(date_match.group(1), "%d %b %Y").date()
-    except ValueError:
+    if date_match:
+        try:
+            match_date = datetime.strptime(date_match.group(1), "%d %b %Y").date()
+        except ValueError:
+            return None
+    elif expected_date is not None:
+        # Cancelled / walkover pages may not expose "Completed on".
+        match_date = expected_date
+    else:
         return None
 
     location = re.search(r"\bat\s+(.+?)\s+in\s+(.+?),\s+([^,]+)$", completed)
@@ -230,7 +234,7 @@ def fetch_tdi_results_for_date(
         except Exception as exc:
             LOG.warning("TDI match detail unavailable %s: %s", detail_url, exc)
             continue
-        parsed = _parse_tdi_detail(detail_html, detail_url, tour)
+        parsed = _parse_tdi_detail(detail_html, detail_url, tour, expected_date=target_date)
         if parsed:
             results.append(parsed)
     unique = {item["source_match_id"]: item for item in results}
