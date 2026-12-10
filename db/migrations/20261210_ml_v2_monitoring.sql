@@ -186,6 +186,7 @@ JOIN calibration c USING (week_start, segment, model_version);
 CREATE OR REPLACE VIEW public.v_ml_v2_daily_comparison AS
 WITH scored AS (
   SELECT p.event_id, p.segment, p.model_family, p.predicted_at, p.scheduled_at,
+         s.winner_player_id,
          (p.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date AS match_date,
          p.probability_a,
          (s.winner_player_id = p.player_a_id)::int AS actual_a,
@@ -207,6 +208,7 @@ paired_events AS (
   HAVING count(DISTINCT model_family) = 2
      AND count(*) = 2
      AND count(DISTINCT scheduled_at) = 1
+     AND count(DISTINCT winner_player_id) = 1
      AND max(predicted_at) - min(predicted_at) <= interval '12 hours'
 ),
 paired AS (
