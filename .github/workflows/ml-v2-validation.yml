@@ -64,5 +64,7 @@ jobs:
             training/ml_v2/rejected_rows.csv
             training/ml_v2/identity_suggestions.csv
             training/ml_v2/qa_report.json
+            training/ml_v2/features.csv
+            training/ml_v2/feature_report.json
           if-no-files-found: error
           retention-days: 30
