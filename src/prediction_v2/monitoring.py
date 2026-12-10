@@ -38,9 +38,6 @@ def orient_legacy_prediction(row: dict[str, Any]) -> dict[str, Any] | None:
     old_b_id = str(row.get("player_b_id") or "")
     archive_a = str(row.get("event_player_a_archive_id") or "")
     archive_b = str(row.get("event_player_b_archive_id") or "")
-    direct_id = bool(archive_a and archive_b and old_a_id == archive_a and old_b_id == archive_b)
-    reverse_id = bool(archive_a and archive_b and old_a_id == archive_b and old_b_id == archive_a)
-
     event_a = norm_name(row.get("event_player_a_name"))
     event_b = norm_name(row.get("event_player_b_name"))
     pred_a = norm_name(row.get("player_a"))
@@ -48,14 +45,31 @@ def orient_legacy_prediction(row: dict[str, Any]) -> dict[str, Any] | None:
     direct_name = bool(event_a and event_b and pred_a == event_a and pred_b == event_b)
     reverse_name = bool(event_a and event_b and pred_a == event_b and pred_b == event_a)
 
-    if archive_a and archive_b and not (direct_id or reverse_id):
-        return None
-    if (direct_id and reverse_name) or (reverse_id and direct_name):
-        return None
-    if direct_id or (not archive_a and direct_name) or (not archive_b and direct_name):
-        reverse = False
-    elif reverse_id or (not archive_a and reverse_name) or (not archive_b and reverse_name):
-        reverse = True
+    id_orientation = None
+    if archive_a:
+        if old_a_id == archive_a:
+            id_orientation = False
+        elif old_b_id == archive_a:
+            id_orientation = True
+        else:
+            return None
+    if archive_b:
+        if old_b_id == archive_b:
+            side_orientation = False
+        elif old_a_id == archive_b:
+            side_orientation = True
+        else:
+            return None
+        if id_orientation is not None and id_orientation != side_orientation:
+            return None
+        id_orientation = side_orientation
+
+    if id_orientation is not None:
+        if (direct_name and id_orientation) or (reverse_name and not id_orientation):
+            return None
+        reverse = id_orientation
+    elif direct_name != reverse_name:
+        reverse = reverse_name
     else:
         return None
 
@@ -68,7 +82,8 @@ def orient_legacy_prediction(row: dict[str, Any]) -> dict[str, Any] | None:
     probability_a = 1.0 - p_a if reverse else p_a
     winner_side = str(row.get("winner_side") or "").upper()
     winner_player_id = None
-    if winner_side in ("A", "B") and str(row.get("result_type") or "").lower() == "regular":
+    if (str(row.get("status") or "").lower() == "settled" and winner_side in ("A", "B")
+            and str(row.get("result_type") or "").lower() == "regular"):
         event_side = ("B" if winner_side == "A" else "A") if reverse else winner_side
         winner_player_id = row.get("event_player_b_id") if event_side == "B" else row.get("event_player_a_id")
     return {
@@ -344,6 +359,7 @@ def run_monitoring(connection: Any, artifact_dir: str | Path, output_dir: str | 
         registry = row["registry"] if isinstance(row, dict) else row[0]
     if not registry:
         return {"status": "monitoring_schema_not_applied", "database_writes": 0}
+    connection.commit()  # close the schema-probe transaction before inference's READ ONLY transaction
     report = run_dry_run(connection, artifact_dir, output_dir, max_days=max_days)
     connection.commit()  # end inference's explicit READ ONLY transaction
     output = Path(output_dir)
@@ -374,6 +390,11 @@ def main() -> None:
     with psycopg.connect(database_url, row_factory=dict_row, connect_timeout=20) as connection:
         report = run_monitoring(connection, args.artifact_dir, args.output_dir,
                                 args.max_days, os.environ.get("GITHUB_RUN_ID", "manual"))
+        output_dir = Path(args.output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "monitoring_report.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+        )
         print(json.dumps(report, indent=2, ensure_ascii=False, default=str))
 
 
