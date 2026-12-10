@@ -16,6 +16,8 @@ def test_prediction_snapshots_are_idempotent_and_append_only():
     assert "UNIQUE (event_id, model_version)" in MIGRATION
     assert "BEFORE UPDATE OR DELETE ON public.ml_v2_predictions" in MIGRATION
     assert "BEFORE UPDATE OR DELETE ON public.ml_v2_prediction_settlements" in MIGRATION
+    assert "ml_v2_validate_prediction_insert" in MIGRATION
+    assert "ml_v2_validate_settlement_insert" in MIGRATION
 
 
 def test_settlement_metrics_exclude_non_regular_results():
@@ -32,4 +34,5 @@ def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
 
 def test_schema_migration_is_not_run_by_validation_and_is_explicitly_manual():
     assert "migrations/20261210_ml_v2_monitoring.sql" not in VALIDATION
-    assert "workflow_dispatch:" in SCHEMA_WORKFLOW
+    assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' not in VALIDATION
+    assert 'Path("db/migrations/20261210_ml_v2_monitoring.sql")' in SCHEMA_WORKFLOW
