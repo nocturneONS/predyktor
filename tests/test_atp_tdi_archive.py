@@ -99,6 +99,49 @@ class TDIArchiveParserTests(unittest.TestCase):
         self.assertEqual(row["duration_seconds"], 4530)
         self.assertEqual(row["point_by_point_json"].count('"rows"'), 1)
 
+
+    def test_rejects_doubles_when_team_names_use_slash(self):
+        html = """
+        <html><body>
+          <p>Completed on 09 Dec 2026 at 14:00 at Sample Open in Bangkok, Thailand</p>
+          <h1>C. Lock / A. Santillan vs Other Player / Partner | 2026#2801#MD001</h1>
+          <span class="w-full truncate text-lg">C. Lock</span>
+          <span class="w-full truncate text-lg">A. Santillan</span>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">6</span></div></div>
+          <div class="grid gap-0"><div><span class="text-center tabular-nums">1</span></div></div>
+        </body></html>
+        """
+        row, reason = parse_detail_diagnostic(
+            html, "https://results.tennisdata.com/en/results/00000000-0000-0000-0000-000000000007", "now"
+        )
+        self.assertIsNone(row)
+        self.assertEqual(reason, "doubles_match")
+
+    def test_duration_uses_first_and_last_point_across_tables(self):
+        from scripts.archive_atp_results_tdi import _duration_from_point_tables
+        tables = [
+            {"rows": [["Winner", "Time"], ["Alpha", "4:37:59 AM"]]},
+            {"rows": [["Winner", "Time"], ["Bravo", "6:35:22 AM"]]},
+        ]
+        minutes, seconds = _duration_from_point_tables(tables)
+        self.assertEqual(seconds, 7043)
+        self.assertEqual(minutes, "117.38")
+
+    def test_csv_has_separate_columns_for_each_summary_metric(self):
+        from scripts.archive_atp_results_tdi import FIELDS, _csv_row
+        self.assertNotIn("stats_json", FIELDS)
+        self.assertIn("stat_total_points_won_a", FIELDS)
+        self.assertIn("stat_total_points_won_b", FIELDS)
+        self.assertIn("stat_total_points_won_unit", FIELDS)
+        row = _csv_row({
+            "match_date": "2026-12-09",
+            "_summary_stats": {
+                "Total Points Won": {"player_a": 95, "player_b": 89, "unit": ""}
+            }
+        }, ["Total Points Won"])
+        self.assertEqual(row["stat_total_points_won_a"], 95)
+        self.assertEqual(row["stat_total_points_won_b"], 89)
+
     def test_csv_schema_drops_unwanted_source_and_fetch_columns(self):
         from scripts.archive_atp_results_tdi import FIELDS
         self.assertNotIn("source", FIELDS)
