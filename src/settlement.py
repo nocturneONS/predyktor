@@ -647,21 +647,25 @@ def _same_player_pair(
     # exactly one candidate across all fetched official match cards.
     if not allow_surname_fallback:
         return False
-    predicted_surnames = (
-        _player_surname(prediction["player_a"]),
-        _player_surname(prediction["player_b"]),
+    # Provider and canonical records do not use a consistent name order:
+    # some are "Given Surname", others "Surname Given". Compare substantive
+    # tokens rather than assuming the final token is always the surname.
+    # This fallback is only enabled after the tournament/date scope above;
+    # settlement still requires exactly one candidate across all fetched pages.
+    def substantive_tokens(value: object) -> set[str]:
+        return {token for token in normalize_name(value).split() if len(token) > 1}
+
+    def same_player(left: object, right: object) -> bool:
+        left_tokens, right_tokens = substantive_tokens(left), substantive_tokens(right)
+        return bool(left_tokens and right_tokens and left_tokens.intersection(right_tokens))
+
+    direct = same_player(prediction["player_a"], result["player_a"]) and same_player(
+        prediction["player_b"], result["player_b"]
     )
-    official_surnames = (
-        _player_surname(result["player_a"]),
-        _player_surname(result["player_b"]),
+    reverse = same_player(prediction["player_a"], result["player_b"]) and same_player(
+        prediction["player_b"], result["player_a"]
     )
-    return (
-        all(predicted_surnames)
-        and predicted_surnames == official_surnames
-    ) or (
-        all(predicted_surnames)
-        and predicted_surnames == official_surnames[::-1]
-    )
+    return direct or reverse
 
 
 def find_match_candidates(prediction: dict, official_results: list[dict]) -> list[dict]:
