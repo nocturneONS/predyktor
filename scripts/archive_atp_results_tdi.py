@@ -24,7 +24,7 @@ TDI_ROOT = "https://results.tennisdata.com"
 FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "player_a",
     "player_b", "winner", "score", "sets_a", "sets_b", "result_type",
-    "duration_minutes", "match_code", "stats_json", "point_by_point_json",
+    "duration_minutes", "duration_seconds", "match_code", "stats_json", "point_by_point_json",
     "source_tables_json", "raw_page_sha256",
 ]
 MONTHS = {
@@ -154,7 +154,7 @@ def _clock_seconds(value: str) -> int | None:
     return None
 
 
-def _duration_from_point_tables(point_tables: list[dict]) -> str:
+def _duration_from_point_tables(point_tables: list[dict]) -> tuple[str, int | None]:
     times = []
     for table in point_tables:
         rows = table.get("rows") or []
@@ -171,11 +171,11 @@ def _duration_from_point_tables(point_tables: list[dict]) -> str:
                 if seconds is not None:
                     times.append(seconds)
     if len(times) < 2:
-        return ""
+        return "", None
     elapsed = times[-1] - times[0]
     if elapsed < 0:
         elapsed += 24 * 60 * 60
-    return f"{elapsed / 60:.2f}"
+    return f"{elapsed / 60:.2f}", elapsed
 
 
 def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict | None, str]:
@@ -242,8 +242,9 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     right = grid_scores(score_grids[1]) if len(score_grids) > 1 else []
     score = " ".join(f"{a}-{b}" for a, b in zip(left, right))
     set_score = parse_score_sets(score)
-    low = page_text.casefold()
-    status_text = low
+    # Use visible result text only; the full HTML also contains Next.js
+    # translation dictionaries and must not trigger status classification.
+    status_text = " ".join(_text(parser, "p")).casefold()
     next_gen = "next gen" in (tournament + " " + title).casefold()
     if re.search(r"\b(cancelled|canceled|postponed|not played)\b", status_text):
         result_type = "cancelled"
@@ -272,7 +273,7 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
         table for table in candidate_point_tables
         if _point_table_matches_players(table, players)
     ]
-    duration_minutes = _duration_from_point_tables(point_tables)
+    duration_minutes, duration_seconds = _duration_from_point_tables(point_tables)
     code = re.search(r"\|\s*\d{4}#\d+#([A-Z0-9]+)", title)
     return {
         "match_date": match_date.isoformat(), "tour": "ATP",
@@ -280,7 +281,8 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
         "player_a": players[0], "player_b": players[1], "winner": winner,
         "score": score, "sets_a": set_score[0] if set_score else "",
         "sets_b": set_score[1] if set_score else "", "result_type": result_type,
-        "duration_minutes": duration_minutes, "match_code": code.group(1) if code else "",
+        "duration_minutes": duration_minutes, "duration_seconds": duration_seconds,
+        "match_code": code.group(1) if code else "",
         "stats_json": json.dumps(stats_tables, ensure_ascii=False, separators=(",", ":")),
         "point_by_point_json": json.dumps(point_tables, ensure_ascii=False, separators=(",", ":")),
         "source_tables_json": json.dumps(tables, ensure_ascii=False, separators=(",", ":")),
