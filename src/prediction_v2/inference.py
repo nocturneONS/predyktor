@@ -77,8 +77,8 @@ def resolve_event_archive_id(provider_id: object, player_name: str, index: dict,
     return (resolved, method) if resolved else (None, method)
 
 
-def _surface(event: dict) -> str | None:
-    """Read an explicit surface from canonical fields or nested provider metadata."""
+def _surface(event: dict, historical: list[dict] | None = None) -> str | None:
+    """Resolve surface from event metadata, then exact tournament history if unambiguous."""
     values = []
 
     def normalize(value: object) -> str | None:
@@ -120,7 +120,36 @@ def _surface(event: dict) -> str | None:
     walk(event.get("metadata") or {})
     walk(event.get("provider_payloads") or [])
     unique = set(values)
-    return next(iter(unique)) if len(unique) == 1 else None
+    if len(unique) == 1:
+        return next(iter(unique))
+    if len(unique) > 1:
+        return None
+
+    # The calendar event may not carry a surface. Reuse the archived tournament
+    # surface only for an exact normalized tournament name and a single value
+    # within the same competition tier. Never infer from a partial name.
+    tournament_key = norm_name(event.get("tournament_name"))
+    if not tournament_key or not historical:
+        return None
+    try:
+        segment = segment_for_event(event.get("competition_label"))
+    except ValueError:
+        return None
+    expected_levels = {
+        "ATP": {"ATP_TOUR", "QUALIFYING"},
+        "CHALLENGER": {"CHALLENGER"},
+        "WTA": {"WTA_TOUR", "WTA_125"},
+    }[segment]
+    archived_surfaces = set()
+    for record in historical:
+        if str(record.get("competition_level") or "").upper() not in expected_levels:
+            continue
+        if norm_name(record.get("tournament_name")) != tournament_key:
+            continue
+        archived_surface = normalize(record.get("surface"))
+        if archived_surface:
+            archived_surfaces.add(archived_surface)
+    return next(iter(archived_surfaces)) if len(archived_surfaces) == 1 else None
 
 
 def _write_outputs(out: Path, predictions: list[dict], skipped: list[dict], report: dict) -> None:
@@ -244,7 +273,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
             "event_id": event_id, "tour": tour, "competition_level": competition,
             "match_date": scheduled_date.isoformat(),
             "tournament_name": event.get("tournament_name") or "",
-            "surface": _surface(event), "player_a_id": model_a, "player_b_id": model_b,
+            "surface": _surface(event, historical), "player_a_id": model_a, "player_b_id": model_b,
             "a_rank_pre": rank_a, "b_rank_pre": rank_b, "target_a_win": None,
             "result_type": "scheduled", "source_file": "neon:tennis_events",
             "source_row": len(upcoming) + 1,
@@ -335,7 +364,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         "skipped_events": len(skipped), "history_rows": len(historical),
         "feature_report": feature_report, "read_only": True, "database_writes": 0,
         "identity_policy": "trusted predyktor_archive provider ID or exact normalized/full-token archive-name match with unique identity; no fuzzy/initial matching",
-        "surface_policy": "use canonical event/metadata surface; otherwise keep missing for median imputation",
+        "surface_policy": "use explicit canonical/provider surface; otherwise exact normalized tournament-name lookup in historical archive within the same competition tier only when the archived surface is unique; conflicts remain missing",
         "odds_used": False,
         "surface_missing_predictions": [row["event_id"] for row in predictions if row["surface_missing"]],
     }
