@@ -8,7 +8,7 @@ def base_row():
         "event_player_a_id": "uuid-a", "event_player_b_id": "uuid-b",
         "event_player_a_name": "Novak Djokovic", "event_player_b_name": "Carlos Alcaraz",
         "player_a": "Novak Djokovic", "player_b": "Carlos Alcaraz",
-        "model_probability_a": 0.7, "winner_side": "B", "result_type": "regular",
+        "model_probability_a": 0.7, "winner_side": "B", "result_type": "regular", "status": "settled",
     }
 
 
@@ -29,7 +29,7 @@ def test_legacy_prediction_reversed_orientation_is_reoriented_to_event_a():
     })
     result = orient_legacy_prediction(row)
     assert result is not None
-    assert result["probability_a"] == 0.2
+    assert abs(result["probability_a"] - 0.2) < 1e-12
     assert result["winner_player_id"] == "uuid-b"
     assert result["reverse"] is True
 
