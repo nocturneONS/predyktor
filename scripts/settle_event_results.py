@@ -216,14 +216,12 @@ def fetch_tdi_results_for_date(
         date_match = re.search(r"\b(\d{2}/\d{2}/\d{4})\b", label)
         if not date_match or date_match.group(1) not in date_strings:
             continue
-        normalized_label = normalize_name(label)
-        likely_events = [
-            event for event in events
-            if _tdi_name_matches(event["player_a"], normalized_label, player_aliases)
-            and _tdi_name_matches(event["player_b"], normalized_label, player_aliases)
-        ]
-        if likely_events:
-            candidate_urls[TDI_ROOT + href] = likely_events
+        # TDI's listing often abbreviates or reorders player names (for
+        # example "J.Kumstat"), so filtering here by full event names can
+        # discard the correct match before its detail page is inspected.
+        # Collect date-matching details first; exact player-pair matching is
+        # performed later against the parsed participant names.
+        candidate_urls[TDI_ROOT + href] = []
     if len(candidate_urls) > 180:
         raise RuntimeError(f"TDI returned too many candidate matches for {target_date}: {len(candidate_urls)}")
 
