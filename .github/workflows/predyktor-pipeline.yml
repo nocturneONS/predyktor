@@ -20,7 +20,7 @@ on:
         default: false
 
 concurrency:
-  group: predyktor-production-${{ github.event.schedule || github.event_name }}
+  group: predyktor-neon-write
   cancel-in-progress: false
 
 permissions:
