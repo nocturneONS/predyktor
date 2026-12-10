@@ -31,6 +31,7 @@ def test_settlement_metrics_exclude_non_regular_results():
     assert "v_ml_v2_weekly_metrics" in MIGRATION
     assert "v_ml_v2_daily_comparison" in MIGRATION
     assert "HAVING count(DISTINCT model_family) = 2" in MIGRATION
+    assert "count(DISTINCT scheduled_at) = 1" in MIGRATION
     assert "max(predicted_at) - min(predicted_at) <= interval '12 hours'" in MIGRATION
     assert "CHECK (predicted_at < scheduled_at)" in MIGRATION
 
