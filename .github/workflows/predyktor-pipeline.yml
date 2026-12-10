@@ -66,7 +66,7 @@ jobs:
           from datetime import datetime, timezone
           from pathlib import Path
           root = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", Path(os.environ["RUNNER_TEMP"]) / "predyktor-export" / "data"))
-          required = ("predictions.json", "stats.json", "unsettled.json", "settled.json", "strategies.json")
+          required = ("predictions.json", "stats.json", "unsettled.json", "settled.json", "match-intelligence.json", "strategies.json")
           missing = [name for name in required if not (root / name).is_file()]
           if missing:
               raise SystemExit(f"Missing dashboard exports: {missing}")
