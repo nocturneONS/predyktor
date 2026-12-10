@@ -21,6 +21,7 @@ from src.strategy_ledger import export_strategy_data
 from src.neon_events import create_predictions_from_neondb
 from src.settlement import settle_predictions
 from src.user_coupons import settle_user_coupons
+from src.results_archive import load_mto_alerts, load_official_results
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
@@ -837,108 +838,6 @@ def build_match_intelligence(rows: list[dict]) -> dict:
     }
 
 
-MTO_SOURCE_URL = "https://thetennistrader.com/tennis-medical-timeouts.html"
-
-class _MtoTableParser(HTMLParser):
-    """Parse The Tennis Trader MTO page: its log is a sequence of .flagrow divs, not a table."""
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.rows = []
-        self.depth = 0
-        self.player_depth = 0
-        self.meta_depth = 0
-        self.player_parts = []
-        self.meta_parts = []
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        classes = set((attrs.get("class") or "").split())
-        if tag == "div" and self.depth == 0 and "flagrow" in classes:
-            self.depth = 1
-            self.player_depth = 0
-            self.meta_depth = 0
-            self.player_parts = []
-            self.meta_parts = []
-            return
-        if self.depth:
-            if tag == "div":
-                self.depth += 1
-                if "meta" in classes: self.meta_depth = self.depth
-            elif tag == "b":
-                self.player_depth = self.depth
-    def handle_data(self, data):
-        if self.depth:
-            if self.player_depth: self.player_parts.append(data)
-            if self.meta_depth: self.meta_parts.append(data)
-    def handle_endtag(self, tag):
-        if not self.depth: return
-        if tag == "b": self.player_depth = 0
-        elif tag == "div":
-            if self.depth == self.meta_depth: self.meta_depth = 0
-            self.depth -= 1
-            if self.depth == 0:
-                player = " ".join("".join(self.player_parts).split())
-                meta = " ".join("".join(self.meta_parts).split())
-                if player and meta: self.rows.append((player, meta))
-def parse_mto_date(value: str):
-    for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y", "%d.%m.%y", "%d-%b-%Y", "%d %b %Y", "%b %d, %Y"):
-        try: return datetime.strptime(str(value).strip(), fmt).date()
-        except ValueError: pass
-    return None
-
-def match_mto_player(abbreviated: str, active_names: list[str]) -> str | None:
-    query = normalize_name(str(abbreviated or "").replace(".", " "))
-    if not query: return None
-    exact = [name for name in active_names if normalize_name(name) == query]
-    if len(exact) == 1: return exact[0]
-    tokens = query.split()
-    if len(tokens) < 2 or len(tokens[0]) != 1: return None
-    candidates = []
-    for name in active_names:
-        parts = normalize_name(name).split()
-        if len(parts) >= 2 and parts[0].startswith(tokens[0]) and parts[-1] == tokens[-1]: candidates.append(name)
-    return candidates[0] if len(candidates) == 1 else None
-
-def refresh_mto_alerts(conn) -> dict[str, int]:
-    with conn.cursor() as cur:
-        cur.execute("SELECT player_a, player_b FROM predictions WHERE status='pending'")
-        pairs = cur.fetchall()
-    active_names = sorted({str(row[key]).strip() for row in pairs for key in ("player_a", "player_b") if row.get(key)})
-    if not active_names: return {}
-    # GitHub-hosted Ubuntu runners include curl. Fetch the complete page with redirects and retries.
-    import subprocess
-    curl = subprocess.run(
-        [
-            "curl", "--location", "--fail", "--silent", "--show-error",
-            "--compressed", "--max-time", "35",
-            "--retry", "2", "--retry-all-errors", "--retry-delay", "2",
-            "--user-agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
-            "--header", "Accept: text/html,application/xhtml+xml",
-            MTO_SOURCE_URL,
-        ],
-        check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
-    html = curl.stdout
-    if len(html) < 1000:
-        raise RuntimeError(f"MTO source returned suspiciously short HTML ({len(html)} chars)")
-    LOG.info("MTO source HTML downloaded: %d characters", len(html))
-    parser = _MtoTableParser(); parser.feed(html)
-    if not parser.rows: raise RuntimeError("MTO source returned no .flagrow entries")
-    today = utc_now().date(); cutoff = today - timedelta(days=7)
-    alerts = {}
-    for source_name, meta in parser.rows:
-        # .meta begins with an ISO date, followed by tournament information.
-        match = re.match(r"\s*(\d{4}-\d{2}-\d{2})\b", meta)
-        if not match: continue
-        event_date = parse_mto_date(match.group(1))
-        if not event_date or event_date < cutoff or event_date > today: continue
-        # Ignore non-player promotional rows (e.g. bookmaker names).
-        if source_name.casefold() in {"pre", "the last 7 days in full"}: continue
-        matched = match_mto_player(source_name, active_names)
-        if matched and (matched not in alerts or event_date > alerts[matched]): alerts[matched] = event_date
-    result = {name: (today - event_date).days for name, event_date in alerts.items()}
-    LOG.info("MTO check complete: flagrows=%d active_players=%d dated_rows=%d matched_players=%d", len(parser.rows), len(active_names), sum(1 for _, meta in parser.rows if re.match(r"\s*\d{4}-\d{2}-\d{2}\b", meta)), len(result))
-    return result
-
 def export_website_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     mto_alerts = mto_alerts or {}
     mto_by_name = {normalize_name(name): days for name, days in mto_alerts.items()}
@@ -1036,25 +935,23 @@ def main() -> int:
             prediction = create_predictions(conn, indexes)
             conn.commit()
 
+            official_results = load_official_results()
+            mto_alerts = load_mto_alerts()
+            LOG.info("CSV archive loaded: official_results=%d mto_alerts=%d", len(official_results), len(mto_alerts))
+
             try:
-                settlement = settle_predictions(conn)
+                settlement = settle_predictions(conn, official_results=official_results)
             except Exception as exc:
                 conn.rollback()
                 settlement = {"checked": 0, "settled": 0, "void": 0, "unresolved": 0, "error": str(exc)}
-                LOG.warning("Official result settlement failed; prediction generation continues: %s", exc)
+                LOG.warning("CSV result settlement failed; prediction generation continues: %s", exc)
 
             try:
-                coupon_settlement = settle_user_coupons(conn)
+                coupon_settlement = settle_user_coupons(conn, official_results=official_results)
             except Exception as exc:
                 conn.rollback()
                 coupon_settlement = {"checked": 0, "settled_legs": 0, "ambiguous": 0, "coupons_updated": 0, "error": str(exc)}
-                LOG.warning("User coupon settlement failed; prediction pipeline continues: %s", exc)
-
-            try:
-                mto_alerts = refresh_mto_alerts(conn)
-            except Exception as exc:
-                mto_alerts = {}
-                LOG.warning("MTO source unavailable; predictions exported without medical flags: %s", exc)
+                LOG.warning("CSV coupon settlement failed; prediction pipeline continues: %s", exc)
 
             cleanup = cleanup_expired_predictions(conn)
             website = export_website_data(conn, mto_alerts)
@@ -1063,7 +960,8 @@ def main() -> int:
                 "settlement": settlement,
                 "coupon_settlement": coupon_settlement,
                 "cleanup": cleanup,
-                "mto": {"matched_players": len(mto_alerts)},
+                "mto": {"matched_players": len(mto_alerts), "source": "results_archive_csv"},
+                "official_results_archive": {"rows": len(official_results), "source": "csv"},
                 "website": website,
             }
             with conn.cursor() as cur:
