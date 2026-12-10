@@ -1,6 +1,13 @@
 name: PREDYKTOR production pipeline
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/pipeline.py"
+      - "src/settlement.py"
+      - "scripts/settle_event_results.py"
+      - ".github/workflows/predyktor-pipeline.yml"
   schedule:
     - cron: "0 0,12 * * *"
     - cron: "0 18,19 * * 1"
