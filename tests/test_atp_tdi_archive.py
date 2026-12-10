@@ -557,3 +557,72 @@ class ATPArchiveRegressionTests(unittest.TestCase):
         }
         selected = _select_first_bookmaker_pair(event)
         self.assertEqual(selected, {"bookmaker": "sts", "odds_a": 1.50, "odds_b": 2.40})
+
+
+    def test_calendar_surface_codes(self):
+        from scripts.archive_atp_results_tdi import _surface_code
+        self.assertEqual(_surface_code("Hard", True), "IH")
+        self.assertEqual(_surface_code("Hard", False), "H")
+        self.assertEqual(_surface_code("Clay", False), "C")
+        self.assertEqual(_surface_code("Grass", False), "G")
+        self.assertEqual(_surface_code("Clay", True), "IC")
+        self.assertEqual(_surface_code(None, False), "")
+
+    def test_2027_calendar_matches_tournament_and_indoor_surface(self):
+        from scripts.archive_atp_results_tdi import _resolve_calendar_surface
+        row = {
+            "match_date": "2027-01-27",
+            "tour": "Challenger",
+            "tournament": "Empire Trnava Open 2",
+            "city": "Trnava",
+            "country": "Slovakia",
+        }
+        calendar = [{
+            "season": 2027, "tour": "Challenger",
+            "tournament_name": "Trnava", "city": "Trnava",
+            "country": "Slovakia", "surface": "Hard", "indoor": True,
+            "calendar_date": date(2027, 1, 25),
+        }]
+        self.assertEqual(_resolve_calendar_surface(row, calendar), "IH")
+
+    def test_calendar_surface_is_not_guessed_for_2026_matches(self):
+        from scripts.archive_atp_results_tdi import _resolve_calendar_surface
+        row = {
+            "match_date": "2026-12-09",
+            "tour": "Challenger",
+            "tournament": "Trnava",
+            "city": "Trnava",
+            "country": "Slovakia",
+        }
+        calendar = [{
+            "season": 2027, "tour": "Challenger",
+            "tournament_name": "Trnava", "city": "Trnava",
+            "country": "Slovakia", "surface": "Hard", "indoor": True,
+            "calendar_date": date(2027, 1, 25),
+        }]
+        self.assertEqual(_resolve_calendar_surface(row, calendar), "")
+
+    def test_ambiguous_calendar_surface_stays_blank(self):
+        from scripts.archive_atp_results_tdi import _resolve_calendar_surface
+        row = {
+            "match_date": "2027-01-27",
+            "tour": "Challenger",
+            "tournament": "Trnava",
+            "city": "Trnava",
+            "country": "Slovakia",
+        }
+        calendar = [
+            {"season": 2027, "tour": "Challenger", "tournament_name": "Trnava",
+             "city": "Trnava", "country": "Slovakia", "surface": "Hard",
+             "indoor": True, "calendar_date": date(2027, 1, 25)},
+            {"season": 2027, "tour": "Challenger", "tournament_name": "Trnava",
+             "city": "Trnava", "country": "Slovakia", "surface": "Clay",
+             "indoor": False, "calendar_date": date(2027, 1, 25)},
+        ]
+        self.assertEqual(_resolve_calendar_surface(row, calendar), "")
+
+    def test_surface_is_part_of_csv_columns(self):
+        from scripts.archive_atp_results_tdi import BASE_FIELDS, FIELDS, _csv_row
+        self.assertIn("surface", BASE_FIELDS)
+        self.assertIn("surface", FIELDS)
+        self.assertEqual(_csv_row({"surface": "IH"}, [])["surface"], "IH")

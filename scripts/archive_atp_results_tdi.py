@@ -29,7 +29,7 @@ from src.settlement import TreeParser, classes, descendants, fetch_text, parse_s
 LOG = logging.getLogger("predyktor.atp_tdi_archive")
 TDI_ROOT = "https://results.tennisdata.com"
 BASE_FIELDS = [
-    "match_date", "tour", "tournament", "city", "country", "player_a",
+    "match_date", "tour", "tournament", "city", "country", "surface", "player_a",
     "player_b", "winner", "score", "sets_a", "sets_b", "result_type",
     "duration", "winner_odds", "loser_odds", "winner_mto", "loser_mto",
 ]
@@ -705,6 +705,95 @@ def _select_first_bookmaker_pair(event: dict) -> dict | None:
     return None
 
 
+def _surface_code(surface: object, indoor: object = False) -> str:
+    """Encode calendar surface as compact archive code (e.g. IH, C, G)."""
+    base = {
+        "hard": "H",
+        "clay": "C",
+        "grass": "G",
+    }.get(str(surface or "").strip().casefold())
+    if not base:
+        return ""
+    return ("I" if indoor is True or str(indoor).strip().casefold() in {"true", "1", "t", "yes"} else "") + base
+
+
+def _calendar_date(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_calendar_surface(row: dict, calendar_rows: list[dict]) -> str:
+    """Resolve a 2027 TDI match to the Neon tournament calendar conservatively.
+
+    Calendar entries are weekly anchors. A candidate must be in the same tour,
+    cover the match date (up to 13 days after the anchor), and match the event
+    name or its city+country. Ambiguous matches remain blank.
+    """
+    match_day = _calendar_date(row.get("match_date"))
+    if not match_day or match_day.year != 2027:
+        return ""
+
+    row_tour = str(row.get("tour") or "").strip().casefold()
+    candidates = []
+    for item in calendar_rows:
+        try:
+            if int(item.get("season") or 0) != 2027:
+                continue
+        except (TypeError, ValueError):
+            continue
+        if str(item.get("tour") or "").strip().casefold() != row_tour:
+            continue
+        anchor_day = _calendar_date(item.get("calendar_date"))
+        if not anchor_day or not (anchor_day <= match_day <= anchor_day + timedelta(days=13)):
+            continue
+
+        name_score = _tournament_match_score(row.get("tournament"), item.get("tournament_name"))
+        row_city = set(_normalized_tokens(row.get("city"))) - {"city"}
+        calendar_city = set(_normalized_tokens(item.get("city"))) - {"city"}
+        city_score = len(row_city & calendar_city)
+        row_country = set(_normalized_tokens(row.get("country")))
+        calendar_country = set(_normalized_tokens(item.get("country")))
+        country_match = bool(row_country & calendar_country)
+
+        if name_score <= 0 and not (city_score > 0 and country_match):
+            continue
+        score = name_score * 5 + city_score * 3 + int(country_match)
+        surface = _surface_code(item.get("surface"), item.get("indoor"))
+        if surface:
+            candidates.append((score, surface))
+
+    if not candidates:
+        return ""
+    best_score = max(score for score, _ in candidates)
+    best_surfaces = {surface for score, surface in candidates if score == best_score}
+    return next(iter(best_surfaces)) if len(best_surfaces) == 1 else ""
+
+
+def load_neon_tournament_calendar() -> list[dict]:
+    """Read only the 2027 tournament calendar from production Neon."""
+    dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not dsn:
+        raise RuntimeError("Missing NEON_DATABASE_URL GitHub Actions secret")
+    sql = """
+        SELECT season, tour, tournament_name, city, country,
+               surface, indoor, calendar_date
+        FROM public.tennis_tournament_calendar
+        WHERE season = 2027 AND surface IS NOT NULL
+        ORDER BY calendar_date, tour, tournament_name
+    """
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            return list(cur.fetchall())
+
+
 def load_neon_odds(match_day: date) -> list[dict]:
     """Read opening odds from production Neon without allowing any database writes."""
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
@@ -1152,7 +1241,7 @@ def main() -> int:
     except Exception as exc:
         LOG.warning("MTO source unavailable; MTO columns will remain blank: %s", exc)
         mto_entries = None
-    enrichment_stats = enrich_archive_rows(rows, enrichment_rows, mto_entries)
+    enrichment_stats = enrich_archive_rows(rows, enrichment_rows, mto_entries, calendar_rows)
     LOG.info("Archive enrichment: %s", json.dumps(enrichment_stats, ensure_ascii=False))
 
     rows.sort(key=lambda r: (r["tournament"], r["player_a"], r["player_b"]))
