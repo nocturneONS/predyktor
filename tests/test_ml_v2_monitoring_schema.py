@@ -10,6 +10,7 @@ def test_ml_v2_monitoring_uses_isolated_tables_not_legacy_predictions():
     assert "public.ml_v2_predictions" in MIGRATION
     assert "public.ml_v2_prediction_settlements" in MIGRATION
     assert "ALTER TABLE public.predictions" not in MIGRATION
+    assert "$mlv2$" in MIGRATION
 
 
 def test_prediction_snapshots_are_idempotent_and_append_only():
