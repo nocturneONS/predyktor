@@ -246,3 +246,17 @@ it("rejects LVBet player-specific total games markets", () => {
   expect(classifyApprovedMarket(market)).toBeNull();
   expect(filterApprovedMarkets([market])).toEqual([]);
 });
+
+
+describe("match Total Games excludes named player totals", () => {
+  it("rejects Betfan player game totals even when the provider kind is a generic numeric id", () => {
+    const markets = [
+      { name: "Nicolas Kicker - liczba gemów", market_name: "Nicolas Kicker - liczba gemów", kind: "-2565", specifiers: { line: "12.5" }, outcomes: [{ name: "Powyżej", odds: 1.93 }, { name: "Poniżej", odds: 1.72 }] },
+      { name: "Alvaro Guillen Meza - liczba gemów", market_name: "Alvaro Guillen Meza - liczba gemów", kind: "-2564", specifiers: { line: "11.5" }, outcomes: [{ name: "Powyżej", odds: 1.68 }, { name: "Poniżej", odds: 1.97 }] },
+      { name: "Liczba gemów", market_name: "Liczba gemów", kind: "47", specifiers: { line: "22.5" }, outcomes: [{ name: "Powyżej", odds: 2.05 }, { name: "Poniżej", odds: 1.65 }] },
+    ];
+    expect(classifyApprovedMarket(markets[0])).toBeNull();
+    expect(classifyApprovedMarket(markets[1])).toBeNull();
+    expect(classifyApprovedMarket(markets[2])).toBe("total_games");
+  });
+});
