@@ -35,6 +35,7 @@ def test_settlement_metrics_exclude_non_regular_results():
     assert "count(DISTINCT winner_player_id) = 1" in MIGRATION
     assert "max(predicted_at) - min(predicted_at) <= interval '12 hours'" in MIGRATION
     assert "CHECK (predicted_at < scheduled_at)" in MIGRATION
+    assert "event_scheduled_at <> NEW.scheduled_at" in MIGRATION
 
 
 def test_daily_comparison_view_projects_schedule_and_winner_before_pairing():
