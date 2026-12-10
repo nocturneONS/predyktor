@@ -21,7 +21,7 @@ from src.strategy_ledger import export_strategy_data
 from src.neon_events import create_predictions_from_neondb
 from src.settlement import settle_predictions
 from src.user_coupons import settle_user_coupons
-from src.results_archive import load_mto_alerts, load_official_results
+from src.results_archive import load_mto_alerts, load_official_results, mark_finished_events_from_archive
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DATA = Path(os.environ.get("PREDYKTOR_EXPORT_DIR", str(ROOT / "dist" / "data")))
@@ -936,7 +936,11 @@ def main() -> int:
 
             official_results = load_official_results()
             mto_alerts = load_mto_alerts()
-            LOG.info("CSV archive loaded: official_results=%d mto_alerts=%d", len(official_results), len(mto_alerts))
+            event_status = mark_finished_events_from_archive(conn, official_results)
+            LOG.info(
+                "CSV archive loaded: official_results=%d mto_alerts=%d event_status=%s",
+                len(official_results), len(mto_alerts), event_status,
+            )
 
             try:
                 settlement = settle_predictions(conn, official_results=official_results)
@@ -961,6 +965,7 @@ def main() -> int:
                 "cleanup": cleanup,
                 "mto": {"matched_players": len(mto_alerts), "source": "results_archive_csv"},
                 "official_results_archive": {"rows": len(official_results), "source": "csv"},
+                "event_status": event_status,
                 "website": website,
             }
             with conn.cursor() as cur:
