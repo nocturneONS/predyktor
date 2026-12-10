@@ -27,7 +27,8 @@ SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
        pa.active_ranking AS player_a_rank, pa.ranking_tour AS player_a_ranking_tour,
        pb.active_ranking AS player_b_rank, pb.ranking_tour AS player_b_ranking_tour,
        pia.provider_player_id AS player_a_archive_id,
-       pib.provider_player_id AS player_b_archive_id
+       pib.provider_player_id AS player_b_archive_id,
+       (SELECT jsonb_agg(ep.raw_payload) FROM public.tennis_event_provider_ids ep WHERE ep.event_id=e.id) AS provider_payloads
 FROM public.tennis_events e
 JOIN public.tennis_players pa ON pa.id=e.player_a_id
 JOIN public.tennis_players pb ON pb.id=e.player_b_id
@@ -77,16 +78,49 @@ def resolve_event_archive_id(provider_id: object, player_name: str, index: dict,
 
 
 def _surface(event: dict) -> str | None:
-    value = str(event.get("surface") or "").strip()
-    if value:
-        return value
-    metadata = event.get("metadata") or {}
-    if isinstance(metadata, str):
-        try:
-            metadata = json.loads(metadata)
-        except ValueError:
-            metadata = {}
-    return str(metadata.get("surface") or "").strip() or None if isinstance(metadata, dict) else None
+    """Read an explicit surface from canonical fields or nested provider metadata."""
+    values = []
+
+    def normalize(value: object) -> str | None:
+        raw = str(value or "").strip().casefold()
+        if not raw:
+            return None
+        if "hard" in raw:
+            return "Hard"
+        if "clay" in raw:
+            return "Clay"
+        if "grass" in raw:
+            return "Grass"
+        if "carpet" in raw:
+            return "Carpet"
+        return None
+
+    def walk(payload: object) -> None:
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except ValueError:
+                return
+        if isinstance(payload, dict):
+            for key, value in payload.items():
+                key_norm = str(key).casefold().replace("-", "_").replace(" ", "_")
+                if key_norm in {"surface", "surface_name", "court_surface", "playing_surface"}:
+                    surface = normalize(value)
+                    if surface:
+                        values.append(surface)
+                elif isinstance(value, (dict, list, str)):
+                    walk(value)
+        elif isinstance(payload, list):
+            for value in payload:
+                walk(value)
+
+    direct = normalize(event.get("surface"))
+    if direct:
+        values.append(direct)
+    walk(event.get("metadata") or {})
+    walk(event.get("provider_payloads") or [])
+    unique = set(values)
+    return next(iter(unique)) if len(unique) == 1 else None
 
 
 def _write_outputs(out: Path, predictions: list[dict], skipped: list[dict], report: dict) -> None:
@@ -303,6 +337,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         "identity_policy": "trusted predyktor_archive provider ID or exact normalized/full-token archive-name match with unique identity; no fuzzy/initial matching",
         "surface_policy": "use canonical event/metadata surface; otherwise keep missing for median imputation",
         "odds_used": False,
+        "surface_missing_predictions": [row["event_id"] for row in predictions if row["surface_missing"]],
     }
     _write_outputs(out, predictions, skipped, report)
     return report
