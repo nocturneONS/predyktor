@@ -146,7 +146,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     // Never replace a known-good public snapshot with data from a partial provider cycle.
     if (failure) throw new Error(failure);
 
-    // Read the canonical catalogue from Neon after all provider workers finish.
+    // Read the canonical catalogue from Neon after all provider workers finish; the same payload feeds every scheduled snapshot.
     // The public API is intentionally an R2-only reader and must never be used as
     // the source for a new snapshot, otherwise each cycle can republish stale data.
     const cataloguePayload = await step.do("load-canonical-odds-catalogue-from-neon", {
