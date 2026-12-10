@@ -129,14 +129,22 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
     diagnostics = {"events": len(events), "tdi_matches_found": 0, "fallback_events": 0, "fallback_rows_added": 0, "atp_pages_fetched": {}}
 
     for tour, tour_events in grouped.items():
-        tdi_results = [row for row in existing if row.get("tour") == tour and row.get("source") == "TDI"]
+        tour_results = [row for row in existing if row.get("tour") == tour]
+        tdi_results = [row for row in tour_results if row.get("source") == "TDI"]
+        fallback_results = [row for row in tour_results if row.get("source") != "TDI"]
         missing = []
         for event in tour_events:
             candidates = _tdi_candidates(event, tdi_results, aliases)
             if len(candidates) == 1:
                 diagnostics["tdi_matches_found"] += 1
-            else:
-                missing.append(event)
+                continue
+            # A previous ATP.com fallback is already a resolved result. Do not
+            # re-query ATP.com on every subsequent pipeline run for the same event.
+            existing_fallback = find_match_candidates(event, fallback_results)
+            if len(existing_fallback) == 1:
+                diagnostics["existing_fallback_matches"] = diagnostics.get("existing_fallback_matches", 0) + 1
+                continue
+            missing.append(event)
         if not missing:
             continue
 
