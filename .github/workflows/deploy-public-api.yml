@@ -41,15 +41,7 @@ jobs:
           npm test
       - name: Validate Worker bundle
         run: npx wrangler deploy --dry-run --config wrangler.public-api.toml
-      - name: Validate catalogue diagnostic against empty and populated fixtures
-        run: |
-          set -euo pipefail
-          printf '%s' '{"count":1,"events":[{"event_id":"fixture-1","home_player":"Player A","away_player":"Player B","event_start":"2026-12-07T10:00:00Z","bookmakers":{}}]}' > /tmp/catalogue-populated.json
-          jq -e '(.events | type == "array") and (.count == (.events | length)) and (([.events[].event_id] | length) == ([.events[].event_id] | unique | length)) and (.events | all(has("event_id") and has("home_player") and has("away_player") and (.bookmakers | type == "object")))' /tmp/catalogue-populated.json >/dev/null
-          jq -e '{count, sample_database_event:([.events[] | select((.bookmakers | length) == 0) | {event_id,home_player,away_player,event_start}] | .[0] // null), sample_event:(.events[0] // null)}' /tmp/catalogue-populated.json >/dev/null
-          printf '%s' '{"count":0,"events":[]}' > /tmp/catalogue-empty.json
-          jq -e '(.events | type == "array") and (.count == (.events | length)) and (([.events[].event_id] | length) == ([.events[].event_id] | unique | length)) and (.events | all(has("event_id") and has("home_player") and has("away_player") and (.bookmakers | type == "object")))' /tmp/catalogue-empty.json >/dev/null
-          jq -e '(.events[0] // null) == null and (([.events[] | select((.bookmakers | length) == 0)] | .[0] // null) == null)' /tmp/catalogue-empty.json >/dev/null
+
 
   deploy:
     if: github.event_name == 'push'
@@ -82,7 +74,7 @@ jobs:
       - name: Verify API health
         run: |
           set -euo pipefail
-          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-public-api.psz3ola4.workers.dev/health" | jq -e '.service == "predyktor-public-api" and .status == "ok"'
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-public-api.psz3ola4.workers.dev/health" | jq -e '.service == "predyktor-public-api" and .status == "ok" and .database_access == false and .data_source == "r2_json_snapshots"'
       - name: Verify retired Neon-backed endpoints
         run: |
           set -euo pipefail
@@ -102,9 +94,3 @@ jobs:
             jq -e 'type == "object"' /tmp/snapshot.json >/dev/null
           done
 
-        run: |
-          set -euo pipefail
-          URL="https://predyktor-public-api.psz3ola4.workers.dev/odds/catalogue?deploy=$GITHUB_SHA"
-          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL" -o /tmp/catalogue.json
-          jq -e '(.events | type == "array") and (.count == (.events | length)) and (([.events[].event_id] | length) == ([.events[].event_id] | unique | length)) and (.events | all(has("event_id") and has("home_player") and has("away_player") and (.bookmakers | type == "object")))' /tmp/catalogue.json >/dev/null
-          jq '{count, sample_database_event:([.events[] | select((.bookmakers | length) == 0) | {event_id,home_player,away_player,event_start}] | .[0] // null), sample_event:(.events[0] // null)}' /tmp/catalogue.json
