@@ -16,8 +16,8 @@ def main():
             print("Using live NeonDB player aliases/provider IDs (read-only).")
         else:
             print("NEON_DATABASE_URL not set; using local archive identities and reviewed JSON aliases only.")
-        rows, rejected = normalize_all(identity_connection=connection)
-        report = write_outputs(rows, rejected)
+        rows, rejected, suggestions = normalize_all(identity_connection=connection)
+        report = write_outputs(rows, rejected, suggestions)
         print(json.dumps(report, indent=2))
     finally:
         if connection is not None:
