@@ -852,9 +852,13 @@ def _load_canonical_event_results(conn, predictions: list[dict]) -> dict[str, di
 
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT e.id, e.player_a_id, e.player_b_id, e.scheduled_at,
-                      e.metadata->'result' AS result
+            """SELECT e.id, e.player_a_id, e.player_b_id,
+                      pa.display_name AS event_player_a,
+                      pb.display_name AS event_player_b,
+                      e.scheduled_at, e.metadata->'result' AS result
                FROM tennis_events e
+               LEFT JOIN tennis_players pa ON pa.id = e.player_a_id
+               LEFT JOIN tennis_players pb ON pb.id = e.player_b_id
                WHERE e.id = ANY(%s::uuid[])
                  AND e.metadata ? 'result'
                  AND COALESCE(e.metadata->'result'->>'source_match_id','') <> ''""",
@@ -876,25 +880,26 @@ def _load_canonical_event_results(conn, predictions: list[dict]) -> dict[str, di
         if not isinstance(result, dict):
             continue
 
-        prediction_a = str(prediction.get("player_a_id") or "")
-        prediction_b = str(prediction.get("player_b_id") or "")
-        event_a = str(event.get("player_a_id") or "")
-        event_b = str(event.get("player_b_id") or "")
-        if prediction_a and prediction_b and event_a and event_b:
-            if prediction_a == event_a and prediction_b == event_b:
+        # Prediction IDs and tennis_events player UUIDs belong to different
+        # identity namespaces. Resolve orientation through canonical display names.
+        pred_a = normalize_name(prediction.get("player_a"))
+        pred_b = normalize_name(prediction.get("player_b"))
+        event_a = normalize_name(event.get("event_player_a"))
+        event_b = normalize_name(event.get("event_player_b"))
+        if pred_a and pred_b and event_a and event_b:
+            if pred_a == event_a and pred_b == event_b:
                 same_order = True
-            elif prediction_a == event_b and prediction_b == event_a:
+            elif pred_a == event_b and pred_b == event_a:
                 same_order = False
             else:
                 LOG.warning(
-                    "Canonical event participant IDs conflict with prediction %s / event %s",
-                    prediction["id"], event["id"],
+                    "Canonical event participant names conflict with prediction %s / event %s: %s vs %s",
+                    prediction["id"], event["id"], event.get("event_player_a"), event.get("event_player_b"),
                 )
                 continue
         else:
-            # Do not guess orientation from abbreviated provider strings.
             LOG.warning(
-                "Canonical result has no complete participant ID mapping for prediction %s",
+                "Canonical result has no complete participant-name mapping for prediction %s",
                 prediction["id"],
             )
             continue
