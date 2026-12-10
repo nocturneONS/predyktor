@@ -36,7 +36,7 @@ JOIN public.tennis_event_outcomes o ON o.market_id=m.id
 JOIN public.tennis_event_odds_history h ON h.outcome_id=o.id
 WHERE e.id = ANY(%s::uuid[])
   AND m.approved_market_kind='match_winner'
-  AND (ep.provider <> 'efortuna' OR m.market_name ILIKE '%krecz=zwrot%')
+  AND (ep.provider <> 'efortuna' OR m.market_name ILIKE '%%krecz=zwrot%%')
 ORDER BY e.id, ep.provider, m.id, h.observed_at
 """
 
