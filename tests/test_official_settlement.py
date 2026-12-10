@@ -67,6 +67,11 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(parse_next_gen_score_sets("4-2 2-4 4-1 3-4 4-3"), (3, 2))
         self.assertEqual(parse_next_gen_score_sets("4-3(7-5) 3-4 4-1 3-4 4-3(8-6)"), (3, 2))
         self.assertEqual(parse_next_gen_score_sets("4-3 (8:6), 4-2, 4-1"), (3, 0))
+        # Actual Next Gen score: Kouame won 3:2; parenthetical numbers are TB points.
+        self.assertEqual(
+            parse_next_gen_score_sets("2-4 2-4 4-1 4-3 (11-9) 4-3 (9-7)"),
+            (2, 3),
+        )
         self.assertTrue(completed_score((3, 2), 5, next_gen=True))
         self.assertTrue(completed_score((3, 0), 3, next_gen=True))
         self.assertFalse(completed_score((2, 1), 5, next_gen=True))
