@@ -805,7 +805,13 @@ def enrich_archive_rows(
     db_rows: list[dict],
     mto_entries: list[tuple[str, date]] | None,
 ) -> dict[str, int]:
-    stats = {"neon_event_matches": 0, "odds_pairs": 0, "mto_flagged_players": 0}
+    stats = {
+        "neon_event_matches": 0, "odds_pairs": 0,
+        "mto_rows_checked": 0, "mto_flagged_players": 0,
+    }
+    # The existing production MTO integration treats the source as a rolling
+    # seven-day log. Older backfills must stay blank rather than being marked 0.
+    mto_coverage_start = datetime.now(ZoneInfo("Europe/Warsaw")).date() - timedelta(days=7)
     for row in rows:
         event = _resolve_neon_event(row, db_rows)
         if event:
@@ -822,13 +828,15 @@ def enrich_archive_rows(
                 row["loser_odds"] = odds["odds_b"] if canonical_winner_side == "A" else odds["odds_a"]
                 stats["odds_pairs"] += 1
         side = _winner_side(row)
-        if mto_entries is not None and side:
+        match_day = date.fromisoformat(row["match_date"])
+        if mto_entries is not None and side and match_day >= mto_coverage_start:
             winner = row["player_a"] if side == "A" else row["player_b"]
             loser = row["player_b"] if side == "A" else row["player_a"]
-            winner_mto = _has_mto(winner, date.fromisoformat(row["match_date"]), mto_entries)
-            loser_mto = _has_mto(loser, date.fromisoformat(row["match_date"]), mto_entries)
+            winner_mto = _has_mto(winner, match_day, mto_entries)
+            loser_mto = _has_mto(loser, match_day, mto_entries)
             row["winner_mto"] = int(winner_mto)
             row["loser_mto"] = int(loser_mto)
+            stats["mto_rows_checked"] += 1
             stats["mto_flagged_players"] += int(winner_mto) + int(loser_mto)
     return stats
 
