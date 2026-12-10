@@ -478,7 +478,13 @@ def _parse_atp_match(node: Node, match_date: date, tour: str, event_id: str, yea
         score_raw = " ".join(
             item.text() for side in sides for item in descendants(side, cls="score-item")
         ).strip()
-    score = parse_score_sets(score_raw) if result_type == "regular" else None
+    slug_match = re.search(r"/scores/(?:archive|current)/([^/]+)/", page_url, re.I)
+    tournament_slug = slug_match.group(1) if slug_match else None
+    is_next_gen = bool(tournament_slug and "next-gen" in tournament_slug.casefold())
+    if result_type == "regular" and is_next_gen:
+        score = parse_next_gen_score_sets(score_raw)
+    else:
+        score = parse_score_sets(score_raw) if result_type == "regular" else None
 
     stats_links = [
         item.attrs.get("href") or ""
@@ -491,8 +497,6 @@ def _parse_atp_match(node: Node, match_date: date, tour: str, event_id: str, yea
         if found:
             match_code = found.group(3)
     source_id = f"ATP:{event_id}:{year}:{match_code or normalize_name(players[0]) + ':' + normalize_name(players[1])}"
-    slug_match = re.search(r"/scores/(?:archive|current)/([^/]+)/", page_url, re.I)
-    tournament_slug = slug_match.group(1) if slug_match else None
     return {
         "tour": tour, "match_date": match_date,
         "player_a": players[0], "player_b": players[1],
