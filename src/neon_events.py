@@ -450,7 +450,7 @@ def create_predictions_from_neondb(
         tournament_label = (str(event.get("tournament_name") or "") + " " + league).casefold()
         best_of = 5 if tour == "ATP" and any(
             name in tournament_label
-            for name in ("australian open", "roland garros", "wimbledon", "us open")
+            for name in ("australian open", "roland garros", "wimbledon", "us open", "next gen")
         ) else 3
 
         observed_at = selected["first_odds_observed_at"]
