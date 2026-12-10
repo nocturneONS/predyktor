@@ -52,7 +52,10 @@ class ATPFallbackArchiveTests(unittest.TestCase):
             atp.assert_not_called()
             self.assertEqual(result["tdi_matches_found"], 1)
             self.assertEqual(result["fallback_events"], 0)
-            self.assertFalse((output_dir / "2026-12-09.csv").exists())
+            with (output_dir / "2026-12-09.csv").open("r", encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["source_match_id"], "tdi-match-1")
 
     def test_atp_com_is_called_only_for_a_match_missing_from_tdi(self):
         with tempfile.TemporaryDirectory() as tmp:
