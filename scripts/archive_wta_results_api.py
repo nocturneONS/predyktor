@@ -24,7 +24,7 @@ API_ROOT = "https://api.wtatennis.com/tennis"
 SITE_ROOT = "https://www.wtatennis.com"
 BASE_FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "surface",
-    "source_event_id", "source_event_year", "source_match_id",
+    "source_event_id", "source_event_year", "source_match_id", "source_provider",
     "stats_basic_complete", "stats_advanced_complete", "player_a", "player_b", "winner", "score", "sets_a", "sets_b",
     "result_type", "duration", "winner_odds", "loser_odds",
     "winner_mto", "loser_mto",
