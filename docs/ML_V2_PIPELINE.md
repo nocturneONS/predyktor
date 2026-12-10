@@ -71,9 +71,9 @@ Metryki: Log Loss, Brier Score, accuracy przy progu 0.5 i ECE / wykres kalibracj
 
 - Łączy się z NeonDB w trybie read-only.
 - Pobiera nadchodzące kanoniczne eventy i wymaga bezpośredniego mapowania `predyktor_archive` dla obu UUID zawodników.
-- Brak mapowania oznacza skip; nie ma fuzzy matching.
+- Brak provider ID uruchamia dokładne dopasowanie znormalizowanej pełnej nazwy lub pełnego zestawu tokenów w innej kolejności do archiwum; musi istnieć dokładnie jeden ID. Konflikt provider ID z jednoznacznym dopasowaniem nazwy i przypadki niejednoznaczne są pomijane. Inicjały i fuzzy matching są zabronione.
 - Używa surface z eventu, jeśli jest dostępne. Gdy brak surface, cecha pozostaje null i jest obsługiwana przez median imputer modelu — runner nie zgaduje nawierzchni.
-- Zapisuje CSV predykcji i raport skipów. Nie zapisuje nic do NeonDB.
+- Zapisuje CSV predykcji i raport skipów. Nie zapisuje nic do NeonDB. W CI korzysta z `unified_matches.csv` utworzonego wcześniej przez ten sam workflow.
 - Model A/B odpowiada dokładnie kolejności zawodników w kanonicznym evencie.
 
 ## Artefakty i bezpieczeństwo
