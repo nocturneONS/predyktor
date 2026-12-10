@@ -65,3 +65,17 @@ def test_legacy_prediction_accepts_exact_reordered_full_name_tokens_without_ids(
     assert result is not None
     assert result["reverse"] is False
     assert result["probability_a"] == 0.7
+
+
+def test_legacy_prediction_rejects_initials_even_when_both_sides_match():
+    row = base_row()
+    row.update({
+        "event_player_a_archive_id": None, "event_player_b_archive_id": None,
+        "event_player_a_name": "N Djokovic", "event_player_b_name": "C Alcaraz",
+        "player_a": "N Djokovic", "player_b": "C Alcaraz",
+    })
+    assert orient_legacy_prediction(row) is None
+
+
+def test_unknown_tour_is_not_mislabeled_as_atp():
+    assert segment_for_legacy({"tour": "ITF", "competition_level": "ITF_MEN"}) is None
