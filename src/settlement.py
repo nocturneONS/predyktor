@@ -884,10 +884,13 @@ def _load_canonical_event_results(conn, predictions: list[dict]) -> dict[str, di
 
         # Prediction IDs and tennis_events player UUIDs belong to different
         # identity namespaces. Resolve orientation through canonical display names.
-        pred_a = normalize_name(prediction.get("player_a"))
-        pred_b = normalize_name(prediction.get("player_b"))
-        event_a = normalize_name(event.get("event_player_a"))
-        event_b = normalize_name(event.get("event_player_b"))
+        # Provider feeds often reverse "First Last" into "Last First".
+        # Compare complete token signatures (not initials or fuzzy substrings).
+        signature = lambda value: " ".join(sorted(normalize_name(value).split()))
+        pred_a = signature(prediction.get("player_a"))
+        pred_b = signature(prediction.get("player_b"))
+        event_a = signature(event.get("event_player_a"))
+        event_b = signature(event.get("event_player_b"))
         if pred_a and pred_b and event_a and event_b:
             if pred_a == event_a and pred_b == event_b:
                 same_order = True
