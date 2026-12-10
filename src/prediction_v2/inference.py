@@ -14,9 +14,30 @@ from src.prediction_v2.features import build_features, parse_date
 from collections import defaultdict
 
 from src.prediction_v2.identity import load_neon_identity_index, merge_identity_indexes
-from src.prediction_v2.normalize import load_aliases, norm_name, normalize_all, resolve
+from src.prediction_v2.normalize import load_aliases, norm_name, normalize_all, resolve\nfrom src.prediction_v2.odds import build_prematch_market_snapshots
 
 ROOT = Path(__file__).resolve().parents[2]
+
+ODDS_SQL = """
+SELECT e.id::text AS event_id, e.scheduled_at,
+       pa.display_name AS player_a_name, pb.display_name AS player_b_name,
+       ep.provider, m.id::text AS market_id, m.market_name,
+       m.approved_market_kind, o.id::text AS outcome_id, o.outcome_name,
+       o.raw_payload->>'longName' AS long_name,
+       o.raw_payload->>'name' AS payload_name,
+       h.observed_at, h.odds
+FROM public.tennis_events e
+JOIN public.tennis_players pa ON pa.id=e.player_a_id
+JOIN public.tennis_players pb ON pb.id=e.player_b_id
+JOIN public.tennis_event_provider_ids ep ON ep.event_id=e.id
+JOIN public.tennis_event_markets m ON m.event_provider_id=ep.id
+JOIN public.tennis_event_outcomes o ON o.market_id=m.id
+JOIN public.tennis_event_odds_history h ON h.outcome_id=o.id
+WHERE e.id = ANY(%s::uuid[])
+  AND m.approved_market_kind='match_winner'
+  AND (ep.provider <> 'efortuna' OR m.market_name ILIKE '%krecz=zwrot%')
+ORDER BY e.id, ep.provider, m.id, h.observed_at
+"""
 
 EVENTS_SQL = """
 SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
@@ -197,7 +218,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
     with connection.cursor() as cur:
         cur.execute("SET TRANSACTION READ ONLY")
         cur.execute(EVENTS_SQL, (max_days,))
-        events = [dict(row) for row in cur.fetchall()]
+        events = [dict(row) for row in cur.fetchall()]\n        odds_rows = []\n        if events:\n            cur.execute(ODDS_SQL, ([str(event["event_id"]) for event in events],))\n            odds_rows = [dict(row) for row in cur.fetchall()]
 
     normalized_path = ROOT / "training" / "ml_v2" / "unified_matches.csv"
     if normalized_path.exists():
@@ -381,7 +402,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         "identity_policy": "trusted predyktor_archive provider ID or exact normalized/full-token archive-name match with unique identity; no fuzzy/initial matching",
         "surface_policy": "combine explicit canonical/provider surface with the edition-linked tennis_tournament_calendar surface only when the canonical event calendar mapping exists and all matched provider aliases are approved; conflicts remain missing; historical exact-name fallback is last resort",
         "calendar_surface_predictions": sum(1 for event in event_by_id.values() if event.get("calendar_tournament_id") and event.get("calendar_mapping_approved") is True and event.get("calendar_surface") and _surface(event, historical) == event.get("calendar_surface")),
-        "odds_used": False,
+        "odds_used": bool(odds_snapshots),\n        "odds_snapshot_report": odds_report,\n        "odds_snapshot_file": "prematch_odds_snapshots.csv",\n        "odds_policy": "approved match_winner markets only; observations at least 5 minutes before scheduled start; paired sides no more than 15 minutes apart; exact full-name token matching; two-way proportional de-vig; read-only",
         "surface_missing_predictions": [row["event_id"] for row in predictions if row["surface_missing"]],
     }
     _write_outputs(out, predictions, skipped, report)
