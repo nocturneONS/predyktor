@@ -70,7 +70,7 @@ Metryki: Log Loss, Brier Score, accuracy przy progu 0.5 i ECE / wykres kalibracj
 `python -m src.prediction_v2.inference --artifact-dir training/ml_v2/models --max-days 7`
 
 - Łączy się z NeonDB w trybie read-only.
-- Pobiera nadchodzące kanoniczne eventy i wymaga bezpośredniego mapowania `predyktor_archive` dla obu UUID zawodników.
+- Pobiera nadchodzące kanoniczne eventy; dla obu zawodników wymaga zaufanego ID archiwalnego z `predyktor_archive` albo jednoznacznego, dokładnego dopasowania nazwy do lokalnego archiwum / zatwierdzonych aliasów NeonDB.
 - Brak provider ID uruchamia dokładne dopasowanie znormalizowanej pełnej nazwy lub pełnego zestawu tokenów w innej kolejności do archiwum; musi istnieć dokładnie jeden ID. Konflikt provider ID z jednoznacznym dopasowaniem nazwy i przypadki niejednoznaczne są pomijane. Inicjały i fuzzy matching są zabronione.
 - Używa surface z eventu i payloadów providerów. Jeśli go brakuje, korzysta z `v_tennis_event_calendar_mapping` i `tennis_tournament_calendar`, ale tylko gdy event jest przypisany do konkretnej edycji turnieju i wszystkie dopasowane aliasy providerów są zatwierdzone. Konflikty między źródłami pozostają null; historyczny exact-name fallback jest dopiero ostatnią możliwością.
 - Zapisuje CSV predykcji i raport skipów. Nie zapisuje nic do NeonDB. W CI korzysta z `unified_matches.csv` utworzonego wcześniej przez ten sam workflow.
