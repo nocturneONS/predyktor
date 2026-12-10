@@ -19,6 +19,7 @@ interface MatchIntelligencePayload {
 
 interface PublishSnapshotOptions {
   bucket: SnapshotBucket;
+  cataloguePayload?: SnapshotPayload;
   apiBaseUrl: string;
   matchIntelligenceUrl: string;
   runKey: string;
@@ -58,11 +59,7 @@ export async function publishOddsSnapshot(options: PublishSnapshotOptions) {
   if (!safeRunKey) throw new Error("A non-empty snapshot run key is required");
   if (!options.matchIntelligenceUrl) throw new Error("A match intelligence URL is required");
 
-  const [catalogueResponse, oddsResponse, intelligenceResponse] = await Promise.all([
-    fetcher(`${baseUrl}/odds/catalogue?snapshot_run=${encodeURIComponent(safeRunKey)}`, {
-      headers: { accept: "application/json" },
-      cache: "no-store",
-    }),
+  const [oddsResponse, intelligenceResponse] = await Promise.all([
     fetcher(`${baseUrl}/odds?snapshot_run=${encodeURIComponent(safeRunKey)}`, {
       headers: { accept: "application/json" },
       cache: "no-store",
@@ -74,7 +71,12 @@ export async function publishOddsSnapshot(options: PublishSnapshotOptions) {
   ]);
 
   const [catalogue, odds, intelligence] = await Promise.all([
-    readPayload(catalogueResponse, "odds catalogue"),
+    options.cataloguePayload
+      ? Promise.resolve(options.cataloguePayload)
+      : fetcher(`${baseUrl}/odds/catalogue?snapshot_run=${encodeURIComponent(safeRunKey)}`, {
+          headers: { accept: "application/json" },
+          cache: "no-store",
+        }).then(response => readPayload(response, "odds catalogue")),
     readPayload(oddsResponse, "live odds"),
     readMatchIntelligence(intelligenceResponse),
   ]);
