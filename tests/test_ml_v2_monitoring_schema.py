@@ -9,12 +9,14 @@ def test_ml_v2_monitoring_uses_isolated_tables_not_legacy_predictions():
     assert "public.ml_v2_model_registry" in MIGRATION
     assert "public.ml_v2_predictions" in MIGRATION
     assert "public.ml_v2_prediction_settlements" in MIGRATION
+    assert "model_family TEXT NOT NULL CHECK (model_family IN ('ml_v1','ml_v2'))" in MIGRATION
     assert "ALTER TABLE public.predictions" not in MIGRATION
     assert "$mlv2$" in MIGRATION
 
 
 def test_prediction_snapshots_are_idempotent_and_append_only():
     assert "UNIQUE (event_id, model_version)" in MIGRATION
+    assert "UNIQUE (event_id, model_family)" in MIGRATION
     assert "BEFORE UPDATE OR DELETE ON public.ml_v2_predictions" in MIGRATION
     assert "BEFORE UPDATE OR DELETE ON public.ml_v2_prediction_settlements" in MIGRATION
     assert "ml_v2_validate_prediction_insert" in MIGRATION
@@ -26,6 +28,8 @@ def test_settlement_metrics_exclude_non_regular_results():
     assert "s.settlement_status = 'settled'" in MIGRATION
     assert "s.winner_side IN ('A','B')" in MIGRATION
     assert "v_ml_v2_weekly_metrics" in MIGRATION
+    assert "v_ml_v2_daily_comparison" in MIGRATION
+    assert "HAVING count(DISTINCT model_family) = 2" in MIGRATION
 
 
 def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
