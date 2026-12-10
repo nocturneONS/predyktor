@@ -35,7 +35,7 @@ def _same_person(left: object, right: object) -> bool:
         return True
     substantive_a = sorted(token for token in at if len(token) > 1)
     substantive_b = sorted(token for token in bt if len(token) > 1)
-    if substantive_a and substantive_a == substantive_b:
+    if len(substantive_a) >= 2 and substantive_a == substantive_b:
         return True
     # TDI abbreviates first names (e.g. "M.Bouzige"). Match an initial only
     # when the full surname also agrees; never match on a shared first name.
