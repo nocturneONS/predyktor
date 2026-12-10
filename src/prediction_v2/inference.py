@@ -14,7 +14,8 @@ from src.prediction_v2.features import build_features, parse_date
 from collections import defaultdict
 
 from src.prediction_v2.identity import load_neon_identity_index, merge_identity_indexes
-from src.prediction_v2.normalize import load_aliases, norm_name, normalize_all, resolve\nfrom src.prediction_v2.odds import build_prematch_market_snapshots
+from src.prediction_v2.normalize import load_aliases, norm_name, normalize_all, resolve
+from src.prediction_v2.odds import build_prematch_market_snapshots
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -218,7 +219,11 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
     with connection.cursor() as cur:
         cur.execute("SET TRANSACTION READ ONLY")
         cur.execute(EVENTS_SQL, (max_days,))
-        events = [dict(row) for row in cur.fetchall()]\n        odds_rows = []\n        if events:\n            cur.execute(ODDS_SQL, ([str(event["event_id"]) for event in events],))\n            odds_rows = [dict(row) for row in cur.fetchall()]
+        events = [dict(row) for row in cur.fetchall()]
+        odds_rows = []
+        if events:
+            cur.execute(ODDS_SQL, ([str(event["event_id"]) for event in events],))
+            odds_rows = [dict(row) for row in cur.fetchall()]
 
     normalized_path = ROOT / "training" / "ml_v2" / "unified_matches.csv"
     if normalized_path.exists():
@@ -418,7 +423,10 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         "identity_policy": "trusted predyktor_archive provider ID or exact normalized/full-token archive-name match with unique identity; no fuzzy/initial matching",
         "surface_policy": "combine explicit canonical/provider surface with the edition-linked tennis_tournament_calendar surface only when the canonical event calendar mapping exists and all matched provider aliases are approved; conflicts remain missing; historical exact-name fallback is last resort",
         "calendar_surface_predictions": sum(1 for event in event_by_id.values() if event.get("calendar_tournament_id") and event.get("calendar_mapping_approved") is True and event.get("calendar_surface") and _surface(event, historical) == event.get("calendar_surface")),
-        "odds_used": bool(odds_snapshots),\n        "odds_snapshot_report": odds_report,\n        "odds_snapshot_file": "prematch_odds_snapshots.csv",\n        "odds_policy": "approved match_winner markets only; observations at least 5 minutes before scheduled start; paired sides no more than 15 minutes apart; exact full-name token matching; two-way proportional de-vig; read-only",
+        "odds_used": bool(odds_snapshots),
+        "odds_snapshot_report": odds_report,
+        "odds_snapshot_file": "prematch_odds_snapshots.csv",
+        "odds_policy": "approved match_winner markets only; observations at least 5 minutes before scheduled start; paired sides no more than 15 minutes apart; exact full-name token matching; two-way proportional de-vig; read-only",
         "surface_missing_predictions": [row["event_id"] for row in predictions if row["surface_missing"]],
     }
     _write_outputs(out, predictions, skipped, report)
