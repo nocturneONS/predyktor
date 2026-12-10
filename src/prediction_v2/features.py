@@ -124,7 +124,7 @@ def _training_eligible(row: dict) -> bool:
         return False
     if any(token in score for token in ("w/o", "walkover", "ret", "default", "abandoned")):
         return False
-    return row.get("target_a_win") in (1, "1", "0")
+    return row.get("target_a_win") in (0, 1, "0", "1")
 
 
 def build_features(records: list[dict]) -> tuple[list[dict], dict]:
