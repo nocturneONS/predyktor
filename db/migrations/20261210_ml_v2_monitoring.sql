@@ -220,3 +220,11 @@ daily AS (
 )
 SELECT * FROM daily
 ORDER BY match_date, segment, model_family;
+
+
+-- The admin Worker reads only the paired daily view; raw snapshots remain private.
+REVOKE ALL ON public.ml_v2_model_registry FROM PUBLIC;
+REVOKE ALL ON public.ml_v2_predictions FROM PUBLIC;
+REVOKE ALL ON public.ml_v2_prediction_settlements FROM PUBLIC;
+REVOKE ALL ON public.v_ml_v2_daily_comparison FROM PUBLIC;
+GRANT SELECT ON public.v_ml_v2_daily_comparison TO predyktor_user_api;
