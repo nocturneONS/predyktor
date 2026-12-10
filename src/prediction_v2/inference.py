@@ -391,6 +391,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
             "player_b_name": event["player_b_name"],
             "probability_a": probability_a, "probability_b": 1.0 - probability_a,
             "model_version": model_version, "model_artifact_sha256": artifact_sha,
+            "model_trained_at": artifact.get("trained_at"),
             "training_dataset_sha256": artifact.get("dataset_sha256"),
             "train_through": artifact.get("train_through"),
             "feature_snapshot_sha256": feature_hash, "feature_snapshot": snapshot_json,
