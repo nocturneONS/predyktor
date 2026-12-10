@@ -113,7 +113,10 @@ def _parse_tdi_detail(html: str, detail_url: str, tour: str) -> dict | None:
         node for node in descendants(parser.root, tag="div")
         if "grid" in classes(node) and "gap-0" in classes(node)
     ]
-    if len(score_grids) < 2:
+    page_text = parser.root.text().casefold()
+    explicit_cancelled = bool(re.search(r"\b(cancelled|canceled|postponed|not played)\b", page_text))
+    explicit_retirement = bool(re.search(r"\b(ret|retired|retirement)\b", page_text))
+    if len(score_grids) < 2 and not (explicit_cancelled or explicit_retirement):
         return None
     def base_set_scores(grid):
         values = []
