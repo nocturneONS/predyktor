@@ -506,7 +506,10 @@ def main() -> int:
                 result = candidates[0]
                 oriented = _oriented_tdi_result(event, result) if result.get('source') == 'TDI' else _oriented_result(lookup, result)
                 result_type = oriented.get("result_type")
-                if result_type not in ("regular", "walkover", "retirement") or not oriented.get("winner_side"):
+                if result_type not in ("regular", "walkover", "retirement", "cancelled"):
+                    metrics["unresolved"] += 1
+                    continue
+                if result_type == "regular" and not oriented.get("winner_side"):
                     metrics["unresolved"] += 1
                     continue
                 payload = result_payload(result, oriented, fetched_at)
