@@ -28,7 +28,6 @@ describe("public odds snapshot publisher", () => {
     const { bucket, writes } = fakeBucket();
     const calls: string[] = [];
     const queued = [
-      response([{ event_id: "match-1" }]),
       response([{ event_id: "match-1", bookmakers: {} }]),
       intelligenceResponse({ "match-1": { head_to_head: { player_a_wins: 5, player_b_wins: 2 } } }),
     ];
@@ -43,19 +42,20 @@ describe("public odds snapshot publisher", () => {
       matchIntelligenceUrl: "https://site.example.test/data/match-intelligence.json",
       runKey: "cron-2026-12-08T08:00:00Z",
       fetcher,
+      cataloguePayload: { count: 1, events: [{ event_id: "match-1", bookmakers: { betclic: { markets: [{ kind: "total_games", outcomes: [{ first_update_odds: 2.1, odds: 1.9 }] }] } } }] },
       now: () => new Date("2026-12-08T08:01:00.000Z"),
     });
 
-    expect(calls).toHaveLength(3);
-    expect(calls[0]).toContain("/odds/catalogue?snapshot_run=");
-    expect(calls[1]).toContain("/odds?snapshot_run=");
-    expect(calls[2]).toContain("match-intelligence.json?snapshot_run=");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain("/odds?snapshot_run=");
+    expect(calls[1]).toContain("match-intelligence.json?snapshot_run=");
     expect(writes.map((item) => item.key)).toEqual([
       "snapshots/cron-2026-12-08T08_00_00Z/catalogue.json",
       "snapshots/cron-2026-12-08T08_00_00Z/odds.json",
       "current/manifest.json",
     ]);
     const catalogue = JSON.parse(writes[0].value);
+    expect(catalogue.events[0].bookmakers.betclic.markets[0].outcomes[0]).toMatchObject({ first_update_odds: 2.1, odds: 1.9 });
     expect(catalogue.events[0].match_intelligence.head_to_head).toEqual({
       player_a_wins: 5, player_b_wins: 2,
     });
@@ -72,6 +72,36 @@ describe("public odds snapshot publisher", () => {
     expect(result.event_count).toBe(1);
     expect(result.match_intelligence_event_count).toBe(1);
     expect((writes[0].options as any).httpMetadata.cacheControl).toContain("immutable");
+  });
+
+  it("uses the supplied live Neon catalogue instead of reading the previous public snapshot", async () => {
+    const { bucket, writes } = fakeBucket();
+    const calls: string[] = [];
+    const queued = [
+      response([{ event_id: "match-1", bookmakers: {} }]),
+      intelligenceResponse({}),
+    ];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return queued.shift()!;
+    }) as typeof fetch;
+    const cataloguePayload = { count: 1, events: [{ event_id: "match-1", bookmakers: { betclic: { markets: [{ kind: "total_sets", outcomes: [{ first_update_odds: 1.8, odds: 2.0 }] }] } } }] };
+
+    await publishOddsSnapshot({
+      bucket,
+      apiBaseUrl: "https://api.example.test",
+      matchIntelligenceUrl: "https://site.example.test/data/match-intelligence.json",
+      runKey: "live-neon-catalogue",
+      fetcher,
+      cataloguePayload,
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(calls.some(url => url.includes("/odds/catalogue"))).toBe(false);
+    const catalogue = JSON.parse(writes[0].value);
+    expect(catalogue.events[0].bookmakers.betclic.markets[0].outcomes[0]).toMatchObject({
+      first_update_odds: 1.8, odds: 2.0,
+    });
   });
 
   it("does not switch the manifest when any source request fails", async () => {
