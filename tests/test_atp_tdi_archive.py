@@ -120,3 +120,57 @@ class TDISummaryExtractionTests(unittest.TestCase):
         payload = 'self.__next_f.push([1,' + json.dumps('b3:["$","div",null,{"children":[["$","section","Total Points Won",{"children":["$","div",null,{"children":[["$","div",null,{"children":["$","p",null,{"children":[95,""]}]}],["$","p",null,{"children":"Total Points Won"}],["$","div",null,{"children":["$","p",null,{"children":[89,""]}]}]]}]}]]}]') + '])'
         self.assertEqual(extract_summary_stats(payload)["Total Points Won"]["player_a"], 95)
         self.assertEqual(extract_summary_stats(payload)["Total Points Won"]["player_b"], 89)
+
+
+class TDISummaryExtractionTests(unittest.TestCase):
+    @staticmethod
+    def _section(label, left, right, unit=""):
+        return ["$", "section", label, {"children": ["$", "div", None, {
+            "children": [
+                ["$", "div", None, {"children": ["$", "p", None, {"children": [left, unit]}]}],
+                ["$", "p", None, {"children": label}],
+                ["$", "div", None, {"children": ["$", "p", None, {"children": [right, unit]}]}],
+            ]
+        }]}]
+
+    def _html(self, sections):
+        import json
+        payload = "self.__next_f.push([1," + json.dumps("".join(
+            json.dumps(section, separators=(",", ":")) for section in sections
+        )) + "])"
+        return "<html><body><script>" + payload + "</script></body></html>"
+
+    def test_extracts_all_available_summary_metrics_and_units(self):
+        from scripts.archive_atp_results_tdi import extract_summary_stats
+        sections = [
+            self._section("Total Points Won", 95, 89),
+            self._section("Aces", 11, 7),
+            self._section("Shots In Attack", 25, 26, "%"),
+            self._section("Performance Rating", 7.21, 7.02),
+            # Per-set duplicates must not overwrite All totals.
+            self._section("Total Points Won", 19, 8),
+        ]
+        stats = extract_summary_stats(self._html(sections))
+        self.assertEqual(len(stats), 4)
+        self.assertEqual(stats["Total Points Won"]["player_a"], 95)
+        self.assertEqual(stats["Total Points Won"]["player_b"], 89)
+        self.assertEqual(stats["Aces"]["player_a"], 11)
+        self.assertEqual(stats["Shots In Attack"]["unit"], "%")
+        self.assertEqual(stats["Performance Rating (0-10)"]["player_b"], 7.02)
+
+    def test_maps_internal_summary_ids_to_display_names(self):
+        from scripts.archive_atp_results_tdi import extract_summary_stats
+        sections = [
+            self._section("returnGamesWon", 14, 15),
+            self._section("Break Points", 4, 8),
+            self._section("Forced Errors", 20, 30),
+            self._section("totalErrors", 63, 61),
+            self._section("Winners", 34, 26),
+        ]
+        stats = extract_summary_stats(self._html(sections))
+        self.assertEqual(stats["Return Games Won"]["player_a"], 14)
+        self.assertEqual(stats["Break Points Created"]["player_b"], 8)
+        self.assertEqual(stats["Total Forced Errors"]["player_a"], 20)
+        self.assertEqual(stats["Total Errors"]["player_b"], 61)
+        self.assertEqual(stats["Total Winners"]["player_a"], 34)
+
