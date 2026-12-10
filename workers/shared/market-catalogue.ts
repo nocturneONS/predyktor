@@ -113,7 +113,9 @@ function classify(market: MarketLike): ApprovedMarketKind | null {
   // Player-specific game totals are not the approved match Total Games market.
   const normalizedLabel = text(label);
   const rawLabel = String(label ?? "").toLocaleLowerCase("pl-PL");
-  const playerSpecific = normalizedKind.includes("player_total")
+  const namedPlayerTotal = /^[a-z]+(?: [a-z]+){1,3} (?:- )?(?:total games|games total|liczba gemow|suma gemow|gem total)/.test(normalizedLabel);
+  const playerSpecific = namedPlayerTotal
+    || normalizedKind.includes("player_total")
     || normalizedKind.includes("player total")
     || normalizedKind.includes("zaklady specjalne na zawodnikow")
     || normalizedKind.includes("zakłady specjalne na zawodników")
