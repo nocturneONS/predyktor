@@ -903,6 +903,7 @@ def export_website_data(
     # Canonical fixtures and live bookmaker odds are served directly from
     # NeonDB by predyktor-public-api; prediction exports do not carry a BETFAN feed.
     generated = utc_now().isoformat()
+    match_intelligence["generated_at"] = generated
     total = len(rows)
     stats_payload = {
         "generated_at": generated, "total_predictions": total, "pending_count": len(pending),
