@@ -464,7 +464,7 @@ def export_day(match_day: date, output_dir: Path, *, include_stats: bool = True,
     metric_names = sorted(
         {name for row in rows for name in (row.get("_metrics") or {})}
         | {match.group(1) for old in existing_rows for key in old
-           if (match := re.fullmatch(r"stat_(.+)_([ab])", str(key))}
+           if (match := re.fullmatch(r"stat_(.+)_([ab])", str(key)))}
     )
     fields = BASE_FIELDS + [f"stat_{name}_{side}" for name in metric_names for side in ("a", "b")]
     fields += list(dict.fromkeys(key for old in existing_rows for key in old if key not in fields))
