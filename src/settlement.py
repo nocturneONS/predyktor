@@ -734,7 +734,7 @@ def _oriented_result(prediction: dict, result: dict) -> dict:
             return True
         substantive_left = sorted(token for token in left_tokens if len(token) > 1)
         substantive_right = sorted(token for token in right_tokens if len(token) > 1)
-        if substantive_left and substantive_left == substantive_right:
+        if len(substantive_left) >= 2 and substantive_left == substantive_right:
             return True
         if len(left_tokens) >= 2 and len(right_tokens) >= 2 and left_tokens[-1] == right_tokens[-1]:
             if len(left_tokens[0]) == 1 and right_tokens[0].startswith(left_tokens[0]):
