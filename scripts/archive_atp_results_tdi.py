@@ -22,11 +22,10 @@ from src.settlement import TreeParser, classes, descendants, fetch_text, parse_s
 LOG = logging.getLogger("predyktor.atp_tdi_archive")
 TDI_ROOT = "https://results.tennisdata.com"
 FIELDS = [
-    "match_date", "tour", "source", "source_match_id", "source_url",
-    "tournament", "city", "country", "player_a", "player_b", "winner",
-    "score", "sets_a", "sets_b", "result_type", "duration_minutes",
-    "match_code", "stats_json", "point_by_point_json", "source_tables_json",
-    "raw_page_sha256", "fetched_at",
+    "match_date", "tour", "tournament", "city", "country", "player_a",
+    "player_b", "winner", "score", "sets_a", "sets_b", "result_type",
+    "duration_minutes", "match_code", "stats_json", "point_by_point_json",
+    "source_tables_json", "raw_page_sha256",
 ]
 MONTHS = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
@@ -98,6 +97,81 @@ def _parse_completed_date(parser: TreeParser) -> tuple[date | None, str]:
     return None, completed
 
 
+def _completed_set_pair(a: int, b: int, *, next_gen: bool = False) -> bool:
+    if next_gen:
+        return (a == 4 and b <= 3) or (b == 4 and a <= 3) or (a == 5 and b == 4) or (b == 5 and a == 4)
+    return ((a >= 6 and a - b >= 2) or (a == 7 and b in (5, 6))
+            or (b >= 6 and b - a >= 2) or (b == 7 and a in (5, 6)))
+
+
+def _has_incomplete_final_set(score: str, *, next_gen: bool = False) -> bool:
+    pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", score or "")
+    if len(pairs) < 2:
+        return False
+    try:
+        a, b = map(int, pairs[-1])
+    except (TypeError, ValueError):
+        return False
+    return not _completed_set_pair(a, b, next_gen=next_gen)
+
+
+def _name_tokens(value: str) -> set[str]:
+    return {token for token in re.findall(r"[a-z0-9]+", str(value or "").casefold()) if len(token) >= 3}
+
+
+def _point_table_matches_players(table: dict, players: list[str]) -> bool:
+    rows = table.get("rows") or []
+    if len(rows) < 2:
+        return False
+    headers = [re.sub(r"[^a-z]", "", str(value).casefold()) for value in rows[0]]
+    try:
+        winner_index = headers.index("winner")
+    except ValueError:
+        return False
+    participant_tokens = set().union(*(_name_tokens(name) for name in players))
+    labels = [str(row[winner_index]).strip() for row in rows[1:]
+              if len(row) > winner_index and str(row[winner_index]).strip()]
+    if not labels:
+        return False
+    matched = sum(bool(_name_tokens(label) & participant_tokens) for label in labels)
+    return matched >= max(1, int(len(labels) * 0.8 + 0.999))
+
+
+def _clock_seconds(value: str) -> int | None:
+    raw = str(value or "").strip()
+    for fmt in ("%I:%M:%S %p", "%I:%M %p", "%H:%M:%S", "%H:%M"):
+        try:
+            parsed = datetime.strptime(raw, fmt)
+            return parsed.hour * 3600 + parsed.minute * 60 + parsed.second
+        except ValueError:
+            continue
+    return None
+
+
+def _duration_from_point_tables(point_tables: list[dict]) -> str:
+    times = []
+    for table in point_tables:
+        rows = table.get("rows") or []
+        if not rows:
+            continue
+        headers = [re.sub(r"[^a-z]", "", str(value).casefold()) for value in rows[0]]
+        try:
+            time_index = headers.index("time")
+        except ValueError:
+            continue
+        for row in rows[1:]:
+            if len(row) > time_index:
+                seconds = _clock_seconds(row[time_index])
+                if seconds is not None:
+                    times.append(seconds)
+    if len(times) < 2:
+        return ""
+    elapsed = times[-1] - times[0]
+    if elapsed < 0:
+        elapsed += 24 * 60 * 60
+    return f"{elapsed / 60:.2f}"
+
+
 def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict | None, str]:
     parser = TreeParser()
     parser.feed(html)
@@ -163,13 +237,15 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     score = " ".join(f"{a}-{b}" for a, b in zip(left, right))
     set_score = parse_score_sets(score)
     low = page_text.casefold()
-    status_text = " ".join(_text(parser, "p")).casefold()
+    status_text = low
+    next_gen = "next gen" in (tournament + " " + title).casefold()
     if re.search(r"\b(cancelled|canceled|postponed|not played)\b", status_text):
         result_type = "cancelled"
-    elif re.search(r"\b(ret|retired|retirement)\b", status_text) or set_score == (1, 1):
-        result_type = "retirement"
-    elif re.search(r"\b(w\.?o\.?|walkover|walk-over)\b", low):
+    elif re.search(r"\b(w\.?o\.?|walkover|walk-over)\b", status_text):
         result_type = "walkover"
+    elif (re.search(r"\b(ret|retired|retirement)\b", status_text)
+          or _has_incomplete_final_set(score, next_gen=next_gen)):
+        result_type = "retirement"
     else:
         result_type = "regular"
     winner = None
@@ -177,28 +253,32 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
         winner = players[0] if set_score[0] > set_score[1] else players[1]
 
     tables = extract_tables(parser)
-    point_tables, stats_tables = [], []
+    candidate_point_tables, stats_tables = [], []
     for table in tables:
         header = " ".join(table["rows"][0]).casefold()
         if any(term in header for term in ("last shot", "rally length", "outcome", "serve")):
-            point_tables.append(table)
+            candidate_point_tables.append(table)
         else:
             stats_tables.append(table)
-    match_id = url.rstrip("/").rsplit("/", 1)[-1]
+    # TDI can expose doubles point tables on a singles match page. Keep only
+    # tables whose Winner values identify the two players in this match.
+    point_tables = [
+        table for table in candidate_point_tables
+        if _point_table_matches_players(table, players)
+    ]
+    duration_minutes = _duration_from_point_tables(point_tables)
     code = re.search(r"\|\s*\d{4}#\d+#([A-Z0-9]+)", title)
     return {
-        "match_date": match_date.isoformat(), "tour": "ATP", "source": "TDI",
-        "source_match_id": f"TDI:{match_id}", "source_url": url,
+        "match_date": match_date.isoformat(), "tour": "ATP",
         "tournament": tournament or title, "city": city, "country": country,
         "player_a": players[0], "player_b": players[1], "winner": winner,
         "score": score, "sets_a": set_score[0] if set_score else "",
         "sets_b": set_score[1] if set_score else "", "result_type": result_type,
-        "duration_minutes": "", "match_code": code.group(1) if code else "",
+        "duration_minutes": duration_minutes, "match_code": code.group(1) if code else "",
         "stats_json": json.dumps(stats_tables, ensure_ascii=False, separators=(",", ":")),
         "point_by_point_json": json.dumps(point_tables, ensure_ascii=False, separators=(",", ":")),
         "source_tables_json": json.dumps(tables, ensure_ascii=False, separators=(",", ":")),
         "raw_page_sha256": hashlib.sha256(html.encode("utf-8")).hexdigest(),
-        "fetched_at": fetched_at,
     }, "parsed"
 
 
