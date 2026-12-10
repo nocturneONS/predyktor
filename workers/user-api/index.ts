@@ -223,7 +223,7 @@ export default {
           return errorResponse(request, env, 503, "snapshot_publish_not_configured", "Public snapshot storage is not configured");
         }
         const runKey = `admin-${Date.now()}`;
-        // Build the catalogue from Neon directly. The public API only reads the
+        // Build the catalogue from Neon directly. This source is intentionally independent of the public R2 reader. The public API only reads the
         // previously published R2 snapshot, so using it as the publisher's source
         // would republish stale data and could never refresh opening odds.
         const catalogueRows = await sql`
