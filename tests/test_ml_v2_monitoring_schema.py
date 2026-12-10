@@ -1,0 +1,35 @@
+from pathlib import Path
+
+MIGRATION = Path("db/migrations/20261210_ml_v2_monitoring.sql").read_text(encoding="utf-8")
+VALIDATION = Path(".github/workflows/ml-v2-validation.yml").read_text(encoding="utf-8")
+SCHEMA_WORKFLOW = Path(".github/workflows/database-schema-maintenance.yml").read_text(encoding="utf-8")
+
+
+def test_ml_v2_monitoring_uses_isolated_tables_not_legacy_predictions():
+    assert "public.ml_v2_model_registry" in MIGRATION
+    assert "public.ml_v2_predictions" in MIGRATION
+    assert "public.ml_v2_prediction_settlements" in MIGRATION
+    assert "ALTER TABLE public.predictions" not in MIGRATION
+
+
+def test_prediction_snapshots_are_idempotent_and_append_only():
+    assert "UNIQUE (event_id, model_version)" in MIGRATION
+    assert "BEFORE UPDATE OR DELETE ON public.ml_v2_predictions" in MIGRATION
+    assert "BEFORE UPDATE OR DELETE ON public.ml_v2_prediction_settlements" in MIGRATION
+
+
+def test_settlement_metrics_exclude_non_regular_results():
+    assert "lower(s.result_type) = 'regular'" in MIGRATION
+    assert "s.settlement_status = 'settled'" in MIGRATION
+    assert "s.winner_side IN ('A','B')" in MIGRATION
+    assert "v_ml_v2_weekly_metrics" in MIGRATION
+
+
+def test_verified_prematch_odds_require_timestamp_before_scheduled_start():
+    assert "odds_observed_at < scheduled_at" in MIGRATION
+    assert "odds_are_verified_prematch BOOLEAN NOT NULL DEFAULT false" in MIGRATION
+
+
+def test_schema_migration_is_not_run_by_validation_and_is_explicitly_manual():
+    assert "migrations/20261210_ml_v2_monitoring.sql" not in VALIDATION
+    assert "workflow_dispatch:" in SCHEMA_WORKFLOW
