@@ -72,6 +72,23 @@ class OfficialSettlementParserTests(unittest.TestCase):
 
         wrong_city = [{**official[0], "tournament_slug": "monastir"}]
         self.assertEqual(len(find_match_candidates(prediction, wrong_city)), 0)
+ 
+    def test_surname_fallback_handles_surname_first_canonical_names(self):
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 9, 10, 0),
+            "player_a": "Dellavedova Matthew",
+            "player_b": "Delage Pierre",
+            "tourney_name": "Nonthaburi 3 Challenger",
+        }
+        official = [{
+            "tour": "CHALLENGER",
+            "match_date": date(2026, 12, 9),
+            "player_a": "M. Dellavedova",
+            "player_b": "P. Delage",
+            "tournament": "Nonthaburi Challenger",
+            "tournament_slug": "nonthaburi",
+        }]
+        self.assertEqual(len(find_match_candidates(prediction, official)), 1)
 
     def test_archive_date_range_supports_same_and_cross_month_events(self):
         same_month = parse_tournament_date_range("6 - 11 January, 2026", 2026)
