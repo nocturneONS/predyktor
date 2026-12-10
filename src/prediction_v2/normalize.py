@@ -206,7 +206,11 @@ def normalize_all(identity_connection=None):
                                 "candidates":json.dumps(candidates,ensure_ascii=False),
                                 "auto_linked":False,
                             })
-    return records,rejects,suggestions
+    deduplicated = {}
+    for suggestion in suggestions:
+        key = (suggestion["tour"], suggestion["normalized_name"])
+        deduplicated.setdefault(key, suggestion)
+    return records,rejects,list(deduplicated.values())
 
 
 def write_outputs(records,rejects,suggestions=None,out_dir=None):
