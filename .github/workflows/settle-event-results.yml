@@ -15,6 +15,10 @@ on:
         required: false
         type: string
 
+concurrency:
+  group: predyktor-neon-write
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
