@@ -1,4 +1,6 @@
-import math\n\nfrom src.prediction_v2.inference import event_a_probability, orient_model_pair, segment_for_event
+import math
+
+from src.prediction_v2.inference import event_a_probability, orient_model_pair, segment_for_event
 
 
 def test_model_order_is_sorted_archive_id_order_not_event_order():
