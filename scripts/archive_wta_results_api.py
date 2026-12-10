@@ -7,6 +7,7 @@ import csv
 import logging
 import re
 import sys
+import unicodedata
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -23,7 +24,8 @@ API_ROOT = "https://api.wtatennis.com/tennis"
 SITE_ROOT = "https://www.wtatennis.com"
 BASE_FIELDS = [
     "match_date", "tour", "tournament", "city", "country", "surface",
-    "player_a", "player_b", "winner", "score", "sets_a", "sets_b",
+    "source_event_id", "source_event_year", "source_match_id",
+    "stats_basic_complete", "stats_advanced_complete", "player_a", "player_b", "winner", "score", "sets_a", "sets_b",
     "result_type", "duration", "winner_odds", "loser_odds",
     "winner_mto", "loser_mto",
 ]
@@ -176,6 +178,10 @@ def parse_match(match: dict, tournament: dict, target_day: date) -> dict | None:
         "city": str(tournament.get("city") or ""),
         "country": str(tournament.get("country") or ""),
         "surface": _surface_code(tournament.get("surface"), tournament.get("inOutdoor")),
+        "source_event_id": str(match.get("EventID") or tournament.get("liveScoringId") or ""),
+        "source_event_year": int(match.get("EventYear") or tournament.get("year") or target_day.year),
+        "source_match_id": str(match.get("MatchID") or ""),
+        "stats_basic_complete": 0, "stats_advanced_complete": 0,
         "player_a": _player_name(match, "A"),
         "player_b": _player_name(match, "B"),
         "winner": winner, "score": score, "sets_a": sets_a, "sets_b": sets_b,
@@ -234,29 +240,112 @@ def extract_match_metrics(stats_payload, advanced_payload) -> dict:
     return metrics
 
 
-def fetch_match_metrics(tournament_id: str, year: int, match_id: str) -> dict:
+def fetch_match_metrics(
+    tournament_id: str, year: int, match_id: str, *,
+    need_basic: bool = True, need_advanced: bool = True,
+) -> tuple[dict, bool, bool]:
+    """Fetch only missing WTA stat endpoints; empty endpoints remain retryable."""
     base = f"/tournaments/{tournament_id}/{year}/matches/{match_id}"
-    payloads = []
-    for endpoint in ("stats", "advanced-stats"):
+    stats_payload = advanced_payload = None
+    if need_basic:
         try:
-            payloads.append(api_get(base + "/" + endpoint))
+            stats_payload = api_get(base + "/stats")
         except (requests.RequestException, ValueError, TypeError) as exc:
-            LOG.warning("WTA %s unavailable for %s/%s/%s: %s",
-                        endpoint, tournament_id, year, match_id, exc)
-            payloads.append(None)
-    return extract_match_metrics(payloads[0], payloads[1])
+            LOG.warning("WTA stats unavailable for %s/%s/%s: %s", tournament_id, year, match_id, exc)
+    if need_advanced:
+        try:
+            advanced_payload = api_get(base + "/advanced-stats")
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            LOG.warning("WTA advanced-stats unavailable for %s/%s/%s: %s",
+                        tournament_id, year, match_id, exc)
+    metrics = extract_match_metrics(stats_payload, advanced_payload)
+    basic_complete = any(not key.startswith("advanced_") for key in metrics)
+    advanced_complete = any(key.startswith("advanced_") for key in metrics)
+    return metrics, basic_complete, advanced_complete
 
 
-def fetch_day_matches(match_day: date, *, delay: float = 0.15,
-                      include_stats: bool = True, max_tournaments: int = 50) -> tuple[list[dict], dict]:
+def _normal_identity_text(value: object) -> str:
+    raw = unicodedata.normalize("NFKD", str(value or ""))
+    raw = "".join(ch for ch in raw if not unicodedata.combining(ch)).casefold()
+    return " ".join(re.findall(r"[a-z0-9]+", raw))
+
+
+def _wta_match_key(row: dict) -> tuple:
+    players = tuple(sorted((_normal_identity_text(row.get("player_a")),
+                            _normal_identity_text(row.get("player_b")))))
+    return (
+        str(row.get("match_date") or ""),
+        _normal_identity_text(row.get("tournament")),
+        players,
+    )
+
+
+def _wta_source_key(row: dict) -> tuple:
+    event_id = str(row.get("source_event_id") or row.get("_event_id") or "")
+    event_year = str(row.get("source_event_year") or row.get("_event_year") or "")
+    match_id = str(row.get("source_match_id") or row.get("_match_id") or "")
+    return (event_id, event_year, match_id) if event_id and event_year and match_id else ()
+
+
+def _metrics_from_csv_row(row: dict) -> dict:
+    metrics = {}
+    for key, value in row.items():
+        match = re.fullmatch(r"stat_(.+)_([ab])", str(key))
+        if match and str(value or "").strip() != "":
+            metrics.setdefault(match.group(1), {})[match.group(2)] = value
+    return metrics
+
+
+def _stats_completion_from_csv(row: dict) -> tuple[bool, bool]:
+    metrics = _metrics_from_csv_row(row)
+    basic_inferred = any(not key.startswith("advanced_") for key in metrics)
+    advanced_inferred = any(key.startswith("advanced_") for key in metrics)
+    basic_flag = str(row.get("stats_basic_complete") or "").strip()
+    advanced_flag = str(row.get("stats_advanced_complete") or "").strip()
+    basic = basic_flag in {"1", "true", "True"} if basic_flag else basic_inferred
+    advanced = advanced_flag in {"1", "true", "True"} if advanced_flag else advanced_inferred
+    return basic, advanced
+
+
+def read_existing_wta_archive(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with path.open("r", newline="", encoding="utf-8-sig") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _find_existing_wta_row(row: dict, existing_rows: list[dict]) -> dict | None:
+    source_key = _wta_source_key(row)
+    if source_key:
+        exact = [old for old in existing_rows if _wta_source_key(old) == source_key]
+        if len(exact) == 1:
+            return exact[0]
+    key = _wta_match_key(row)
+    exact = [old for old in existing_rows if _wta_match_key(old) == key]
+    if len(exact) == 1:
+        return exact[0]
+    # Legacy CSVs have no WTA source IDs and tournament titles can vary slightly.
+    pair = (key[0], key[2])
+    fallback = [old for old in existing_rows
+                if _wta_match_key(old)[0] == pair[0] and _wta_match_key(old)[2] == pair[1]]
+    return fallback[0] if len(fallback) == 1 else None
+
+
+def fetch_day_matches(
+    match_day: date, *, delay: float = 0.15, include_stats: bool = True,
+    max_tournaments: int = 50, existing_rows: list[dict] | None = None,
+) -> tuple[list[dict], dict]:
     tournaments = discover_tournaments(match_day)
     if len(tournaments) > max_tournaments:
         raise RuntimeError(f"Refusing to fetch {len(tournaments)} WTA tournaments (limit {max_tournaments})")
+    existing_rows = existing_rows or []
     output, seen = [], set()
     diagnostics = {
         "tournaments": len(tournaments), "raw_matches": 0, "singles_candidates": 0,
         "exported_matches": 0, "doubles_rejected": 0,
         "unfinished_or_unidentified": 0, "stats_matches": 0,
+        "stats_endpoint_calls": 0, "skipped_complete_csv_matches": 0,
+        "empty_or_incomplete_csv_matches_rechecked": 0,
     }
     for tournament in tournaments:
         group = tournament.get("tournamentGroup") or {}
@@ -286,14 +375,36 @@ def fetch_day_matches(match_day: date, *, delay: float = 0.15,
             if identity in seen:
                 continue
             seen.add(identity)
-            if include_stats and row["_match_id"]:
-                row["_metrics"] = fetch_match_metrics(tournament_id, year, row["_match_id"])
+            old = _find_existing_wta_row(row, existing_rows)
+            if old:
+                row["_metrics"] = _metrics_from_csv_row(old)
+                row["stats_basic_complete"], row["stats_advanced_complete"] = _stats_completion_from_csv(old)
+            else:
+                row["_metrics"] = {}
+                row["stats_basic_complete"] = 0
+                row["stats_advanced_complete"] = 0
+
+            need_basic = not bool(row["stats_basic_complete"])
+            need_advanced = not bool(row["stats_advanced_complete"])
+            if include_stats and row["_match_id"] and (need_basic or need_advanced):
+                if old:
+                    diagnostics["empty_or_incomplete_csv_matches_rechecked"] += 1
+                new_metrics, basic_ok, advanced_ok = fetch_match_metrics(
+                    tournament_id, year, row["_match_id"],
+                    need_basic=need_basic, need_advanced=need_advanced,
+                )
+                for metric_name, pair in new_metrics.items():
+                    row["_metrics"].setdefault(metric_name, {}).update(pair)
+                row["stats_basic_complete"] = int(bool(row["stats_basic_complete"]) or basic_ok)
+                row["stats_advanced_complete"] = int(bool(row["stats_advanced_complete"]) or advanced_ok)
                 diagnostics["stats_matches"] += 1
+                diagnostics["stats_endpoint_calls"] += int(need_basic) + int(need_advanced)
                 time.sleep(max(0.0, delay))
+            elif old and not need_basic and not need_advanced:
+                diagnostics["skipped_complete_csv_matches"] += 1
             output.append(row)
     diagnostics["exported_matches"] = len(output)
     return output, diagnostics
-
 
 def _metric_names(rows: list[dict]) -> list[str]:
     return sorted({name for row in rows for name in (row.get("_metrics") or {})})
@@ -339,27 +450,60 @@ def enrich_odds_and_mto(rows: list[dict], match_day: date) -> dict:
 
 
 def export_day(match_day: date, output_dir: Path, *, include_stats: bool = True,
-               delay: float = 0.05, max_tournaments: int = 50) -> dict:
-    rows, diagnostics = fetch_day_matches(
-        match_day, delay=delay, include_stats=include_stats, max_tournaments=max_tournaments,
-    )
-    enrichment = enrich_odds_and_mto(rows, match_day)
-    rows.sort(key=lambda r: (r["tournament"], r["player_a"], r["player_b"]))
-    metric_names = _metric_names(rows)
-    fields = BASE_FIELDS + [f"stat_{name}_{side}" for name in metric_names for side in ("a", "b")]
+               delay: float = 0.15, max_tournaments: int = 50) -> dict:
     output_dir.mkdir(parents=True, exist_ok=True)
     output = output_dir / f"{match_day.isoformat()}.csv"
+    existing_rows = read_existing_wta_archive(output)
+    rows, diagnostics = fetch_day_matches(
+        match_day, delay=delay, include_stats=include_stats,
+        max_tournaments=max_tournaments, existing_rows=existing_rows,
+    )
+    enrichment = enrich_odds_and_mto(rows, match_day) if rows else {
+        "neon_odds_rows": 0, "odds_pairs": 0, "mto_rows_checked": 0, "mto_flagged_players": 0,
+    }
+    metric_names = sorted(
+        {name for row in rows for name in (row.get("_metrics") or {})}
+        | {match.group(1) for old in existing_rows for key in old
+           if (match := re.fullmatch(r"stat_(.+)_([ab])", str(key))}
+    )
+    fields = BASE_FIELDS + [f"stat_{name}_{side}" for name in metric_names for side in ("a", "b")]
+    fields += list(dict.fromkeys(key for old in existing_rows for key in old if key not in fields))
+
+    merged_rows = list(existing_rows)
+    seen_existing = set()
+    for row in rows:
+        fresh = _csv_row(row, metric_names)
+        old = _find_existing_wta_row(row, existing_rows)
+        if old is not None:
+            merged = dict(old)
+            for key, value in fresh.items():
+                if value is not None and str(value).strip() != "":
+                    merged[key] = value
+            old_index = next((i for i, item in enumerate(merged_rows) if item is old), None)
+            if old_index is not None:
+                merged_rows[old_index] = merged
+                seen_existing.add(old_index)
+            else:
+                merged_rows.append(merged)
+        else:
+            merged_rows.append(fresh)
+
+    merged_rows.sort(key=lambda r: (
+        str(r.get("match_date") or ""), str(r.get("tournament") or ""),
+        str(r.get("player_a") or ""), str(r.get("player_b") or "")
+    ))
     temporary = output.with_suffix(".csv.tmp")
     with temporary.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(_csv_row(row, metric_names) for row in rows)
+        writer.writerows(merged_rows)
     temporary.replace(output)
     return {
         "date": match_day.isoformat(), "output": str(output), "columns": len(fields),
+        "existing_csv_rows": len(existing_rows),
+        "final_csv_rows": len(merged_rows),
         **diagnostics, **enrichment,
     }
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)

@@ -48,6 +48,7 @@ jobs:
       - name: Run archive parser tests
         run: python -m unittest discover -s tests -p 'test_atp_tdi_archive.py' -v
       - name: Export ATP results from TDI
+        if: github.event_name == 'workflow_dispatch'
         env:
           MATCH_DATE: ${{ github.event.inputs.match_date }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
@@ -58,6 +59,7 @@ jobs:
             python scripts/archive_atp_results_tdi.py --include-adjacent
           fi
       - name: Commit experimental CSV
+        if: github.event_name == 'workflow_dispatch'
         run: |
           if [ -n "$(git status --porcelain -- data/experimental/atp-tdi)" ]; then
             git config user.name "github-actions[bot]"

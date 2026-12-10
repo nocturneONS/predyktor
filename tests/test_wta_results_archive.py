@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 from datetime import date
 from scripts.archive_wta_results_api import (
     _csv_row, _duration_minutes_seconds, _format_score, _metric_names,
@@ -137,3 +139,73 @@ class WTAArchiveTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WTAArchiveIncrementalTests(unittest.TestCase):
+    def test_csv_stats_are_reused_and_completion_is_inferred_for_legacy_rows(self):
+        from scripts.archive_wta_results_api import (
+            _metrics_from_csv_row, _stats_completion_from_csv,
+        )
+        old = {
+            "stat_aces_a": "0", "stat_aces_b": "5",
+            "stat_advanced_shot_stats_winners_total_a": "5",
+            "stat_advanced_shot_stats_winners_total_b": "19",
+        }
+        metrics = _metrics_from_csv_row(old)
+        self.assertEqual(metrics["aces"]["a"], "0")
+        self.assertEqual(metrics["advanced_shot_stats_winners_total"]["b"], "19")
+        self.assertEqual(_stats_completion_from_csv(old), (True, True))
+
+    def test_empty_legacy_csv_row_is_incomplete(self):
+        from scripts.archive_wta_results_api import _stats_completion_from_csv
+        self.assertEqual(_stats_completion_from_csv({"winner": "Player A"}), (False, False))
+
+    def test_existing_complete_match_skips_both_stats_endpoints(self):
+        from scripts.archive_wta_results_api import fetch_day_matches
+        match = singles_match()
+        tournament_data = tournament()
+        existing = {
+            "match_date": "2026-12-04",
+            "tournament": tournament_data["title"],
+            "player_a": "Laura Pigossi", "player_b": "Marie Vogt",
+            "stat_aces_a": "0", "stat_aces_b": "5",
+            "stat_advanced_shot_stats_winners_total_a": "5",
+            "stat_advanced_shot_stats_winners_total_b": "19",
+        }
+        matches_payload = {"tournament": tournament_data, "matches": [match]}
+        with patch("scripts.archive_wta_results_api.discover_tournaments", return_value=[tournament_data]), \
+             patch("scripts.archive_wta_results_api.api_get", return_value=matches_payload) as mocked:
+            rows, diagnostics = fetch_day_matches(date(2026, 12, 4), existing_rows=[existing])
+        self.assertEqual(diagnostics["skipped_complete_csv_matches"], 1)
+        self.assertEqual(diagnostics["stats_endpoint_calls"], 0)
+        self.assertEqual(rows[0]["_metrics"]["aces"]["a"], "0")
+        self.assertEqual(mocked.call_count, 1)
+
+    def test_existing_partial_match_only_retries_missing_endpoint(self):
+        from scripts.archive_wta_results_api import fetch_day_matches
+        match = singles_match()
+        tournament_data = tournament()
+        existing = {
+            "match_date": "2026-12-04",
+            "tournament": tournament_data["title"],
+            "player_a": "Laura Pigossi", "player_b": "Marie Vogt",
+            "stat_aces_a": "0", "stat_aces_b": "5",
+        }
+        advanced = {
+            "teamA": {"matchTotal": {"shotStats": {"winnersTotal": 5}}},
+            "teamB": {"matchTotal": {"shotStats": {"winnersTotal": 19}}},
+        }
+        def fake_api(path, params=None):
+            if path.endswith("/matches"):
+                return {"tournament": tournament_data, "matches": [match]}
+            if path.endswith("/advanced-stats"):
+                return advanced
+            raise AssertionError("basic stats endpoint should not be called")
+        with patch("scripts.archive_wta_results_api.discover_tournaments", return_value=[tournament_data]), \
+             patch("scripts.archive_wta_results_api.api_get", side_effect=fake_api) as mocked:
+            rows, diagnostics = fetch_day_matches(date(2026, 12, 4), existing_rows=[existing])
+        self.assertEqual(diagnostics["stats_endpoint_calls"], 1)
+        self.assertTrue(rows[0]["stats_basic_complete"])
+        self.assertTrue(rows[0]["stats_advanced_complete"])
+        self.assertIn("advanced_shot_stats_winners_total", rows[0]["_metrics"])
+        self.assertEqual(mocked.call_count, 2)

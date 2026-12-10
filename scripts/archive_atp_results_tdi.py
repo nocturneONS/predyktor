@@ -29,7 +29,7 @@ from src.settlement import TreeParser, classes, descendants, fetch_text, parse_s
 LOG = logging.getLogger("predyktor.atp_tdi_archive")
 TDI_ROOT = "https://results.tennisdata.com"
 BASE_FIELDS = [
-    "match_date", "tour", "tournament", "city", "country", "surface", "player_a",
+    "match_date", "tour", "tournament", "city", "country", "surface", "source_match_id", "player_a",
     "player_b", "winner", "score", "sets_a", "sets_b", "result_type",
     "duration", "winner_odds", "loser_odds", "winner_mto", "loser_mto",
 ]
@@ -1163,6 +1163,8 @@ def parse_detail_diagnostic(html: str, url: str, fetched_at: str) -> tuple[dict 
     duration = _duration_from_flight_points(html)
     return {
         "match_date": match_date.isoformat(), "tour": _classify_tour(tournament),
+        "source_match_id": (re.search(r"/results/([0-9a-f-]{36})", url, re.I).group(1)
+                            if re.search(r"/results/([0-9a-f-]{36})", url, re.I) else ""),
         "tournament": tournament or title, "city": city, "country": country,
         "player_a": players[0], "player_b": players[1], "winner": winner,
         "score": score, "sets_a": set_score[0] if set_score else "",
@@ -1179,28 +1181,102 @@ def parse_detail(html: str, url: str, fetched_at: str) -> dict | None:
     return parse_detail_diagnostic(html, url, fetched_at)[0]
 
 
-def discover_urls(target: date, include_adjacent: bool = True) -> list[str]:
+def discover_match_links(target: date, include_adjacent: bool = True) -> list[dict]:
+    """Discover TDI links together with their visible labels for legacy CSV matching."""
     html = fetch_text(f"{TDI_ROOT}/en", origin=TDI_ROOT)
     parser = TreeParser()
     parser.feed(html)
     targets = {target}
     if include_adjacent:
         targets.update({target - timedelta(days=1), target + timedelta(days=1)})
-    urls = set()
+    links = {}
     for anchor in descendants(parser.root, tag="a"):
         href = anchor.attrs.get("href") or ""
-        if not re.fullmatch(r"/en/results/[0-9a-f-]{36}", href, re.I):
+        match = re.fullmatch(r"/en/results/([0-9a-f-]{36})", href, re.I)
+        if not match:
             continue
-        label = anchor.text()
+        label = " ".join(anchor.text().split())
         date_match = re.search(r"\b(\d{2}/\d{2}/\d{4})\b", label)
-        if date_match:
-            try:
-                row_date = datetime.strptime(date_match.group(1), "%d/%m/%Y").date()
-            except ValueError:
-                continue
-            if row_date in targets:
-                urls.add(urljoin(TDI_ROOT, href))
-    return sorted(urls)
+        if not date_match:
+            continue
+        try:
+            row_date = datetime.strptime(date_match.group(1), "%d/%m/%Y").date()
+        except ValueError:
+            continue
+        if row_date in targets:
+            links[urljoin(TDI_ROOT, href)] = {
+                "url": urljoin(TDI_ROOT, href),
+                "label": label,
+                "source_match_id": match.group(1),
+            }
+    return [links[url] for url in sorted(links)]
+
+
+def discover_urls(target: date, include_adjacent: bool = True) -> list[str]:
+    """Backward-compatible URL-only discovery helper."""
+    return [item["url"] for item in discover_match_links(target, include_adjacent)]
+
+
+def read_existing_archive(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with path.open("r", newline="", encoding="utf-8-sig") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _archive_row_has_stats(row: dict) -> bool:
+    return any(
+        str(value or "").strip() != ""
+        for key, value in row.items()
+        if key.startswith("stat_")
+    )
+
+
+def _player_appears_in_tdi_label(player_name: object, label: str) -> bool:
+    tokens = _normalized_tokens(player_name)
+    if len(tokens) < 2:
+        return False
+    initial = tokens[0][0]
+    surname = tokens[-1]
+    # TDI's listing uses forms such as J.Gomez, D.De Jonge and
+    # B.van de Zandschulp, sometimes with a seed/score attached.
+    pattern = (
+        rf"(?<![a-z]){re.escape(initial)}\.\s*"
+        rf"(?:[a-z][a-z.'-]*\s+){{0,3}}{re.escape(surname)}(?![a-z])"
+    )
+    return re.search(pattern, str(label or "").casefold()) is not None
+
+
+def _find_existing_tdi_row(link: dict, existing_rows: list[dict], target: date) -> dict | None:
+    source_id = str(link.get("source_match_id") or "")
+    if source_id:
+        exact = [row for row in existing_rows
+                 if str(row.get("source_match_id") or "") == source_id]
+        if len(exact) == 1:
+            return exact[0]
+    label = str(link.get("label") or "")
+    candidates = []
+    for row in existing_rows:
+        if str(row.get("match_date") or "") != target.isoformat():
+            continue
+        if not _player_appears_in_tdi_label(row.get("player_a"), label):
+            continue
+        if not _player_appears_in_tdi_label(row.get("player_b"), label):
+            continue
+        if _tournament_match_score(row.get("tournament"), label) <= 0:
+            continue
+        candidates.append(row)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _merge_csv_row(old: dict | None, fresh: dict) -> dict:
+    merged = dict(old or {})
+    for key, value in fresh.items():
+        if value is not None and str(value).strip() != "":
+            merged[key] = value
+        elif key not in merged:
+            merged[key] = value
+    return merged
 
 
 def main() -> int:
@@ -1214,42 +1290,66 @@ def main() -> int:
     target = date.fromisoformat(args.date) if args.date else (
         datetime.now(ZoneInfo("Europe/Warsaw")).date() - timedelta(days=1)
     )
-    urls = discover_urls(target, include_adjacent=args.include_adjacent)
-    LOG.info("TDI discovery: %d candidate match links for %s", len(urls), target)
-    if len(urls) > args.max_matches:
-        raise RuntimeError(f"Refusing to fetch {len(urls)} matches (limit {args.max_matches})")
+    outdir = Path(args.output_dir)
+    output = outdir / f"{target.isoformat()}.csv"
+    existing_rows = read_existing_archive(output)
+    links = discover_match_links(target, include_adjacent=args.include_adjacent)
+    LOG.info("TDI discovery: %d candidate match links for %s", len(links), target)
+    if len(links) > args.max_matches:
+        raise RuntimeError(f"Refusing to fetch {len(links)} matches (limit {args.max_matches})")
+
     rows, failures, skipped = [], 0, {}
+    complete_skips = 0
+    empty_rechecks = 0
+    matched_existing = {}
     fetched_at = datetime.now().astimezone().isoformat()
-    for index, url in enumerate(urls, start=1):
+    for index, link in enumerate(links, start=1):
+        url = link["url"]
+        old = _find_existing_tdi_row(link, existing_rows, target)
+        if old is not None:
+            old["source_match_id"] = link["source_match_id"]
+            matched_existing[url] = old
+            if _archive_row_has_stats(old):
+                complete_skips += 1
+                continue
+            empty_rechecks += 1
         try:
             detail_html = fetch_text(url, origin=TDI_ROOT)
             row, reason = parse_detail_diagnostic(detail_html, url, fetched_at)
             if row and row["match_date"] == target.isoformat():
+                row["source_match_id"] = link["source_match_id"]
                 rows.append(row)
             else:
                 key = "out_of_target_date" if row else reason
                 skipped[key] = skipped.get(key, 0) + 1
-                LOG.warning("Skipped %s (%d/%d): %s", key, index, len(urls), url)
-        except Exception as exc:
+                LOG.warning("Skipped %s (%d/%d): %s", key, index, len(links), url)
+        except Exception:
             failures += 1
-            LOG.exception("TDI detail failed (%d/%d): %s", index, len(urls), url)
+            LOG.exception("TDI detail failed (%d/%d): %s", index, len(links), url)
         if index % 10 == 0:
-            LOG.info("TDI progress: %d/%d fetched; %d parsed; %d skipped; %d failures",
-                     index, len(urls), len(rows), sum(skipped.values()), failures)
+            LOG.info("TDI progress: %d/%d; parsed=%d; complete_csv_skips=%d; empty_rechecks=%d; failures=%d",
+                     index, len(links), len(rows), complete_skips, empty_rechecks, failures)
         time.sleep(max(0.0, args.delay))
 
-    enrichment_rows = load_neon_odds(target)
-    LOG.info("Neon production odds lookup returned %d outcome rows", len(enrichment_rows))
-    try:
-        mto_entries = fetch_mto_entries()
-        LOG.info("MTO source parsed: %d dated player entries", len(mto_entries))
-    except Exception as exc:
-        LOG.warning("MTO source unavailable; MTO columns will remain blank: %s", exc)
-        mto_entries = None
-    enrichment_stats = enrich_archive_rows(rows, enrichment_rows, mto_entries, calendar_rows)
-    LOG.info("Archive enrichment: %s", json.dumps(enrichment_stats, ensure_ascii=False))
+    enrichment_stats = {}
+    if rows:
+        enrichment_rows = load_neon_odds(target)
+        LOG.info("Neon production odds lookup returned %d outcome rows", len(enrichment_rows))
+        try:
+            mto_entries = fetch_mto_entries()
+            LOG.info("MTO source parsed: %d dated player entries", len(mto_entries))
+        except Exception as exc:
+            LOG.warning("MTO source unavailable; MTO columns will remain blank: %s", exc)
+            mto_entries = None
+        calendar_rows = []
+        if target.year == 2027:
+            try:
+                calendar_rows = load_neon_tournament_calendar()
+            except Exception as exc:
+                LOG.warning("Neon tournament calendar unavailable; surface stays blank: %s", exc)
+        enrichment_stats = enrich_archive_rows(rows, enrichment_rows, mto_entries, calendar_rows)
+        LOG.info("Archive enrichment: %s", json.dumps(enrichment_stats, ensure_ascii=False))
 
-    rows.sort(key=lambda r: (r["tournament"], r["player_a"], r["player_b"]))
     metric_labels = sorted(set(SUMMARY_METRIC_LABELS).union(*(
         set((row.get("_summary_stats") or {}).keys()) for row in rows
     ))) if rows else list(SUMMARY_METRIC_LABELS)
@@ -1258,23 +1358,57 @@ def main() -> int:
         if (metric or {}).get("unit") == "%"
     } | PERCENT_METRIC_LABELS
     csv_fields = BASE_FIELDS + _metric_columns(metric_labels, percent_labels)
-    outdir = Path(args.output_dir)
+    extra_existing_fields = [
+        key for row in existing_rows for key in row
+        if key not in csv_fields
+    ]
+    csv_fields += list(dict.fromkeys(extra_existing_fields))
+
+    merged_rows = list(existing_rows)
+    for row in rows:
+        fresh = _csv_row(row, metric_labels, percent_labels)
+        old = matched_existing.get(
+            urljoin(TDI_ROOT, f"/en/results/{row.get('source_match_id')}")
+        )
+        if old is None:
+            old = next((candidate for candidate in merged_rows
+                        if row.get("source_match_id")
+                        and str(candidate.get("source_match_id") or "") == row["source_match_id"]), None)
+        merged = _merge_csv_row(old, fresh)
+        if old is not None:
+            old.clear()
+            old.update(merged)
+        else:
+            merged_rows.append(merged)
+
+    merged_rows.sort(key=lambda r: (
+        str(r.get("match_date") or ""), str(r.get("tournament") or ""),
+        str(r.get("player_a") or ""), str(r.get("player_b") or "")
+    ))
     outdir.mkdir(parents=True, exist_ok=True)
-    output = outdir / f"{target.isoformat()}.csv"
     temporary = output.with_suffix(".csv.tmp")
     with temporary.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=csv_fields, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(_csv_row(row, metric_labels, percent_labels) for row in rows)
+        writer.writerows(merged_rows)
     temporary.replace(output)
     print(json.dumps({
-        "date": target.isoformat(), "candidate_urls": len(urls),
-        "exported_matches": len(rows), "skipped": skipped, "failures": failures,
-        "stats_tables": sum(bool(r.get("_summary_stats")) for r in rows),
-        "point_by_point_matches": sum(r["point_by_point_json"] != "[]" for r in rows),
+        "date": target.isoformat(), "candidate_urls": len(links),
+        "exported_matches": len(merged_rows), "new_or_refetched_matches": len(rows),
+        "skipped_complete_csv_matches": complete_skips,
+        "empty_or_incomplete_csv_matches_rechecked": empty_rechecks,
+        "existing_csv_rows_preserved": len(existing_rows),
+        "skipped": skipped, "failures": failures,
+        "stats_tables": sum(_archive_row_has_stats(r) for r in merged_rows),
+        "enrichment": enrichment_stats,
         "output": str(output),
     }, ensure_ascii=False, indent=2))
-    return 3 if urls and not rows else 0
+    return 3 if links and not rows and not existing_rows else 0
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    raise SystemExit(main())
 
 
 if __name__ == "__main__":
