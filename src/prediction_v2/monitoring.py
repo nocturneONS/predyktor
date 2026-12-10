@@ -360,7 +360,7 @@ def persist_monitoring_snapshots(
 
 
 def run_monitoring(connection: Any, artifact_dir: str | Path, output_dir: str | Path,
-                   max_days: int = 7, run_id: str = "manual") -> dict[str, Any]:
+                   max_days: int = 1, run_id: str = "manual") -> dict[str, Any]:
     with connection.cursor() as cur:
         cur.execute("SELECT to_regclass('public.ml_v2_model_registry') AS registry")
         row = cur.fetchone()
@@ -385,7 +385,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run opt-in prospective ML v1/v2 monitoring.")
     parser.add_argument("--artifact-dir", default=str(ROOT / "training" / "ml_v2" / "models"))
     parser.add_argument("--output-dir", default=str(ROOT / "training" / "ml_v2" / "monitoring"))
-    parser.add_argument("--max-days", type=int, default=7)
+    parser.add_argument("--max-days", type=int, default=1)
     args = parser.parse_args()
     if os.environ.get("PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES") != "true":
         raise RuntimeError("Set PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES=true to enable monitoring writes.")
