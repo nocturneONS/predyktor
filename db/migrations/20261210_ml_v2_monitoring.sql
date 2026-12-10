@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS public.ml_v2_predictions (
   odds_are_verified_prematch BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT ml_v2_predictions_distinct_players CHECK (player_a_id <> player_b_id),
+  CONSTRAINT ml_v2_predictions_pre_match CHECK (predicted_at < scheduled_at),
   CONSTRAINT ml_v2_predictions_probabilities_sum CHECK (abs(probability_a + probability_b - 1.0) < 0.000001),
   CONSTRAINT ml_v2_predictions_odds_pair CHECK ((odds_a IS NULL) = (odds_b IS NULL)),
   CONSTRAINT ml_v2_predictions_odds_timestamp CHECK (
@@ -184,7 +185,7 @@ JOIN calibration c USING (week_start, segment, model_version);
 -- have immutable predictions and the same confirmed regular-match settlement.
 CREATE OR REPLACE VIEW public.v_ml_v2_daily_comparison AS
 WITH scored AS (
-  SELECT p.event_id, p.segment, p.model_family,
+  SELECT p.event_id, p.segment, p.model_family, p.predicted_at,
          (p.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date AS match_date,
          p.probability_a,
          (s.winner_player_id = p.player_a_id)::int AS actual_a,
@@ -204,6 +205,8 @@ paired_events AS (
   FROM scored
   GROUP BY event_id, segment
   HAVING count(DISTINCT model_family) = 2
+     AND count(*) = 2
+     AND max(predicted_at) - min(predicted_at) <= interval '12 hours'
 ),
 paired AS (
   SELECT s.* FROM scored s
