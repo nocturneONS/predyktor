@@ -1,0 +1,276 @@
+"""Read-only dry-run inference for upcoming canonical Neon tennis events."""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import joblib
+import numpy as np
+
+from src.prediction_v2.features import build_features, parse_date
+from src.prediction_v2.normalize import normalize_all
+from src.prediction_v2.train import FEATURE_COLUMNS, _float, apply_temperature
+
+ROOT = Path(__file__).resolve().parents[2]
+
+EVENTS_SQL = """
+SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
+       e.competition_label, e.surface, e.metadata,
+       e.player_a_id::text AS event_player_a_id,
+       e.player_b_id::text AS event_player_b_id,
+       pa.display_name AS player_a_name, pb.display_name AS player_b_name,
+       pa.active_ranking AS player_a_rank, pa.ranking_tour AS player_a_ranking_tour,
+       pb.active_ranking AS player_b_rank, pb.ranking_tour AS player_b_ranking_tour,
+       pia.provider_player_id AS player_a_archive_id,
+       pib.provider_player_id AS player_b_archive_id
+FROM public.tennis_events e
+JOIN public.tennis_players pa ON pa.id=e.player_a_id
+JOIN public.tennis_players pb ON pb.id=e.player_b_id
+LEFT JOIN public.tennis_player_provider_ids pia
+  ON pia.player_id=pa.id AND pia.provider='predyktor_archive'
+LEFT JOIN public.tennis_player_provider_ids pib
+  ON pib.player_id=pb.id AND pib.provider='predyktor_archive'
+WHERE e.status='scheduled' AND e.scheduled_at >= now()
+  AND e.scheduled_at < now() + (%s * interval '1 day')
+ORDER BY e.scheduled_at,e.id
+"""
+
+
+def segment_for_event(label: object) -> str:
+    value = str(label or "").strip().casefold()
+    if "challenger" in value:
+        return "CHALLENGER"
+    if "wta" in value:
+        return "WTA"
+    if "atp" in value or not value:
+        return "ATP"
+    raise ValueError(f"Unsupported competition label: {label!r}")
+
+
+def orient_model_pair(event_a: str, event_b: str) -> tuple[str, str, bool]:
+    a, b = str(event_a or ""), str(event_b or "")
+    if not a or not b or a == b:
+        raise ValueError("Missing or identical archive player IDs")
+    model_a, model_b = sorted((a, b))
+    return model_a, model_b, model_a == a
+
+
+def event_a_probability(model_a_probability: float, model_a_is_event_a: bool) -> float:
+    return float(model_a_probability if model_a_is_event_a else 1.0 - model_a_probability)
+
+
+def _surface(event: dict) -> str | None:
+    value = str(event.get("surface") or "").strip()
+    if value:
+        return value
+    metadata = event.get("metadata") or {}
+    if isinstance(metadata, str):
+        try:
+            metadata = json.loads(metadata)
+        except ValueError:
+            metadata = {}
+    return str(metadata.get("surface") or "").strip() or None if isinstance(metadata, dict) else None
+
+
+def _write_outputs(out: Path, predictions: list[dict], skipped: list[dict], report: dict) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    fields = list(predictions[0]) if predictions else [
+        "event_id", "scheduled_at", "predicted_at", "segment", "player_a_id",
+        "player_b_id", "player_a_name", "player_b_name", "probability_a",
+        "probability_b", "model_version",
+    ]
+    with (out / "predictions_dry_run.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(predictions)
+    skip_fields = sorted({key for row in skipped for key in row}) or ["event_id", "reason"]
+    with (out / "skipped_events.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=skip_fields)
+        writer.writeheader()
+        writer.writerows(skipped)
+    (out / "inference_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Path,
+                max_days: int = 7, now: datetime | None = None) -> dict:
+    if not 1 <= max_days <= 30:
+        raise ValueError("max_days must be between 1 and 30")
+    current = now or datetime.now(timezone.utc)
+    out, artifact_root = Path(output_dir), Path(artifact_dir)
+
+    # Read-only transaction guard: this runner cannot mutate Neon.
+    with connection.cursor() as cur:
+        cur.execute("SET TRANSACTION READ ONLY")
+        cur.execute(EVENTS_SQL, (max_days,))
+        events = [dict(row) for row in cur.fetchall()]
+
+    historical, rejects, suggestions = normalize_all(identity_connection=connection)
+    historical = [
+        row for row in historical
+        if parse_date(row.get("match_date")) is not None
+        and parse_date(row.get("match_date")) <= current.date()
+    ]
+
+    event_by_id, upcoming, skipped = {}, [], []
+    for event in events:
+        event_id = str(event["event_id"])
+        try:
+            segment = segment_for_event(event.get("competition_label"))
+        except ValueError as exc:
+            skipped.append({"event_id": event_id, "reason": str(exc)})
+            continue
+        archive_a, archive_b = event.get("player_a_archive_id"), event.get("player_b_archive_id")
+        if not archive_a or not archive_b or str(archive_a) == str(archive_b):
+            skipped.append({
+                "event_id": event_id,
+                "reason": "missing_or_identical_predyktor_archive_provider_ids",
+                "player_a": event.get("player_a_name"), "player_b": event.get("player_b_name"),
+            })
+            continue
+        scheduled = event.get("scheduled_at")
+        if not scheduled:
+            skipped.append({"event_id": event_id, "reason": "missing_scheduled_at"})
+            continue
+        scheduled_date = scheduled.date() if isinstance(scheduled, datetime) else parse_date(scheduled)
+        if scheduled_date is None:
+            skipped.append({"event_id": event_id, "reason": "invalid_scheduled_at"})
+            continue
+
+        model_a, model_b, model_a_is_event_a = orient_model_pair(str(archive_a), str(archive_b))
+        event.update({
+            "segment": segment, "model_a_archive_id": model_a,
+            "model_b_archive_id": model_b, "model_a_is_event_a": model_a_is_event_a,
+        })
+        event_by_id[event_id] = event
+        tour = "WTA" if segment == "WTA" else "ATP"
+        competition = (
+            "CHALLENGER" if segment == "CHALLENGER"
+            else "WTA_125" if segment == "WTA" and "125" in str(event.get("competition_label") or "").upper()
+            else "WTA_TOUR" if segment == "WTA" else "ATP_TOUR"
+        )
+        rank_a = event.get("player_a_rank") if event.get("player_a_ranking_tour") == tour else None
+        rank_b = event.get("player_b_rank") if event.get("player_b_ranking_tour") == tour else None
+        if not model_a_is_event_a:
+            rank_a, rank_b = rank_b, rank_a
+        upcoming.append({
+            "event_id": event_id, "tour": tour, "competition_level": competition,
+            "match_date": scheduled_date.isoformat(),
+            "tournament_name": event.get("tournament_name") or "",
+            "surface": _surface(event), "player_a_id": model_a, "player_b_id": model_b,
+            "a_rank_pre": rank_a, "b_rank_pre": rank_b, "target_a_win": None,
+            "result_type": "scheduled", "source_file": "neon:tennis_events",
+            "source_row": len(upcoming) + 1,
+        })
+
+    if not upcoming:
+        report = {
+            "status": "no_eligible_events", "queried_events": len(events),
+            "predictions": 0, "skipped_events": len(skipped),
+            "history_rows": len(historical), "read_only": True, "database_writes": 0,
+        }
+        _write_outputs(out, [], skipped, report)
+        return report
+
+    features, feature_report = build_features(historical + upcoming)
+    predictions = []
+    for row in features:
+        event_id = row.get("event_id")
+        if not event_id or event_id not in event_by_id:
+            continue
+        event = event_by_id[event_id]
+        segment = event["segment"]
+        artifact_path = artifact_root / f"{segment.lower()}_candidate.joblib"
+        if not artifact_path.exists():
+            skipped.append({"event_id": event_id, "reason": f"missing_model_artifact:{segment}"})
+            continue
+        artifact = joblib.load(artifact_path)
+        if artifact.get("segment") != segment:
+            skipped.append({"event_id": event_id, "reason": "model_segment_mismatch"})
+            continue
+        columns = list(artifact.get("feature_columns") or FEATURE_COLUMNS)
+        if columns != FEATURE_COLUMNS:
+            skipped.append({"event_id": event_id, "reason": "feature_schema_mismatch"})
+            continue
+        matrix = [[_float(row.get(column)) for column in columns]]
+        raw_p = float(artifact["model"].predict_proba(matrix)[0][1])
+        calibrated = float(apply_temperature(np.asarray([raw_p]), float(artifact["temperature"]))[0])
+        probability_a = min(max(event_a_probability(calibrated, event["model_a_is_event_a"]), 1e-7), 1 - 1e-7)
+
+        artifact_sha = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+        model_version = ":".join((
+            str(artifact.get("artifact_version", "unknown")),
+            segment.lower(), str(artifact.get("train_through", "unknown")), artifact_sha[:12],
+        ))
+        snapshot = {
+            "feature_schema_version": "1.0.0",
+            "feature_columns": columns,
+            "features": {column: row.get(column) for column in columns},
+            "model_order_archive_ids": [event["model_a_archive_id"], event["model_b_archive_id"]],
+            "event_order_archive_ids": [event["player_a_archive_id"], event["player_b_archive_id"]],
+            "model_a_is_event_a": bool(event["model_a_is_event_a"]),
+            "surface_missing": row.get("surface") in (None, ""),
+            "temperature": float(artifact["temperature"]),
+        }
+        snapshot_json = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        feature_hash = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
+        scheduled = event["scheduled_at"]
+        predictions.append({
+            "event_id": event_id,
+            "scheduled_at": scheduled.isoformat() if hasattr(scheduled, "isoformat") else str(scheduled),
+            "predicted_at": current.isoformat(),
+            "segment": segment,
+            "player_a_id": event["event_player_a_id"],
+            "player_b_id": event["event_player_b_id"],
+            "player_a_name": event["player_a_name"],
+            "player_b_name": event["player_b_name"],
+            "probability_a": probability_a, "probability_b": 1.0 - probability_a,
+            "model_version": model_version, "model_artifact_sha256": artifact_sha,
+            "training_dataset_sha256": artifact.get("dataset_sha256"),
+            "train_through": artifact.get("train_through"),
+            "feature_snapshot_sha256": feature_hash, "feature_snapshot": snapshot_json,
+            "surface_missing": snapshot["surface_missing"],
+            "history_matches_a": row.get("a_matches_prior"),
+            "history_matches_b": row.get("b_matches_prior"),
+        })
+
+    report = {
+        "status": "dry_run_complete", "queried_events": len(events),
+        "eligible_events": len(upcoming), "predictions": len(predictions),
+        "skipped_events": len(skipped), "history_rows": len(historical),
+        "feature_report": feature_report, "read_only": True, "database_writes": 0,
+        "identity_policy": "exact predyktor_archive provider ID only; no fuzzy matching",
+        "surface_policy": "use canonical event/metadata surface; otherwise keep missing for median imputation",
+        "odds_used": False,
+    }
+    _write_outputs(out, predictions, skipped, report)
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run read-only ML v2 upcoming-event inference dry-run.")
+    parser.add_argument("--artifact-dir", default=str(ROOT / "training" / "ml_v2" / "models"))
+    parser.add_argument("--output-dir", default=str(ROOT / "training" / "ml_v2" / "inference"))
+    parser.add_argument("--max-days", type=int, default=7)
+    args = parser.parse_args()
+    import psycopg
+    from psycopg.rows import dict_row
+
+    database_url = os.environ.get("NEON_DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("NEON_DATABASE_URL is required for upcoming-event inference.")
+    connection = psycopg.connect(database_url, row_factory=dict_row, connect_timeout=15)
+    try:
+        report = run_dry_run(connection, args.artifact_dir, args.output_dir, args.max_days)
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    finally:
+        connection.close()
+
+
+if __name__ == "__main__":
+    main()
