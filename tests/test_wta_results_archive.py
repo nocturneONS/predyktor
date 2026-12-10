@@ -104,6 +104,7 @@ class WTAArchiveTests(unittest.TestCase):
             "teamA": {"matchTotal": {
                 "shotStats": {"winnersTotal": 5, "aces": 0},
                 "rallyStats": {"longestRally": 14, "averageRallyLength": 4.5},
+                "violationStats": {"playerRetirement": True, "playerDisqualification": False},
             }},
             "teamB": {"matchTotal": {
                 "shotStats": {"winnersTotal": 19, "aces": 5},
@@ -117,6 +118,8 @@ class WTAArchiveTests(unittest.TestCase):
         self.assertEqual(result["advanced_shot_stats_winners_total"]["a"], 5)
         self.assertEqual(result["advanced_shot_stats_winners_total"]["b"], 19)
         self.assertEqual(result["advanced_rally_stats_longest_rally"]["b"], 14)
+        self.assertEqual(result["advanced_violation_stats_player_retirement"]["a"], 1)
+        self.assertEqual(result["advanced_violation_stats_player_disqualification"]["a"], 0)
 
     def test_metrics_write_to_separate_csv_columns(self):
         row = {"_metrics": {"aces": {"a": 0, "b": 5}}}

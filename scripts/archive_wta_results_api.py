@@ -200,7 +200,9 @@ def _flatten_numeric(value, prefix: str = "") -> dict[str, int | float]:
         for key, child in value.items():
             name = f"{prefix}_{_snake(key)}" if prefix else _snake(key)
             result.update(_flatten_numeric(child, name))
-    elif isinstance(value, (int, float)) and not isinstance(value, bool) and prefix:
+    elif isinstance(value, bool) and prefix:
+        result[prefix] = int(value)
+    elif isinstance(value, (int, float)) and prefix:
         result[prefix] = value
     return result
 
@@ -245,7 +247,7 @@ def fetch_match_metrics(tournament_id: str, year: int, match_id: str) -> dict:
     return extract_match_metrics(payloads[0], payloads[1])
 
 
-def fetch_day_matches(match_day: date, *, delay: float = 0.05,
+def fetch_day_matches(match_day: date, *, delay: float = 0.15,
                       include_stats: bool = True, max_tournaments: int = 50) -> tuple[list[dict], dict]:
     tournaments = discover_tournaments(match_day)
     if len(tournaments) > max_tournaments:
@@ -363,7 +365,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", help="Match date YYYY-MM-DD; default is yesterday in Europe/Warsaw")
     parser.add_argument("--output-dir", default=str(ROOT / "data" / "experimental" / "wta-api"))
-    parser.add_argument("--delay", type=float, default=0.05)
+    parser.add_argument("--delay", type=float, default=0.15)
     parser.add_argument("--max-tournaments", type=int, default=50)
     parser.add_argument("--no-stats", action="store_true", help="Skip per-match stats endpoints")
     args = parser.parse_args()
