@@ -44,7 +44,7 @@ ROI nie jest częścią widoku. Można je dodać dopiero po potwierdzeniu komple
 
 ## Artefakty modeli — obecne ograniczenie
 
-Obecny artefakt `ml-v2-dataset-qa` jest artefaktem GitHub Actions z retencją 90 dni (po zmianie workflow). To wystarczy do pierwszego etapu testów i pobierania najnowszego udanego kandydata przez workflow inference, ale nie jest trwałym rejestrem modeli. Wersja modelu i SHA256 muszą być zapisane w `ml_v2_model_registry`. Przed długoterminowym uruchomieniem inference należy przenieść zatwierdzone artefakty do prywatnego, trwałego storage (np. prywatny R2 bucket), z kontrolą SHA256; nie używać publicznego bucketu snapshotów.
+Obecny artefakt `ml-v2-dataset-qa` jest artefaktem GitHub Actions z retencją 90 dni (po zmianie workflow). Kandydat forward jest po zamrożeniu historycznego holdoutu refitowany na wszystkich eligible wynikach do bieżącej daty; temperatura pozostaje skalibrowana na 2024. To wystarczy do pierwszego etapu testów i pobierania najnowszego udanego kandydata przez workflow inference, ale nie jest trwałym rejestrem modeli. Wersja modelu i SHA256 muszą być zapisane w `ml_v2_model_registry`. Przed długoterminowym uruchomieniem inference należy przenieść zatwierdzone artefakty do prywatnego, trwałego storage (np. prywatny R2 bucket), z kontrolą SHA256; nie używać publicznego bucketu snapshotów.
 
 ## Kolejność wdrożenia
 
