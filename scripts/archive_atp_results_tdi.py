@@ -1403,7 +1403,7 @@ def main() -> int:
         "enrichment": enrichment_stats,
         "output": str(output),
     }, ensure_ascii=False, indent=2))
-    return 3 if links and not rows and not existing_rows else 0
+    return 3 if links and not rows and complete_skips == 0 else 0
 
 
 if __name__ == "__main__":

@@ -647,3 +647,18 @@ class ATPArchiveIncrementalTests(unittest.TestCase):
         from scripts.archive_atp_results_tdi import _archive_row_has_stats
         self.assertTrue(_archive_row_has_stats({"stat_aces_a": "0", "stat_aces_b": ""}))
         self.assertFalse(_archive_row_has_stats({"stat_aces_a": "", "winner": "Player"}))
+
+
+    def test_ambiguous_legacy_tdi_label_is_not_skipped(self):
+        from scripts.archive_atp_results_tdi import _find_existing_tdi_row
+        link = {
+            "source_match_id": "12345678-1234-1234-1234-123456789012",
+            "label": "Round of 32 La Paz Open 09/12/2026 ARG N.Jarry 6 6 ESP F.De Dios 3 2",
+        }
+        rows = [
+            {"match_date": "2026-12-09", "tournament": "La Paz Open",
+             "player_a": "N.Jarry", "player_b": "F.De Dios", "stat_aces_a": "1"},
+            {"match_date": "2026-12-09", "tournament": "La Paz Open",
+             "player_a": "N.Jarry", "player_b": "F.De Dios", "stat_aces_a": "2"},
+        ]
+        self.assertIsNone(_find_existing_tdi_row(link, rows, date(2026, 12, 9)))
