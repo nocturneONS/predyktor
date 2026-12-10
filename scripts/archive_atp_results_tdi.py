@@ -1038,7 +1038,8 @@ def main() -> int:
     if len(urls) > args.max_matches:
         raise RuntimeError(f"Refusing to fetch {len(urls)} matches (limit {args.max_matches})")
     rows, failures, skipped = [], 0, {}
-    fetched_at = datetime.now().astimezone().isoformat()    for index, url in enumerate(urls, start=1):
+    fetched_at = datetime.now().astimezone().isoformat()
+    for index, url in enumerate(urls, start=1):
         try:
             detail_html = fetch_text(url, origin=TDI_ROOT)
             row, reason = parse_detail_diagnostic(detail_html, url, fetched_at)
