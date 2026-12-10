@@ -116,7 +116,13 @@ def _has_incomplete_final_set(score: str, *, next_gen: bool = False) -> bool:
 
 
 def _name_tokens(value: str) -> set[str]:
-    return {token for token in re.findall(r"[a-z0-9]+", str(value or "").casefold()) if len(token) >= 3}
+    # Generic words such as "Player" must not make unrelated doubles rows
+    # look like a participant match.
+    ignored = {"player", "team", "unknown"}
+    return {
+        token for token in re.findall(r"[a-z0-9]+", str(value or "").casefold())
+        if len(token) >= 3 and token not in ignored
+    }
 
 
 def _point_table_matches_players(table: dict, players: list[str]) -> bool:
