@@ -68,7 +68,7 @@ def _match_id(row: dict, match_date: date) -> str:
     key = "|".join((
         str(row.get("tour", "")), str(row.get("competition_level", "")),
         match_date.isoformat(), re.sub(r"\s+", " ", str(row.get("tournament_name", "")).casefold()).strip(),
-        str(row.get("tournament_id") or ""), *players,
+        str(row.get("tournament_id") or ""), str(row.get("event_id") or ""), *players,
     ))
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
 
