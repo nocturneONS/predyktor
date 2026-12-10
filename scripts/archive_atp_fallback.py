@@ -24,7 +24,7 @@ from psycopg.rows import dict_row
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.settle_event_results import fetch_atp_results_for_date
+from scripts.settle_event_results import _tdi_candidates, fetch_atp_results_for_date
 from src.results_archive import load_official_results
 from src.settlement import _oriented_result, find_match_candidates
 
@@ -40,10 +40,15 @@ CSV_FIELDS = [
 ]
 
 
-def _events_for_date(target: date) -> list[dict]:
+def _database_url() -> str:
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not dsn:
         raise RuntimeError("Missing NEON_DATABASE_URL")
+    return dsn
+
+
+def _events_for_date(target: date) -> list[dict]:
+    dsn = _database_url()
     start = datetime.combine(target, datetime.min.time(), WARSAW).astimezone(timezone.utc)
     end = datetime.combine(target + timedelta(days=1), datetime.min.time(), WARSAW).astimezone(timezone.utc)
     sql = """
@@ -66,6 +71,22 @@ def _events_for_date(target: date) -> list[dict]:
             cur.execute(sql, (start, end))
             return list(cur.fetchall())
 
+
+
+def _tdi_aliases() -> dict:
+    sql = """
+        SELECT alias_type,alias_normalized,canonical_value
+        FROM public.provider_result_aliases
+        WHERE provider='TDI'
+    """
+    aliases = {"player": {}, "tournament": {}, "city": {}}
+    with psycopg.connect(_database_url(), row_factory=dict_row, connect_timeout=30) as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            for row in cur.fetchall():
+                aliases.setdefault(row["alias_type"], {})[row["alias_normalized"]] = row["canonical_value"]
+    return aliases
 
 def _csv_row(event: dict, result: dict, tour: str) -> dict:
     oriented = _oriented_result(event, result)
@@ -104,6 +125,7 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
             grouped[tour].append(event)
 
     existing = load_official_results(output_dir.parent, start_date=target - timedelta(days=1), end_date=target + timedelta(days=1))
+    aliases = _tdi_aliases()
     added: list[dict] = []
     diagnostics = {"events": len(events), "tdi_matches_found": 0, "fallback_events": 0, "fallback_rows_added": 0, "atp_pages_fetched": {}}
 
@@ -111,7 +133,7 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
         tdi_results = [row for row in existing if row.get("tour") == tour and row.get("source") == "TDI"]
         missing = []
         for event in tour_events:
-            candidates = find_match_candidates(event, tdi_results)
+            candidates = _tdi_candidates(event, tdi_results, aliases)
             if len(candidates) == 1:
                 diagnostics["tdi_matches_found"] += 1
             else:
