@@ -261,10 +261,11 @@ def extract_summary_stats(html: str) -> dict:
     """
     flight = _next_flight_text(html)
     result = {}
+    seen_raw_labels = set()
     pattern = re.compile(r'\["\$","section","([^"]+)",')
     for match in pattern.finditer(flight):
         raw_label = match.group(1)
-        if raw_label in result:
+        if raw_label in seen_raw_labels:
             continue
         node_text = _balanced_json_value(flight, match.start())
         if not node_text:
@@ -276,6 +277,7 @@ def extract_summary_stats(html: str) -> dict:
         values = _summary_numeric_pairs(node)
         if len(values) != 2:
             continue
+        seen_raw_labels.add(raw_label)
         label = SUMMARY_LABEL_ALIASES.get(raw_label, raw_label)
         left, right = values
         result[label] = {
