@@ -852,106 +852,6 @@ def _apply_official_result(conn, prediction: dict, result: dict) -> str:
     return status
 
 
-def _load_canonical_event_results(conn, predictions: list[dict]) -> dict[str, dict]:
-    """Reuse verified results already attached to canonical tennis_events.
-
-    provider_match_id is the event UUID; participant UUIDs determine result
-    orientation. This avoids a second, independent scrape for the same match.
-    """
-    event_ids = sorted({
-        str(row.get("provider_match_id"))
-        for row in predictions
-        if row.get("provider_match_id")
-    })
-    if not event_ids:
-        return {}
-
-    with conn.cursor() as cur:
-        cur.execute(
-            """SELECT e.id, e.player_a_id, e.player_b_id,
-                      pa.display_name AS event_player_a,
-                      pb.display_name AS event_player_b,
-                      e.scheduled_at, e.metadata->'result' AS result
-               FROM tennis_events e
-               LEFT JOIN tennis_players pa ON pa.id = e.player_a_id
-               LEFT JOIN tennis_players pb ON pb.id = e.player_b_id
-               WHERE e.id = ANY(%s::uuid[])
-                 AND e.metadata ? 'result'
-                 AND COALESCE(e.metadata->'result'->>'source_match_id','') <> ''""",
-            (event_ids,),
-        )
-        events = {str(row["id"]): row for row in cur.fetchall()}
-
-    canonical: dict[str, dict] = {}
-    for prediction in predictions:
-        event = events.get(str(prediction.get("provider_match_id") or ""))
-        if not event:
-            continue
-        result = event.get("result") or {}
-        if isinstance(result, str):
-            try:
-                result = json.loads(result)
-            except (TypeError, ValueError):
-                continue
-        if not isinstance(result, dict):
-            continue
-
-        # Prediction IDs and tennis_events player UUIDs belong to different
-        # identity namespaces. Resolve orientation through canonical display names.
-        # Provider feeds often reverse "First Last" into "Last First".
-        # Compare complete token signatures (not initials or fuzzy substrings).
-        signature = lambda value: " ".join(sorted(normalize_name(value).split()))
-        pred_a = signature(prediction.get("player_a"))
-        pred_b = signature(prediction.get("player_b"))
-        event_a = signature(event.get("event_player_a"))
-        event_b = signature(event.get("event_player_b"))
-        if pred_a and pred_b and event_a and event_b:
-            if pred_a == event_a and pred_b == event_b:
-                same_order = True
-            elif pred_a == event_b and pred_b == event_a:
-                same_order = False
-            else:
-                LOG.warning(
-                    "Canonical event participant names conflict with prediction %s / event %s: %s vs %s",
-                    prediction["id"], event["id"], event.get("event_player_a"), event.get("event_player_b"),
-                )
-                continue
-        else:
-            LOG.warning(
-                "Canonical result has no complete participant-name mapping for prediction %s",
-                prediction["id"],
-            )
-            continue
-
-        try:
-            match_date = date.fromisoformat(str(result.get("match_date") or "")[:10])
-        except ValueError:
-            continue
-        winner_side = result.get("winner_side")
-        result_type = str(result.get("result_type") or "regular").casefold()
-        if result_type == "regular" and winner_side not in ("A", "B"):
-            continue
-        if result_type not in ("regular", "retirement", "walkover", "cancelled"):
-            continue
-        if not same_order and winner_side in ("A", "B"):
-            winner_side = "B" if winner_side == "A" else "A"
-        canonical[str(prediction["id"])] = {
-            **result,
-            "tour": prediction["tour"],
-            "match_date": match_date,
-            "player_a": prediction["player_a"],
-            "player_b": prediction["player_b"],
-            "winner_side": winner_side,
-            "winner_name": prediction["player_a"] if winner_side == "A" else prediction["player_b"] if winner_side == "B" else None,
-            "source": result.get("source") or "canonical_event",
-            "source_match_id": result.get("source_match_id"),
-            "source_url": result.get("source_url"),
-            "source_status": result.get("source_status") or "final",
-            "result_type": result_type,
-        }
-    return canonical
-
-
 def settle_predictions(
     conn,
     lookback_days: int = LOOKBACK_DAYS,
@@ -987,6 +887,9 @@ def settle_predictions(
         tour: [item for item in official_results if item.get("tour") == tour]
         for tour in ("ATP", "WTA", "CHALLENGER")
     }
+    if not official_results:
+        LOG.warning("CSV official-results archive is empty; skipping prediction settlement without changing pending statuses.")
+        return {"checked": 0, "settled": 0, "void": 0, "unresolved": 0, "source_errors": {}, "archive_results": 0, "skipped": "empty_archive"}
     LOG.info(
         "CSV official-results archive loaded: total=%d by_tour=%s",
         len(official_results),
