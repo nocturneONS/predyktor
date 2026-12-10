@@ -119,12 +119,32 @@ def parse_score_sets(score: object) -> tuple[int, int] | None:
     return (a, b) if a != b else None
 
 
-def completed_score(score: tuple[int, int] | None, best_of: int) -> bool:
+def completed_score(score: tuple[int, int] | None, best_of: int, *, next_gen: bool = False) -> bool:
     if not score or best_of not in (3, 5):
         return False
     a, b = score
+    if next_gen:
+        # Next Gen sets are first-to-four; the deciding point may be at 4-3.
+        return ((a == 2 and b < 2) or (b == 2 and a < 2)) and a + b <= best_of
     required = best_of // 2 + 1
     return ((a == required and b < required) or (b == required and a < required)) and a + b <= best_of
+
+
+def parse_next_gen_score_sets(score: object) -> tuple[int, int] | None:
+    raw = str(score or "").strip()
+    if not raw or re.search(r"\\b(ret|retired|retirement|walkover|w\\.?o\\.?|abandoned|cancelled|canceled)\\b", raw, re.I):
+        return None
+    pairs = re.findall(r"(?<!\\d)(\\d{1,2})\\s*[-:]\\s*(\\d{1,2})(?!\\d)", raw)
+    if not pairs:
+        return None
+    a = b = 0
+    for left, right in pairs:
+        x, y = int(left), int(right)
+        if x == 4 and y <= 3:
+            a += 1
+        elif y == 4 and x <= 3:
+            b += 1
+    return (a, b) if a != b else None
 
 
 def fetch_text(url: str, *, origin: str | None = None) -> str:
@@ -745,7 +765,7 @@ def _record_unresolved(conn, prediction: dict, reason: str, candidates: list[dic
 def _apply_official_result(conn, prediction: dict, result: dict) -> str:
     oriented = _oriented_result(prediction, result)
     result_type = oriented["result_type"]
-    status = "settled" if result_type == "regular" else "void" if result_type in ("walkover", "retirement") else "unresolved"
+    status = "settled" if result_type == "regular" else "void" if result_type in ("walkover", "retirement", "cancelled") else "unresolved"
     score_a, score_b = oriented.get("set_score_a"), oriented.get("set_score_b")
     best_of = int(prediction.get("best_of") or 3)
 
@@ -753,9 +773,16 @@ def _apply_official_result(conn, prediction: dict, result: dict) -> str:
         _record_unresolved(conn, prediction, "official_winner_missing", [result])
         return "unresolved"
 
+    next_gen = "next gen" in str(prediction.get("tourney_name") or "").casefold()
+    if status == "settled" and next_gen and (score_a is None or score_b is None):
+        next_score = parse_next_gen_score_sets(oriented.get("score_raw"))
+        if next_score:
+            score_a, score_b = next_score
+            oriented["set_score_a"], oriented["set_score_b"] = score_a, score_b
     if status == "settled" and not completed_score(
         (score_a, score_b) if score_a is not None and score_b is not None else None,
         best_of,
+        next_gen=next_gen,
     ):
         _record_unresolved(conn, prediction, "official_score_incomplete", [result])
         return "unresolved"
