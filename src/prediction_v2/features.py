@@ -1,8 +1,7 @@
 """Leakage-safe chronological feature builder for the isolated ML v2 dataset.
 
-Features for every match are calculated before any match on the same calendar
-date is added to player histories. This is intentionally conservative because
-the source archives do not provide reliable match start times.
+Unlabeled upcoming fixtures can be appended to historical rows. Their feature
+snapshots use only prior-date history and they never update player histories.
 """
 from __future__ import annotations
 
@@ -68,7 +67,7 @@ def _match_id(row: dict, match_date: date) -> str:
     players = sorted((str(row["player_a_id"]), str(row["player_b_id"])))
     key = "|".join((
         str(row.get("tour", "")), str(row.get("competition_level", "")),
-        match_date.isoformat(), re.sub(r"\s+", " ", str(row.get("tournament_name", "")).casefold()).strip(),
+        match_date.isoformat(), re.sub(r"\\s+", " ", str(row.get("tournament_name", "")).casefold()).strip(),
         str(row.get("tournament_id") or ""), *players,
     ))
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
@@ -139,9 +138,8 @@ def build_features(records: list[dict]) -> tuple[list[dict], dict]:
         row["match_id"] = _match_id(row, dt)
         parsed.append(row)
 
-    # Deduplicate exact player/tournament/date identities before calculating history.
     unique, seen, duplicates = [], set(), 0
-    for row in sorted(parsed, key=lambda r: (r["_date"], r.get("source_file", ""), int(r.get("source_row") or 0))):
+    for row in sorted(parsed, key=lambda r: (r["_date"], r.get("source_file", ""), int(r.get("source_row") or 0), str(r.get("event_id") or ""))):
         if row["match_id"] in seen:
             duplicates += 1
             continue
@@ -159,7 +157,6 @@ def build_features(records: list[dict]) -> tuple[list[dict], dict]:
 
     for day in sorted(by_day):
         day_rows = by_day[day]
-        # Feature snapshot is frozen for the whole date: no same-day leakage.
         for row in day_rows:
             tour = str(row.get("tour") or "")
             a, b = str(row["player_a_id"]), str(row["player_b_id"])
@@ -179,14 +176,17 @@ def build_features(records: list[dict]) -> tuple[list[dict], dict]:
             seb = surface_elo[(tour, b, surface)] if surface else 1500.0
             ra, rb = number(row.get("a_rank_pre")), number(row.get("b_rank_pre"))
             pa, pb = number(row.get("a_rank_points_pre")), number(row.get("b_rank_points_pre"))
+            target = row.get("target_a_win")
+            label = int(target) if target in (0, 1, "0", "1") else None
             features = {
-                "match_id": row["match_id"], "match_date": day.isoformat(),
-                "tour": tour, "competition_level": row.get("competition_level"),
+                "match_id": row["match_id"], "event_id": row.get("event_id"),
+                "match_date": day.isoformat(), "tour": tour,
+                "competition_level": row.get("competition_level"),
                 "surface": row.get("surface"), "player_a_id": a, "player_b_id": b,
-                "target_a_win": int(row["target_a_win"]),
-                "training_eligible": _training_eligible(row),
+                "target_a_win": label, "training_eligible": _training_eligible(row),
                 "a_elo_pre": ea, "b_elo_pre": eb, "elo_diff": ea - eb,
-                "a_surface_elo_pre": sea, "b_surface_elo_pre": seb, "surface_elo_diff": sea - seb if surface else None,
+                "a_surface_elo_pre": sea, "b_surface_elo_pre": seb,
+                "surface_elo_diff": sea - seb if surface else None,
                 "h2h_matches_prior": total_h2h,
                 "h2h_a_win_rate": a_h2h_wins / total_h2h if total_h2h else None,
                 "h2h_b_win_rate": b_h2h_wins / total_h2h if total_h2h else None,
@@ -200,14 +200,17 @@ def build_features(records: list[dict]) -> tuple[list[dict], dict]:
                     features[f"diff_{key}"] = _diff(fa, fb, key)
             output.append(features)
 
-        # Update history after the date snapshot. Elo deltas are batched against
-        # the same pre-date ratings so source-row order cannot affect next-day Elo.
+        # Only completed, labeled matches update histories. Upcoming/unlabeled
+        # fixtures get features but can never inject a synthetic result.
         elo_delta, surface_elo_delta = defaultdict(float), defaultdict(float)
         for row in day_rows:
+            target = row.get("target_a_win")
+            if target not in (0, 1, "0", "1"):
+                continue
             tour = str(row.get("tour") or "")
             a, b = str(row["player_a_id"]), str(row["player_b_id"])
             surface = str(row.get("surface") or "").strip().casefold()
-            won_a = int(row["target_a_win"]) == 1
+            won_a = int(target) == 1
             stats_a = {key: _stat(row, key, "a") for key in STAT_FIELDS}
             stats_b = {key: _stat(row, key, "b") for key in STAT_FIELDS}
             histories[(tour, a)].append({"date": day, "won": won_a, "surface": surface, "stats": stats_a})
@@ -240,8 +243,10 @@ def build_features(records: list[dict]) -> tuple[list[dict], dict]:
         "input_rows": len(records), "feature_rows": len(output),
         "invalid_date_rows": invalid_dates, "duplicate_rows_removed": duplicates,
         "training_eligible_rows": sum(bool(r["training_eligible"]) for r in output),
+        "prediction_only_rows": sum(r["target_a_win"] is None for r in output),
         "same_day_policy": "All matches on a calendar date use a pre-date snapshot; same-day results never enter one another's features.",
         "postmatch_policy": "Match statistics are used only to update player history after the match date; never as features for the same match.",
+        "unlabeled_policy": "Rows without target_a_win produce features but never update player history or Elo.",
     }
     return output, report
 
