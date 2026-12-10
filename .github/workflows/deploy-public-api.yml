@@ -67,7 +67,7 @@ jobs:
           set -euo pipefail
           secrets="$(npx wrangler secret list --config wrangler.public-api.toml)"
           if printf '%s' "$secrets" | jq -e 'any(.[]; .name == "NEON_DATABASE_URL")' >/dev/null; then
-            yes | npx wrangler secret delete NEON_DATABASE_URL --config wrangler.public-api.toml
+            npx wrangler secret delete NEON_DATABASE_URL --config wrangler.public-api.toml
           else
             echo "No legacy Neon secret remains on the public Worker."
           fi
