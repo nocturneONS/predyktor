@@ -337,3 +337,102 @@ class TDISummaryExtractionTests(unittest.TestCase):
         self.assertEqual(stats["Total Errors"]["player_b"], 61)
         self.assertEqual(stats["Total Winners"]["player_a"], 34)
 
+
+class ATPArchiveEnrichmentTests(unittest.TestCase):
+    def test_player_name_mapping_supports_initials_and_both_name_orders(self):
+        from scripts.archive_atp_results_tdi import player_names_match
+        self.assertTrue(player_names_match("H.Hurkacz", "Hubert Hurkacz"))
+        self.assertTrue(player_names_match("N.Jarry", "Jarry Nicolas"))
+        self.assertTrue(player_names_match("F.De Dios", "Felipe De Dios"))
+        self.assertTrue(player_names_match("J.S. Gomez", "Gomez Juan Sebastian"))
+        self.assertFalse(player_names_match("H.Hurkacz", "Hubert Hurkaczewski"))
+
+    def test_main_market_allowlist_excludes_set_winner_and_conditional_markets(self):
+        from scripts.archive_atp_results_tdi import _is_main_winner_market
+        self.assertTrue(_is_main_winner_market("sts", "259", "match_winner"))
+        self.assertTrue(_is_main_winner_market("efortuna", "ufo:mtyp:0x-01", "match_winner"))
+        self.assertFalse(_is_main_winner_market("efortuna", "ufo:mtyp:0x-3t", "match_winner"))
+        self.assertFalse(_is_main_winner_market("betclic", "set_winner", "match_winner"))
+
+    def test_odds_fallback_uses_priority_and_never_mixes_bookmakers(self):
+        from scripts.archive_atp_results_tdi import _select_first_bookmaker_pair
+        event = {
+            "player_a": "Jarry Nicolas",
+            "player_b": "Felipe De Dios",
+            "rows": [
+                # STS has an incomplete pair, so it must be skipped.
+                {"provider": "sts", "market_id": "sts-1", "market_type_id": "259",
+                 "approved_market_kind": "match_winner", "approved_selection": True,
+                 "display_status": "1", "outcome_name": "Jarry Nicolas", "first_odds": 1.70},
+                # eFortuna has a complete main-market pair.
+                {"provider": "efortuna", "market_id": "ef-1", "market_type_id": "ufo:mtyp:0x-01",
+                 "approved_market_kind": "match_winner", "approved_selection": True,
+                 "display_status": "OPEN", "outcome_name": "1",
+                 "outcome_payload": {"longName": "Jarry N."}, "first_odds": 1.80},
+                {"provider": "efortuna", "market_id": "ef-1", "market_type_id": "ufo:mtyp:0x-01",
+                 "approved_market_kind": "match_winner", "approved_selection": True,
+                 "display_status": "OPEN", "outcome_name": "2",
+                 "outcome_payload": {"longName": "De Dios F."}, "first_odds": 2.05},
+                # A complete lower-priority market must not override eFortuna.
+                {"provider": "superbet", "market_id": "sb-1", "market_type_id": "521",
+                 "approved_market_kind": "match_winner", "approved_selection": True,
+                 "display_status": "1", "outcome_name": "Jarry Nicolas wygra",
+                 "first_odds": 1.75},
+                {"provider": "superbet", "market_id": "sb-1", "market_type_id": "521",
+                 "approved_market_kind": "match_winner", "approved_selection": True,
+                 "display_status": "1", "outcome_name": "Felipe De Dios wygra",
+                 "first_odds": 2.10},
+            ],
+        }
+        selected = _select_first_bookmaker_pair(event)
+        self.assertEqual(selected, {"bookmaker": "efortuna", "odds_a": 1.80, "odds_b": 2.05})
+
+    def test_enrichment_maps_winner_loser_odds_and_mto_flags(self):
+        from scripts.archive_atp_results_tdi import enrich_archive_rows
+        match_day = date(2026, 12, 9)
+        rows = [{
+            "match_date": match_day.isoformat(),
+            "tournament": "La Paz Open",
+            "player_a": "N.Jarry",
+            "player_b": "F.De Dios",
+            "winner": "F.De Dios",
+        }]
+        db_rows = [
+            {"event_id": "event-1", "event_date": match_day,
+             "tournament_name": "La Paz Challenger", "player_a": "Jarry Nicolas",
+             "player_b": "Felipe De Dios", "provider": "sts", "market_id": "market-1",
+             "market_type_id": "259", "approved_market_kind": "match_winner",
+             "outcome_name": "Jarry Nicolas", "approved_selection": True,
+             "display_status": "1", "first_odds": 1.75},
+            {"event_id": "event-1", "event_date": match_day,
+             "tournament_name": "La Paz Challenger", "player_a": "Jarry Nicolas",
+             "player_b": "Felipe De Dios", "provider": "sts", "market_id": "market-1",
+             "market_type_id": "259", "approved_market_kind": "match_winner",
+             "outcome_name": "Felipe De Dios", "approved_selection": True,
+             "display_status": "1", "first_odds": 2.10},
+        ]
+        stats = enrich_archive_rows(rows, db_rows, [("F. De Dios", match_day)])
+        self.assertEqual(rows[0]["winner_odds"], 2.10)
+        self.assertEqual(rows[0]["loser_odds"], 1.75)
+        self.assertEqual(rows[0]["winner_mto"], 1)
+        self.assertEqual(rows[0]["loser_mto"], 0)
+        self.assertEqual(stats["odds_pairs"], 1)
+
+    def test_mto_parser_reads_flagrow_player_and_iso_date(self):
+        from scripts.archive_atp_results_tdi import _MtoPageParser, _parse_mto_date
+        html = """
+        <div class="flagrow">
+          <div class="player"><b>H.Hurkacz</b></div>
+          <div class="meta">2026-12-09 ATP Challenger event</div>
+        </div>
+        """
+        parser = _MtoPageParser()
+        parser.feed(html)
+        self.assertEqual(parser.rows, [("H.Hurkacz", "2026-12-09 ATP Challenger event")])
+        self.assertEqual(_parse_mto_date("2026-12-09"), date(2026, 12, 9))
+
+    def test_new_enrichment_columns_are_in_csv_schema(self):
+        from scripts.archive_atp_results_tdi import FIELDS
+        for column in ("winner_odds", "loser_odds", "winner_mto", "loser_mto"):
+            self.assertIn(column, FIELDS)
+
