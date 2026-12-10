@@ -72,7 +72,7 @@ Metryki: Log Loss, Brier Score, accuracy przy progu 0.5 i ECE / wykres kalibracj
 - Łączy się z NeonDB w trybie read-only.
 - Pobiera nadchodzące kanoniczne eventy i wymaga bezpośredniego mapowania `predyktor_archive` dla obu UUID zawodników.
 - Brak provider ID uruchamia dokładne dopasowanie znormalizowanej pełnej nazwy lub pełnego zestawu tokenów w innej kolejności do archiwum; musi istnieć dokładnie jeden ID. Konflikt provider ID z jednoznacznym dopasowaniem nazwy i przypadki niejednoznaczne są pomijane. Inicjały i fuzzy matching są zabronione.
-- Używa surface z eventu, jeśli jest dostępne. Gdy brak surface, cecha pozostaje null i jest obsługiwana przez median imputer modelu — runner nie zgaduje nawierzchni.
+- Używa surface z eventu i payloadów providerów. Jeśli go brakuje, korzysta z `v_tennis_event_calendar_mapping` i `tennis_tournament_calendar`, ale tylko gdy event jest przypisany do konkretnej edycji turnieju i wszystkie dopasowane aliasy providerów są zatwierdzone. Konflikty między źródłami pozostają null; historyczny exact-name fallback jest dopiero ostatnią możliwością.
 - Zapisuje CSV predykcji i raport skipów. Nie zapisuje nic do NeonDB. W CI korzysta z `unified_matches.csv` utworzonego wcześniej przez ten sam workflow.
 - Model A/B odpowiada dokładnie kolejności zawodników w kanonicznym evencie.
 
@@ -87,6 +87,6 @@ Ostatni pełny przebieg inference (GitHub Actions run `48596960572`) wykonał za
 - 17 predykcji wygenerowanych (ATP i Challenger),
 - 1 event pominięty: Felipe De Dios — brak jednoznacznego archiwalnego ID; nie został dopasowany na siłę,
 - 0 zapisów do NeonDB,
-- 17/17 wygenerowanych predykcji ma brak nawierzchni w kolumnie eventu, zagnieżdżonym metadata i payloadach providerów; cechy surface pozostają null i są imputowane medianą modelu. To ograniczenie jakości wejścia, nie potwierdzenie, że nawierzchnia jest nieistotna.
+- 17/17 eventów w kolejnym odczycie ma już przypisanie do edycji w `v_tennis_event_calendar_mapping`, z zatwierdzonymi aliasami i nawierzchnią w kalendarzu. Dla tego horyzontu mapowanie obejmuje: La Paz — Clay (4), Rio de Janeiro — Clay (3), Nonthaburi 3 — Hard (3), Monastir 3 — Hard (2), Trnava 2 — Hard (2), Copenhagen — Hard (1), Next Gen ATP Finals — Hard (2). Kod inference został rozszerzony o tę ścieżkę; walidacja GitHub Actions po zmianie jest w toku.
 
-Przebieg i artefakt: run `48596960572`, artifact `ml-v2-dataset-qa`. Ten dry-run jest testem technicznym, nie rekomendacją zakładów ani oceną ROI.
+Poprzedni przebieg i artefakt: run `48596960572`, artifact `ml-v2-dataset-qa`. Aktualizacja resolvera powierzchni: commit `2a366fbd2d0789d6d61783169a48776262ebfbf5`; testy: commit `8b110df6c06c1ca5048fc8a80606e4bdbf61b79c`. Ten dry-run jest testem technicznym, nie rekomendacją zakładów ani oceną ROI.
