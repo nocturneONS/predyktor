@@ -19,7 +19,7 @@ from psycopg.types.json import Jsonb
 
 from src.strategy_ledger import export_strategy_data
 from src.neon_events import create_predictions_from_neondb
-from src.match_intelligence import build_match_intelligence
+from src.match_intelligence import build_match_intelligence as build_event_match_intelligence
 from src.settlement import settle_predictions
 from src.user_coupons import settle_user_coupons
 from src.results_archive import load_mto_alerts, load_official_results, mark_finished_events_from_archive
@@ -1024,7 +1024,7 @@ def main() -> int:
                 LOG.warning("CSV coupon settlement failed; prediction pipeline continues: %s", exc)
 
             cleanup = cleanup_expired_predictions(conn)
-            match_intelligence = build_match_intelligence(conn, canonical_archive_ids)
+            match_intelligence = build_event_match_intelligence(conn, canonical_archive_ids)
             website = export_website_data(conn, mto_alerts, match_intelligence)
             metrics = {
                 "archive": archive,
