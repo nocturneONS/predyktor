@@ -20,7 +20,7 @@ jobs:
   pipeline:
     if: github.event_name == 'workflow_dispatch' && !inputs.run_rankings
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - name: Checkout private prediction engine
         uses: actions/checkout@v4
