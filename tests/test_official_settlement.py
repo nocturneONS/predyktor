@@ -11,6 +11,7 @@ from src.settlement import (
     fetch_atp_results,
     fetch_wta_results,
     find_match_candidates,
+    _oriented_result,
     normalize_name,
     parse_atp_archive_cards,
     parse_atp_current_event_cards,
@@ -364,6 +365,51 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(results[0]["source_match_id"], "WTA:1118:2026:LS001")
         self.assertEqual((results[0]["set_score_a"], results[0]["set_score_b"]), (2, 0))
 
+
+    def test_abbreviated_official_names_orient_winner_to_full_prediction_names(self):
+        prediction = {
+            "player_a": "Demin Yaroslav",
+            "player_b": "Purcell Max",
+        }
+        official = {
+            "player_a": "Y.Demin",
+            "player_b": "M.Purcell",
+            "winner_side": "B",
+            "result_type": "regular",
+        }
+        oriented = _oriented_result(prediction, official)
+        self.assertEqual(oriented["winner_side"], "B")
+        self.assertEqual(oriented["winner_name"], "Purcell Max")
+
+    def test_abbreviated_official_names_flip_winner_when_pair_is_reversed(self):
+        prediction = {
+            "player_a": "Demin Yaroslav",
+            "player_b": "Purcell Max",
+        }
+        official = {
+            "player_a": "M.Purcell",
+            "player_b": "Y.Demin",
+            "winner_side": "A",
+            "result_type": "regular",
+        }
+        oriented = _oriented_result(prediction, official)
+        self.assertEqual(oriented["winner_side"], "B")
+        self.assertEqual(oriented["winner_name"], "Purcell Max")
+
+    def test_same_surname_ambiguity_fails_closed_during_winner_orientation(self):
+        prediction = {
+            "player_a": "John Smith",
+            "player_b": "Mike Smith",
+        }
+        official = {
+            "player_a": "J.Smith",
+            "player_b": "M.Smith",
+            "winner_side": "A",
+            "result_type": "regular",
+        }
+        oriented = _oriented_result(prediction, official)
+        self.assertIsNone(oriented["winner_side"])
+        self.assertIsNone(oriented["winner_name"])
 
     def test_generic_tour_label_does_not_block_unique_next_gen_player_pair(self):
         prediction = {
