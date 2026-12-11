@@ -865,7 +865,7 @@ def export_website_data(
         if row.get("set_score_a") is not None and row.get("set_score_b") is not None:
             row["outcome_a"] = 1.0 if row.get("winner_side") == "A" else 0.0
     stats = summarize(settled)
-    match_intelligence = build_match_intelligence(settled)
+    # Use the intelligence snapshot already built in main() with the active-event archive identity map.
     reason_counts = Counter(r.get("settlement_reason") or "awaiting_result" for r in unsettled_all)
     def iso(value):
         return value.isoformat() if hasattr(value, "isoformat") else value
