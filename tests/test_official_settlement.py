@@ -365,5 +365,44 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual((results[0]["set_score_a"], results[0]["set_score_b"]), (2, 0))
 
 
+    def test_generic_tour_label_does_not_block_unique_next_gen_player_pair(self):
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 10, 12, 0),
+            "tourney_name": "ATP",
+            "player_a": "Cina Federico",
+            "player_b": "Schwaerzler Joel",
+        }
+        official = [{
+            "tour": "ATP",
+            "match_date": date(2026, 12, 10),
+            "player_a": "F.Cina",
+            "player_b": "J.Schwaerzler",
+            "tournament": "Next Gen ATP Finals",
+            "tournament_slug": "jeddah",
+        }]
+        self.assertEqual(len(find_match_candidates(prediction, official)), 1)
+
+    def test_generic_tour_label_still_requires_unique_player_pair(self):
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 10, 12, 0),
+            "tourney_name": "ATP",
+            "player_a": "Cina Federico",
+            "player_b": "Schwaerzler Joel",
+        }
+        official = [
+            {
+                "tour": "ATP", "match_date": date(2026, 12, 10),
+                "player_a": "F.Cina", "player_b": "J.Schwaerzler",
+                "tournament": "Next Gen ATP Finals", "tournament_slug": "jeddah",
+            },
+            {
+                "tour": "ATP", "match_date": date(2026, 12, 10),
+                "player_a": "F.Cina", "player_b": "J.Schwaerzler",
+                "tournament": "Another event", "tournament_slug": "another-city",
+            },
+        ]
+        self.assertEqual(len(find_match_candidates(prediction, official)), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

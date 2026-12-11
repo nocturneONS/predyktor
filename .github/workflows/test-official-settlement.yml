@@ -5,6 +5,9 @@ on:
     branches:
       - main
       - feat/official-match-settlement
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
