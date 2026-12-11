@@ -652,6 +652,35 @@ def _player_surname(value: object) -> str:
     return tokens[-1] if tokens else ""
 
 
+def _same_player_identity(left: object, right: object) -> bool:
+    """Compare full and abbreviated provider names using substantive tokens.
+
+    This is intentionally shared by candidate selection and winner orientation:
+    once a pair is accepted, the same identity rule must be used to map the
+    official winner back to the prediction's A/B ordering.
+    """
+    left_tokens = normalize_name(left).split()
+    right_tokens = normalize_name(right).split()
+    if not left_tokens or not right_tokens:
+        return False
+    if left_tokens == right_tokens or sorted(left_tokens) == sorted(right_tokens):
+        return True
+    substantive_left = {token for token in left_tokens if len(token) > 1}
+    substantive_right = {token for token in right_tokens if len(token) > 1}
+    shared = substantive_left.intersection(substantive_right)
+    if len(shared) >= 2:
+        return True
+    # A single shared surname is sufficient only when one provider form is
+    # abbreviated to an initial plus surname (e.g. "Y.Demin"). If both names
+    # contain multiple substantive tokens, one shared token may just be a
+    # common given name ("Player One" vs "Player Two") and is not enough.
+    return len(shared) == 1 and (
+        (len(substantive_left) == 1 and len(substantive_right) >= 2)
+        or (len(substantive_right) == 1 and len(substantive_left) >= 2)
+        or (len(substantive_left) == 1 and len(substantive_right) == 1)
+    )
+
+
 def _same_player_pair(
     prediction: dict,
     result: dict,
@@ -680,17 +709,10 @@ def _same_player_pair(
     # tokens rather than assuming the final token is always the surname.
     # This fallback is only enabled after the tournament/date scope above;
     # settlement still requires exactly one candidate across all fetched pages.
-    def substantive_tokens(value: object) -> set[str]:
-        return {token for token in normalize_name(value).split() if len(token) > 1}
-
-    def same_player(left: object, right: object) -> bool:
-        left_tokens, right_tokens = substantive_tokens(left), substantive_tokens(right)
-        return bool(left_tokens and right_tokens and left_tokens.intersection(right_tokens))
-
-    direct = same_player(prediction["player_a"], result["player_a"]) and same_player(
+    direct = _same_player_identity(prediction["player_a"], result["player_a"]) and _same_player_identity(
         prediction["player_b"], result["player_b"]
     )
-    reverse = same_player(prediction["player_a"], result["player_b"]) and same_player(
+    reverse = _same_player_identity(prediction["player_a"], result["player_b"]) and _same_player_identity(
         prediction["player_b"], result["player_a"]
     )
     return direct or reverse
@@ -734,31 +756,17 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
 
 
 def _oriented_result(prediction: dict, result: dict) -> dict:
-    def same_person(left: object, right: object) -> bool:
-        left_tokens = normalize_name(left).split()
-        right_tokens = normalize_name(right).split()
-        if not left_tokens or not right_tokens:
-            return False
-        if left_tokens == right_tokens or sorted(left_tokens) == sorted(right_tokens):
-            return True
-        substantive_left = sorted(token for token in left_tokens if len(token) > 1)
-        substantive_right = sorted(token for token in right_tokens if len(token) > 1)
-        if len(substantive_left) >= 2 and substantive_left == substantive_right:
-            return True
-        if len(left_tokens) >= 2 and len(right_tokens) >= 2 and left_tokens[-1] == right_tokens[-1]:
-            if len(left_tokens[0]) == 1 and right_tokens[0].startswith(left_tokens[0]):
-                return True
-            if len(right_tokens[0]) == 1 and left_tokens[0].startswith(right_tokens[0]):
-                return True
-        return False
-
+    # Use the same identity matcher as find_match_candidates. Provider results
+    # often abbreviate first names (e.g. "Y.Demin") while predictions store
+    # full names ("Demin Yaroslav"). A stricter second comparison used to
+    # reject those already-verified pairs and leave the winner unresolved.
     direct = (
-        same_person(prediction["player_a"], result["player_a"])
-        and same_person(prediction["player_b"], result["player_b"])
+        _same_player_identity(prediction["player_a"], result["player_a"])
+        and _same_player_identity(prediction["player_b"], result["player_b"])
     )
     reverse = (
-        same_person(prediction["player_a"], result["player_b"])
-        and same_person(prediction["player_b"], result["player_a"])
+        _same_player_identity(prediction["player_a"], result["player_b"])
+        and _same_player_identity(prediction["player_b"], result["player_a"])
     )
     winner_side = result.get("winner_side")
     # If abbreviated names overlap both sides, fail closed instead of assigning
