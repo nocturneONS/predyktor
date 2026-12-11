@@ -707,10 +707,19 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
         if abs((result["match_date"] - match_date).days) > 1:
             continue
         tournament_slug = result.get("tournament_slug")
-        if tournament_slug and not tournament_name_matches(
-            str(prediction.get("tourney_name") or ""),
-            str(result.get("tournament") or ""),
-            tournament_slug,
+        prediction_tournament = str(prediction.get("tourney_name") or "")
+        # Some provider fixtures contain only a tour label (e.g. "ATP") rather
+        # than an event name. In that case do not reject a valid result on the
+        # city/tournament token check: tour, +/-1 day, both player identities,
+        # and the exactly-one-candidate rule below still constrain settlement.
+        if (
+            tournament_slug
+            and _tournament_tokens(prediction_tournament)
+            and not tournament_name_matches(
+                prediction_tournament,
+                str(result.get("tournament") or ""),
+                tournament_slug,
+            )
         ):
             continue
         # Surname-only matching is permitted only for ATP pages whose city
