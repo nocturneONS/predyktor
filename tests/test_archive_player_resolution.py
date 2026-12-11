@@ -338,3 +338,14 @@ class CanonicalArchivePlayerResolutionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PipelineMatchIntelligenceWiringTests(unittest.TestCase):
+    def test_pipeline_exposes_the_event_match_intelligence_builder(self):
+        import inspect
+        from src.pipeline import build_event_match_intelligence
+
+        self.assertEqual(
+            list(inspect.signature(build_event_match_intelligence).parameters),
+            ["conn", "archive_player_ids"],
+        )
