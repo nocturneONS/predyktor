@@ -933,56 +933,134 @@ def export_website_data(
         "strategy_picks": sum(len(items) for items in strategy_payload.get("allocations", {}).values()),
     }
 
-def archive_recent_results() -> dict:
-    """Refresh yesterday and today into annual ATP/WTA CSV archives."""
+def archive_targets_for_pending_predictions(conn, today: date, lookback_days: int = 14) -> dict[str, list[date]]:
+    """Return tour-specific archive dates needed by unresolved predictions.
+
+    Fresh yesterday/today coverage is always refreshed. Older dates are fetched
+    only when pending predictions still need an official result, avoiding a
+    full 14-day scrape for tours with no outstanding fixtures.
+    """
+    targets = {
+        "atp": {today - timedelta(days=1), today},
+        "wta": {today - timedelta(days=1), today},
+    }
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT
+                   (kickoff_utc AT TIME ZONE 'Europe/Warsaw')::date AS match_day,
+                   CASE
+                     WHEN upper(COALESCE(tour,'') || ' ' || COALESCE(competition_level,'')) LIKE '%WTA%'
+                       THEN 'WTA'
+                     WHEN upper(COALESCE(tour,'') || ' ' || COALESCE(competition_level,'')) LIKE '%CHALLENGER%'
+                       THEN 'CHALLENGER'
+                     ELSE 'ATP'
+                   END AS archive_tour
+            FROM predictions
+            WHERE status IN ('pending','unresolved')
+              AND kickoff_utc >= now() - (%s * interval '1 day')
+              AND kickoff_utc < now() - interval '6 hours'
+            ORDER BY match_day, archive_tour
+            """,
+            (lookback_days,),
+        )
+        rows = cur.fetchall()
+
+    for row in rows:
+        if isinstance(row, dict):
+            match_day, tour = row["match_day"], str(row["archive_tour"] or "").upper()
+        else:
+            match_day, tour = row[0], str(row[1] or "").upper()
+        if not isinstance(match_day, date):
+            continue
+        if tour == "WTA":
+            targets["wta"].add(match_day)
+        else:
+            # TDI and ATP.com fallback both cover ATP Tour and Challenger.
+            targets["atp"].add(match_day)
+
+    return {tour: sorted(days) for tour, days in targets.items()}
+
+
+def archive_recent_results(conn, lookback_days: int = 14) -> dict:
+    """Refresh fresh results and backfill dates still needed by open predictions."""
     import subprocess
     from zoneinfo import ZoneInfo
 
     today = datetime.now(ZoneInfo("Europe/Warsaw")).date()
-    targets = (today - timedelta(days=1), today)
+    targets = archive_targets_for_pending_predictions(conn, today, lookback_days)
     output_dir = ROOT / "data" / "archives"
     output_dir.mkdir(parents=True, exist_ok=True)
     runs = []
     errors = []
 
-    for match_day in targets:
-        commands = (
-            ("ATP TDI", [sys.executable, str(ROOT / "scripts" / "archive_atp_results_tdi.py"),
-                         "--date", match_day.isoformat(), "--output-dir", str(output_dir), "--include-adjacent"], 6 * 60),
-            ("ATP fallback", [sys.executable, str(ROOT / "scripts" / "archive_atp_fallback.py"),
-                              "--date", match_day.isoformat(), "--output-dir", str(output_dir)], 3 * 60),
-            ("WTA", [sys.executable, str(ROOT / "scripts" / "archive_wta_results_api.py"),
-                     "--date", match_day.isoformat(), "--output-dir", str(output_dir)], 6 * 60),
-        )
-        for tour, command, timeout_seconds in commands:
-            try:
-                completed = subprocess.run(
-                    command, cwd=ROOT, check=False, capture_output=True,
-                    text=True, timeout=timeout_seconds,
-                )
-                if completed.stdout:
-                    LOG.info("%s archive %s: %s", tour, match_day, completed.stdout.strip()[-4000:])
-                if completed.stderr:
-                    LOG.info("%s archive %s diagnostics: %s", tour, match_day, completed.stderr.strip()[-2000:])
-                if completed.returncode:
-                    detail = (completed.stderr or completed.stdout or "no diagnostic output").strip()
-                    errors.append({"tour": tour, "date": match_day.isoformat(),
-                                   "return_code": completed.returncode, "error": detail[-2000:]})
-                    LOG.warning("%s archive failed for %s (exit %s): %s",
-                                tour, match_day, completed.returncode, detail[-1000:])
-                else:
-                    runs.append({"tour": tour, "date": match_day.isoformat(), "status": "succeeded"})
-            except Exception as exc:
-                errors.append({"tour": tour, "date": match_day.isoformat(), "error": str(exc)})
-                LOG.warning("%s archive failed for %s: %s", tour, match_day, exc)
+    LOG.info(
+        "Official-results archive targets: ATP/Challenger=%s WTA=%s lookback_days=%d",
+        [day.isoformat() for day in targets["atp"]],
+        [day.isoformat() for day in targets["wta"]],
+        lookback_days,
+    )
 
-    years = sorted({match_day.year for match_day in targets})
+    def run_command(tour: str, match_day: date, command: list[str], timeout_seconds: int) -> None:
+        try:
+            completed = subprocess.run(
+                command, cwd=ROOT, check=False, capture_output=True,
+                text=True, timeout=timeout_seconds,
+            )
+            if completed.stdout:
+                LOG.info("%s archive %s: %s", tour, match_day, completed.stdout.strip()[-4000:])
+            if completed.stderr:
+                LOG.info("%s archive %s diagnostics: %s", tour, match_day, completed.stderr.strip()[-2000:])
+            if completed.returncode:
+                detail = (completed.stderr or completed.stdout or "no diagnostic output").strip()
+                errors.append({"tour": tour, "date": match_day.isoformat(),
+                               "return_code": completed.returncode, "error": detail[-2000:]})
+                LOG.warning("%s archive failed for %s (exit %s): %s",
+                            tour, match_day, completed.returncode, detail[-1000:])
+            else:
+                runs.append({"tour": tour, "date": match_day.isoformat(), "status": "succeeded"})
+        except Exception as exc:
+            errors.append({"tour": tour, "date": match_day.isoformat(), "error": str(exc)})
+            LOG.warning("%s archive failed for %s: %s", tour, match_day, exc)
+
+    for match_day in targets["atp"]:
+        run_command(
+            "ATP TDI",
+            match_day,
+            [sys.executable, str(ROOT / "scripts" / "archive_atp_results_tdi.py"),
+             "--date", match_day.isoformat(), "--output-dir", str(output_dir), "--include-adjacent"],
+            6 * 60,
+        )
+        run_command(
+            "ATP fallback",
+            match_day,
+            [sys.executable, str(ROOT / "scripts" / "archive_atp_fallback.py"),
+             "--date", match_day.isoformat(), "--output-dir", str(output_dir)],
+            3 * 60,
+        )
+
+    for match_day in targets["wta"]:
+        run_command(
+            "WTA",
+            match_day,
+            [sys.executable, str(ROOT / "scripts" / "archive_wta_results_api.py"),
+             "--date", match_day.isoformat(), "--output-dir", str(output_dir)],
+            6 * 60,
+        )
+
+    years = sorted({match_day.year for days in targets.values() for match_day in days})
     annual_files = [
         str(output_dir / f"{tour}-{year}.csv")
         for year in years for tour in ("atp", "wta")
     ]
-    return {"status": "partial" if errors else "succeeded",
-            "annual_files": annual_files, "runs": runs, "errors": errors}
+    return {
+        "status": "partial" if errors else "succeeded",
+        "lookback_days": lookback_days,
+        "dates": {tour: [day.isoformat() for day in days] for tour, days in targets.items()},
+        "annual_files": annual_files,
+        "runs": runs,
+        "errors": errors,
+    }
 
 def main() -> int:
     database_url = env_required("NEON_DATABASE_URL")
@@ -994,7 +1072,7 @@ def main() -> int:
                 run_id = cur.fetchone()["id"]
             conn.commit()
 
-            archive = archive_recent_results()
+            archive = archive_recent_results(conn)
             build_training_tables()
             indexes = {tour: build_player_index(tour) for tour in ("ATP", "WTA")}
             canonical_archive_ids = build_canonical_archive_player_index(conn, indexes)
