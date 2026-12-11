@@ -982,6 +982,29 @@ def archive_targets_for_pending_predictions(conn, today: date, lookback_days: in
     return {tour: sorted(days) for tour, days in targets.items()}
 
 
+def compact_tdi_archive_dates(match_days: list[date]) -> list[date]:
+    """Minimize TDI requests while covering every requested day with +/-1 day.
+
+    TDI's listing endpoint returns the target date and adjacent dates. Grouping
+    nearby unresolved dates into one request avoids repeatedly downloading the
+    same match pages during a multi-day backfill. Keep calendar years separate
+    because the TDI exporter chooses its annual CSV from the requested date.
+    """
+    selected: list[date] = []
+    for year in sorted({day.year for day in match_days}):
+        remaining = sorted({day for day in match_days if day.year == year})
+        while remaining:
+            first = remaining[0]
+            candidate = first + timedelta(days=1)
+            center = candidate if candidate.year == year else first
+            selected.append(center)
+            remaining = [
+                day for day in remaining
+                if abs((day - center).days) > 1
+            ]
+    return sorted(selected)
+
+
 def archive_recent_results(conn, lookback_days: int = 14) -> dict:
     """Refresh fresh results and backfill dates still needed by open predictions."""
     import subprocess
@@ -1023,7 +1046,13 @@ def archive_recent_results(conn, lookback_days: int = 14) -> dict:
             errors.append({"tour": tour, "date": match_day.isoformat(), "error": str(exc)})
             LOG.warning("%s archive failed for %s: %s", tour, match_day, exc)
 
-    for match_day in targets["atp"]:
+    tdi_targets = compact_tdi_archive_dates(targets["atp"])
+    LOG.info(
+        "TDI adjacent-date batches=%s; ATP fallback exact dates=%s",
+        [day.isoformat() for day in tdi_targets],
+        [day.isoformat() for day in targets["atp"]],
+    )
+    for match_day in tdi_targets:
         run_command(
             "ATP TDI",
             match_day,
@@ -1031,6 +1060,10 @@ def archive_recent_results(conn, lookback_days: int = 14) -> dict:
              "--date", match_day.isoformat(), "--output-dir", str(output_dir), "--include-adjacent"],
             6 * 60,
         )
+
+    # Run ATP.com fallback only after all TDI batches have enriched the annual
+    # CSV, so each exact-day fallback can reuse every TDI result from the batch.
+    for match_day in targets["atp"]:
         run_command(
             "ATP fallback",
             match_day,
@@ -1057,6 +1090,7 @@ def archive_recent_results(conn, lookback_days: int = 14) -> dict:
         "status": "partial" if errors else "succeeded",
         "lookback_days": lookback_days,
         "dates": {tour: [day.isoformat() for day in days] for tour, days in targets.items()},
+        "tdi_dates": [day.isoformat() for day in tdi_targets],
         "annual_files": annual_files,
         "runs": runs,
         "errors": errors,
