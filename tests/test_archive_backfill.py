@@ -1,7 +1,7 @@
 import unittest
-from datetime import date
+from datetime import date, timedelta
 
-from src.pipeline import archive_targets_for_pending_predictions
+from src.pipeline import archive_targets_for_pending_predictions, compact_tdi_archive_dates
 
 
 class FakeCursor:
@@ -53,6 +53,34 @@ class ArchiveBackfillTests(unittest.TestCase):
         self.assertEqual(conn.cursor_instance.params, (14,))
         self.assertIn("status IN ('pending','unresolved')", conn.cursor_instance.query)
         self.assertIn("Europe/Warsaw", conn.cursor_instance.query)
+
+    def test_compacts_adjacent_tdi_dates_without_losing_coverage(self):
+        requested = [
+            date(2026, 12, 6), date(2026, 12, 7), date(2026, 12, 8),
+            date(2026, 12, 9), date(2026, 12, 10), date(2026, 12, 11),
+        ]
+        targets = compact_tdi_archive_dates(requested)
+        self.assertEqual(targets, [date(2026, 12, 7), date(2026, 12, 10)])
+        covered = {
+            day for center in targets
+            for day in (
+                center - timedelta(days=1),
+                center,
+                center + timedelta(days=1),
+            )
+        }
+        self.assertTrue(set(requested).issubset(covered))
+
+    def test_compaction_keeps_annual_archives_separate(self):
+        requested = [
+            date(2026, 12, 31),
+            date(2027, 1, 1),
+            date(2027, 1, 2),
+        ]
+        self.assertEqual(
+            compact_tdi_archive_dates(requested),
+            [date(2026, 12, 31), date(2027, 1, 2)],
+        )
 
     def test_keeps_fresh_yesterday_and_today_without_pending_rows(self):
         today = date(2026, 12, 11)
