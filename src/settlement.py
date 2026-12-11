@@ -667,7 +667,18 @@ def _same_player_identity(left: object, right: object) -> bool:
         return True
     substantive_left = {token for token in left_tokens if len(token) > 1}
     substantive_right = {token for token in right_tokens if len(token) > 1}
-    return bool(substantive_left and substantive_right and substantive_left.intersection(substantive_right))
+    shared = substantive_left.intersection(substantive_right)
+    if len(shared) >= 2:
+        return True
+    # A single shared surname is sufficient only when one provider form is
+    # abbreviated to an initial plus surname (e.g. "Y.Demin"). If both names
+    # contain multiple substantive tokens, one shared token may just be a
+    # common given name ("Player One" vs "Player Two") and is not enough.
+    return len(shared) == 1 and (
+        (len(substantive_left) == 1 and len(substantive_right) >= 2)
+        or (len(substantive_right) == 1 and len(substantive_left) >= 2)
+        or (len(substantive_left) == 1 and len(substantive_right) == 1)
+    )
 
 
 def _same_player_pair(
@@ -766,6 +777,7 @@ def _oriented_result(prediction: dict, result: dict) -> dict:
         winner_side = "B" if winner_side == "A" else "A"
     winner_name = prediction["player_a"] if winner_side == "A" else prediction["player_b"] if winner_side == "B" else None
     return {**result, "winner_side": winner_side, "winner_name": winner_name}
+
 
 def _settlement_relation(model_correct: bool, market_correct: bool) -> str:
     if model_correct and market_correct:
