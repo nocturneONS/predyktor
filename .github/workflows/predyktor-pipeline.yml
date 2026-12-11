@@ -1,9 +1,6 @@
 name: PREDYKTOR production pipeline
 
 on:
-  schedule:
-    - cron: "0 0,12 * * *"
-    - cron: "0 18,19 * * 1"
   workflow_dispatch:
     inputs:
       run_rankings:
@@ -21,7 +18,7 @@ permissions:
 
 jobs:
   pipeline:
-    if: (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.run_rankings)) || github.event.schedule == '0 0,12 * * *'
+    if: github.event_name == 'workflow_dispatch' && !inputs.run_rankings
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -109,7 +106,7 @@ jobs:
           fi
 
   weekly-rankings:
-    if: (github.event_name == 'schedule' && (github.event.schedule == '0 18 * * 1' || github.event.schedule == '0 19 * * 1')) || (github.event_name == 'workflow_dispatch' && inputs.run_rankings)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_rankings
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
