@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append ATP.com-only fallback results when a specific ATP/TDI result is absent.
+"""Append ATP Tour (atptour.com) fallback results only when a specific TDI result is absent.
 
 The fallback never runs for a match already resolved by TDI. It reads Neon
 fixtures in a read-only transaction and appends uniquely matched ATP results
@@ -74,19 +74,47 @@ def _events_for_date(target: date) -> list[dict]:
 
 
 def _tdi_aliases() -> dict:
+    """Build TDI matching aliases from explicit TDI crosswalks and verified player aliases.
+
+    The dedicated provider_result_aliases table may be empty. Confirmed
+    tennis_player_aliases already contains bookmaker spellings such as
+    "Demin Y." -> "Demin Yaroslav", which are directly useful for TDI's
+    abbreviated/surname-first labels. Conflicting aliases are excluded.
+    """
     sql = """
-        SELECT alias_type,alias_normalized,canonical_value
+        SELECT alias_type, alias_normalized, canonical_value
         FROM public.provider_result_aliases
         WHERE provider='TDI'
+        UNION ALL
+        SELECT 'player' AS alias_type, a.normalized_alias AS alias_normalized,
+               p.display_name AS canonical_value
+        FROM public.tennis_player_aliases a
+        JOIN public.tennis_players p ON p.id=a.player_id
+        WHERE a.status='confirmed'
+          AND a.alias_type='display_name'
+          AND COALESCE(a.confidence,0) >= 0.90
+          AND p.merged_into_player_id IS NULL
     """
-    aliases = {"player": {}, "tournament": {}, "city": {}}
+    collected = {"player": defaultdict(set), "tournament": defaultdict(set), "city": defaultdict(set)}
     with psycopg.connect(_database_url(), row_factory=dict_row, connect_timeout=30) as conn:
         conn.execute("SET TRANSACTION READ ONLY")
         with conn.cursor() as cur:
             cur.execute(sql)
             for row in cur.fetchall():
-                aliases.setdefault(row["alias_type"], {})[row["alias_normalized"]] = row["canonical_value"]
-    return aliases
+                alias_type = str(row.get("alias_type") or "").strip()
+                alias = normalize_name(row.get("alias_normalized"))
+                canonical = str(row.get("canonical_value") or "").strip()
+                if alias and canonical and alias_type in collected:
+                    collected[alias_type][alias].add(canonical)
+    # Never choose arbitrarily when one observed alias belongs to multiple players.
+    return {
+        alias_type: {
+            alias: next(iter(values))
+            for alias, values in entries.items()
+            if len(values) == 1
+        }
+        for alias_type, entries in collected.items()
+    }
 
 def _csv_row(event: dict, result: dict, tour: str) -> dict:
     oriented = _oriented_result(event, result)

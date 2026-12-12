@@ -14,6 +14,16 @@ class ProviderAliasMatchingTests(unittest.TestCase):
         aliases = {normalize_name("Pieleanu R."): "Rares Teodor Pieleanu"}
         self.assertTrue(_tdi_name_matches("Rares Teodor Pieleanu", "Pieleanu R.", aliases))
 
+    def test_tdi_abbreviations_match_complete_names_without_manual_crosswalk(self):
+        self.assertTrue(_tdi_name_matches("Demin Yaroslav", "Demin Y."))
+        self.assertTrue(_tdi_name_matches("Jakub Kumstat", "J.Kumstat"))
+        self.assertTrue(_tdi_name_matches("Botic van de Zandschulp", "B.van de Zandschulp"))
+        self.assertTrue(_tdi_name_matches("Rares Teodor Pieleanu", "Pieleanu R."))
+
+    def test_tdi_name_matching_rejects_single_shared_token(self):
+        self.assertFalse(_tdi_name_matches("Alex Smith", "Alex Jones"))
+        self.assertFalse(_tdi_name_matches("Juan Gomez", "Pedro Gomez"))
+
     def test_tdi_pair_matching_uses_saved_aliases_in_both_orientations(self):
         aliases = {
             normalize_name("Pieleanu R."): "Rares Teodor Pieleanu",
