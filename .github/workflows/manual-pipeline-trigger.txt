@@ -1,2 +1,1 @@
-Manual production pipeline trigger requested on 2026-12-12.
-Retry after TDI player-alias resolution PR #187.
+Manual production pipeline run after TDI player identity hardening and odds snapshot recovery on 2026-12-12.
