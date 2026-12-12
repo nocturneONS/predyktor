@@ -71,14 +71,12 @@ def efortuna_provider(first_a=2.5, first_b=1.6):
     }
 
 
-def event_with_providers(providers):
+def event_with_providers(providers, player_a="Novak Djokovic", player_b="Carlos Alcaraz"):
     return {
-        "player_a": "Novak Djokovic",
-        "player_b": "Carlos Alcaraz",
+        "player_a": player_a,
+        "player_b": player_b,
         "providers": providers,
     }
-
-
 
 
 class TournamentClassificationTests(unittest.TestCase):
@@ -145,7 +143,6 @@ class FirstOddsSelectionTests(unittest.TestCase):
     def test_never_mixes_one_outcome_from_each_bookmaker(self):
         sts = sts_provider(2.2, 1.7, complete=False)
         efortuna = efortuna_provider(2.5, 1.6)
-        # One STS outcome plus one eFortuna outcome is not a valid pair.
         selected = select_first_odds(event_with_providers({
             "sts": sts,
             "efortuna": efortuna,
@@ -164,9 +161,47 @@ class FirstOddsSelectionTests(unittest.TestCase):
         selected = select_first_odds(event_with_providers({"efortuna": provider}))
         self.assertIsNone(selected)
 
+    def test_reversed_two_token_betclic_names_match_canonical_order(self):
+        selected = select_first_odds(event_with_providers({
+            "betclic": {
+                "provider_link_id": 33,
+                "provider_event_id": "betclic-1",
+                "markets": [{
+                    "market_id": 701,
+                    "market_type_id": "match_winner",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(301, "Ivan Ivanov", 2.16, 2.16, status="active"),
+                        outcome(302, "Milos Karol", 1.57, 1.62, status="active"),
+                    ],
+                }],
+            },
+        }, player_a="Ivanov Ivan", player_b="Karol Milos"))
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["bookmaker"], "betclic")
+        self.assertEqual((selected["odds_a"], selected["odds_b"]), (2.16, 1.57))
+        self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (301, 302))
 
+    def test_three_token_names_are_not_fuzzy_matched_or_reordered_with_missing_token(self):
+        selected = select_first_odds(event_with_providers({
+            "betclic": {
+                "provider_link_id": 33,
+                "provider_event_id": "betclic-2",
+                "markets": [{
+                    "market_id": 702,
+                    "market_type_id": "match_winner",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(311, "Roberto Carballes Baena", 1.5, 1.5, status="active"),
+                        outcome(312, "Karim Bennani", 2.5, 2.5, status="active"),
+                    ],
+                }],
+            },
+        }, player_a="Roberto Carballes Baena", player_b="Bennani Karim"))
+        self.assertIsNone(selected)
 
-class PredictionInsertSqlTests(unittest.TestCase):
     def test_insert_placeholder_count_matches_bound_values(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "neon_events.py").read_text(encoding="utf-8")
         start = source.index('"""INSERT INTO predictions (')
