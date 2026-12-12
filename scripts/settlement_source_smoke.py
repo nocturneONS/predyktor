@@ -1,75 +1,36 @@
-"""Non-destructive connectivity and parser smoke test for official result sources."""
-from datetime import date
-import re
-from urllib.parse import urlencode
+"""Non-destructive connectivity smoke test for the configured tennis result sources."""
+from datetime import date, timedelta
 
-from src.settlement import (
-    ATP_ROOT,
-    SourceUnavailable,
-    fetch_text,
-    fetch_wta_results,
-    parse_atp_archive_cards,
-    parse_atp_results_page,
-)
-
-
-def check_atp(tour: str, tournament_type: str) -> bool:
-    year = date.today().year
-    url = f"{ATP_ROOT}/en/scores/results-archive?{urlencode({'tournamentType': tournament_type, 'year': year})}"
-    html = fetch_text(url)
-    cards = parse_atp_archive_cards(html, year)
-    dated = [card for card in cards if card.get("date_start") and card.get("date_end")]
-    if not cards or not dated:
-        raise SourceUnavailable(f"{tour}: archive cards/dates were not parsed")
-    past = sorted(
-        (card for card in dated if card["date_end"] < date.today()),
-        key=lambda card: card["date_end"],
-    )
-    if not past:
-        raise SourceUnavailable(f"{tour}: no completed event found in {year} archive")
-    event = past[-1]
-    result_html = fetch_text(event["url"])
-    results = parse_atp_results_page(
-        result_html, tour, event["event_id"], year, event["url"]
-    )
-    if not results:
-        raise SourceUnavailable(f"{tour}: no dated singles results parsed from {event['url']}")
-    print(
-        f"{tour}: OK; archive_cards={len(cards)}; dated_cards={len(dated)}; "
-        f"sample_event={event['slug']}/{event['event_id']}; parsed_singles={len(results)}"
-    )
-    return True
+from scripts.archive_atp_results_tdi import discover_match_links
+from scripts.archive_atp_results_tns import fetch_tns_matches
+from src.settlement import fetch_wta_results
 
 
 def main() -> int:
     ok = True
+    target = date.today() - timedelta(days=1)
+
     try:
-        wta = fetch_wta_results(date(2026, 12, 5), date(2026, 12, 7))
+        wta = fetch_wta_results(target - timedelta(days=2), target)
         print(f"WTA: OK; final_singles={len(wta)}")
     except Exception as exc:
         ok = False
         print(f"WTA: ERROR; {exc}")
 
     try:
-        current_html = fetch_text(f"{ATP_ROOT}/en/scores/current-challenger")
-        current_links = sorted(set(re.findall(
-            r"/en/scores/current-challenger/([^/]+/\\d+/results)",
-            current_html,
-            re.I,
-        )))
-        print(
-            f"ATP CURRENT CHALLENGER INDEX: event_result_pages={len(current_links)}; "
-            f"sample={current_links[:5]}"
-        )
+        links = discover_match_links(target, include_adjacent=True)
+        print(f"TDI: OK; candidate_match_links={len(links)}; target={target}")
     except Exception as exc:
-        print(f"ATP CURRENT CHALLENGER INDEX: ERROR; {exc}")
+        ok = False
+        print(f"TDI: ERROR; {exc}")
 
-    for tour, tournament_type in (("ATP", "atpgs"), ("CHALLENGER", "ch")):
+    for circuit in ("atp", "challenger"):
         try:
-            check_atp(tour, tournament_type)
+            matches = fetch_tns_matches(target, circuit)
+            print(f"TNS {circuit.upper()}: OK; matches={len(matches)}; target={target}")
         except Exception as exc:
             ok = False
-            print(f"{tour}: ERROR; {exc}")
+            print(f"TNS {circuit.upper()}: ERROR; {exc}")
 
     return 0 if ok else 1
 
