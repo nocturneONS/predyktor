@@ -236,14 +236,15 @@ class FirstOddsSelectionTests(unittest.TestCase):
             "betclic": {
                 "provider_link_id": 33,
                 "provider_event_id": "betclic-1",
+                "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
                 "markets": [{
                     "market_id": 701,
                     "market_type_id": "match_winner",
                     "market_name": "Zwycięzca meczu",
                     "approved_market_kind": "match_winner",
                     "outcomes": [
-                        outcome(301, "Ivan Ivanov", 2.16, 2.16, status="active"),
-                        outcome(302, "Milos Karol", 1.57, 1.62, status="active"),
+                        outcome(301, "Ivan Ivanov", 2.16, 2.16, status="active", raw={"name":"Ivan Ivanov"}),
+                        outcome(302, "Milos Karol", 1.57, 1.62, status="active", raw={"name":"Milos Karol"}),
                     ],
                 }],
             },
