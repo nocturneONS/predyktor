@@ -10,9 +10,8 @@ import argparse
 import csv
 import json
 import logging
-import math
-import os
 import sys
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -135,7 +134,8 @@ def _match_result(match: dict, expected_circuit: str, target: date) -> dict | No
 
     tournament = str(match.get("tournament") or "").strip()
     is_next_gen = "next gen" in tournament.casefold()
-    set_score = parse_next_gen_score_sets(score_raw) if is_next_gen else parse_score_sets(score_raw)
+    score_for_sets = re.sub(r"\\([^)]*\\)", "", score_raw)
+    set_score = parse_next_gen_score_sets(score_for_sets) if is_next_gen else parse_score_sets(score_for_sets)
     if result_type == "regular" and not set_score:
         return None
 
