@@ -268,7 +268,7 @@ export function buildLiveOddsSnapshot(catalogueEvents: Array<Record<string, any>
     for (const [provider, bookmaker] of Object.entries(event.bookmakers ?? {}) as Array<[string, any]>) {
       const markets = (Array.isArray(bookmaker.markets) ? bookmaker.markets : [])
         .filter((market: any) => String(market.kind ?? "") === "match_winner")
-        .filter((market: any) => !/(?:przegra|1\\s*[:/-]\\s*2|lose.{0,12}2\\s*[:/-]\\s*1)/i.test(String(market.name ?? "")))
+        .filter((market: any) => !/(?:przegra|1\s*[:/-]\\s*2|lose.{0,12}2\s*[:/-]\\s*1)/i.test(String(market.name ?? "")))
         .sort((a: any, b: any) => {
           const aPreferred = /krecz/i.test(String(a.name ?? "")) ? 0 : 1;
           const bPreferred = /krecz/i.test(String(b.name ?? "")) ? 0 : 1;
