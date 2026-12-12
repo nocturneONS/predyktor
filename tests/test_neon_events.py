@@ -305,26 +305,6 @@ class FirstOddsSelectionTests(unittest.TestCase):
         self.assertIn("LIMIT 1", query)
         self.assertNotIn("LEFT JOIN tennis_event_odds_history h ON h.outcome_id = o.id", query)
 
-    selected = select_first_odds(event_with_providers({
-        "betclic": {
-            "provider_link_id": 33,
-            "provider_event_id": "1305070690897920",
-            "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
-            "markets": [{
-                "market_id": 703,
-                "market_type_id": "match_winner",
-                "market_name": "Zwycięzca meczu",
-                "approved_market_kind": "match_winner",
-                "outcomes": [
-                    outcome(321, "1", 2.16, 2.16, status="active"),
-                    outcome(322, "2", 1.57, 1.62, status="active"),
-                ],
-            }],
-        },
-    }, player_a="Ivanov Ivan", player_b="Karol Milos"))
-    self.assertIsNotNone(selected)
-    self.assertEqual(selected["bookmaker"], "betclic")
-    self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (321, 322))
 
     def test_betclic_provider_payload_resolves_numeric_selections(self):
         selected = select_first_odds(event_with_providers({
