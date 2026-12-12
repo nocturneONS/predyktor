@@ -65,12 +65,17 @@ def _tour(value: object, folder: str) -> str:
 
 
 def _csv_files(root: Path):
-    # Annual files are the primary layout. Keep support for the former
-    # per-day subdirectories so an explicitly supplied legacy archive root
-    # remains readable during migration.
-    for pattern, folder in (("atp-*.csv", "atp-tdi"), ("wta-*.csv", "wta-api")):
+    # Annual ATP/WTA files are the primary layout. Provider-specific daily
+    # folders remain supported during migration, including an independently
+    # scraped ATP Tour fallback archive. The folder identity is deliberately
+    # preserved so ATP Tour rows cannot be mistaken for TDI rows.
+    layouts = (
+        ("atp-*.csv", "atp-tdi"),
+        ("wta-*.csv", "wta-api"),
+    )
+    for pattern, folder in layouts:
         yield from ((path, folder) for path in sorted(root.glob(pattern)))
-    for folder in ("atp-tdi", "wta-api"):
+    for folder in ("atp-tdi", "wta-api", "atp-tour"):
         directory = root / folder
         if directory.exists():
             yield from ((path, folder) for path in sorted(directory.glob("*.csv")))
