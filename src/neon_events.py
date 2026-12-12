@@ -89,6 +89,43 @@ def _efortuna_outcome_side(event: dict, provider: dict, outcome: dict) -> str | 
     return None
 
 
+def _player_side_from_provider_name(
+    value: object, event: dict, provider: dict, provider_name: str
+) -> str | None:
+    """Resolve a provider's player label without weakening full-name identity."""
+    candidate = full_name_key(value)
+    player_a = full_name_key(event.get("player_a"))
+    player_b = full_name_key(event.get("player_b"))
+    if not candidate:
+        return None
+    if candidate == player_a:
+        return "A"
+    if candidate == player_b:
+        return "B"
+
+    # Provider feeds can reverse first-name/surname order (e.g. Ivan Ivanov
+    # vs the canonical "Ivanov Ivan"). Keep all tokens; never infer from a
+    # surname-only or initial-only label.
+    if len(candidate) == 2:
+        if set(candidate) == set(player_a or ()):
+            return "A"
+        if set(candidate) == set(player_b or ()):
+            return "B"
+
+    # STS can supply participant objects in its event payload. Prefer those
+    # provider-side labels as a cross-check if their complete token sets match.
+    if provider_name == "sts":
+        payload = provider.get("provider_payload") or {}
+        for side, key in (("A", "A"), ("B", "H")):
+            participant = (payload.get(key) or {}).get("n")
+            participant_key = full_name_key(participant)
+            if candidate == participant_key:
+                return side
+            if len(candidate) == 2 and set(candidate) == set(participant_key or ()):
+                return side
+    return None
+
+
 def _outcome_side(provider_name: str, event: dict, provider: dict, outcome: dict) -> str | None:
     if provider_name == "efortuna":
         return _efortuna_outcome_side(event, provider, outcome)
@@ -98,15 +135,15 @@ def _outcome_side(provider_name: str, event: dict, provider: dict, outcome: dict
         outcome.get("outcome_name"),
         raw.get("longName"),
         raw.get("participantName"),
+        (provider.get("provider_payload") or {}).get("home"),
+        (provider.get("provider_payload") or {}).get("away"),
     )
-    keys = {key for key in (full_name_key(value) for value in candidates) if key}
-    player_a = full_name_key(event.get("player_a"))
-    player_b = full_name_key(event.get("player_b"))
-    if player_a and player_a in keys:
-        return "A"
-    if player_b and player_b in keys:
-        return "B"
-    return None
+    sides = {
+        side
+        for value in candidates
+        if (side := _player_side_from_provider_name(value, event, provider, provider_name))
+    }
+    return next(iter(sides)) if len(sides) == 1 else None
 
 
 def _provider_home_side(event: dict, provider_name: str, provider: dict) -> str | None:
@@ -136,14 +173,7 @@ def _provider_home_side(event: dict, provider_name: str, provider: dict) -> str 
         )
         home_name = (home or {}).get("name") if isinstance(home, dict) else None
 
-    home_key = full_name_key(home_name)
-    if not home_key:
-        return None
-    if home_key == full_name_key(event.get("player_a")):
-        return "A"
-    if home_key == full_name_key(event.get("player_b")):
-        return "B"
-    return None
+    return _player_side_from_provider_name(home_name, event, provider, provider_name)
 
 
 def select_first_odds(event: dict) -> dict | None:
