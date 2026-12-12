@@ -950,9 +950,9 @@ def archive_targets_for_pending_predictions(conn, today: date, lookback_days: in
             SELECT DISTINCT
                    (kickoff_utc AT TIME ZONE 'Europe/Warsaw')::date AS match_day,
                    CASE
-                     WHEN upper(COALESCE(tour,'') || ' ' || COALESCE(competition_level,'')) LIKE '%WTA%'
+                     WHEN POSITION('WTA' IN upper(COALESCE(tour,'') || ' ' || COALESCE(competition_level,''))) > 0
                        THEN 'WTA'
-                     WHEN upper(COALESCE(tour,'') || ' ' || COALESCE(competition_level,'')) LIKE '%CHALLENGER%'
+                     WHEN POSITION('CHALLENGER' IN upper(COALESCE(tour,'') || ' ' || COALESCE(competition_level,''))) > 0
                        THEN 'CHALLENGER'
                      ELSE 'ATP'
                    END AS archive_tour
