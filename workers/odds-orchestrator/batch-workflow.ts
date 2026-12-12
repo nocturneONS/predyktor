@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { batchFailureMessage, failedProviderNames } from "./result-contract";
 import { neon } from "@neondatabase/serverless";
-import { buildOddsCatalogue } from "../public-api/index";
+import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { publishOddsSnapshot } from "./snapshot-publisher";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
@@ -24,7 +24,6 @@ interface Env {
   STS_WORKFLOW: ProviderWorkflowBinding;
   BETCLIC_WORKFLOW: ProviderWorkflowBinding;
   NEON_DATABASE_URL?: string;
-  PUBLIC_API_URL: string;
   MATCH_INTELLIGENCE_URL: string;
   PUBLIC_SNAPSHOTS: R2Bucket;
 }
@@ -175,11 +174,13 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
           m.provider_market_id,
           o.provider_outcome_id,
           o.outcome_name,
+          o.raw_payload->>'longName' AS outcome_long_name,
           o.odds,
           f.first_update_odds,
           o.previous_odds,
           o.display_status,
-          o.updated_at
+          o.updated_at,
+          COALESCE(odds_history.history, '[]'::json) AS history
         FROM public.tennis_events e
         JOIN public.tennis_players pa ON pa.id = e.player_a_id
         JOIN public.tennis_players pb ON pb.id = e.player_b_id
@@ -187,13 +188,24 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         JOIN public.tennis_event_markets m ON m.event_provider_id = ep.id
         JOIN public.tennis_event_outcomes o ON o.market_id = m.id
         LEFT JOIN public.tennis_event_odds_first_update f ON f.outcome_id = o.id
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+            json_build_object('odds', h.odds, 'updated_at', h.observed_at)
+            ORDER BY h.observed_at
+          ) AS history
+          FROM public.tennis_event_odds_history h
+          WHERE h.outcome_id = o.id
+        ) odds_history ON TRUE
         WHERE e.scheduled_at >= now() - interval '2 days'
           AND e.scheduled_at <= now() + interval '30 days'
           AND COALESCE(m.approved_market_kind, m.market_kind) IN ('match_winner', 'total_games', 'total_sets', 'correct_score')
         ORDER BY e.scheduled_at, ep.provider, m.id, o.id
       `;
       const events = buildOddsCatalogue(rows as Array<Record<string, any>>);
-      return { count: events.length, events };
+      return {
+        cataloguePayload: { count: events.length, events },
+        oddsPayload: buildLiveOddsSnapshot(events),
+      };
     });
 
     const snapshot = await step.do("publish-public-snapshot", {
@@ -201,9 +213,9 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       retries: { limit: 2, delay: "30 seconds", backoff: "exponential" },
     }, async () => publishOddsSnapshot({
       bucket: this.env.PUBLIC_SNAPSHOTS,
-      apiBaseUrl: this.env.PUBLIC_API_URL,
       matchIntelligenceUrl: this.env.MATCH_INTELLIGENCE_URL,
-      cataloguePayload,
+      cataloguePayload: cataloguePayload.cataloguePayload,
+      oddsPayload: cataloguePayload.oddsPayload,
       runKey,
     }));
     const completedSummary = { ...summary, snapshot };

@@ -1,16 +1,14 @@
 import { neon } from "@neondatabase/serverless";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
-import { buildOddsCatalogue } from "../public-api/index";
+import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 
 interface Env {
   NEON_DATABASE_URL?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   ALLOWED_ORIGINS?: string;
-  PUBLIC_API_URL?: string;
   MATCH_INTELLIGENCE_URL?: string;
-  PUBLIC_API?: Fetcher;
   PUBLIC_SNAPSHOTS?: R2Bucket;
 }
 
@@ -219,7 +217,7 @@ export default {
       }
 
       if (url.pathname === "/admin/snapshot/publish" && request.method === "POST") {
-        if ((!env.PUBLIC_API && !env.PUBLIC_API_URL) || !env.PUBLIC_SNAPSHOTS) {
+        if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_publish_not_configured", "Public snapshot storage is not configured");
         }
         const runKey = `admin-${Date.now()}`;
@@ -246,11 +244,13 @@ export default {
             m.provider_market_id,
             o.provider_outcome_id,
             o.outcome_name,
+            o.raw_payload->>'longName' AS outcome_long_name,
             o.odds,
             f.first_update_odds,
             o.previous_odds,
             o.display_status,
-            o.updated_at
+            o.updated_at,
+            COALESCE(odds_history.history, '[]'::json) AS history
           FROM public.tennis_events e
           JOIN public.tennis_players pa ON pa.id = e.player_a_id
           JOIN public.tennis_players pb ON pb.id = e.player_b_id
@@ -258,21 +258,25 @@ export default {
           JOIN public.tennis_event_markets m ON m.event_provider_id = ep.id
           JOIN public.tennis_event_outcomes o ON o.market_id = m.id
           LEFT JOIN public.tennis_event_odds_first_update f ON f.outcome_id = o.id
+          LEFT JOIN LATERAL (
+            SELECT json_agg(
+              json_build_object('odds', h.odds, 'updated_at', h.observed_at)
+              ORDER BY h.observed_at
+            ) AS history
+            FROM public.tennis_event_odds_history h
+            WHERE h.outcome_id = o.id
+          ) odds_history ON TRUE
           WHERE e.scheduled_at >= now() - interval '2 days'
             AND e.scheduled_at <= now() + interval '30 days'
             AND m.approved_market_kind IN ('match_winner', 'total_games', 'total_sets', 'correct_score')
           ORDER BY e.scheduled_at, ep.provider, m.id, o.id
         `;
         const catalogueEvents = buildOddsCatalogue(catalogueRows as Array<Record<string, any>>);
-        const snapshotFetcher: typeof fetch = env.PUBLIC_API
-          ? (input, init) => env.PUBLIC_API!.fetch(new Request(input, init))
-          : fetch;
         const snapshot = await publishOddsSnapshot({
           bucket: env.PUBLIC_SNAPSHOTS,
-          apiBaseUrl: env.PUBLIC_API_URL ?? "https://predyktor-public-api.psz3ola4.workers.dev",
           matchIntelligenceUrl: env.MATCH_INTELLIGENCE_URL ?? "https://nocturneons.github.io/predyktor-www/data/match-intelligence.json",
-          fetcher: snapshotFetcher,
           cataloguePayload: { count: catalogueEvents.length, events: catalogueEvents },
+          oddsPayload: buildLiveOddsSnapshot(catalogueEvents),
           runKey,
         });
         return json(request, env, { published: true, snapshot });
