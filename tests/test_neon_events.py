@@ -237,6 +237,7 @@ class FirstOddsSelectionTests(unittest.TestCase):
                 "provider_link_id": 33,
                 "provider_event_id": "betclic-1",
                 "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
+                "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
                 "markets": [{
                     "market_id": 701,
                     "market_type_id": "match_winner",
