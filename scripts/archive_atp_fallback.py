@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.settle_event_results import _tdi_candidates, fetch_atp_results_for_date
 from src.results_archive import load_official_results
-from src.settlement import _oriented_result, find_match_candidates
+from src.settlement import _oriented_result, find_match_candidates, normalize_name
 
 LOG = logging.getLogger("predyktor.atp_fallback")
 WARSAW = ZoneInfo("Europe/Warsaw")
@@ -166,8 +166,8 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
             if len(candidates) == 1:
                 diagnostics["tdi_matches_found"] += 1
                 continue
-            # A previous ATP.com fallback is already a resolved result. Do not
-            # re-query ATP.com on every subsequent pipeline run for the same event.
+            # A previous ATP Tour fallback is already a resolved result. Do not
+            # re-query ATP Tour on every subsequent pipeline run for the same event.
             existing_fallback = find_match_candidates(event, fallback_results)
             if len(existing_fallback) == 1:
                 diagnostics["existing_fallback_matches"] = diagnostics.get("existing_fallback_matches", 0) + 1
@@ -177,7 +177,7 @@ def export_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
             continue
 
         diagnostics["fallback_events"] += len(missing)
-        # This is the only point that contacts ATP.com, and it is reached only
+        # This is the only point that contacts ATP Tour (atptour.com), and it is reached only
         # when one or more specific events have no unique TDI CSV match.
         atp_results = fetch_atp_results_for_date(target, tour, missing)
         diagnostics["atp_pages_fetched"][tour] = len(atp_results)

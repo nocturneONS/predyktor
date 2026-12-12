@@ -23,6 +23,21 @@ class ProviderAliasMatchingTests(unittest.TestCase):
     def test_tdi_name_matching_rejects_single_shared_token(self):
         self.assertFalse(_tdi_name_matches("Alex Smith", "Alex Jones"))
         self.assertFalse(_tdi_name_matches("Juan Gomez", "Pedro Gomez"))
+        self.assertFalse(_tdi_name_matches("Pieleanu", "Rares Teodor Pieleanu"))
+
+    def test_tdi_name_matching_accepts_missing_given_names(self):
+        self.assertTrue(_tdi_name_matches("Rares Teodor Pieleanu", "Rares Pieleanu"))
+        self.assertTrue(_tdi_name_matches("Rares Teodor Pieleanu", "Pieleanu Rares"))
+        self.assertTrue(_tdi_name_matches("Maria Camila Osorio Serrano", "Maria Osorio"))
+        self.assertTrue(_tdi_name_matches("Juan Martin Del Potro", "Del Potro Juan"))
+
+    def test_tdi_name_matching_normalizes_diacritics_and_order(self):
+        self.assertTrue(_tdi_name_matches("João Fonseca", "Fonseca Joao"))
+        self.assertTrue(_tdi_name_matches("Łukasz Kubot", "Kubot Lukasz"))
+        self.assertTrue(_tdi_name_matches("Jiri Lehecka", "Jiří Lehečka"))
+
+    def test_tdi_name_matching_rejects_ambiguous_initials(self):
+        self.assertFalse(_tdi_name_matches("John James Smith", "J. Smith"))
 
     def test_tdi_pair_matching_uses_saved_aliases_in_both_orientations(self):
         aliases = {
