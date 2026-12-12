@@ -65,15 +65,10 @@ def _tour(value: object, folder: str) -> str:
 
 
 def _csv_files(root: Path):
-    # Annual ATP/WTA files are the primary layout. Provider-specific daily
-    # folders remain supported during migration, including an independently
-    # scraped ATP Tour fallback archive. The folder identity is deliberately
-    # preserved so ATP Tour rows cannot be mistaken for TDI rows.
-    layouts = (
-        ("atp-*.csv", "atp-tdi"),
-        ("wta-*.csv", "wta-api"),
-    )
-    for pattern, folder in layouts:
+    # Annual files are the primary layout. Keep support for the former
+    # per-day subdirectories so an explicitly supplied legacy archive root
+    # remains readable during migration.
+    for pattern, folder in (("atp-*.csv", "atp-tdi"), ("wta-*.csv", "wta-api")):
         yield from ((path, folder) for path in sorted(root.glob(pattern)))
     for folder in ("atp-tdi", "wta-api"):
         directory = root / folder
@@ -141,7 +136,9 @@ def load_official_results(
                         # Do not publish a result that cannot identify its winner.
                         continue
 
-                    provider = str(row.get("source_provider") or "").strip().upper()\n                    if not provider:\n                        provider = "WTA" if tour == "WTA" else "TDI"
+                    provider = str(row.get("source_provider") or "").strip().upper()
+                    if not provider:
+                        provider = "WTA" if tour == "WTA" else "TDI"
                     source_id = str(row.get("source_match_id") or "").strip()
                     if not source_id:
                         source_id = "CSV:" + ":".join((
