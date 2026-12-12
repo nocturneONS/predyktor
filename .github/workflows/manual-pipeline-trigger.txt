@@ -1,2 +1,3 @@
 Manual production pipeline run after TDI player identity hardening and odds snapshot recovery on 2026-12-12.
 Manual production pipeline rerun after PR #191 merge; regenerate missing predictions and retry pending official results for 2026-12-11 and 2026-12-12. Trigger: 2026-12-12T10:35:00Z.
+Manual production pipeline run after PR #192 merge; TDI primary with TNS fallback and no ATP Tour results requests. Trigger: 2026-12-12T10:45:00Z.
