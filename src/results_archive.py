@@ -64,15 +64,6 @@ def _tour(value: object, folder: str) -> str:
     return "ATP"
 
 
-def _source_provider(value: object, folder: str, tour: str) -> str:
-    explicit = str(value or "").strip().upper()
-    if explicit:
-        return explicit
-    if folder == "atp-tour":
-        return "ATP_TOUR"
-    return "WTA" if tour == "WTA" else "TDI"
-
-
 def _csv_files(root: Path):
     # Annual ATP/WTA files are the primary layout. Provider-specific daily
     # folders remain supported during migration, including an independently
@@ -84,7 +75,7 @@ def _csv_files(root: Path):
     )
     for pattern, folder in layouts:
         yield from ((path, folder) for path in sorted(root.glob(pattern)))
-    for folder in ("atp-tdi", "wta-api", "atp-tour"):
+    for folder in ("atp-tdi", "wta-api"):
         directory = root / folder
         if directory.exists():
             yield from ((path, folder) for path in sorted(directory.glob("*.csv")))
@@ -150,7 +141,7 @@ def load_official_results(
                         # Do not publish a result that cannot identify its winner.
                         continue
 
-                    provider = _source_provider(row.get("source_provider"), folder, tour)
+                    provider = str(row.get("source_provider") or "").strip().upper()\n                    if not provider:\n                        provider = "WTA" if tour == "WTA" else "TDI"
                     source_id = str(row.get("source_match_id") or "").strip()
                     if not source_id:
                         source_id = "CSV:" + ":".join((
