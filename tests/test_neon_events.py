@@ -265,7 +265,7 @@ class FirstOddsSelectionTests(unittest.TestCase):
                     "approved_market_kind": "match_winner",
                     "outcomes": [
                         outcome(311, "Roberto Carballes Baena", 1.5, 1.5, status="active"),
-                        outcome(312, "Karim Bennani", 2.5, 2.5, status="active"),
+                        outcome(312, "Karim Someone", 2.5, 2.5, status="active"),
                     ],
                 }],
             },
