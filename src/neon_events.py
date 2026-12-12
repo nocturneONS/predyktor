@@ -92,25 +92,21 @@ def _efortuna_outcome_side(event: dict, provider: dict, outcome: dict) -> str | 
 def _player_side_from_provider_name(
     value: object, event: dict, provider: dict, provider_name: str
 ) -> str | None:
-    """Resolve a provider's player label without weakening full-name identity."""
+    """Resolve provider labels conservatively, allowing only exact full-token matches."""
     candidate = full_name_key(value)
     player_a = full_name_key(event.get("player_a"))
     player_b = full_name_key(event.get("player_b"))
     if not candidate:
         return None
-    if candidate == player_a:
-        return "A"
-    if candidate == player_b:
-        return "B"
 
-    # Provider feeds can reverse first-name/surname order (e.g. Ivan Ivanov
-    # vs the canonical "Ivanov Ivan"). Keep all tokens; never infer from a
-    # surname-only or initial-only label.
-    if len(candidate) == 2:
-        if set(candidate) == set(player_a or ()):
-            return "A"
-        if set(candidate) == set(player_b or ()):
-            return "B"
+    # Most source feeds use first-name/surname while the canonical registry
+    # stores surname/first-name. Sorting *all* full tokens handles this exact
+    # permutation without fuzzy surname or initial matching.
+    candidate_tokens = tuple(sorted(candidate))
+    if candidate_tokens == player_a:
+        return "A"
+    if candidate_tokens == player_b:
+        return "B"
 
     # STS can supply participant objects in its event payload. Prefer those
     # provider-side labels as a cross-check if their complete token sets match.
@@ -119,9 +115,7 @@ def _player_side_from_provider_name(
         for side, key in (("A", "A"), ("B", "H")):
             participant = (payload.get(key) or {}).get("n")
             participant_key = full_name_key(participant)
-            if candidate == participant_key:
-                return side
-            if len(candidate) == 2 and set(candidate) == set(participant_key or ()):
+            if candidate_tokens == participant_key:
                 return side
     return None
 
@@ -135,8 +129,6 @@ def _outcome_side(provider_name: str, event: dict, provider: dict, outcome: dict
         outcome.get("outcome_name"),
         raw.get("longName"),
         raw.get("participantName"),
-        (provider.get("provider_payload") or {}).get("home"),
-        (provider.get("provider_payload") or {}).get("away"),
     )
     sides = {
         side
