@@ -1,1 +1,2 @@
 Manual production pipeline trigger requested on 2026-12-12.
+Retry after Psycopg SQL fix PR #186.
