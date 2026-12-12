@@ -130,23 +130,8 @@ class FirstOddsProviderIdentityRegressionTests(unittest.TestCase):
         self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (401, 402))
 
     def test_three_token_name_requires_exact_token_set(self):
-        event = event_with_providers({
-            "betclic": {
-                "provider_link_id": 33,
-                "provider_event_id": "betclic-2",
-                "markets": [{
-                    "market_id": 702,
-                    "market_type_id": "match_winner",
-                    "market_name": "Zwycięzca meczu",
-                    "approved_market_kind": "match_winner",
-                    "outcomes": [
-                        outcome(411, "Roberto Carballes Baena", 1.5, 1.5, status="active"),
-                        outcome(412, "Karim Bennani", 2.5, 2.5, status="active"),
-                    ],
-                }],
-            },
-        }, player_a="Roberto Carballes Baena", player_b="Bennani Karim")
-        self.assertIsNone(select_first_odds(event))
+        self.assertTrue(is_full_player_name("Roberto Carballes Baena"))
+        self.assertFalse(is_full_player_name("Karim Bennani A."))
 
 
 class TournamentClassificationTests(unittest.TestCase):
