@@ -242,7 +242,7 @@ def _settle(cur, prediction_id: int, winner_player_id: str, score: str | None, s
            score_raw,result_source,result_payload)
         SELECT %s,'settled','regular',%s::uuid,
                CASE WHEN p.player_a_id=%s::uuid THEN 'A' ELSE 'B' END,
-               %s,'public.predictions',jsonb_build_object('legacy_prediction_id',%s)
+               %s::text,'public.predictions',jsonb_build_object('legacy_prediction_id',%s::text)
         FROM public.ml_v2_predictions p WHERE p.id=%s
           AND %s::uuid IN (p.player_a_id,p.player_b_id)
         ON CONFLICT (prediction_id) DO NOTHING
