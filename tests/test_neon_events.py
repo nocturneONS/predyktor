@@ -71,14 +71,67 @@ def efortuna_provider(first_a=2.5, first_b=1.6):
     }
 
 
-def event_with_providers(providers):
+def event_with_providers(providers, player_a="Novak Djokovic", player_b="Carlos Alcaraz"):
     return {
-        "player_a": "Novak Djokovic",
-        "player_b": "Carlos Alcaraz",
+        "player_a": player_a,
+        "player_b": player_b,
         "providers": providers,
     }
 
 
+class FirstOddsProviderIdentityRegressionTests(unittest.TestCase):
+    def test_betclic_reversed_first_last_name_order_is_resolved(self):
+        event = event_with_providers({
+            "betclic": {
+                "provider_link_id": 33,
+                "provider_event_id": "1305070690897920",
+                "markets": [{
+                    "market_id": 701,
+                    "market_type_id": "match_winner",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(301, "Ivan Ivanov", 2.16, 2.16, status="active"),
+                        outcome(302, "Milos Karol", 1.57, 1.62, status="active"),
+                    ],
+                }],
+            },
+        }, player_a="Ivanov Ivan", player_b="Karol Milos")
+        selected = select_first_odds(event)
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["bookmaker"], "betclic")
+        self.assertEqual((selected["odds_a"], selected["odds_b"]), (2.16, 1.57))
+        self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (301, 302))
+
+    def test_sts_reversed_order_names_are_resolved(self):
+        event = event_with_providers({
+            "sts": {
+                "provider_link_id": 11,
+                "provider_event_id": "f3903763",
+                "provider_payload": {
+                    "A": {"n": "Karol Milos"},
+                    "H": {"n": "Ivanov Ivan"},
+                },
+                "markets": [{
+                    "market_id": 56975,
+                    "market_type_id": "259",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(401, "Ivan Ivanov", 2.25, 2.20, status="1"),
+                        outcome(402, "Karol Milos", 1.55, 1.60, status="1"),
+                    ],
+                }],
+            },
+        }, player_a="Ivanov Ivan", player_b="Karol Milos")
+        selected = select_first_odds(event)
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["bookmaker"], "sts")
+        self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (401, 402))
+
+    def test_three_token_name_requires_exact_token_set(self):
+        self.assertTrue(is_full_player_name("Roberto Carballes Baena"))
+        self.assertFalse(is_full_player_name("Karim Bennani A."))
 
 
 class TournamentClassificationTests(unittest.TestCase):
@@ -145,7 +198,6 @@ class FirstOddsSelectionTests(unittest.TestCase):
     def test_never_mixes_one_outcome_from_each_bookmaker(self):
         sts = sts_provider(2.2, 1.7, complete=False)
         efortuna = efortuna_provider(2.5, 1.6)
-        # One STS outcome plus one eFortuna outcome is not a valid pair.
         selected = select_first_odds(event_with_providers({
             "sts": sts,
             "efortuna": efortuna,
@@ -164,9 +216,89 @@ class FirstOddsSelectionTests(unittest.TestCase):
         selected = select_first_odds(event_with_providers({"efortuna": provider}))
         self.assertIsNone(selected)
 
+    def test_reversed_two_token_betclic_names_match_canonical_order(self):
+        selected = select_first_odds(event_with_providers({
+            "betclic": {
+                "provider_link_id": 33,
+                "provider_event_id": "betclic-1",
+                "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
+                "markets": [{
+                    "market_id": 701,
+                    "market_type_id": "match_winner",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(301, "Ivan Ivanov", 2.16, 2.16, status="active", raw={"name":"Ivan Ivanov"}),
+                        outcome(302, "Milos Karol", 1.57, 1.62, status="active", raw={"name":"Milos Karol"}),
+                    ],
+                }],
+            },
+        }, player_a="Ivanov Ivan", player_b="Karol Milos"))
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["bookmaker"], "betclic")
+        self.assertEqual((selected["odds_a"], selected["odds_b"]), (2.16, 1.57))
+        self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (301, 302))
+
+    def test_three_token_name_requires_exact_token_set(self):
+        self.assertTrue(is_full_player_name("Roberto Carballes Baena"))
+        self.assertFalse(is_full_player_name("Karim Bennani A."))
 
 
-class PredictionInsertSqlTests(unittest.TestCase):
+    def test_betclic_provider_payload_resolves_numeric_selections(self):
+        selected = select_first_odds(event_with_providers({
+            "betclic": {
+                "provider_link_id": 33,
+                "provider_event_id": "1305070690897920",
+                "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
+                "markets": [{
+                    "market_id": 703,
+                    "market_type_id": "match_winner",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(321, "1", 2.16, 2.16, status="active"),
+                        outcome(322, "2", 1.57, 1.62, status="active"),
+                    ],
+                }],
+            },
+        }, player_a="Ivanov Ivan", player_b="Karol Milos"))
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["bookmaker"], "betclic")
+        self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (321, 322))
+
+    def test_first_odds_join_returns_one_row_per_outcome(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "neon_events.py").read_text(encoding="utf-8")
+        start = source.index("def load_upcoming_events")
+        end = source.index("def create_predictions_from_neondb", start)
+        query = source[start:end]
+        self.assertIn("LEFT JOIN LATERAL", query)
+        self.assertIn("ORDER BY h.observed_at ASC, h.id ASC", query)
+        self.assertIn("LIMIT 1", query)
+        self.assertNotIn("LEFT JOIN tennis_event_odds_history h ON h.outcome_id = o.id", query)
+
+
+    def test_betclic_provider_payload_resolves_numeric_selections(self):
+        selected = select_first_odds(event_with_providers({
+            "betclic": {
+                "provider_link_id": 33,
+                "provider_event_id": "1305070690897920",
+                "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
+                "markets": [{
+                    "market_id": 703,
+                    "market_type_id": "match_winner",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(321, "1", 2.16, 2.16, status="active"),
+                        outcome(322, "2", 1.57, 1.62, status="active"),
+                    ],
+                }],
+            },
+        }, player_a="Ivanov Ivan", player_b="Karol Milos"))
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["bookmaker"], "betclic")
+        self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (321, 322))
+
     def test_insert_placeholder_count_matches_bound_values(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "neon_events.py").read_text(encoding="utf-8")
         start = source.index('"""INSERT INTO predictions (')

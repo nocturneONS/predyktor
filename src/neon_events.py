@@ -89,23 +89,68 @@ def _efortuna_outcome_side(event: dict, provider: dict, outcome: dict) -> str | 
     return None
 
 
+def _player_side_from_provider_name(
+    value: object, event: dict, provider: dict, provider_name: str
+) -> str | None:
+    """Resolve provider labels conservatively, allowing only exact full-token matches."""
+    candidate = full_name_key(value)
+    player_a = full_name_key(event.get("player_a"))
+    player_b = full_name_key(event.get("player_b"))
+    if not candidate:
+        return None
+
+    # Most source feeds use first-name/surname while the canonical registry
+    # stores surname/first-name. Sorting *all* full tokens handles this exact
+    # permutation without fuzzy surname or initial matching.
+    candidate_tokens = tuple(sorted(candidate))
+    if candidate_tokens == player_a:
+        return "A"
+    if candidate_tokens == player_b:
+        return "B"
+
+    # STS can supply participant objects in its event payload. Prefer those
+    # provider-side labels as a cross-check if their complete token sets match.
+    if provider_name == "sts":
+        payload = provider.get("provider_payload") or {}
+        for side, key in (("A", "A"), ("B", "H")):
+            participant = (payload.get(key) or {}).get("n")
+            participant_key = full_name_key(participant)
+            if candidate_tokens == participant_key:
+                return side
+    return None
+
+
 def _outcome_side(provider_name: str, event: dict, provider: dict, outcome: dict) -> str | None:
     if provider_name == "efortuna":
         return _efortuna_outcome_side(event, provider, outcome)
 
     raw = outcome.get("raw_payload") or {}
-    candidates = (
+    candidates = [
         outcome.get("outcome_name"),
         raw.get("longName"),
         raw.get("participantName"),
-    )
-    keys = {key for key in (full_name_key(value) for value in candidates) if key}
-    player_a = full_name_key(event.get("player_a"))
-    player_b = full_name_key(event.get("player_b"))
-    if player_a and player_a in keys:
-        return "A"
-    if player_b and player_b in keys:
-        return "B"
+    ]
+    if provider_name == "betclic":
+        candidates.append(raw.get("name"))
+
+    sides = {
+        side
+        for value in candidates
+        if (side := _player_side_from_provider_name(value, event, provider, provider_name))
+    }
+    if len(sides) == 1:
+        return next(iter(sides))
+
+    # Some Betclic feeds use numeric labels ("1"/"2") instead of player
+    # names. Resolve only the corresponding participant, not both sides.
+    if provider_name == "betclic":
+        selection = str(outcome.get("outcome_name") or "").strip()
+        participant_key = {"1": "home", "2": "away"}.get(selection)
+        if participant_key:
+            participant_name = (provider.get("provider_payload") or {}).get(participant_key)
+            return _player_side_from_provider_name(
+                participant_name, event, provider, provider_name
+            )
     return None
 
 
@@ -136,14 +181,7 @@ def _provider_home_side(event: dict, provider_name: str, provider: dict) -> str 
         )
         home_name = (home or {}).get("name") if isinstance(home, dict) else None
 
-    home_key = full_name_key(home_name)
-    if not home_key:
-        return None
-    if home_key == full_name_key(event.get("player_a")):
-        return "A"
-    if home_key == full_name_key(event.get("player_b")):
-        return "B"
-    return None
+    return _player_side_from_provider_name(home_name, event, provider, provider_name)
 
 
 def select_first_odds(event: dict) -> dict | None:
@@ -257,8 +295,8 @@ def load_upcoming_events(conn) -> list[dict]:
                         'display_status', o.display_status,
                         'approved_selection', o.approved_selection,
                         'raw_payload', o.raw_payload,
-                        'first_odds', h.odds,
-                        'first_observed_at', h.observed_at
+                        'first_odds', first_price.odds,
+                        'first_observed_at', first_price.observed_at
                     ) ORDER BY o.id
                 ) FILTER (WHERE o.id IS NOT NULL),
                 '[]'::jsonb
@@ -283,7 +321,13 @@ def load_upcoming_events(conn) -> list[dict]:
         LEFT JOIN tennis_event_markets m
           ON m.event_provider_id = pi.id AND m.approved_market_kind = 'match_winner'
         LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id
-        LEFT JOIN tennis_event_odds_history h ON h.outcome_id = o.id
+        LEFT JOIN LATERAL (
+            SELECT h.odds, h.observed_at
+            FROM tennis_event_odds_history h
+            WHERE h.outcome_id = o.id
+            ORDER BY h.observed_at ASC, h.id ASC
+            LIMIT 1
+        ) first_price ON TRUE
         WHERE e.scheduled_at > now()
           AND lower(COALESCE(e.status, '')) IN ('scheduled', 'upcoming', 'not_started', 'prematch')
         GROUP BY
