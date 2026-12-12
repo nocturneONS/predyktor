@@ -3,3 +3,4 @@ Manual production pipeline rerun after PR #191 merge; regenerate missing predict
 Manual production pipeline run after PR #192 merge; TDI primary with TNS fallback and no ATP Tour results requests. Trigger: 2026-12-12T10:45:00Z.
 Manual production pipeline run after PR #193 merge; retry TNS fallback for 2026-12-11 using normalized player-pair matching. Trigger: 2026-12-12T11:05:00Z.
 Manual production pipeline rerun after PR #194 merge; re-settle 2026-12-11 using exact-date TNS annual archive matching. Trigger: requested after PR #194 merge.
+Manual production pipeline rerun after PR #195 merge; rerun official settlement and refresh dashboard export before ML v1/v2 monitoring. Trigger: post-merge verification.
