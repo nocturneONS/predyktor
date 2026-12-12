@@ -128,7 +128,7 @@ export function normalizeSuperbetWinnerOutcomeName(value: unknown): string {
   return normalizePlayerName(value).replace(/\s+wygra\s*$/, "").trim();
 }
 
-function sameCanonicalPlayer(observedName: unknown, canonicalName: unknown): boolean {
+export function sameCanonicalPlayer(observedName: unknown, canonicalName: unknown): boolean {
   const observed = normalizePlayerName(observedName).split(" ").filter(Boolean);
   const canonical = normalizePlayerName(canonicalName).split(" ").filter(Boolean);
   const full = observed.filter((token) => token.length > 1);
@@ -240,6 +240,8 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
         previous_odds: row.previous_odds == null ? null : Number(row.previous_odds),
         status: row.display_status == null ? null : String(row.display_status),
         updated_at: row.updated_at ?? null,
+        quote_name: row.outcome_long_name == null ? null : String(row.outcome_long_name),
+        history: Array.isArray(row.history) ? row.history : [],
       });
     }
   }
@@ -251,6 +253,63 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
   }).sort((a, b) => new Date(a.event_start).getTime() - new Date(b.event_start).getTime());
 
   return output;
+}
+
+/**
+ * Build the compact winner-odds payload consumed by the dashboard's match rows.
+ * The public API Worker is an R2-only reader; this payload must be built from
+ * the same canonical Neon rows as the market catalogue, never fetched back
+ * from the retired /odds endpoint.
+ */
+export function buildLiveOddsSnapshot(catalogueEvents: Array<Record<string, any>>): { count: number; events: any[] } {
+  const events: any[] = [];
+  for (const event of catalogueEvents) {
+    const bookmakers: Record<string, { odds: Record<string, any> }> = {};
+    for (const [provider, bookmaker] of Object.entries(event.bookmakers ?? {}) as Array<[string, any]>) {
+      const markets = (Array.isArray(bookmaker.markets) ? bookmaker.markets : [])
+        .filter((market: any) => String(market.kind ?? "") === "match_winner")
+        .filter((market: any) => !/(?:przegra|1\\s*[:/-]\\s*2|lose.{0,12}2\\s*[:/-]\\s*1)/i.test(String(market.name ?? "")))
+        .sort((a: any, b: any) => {
+          const aPreferred = /krecz/i.test(String(a.name ?? "")) ? 0 : 1;
+          const bPreferred = /krecz/i.test(String(b.name ?? "")) ? 0 : 1;
+          return aPreferred - bPreferred;
+        });
+      for (const market of markets) {
+        const sides: Record<string, any> = {};
+        for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
+          const odds = Number(outcome.odds);
+          if (!Number.isFinite(odds) || odds <= 1) continue;
+          const observedName = normalizeSuperbetWinnerOutcomeName(outcome.quote_name ?? outcome.name);
+          const isHome = sameCanonicalPlayer(observedName, event.home_player);
+          const isAway = sameCanonicalPlayer(observedName, event.away_player);
+          if (isHome === isAway) continue;
+          const key = isHome ? "1" : "2";
+          if (sides[key]) continue;
+          sides[key] = {
+            odds,
+            first_update_odds: outcome.first_update_odds == null ? null : Number(outcome.first_update_odds),
+            previous_odds: outcome.previous_odds == null ? null : Number(outcome.previous_odds),
+            updated_at: outcome.updated_at ?? null,
+            history: Array.isArray(outcome.history) ? outcome.history : [],
+          };
+        }
+        if (Object.keys(sides).length) {
+          bookmakers[provider] = { odds: sides };
+          if (sides["1"] && sides["2"]) break;
+        }
+      }
+    }
+    if (Object.keys(bookmakers).length) {
+      events.push({
+        event_id: String(event.event_id),
+        event_start: event.event_start,
+        home_player: event.home_player,
+        away_player: event.away_player,
+        bookmakers,
+      });
+    }
+  }
+  return { count: events.length, events };
 }
 
 export default {
