@@ -934,12 +934,11 @@ def export_website_data(
     }
 
 def archive_targets_for_pending_predictions(conn, today: date, lookback_days: int = 14) -> dict[str, list[date]]:
-    """Return tour-specific dates required by unresolved predictions.
+    """Return tour-specific archive dates needed by unresolved predictions.
 
-    Always refresh yesterday/today, and backfill every older unresolved
-    prediction in the configured lookback window. Historical rows are
-    deliberately included even when they have already been checked before:
-    each pipeline run may receive new official results.
+    Fresh yesterday/today coverage is always refreshed. Older dates are fetched
+    only when pending predictions still need an official result, avoiding a
+    full 14-day scrape for tours with no outstanding fixtures.
     """
     targets = {
         "atp": {today - timedelta(days=1), today},
@@ -977,6 +976,7 @@ def archive_targets_for_pending_predictions(conn, today: date, lookback_days: in
         if tour == "WTA":
             targets["wta"].add(match_day)
         else:
+            # TDI and ATP Tour (atptour.com) fallback both cover ATP Tour and Challenger.
             targets["atp"].add(match_day)
 
     return {tour: sorted(days) for tour, days in targets.items()}
