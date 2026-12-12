@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import publicApi, { buildOddsCatalogue, normalizeSuperbetWinnerOutcomeName, orientOddsToCanonicalPlayers } from "./index";
+import publicApi, { buildLiveOddsSnapshot, buildOddsCatalogue, normalizeSuperbetWinnerOutcomeName, orientOddsToCanonicalPlayers } from "./index";
 
 const odds = {
   "1": { odds: 1.8, previous_odds: 1.9, updated_at: "2026-12-05T10:00:00Z", history: [] },
@@ -220,5 +220,69 @@ describe("public API data boundary", () => {
       data_source: "r2_json_snapshots",
       database_access: false,
     });
+  });
+});
+
+
+describe("live match-winner odds snapshot", () => {
+  it("builds the flat quotes consumed by the dashboard from canonical market outcomes", () => {
+    const snapshot = buildLiveOddsSnapshot([{
+      event_id: "match-odds-1",
+      event_start: "2026-12-12T10:00:00Z",
+      home_player: "Jones Maximus",
+      away_player: "Purcell Max",
+      bookmakers: {
+        efortuna: {
+          markets: [{
+            kind: "match_winner",
+            name: "Zwycięzca meczu (krecz=zwrot)",
+            outcomes: [
+              { name: "1", quote_name: "Jones Maximus", odds: 3.45, first_update_odds: 3.15, history: [{ odds: 3.15, updated_at: "2026-12-11T08:00:00Z" }] },
+              { name: "2", quote_name: "Purcell M.", odds: 1.27, first_update_odds: 1.30, history: [{ odds: 1.30, updated_at: "2026-12-11T08:00:00Z" }] },
+            ],
+          }],
+        },
+        superbet: {
+          markets: [{
+            kind: "match_winner",
+            name: "Zwycięzca",
+            outcomes: [
+              { name: "Jones Maximus wygra", odds: 3.30, first_update_odds: 3.15, history: [] },
+              { name: "Max Purcell wygra", odds: 1.27, first_update_odds: 1.30, history: [] },
+            ],
+          }],
+        },
+      },
+    }]);
+
+    expect(snapshot.count).toBe(1);
+    expect(snapshot.events[0].bookmakers.efortuna.odds["1"]).toMatchObject({
+      odds: 3.45, first_update_odds: 3.15,
+      history: [{ odds: 3.15, updated_at: "2026-12-11T08:00:00Z" }],
+    });
+    expect(snapshot.events[0].bookmakers.efortuna.odds["2"].odds).toBe(1.27);
+    expect(snapshot.events[0].bookmakers.superbet.odds["1"].odds).toBe(3.30);
+    expect(snapshot.events[0].bookmakers.superbet.odds["2"].odds).toBe(1.27);
+  });
+
+  it("ignores special 1:2 refund markets and outcomes without identifiable player names", () => {
+    const snapshot = buildLiveOddsSnapshot([{
+      event_id: "match-odds-2",
+      home_player: "Jones Maximus",
+      away_player: "Purcell Max",
+      bookmakers: {
+        efortuna: {
+          markets: [{
+            kind: "match_winner",
+            name: "Zwycięzca meczu (zwrot jeżeli przegra 1:2 w setach)",
+            outcomes: [
+              { name: "1", odds: 1.8 },
+              { name: "2", odds: 2.1 },
+            ],
+          }],
+        },
+      },
+    }]);
+    expect(snapshot).toEqual({ count: 0, events: [] });
   });
 });
