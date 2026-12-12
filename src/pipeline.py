@@ -976,7 +976,7 @@ def archive_targets_for_pending_predictions(conn, today: date, lookback_days: in
         if tour == "WTA":
             targets["wta"].add(match_day)
         else:
-            # TDI and ATP Tour (atptour.com) fallback both cover ATP Tour and Challenger.
+            # TDI and TNS fallback both cover ATP Tour and Challenger.
             targets["atp"].add(match_day)
 
     return {tour: sorted(days) for tour, days in targets.items()}
@@ -1048,7 +1048,7 @@ def archive_recent_results(conn, lookback_days: int = 14) -> dict:
 
     tdi_targets = compact_tdi_archive_dates(targets["atp"])
     LOG.info(
-        "TDI adjacent-date batches=%s; ATP fallback exact dates=%s",
+        "TDI adjacent-date batches=%s; TNS fallback exact dates=%s",
         [day.isoformat() for day in tdi_targets],
         [day.isoformat() for day in targets["atp"]],
     )
@@ -1061,13 +1061,13 @@ def archive_recent_results(conn, lookback_days: int = 14) -> dict:
             6 * 60,
         )
 
-    # Run ATP Tour (atptour.com) fallback only after all TDI batches have enriched the annual
-    # CSV, so each exact-day fallback can reuse every TDI result from the batch.
+    # TNS is the only ATP/Challenger fallback. It runs after every TDI batch,
+    # reads the updated annual CSV, and adds only matches not uniquely resolved by TDI.
     for match_day in targets["atp"]:
         run_command(
-            "ATP fallback",
+            "ATP TNS fallback",
             match_day,
-            [sys.executable, str(ROOT / "scripts" / "archive_atp_fallback.py"),
+            [sys.executable, str(ROOT / "scripts" / "archive_atp_results_tns.py"),
              "--date", match_day.isoformat(), "--output-dir", str(output_dir)],
             3 * 60,
         )
