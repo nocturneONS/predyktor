@@ -237,7 +237,6 @@ class FirstOddsSelectionTests(unittest.TestCase):
                 "provider_link_id": 33,
                 "provider_event_id": "betclic-1",
                 "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
-                "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
                 "markets": [{
                     "market_id": 701,
                     "market_type_id": "match_winner",
@@ -255,8 +254,8 @@ class FirstOddsSelectionTests(unittest.TestCase):
         self.assertEqual((selected["odds_a"], selected["odds_b"]), (2.16, 1.57))
         self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (301, 302))
 
-    def test_three_token_names_are_not_fuzzy_matched_or_reordered_with_missing_token(self):
-        selected = select_first_odds(event_with_providers({
+    def test_three_token_name_requires_exact_token_set(self):
+        event = event_with_providers({
             "betclic": {
                 "provider_link_id": 33,
                 "provider_event_id": "betclic-2",
@@ -266,13 +265,35 @@ class FirstOddsSelectionTests(unittest.TestCase):
                     "market_name": "Zwycięzca meczu",
                     "approved_market_kind": "match_winner",
                     "outcomes": [
-                        outcome(311, "Roberto Carballes Baena", 1.5, 1.5, status="active"),
-                        outcome(312, "Karim Someone", 2.5, 2.5, status="active"),
+                        outcome(411, "Roberto Carballes Baena", 1.5, 1.5, status="active"),
+                        outcome(412, "Karim Bennani A.", 2.5, 2.5, status="active"),
                     ],
                 }],
             },
-        }, player_a="Roberto Carballes Baena", player_b="Bennani Karim"))
-        self.assertIsNone(selected)
+        }, player_a="Roberto Carballes Baena", player_b="Bennani Karim")
+        self.assertIsNone(select_first_odds(event))
+
+    def test_betclic_provider_payload_resolves_numeric_selections(self):
+        selected = select_first_odds(event_with_providers({
+            "betclic": {
+                "provider_link_id": 33,
+                "provider_event_id": "1305070690897920",
+                "provider_payload": {"home": "Ivan Ivanov", "away": "Milos Karol"},
+                "markets": [{
+                    "market_id": 703,
+                    "market_type_id": "match_winner",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(321, "1", 2.16, 2.16, status="active"),
+                        outcome(322, "2", 1.57, 1.62, status="active"),
+                    ],
+                }],
+            },
+        }, player_a="Ivanov Ivan", player_b="Karol Milos"))
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["bookmaker"], "betclic")
+        self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (321, 322))
 
     def test_first_odds_join_returns_one_row_per_outcome(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "neon_events.py").read_text(encoding="utf-8")
