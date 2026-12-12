@@ -889,7 +889,7 @@ def settle_predictions(
 ) -> dict:
     """Settle predictions exclusively from the prepared official-results CSV archive.
 
-    No TDI, ATP.com or WTA API requests are made here. The caller can load the
+    No TDI, ATP Tour (atptour.com) or WTA API requests are made here. The caller can load the
     archive once and pass the same in-memory result set to prediction and coupon
     settlement.
     """

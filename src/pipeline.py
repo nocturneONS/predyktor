@@ -976,7 +976,7 @@ def archive_targets_for_pending_predictions(conn, today: date, lookback_days: in
         if tour == "WTA":
             targets["wta"].add(match_day)
         else:
-            # TDI and ATP.com fallback both cover ATP Tour and Challenger.
+            # TDI and ATP Tour (atptour.com) fallback both cover ATP Tour and Challenger.
             targets["atp"].add(match_day)
 
     return {tour: sorted(days) for tour, days in targets.items()}
@@ -1061,7 +1061,7 @@ def archive_recent_results(conn, lookback_days: int = 14) -> dict:
             6 * 60,
         )
 
-    # Run ATP.com fallback only after all TDI batches have enriched the annual
+    # Run ATP Tour (atptour.com) fallback only after all TDI batches have enriched the annual
     # CSV, so each exact-day fallback can reuse every TDI result from the batch.
     for match_day in targets["atp"]:
         run_command(
