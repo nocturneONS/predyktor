@@ -131,17 +131,27 @@ def _outcome_side(provider_name: str, event: dict, provider: dict, outcome: dict
         raw.get("participantName"),
     ]
     if provider_name == "betclic":
-        candidates.extend((
-            raw.get("name"),
-            (provider.get("provider_payload") or {}).get("home"),
-            (provider.get("provider_payload") or {}).get("away"),
-        ))
+        candidates.append(raw.get("name"))
+
     sides = {
         side
         for value in candidates
         if (side := _player_side_from_provider_name(value, event, provider, provider_name))
     }
-    return next(iter(sides)) if len(sides) == 1 else None
+    if len(sides) == 1:
+        return next(iter(sides))
+
+    # Some Betclic feeds use numeric labels ("1"/"2") instead of player
+    # names. Resolve only the corresponding participant, not both sides.
+    if provider_name == "betclic":
+        selection = str(outcome.get("outcome_name") or "").strip()
+        participant_key = {"1": "home", "2": "away"}.get(selection)
+        if participant_key:
+            participant_name = (provider.get("provider_payload") or {}).get(participant_key)
+            return _player_side_from_provider_name(
+                participant_name, event, provider, provider_name
+            )
+    return None
 
 
 def _provider_home_side(event: dict, provider_name: str, provider: dict) -> str | None:
