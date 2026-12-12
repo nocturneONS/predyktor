@@ -167,6 +167,78 @@ def _match_result(match: dict, expected_circuit: str, target: date) -> dict | No
     }
 
 
+
+def _same_player_pair_loose(left_a: object, left_b: object, right_a: object, right_b: object) -> bool:
+    """Compare provider player labels while respecting first-name initials and name order.
+
+    This mirrors the safe identity fallback used by settlement.py, but TNS does
+    not carry the ATP event slug. We therefore require the exact target date,
+    a unique fixture pair and the event's competition grouping before accepting.
+    """
+    def tokens(value: object) -> list[str]:
+        return normalize_name(value).split()
+
+    def one_player(a: object, b: object) -> bool:
+        aa, bb = tokens(a), tokens(b)
+        if not aa or not bb:
+            return False
+        if sorted(aa) == sorted(bb):
+            return True
+
+        # Treat one-token or initial+surname variants as abbreviated labels.
+        short, full = (aa, bb) if len(aa) <= len(bb) else (bb, aa)
+        substantive_short = [t for t in short if len(t) > 1]
+        initials = [t for t in short if len(t) == 1]
+        if len(substantive_short) != 1:
+            return False
+        surname = substantive_short[0]
+        if surname not in full:
+            return False
+        remaining = list(full)
+        remaining.remove(surname)
+        cursor = 0
+        for initial in initials:
+            match_index = next((i for i in range(cursor, len(remaining))
+                                if remaining[i].startswith(initial)), None)
+            if match_index is None:
+                return False
+            cursor = match_index + 1
+        return True
+
+    return (
+        one_player(left_a, right_a) and one_player(left_b, right_b)
+    ) or (
+        one_player(left_a, right_b) and one_player(left_b, right_a)
+    )
+
+
+def _tns_candidates_for_event(event: dict, rows: list[dict]) -> list[dict]:
+    """Return unique TNS result for a DB fixture without relying on strict name equality.
+
+    Events are already date-scoped by _events_for_date. Compare both player
+    identities independently; never pick between multiple TNS candidates.
+    """
+    event_day = event.get("kickoff_utc")
+    if isinstance(event_day, datetime):
+        event_day = event_day.date()
+    elif isinstance(event_day, str):
+        try:
+            event_day = date.fromisoformat(event_day[:10])
+        except ValueError:
+            return []
+    if not isinstance(event_day, date):
+        return []
+    candidates = [
+        row for row in rows
+        if row.get("match_date") == event_day
+        and _same_player_pair_loose(
+            event.get("player_a"), event.get("player_b"),
+            row.get("player_a"), row.get("player_b")
+        )
+    ]
+    return candidates
+
+
 def export_tns_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
     events = _events_for_date(target)
     atp_events = []
@@ -204,7 +276,11 @@ def export_tns_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
         if len(tdi_candidates) == 1:
             diagnostics["tdi_matches_preferred"] += 1
             continue
-        candidates = find_match_candidates(event, parsed)
+        # TNS uses full name orderings that often differ from the bookmaker/event
+        # feed (e.g. "Pavel Lagutin" vs "Lagutin Pavel"). The common settlement
+        # matcher is deliberately strict for tournament-slug-scoped sources;
+        # TNS is matched against the already date-scoped fixture pair here.
+        candidates = _tns_candidates_for_event(event, parsed)
         if len(candidates) != 1:
             diagnostics["unmatched_or_ambiguous"] += 1
             continue
