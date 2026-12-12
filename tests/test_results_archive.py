@@ -57,6 +57,22 @@ class ResultsArchiveTests(unittest.TestCase):
             self.assertEqual(wta["source"], "WTA")
 
 
+    def test_loads_standalone_atp_tour_archive_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_csv(tmp, "atp-tour", "2026-12-11.csv", [{
+                "match_date": "2026-12-11", "tour": "CHALLENGER",
+                "tournament": "Monastir 3 Challenger", "city": "Monastir",
+                "player_a": "Lagutin Pavel", "player_b": "Perez Contri Sergi",
+                "winner": "Perez Contri Sergi", "score": "6-4 6-3",
+                "sets_a": "0", "sets_b": "2", "result_type": "regular",
+                "source_provider": "ATP_TOUR", "source_match_id": "atp-tour-1",
+            }])
+            rows = load_official_results(tmp)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["tour"], "CHALLENGER")
+            self.assertEqual(rows[0]["source"], "ATP_TOUR")
+            self.assertEqual(rows[0]["winner_side"], "B")
+
     def test_loads_flat_annual_archive_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
