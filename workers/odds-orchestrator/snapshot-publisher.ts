@@ -20,17 +20,15 @@ interface MatchIntelligencePayload {
 interface PublishSnapshotOptions {
   bucket: SnapshotBucket;
   cataloguePayload?: SnapshotPayload;
-  apiBaseUrl: string;
+  oddsPayload?: SnapshotPayload;
   matchIntelligenceUrl: string;
   runKey: string;
   fetcher?: typeof fetch;
   now?: () => Date;
 }
 
-async function readPayload(response: Response, label: string): Promise<SnapshotPayload> {
-  if (!response.ok) throw new Error(`${label} returned HTTP ${response.status}`);
-  const payload = await response.json() as Partial<SnapshotPayload>;
-  if (!Array.isArray(payload.events) || !Number.isInteger(payload.count) || payload.count !== payload.events.length) {
+function validatePayload(payload: Partial<SnapshotPayload> | undefined, label: string): SnapshotPayload {
+  if (!payload || !Array.isArray(payload.events) || !Number.isInteger(payload.count) || payload.count !== payload.events.length) {
     throw new Error(`${label} returned an invalid event payload`);
   }
   return payload as SnapshotPayload;
@@ -53,33 +51,22 @@ async function readMatchIntelligence(response: Response): Promise<MatchIntellige
  * canonical catalogue here, so the public catalogue is one self-contained JSON.
  */
 export async function publishOddsSnapshot(options: PublishSnapshotOptions) {
-  const fetcher = options.fetcher ?? fetch;
-  const baseUrl = options.apiBaseUrl.replace(/\/+$/, "");
   const safeRunKey = options.runKey.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100);
   if (!safeRunKey) throw new Error("A non-empty snapshot run key is required");
   if (!options.matchIntelligenceUrl) throw new Error("A match intelligence URL is required");
 
-  const [oddsResponse, intelligenceResponse] = await Promise.all([
-    fetcher(`${baseUrl}/odds?snapshot_run=${encodeURIComponent(safeRunKey)}`, {
+  // Both odds payloads are prepared directly from Neon by the private
+  // orchestrator. Never call the public Worker's retired /odds endpoints.
+  const catalogue = validatePayload(options.cataloguePayload, "odds catalogue");
+  const odds = validatePayload(options.oddsPayload, "live odds");
+  const intelligenceResponse = await (options.fetcher ?? fetch)(
+    `${options.matchIntelligenceUrl}${options.matchIntelligenceUrl.includes("?") ? "&" : "?"}snapshot_run=${encodeURIComponent(safeRunKey)}`,
+    {
       headers: { accept: "application/json" },
       cache: "no-store",
-    }),
-    fetcher(`${options.matchIntelligenceUrl}${options.matchIntelligenceUrl.includes("?") ? "&" : "?"}snapshot_run=${encodeURIComponent(safeRunKey)}`, {
-      headers: { accept: "application/json" },
-      cache: "no-store",
-    }),
-  ]);
-
-  const [catalogue, odds, intelligence] = await Promise.all([
-    options.cataloguePayload
-      ? Promise.resolve(options.cataloguePayload)
-      : fetcher(`${baseUrl}/odds/catalogue?snapshot_run=${encodeURIComponent(safeRunKey)}`, {
-          headers: { accept: "application/json" },
-          cache: "no-store",
-        }).then(response => readPayload(response, "odds catalogue")),
-    readPayload(oddsResponse, "live odds"),
-    readMatchIntelligence(intelligenceResponse),
-  ]);
+    },
+  );
+  const intelligence = await readMatchIntelligence(intelligenceResponse);
 
   const enrichedCatalogue = {
     ...catalogue,
