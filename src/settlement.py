@@ -723,19 +723,23 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
     match_date = kickoff.date() if isinstance(kickoff, datetime) else date.fromisoformat(str(kickoff)[:10])
     candidates = []
     for result in official_results:
-        # ATP archive dates are venue-local; WTA API timestamps are UTC. The
-        # city/tour-scoped source lookup plus surname pair makes a one-day
-        # boundary tolerance safe while avoiding fuzzy player-name matching.
-        if abs((result["match_date"] - match_date).days) > 1:
+        # TNS annual-archive rows have no reliable city slug: TNS uses a
+        # tournament label and can reverse given-name/surname token order.
+        # Their date is exact, and settlement still requires one unique pair.
+        is_tns = result.get("source") == "TNS" or str(result.get("source_match_id") or "").startswith("TNS:")
+        if is_tns:
+            if result["match_date"] != match_date:
+                continue
+        elif abs((result["match_date"] - match_date).days) > 1:
+            # ATP archive dates are venue-local; WTA API timestamps are UTC.
             continue
         tournament_slug = result.get("tournament_slug")
         prediction_tournament = str(prediction.get("tourney_name") or "")
-        # Some provider fixtures contain only a tour label (e.g. "ATP") rather
-        # than an event name. In that case do not reject a valid result on the
-        # city/tournament token check: tour, +/-1 day, both player identities,
-        # and the exactly-one-candidate rule below still constrain settlement.
+        # TDI's city/tournament slug remains a useful guard. TNS has no city
+        # slug, so it is scoped by exact date + both player identities instead.
         if (
-            tournament_slug
+            not is_tns
+            and tournament_slug
             and _tournament_tokens(prediction_tournament)
             and not tournament_name_matches(
                 prediction_tournament,
@@ -744,9 +748,9 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
             )
         ):
             continue
-        # Surname-only matching is permitted only for ATP pages whose city
-        # slug has been checked above. WTA remains exact-name only.
-        allow_surname_fallback = result.get("tour") != "WTA" and bool(tournament_slug)
+        # Permit token-order/abbreviated-name matching for TNS only after the
+        # exact-date check. TDI retains its existing city-scoped safeguards.
+        allow_surname_fallback = result.get("tour") != "WTA" and (bool(tournament_slug) or is_tns)
         if _same_player_pair(
             prediction, result,
             allow_surname_fallback=allow_surname_fallback,
