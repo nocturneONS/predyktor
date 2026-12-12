@@ -1,6 +1,10 @@
 name: PREDYKTOR production pipeline
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/manual-pipeline-trigger.txt"
   workflow_dispatch:
     inputs:
       run_rankings:
@@ -18,7 +22,7 @@ permissions:
 
 jobs:
   pipeline:
-    if: github.event_name == 'workflow_dispatch' && !inputs.run_rankings
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.run_rankings)
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
