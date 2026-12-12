@@ -60,45 +60,62 @@ def _tdi_alias_value(value: object, aliases: dict[str, str] | None = None) -> st
 
 
 def _tdi_name_matches(left: object, right: object, aliases: dict[str, str] | None = None) -> bool:
-    """Match complete player identities, including TDI's abbreviated name forms.
+    """Match the same player across provider name formats without fuzzy guessing.
 
-    A shared first name or surname alone is not enough. TDI forms such as
-    "J.Kumstat", "D.De Jonge", "B.van de Zandschulp" and "Pieleanu R."
-    must resolve against a full canonical player name without fuzzy guessing.
+    Handles diacritics (via normalize_name), first/last-name order changes,
+    initials, and names where one provider omits one or more given names.
+    Every token supplied by the shorter form must map to a distinct token in
+    the longer form. Initials must resolve to exactly one token; ambiguous
+    initials fail closed.
     """
-    left_name = normalize_name(left)
+    left_name = normalize_name(_tdi_alias_value(left, aliases))
     right_name = normalize_name(_tdi_alias_value(right, aliases))
     left_tokens, right_tokens = left_name.split(), right_name.split()
     if not left_tokens or not right_tokens:
         return False
-    if left_name == right_name or sorted(left_tokens) == sorted(right_tokens):
+    if sorted(left_tokens) == sorted(right_tokens):
         return True
-
-    def abbreviation_matches(short_tokens: list[str], full_tokens: list[str]) -> bool:
-        initials = [token for token in short_tokens if len(token) == 1]
-        surname_tokens = [token for token in short_tokens if len(token) > 1]
-        if not initials or not surname_tokens or len(surname_tokens) >= len(full_tokens):
-            return False
-        # The non-initial tokens represent the complete surname, including
-        # particles such as "van de". Require that phrase to occur contiguously.
-        for start in range(len(full_tokens) - len(surname_tokens) + 1):
-            if full_tokens[start:start + len(surname_tokens)] != surname_tokens:
-                continue
-            remaining = full_tokens[:start] + full_tokens[start + len(surname_tokens):]
-            cursor = 0
-            for initial in initials:
-                found = next(
-                    (i for i in range(cursor, len(remaining)) if remaining[i].startswith(initial)),
-                    None,
-                )
-                if found is None:
-                    break
-                cursor = found + 1
-            else:
-                return True
+    if min(len(left_tokens), len(right_tokens)) < 2:
         return False
 
-    return abbreviation_matches(left_tokens, right_tokens) or abbreviation_matches(right_tokens, left_tokens)
+    def uniquely_covers(short_tokens: list[str], full_tokens: list[str]) -> bool:
+        if len(short_tokens) > len(full_tokens):
+            return False
+
+        candidates = []
+        for token in short_tokens:
+            matches = [
+                index for index, full in enumerate(full_tokens)
+                if (full.startswith(token) if len(token) == 1 else full == token)
+            ]
+            if not matches:
+                return False
+            candidates.append(matches)
+
+        # Resolve the most constrained tokens first. Count at most two
+        # one-to-one assignments so repeated initials cannot be guessed.
+        order = sorted(range(len(short_tokens)), key=lambda index: len(candidates[index]))
+        solutions = 0
+
+        def visit(position: int, used: set[int]) -> None:
+            nonlocal solutions
+            if solutions > 1:
+                return
+            if position == len(order):
+                solutions += 1
+                return
+            token_index = order[position]
+            for full_index in candidates[token_index]:
+                if full_index in used:
+                    continue
+                visit(position + 1, used | {full_index})
+                if solutions > 1:
+                    return
+
+        visit(0, set())
+        return solutions == 1
+
+    return uniquely_covers(left_tokens, right_tokens) or uniquely_covers(right_tokens, left_tokens)
 
 
 def _tdi_pair_matches(event: dict, result: dict, player_aliases: dict[str, str] | None = None) -> bool:
