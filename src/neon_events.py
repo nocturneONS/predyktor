@@ -125,11 +125,17 @@ def _outcome_side(provider_name: str, event: dict, provider: dict, outcome: dict
         return _efortuna_outcome_side(event, provider, outcome)
 
     raw = outcome.get("raw_payload") or {}
-    candidates = (
+    candidates = [
         outcome.get("outcome_name"),
         raw.get("longName"),
         raw.get("participantName"),
-    )
+    ]
+    if provider_name == "betclic":
+        candidates.extend((
+            raw.get("name"),
+            (provider.get("provider_payload") or {}).get("home"),
+            (provider.get("provider_payload") or {}).get("away"),
+        ))
     sides = {
         side
         for value in candidates
