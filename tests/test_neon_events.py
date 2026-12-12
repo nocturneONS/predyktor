@@ -272,6 +272,16 @@ class FirstOddsSelectionTests(unittest.TestCase):
         }, player_a="Roberto Carballes Baena", player_b="Bennani Karim"))
         self.assertIsNone(selected)
 
+    def test_first_odds_join_returns_one_row_per_outcome(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "neon_events.py").read_text(encoding="utf-8")
+        start = source.index("def load_upcoming_events")
+        end = source.index("def create_predictions_from_neondb", start)
+        query = source[start:end]
+        self.assertIn("LEFT JOIN LATERAL", query)
+        self.assertIn("ORDER BY h.observed_at ASC, h.id ASC", query)
+        self.assertIn("LIMIT 1", query)
+        self.assertNotIn("LEFT JOIN tennis_event_odds_history h ON h.outcome_id = o.id", query)
+
     def test_insert_placeholder_count_matches_bound_values(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "neon_events.py").read_text(encoding="utf-8")
         start = source.index('"""INSERT INTO predictions (')
