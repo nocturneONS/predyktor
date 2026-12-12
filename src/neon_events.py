@@ -279,8 +279,8 @@ def load_upcoming_events(conn) -> list[dict]:
                         'display_status', o.display_status,
                         'approved_selection', o.approved_selection,
                         'raw_payload', o.raw_payload,
-                        'first_odds', h.odds,
-                        'first_observed_at', h.observed_at
+                        'first_odds', first_price.odds,
+                        'first_observed_at', first_price.observed_at
                     ) ORDER BY o.id
                 ) FILTER (WHERE o.id IS NOT NULL),
                 '[]'::jsonb
@@ -305,7 +305,13 @@ def load_upcoming_events(conn) -> list[dict]:
         LEFT JOIN tennis_event_markets m
           ON m.event_provider_id = pi.id AND m.approved_market_kind = 'match_winner'
         LEFT JOIN tennis_event_outcomes o ON o.market_id = m.id
-        LEFT JOIN tennis_event_odds_history h ON h.outcome_id = o.id
+        LEFT JOIN LATERAL (
+            SELECT h.odds, h.observed_at
+            FROM tennis_event_odds_history h
+            WHERE h.outcome_id = o.id
+            ORDER BY h.observed_at ASC, h.id ASC
+            LIMIT 1
+        ) first_price ON TRUE
         WHERE e.scheduled_at > now()
           AND lower(COALESCE(e.status, '')) IN ('scheduled', 'upcoming', 'not_started', 'prematch')
         GROUP BY
