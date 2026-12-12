@@ -11,10 +11,6 @@ function fakeBucket() {
   return { bucket, writes };
 }
 
-function response(events: unknown[]) {
-  return new Response(JSON.stringify({ count: events.length, events }), { status: 200 });
-}
-
 function intelligenceResponse(events: Record<string, unknown>) {
   return new Response(JSON.stringify({
     generated_at: "2026-12-08T07:55:00.000Z",
@@ -28,7 +24,6 @@ describe("public odds snapshot publisher", () => {
     const { bucket, writes } = fakeBucket();
     const calls: string[] = [];
     const queued = [
-      response([{ event_id: "match-1", bookmakers: {} }]),
       intelligenceResponse({ "match-1": { head_to_head: { player_a_wins: 5, player_b_wins: 2 } } }),
     ];
     const fetcher = (async (input: RequestInfo | URL) => {
@@ -38,17 +33,16 @@ describe("public odds snapshot publisher", () => {
 
     const result = await publishOddsSnapshot({
       bucket,
-      apiBaseUrl: "https://api.example.test/",
       matchIntelligenceUrl: "https://site.example.test/data/match-intelligence.json",
       runKey: "cron-2026-12-08T08:00:00Z",
       fetcher,
       cataloguePayload: { count: 1, events: [{ event_id: "match-1", bookmakers: { betclic: { markets: [{ kind: "total_games", outcomes: [{ first_update_odds: 2.1, odds: 1.9 }] }] } } }] },
+      oddsPayload: { count: 1, events: [{ event_id: "match-1", bookmakers: { betclic: { odds: { "1": { odds: 1.9, first_update_odds: 2.1 } } } } }] },
       now: () => new Date("2026-12-08T08:01:00.000Z"),
     });
 
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toContain("/odds?snapshot_run=");
-    expect(calls[1]).toContain("match-intelligence.json?snapshot_run=");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("match-intelligence.json?snapshot_run=");
     expect(writes.map((item) => item.key)).toEqual([
       "snapshots/cron-2026-12-08T08_00_00Z/catalogue.json",
       "snapshots/cron-2026-12-08T08_00_00Z/odds.json",
@@ -69,6 +63,7 @@ describe("public odds snapshot publisher", () => {
       match_intelligence_event_count: 1,
       match_intelligence_generated_at: "2026-12-08T07:55:00.000Z",
     });
+    expect(JSON.parse(writes[1].value).events[0].bookmakers.betclic.odds["1"].odds).toBe(1.9);
     expect(result.event_count).toBe(1);
     expect(result.match_intelligence_event_count).toBe(1);
     expect((writes[0].options as any).httpMetadata.cacheControl).toContain("immutable");
@@ -78,7 +73,6 @@ describe("public odds snapshot publisher", () => {
     const { bucket, writes } = fakeBucket();
     const calls: string[] = [];
     const queued = [
-      response([{ event_id: "match-1", bookmakers: {} }]),
       intelligenceResponse({}),
     ];
     const fetcher = (async (input: RequestInfo | URL) => {
@@ -89,15 +83,15 @@ describe("public odds snapshot publisher", () => {
 
     await publishOddsSnapshot({
       bucket,
-      apiBaseUrl: "https://api.example.test",
       matchIntelligenceUrl: "https://site.example.test/data/match-intelligence.json",
       runKey: "live-neon-catalogue",
       fetcher,
       cataloguePayload,
+      oddsPayload: { count: 1, events: [{ event_id: "match-1", bookmakers: {} }] },
     });
 
-    expect(calls).toHaveLength(2);
-    expect(calls.some(url => url.includes("/odds/catalogue"))).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(calls.some(url => url.includes("/odds"))).toBe(false);
     const catalogue = JSON.parse(writes[0].value);
     expect(catalogue.events[0].bookmakers.betclic.markets[0].outcomes[0]).toMatchObject({
       first_update_odds: 1.8, odds: 2.0,
@@ -108,35 +102,34 @@ describe("public odds snapshot publisher", () => {
     const { bucket, writes } = fakeBucket();
     const queued = [
       new Response("database unavailable", { status: 503 }),
-      intelligenceResponse({}),
     ];
     const fetcher = (async () => queued.shift()!) as typeof fetch;
 
     await expect(publishOddsSnapshot({
       bucket,
-      apiBaseUrl: "https://api.example.test",
       matchIntelligenceUrl: "https://site.example.test/data/match-intelligence.json",
       runKey: "failed-cycle",
       fetcher,
-    })).rejects.toThrow("live odds returned HTTP 503");
+      cataloguePayload: { count: 0, events: [] },
+      oddsPayload: { count: 0, events: [] },
+    })).rejects.toThrow("match intelligence returned HTTP 503");
     expect(writes).toHaveLength(0);
   });
 
   it("rejects malformed source payloads before writing any object", async () => {
     const { bucket, writes } = fakeBucket();
     const queued = [
-      response([]),
       intelligenceResponse({}),
-      new Response(JSON.stringify({ count: 2, events: [{ event_id: "one" }] })),
     ];
     const fetcher = (async () => queued.shift()!) as typeof fetch;
 
     await expect(publishOddsSnapshot({
       bucket,
-      apiBaseUrl: "https://api.example.test",
       matchIntelligenceUrl: "https://site.example.test/data/match-intelligence.json",
       runKey: "bad-cycle",
       fetcher,
+      cataloguePayload: { count: 2, events: [{ event_id: "one" }] },
+      oddsPayload: { count: 0, events: [] },
     })).rejects.toThrow("odds catalogue returned an invalid event payload");
     expect(writes).toHaveLength(0);
   });
@@ -144,18 +137,17 @@ describe("public odds snapshot publisher", () => {
   it("rejects missing match intelligence instead of publishing an incomplete catalogue", async () => {
     const { bucket, writes } = fakeBucket();
     const queued = [
-      response([{ event_id: "match-1", bookmakers: {} }]),
       new Response("missing", { status: 404 }),
-      response([{ event_id: "match-1" }]),
     ];
     const fetcher = (async () => queued.shift()!) as typeof fetch;
 
     await expect(publishOddsSnapshot({
       bucket,
-      apiBaseUrl: "https://api.example.test",
       matchIntelligenceUrl: "https://site.example.test/data/match-intelligence.json",
       runKey: "missing-intelligence",
       fetcher,
+      cataloguePayload: { count: 1, events: [{ event_id: "match-1" }] },
+      oddsPayload: { count: 0, events: [] },
     })).rejects.toThrow("match intelligence returned HTTP 404");
     expect(writes).toHaveLength(0);
   });
