@@ -289,10 +289,10 @@ def build_canonical_archive_player_index(
         FROM tennis_players p
         JOIN LATERAL (
             SELECT DISTINCT CASE
-                WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%WTA%'
+                WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%%WTA%%'
                     THEN 'WTA'
                 WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%ATP%'
-                  OR upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%CHALLENGER%'
+                  OR upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%%CHALLENGER%%'
                     THEN 'ATP'
                 ELSE NULL
             END AS model_tour
