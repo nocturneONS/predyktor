@@ -60,8 +60,45 @@ def _tdi_alias_value(value: object, aliases: dict[str, str] | None = None) -> st
 
 
 def _tdi_name_matches(left: object, right: object, aliases: dict[str, str] | None = None) -> bool:
-    canonical_right = _tdi_alias_value(right, aliases)
-    return bool(_tdi_name_tokens(left) & _tdi_name_tokens(canonical_right))
+    """Match complete player identities, including TDI's abbreviated name forms.
+
+    A shared first name or surname alone is not enough. TDI forms such as
+    "J.Kumstat", "D.De Jonge", "B.van de Zandschulp" and "Pieleanu R."
+    must resolve against a full canonical player name without fuzzy guessing.
+    """
+    left_name = normalize_name(left)
+    right_name = normalize_name(_tdi_alias_value(right, aliases))
+    left_tokens, right_tokens = left_name.split(), right_name.split()
+    if not left_tokens or not right_tokens:
+        return False
+    if left_name == right_name or sorted(left_tokens) == sorted(right_tokens):
+        return True
+
+    def abbreviation_matches(short_tokens: list[str], full_tokens: list[str]) -> bool:
+        initials = [token for token in short_tokens if len(token) == 1]
+        surname_tokens = [token for token in short_tokens if len(token) > 1]
+        if not initials or not surname_tokens or len(surname_tokens) >= len(full_tokens):
+            return False
+        # The non-initial tokens represent the complete surname, including
+        # particles such as "van de". Require that phrase to occur contiguously.
+        for start in range(len(full_tokens) - len(surname_tokens) + 1):
+            if full_tokens[start:start + len(surname_tokens)] != surname_tokens:
+                continue
+            remaining = full_tokens[:start] + full_tokens[start + len(surname_tokens):]
+            cursor = 0
+            for initial in initials:
+                found = next(
+                    (i for i in range(cursor, len(remaining)) if remaining[i].startswith(initial)),
+                    None,
+                )
+                if found is None:
+                    break
+                cursor = found + 1
+            else:
+                return True
+        return False
+
+    return abbreviation_matches(left_tokens, right_tokens) or abbreviation_matches(right_tokens, left_tokens)
 
 
 def _tdi_pair_matches(event: dict, result: dict, player_aliases: dict[str, str] | None = None) -> bool:
@@ -73,7 +110,8 @@ def _tdi_pair_matches(event: dict, result: dict, player_aliases: dict[str, str] 
         _tdi_name_matches(event["player_a"], result["player_b"], player_aliases)
         and _tdi_name_matches(event["player_b"], result["player_a"], player_aliases)
     )
-    return direct or reverse
+    # A match is accepted only when the participant orientation is unique.
+    return direct != reverse
 
 
 def _parse_tdi_detail(html: str, detail_url: str, tour: str, expected_date: date | None = None) -> dict | None:
