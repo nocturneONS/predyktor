@@ -1,0 +1,47 @@
+import unittest
+from datetime import date, datetime, timezone
+
+from src.settlement import find_match_candidates
+
+
+class TNSArchiveSettlementMatchingTests(unittest.TestCase):
+    def setUp(self):
+        self.prediction = {
+            "kickoff_utc": datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc),
+            "player_a": "Lagutin Pavel",
+            "player_b": "Perez Contri Sergi",
+            "tourney_name": "Monastir 3 Challenger",
+        }
+        self.tns_result = {
+            "match_date": date(2026, 12, 11),
+            "tour": "CHALLENGER",
+            "player_a": "Sergi Perez Contri",
+            "player_b": "Pavel Lagutin",
+            "winner_side": "B",
+            "source": "TNS",
+            "source_match_id": "TNS:m_test",
+            "tournament": "Monastir 3",
+            "tournament_slug": None,
+        }
+
+    def test_tns_matches_reversed_given_name_surname_order(self):
+        candidates = find_match_candidates(self.prediction, [self.tns_result])
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["source_match_id"], "TNS:m_test")
+
+    def test_tns_requires_exact_match_date(self):
+        result = {**self.tns_result, "match_date": date(2026, 12, 12)}
+        self.assertEqual(find_match_candidates(self.prediction, [result]), [])
+
+    def test_tns_keeps_ambiguity_instead_of_choosing(self):
+        duplicate = {**self.tns_result, "source_match_id": "TNS:m_duplicate"}
+        candidates = find_match_candidates(self.prediction, [self.tns_result, duplicate])
+        self.assertEqual(len(candidates), 2)
+
+    def test_non_tns_without_city_slug_keeps_strict_matching(self):
+        result = {**self.tns_result, "source": "ATP", "source_match_id": "ATP:legacy"}
+        self.assertEqual(find_match_candidates(self.prediction, [result]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
