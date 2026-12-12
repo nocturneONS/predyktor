@@ -79,6 +79,76 @@ def event_with_providers(providers, player_a="Novak Djokovic", player_b="Carlos 
     }
 
 
+class FirstOddsProviderIdentityRegressionTests(unittest.TestCase):
+    def test_betclic_reversed_first_last_name_order_is_resolved(self):
+        event = event_with_providers({
+            "betclic": {
+                "provider_link_id": 33,
+                "provider_event_id": "1305070690897920",
+                "markets": [{
+                    "market_id": 701,
+                    "market_type_id": "match_winner",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(301, "Ivan Ivanov", 2.16, 2.16, status="active"),
+                        outcome(302, "Milos Karol", 1.57, 1.62, status="active"),
+                    ],
+                }],
+            },
+        }, player_a="Ivanov Ivan", player_b="Karol Milos")
+        selected = select_first_odds(event)
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["bookmaker"], "betclic")
+        self.assertEqual((selected["odds_a"], selected["odds_b"]), (2.16, 1.57))
+        self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (301, 302))
+
+    def test_sts_reversed_order_names_are_resolved(self):
+        event = event_with_providers({
+            "sts": {
+                "provider_link_id": 11,
+                "provider_event_id": "f3903763",
+                "provider_payload": {
+                    "A": {"n": "Karol Milos"},
+                    "H": {"n": "Ivanov Ivan"},
+                },
+                "markets": [{
+                    "market_id": 56975,
+                    "market_type_id": "259",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(401, "Ivan Ivanov", 2.25, 2.20, status="1"),
+                        outcome(402, "Karol Milos", 1.55, 1.60, status="1"),
+                    ],
+                }],
+            },
+        }, player_a="Ivanov Ivan", player_b="Karol Milos")
+        selected = select_first_odds(event)
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["bookmaker"], "sts")
+        self.assertEqual((selected["outcome_id_a"], selected["outcome_id_b"]), (401, 402))
+
+    def test_three_token_name_requires_exact_token_set(self):
+        event = event_with_providers({
+            "betclic": {
+                "provider_link_id": 33,
+                "provider_event_id": "betclic-2",
+                "markets": [{
+                    "market_id": 702,
+                    "market_type_id": "match_winner",
+                    "market_name": "Zwycięzca meczu",
+                    "approved_market_kind": "match_winner",
+                    "outcomes": [
+                        outcome(411, "Roberto Carballes Baena", 1.5, 1.5, status="active"),
+                        outcome(412, "Karim Bennani", 2.5, 2.5, status="active"),
+                    ],
+                }],
+            },
+        }, player_a="Roberto Carballes Baena", player_b="Bennani Karim")
+        self.assertIsNone(select_first_odds(event))
+
+
 class TournamentClassificationTests(unittest.TestCase):
     def test_country_competition_label_uses_atp_challenger_tournament_name(self):
         event = {
