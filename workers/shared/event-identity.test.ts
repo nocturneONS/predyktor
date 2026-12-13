@@ -87,7 +87,7 @@ describe("cross-bookmaker event identity", () => {
       category: "WTA",
     }), [event])).toMatchObject({ status: "matched", eventId: "event-1", method: "one_player_context" });
     // These timestamps are on different UTC dates but the same Warsaw date.
-    expect(resolveFixtureAgainstEvents(fixture({ scheduledAt: "2026-12-06T23:30:00Z" }), [
+    expect(resolveFixtureAgainstEvents(fixture({ scheduledAt: "2026-12-05T23:30:00Z" }), [
       { ...event, scheduledAt: "2026-12-06T00:30:00Z" },
     ]).status).toBe("matched");
     // A different Warsaw date must remain unmatched.
