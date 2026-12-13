@@ -3,7 +3,11 @@ from __future__ import annotations
 from collections import defaultdict
 import json
 
-from scripts.backfill_player_registry import build_active_event_coverage_report, classify_archive_record
+from scripts.backfill_player_registry import (
+    archive_manifest_fingerprint,
+    build_active_event_coverage_report,
+    classify_archive_record,
+)
 
 
 def snapshot(players, *, archive_id_to_players=None, aliases=None):
@@ -351,3 +355,27 @@ def test_active_coverage_rejects_competing_alias_claims():
     assert {p["method"] for p in report["players"]} == {"duplicate_canonical_profile_exact_token_order"}
     for result in report["players"]:
         assert result["candidate_canonical_profiles"][0]["match_rule"] == "exact_full_token_set"
+
+
+
+def test_archive_manifest_fingerprint_is_stable_and_sensitive_to_identity_changes():
+    base = {
+        "ATP:100": {
+            "tour": "ATP",
+            "archive_player_id": "100",
+            "name": "Alex Smith",
+            "country_code": "USA",
+            "handedness": "R",
+            "height_cm": 185,
+            "sources": {"ATP"},
+            "normalized_names": {"alex smith"},
+        }
+    }
+    assert archive_manifest_fingerprint(base) == archive_manifest_fingerprint(base)
+    changed = {
+        "ATP:100": {
+            **base["ATP:100"],
+            "name": "Alexander Smith",
+        }
+    }
+    assert archive_manifest_fingerprint(base) != archive_manifest_fingerprint(changed)
