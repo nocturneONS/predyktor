@@ -109,6 +109,30 @@ describe("strict canonical player resolution", () => {
     expect(resolved).toBe("complete-joao");
   });
 
+  it("allows STS rotated aliases to resolve established profiles without archive IDs", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({ sql, values });
+        if (sql.includes("a.normalized_alias = ANY")) {
+          return { rows: [{ player_id: "canonical-sts-player", normalized_name: "rafael tosetto" }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    const resolved = await resolveCanonicalPlayer(client, {
+      name: "Tosetto Rafael",
+      provider: "sts",
+      createIfMissing: false,
+    });
+
+    expect(resolved).toBe("canonical-sts-player");
+    const lookup = calls.find(({ sql }) => sql.includes("a.normalized_alias = ANY"));
+    expect(lookup?.sql).toContain("$3::boolean OR public.tennis_player_has_archive_identity");
+    expect(lookup?.values).toEqual([["tosetto rafael", "rafael tosetto"], false, true]);
+  });
+
   it("uses opponent, tournament and start-time context to resolve a shortened canonical name", async () => {
     const calls: Array<{ sql: string; values: unknown[] }> = [];
     const client = {
