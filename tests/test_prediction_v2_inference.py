@@ -391,3 +391,28 @@ def test_atp_challenger_is_not_reclassified_as_wta_125():
     )
     assert segment == "CHALLENGER"
     assert competition_level_for_event(event, segment) == "CHALLENGER"
+
+
+
+def test_itf_verified_identity_is_used_only_for_unmapped_cold_start_player():
+    archive = {"known player": {"ATP001"}}
+    itf = {"new player": {"itf:800000001"}}
+    assert resolve_event_archive_id(None, "New Player", archive, {}, itf) == (
+        "itf:800000001", "itf_cold_start"
+    )
+
+
+def test_itf_cold_start_never_overrides_ambiguous_archive_identity():
+    archive = {"alex smith": {"ATP001", "ATP002"}}
+    itf = {"alex smith": {"itf:800000002"}}
+    assert resolve_event_archive_id(None, "Alex Smith", archive, {}, itf) == (
+        None, "ambiguous_legacy_name"
+    )
+
+
+def test_itf_cold_start_does_not_override_existing_archive_identity():
+    archive = {"jane doe": {"ATP003"}}
+    itf = {"jane doe": {"itf:800000003"}}
+    assert resolve_event_archive_id(None, "Jane Doe", archive, {}, itf) == (
+        "ATP003", "exact_legacy_name"
+    )
