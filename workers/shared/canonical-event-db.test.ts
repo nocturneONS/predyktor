@@ -990,3 +990,39 @@ describe("canonical event database resolver", () => {
     })).rejects.toThrow("admin_manual_identity_mapping_conflict");
   });
 });
+
+
+describe("abbreviated participant identity regression coverage", () => {
+  it("matches full surnames and compatible given-name initials in either name order", () => {
+    const cases: Array<[string,string]> = [
+      ["Mouilleron Salvo M.", "Manuel Mouilleron Salvo"],
+      ["Solis Encinas O.A.", "Oliver Andre Solis Encinas"],
+      ["Alvarez Valdes L.C.", "Luis Carlos Alvarez Valdes"],
+      ["Cina F.", "Cina Federico"],
+      ["Basile P.", "Basile Pierluigi"],
+      ["Kumstat J.", "Kumstat Jan"],
+      ["Landaluce M.", "Landaluce Martin"],
+      ["Sakamoto R.", "Sakamoto Rei"],
+      ["Rincon D.", "Rincon Daniel"],
+      ["Cazaux A.", "Cazaux Arthur"],
+      ["Hurrion M.", "Hurrion Millen"],
+      ["Korpatsch T.", "Tamara Korpatsch"],
+      ["Falkowska W.", "Weronika Falkowska"],
+      ["Papamalamis Theo", "Theo Papamalamis"],
+    ];
+    for (const [observed, canonical] of cases) {
+      expect(participantNameMatches(observed, canonical), observed + " -> " + canonical).toBe(true);
+    }
+  });
+
+  it("does not promote surname-only or incompatible-initial similarities", () => {
+    expect(participantNameMatches("De Carvalho Cardoso Alves M.", "Mateus Alves")).toBe(false);
+    expect(participantNameMatches("Aguilar F.J.", "Joaquin Aguilar Cardozo")).toBe(false);
+    expect(participantNameMatches("Heck X.", "Hunter Heck")).toBe(false);
+  });
+
+  it("uses only the canonical profile and its supplied aliases", () => {
+    expect(participantNameMatches("Cazaux A.", "Arthur Cazaux", ["Alexandre Cazaux"])).toBe(true);
+    expect(participantNameMatches("Moller E.", "Elmer Moller")).toBe(true);
+  });
+});
