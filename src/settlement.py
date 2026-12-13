@@ -879,8 +879,13 @@ def _apply_official_result(conn, prediction: dict, result: dict) -> str:
         _record_unresolved(conn, prediction, "official_winner_missing", [result])
         return "unresolved"
 
-    next_gen = "next gen" in str(prediction.get("tourney_name") or "").casefold()
-    if status == "settled" and next_gen and (score_a is None or score_b is None):
+    # Official archive tournament label is authoritative for match format.
+    # Bookmaker feeds often collapse Next Gen into the generic "ATP" label,
+    # even when the canonical result is the Next Gen ATP Finals.
+    official_tournament = str(oriented.get("tournament") or "").casefold()
+    prediction_tournament = str(prediction.get("tourney_name") or "").casefold()
+    next_gen = "next gen" in official_tournament or "next gen" in prediction_tournament
+    if status == "settled" and next_gen:
         next_score = parse_next_gen_score_sets(oriented.get("score_raw"))
         if next_score:
             score_a, score_b = next_score
