@@ -158,6 +158,45 @@ class ResultsArchiveTests(unittest.TestCase):
         self.assertEqual(len(find_match_candidates(prediction, [first])), 1)
         self.assertEqual(len(find_match_candidates(prediction, [first, dict(first)])), 2)
 
+    def test_reverse_player_order_flips_winner_and_set_scores(self):
+        from datetime import date, datetime, timezone
+        from src.settlement import _oriented_result
+
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 12, 12, tzinfo=timezone.utc),
+            "player_a": "Maxted Lui", "player_b": "Wiskandt Max",
+        }
+        official = {
+            "match_date": date(2026, 12, 12),
+            "player_a": "Max Wiskandt", "player_b": "Lui Maxted",
+            "winner_side": "A", "winner_name": "Max Wiskandt",
+            "set_score_a": 2, "set_score_b": 0,
+            "score_raw": "6-3 6-2", "result_type": "regular",
+        }
+        oriented = _oriented_result(prediction, official)
+        self.assertTrue(oriented["_orientation_valid"])
+        self.assertEqual(oriented["winner_side"], "B")
+        self.assertEqual((oriented["set_score_a"], oriented["set_score_b"]), (0, 2))
+        self.assertEqual(oriented["score_raw"], "3-6 2-6")
+
+    def test_regular_result_with_conflicting_winner_and_score_fails_closed(self):
+        from datetime import date, datetime, timezone
+        from src.settlement import _oriented_result
+
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 12, 12, tzinfo=timezone.utc),
+            "player_a": "Maxted Lui", "player_b": "Wiskandt Max",
+        }
+        official = {
+            "match_date": date(2026, 12, 12),
+            "player_a": "Lui Maxted", "player_b": "Max Wiskandt",
+            "winner_side": "A", "set_score_a": 0, "set_score_b": 2,
+            "score_raw": "6-3 6-2", "result_type": "regular",
+        }
+        oriented = _oriented_result(prediction, official)
+        self.assertFalse(oriented["_orientation_valid"])
+        self.assertIsNone(oriented["winner_side"])
+
     def test_mark_finished_updates_only_status_without_persisting_result_payload(self):
         from datetime import datetime, timezone
         from src.results_archive import mark_finished_events_from_archive
