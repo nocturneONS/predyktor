@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "workers/betfan/index.ts"
+      - "workers/shared/**"
       - "workers/betfan/mapping.ts"
       - "workers/shared/market-catalogue.ts"
       - "workers/shared/player-identity.ts"

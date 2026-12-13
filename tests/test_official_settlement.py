@@ -398,20 +398,58 @@ class OfficialSettlementParserTests(unittest.TestCase):
         self.assertEqual(oriented["winner_side"], "B")
         self.assertEqual(oriented["winner_name"], "Purcell Max")
 
-    def test_same_surname_ambiguity_fails_closed_during_winner_orientation(self):
+    def test_same_surname_and_same_initial_ambiguity_fails_closed_during_winner_orientation(self):
         prediction = {
             "player_a": "John Smith",
-            "player_b": "Mike Smith",
+            "player_b": "James Smith",
         }
         official = {
             "player_a": "J.Smith",
-            "player_b": "M.Smith",
+            "player_b": "J.Smith",
             "winner_side": "A",
             "result_type": "regular",
         }
         oriented = _oriented_result(prediction, official)
         self.assertIsNone(oriented["winner_side"])
         self.assertIsNone(oriented["winner_name"])
+
+    def test_wrong_given_name_initial_does_not_match_shared_surname(self):
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 10, 12, 0),
+            "player_a": "John Smith",
+            "player_b": "Mike Jones",
+        }
+        official = [{
+            "tour": "ATP",
+            "match_date": date(2026, 12, 10),
+            "player_a": "M.Smith",
+            "player_b": "J.Jones",
+            "source": "TDI",
+            "source_match_id": "TDI:wrong-initial",
+        }]
+        self.assertEqual(find_match_candidates(prediction, official), [])
+
+    def test_tdi_single_initial_matches_multigiven_name_only_in_source_context(self):
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 10, 12, 0),
+            "player_a": "Juan Sebastian Gomez",
+            "player_b": "Pavel Lagutin",
+        }
+        tdi_result = {
+            "tour": "ATP",
+            "match_date": date(2026, 12, 10),
+            "player_a": "J.Gomez",
+            "player_b": "P.Lagutin",
+            "winner_side": "A",
+            "result_type": "regular",
+            "source": "TDI",
+            "source_match_id": "TDI:jgomez-lagutin",
+        }
+        self.assertEqual(len(find_match_candidates(prediction, [tdi_result])), 1)
+        self.assertTrue(_oriented_result(prediction, tdi_result)["_orientation_valid"])
+
+        tns_result = {**tdi_result, "source": "TNS", "source_match_id": "TNS:jgomez-lagutin"}
+        self.assertEqual(find_match_candidates(prediction, [tns_result]), [])
 
     def test_generic_tour_label_does_not_block_unique_next_gen_player_pair(self):
         prediction = {

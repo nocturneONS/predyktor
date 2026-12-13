@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "workers/sts/index.ts"
+      - "workers/shared/**"
       - "workers/sts/normalization.ts"
       - "workers/sts/sync.ts"
       - "workers/shared/market-catalogue.ts"
@@ -17,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "workers/sts/index.ts"
+      - "workers/shared/**"
       - "workers/sts/normalization.ts"
       - "workers/sts/sync.ts"
       - "workers/shared/market-catalogue.ts"

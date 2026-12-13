@@ -13,6 +13,8 @@ from urllib.request import Request, urlopen
 
 from psycopg.types.json import Jsonb
 
+from src.player_registry import _player_name_match_score
+
 LOG = logging.getLogger("predyktor.settlement")
 ATP_ROOT = "https://www.atptour.com"
 WTA_API = "https://api.wtatennis.com"
@@ -652,68 +654,75 @@ def _player_surname(value: object) -> str:
     return tokens[-1] if tokens else ""
 
 
-def _same_player_identity(left: object, right: object) -> bool:
-    """Compare full and abbreviated provider names using substantive tokens.
+def _same_tdi_abbreviated_name(left: object, right: object) -> bool:
+    """Match TDI's short initial + full-surname labels against full names.
 
-    This is intentionally shared by candidate selection and winner orientation:
-    once a pair is accepted, the same identity rule must be used to map the
-    official winner back to the prediction's A/B ordering.
+    TDI can emit one given-name initial for a player with multiple given names
+    (J.Gomez -> Juan Sebastian Gomez). This exception is source-scoped and is
+    used only when both participants and the event/date are checked together.
     """
-    left_tokens = normalize_name(left).split()
-    right_tokens = normalize_name(right).split()
-    if not left_tokens or not right_tokens:
-        return False
-    if left_tokens == right_tokens or sorted(left_tokens) == sorted(right_tokens):
-        return True
-    substantive_left = {token for token in left_tokens if len(token) > 1}
-    substantive_right = {token for token in right_tokens if len(token) > 1}
-    shared = substantive_left.intersection(substantive_right)
-    if len(shared) >= 2:
-        return True
-    # A single shared surname is sufficient only when one provider form is
-    # abbreviated to an initial plus surname (e.g. "Y.Demin"). If both names
-    # contain multiple substantive tokens, one shared token may just be a
-    # common given name ("Player One" vs "Player Two") and is not enough.
-    return len(shared) == 1 and (
-        (len(substantive_left) == 1 and len(substantive_right) >= 2)
-        or (len(substantive_right) == 1 and len(substantive_left) >= 2)
-        or (len(substantive_left) == 1 and len(substantive_right) == 1)
+    for abbreviated, full in ((left, right), (right, left)):
+        abbreviated_tokens = normalize_name(abbreviated).split()
+        full_tokens = normalize_name(full).split()
+        initials = [token for token in abbreviated_tokens if len(token) == 1]
+        surname = [token for token in abbreviated_tokens if len(token) > 1]
+        if not initials or not surname or not full_tokens:
+            continue
+        for start in range(len(full_tokens) - len(surname) + 1):
+            if full_tokens[start:start + len(surname)] != surname:
+                continue
+            remaining = full_tokens[:start] + full_tokens[start + len(surname):]
+            cursor = 0
+            for initial in initials:
+                found = next(
+                    (index for index in range(cursor, len(remaining))
+                     if remaining[index].startswith(initial)),
+                    None,
+                )
+                if found is None:
+                    break
+                cursor = found + 1
+            else:
+                return True
+    return False
+
+
+def _same_player_identity(
+    left: object, right: object, *, allow_tdi_initials: bool = False
+) -> bool:
+    """Compare names with the shared strict identity rule.
+
+    Full tokens must match independent of order. An abbreviated given name is
+    accepted only when its initial identifies the corresponding canonical token.
+    The TDI-only compatibility fallback accepts one source initial for a
+    multi-given-name player, but never a surname-only or incompatible-initial
+    match.
+    """
+    left_name = normalize_name(left)
+    right_name = normalize_name(right)
+    strict_match = bool(
+        _player_name_match_score(left_name, right_name)
+        or _player_name_match_score(right_name, left_name)
     )
+    if strict_match:
+        return True
+    return allow_tdi_initials and _same_tdi_abbreviated_name(left_name, right_name)
 
 
 def _same_player_pair(
-    prediction: dict,
-    result: dict,
-    *,
-    allow_surname_fallback: bool = True,
+    prediction: dict, result: dict, *, allow_tdi_initials: bool = False
 ) -> bool:
-    predicted = (
-        normalize_name(prediction["player_a"]),
-        normalize_name(prediction["player_b"]),
+    predicted_a = prediction.get("player_a")
+    predicted_b = prediction.get("player_b")
+    official_a = result.get("player_a")
+    official_b = result.get("player_b")
+    direct = (
+        _same_player_identity(predicted_a, official_a, allow_tdi_initials=allow_tdi_initials)
+        and _same_player_identity(predicted_b, official_b, allow_tdi_initials=allow_tdi_initials)
     )
-    official = (
-        normalize_name(result["player_a"]),
-        normalize_name(result["player_b"]),
-    )
-    if predicted == official or predicted == official[::-1]:
-        return True
-
-    # Fallback for abbreviated and differently ordered feed names. This is
-    # deliberately surname-only, but it is used only after event selection
-    # by city/tour and a +/-1 day date window. Settlement still requires
-    # exactly one candidate across all fetched official match cards.
-    if not allow_surname_fallback:
-        return False
-    # Provider and canonical records do not use a consistent name order:
-    # some are "Given Surname", others "Surname Given". Compare substantive
-    # tokens rather than assuming the final token is always the surname.
-    # This fallback is only enabled after the tournament/date scope above;
-    # settlement still requires exactly one candidate across all fetched pages.
-    direct = _same_player_identity(prediction["player_a"], result["player_a"]) and _same_player_identity(
-        prediction["player_b"], result["player_b"]
-    )
-    reverse = _same_player_identity(prediction["player_a"], result["player_b"]) and _same_player_identity(
-        prediction["player_b"], result["player_a"]
+    reverse = (
+        _same_player_identity(predicted_a, official_b, allow_tdi_initials=allow_tdi_initials)
+        and _same_player_identity(predicted_b, official_a, allow_tdi_initials=allow_tdi_initials)
     )
     return direct or reverse
 
@@ -742,10 +751,12 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
         # The date + tour + unique two-player pair remain the hard constraints;
         # tournament labels are not reliable enough to veto an otherwise exact
         # player-pair match (feed labels often differ from TDI event labels).
-        allow_surname_fallback = result.get("tour") != "WTA"
+        allow_tdi_initials = (
+            str(result.get("source") or "").upper() == "TDI"
+            or str(result.get("source_match_id") or "").startswith("TDI:")
+        )
         if _same_player_pair(
-            prediction, result,
-            allow_surname_fallback=allow_surname_fallback,
+            prediction, result, allow_tdi_initials=allow_tdi_initials
         ):
             (tns_candidates if is_tns else tdi_candidates).append(result)
     return tdi_candidates if tdi_candidates else tns_candidates
@@ -758,13 +769,29 @@ def _oriented_result(prediction: dict, result: dict) -> dict:
     official source orders the players B/A, both winner_side and set_score
     (and the score string) must be flipped together.
     """
+    allow_tdi_initials = (
+        str(result.get("source") or "").upper() == "TDI"
+        or str(result.get("source_match_id") or "").startswith("TDI:")
+    )
     direct = (
-        _same_player_identity(prediction["player_a"], result["player_a"])
-        and _same_player_identity(prediction["player_b"], result["player_b"])
+        _same_player_identity(
+            prediction["player_a"], result["player_a"],
+            allow_tdi_initials=allow_tdi_initials,
+        )
+        and _same_player_identity(
+            prediction["player_b"], result["player_b"],
+            allow_tdi_initials=allow_tdi_initials,
+        )
     )
     reverse = (
-        _same_player_identity(prediction["player_a"], result["player_b"])
-        and _same_player_identity(prediction["player_b"], result["player_a"])
+        _same_player_identity(
+            prediction["player_a"], result["player_b"],
+            allow_tdi_initials=allow_tdi_initials,
+        )
+        and _same_player_identity(
+            prediction["player_b"], result["player_a"],
+            allow_tdi_initials=allow_tdi_initials,
+        )
     )
     if direct == reverse:
         return {
