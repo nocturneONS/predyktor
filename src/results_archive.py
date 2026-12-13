@@ -24,11 +24,15 @@ def _normalize(value: object) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", raw).split())
 
 
-def _same_person(left: object, right: object) -> bool:
-    """Delegate winner identity checks to the shared strict matcher."""
+def _same_person(
+    left: object, right: object, *, allow_tdi_initials: bool = False
+) -> bool:
+    """Delegate winner identity checks to the shared source-aware matcher."""
     from src.settlement import _same_player_identity
 
-    return _same_player_identity(left, right)
+    return _same_player_identity(
+        left, right, allow_tdi_initials=allow_tdi_initials
+    )
 
 
 
@@ -127,9 +131,17 @@ def load_official_results(
                         result_type = "retirement"
                     elif result_type in {"wo", "w.o.", "walk-over"}:
                         result_type = "walkover"
+                    provider = str(row.get("source_provider") or "").strip().upper()
+                    if not provider:
+                        provider = "WTA" if tour == "WTA" else "TDI"
+                    allow_tdi_initials = provider == "TDI"
                     winner = str(row.get("winner") or "").strip()
-                    winner_a = _same_person(winner, player_a)
-                    winner_b = _same_person(winner, player_b)
+                    winner_a = _same_person(
+                        winner, player_a, allow_tdi_initials=allow_tdi_initials
+                    )
+                    winner_b = _same_person(
+                        winner, player_b, allow_tdi_initials=allow_tdi_initials
+                    )
                     winner_side = "A" if winner_a and not winner_b else "B" if winner_b and not winner_a else None
 
                     sets_a = _int_or_none(row.get("sets_a"))
@@ -160,9 +172,6 @@ def load_official_results(
                         # Do not publish a result that cannot identify its winner.
                         continue
 
-                    provider = str(row.get("source_provider") or "").strip().upper()
-                    if not provider:
-                        provider = "WTA" if tour == "WTA" else "TDI"
                     source_id = str(row.get("source_match_id") or "").strip()
                     if not source_id:
                         source_id = "CSV:" + ":".join((
@@ -223,9 +232,19 @@ def load_mto_alerts(
                     player_a = str(row.get("player_a") or "").strip()
                     player_b = str(row.get("player_b") or "").strip()
                     winner = str(row.get("winner") or "").strip()
-                    if _same_person(winner, player_a) and not _same_person(winner, player_b):
+                    allow_tdi_initials = (
+                        str(row.get("source_provider") or "").strip().upper() == "TDI"
+                        or "tdi" in folder.casefold()
+                    )
+                    if (
+                        _same_person(winner, player_a, allow_tdi_initials=allow_tdi_initials)
+                        and not _same_person(winner, player_b, allow_tdi_initials=allow_tdi_initials)
+                    ):
                         winner_name, loser_name = player_a, player_b
-                    elif _same_person(winner, player_b) and not _same_person(winner, player_a):
+                    elif (
+                        _same_person(winner, player_b, allow_tdi_initials=allow_tdi_initials)
+                        and not _same_person(winner, player_a, allow_tdi_initials=allow_tdi_initials)
+                    ):
                         winner_name, loser_name = player_b, player_a
                     else:
                         continue
