@@ -211,13 +211,28 @@ export async function resolveCanonicalEventByParticipantNames(
          FROM tennis_event_provider_ids p
          JOIN tennis_events e ON e.id=p.event_id
         WHERE p.provider<>$1
-          AND (
-            p.raw_payload->>'sid'=ANY($2::text[])
-            OR p.raw_payload->>'betradar_id'=ANY($2::text[])
-            OR p.raw_payload->>'remoteId'=ANY($2::text[])
-            OR p.raw_payload->>'remote_id'=ANY($2::text[])
-            OR p.raw_payload->>'sportradarId'=ANY($2::text[])
-            OR COALESCE(p.raw_payload->'sportradarIds','[]'::jsonb) ?| $2::text[]
+          AND EXISTS (
+            SELECT 1
+            FROM (VALUES
+              (p.raw_payload),(p.raw_payload->'raw'),(p.raw_payload->'event'),
+              (p.raw_payload->'fixture'),(p.raw_payload->'sourcePayload')
+            ) AS roots(payload)
+            WHERE jsonb_typeof(roots.payload)='object'
+              AND (
+                roots.payload->>'sid'=ANY($2::text[])
+                OR roots.payload->>'betradar_id'=ANY($2::text[])
+                OR roots.payload->>'remoteId'=ANY($2::text[])
+                OR roots.payload->>'remote_id'=ANY($2::text[])
+                OR roots.payload->>'sportradarId'=ANY($2::text[])
+                OR EXISTS (
+                  SELECT 1
+                  FROM jsonb_array_elements_text(
+                    CASE WHEN jsonb_typeof(roots.payload->'sportradarIds')='array'
+                         THEN roots.payload->'sportradarIds' ELSE '[]'::jsonb END
+                  ) AS ids(value)
+                  WHERE ids.value=ANY($2::text[])
+                )
+              )
           )
         GROUP BY e.id,e.player_a_id,e.player_b_id,e.status`,
       [input.provider, externalEventIds],
@@ -527,13 +542,28 @@ export async function resolveCanonicalEventByExternalId(
        FROM tennis_event_provider_ids p
        JOIN tennis_events e ON e.id=p.event_id
       WHERE p.provider<>$1
-        AND (
-          p.raw_payload->>'sid'=$2
-          OR p.raw_payload->>'betradar_id'=$2
-          OR p.raw_payload->>'remoteId'=$2
-          OR p.raw_payload->>'remote_id'=$2
-          OR p.raw_payload->>'sportradarId'=$2
-          OR COALESCE(p.raw_payload->'sportradarIds','[]'::jsonb) ? $2
+        AND EXISTS (
+          SELECT 1
+          FROM (VALUES
+            (p.raw_payload),(p.raw_payload->'raw'),(p.raw_payload->'event'),
+            (p.raw_payload->'fixture'),(p.raw_payload->'sourcePayload')
+          ) AS roots(payload)
+          WHERE jsonb_typeof(roots.payload)='object'
+            AND (
+              roots.payload->>'sid'=$2
+              OR roots.payload->>'betradar_id'=$2
+              OR roots.payload->>'remoteId'=$2
+              OR roots.payload->>'remote_id'=$2
+              OR roots.payload->>'sportradarId'=$2
+              OR EXISTS (
+                SELECT 1
+                FROM jsonb_array_elements_text(
+                  CASE WHEN jsonb_typeof(roots.payload->'sportradarIds')='array'
+                       THEN roots.payload->'sportradarIds' ELSE '[]'::jsonb END
+                ) AS ids(value)
+                WHERE ids.value=$2
+              )
+            )
         )
       GROUP BY e.id,e.player_a_id,e.player_b_id`,
     [input.provider, externalEventId],
