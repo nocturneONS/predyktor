@@ -22,6 +22,7 @@ DECLARE
   v_status text;
   v_survivor_mappings jsonb;
   v_duplicate_mappings jsonb;
+  v_dependencies_before jsonb;
   v_audit_id bigint;
   v_match_label text;
 BEGIN
@@ -99,15 +100,33 @@ BEGIN
     AND s.external_id IS NOT NULL;
 
   IF v_shared_external_id IS NOT NULL THEN
-    SELECT COUNT(DISTINCT p.event_id)
+    WITH external_ids AS (
+      SELECT p.event_id,NULLIF(BTRIM(p.raw_payload->>'sid'),'') AS external_id
+      FROM public.tennis_event_provider_ids p
+      UNION ALL
+      SELECT p.event_id,NULLIF(BTRIM(p.raw_payload->>'betradar_id'),'')
+      FROM public.tennis_event_provider_ids p
+      UNION ALL
+      SELECT p.event_id,NULLIF(BTRIM(p.raw_payload->>'remoteId'),'')
+      FROM public.tennis_event_provider_ids p
+      UNION ALL
+      SELECT p.event_id,NULLIF(BTRIM(p.raw_payload->>'remote_id'),'')
+      FROM public.tennis_event_provider_ids p
+      UNION ALL
+      SELECT p.event_id,NULLIF(BTRIM(p.raw_payload->>'sportradarId'),'')
+      FROM public.tennis_event_provider_ids p
+      UNION ALL
+      SELECT p.event_id,NULLIF(BTRIM(x.value),'')
+      FROM public.tennis_event_provider_ids p
+      CROSS JOIN LATERAL jsonb_array_elements_text(
+        CASE WHEN jsonb_typeof(p.raw_payload->'sportradarIds')='array'
+             THEN p.raw_payload->'sportradarIds' ELSE '[]'::jsonb END
+      ) AS x(value)
+    )
+    SELECT COUNT(DISTINCT event_id)
       INTO v_shared_event_count
-    FROM public.tennis_event_provider_ids p
-    WHERE p.raw_payload->>'sid'=v_shared_external_id
-       OR p.raw_payload->>'betradar_id'=v_shared_external_id
-       OR p.raw_payload->>'remoteId'=v_shared_external_id
-       OR p.raw_payload->>'remote_id'=v_shared_external_id
-       OR p.raw_payload->>'sportradarId'=v_shared_external_id
-       OR COALESCE(p.raw_payload->'sportradarIds','[]'::jsonb) ? v_shared_external_id;
+    FROM external_ids
+    WHERE external_id=v_shared_external_id;
 
     IF v_shared_event_count<>2 THEN
       RAISE EXCEPTION 'shared_external_id_is_not_unique_across_exactly_two_events';
@@ -190,6 +209,43 @@ BEGIN
   FROM public.tennis_event_provider_ids m
   WHERE m.event_id=p_duplicate_event_id;
 
+  SELECT jsonb_build_object(
+    'survivor_ml_v2_predictions',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY p.id),'[]'::jsonb)
+      FROM public.ml_v2_predictions p WHERE p.event_id=p_survivor_event_id
+    ),
+    'duplicate_ml_v2_predictions',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY p.id),'[]'::jsonb)
+      FROM public.ml_v2_predictions p WHERE p.event_id=p_duplicate_event_id
+    ),
+    'survivor_coupon_legs',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.id),'[]'::jsonb)
+      FROM app_private.user_coupon_legs l WHERE l.event_id=p_survivor_event_id
+    ),
+    'duplicate_coupon_legs',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.id),'[]'::jsonb)
+      FROM app_private.user_coupon_legs l WHERE l.event_id=p_duplicate_event_id
+    ),
+    'survivor_archive_reviews',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+      FROM public.prediction_archive_identity_reviews r WHERE r.event_id=p_survivor_event_id
+    ),
+    'duplicate_archive_reviews',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+      FROM public.prediction_archive_identity_reviews r WHERE r.event_id=p_duplicate_event_id
+    ),
+    'survivor_admin_reviews',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+      FROM public.admin_event_match_reviews r
+      WHERE r.decision_event_id=p_survivor_event_id OR r.candidate_event_ids ? p_survivor_event_id::text
+    ),
+    'duplicate_admin_reviews',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+      FROM public.admin_event_match_reviews r
+      WHERE r.decision_event_id=p_duplicate_event_id OR r.candidate_event_ids ? p_duplicate_event_id::text
+    )
+  ) INTO v_dependencies_before;
+
   SELECT concat_ws(' vs ',pa.display_name,pb.display_name)
     INTO v_match_label
   FROM public.tennis_players pa,public.tennis_players pb
@@ -205,7 +261,8 @@ BEGIN
     jsonb_build_object(
       'survivor',v_survivor_mappings,
       'duplicate',v_duplicate_mappings,
-      'shared_external_id',v_shared_external_id
+      'shared_external_id',v_shared_external_id,
+      'dependencies_before',v_dependencies_before
     )
   )
   RETURNING id INTO v_audit_id;
