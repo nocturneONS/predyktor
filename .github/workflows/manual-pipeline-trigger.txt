@@ -6,3 +6,4 @@ Manual production pipeline rerun after PR #194 merge; re-settle 2026-12-11 using
 Manual production pipeline rerun after PR #195 merge; rerun official settlement and refresh dashboard export before ML v1/v2 monitoring. Trigger: post-merge verification.
 Manual production pipeline rerun after PR #196 merge; verify official settlements, refresh dashboard export and trigger ML v1/v2 monitoring with canonical schedule validation. Trigger: 2026-12-13T09:30:00Z.
 Manual production pipeline rerun after PR #197 merge; refresh TDI annual results and retry all open 2026-12-12 official settlements using unique player identity matching. Trigger: 2026-12-13T09:50:41.998Z.
+Manual production pipeline rerun after PR #199 and #200 merges; re-fetch TDI results for 2026-12-12/13, settle open official results including Next Gen format, and refresh dashboard export. Trigger: 2026-12-13T11:05:00Z.
