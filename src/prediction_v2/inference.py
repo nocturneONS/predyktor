@@ -13,7 +13,11 @@ from typing import Any
 from src.prediction_v2.features import build_features, parse_date
 from collections import defaultdict
 
-from src.prediction_v2.identity import load_neon_identity_index, merge_identity_indexes
+from src.prediction_v2.identity import (
+    load_neon_cold_start_identity_index,
+    load_neon_identity_index,
+    merge_identity_indexes,
+)
 from src.prediction_v2.normalize import load_aliases, norm_name, normalize_all, resolve
 from src.prediction_v2.odds import build_prematch_market_snapshots
 
@@ -277,8 +281,10 @@ def event_a_probability(model_a_probability: float, model_a_is_event_a: bool) ->
     return float(model_a_probability if model_a_is_event_a else 1.0 - model_a_probability)
 
 
-def resolve_event_archive_id(provider_id: object, player_name: str, index: dict,
-                             aliases: dict) -> tuple[str | None, str]:
+def resolve_event_archive_id(
+    provider_id: object, player_name: str, index: dict, aliases: dict,
+    cold_start_index: dict | None = None,
+) -> tuple[str | None, str]:
     """Trust a tour-scoped canonical archive ID before considering display names.
 
     Provider/archive IDs are the identity key. Names are a fallback for records
@@ -290,7 +296,15 @@ def resolve_event_archive_id(provider_id: object, player_name: str, index: dict,
         if direct in known_ids:
             return direct, "provider_id"
     resolved, method = resolve(player_name, index, aliases)
-    return (resolved, method) if resolved else (None, method)
+    if resolved:
+        return resolved, method
+    # ITF identity is a last-resort cold-start path only. Never bypass an
+    # ambiguous/conflicting archive match with an external ID.
+    if method == "unmapped_name" and cold_start_index:
+        cold_id, _ = resolve(player_name, cold_start_index, {})
+        if cold_id:
+            return cold_id, "itf_cold_start"
+    return None, method
 
 
 def _calendar_edition_matches(event: dict, prefix: str) -> bool:
@@ -492,6 +506,12 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         tour: merge_identity_indexes(dict(local_indexes[tour]), load_neon_identity_index(connection, tour))
         for tour in ("ATP", "WTA")
     }
+    # Official ITF profile IDs are an isolated fallback for players with no
+    # archive-backed history. They cannot overwrite or resolve archive conflicts.
+    cold_start_indexes = {
+        tour: load_neon_cold_start_identity_index(connection, tour)
+        for tour in ("ATP", "WTA")
+    }
 
     event_by_id, upcoming, skipped = {}, [], []
     for event in events:
@@ -505,10 +525,12 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         archive_a, method_a = resolve_event_archive_id(
             event.get("player_a_archive_id"), event.get("player_a_name"),
             identity_indexes[tour_for_identity], aliases,
+            cold_start_indexes[tour_for_identity],
         )
         archive_b, method_b = resolve_event_archive_id(
             event.get("player_b_archive_id"), event.get("player_b_name"),
             identity_indexes[tour_for_identity], aliases,
+            cold_start_indexes[tour_for_identity],
         )
         if not archive_a or not archive_b or str(archive_a) == str(archive_b):
             skipped.append({
@@ -652,6 +674,13 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         "skipped_events": len(skipped), "history_rows": len(historical),
         "feature_report": feature_report, "read_only": True, "database_writes": 0,
         "identity_policy": "trusted predyktor_archive provider ID or exact normalized/full-token archive-name match with unique identity; no fuzzy/initial matching",
+        "cold_start_identity_policy": "verified official ITF profile ID may resolve only an otherwise-unmapped name; it receives a separate itf:<id> identity with zero assumed archive history; ambiguous archive identities remain skipped",
+        "cold_start_predictions": sum(
+            1 for row in predictions
+            if "itf_cold_start" in (
+                str(row.get("feature_snapshot") or "")
+            )
+        ),
         "surface_policy": "combine explicit canonical/provider surface with a unique same-week calendar city/name match; legacy provider-alias mappings require approved status plus matching edition date and tournament/city; conflicts remain missing; historical exact-name fallback is last resort",
         "calendar_surface_predictions": sum(
             1 for event in event_by_id.values()
