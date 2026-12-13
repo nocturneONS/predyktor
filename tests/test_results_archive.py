@@ -309,14 +309,20 @@ class ResultsArchiveTests(unittest.TestCase):
         results = [{
             "tour": "CHALLENGER", "match_date": date(2026, 12, 9),
             "player_a": "Ben Jones", "player_b": "Alex Smith",
-            "winner_side": "A", "result_type": "regular", "source_status": "final",
+            "winner_side": "A", "winner_name": "Ben Jones",
+            "score_raw": "6-4 6-4", "set_score_a": 2, "set_score_b": 0,
+            "result_type": "regular", "source_status": "final", "source": "TDI",
+            "source_match_id": "official-1",
             "tournament": "Nonthaburi Challenger", "tournament_slug": "nonthaburi",
         }]
         result = mark_finished_events_from_archive(conn, results)
         self.assertEqual(result["marked_finished"], 1)
+        self.assertEqual(result["results_attached"], 1)
         update_sql = conn.queries[1].casefold()
         self.assertIn("set status='finished'", update_sql)
-        self.assertNotIn("metadata", update_sql)
+        self.assertIn("metadata=jsonb_set", update_sql)
+        self.assertIn("result_review", update_sql)
+        self.assertIn("official-1", conn.params[1][0])
         self.assertEqual(conn.commits, 1)
 
     def test_mark_finished_skips_database_when_archive_is_empty(self):
@@ -326,7 +332,7 @@ class ResultsArchiveTests(unittest.TestCase):
                 raise AssertionError("empty archive must not query Neon")
         self.assertEqual(
             mark_finished_events_from_archive(Connection(), []),
-            {"checked": 0, "marked_finished": 0, "ambiguous": 0},
+            {"checked": 0, "marked_finished": 0, "results_attached": 0, "ambiguous": 0},
         )
 
 
