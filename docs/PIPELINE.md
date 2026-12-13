@@ -39,18 +39,14 @@ Oba outcome'y muszą być zatwierdzone, dostępne i mieć zapisany pierwszy snap
 
 ## Tożsamość zawodników i meczów w Odds ingestion
 
-- STS jest pierwszym dostawcą w każdym cyklu orkiestratora. Jego pełne nazwy zawodników tworzą/aktualizują kanoniczne rekordy `tennis_players` i nazwy referencyjne meczów w `tennis_events`.
-- Dostawcy są wykonywani sekwencyjnie: STS → eFortuna → LVBet → Superbet → BETFAN → Betclic. Następny provider startuje dopiero po zakończeniu poprzedniego Workera.
-- Dopasowanie meczu wymaga tej samej daty kalendarzowej w strefie `Europe/Warsaw` oraz co najmniej jednej wspólnej pełnej frazy w nazwie każdego z dwóch zawodników.
-- Fraza musi być pełnym słowem zawierającym co najmniej dwie litery; słowo zakończone kropką traktujemy jako skrót i odrzucamy (np. `C.`, `H.`, `Alc.`). Wielkość liter, diakrytyki i interpunkcja separatorów są normalizowane.
-- Myślnik wewnątrz podwójnego nazwiska jest dozwolony: `Moutet-Carreno` może odpowiadać `Moutet Carreno`.
-- Kolejność zawodników nie ma znaczenia. Obie nazwy muszą niezależnie pasować do dwóch różnych zawodników tego samego meczu.
-- Nie wymagamy zgodności godziny rozpoczęcia ani nazwy turnieju. Te pola nie są kryteriami tożsamości meczu.
-- Dopasowanie musi wskazać dokładnie jeden kanoniczny mecz. Brak wyniku lub więcej niż jeden kandydat oznacza pominięcie danego fixture i zapis diagnostyczny; nie może zatrzymać ingestu pozostałych poprawnych meczów tego bukmachera.
-- Dopasowanie nie tworzy globalnych aliasów z krótkich nazw dostawcy. Potwierdzone powiązanie bukmachera zapisujemy w `tennis_event_provider_ids`; nazwy źródłowe pozostają w danych dostawcy.
-- STS jest źródłem referencyjnym tylko dla katalogu kursowego. Nie zmieniamy identyfikatorów UUID ani historycznych powiązań bez kontrolowanej migracji.
-- Challenger używa uniwersum zawodników ATP i modelu ATP; WTA 125 używa modelu WTA.
-
+- `tennis_players` jest jedynym kanonicznym rejestrem zawodników. Wspólny resolver `workers/shared/player-identity.ts` oraz Pythonowy `src/player_registry.py` preferują dokładne nazwy i potwierdzone aliasy; dopasowanie pełnych tokenów jest niezależne od kolejności. Skrócone imię może zostać użyte tylko wtedy, gdy inicjał jednoznacznie pasuje do brakującego pełnego tokenu. Samo nazwisko, niezgodny inicjał ani niejednoznaczny alias nie wystarczają.
+- Orkiestrator uruchamia dostawców sekwencyjnie. STS jest pierwszym źródłem seedującym kanoniczny katalog wydarzeń; pozostałe adaptery nie tworzą własnych kanonicznych zawodników ani wydarzeń. Wszystkie sześć adapterów (STS, eFortuna, Betclic, BETFAN, LVBet, Superbet) korzysta ze wspólnej logiki dopasowania wydarzeń w `workers/shared/canonical-event-db.ts`.
+- Pierwszym kluczem łączenia wydarzeń jest wspólny identyfikator Sportradar/Betradar odczytany z payloadów dostawców. Automatyczne powiązanie jest możliwe tylko wtedy, gdy identyfikator wskazuje dokładnie jeden kanoniczny event. Kolizja lub kilka kanonicznych rekordów trafia do kolejki przeglądu; system nie scala ich automatycznie na podstawie podobieństwa nazw.
+- Jeśli wspólnego identyfikatora zewnętrznego nie ma, fallback wymaga dopasowania obu zawodników do tej samej kanonicznej pary (kolejność A/B nie ma znaczenia), tej samej daty kalendarzowej `Europe/Warsaw` oraz dokładnie jednego wydarzenia potwierdzonego przez innego dostawcę. Obecna implementacja celowo nie używa godziny rozpoczęcia ani nazwy turnieju jako klucza tożsamości. Jeżeli tego samego dnia istnieje więcej niż jeden kandydat, wynik jest niejednoznaczny i nie zapisujemy mapowania.
+- Ręczna decyzja administratora jest trwała dla konkretnego ID wydarzenia dostawcy, ale jest ponownie używana tylko wtedy, gdy payload nadal zawiera tę samą parę uczestników i tę samą datę warszawską. Zmieniony payload ponownie otwiera przegląd.
+- Nierozpoznany fixture nie zapisuje mapowania wydarzenia, rynków ani kursów. Nie wolno tworzyć aliasu globalnego z samego skrótu lub inicjału. Po potwierdzeniu brakującej tożsamości kolejny ingest może bezpiecznie ponowić dopasowanie.
+- Pipeline predykcyjny odczytuje wyłącznie kanoniczne `tennis_events` i ich UUID zawodników. Most do archiwów ATP/WTA używa potwierdzonych aliasów i archiwalnych ID, z kontrolą unikalności; brak lub konflikt ID archiwalnego blokuje predykcję zamiast zgadywać po podobieństwie.
+- Wybór strony A/B w rynkach bukmacherskich korzysta z kanonicznych ID uczestników, gdy są dostępne, albo z pełnych, zgodnych tokenów nazw. Rozliczanie wyników oficjalnych używa tej samej ścisłej reguły nazw i zgodnych inicjałów; samo wspólne nazwisko nie może rozliczyć predykcji.
 ## Główny pipeline
 
 1. Odświeżenie bieżących archiwów CSV TennisMyLife (ATP, WTA, Challenger, ATP Quali).
