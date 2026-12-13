@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import hashlib
 import logging
 import os
 import re
@@ -147,6 +148,96 @@ def _safe_json(value: Any) -> Any:
     if isinstance(value, set):
         return sorted(value)
     return str(value)
+
+
+def archive_manifest_fingerprint(players: dict[str, dict]) -> str:
+    """Stable fingerprint: checkpoints are reusable only for the same archive input."""
+    manifest = []
+    for archive_key, item in sorted(players.items()):
+        manifest.append({
+            "archive_key": archive_key,
+            "tour": item.get("tour"),
+            "archive_player_id": item.get("archive_player_id"),
+            "name": item.get("name"),
+            "country_code": item.get("country_code"),
+            "handedness": item.get("handedness"),
+            "height_cm": item.get("height_cm"),
+            "sources": sorted(item.get("sources") or []),
+            "normalized_names": sorted(item.get("normalized_names") or []),
+        })
+    payload = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def ensure_backfill_checkpoint_table(conn) -> None:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS tennis_player_registry_backfill_checkpoints (
+            job_key text PRIMARY KEY,
+            archive_fingerprint text NOT NULL,
+            next_index integer NOT NULL DEFAULT 0,
+            total_records integer NOT NULL,
+            registered_count integer NOT NULL DEFAULT 0,
+            updated_at timestamptz NOT NULL DEFAULT now()
+        )
+    """)
+    conn.commit()
+
+
+def load_backfill_checkpoint(conn, fingerprint: str, total_records: int) -> tuple[int, int]:
+    job_key = "archive-player-registry-v1"
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT archive_fingerprint, next_index, registered_count
+            FROM tennis_player_registry_backfill_checkpoints
+            WHERE job_key=%s
+        """, (job_key,))
+        row = cur.fetchone()
+        if row and row["archive_fingerprint"] == fingerprint and row["total_records"] if False else False:
+            pass
+    # Fetch total_records separately to keep compatibility with older checkpoint rows.
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT archive_fingerprint, next_index, registered_count, total_records
+            FROM tennis_player_registry_backfill_checkpoints
+            WHERE job_key=%s
+        """, (job_key,))
+        row = cur.fetchone()
+        if row and row["archive_fingerprint"] == fingerprint and int(row["total_records"]) == total_records:
+            next_index = max(0, min(int(row["next_index"]), total_records))
+            registered_count = max(0, int(row["registered_count"]))
+            LOG.info("Resuming backfill from checkpoint %d/%d (previously registered=%d)",
+                     next_index, total_records, registered_count)
+            return next_index, registered_count
+        if row:
+            LOG.warning("Archive manifest changed; resetting checkpoint to 0/%d", total_records)
+        cur.execute("""
+            INSERT INTO tennis_player_registry_backfill_checkpoints
+                (job_key, archive_fingerprint, next_index, total_records, registered_count, updated_at)
+            VALUES (%s, %s, 0, %s, 0, now())
+            ON CONFLICT (job_key) DO UPDATE SET
+                archive_fingerprint=EXCLUDED.archive_fingerprint,
+                next_index=0,
+                total_records=EXCLUDED.total_records,
+                registered_count=0,
+                updated_at=now()
+        """, (job_key, fingerprint, total_records))
+    conn.commit()
+    return 0, 0
+
+
+def save_backfill_checkpoint(conn, fingerprint: str, next_index: int,
+                             total_records: int, registered_count: int) -> None:
+    conn.execute("""
+        INSERT INTO tennis_player_registry_backfill_checkpoints
+            (job_key, archive_fingerprint, next_index, total_records, registered_count, updated_at)
+        VALUES ('archive-player-registry-v1', %s, %s, %s, %s, now())
+        ON CONFLICT (job_key) DO UPDATE SET
+            archive_fingerprint=EXCLUDED.archive_fingerprint,
+            next_index=EXCLUDED.next_index,
+            total_records=EXCLUDED.total_records,
+            registered_count=EXCLUDED.registered_count,
+            updated_at=now()
+    """, (fingerprint, next_index, total_records, registered_count))
 
 
 def load_registry_snapshot(conn) -> dict:
@@ -926,14 +1017,20 @@ def main() -> int:
     if not 1 <= batch_size <= 500:
         raise ValueError("PLAYER_REGISTRY_BATCH_SIZE must be between 1 and 500")
 
-    created_or_updated = 0
+    fingerprint = archive_manifest_fingerprint(players)
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
-        # Fail visibly instead of waiting indefinitely on a contended lock/query.
+        # Bound lock/query waits; each committed batch and its checkpoint are atomic.
         conn.execute("SET lock_timeout = '30s'")
         conn.execute("SET statement_timeout = '120s'")
         conn.commit()
+        ensure_backfill_checkpoint_table(conn)
+        start_index, registered_total = load_backfill_checkpoint(
+            conn, fingerprint, len(players)
+        )
         with conn.cursor() as cur:
             for index, (source_id, item) in enumerate(players.items(), 1):
+                if index <= start_index:
+                    continue
                 player_id = upsert_player(
                     cur, item["name"], provider=f"predyktor_archive:{item['tour']}",
                     provider_player_id=item.get("archive_player_id", source_id), provider_name=item["name"],
@@ -950,18 +1047,22 @@ def main() -> int:
                         (item["country_code"], item["handedness"],
                          item["height_cm"], player_id),
                     )
-                    created_or_updated += 1
+                    registered_total += 1
 
-                if index % batch_size == 0:
+                if index % batch_size == 0 or index == len(players):
+                    save_backfill_checkpoint(
+                        conn, fingerprint, index, len(players), registered_total
+                    )
                     conn.commit()
                     LOG.info(
-                        "Backfill progress: %d/%d archive players scanned; %d registered; batch committed",
-                        index, len(players), created_or_updated,
+                        "Backfill progress: %d/%d archive players scanned; %d registered; checkpoint committed",
+                        index, len(players), registered_total,
                     )
-        conn.commit()
-    print({"archive_players": len(players), "registered": created_or_updated,
-           "batch_size": batch_size})
-    print({"archive_players": len(players), "registered": created_or_updated})
+        if start_index == len(players):
+            LOG.info("Backfill already complete for this archive manifest; no records to process")
+    print({"archive_players": len(players), "registered_total": registered_total,
+           "resumed_from": start_index, "batch_size": batch_size,
+           "archive_fingerprint": fingerprint})
     return 0
 
 
