@@ -103,7 +103,7 @@ describe("canonical event database resolver", () => {
     }
   });
 
-  it("ignores initials when both participants share a complete name phrase", async () => {
+  it("rejects incompatible initials even when surnames overlap", async () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
@@ -122,7 +122,7 @@ describe("canonical event database resolver", () => {
       tournamentName: "Copenhagen Challenger",
       competitionLabel: "ATP Challenger",
     });
-    expect(result).toMatchObject({ eventId: "wrong-initial-event", playerIds: ["player-a", "player-b"] });
+    expect(result).toBeNull();
   });
 
   it("relinks a provider-only abbreviated fixture on the same local date even when clock times differ by more than four hours", async () => {
