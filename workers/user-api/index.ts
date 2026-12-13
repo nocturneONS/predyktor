@@ -307,8 +307,26 @@ export default {
             FROM predictions
           )
           SELECT
-            (SELECT COUNT(*) FROM tennis_player_identity_review WHERE status = 'pending')::int AS pending_identity_reviews,
-            (SELECT COUNT(*) FROM admin_event_match_reviews WHERE status = 'pending')::int AS pending_event_match_reviews,
+            (SELECT COUNT(*) FROM tennis_player_identity_review r
+              WHERE r.status='pending'
+                AND COALESCE(NULLIF(r.source_context->'fixture'->>'scheduled_at','')::timestamptz,r.created_at)
+                    >= now()-interval '1 day'
+                AND COALESCE(NULLIF(r.source_context->'fixture'->>'scheduled_at','')::timestamptz,r.created_at)
+                    < now()+interval '3 days')::int AS pending_identity_reviews,
+            (SELECT COUNT(*) FROM tennis_player_identity_review r
+              WHERE r.status='pending'
+                AND COALESCE(NULLIF(r.source_context->'fixture'->>'scheduled_at','')::timestamptz,r.created_at)
+                    < now()-interval '1 day')::int AS historical_identity_reviews,
+            (SELECT COUNT(*) FROM admin_event_match_reviews r
+              WHERE r.status='pending'
+                AND COALESCE(NULLIF(r.observed_fixture->>'scheduled_at','')::timestamptz,r.created_at)
+                    >= now()-interval '1 day'
+                AND COALESCE(NULLIF(r.observed_fixture->>'scheduled_at','')::timestamptz,r.created_at)
+                    < now()+interval '3 days')::int AS pending_event_match_reviews,
+            (SELECT COUNT(*) FROM admin_event_match_reviews r
+              WHERE r.status='pending'
+                AND COALESCE(NULLIF(r.observed_fixture->>'scheduled_at','')::timestamptz,r.created_at)
+                    < now()-interval '1 day')::int AS historical_event_match_reviews,
             (SELECT COUNT(*) FROM betfan_alias_review WHERE status = 'pending')::int AS pending_betfan_aliases,
             (SELECT n FROM duplicate_groups)::int AS same_day_duplicate_groups,
             (SELECT n FROM cross_day_pairs)::int AS cross_day_candidate_pairs,
@@ -316,7 +334,15 @@ export default {
             (SELECT unsettled FROM prediction_stats)::int AS unsettled_predictions,
             (SELECT model_correct FROM prediction_stats)::int AS model_correct,
             (SELECT model_wrong FROM prediction_stats)::int AS model_wrong,
-            (SELECT COUNT(*) FROM prediction_archive_identity_reviews WHERE status='pending')::int AS pending_archive_identity_reviews
+            (SELECT COUNT(*) FROM prediction_archive_identity_reviews r
+              JOIN tennis_events e ON e.id=r.event_id
+              WHERE r.status='pending'
+                AND e.scheduled_at >= now()-interval '1 day'
+                AND e.scheduled_at < now()+interval '3 days')::int AS pending_archive_identity_reviews,
+            (SELECT COUNT(*) FROM prediction_archive_identity_reviews r
+              JOIN tennis_events e ON e.id=r.event_id
+              WHERE r.status='pending'
+                AND e.scheduled_at < now()-interval '1 day')::int AS historical_archive_identity_reviews
         `;
         return json(request, env, { overview: rows[0] });
       }
