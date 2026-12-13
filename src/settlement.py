@@ -749,10 +749,12 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
 
 
 def _oriented_result(prediction: dict, result: dict) -> dict:
-    # Use the same identity matcher as find_match_candidates. Provider results
-    # often abbreviate first names (e.g. "Y.Demin") while predictions store
-    # full names ("Demin Yaroslav"). A stricter second comparison used to
-    # reject those already-verified pairs and leave the winner unresolved.
+    """Orient every participant-relative result field to prediction A/B.
+
+    Candidate matching and orientation must agree. In particular, when the
+    official source orders the players B/A, both winner_side and set_score
+    (and the score string) must be flipped together.
+    """
     direct = (
         _same_player_identity(prediction["player_a"], result["player_a"])
         and _same_player_identity(prediction["player_b"], result["player_b"])
@@ -761,15 +763,73 @@ def _oriented_result(prediction: dict, result: dict) -> dict:
         _same_player_identity(prediction["player_a"], result["player_b"])
         and _same_player_identity(prediction["player_b"], result["player_a"])
     )
-    winner_side = result.get("winner_side")
-    # If abbreviated names overlap both sides, fail closed instead of assigning
-    # a winner to a potentially incorrect participant.
     if direct == reverse:
-        winner_side = None
-    elif reverse and winner_side in ("A", "B"):
-        winner_side = "B" if winner_side == "A" else "A"
-    winner_name = prediction["player_a"] if winner_side == "A" else prediction["player_b"] if winner_side == "B" else None
-    return {**result, "winner_side": winner_side, "winner_name": winner_name}
+        return {
+            **result, "winner_side": None, "winner_name": None,
+            "_orientation_valid": False,
+        }
+
+    winner_side = result.get("winner_side")
+    score_a, score_b = result.get("set_score_a"), result.get("set_score_b")
+    score_raw = result.get("score_raw")
+    if reverse:
+        if winner_side in ("A", "B"):
+            winner_side = "B" if winner_side == "A" else "A"
+        score_a, score_b = score_b, score_a
+        score_raw = _reverse_score_orientation(score_raw)
+
+    # A regular official result must tell the same story in the winner field
+    # and the set totals; otherwise never persist it as settled.
+    if result.get("result_type") == "regular":
+        if winner_side not in ("A", "B"):
+            return {
+                **result, "winner_side": None, "winner_name": None,
+                "_orientation_valid": False,
+            }
+        # If both set totals are available, they must agree with the official
+        # winner. Missing totals are left to the match-format completeness
+        # check in _apply_official_result, not used to erase an otherwise
+        # unambiguous player identity and winner mapping.
+        if score_a is not None and score_b is not None:
+            score_winner = "A" if score_a > score_b else "B" if score_b > score_a else None
+            if score_winner != winner_side:
+                return {
+                    **result, "winner_side": None, "winner_name": None,
+                    "_orientation_valid": False,
+                }
+
+    winner_name = (
+        prediction["player_a"] if winner_side == "A"
+        else prediction["player_b"] if winner_side == "B"
+        else None
+    )
+    return {
+        **result,
+        "winner_side": winner_side,
+        "winner_name": winner_name,
+        "set_score_a": score_a,
+        "set_score_b": score_b,
+        "score_raw": score_raw,
+        "_orientation_valid": True,
+    }
+
+
+def _reverse_score_orientation(score: object) -> str | None:
+    raw = str(score or "").strip()
+    if not raw:
+        return None
+
+    def flip_pair(match: re.Match) -> str:
+        left, right = match.group(1), match.group(2)
+        return f"{right}-{left}"
+
+    # Preserve the source's punctuation and tiebreak annotations while
+    # reversing every numeric pair in each set and its parenthetical tiebreak.
+    return re.sub(
+        r"(?<!\d)(\d{1,2})\s*([-:])\s*(\d{1,2})(?!\d)",
+        lambda m: f"{m.group(3)}{m.group(2)}{m.group(1)}",
+        raw,
+    )
 
 
 def _settlement_relation(model_correct: bool, market_correct: bool) -> str:
@@ -812,6 +872,9 @@ def _apply_official_result(conn, prediction: dict, result: dict) -> str:
     score_a, score_b = oriented.get("set_score_a"), oriented.get("set_score_b")
     best_of = int(prediction.get("best_of") or 3)
 
+    if status == "settled" and not oriented.get("_orientation_valid"):
+        _record_unresolved(conn, prediction, "official_result_orientation_mismatch", [result])
+        return "unresolved"
     if status == "settled" and oriented.get("winner_side") not in ("A", "B"):
         _record_unresolved(conn, prediction, "official_winner_missing", [result])
         return "unresolved"
