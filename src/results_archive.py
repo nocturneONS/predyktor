@@ -229,6 +229,9 @@ def _archive_event_result_payload(event: dict, result: dict) -> dict | None:
     if not oriented.get("_orientation_valid"):
         return None
     result_type = str(oriented.get("result_type") or "").casefold()
+    source_match_id = str(oriented.get("source_match_id") or "").strip()
+    if not source_match_id:
+        return None
     if result_type not in {"regular", "walkover", "retirement", "cancelled"}:
         return None
     if result_type == "regular" and oriented.get("winner_side") not in {"A", "B"}:
@@ -236,7 +239,7 @@ def _archive_event_result_payload(event: dict, result: dict) -> dict | None:
     match_date = oriented.get("match_date")
     return {
         "source": oriented.get("source"),
-        "source_match_id": oriented.get("source_match_id"),
+        "source_match_id": source_match_id,
         "source_url": oriented.get("source_url"),
         "source_status": oriented.get("source_status"),
         "tournament": oriented.get("tournament"),
