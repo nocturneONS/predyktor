@@ -50,6 +50,32 @@ SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
        e.player_a_id::text AS event_player_a_id,
        e.player_b_id::text AS event_player_b_id,
        pa.display_name AS player_a_name, pb.display_name AS player_b_name,
+       COALESCE((
+         SELECT array_agg(DISTINCT a.normalized_alias)
+           FROM public.tennis_player_aliases a
+          WHERE a.player_id=pa.id AND a.status='confirmed'
+            AND NOT EXISTS (
+              SELECT 1
+                FROM public.tennis_player_aliases ca
+                JOIN public.tennis_players cp ON cp.id=ca.player_id
+               WHERE ca.normalized_alias=a.normalized_alias
+                 AND ca.status='confirmed' AND ca.player_id<>a.player_id
+                 AND cp.merged_into_player_id IS NULL
+            )
+       ), ARRAY[]::text[]) AS player_a_aliases,
+       COALESCE((
+         SELECT array_agg(DISTINCT a.normalized_alias)
+           FROM public.tennis_player_aliases a
+          WHERE a.player_id=pb.id AND a.status='confirmed'
+            AND NOT EXISTS (
+              SELECT 1
+                FROM public.tennis_player_aliases ca
+                JOIN public.tennis_players cp ON cp.id=ca.player_id
+               WHERE ca.normalized_alias=a.normalized_alias
+                 AND ca.status='confirmed' AND ca.player_id<>a.player_id
+                 AND cp.merged_into_player_id IS NULL
+            )
+       ), ARRAY[]::text[]) AS player_b_aliases,
        pa.active_ranking AS player_a_rank, pa.ranking_tour AS player_a_ranking_tour,
        pb.active_ranking AS player_b_rank, pb.ranking_tour AS player_b_ranking_tour,
        pia.provider_player_id AS player_a_archive_id,
