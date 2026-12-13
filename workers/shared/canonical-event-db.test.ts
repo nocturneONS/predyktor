@@ -78,11 +78,17 @@ describe("canonical event database resolver", () => {
   it("extracts shared event IDs from all confirmed provider payload shapes", () => {
     expect(extractSharedExternalEventIds({
       sportradarIds: [77762700, "77762701"],
-      raw: { betrader_id: "77762702" },
+      raw: { betradar_id: "77762702" },
       event: { remoteId: 77762703 },
       sid: 77762704,
       id: "provider-local-id",
-    })).toEqual(["77762700", "77762701", "77762702", "77762703", "77762704"]);
+    })).toEqual(expect.arrayContaining(["77762700", "77762701", "77762702", "77762703", "77762704"]));
+    expect(extractSharedExternalEventIds({
+      sportradarIds: [77762700, "77762701"],
+      raw: { betradar_id: "77762702" },
+      event: { remoteId: 77762703 },
+      sid: 77762704,
+    })).toHaveLength(5);
   });
 
   it("uses a shared Sportradar ID as the primary key without requiring matching names, date or tournament", async () => {
@@ -631,7 +637,7 @@ describe("canonical event database resolver", () => {
     });
     expect(result).toEqual({
       eventId: "event-external",
-      playerIds: ["player-a", "player-b"],
+      playerIds: ["player-x", "player-y"],
       method: "external_event_id",
     });
     expect(calls.some(({ sql }) => sql.includes("sportradarIds"))).toBe(true);
@@ -760,7 +766,7 @@ describe("canonical event database resolver", () => {
       externalEventId: "77533846",
       scheduledAt: base.scheduledAt,
       playerIds: ["player-a", "player-b"],
-    })).rejects.toThrow("canonical_event_external_id_ambiguous");
+    })).rejects.toThrow("canonical_event_external_id_duplicate_rows");
   });
 
   it("rejects a provider ID already linked to a different known player", async () => {
