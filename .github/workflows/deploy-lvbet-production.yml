@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "workers/lvbet/index.ts"
+      - "workers/shared/**"
       - "workers/lvbet/normalization.ts"
       - "workers/lvbet/sync.ts"
       - "workers/shared/market-catalogue.ts"
@@ -17,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "workers/lvbet/index.ts"
+      - "workers/shared/**"
       - "workers/lvbet/normalization.ts"
       - "workers/lvbet/sync.ts"
       - "workers/shared/market-catalogue.ts"
