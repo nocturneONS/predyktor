@@ -158,6 +158,52 @@ class ResultsArchiveTests(unittest.TestCase):
         self.assertEqual(len(find_match_candidates(prediction, [first])), 1)
         self.assertEqual(len(find_match_candidates(prediction, [first, dict(first)])), 2)
 
+    def test_next_gen_format_comes_from_official_tournament_label(self):
+        from datetime import date, datetime, timezone
+        from src.settlement import _apply_official_result
+
+        prediction = {
+            "id": 1001,
+            "kickoff_utc": datetime(2026, 12, 12, 18, 0, tzinfo=timezone.utc),
+            "player_a": "Martin Landaluce",
+            "player_b": "Rei Sakamoto",
+            "tourney_name": "ATP",
+            "best_of": 3,
+            "model_favorite_side": "A",
+            "market_favorite_side": "A",
+        }
+        official = {
+            "match_date": date(2026, 12, 12),
+            "player_a": "Martin Landaluce",
+            "player_b": "Rei Sakamoto",
+            "winner_side": "A",
+            "winner_name": "Martin Landaluce",
+            "set_score_a": 3,
+            "set_score_b": 1,
+            "score_raw": "4-0 3-4(4-7) 4-2 4-3(7-4)",
+            "result_type": "regular",
+            "tournament": "Next Gen ATP Finals",
+            "source": "TNS",
+            "source_match_id": "TNS:next-gen-fixture",
+            "source_status": "final",
+        }
+        class Cursor:
+            rowcount = 1
+            def __init__(self): self.query = None; self.params = None
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params=None): self.query,self.params=query,params
+        class Connection:
+            def __init__(self): self.cursors=[]
+            def cursor(self):
+                c=Cursor(); self.cursors.append(c); return c
+        conn=Connection()
+        status=_apply_official_result(conn,prediction,official)
+        self.assertEqual(status,"settled")
+        self.assertEqual(conn.cursors[0].params[0],"settled")
+        self.assertEqual(conn.cursors[0].params[1],date(2026,12,12))
+        self.assertEqual(conn.cursors[0].params[6],1)
+
     def test_reverse_player_order_flips_winner_and_set_scores(self):
         from datetime import date, datetime, timezone
         from src.settlement import _oriented_result
