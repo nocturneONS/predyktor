@@ -4,3 +4,4 @@ Manual production pipeline run after PR #192 merge; TDI primary with TNS fallbac
 Manual production pipeline run after PR #193 merge; retry TNS fallback for 2026-12-11 using normalized player-pair matching. Trigger: 2026-12-12T11:05:00Z.
 Manual production pipeline rerun after PR #194 merge; re-settle 2026-12-11 using exact-date TNS annual archive matching. Trigger: requested after PR #194 merge.
 Manual production pipeline rerun after PR #195 merge; rerun official settlement and refresh dashboard export before ML v1/v2 monitoring. Trigger: post-merge verification.
+Manual production pipeline rerun after PR #196 merge; verify official settlements, refresh dashboard export and trigger ML v1/v2 monitoring with canonical schedule validation. Trigger: 2026-12-13T09:30:00Z.
