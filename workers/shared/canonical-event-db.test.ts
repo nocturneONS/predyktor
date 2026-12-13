@@ -127,8 +127,9 @@ describe("canonical event database resolver", () => {
       if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [
           { id: "superbet-duplicate", player_a_id: "other-a", player_b_id: "other-b", has_sts_mapping: false },
+          { id: "efortuna-duplicate", player_a_id: "third-a", player_b_id: "third-b", has_sts_mapping: false },
           { id: "sts-canonical", player_a_id: "player-a", player_b_id: "player-b", has_sts_mapping: true },
-        ], rowCount: 2 };
+        ], rowCount: 3 };
       }
       return { rows: [], rowCount: 0 };
     });
@@ -145,7 +146,9 @@ describe("canonical event database resolver", () => {
     const review = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_reviews"));
     expect(review).toBeDefined();
     expect(JSON.parse(String(review?.values?.[2])).reason).toBe("shared_external_id_duplicate_canonical_event");
-    expect(JSON.parse(String(review?.values?.[3])).slice(0, 2)).toEqual(["sts-canonical", "superbet-duplicate"]);
+    expect(JSON.parse(String(review?.values?.[3])).slice(0, 3)).toEqual([
+      "sts-canonical", "superbet-duplicate", "efortuna-duplicate",
+    ]);
   });
 
   it("queues a shared ID collision when no unique STS-seeded canonical event exists", async () => {
