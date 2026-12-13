@@ -899,7 +899,63 @@ def export_website_data(
             item["mto_a_days_ago"] = mto_by_name.get(normalize_name(row.get("player_a")))
             item["mto_b_days_ago"] = mto_by_name.get(normalize_name(row.get("player_b")))
         pending_rows.append(item)
-    settled_rows = [clean(r) for r in sorted(settled, key=lambda x: x["kickoff_utc"], reverse=True)]
+    # The public catalogue contains only upcoming fixtures. Rehydrate recent
+    # completed events from Neon so yesterday's archive results remain visible
+    # even when no prediction row was created for a fixture.
+    prediction_event_ids = {str(row.get("provider_match_id") or "") for row in rows}
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT e.id::text AS provider_match_id,e.scheduled_at AS kickoff_utc,
+                   e.tournament_name AS tourney_name,e.competition_label,
+                   pa.display_name AS player_a,pb.display_name AS player_b,
+                   e.metadata->'result' AS official_result
+            FROM public.tennis_events e
+            JOIN public.tennis_players pa ON pa.id=e.player_a_id
+            JOIN public.tennis_players pb ON pb.id=e.player_b_id
+            WHERE e.status='finished'
+              AND e.scheduled_at >= now() - interval '14 days'
+              AND e.scheduled_at <= now()
+              AND COALESCE(e.metadata->'result'->>'source_match_id','')<>''
+              AND NOT EXISTS (
+                SELECT 1 FROM public.predictions p
+                WHERE p.provider_match_id=e.id::text
+              )
+            ORDER BY e.scheduled_at DESC,e.id
+            """
+        )
+        archive_only_events = cur.fetchall()
+    archive_only_rows = []
+    for event in archive_only_events:
+        result = event.get("official_result") or {}
+        result_type = str(result.get("result_type") or "regular").casefold()
+        if result_type not in {"regular", "retirement", "walkover", "cancelled"}:
+            continue
+        archive_only_rows.append({
+            "provider_match_id": str(event["provider_match_id"]),
+            "kickoff_utc": iso(event["kickoff_utc"]),
+            "tour": "WTA" if "WTA" in str(event.get("competition_label") or "").upper()
+                   else "CHALLENGER" if "CHALLENGER" in str(event.get("competition_label") or "").upper()
+                   else "ATP",
+            "competition_level": event.get("competition_label"),
+            "tourney_name": event.get("tourney_name") or "Turniej",
+            "player_a": event.get("player_a"),
+            "player_b": event.get("player_b"),
+            "status": "void" if result_type in {"retirement", "walkover", "cancelled"} else "settled",
+            "winner_name": result.get("winner_name"),
+            "winner_side": result.get("winner_side"),
+            "score_raw": result.get("score_raw"),
+            "set_score_a": result.get("set_score_a"),
+            "set_score_b": result.get("set_score_b"),
+            "result_type": result_type,
+            "match_date": result.get("match_date"),
+            "source_payload": {"official_result": result},
+        })
+    # Keep voids in the result feed so the UI can show Krecz / Walkower /
+    # Odwołany, but keep them out of model accuracy and settlement statistics.
+    settled_rows = [
+        clean(r) for r in sorted(settled + void_rows, key=lambda x: x["kickoff_utc"], reverse=True)
+    ] + [clean(r) for r in archive_only_rows]
     strategy_payload = export_strategy_data(conn, mto_alerts)
     # Canonical fixtures and live bookmaker odds are served directly from
     # NeonDB by predyktor-public-api; prediction exports do not carry a BETFAN feed.
@@ -916,7 +972,7 @@ def export_website_data(
         "predictions.json": {"generated_at": generated, "predictions": pending_rows},
         "stats.json": stats_payload,
         "unsettled.json": {"generated_at": generated, "count": len(unsettled_all), "by_reason": dict(reason_counts), "predictions": unsettled_rows},
-        "settled.json": {"generated_at": generated, "count": len(settled), "matches": settled_rows},
+        "settled.json": {"generated_at": generated, "count": len(settled_rows), "matches": settled_rows},
         "match-intelligence.json": match_intelligence,
         "strategies.json": strategy_payload,
     }
