@@ -124,7 +124,7 @@ export async function resolveCanonicalEventByParticipantNames(
     fixtureName?: string | null;
     sourcePayload?: Row;
   },
-): Promise<{ eventId: string; playerIds: [string, string]; method: "two_player_names_context" | "two_player_names_context_relinked" | "admin_manual_identity_review" } | null> {
+): Promise<{ eventId: string; playerIds: [string, string]; method: "two_player_names_context" | "two_player_names_external_id" | "two_player_names_context_relinked" | "admin_manual_identity_review" } | null> {
   const [observedA, observedB] = input.participantNames.map(value => String(value ?? "").trim()) as [string, string];
   if (!observedA || !observedB || !Number.isFinite(input.scheduledAt.getTime()) ||
       observedA.localeCompare(observedB) === 0) return null;
@@ -168,9 +168,26 @@ export async function resolveCanonicalEventByParticipantNames(
     };
   }
 
+  // eFortuna exposes Sportradar event IDs in sportradarIds. These IDs are
+  // shared with STS/Superbet payloads and are stronger evidence than provider-
+  // specific tournament slugs, but they never bypass participant/date checks.
+  const externalEventIds = Array.isArray(input.sourcePayload?.sportradarIds)
+    ? [...new Set(input.sourcePayload.sportradarIds.map((value: unknown) => String(value ?? "").trim()).filter(Boolean))]
+    : [];
   const candidates = await client.query(
     `SELECT e.id,e.player_a_id,e.player_b_id,e.scheduled_at,e.tournament_name,e.competition_label,
             pa.display_name AS player_a_name,pb.display_name AS player_b_name,
+            EXISTS (
+              SELECT 1
+                FROM tennis_event_provider_ids external_match
+               WHERE external_match.event_id=e.id
+                 AND external_match.provider<>$2
+                 AND (
+                   external_match.raw_payload->>'sid'=ANY($3::text[])
+                   OR external_match.raw_payload->>'betradar_id'=ANY($3::text[])
+                   OR COALESCE(external_match.raw_payload->'sportradarIds','[]'::jsonb) ?| $3::text[]
+                 )
+            ) AS has_shared_external_id,
             COALESCE((
               SELECT array_agg(DISTINCT a.alias)
                 FROM tennis_player_aliases a
@@ -209,7 +226,7 @@ export async function resolveCanonicalEventByParticipantNames(
           SELECT 1 FROM tennis_event_provider_ids corroborating
            WHERE corroborating.event_id=e.id AND corroborating.provider<>$2
         )`,
-    [input.scheduledAt, input.provider],
+    [input.scheduledAt, input.provider, externalEventIds],
   );
 
   const pairNameMatches = (row: Row) => {
@@ -228,6 +245,10 @@ export async function resolveCanonicalEventByParticipantNames(
     // are not treated as contradictions; kickoff clock time is never identity evidence.
     const observedHasTournament = hasMeaningfulTournamentName(input.tournamentName);
     const canonicalHasTournament = hasMeaningfulTournamentName(row.tournament_name);
+    // A shared Sportradar/Betradar ID is a stronger cross-provider event
+    // identity signal than differing tournament labels. Both participant names
+    // and the Warsaw date have already matched above; ambiguity still fails closed.
+    if (row.has_shared_external_id === true || row.has_shared_external_id === "t") return true;
     return !observedHasTournament || !canonicalHasTournament
       || tournamentCompatible(String(input.tournamentName), String(row.tournament_name));
   });
@@ -325,7 +346,10 @@ export async function resolveCanonicalEventByParticipantNames(
     [input.provider, input.providerEventId],
   );
 
-  let method: "two_player_names_context" | "two_player_names_context_relinked" = "two_player_names_context";
+  let method: "two_player_names_context" | "two_player_names_external_id" | "two_player_names_context_relinked" =
+    target.has_shared_external_id === true || target.has_shared_external_id === "t"
+      ? "two_player_names_external_id"
+      : "two_player_names_context";
   if (existing.rowCount) {
     const current = existing.rows[0];
     if (String(current.id) !== targetEventId) {
