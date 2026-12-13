@@ -100,3 +100,32 @@ def test_model_forecasts_are_comparable_only_within_12_hours_before_start():
         datetime(2026, 12, 12, 5, tzinfo=timezone.utc),
         start,
     )
+
+
+
+def test_canonical_event_snapshot_mismatch_rejects_rescheduled_event():
+    from src.prediction_v2.monitoring import _canonical_event_snapshot_mismatch
+
+    class Cursor:
+        def execute(self, query, params):
+            assert "FOR SHARE" in query
+        def fetchone(self):
+            return (datetime(2026, 12, 12, 13, 40, tzinfo=timezone.utc), "uuid-a", "uuid-b")
+
+    assert _canonical_event_snapshot_mismatch(
+        Cursor(), "event-1", datetime(2026, 12, 12, 13, 30, tzinfo=timezone.utc), "uuid-a", "uuid-b"
+    ) == "schedule_changed"
+
+
+def test_canonical_event_snapshot_accepts_exact_locked_event():
+    from src.prediction_v2.monitoring import _canonical_event_snapshot_mismatch
+
+    class Cursor:
+        def execute(self, query, params):
+            assert "FOR SHARE" in query
+        def fetchone(self):
+            return (datetime(2026, 12, 12, 13, 40, tzinfo=timezone.utc), "uuid-a", "uuid-b")
+
+    assert _canonical_event_snapshot_mismatch(
+        Cursor(), "event-1", datetime(2026, 12, 12, 13, 40, tzinfo=timezone.utc), "uuid-a", "uuid-b"
+    ) is None
