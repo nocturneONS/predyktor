@@ -584,7 +584,7 @@ function mappedParticipantPairMatches(
   );
 }
 
-export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "two_player_names_context" | "two_player_names_context_relinked" | "admin_manual_identity_review" | "one_player_context" | "created" }> {
+export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "two_player_names_context" | "two_player_names_external_id" | "two_player_names_context_relinked" | "admin_manual_identity_review" | "one_player_context" | "created" }> {
   if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
   // Non-STS providers can only reuse an STS-seeded event when both complete
