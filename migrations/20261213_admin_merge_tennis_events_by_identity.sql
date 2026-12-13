@@ -170,6 +170,17 @@ BEGIN
 
   IF EXISTS (
     SELECT 1
+    FROM public.predictions d
+    JOIN public.predictions s
+      ON s.provider=d.provider
+     AND s.provider_match_id=p_survivor_event_id::text
+    WHERE d.provider_match_id=p_duplicate_event_id::text
+  ) THEN
+    RAISE EXCEPTION 'legacy_prediction_unique_constraint_conflict';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
     FROM public.ml_v2_predictions d
     JOIN public.ml_v2_predictions s
       ON s.event_id=p_survivor_event_id
@@ -217,6 +228,14 @@ BEGIN
     'duplicate_ml_v2_predictions',(
       SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY p.id),'[]'::jsonb)
       FROM public.ml_v2_predictions p WHERE p.event_id=p_duplicate_event_id
+    ),
+    'survivor_legacy_predictions',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY p.id),'[]'::jsonb)
+      FROM public.predictions p WHERE p.provider_match_id=p_survivor_event_id::text
+    ),
+    'duplicate_legacy_predictions',(
+      SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY p.id),'[]'::jsonb)
+      FROM public.predictions p WHERE p.provider_match_id=p_duplicate_event_id::text
     ),
     'survivor_coupon_legs',(
       SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.id),'[]'::jsonb)
@@ -275,6 +294,10 @@ BEGIN
   UPDATE public.ml_v2_predictions
   SET event_id=p_survivor_event_id
   WHERE event_id=p_duplicate_event_id;
+
+  UPDATE public.predictions
+  SET provider_match_id=p_survivor_event_id::text,updated_at=now()
+  WHERE provider_match_id=p_duplicate_event_id::text;
 
   UPDATE app_private.user_coupon_legs
   SET event_id=p_survivor_event_id
