@@ -38,9 +38,10 @@ class TNSArchiveSettlementMatchingTests(unittest.TestCase):
         candidates = find_match_candidates(self.prediction, [self.tns_result, duplicate])
         self.assertEqual(len(candidates), 2)
 
-    def test_non_tns_without_city_slug_keeps_strict_matching(self):
-        result = {**self.tns_result, "source": "ATP", "source_match_id": "ATP:legacy"}
-        self.assertEqual(find_match_candidates(self.prediction, [result]), [])
+    def test_tdi_without_city_slug_matches_unique_player_pair(self):
+        result = {**self.tns_result, "source": "TDI", "source_match_id": "TDI:legacy"}
+        candidates = find_match_candidates(self.prediction, [result])
+        self.assertEqual(len(candidates), 1)
 
 
 if __name__ == "__main__":
