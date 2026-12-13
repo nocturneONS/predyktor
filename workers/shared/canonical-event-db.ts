@@ -18,11 +18,34 @@ function warsawDateOrdinal(value: string | Date): number {
  * than an initial. Both players and the Warsaw calendar date must match;
  * tournament labels and kickoff clock time are deliberately not identity keys.
  */
-function participantNameMatches(observed: string, canonical: string, aliases: unknown = []): boolean {
+export function participantNameMatches(observed: string, canonical: string, aliases: unknown = []): boolean {
   const candidates = [canonical, ...(Array.isArray(aliases) ? aliases : [])]
     .map(value => String(value ?? "").trim())
     .filter(Boolean);
-  return candidates.some(candidate => participantHasSharedNamePhrase(observed, candidate));
+  return candidates.some(candidate => {
+    const observedTokens = normalizeIdentityText(observed).split(" ").filter(Boolean);
+    const canonicalTokens = normalizeIdentityText(candidate).split(" ").filter(Boolean);
+    if (normalizeIdentityText(observed) === normalizeIdentityText(candidate)) return true;
+    const observedInitials = observedTokens.filter(token => token.length === 1);
+    if (!observedInitials.length) return participantHasSharedNamePhrase(observed, candidate);
+
+    // When the provider supplies initials, every observed full token must match
+    // and every remaining canonical full token must be accounted for by one
+    // matching initial. This prevents a shared surname plus an unrelated initial
+    // from resolving to the wrong player.
+    const observedWords = observedTokens.filter(token => token.length > 1);
+    const remainingCanonical = canonicalTokens.filter(token => token.length > 1);
+    if (!observedWords.length || !remainingCanonical.length) return false;
+    for (const word of observedWords) {
+      const matchIndex = remainingCanonical.findIndex(token => identityTokenCompatible(word, token));
+      if (matchIndex < 0) return false;
+      remainingCanonical.splice(matchIndex, 1);
+    }
+    if (remainingCanonical.length !== observedInitials.length) return false;
+    const suppliedInitials = [...observedInitials].sort();
+    const canonicalInitials = remainingCanonical.map(token => token[0]).sort();
+    return suppliedInitials.every((initial, index) => initial === canonicalInitials[index]);
+  });
 }
 
 function hasMeaningfulTournamentName(value: unknown): boolean {

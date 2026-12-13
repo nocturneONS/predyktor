@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reopenChangedProviderEventReview, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames, resolveOrCreateCanonicalEvent } from "./canonical-event-db";
+import { participantNameMatches, reopenChangedProviderEventReview, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames, resolveOrCreateCanonicalEvent } from "./canonical-event-db";
 
 const base = {
   provider: "betclic",
@@ -103,7 +103,7 @@ describe("canonical event database resolver", () => {
     }
   });
 
-  it("ignores initials when both participants share a complete name phrase", async () => {
+  it("rejects incompatible initials even when surnames overlap", async () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
         return { rows: [{
@@ -122,7 +122,7 @@ describe("canonical event database resolver", () => {
       tournamentName: "Copenhagen Challenger",
       competitionLabel: "ATP Challenger",
     });
-    expect(result).toMatchObject({ eventId: "wrong-initial-event", playerIds: ["player-a", "player-b"] });
+    expect(result).toBeNull();
   });
 
   it("relinks a provider-only abbreviated fixture on the same local date even when clock times differ by more than four hours", async () => {
@@ -988,5 +988,41 @@ describe("canonical event database resolver", () => {
       playerIds: ["player-a", "player-b"],
       tournamentName: "Roland Garros",
     })).rejects.toThrow("admin_manual_identity_mapping_conflict");
+  });
+});
+
+
+describe("abbreviated participant identity regression coverage", () => {
+  it("matches full surnames and compatible given-name initials in either name order", () => {
+    const cases: Array<[string,string]> = [
+      ["Mouilleron Salvo M.", "Manuel Mouilleron Salvo"],
+      ["Solis Encinas O.A.", "Oliver Andre Solis Encinas"],
+      ["Alvarez Valdes L.C.", "Luis Carlos Alvarez Valdes"],
+      ["Cina F.", "Cina Federico"],
+      ["Basile P.", "Basile Pierluigi"],
+      ["Kumstat J.", "Kumstat Jan"],
+      ["Landaluce M.", "Landaluce Martin"],
+      ["Sakamoto R.", "Sakamoto Rei"],
+      ["Rincon D.", "Rincon Daniel"],
+      ["Cazaux A.", "Cazaux Arthur"],
+      ["Hurrion M.", "Hurrion Millen"],
+      ["Korpatsch T.", "Tamara Korpatsch"],
+      ["Falkowska W.", "Weronika Falkowska"],
+      ["Papamalamis Theo", "Theo Papamalamis"],
+    ];
+    for (const [observed, canonical] of cases) {
+      expect(participantNameMatches(observed, canonical), observed + " -> " + canonical).toBe(true);
+    }
+  });
+
+  it("does not promote surname-only or incompatible-initial similarities", () => {
+    expect(participantNameMatches("De Carvalho Cardoso Alves M.", "Mateus Alves")).toBe(false);
+    expect(participantNameMatches("Aguilar F.J.", "Joaquin Aguilar Cardozo")).toBe(false);
+    expect(participantNameMatches("Heck X.", "Hunter Heck")).toBe(false);
+  });
+
+  it("uses only the canonical profile and its supplied aliases", () => {
+    expect(participantNameMatches("Cazaux A.", "Arthur Cazaux", ["Alexandre Cazaux"])).toBe(true);
+    expect(participantNameMatches("Moller E.", "Elmer Moller")).toBe(true);
   });
 });
