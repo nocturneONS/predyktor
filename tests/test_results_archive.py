@@ -378,6 +378,16 @@ class ResultsArchiveTests(unittest.TestCase):
         )
 
 
+class ResultsArchiveIdentityTests(unittest.TestCase):
+    def test_winner_identity_uses_compatible_initials_not_surname_only(self):
+        from src.results_archive import _same_person
+
+        self.assertTrue(_same_person("M.Bouzige", "Manuel Bouzige"))
+        self.assertTrue(_same_person("J.S. Gomez", "Juan Sebastian Gomez"))
+        self.assertFalse(_same_person("J.Gomez", "Juan Sebastian Gomez"))
+        self.assertFalse(_same_person("M.Bouzige", "Nicolas Bouzige"))
+
+
 if __name__ == "__main__":
     unittest.main()
 
