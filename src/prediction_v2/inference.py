@@ -209,14 +209,19 @@ def segment_for_event(
 
 
 def competition_level_for_event(event: dict, segment: str) -> str:
+    # Some feeds still use the legacy "WTA Challenger" label for WTA 125.
+    # "Challenger" is not a tour identifier: only after the event has been
+    # classified as WTA may it map to WTA_125. An ATP Challenger remains
+    # CHALLENGER and must never enter the WTA model/archive namespace.
+    context = " ".join((
+        str(event.get("competition_label") or "").casefold(),
+        str(event.get("tournament_name") or "").casefold(),
+        json.dumps(event.get("provider_payloads") or [], ensure_ascii=False).casefold(),
+    ))
     if segment == "CHALLENGER":
         return "CHALLENGER"
     if segment == "WTA":
-        context = " ".join((
-            str(event.get("tournament_name") or "").casefold(),
-            json.dumps(event.get("provider_payloads") or [], ensure_ascii=False).casefold(),
-        ))
-        return "WTA_125" if "125" in context else "WTA_TOUR"
+        return "WTA_125" if ("125" in context or "challenger" in context) else "WTA_TOUR"
     return "ATP_TOUR"
 
 
