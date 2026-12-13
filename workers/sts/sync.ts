@@ -7,17 +7,28 @@ import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } 
 
 type Row = Record<string, any>;
 
-async function resolvePlayer(client: Client, name: string, sourceContext: Row, providerPlayerId?: string | null): Promise<string | null> {
+async function resolvePlayer(
+  client: Client,
+  name: string,
+  sourceContext: Row,
+  providerPlayerId: string | null | undefined,
+  context: { opponentId?: string | null; scheduledAt?: Date; tournamentName?: string | null; competitionLabel?: string | null; deferIdentityReview?: boolean } = {},
+): Promise<string | null> {
   const tokens = normalizeName(name).split(" ").filter(Boolean);
   if (tokens.length < 2) {
     throw new Error("STS player identity requires at least two name tokens");
   }
-  // STS is not a canonical identity source. It may resolve an exact, confirmed
-  // STS alias to an existing non-provisional profile, even when that profile
-  // has no archive match. Unknown/ambiguous names remain review-only.
+  // STS is not a canonical identity source. Exact names and confirmed aliases
+  // may resolve to established profiles without archive IDs; contextual
+  // fallback requires a known opponent and a unique existing event candidate.
   return tryResolveCanonicalPlayer(client, {
     name, provider: "sts", providerPlayerId: providerPlayerId ?? null,
     providerName: name, sourceContext, createIfMissing: false,
+    contextualOpponentId: context.opponentId ?? null,
+    scheduledAt: context.scheduledAt ?? null,
+    tournamentName: context.tournamentName ?? null,
+    competitionLabel: context.competitionLabel ?? null,
+    deferIdentityReview: context.deferIdentityReview ?? false,
   });
 }
 
@@ -115,8 +126,28 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   };
   const homeProviderPlayerId = fixture.raw?.H?.i == null ? null : String(fixture.raw.H.i);
   const awayProviderPlayerId = fixture.raw?.A?.i == null ? null : String(fixture.raw.A.i);
-  const homePlayer = await resolvePlayer(client, fixture.home, identityContext, homeProviderPlayerId);
-  const awayPlayer = await resolvePlayer(client, fixture.away, identityContext, awayProviderPlayerId);
+  let homePlayer = await resolvePlayer(client, fixture.home, identityContext, homeProviderPlayerId, { deferIdentityReview: true });
+  let awayPlayer = await resolvePlayer(client, fixture.away, identityContext, awayProviderPlayerId, { deferIdentityReview: true });
+
+  // When one participant is already known, resolve the other using the unique
+  // canonical event context. This handles full-name ordering and middle-name
+  // variants without promoting a partial name to a global alias.
+  if (homePlayer && !awayPlayer) {
+    awayPlayer = await resolvePlayer(client, fixture.away, identityContext, awayProviderPlayerId, {
+      opponentId: homePlayer, scheduledAt, tournamentName: fixture.tournamentName ?? null,
+      competitionLabel: fixture.categoryName ?? null,
+    });
+  } else if (awayPlayer && !homePlayer) {
+    homePlayer = await resolvePlayer(client, fixture.home, identityContext, homeProviderPlayerId, {
+      opponentId: awayPlayer, scheduledAt, tournamentName: fixture.tournamentName ?? null,
+      competitionLabel: fixture.categoryName ?? null,
+    });
+  } else if (!homePlayer && !awayPlayer) {
+    // Persist both unresolved identities only after the non-mutating first pass
+    // has confirmed that neither side can be identified.
+    homePlayer = await resolvePlayer(client, fixture.home, identityContext, homeProviderPlayerId);
+    awayPlayer = await resolvePlayer(client, fixture.away, identityContext, awayProviderPlayerId);
+  }
   if (!homePlayer || !awayPlayer) {
     return {
       provider: "sts",
