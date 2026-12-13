@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { identityTokenCompatible, normalizeIdentityText, tournamentCompatible } from "./event-identity";
+import { identityTokenCompatible, normalizeIdentityText, playerNameCompatible, tournamentCompatible } from "./event-identity";
 import { participantHasSharedNamePhrase, participantPairMatchesByNamePhrases } from "./name-phrase-match";
 
 type Row = Record<string, any>;
@@ -18,11 +18,13 @@ function warsawDateOrdinal(value: string | Date): number {
  * than an initial. Both players and the Warsaw calendar date must match;
  * tournament labels and kickoff clock time are deliberately not identity keys.
  */
-function participantNameMatches(observed: string, canonical: string, aliases: unknown = []): boolean {
+export function participantNameMatches(observed: string, canonical: string, aliases: unknown = []): boolean {
   const candidates = [canonical, ...(Array.isArray(aliases) ? aliases : [])]
     .map(value => String(value ?? "").trim())
     .filter(Boolean);
-  return candidates.some(candidate => participantHasSharedNamePhrase(observed, candidate));
+  return candidates.some(candidate =>
+    participantHasSharedNamePhrase(observed, candidate) || playerNameCompatible(observed, candidate)
+  );
 }
 
 function hasMeaningfulTournamentName(value: unknown): boolean {
