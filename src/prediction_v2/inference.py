@@ -627,6 +627,24 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
             "model_a_is_event_a": bool(event["model_a_is_event_a"]),
             "player_a_identity_resolution": event["player_a_identity_resolution"],
             "player_b_identity_resolution": event["player_b_identity_resolution"],
+            "cold_start": (
+                event["player_a_identity_resolution"] == "itf_cold_start"
+                or event["player_b_identity_resolution"] == "itf_cold_start"
+            ),
+            "cold_start_players": [
+                name for name, method in (
+                    (event.get("player_a_name"), event["player_a_identity_resolution"]),
+                    (event.get("player_b_name"), event["player_b_identity_resolution"]),
+                ) if method == "itf_cold_start"
+            ],
+            "prediction_quality": (
+                "research_only_cold_start"
+                if (
+                    event["player_a_identity_resolution"] == "itf_cold_start"
+                    or event["player_b_identity_resolution"] == "itf_cold_start"
+                )
+                else "standard"
+            ),
             "surface_missing": row.get("surface") in (None, ""),
             "temperature": float(artifact["temperature"]),
         }
@@ -643,6 +661,8 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
             "player_a_name": event["player_a_name"],
             "player_b_name": event["player_b_name"],
             "probability_a": probability_a, "probability_b": 1.0 - probability_a,
+            "cold_start": snapshot["cold_start"],
+            "recommendation_eligible": not snapshot["cold_start"],
             "model_version": model_version, "model_artifact_sha256": artifact_sha,
             "model_trained_at": artifact.get("trained_at"),
             "training_dataset_sha256": artifact.get("dataset_sha256"),
@@ -661,6 +681,8 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
             odds_snapshot["model_probability_a"] = prediction["probability_a"]
             odds_snapshot["model_probability_b"] = prediction["probability_b"]
             odds_snapshot["model_version"] = prediction["model_version"]
+            odds_snapshot["model_cold_start"] = prediction["cold_start"]
+            odds_snapshot["recommendation_eligible"] = prediction["recommendation_eligible"]
     odds_out = out / "prematch_odds_snapshots.csv"
     odds_out.parent.mkdir(parents=True, exist_ok=True)
     _write_dict_rows(
@@ -675,12 +697,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         "feature_report": feature_report, "read_only": True, "database_writes": 0,
         "identity_policy": "trusted predyktor_archive provider ID or exact normalized/full-token archive-name match with unique identity; no fuzzy/initial matching",
         "cold_start_identity_policy": "verified official ITF profile ID may resolve only an otherwise-unmapped name; it receives a separate itf:<id> identity with zero assumed archive history; ambiguous archive identities remain skipped",
-        "cold_start_predictions": sum(
-            1 for row in predictions
-            if "itf_cold_start" in (
-                str(row.get("feature_snapshot") or "")
-            )
-        ),
+        "cold_start_predictions": sum(1 for row in predictions if row.get("cold_start")),
         "surface_policy": "combine explicit canonical/provider surface with a unique same-week calendar city/name match; legacy provider-alias mappings require approved status plus matching edition date and tournament/city; conflicts remain missing; historical exact-name fallback is last resort",
         "calendar_surface_predictions": sum(
             1 for event in event_by_id.values()
