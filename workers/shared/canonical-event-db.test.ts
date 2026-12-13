@@ -116,15 +116,14 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))).toBe(false);
   });
 
-  it("prefers the unique STS-seeded canonical event when one shared ID is split across event rows", async () => {
-    const { client } = mockClient((sql) => {
+  it("queues duplicate canonical rows when one shared ID maps to a unique STS-seeded event", async () => {
+    const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [
           { id: "superbet-duplicate", player_a_id: "other-a", player_b_id: "other-b", has_sts_mapping: false },
           { id: "sts-canonical", player_a_id: "player-a", player_b_id: "player-b", has_sts_mapping: true },
         ], rowCount: 2 };
       }
-      if (sql.includes("WHERE ep.provider=$1 AND ep.provider_event_id=$2")) return { rows: [], rowCount: 0 };
       return { rows: [], rowCount: 0 };
     });
     const result = await resolveCanonicalEventByParticipantNames(client, {
@@ -136,8 +135,11 @@ describe("canonical event database resolver", () => {
       competitionLabel: null,
       sourcePayload: { sportradarIds: ["77533846"] },
     });
-    expect(result?.eventId).toBe("sts-canonical");
-    expect(result?.method).toBe("external_event_id");
+    expect(result).toBeNull();
+    const review = calls.find(({ sql }) => sql.includes("INSERT INTO admin_event_match_reviews"));
+    expect(review).toBeDefined();
+    expect(JSON.parse(String(review?.values?.[2])).reason).toBe("shared_external_id_duplicate_canonical_event");
+    expect(JSON.parse(String(review?.values?.[3])).slice(0, 2)).toEqual(["sts-canonical", "superbet-duplicate"]);
   });
 
   it("queues a shared ID collision when no unique STS-seeded canonical event exists", async () => {
