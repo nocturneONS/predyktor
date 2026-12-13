@@ -25,26 +25,11 @@ def _normalize(value: object) -> str:
 
 
 def _same_person(left: object, right: object) -> bool:
-    a, b = _normalize(left), _normalize(right)
-    if not a or not b:
-        return False
-    if a == b:
-        return True
-    at, bt = a.split(), b.split()
-    if sorted(at) == sorted(bt):
-        return True
-    substantive_a = sorted(token for token in at if len(token) > 1)
-    substantive_b = sorted(token for token in bt if len(token) > 1)
-    if len(substantive_a) >= 2 and substantive_a == substantive_b:
-        return True
-    # TDI abbreviates first names (e.g. "M.Bouzige"). Match an initial only
-    # when the full surname also agrees; never match on a shared first name.
-    if len(at) >= 2 and len(bt) >= 2 and at[-1] == bt[-1]:
-        if len(at[0]) == 1 and bt[0].startswith(at[0]):
-            return True
-        if len(bt[0]) == 1 and at[0].startswith(bt[0]):
-            return True
-    return False
+    """Delegate winner identity checks to the shared strict matcher."""
+    from src.settlement import _same_player_identity
+
+    return _same_player_identity(left, right)
+
 
 
 def _int_or_none(value: object) -> int | None:
