@@ -214,6 +214,23 @@ BEGIN
     RAISE EXCEPTION 'both_player_profiles_appear_in_same_event';
   END IF;
 
+  -- The generic FK mover below only handles single-column references. Refuse
+  -- the merge if the schema contains any composite FK to tennis_players.id.
+  IF EXISTS (
+    SELECT 1
+      FROM pg_constraint con
+      JOIN pg_class target ON target.oid=con.confrelid
+      JOIN pg_namespace target_ns ON target_ns.oid=target.relnamespace
+      JOIN pg_attribute target_att ON target_att.attrelid=target.oid AND target_att.attnum=con.confkey[1]
+     WHERE con.contype='f'
+       AND target_ns.nspname='public'
+       AND target.relname='tennis_players'
+       AND target_att.attname='id'
+       AND array_length(con.conkey,1) <> 1
+  ) THEN
+    RAISE EXCEPTION 'composite_foreign_key_to_tennis_players_requires_manual_migration';
+  END IF;
+
   -- Preserve every provider identity. A provider ID already owned by a third
   -- player is a hard collision, not something this merge may repair.
   IF EXISTS (
@@ -273,6 +290,16 @@ BEGIN
      AND d.alias_type=s.alias_type;
   GET DIAGNOSTICS v_rows=ROW_COUNT;
   v_updates:=v_updates||jsonb_build_object('aliases_deduplicated',v_rows);
+
+  -- Remove only exact duplicate provider IDs before moving the rest.
+  DELETE FROM public.tennis_player_provider_ids d
+   USING public.tennis_player_provider_ids s
+   WHERE d.player_id=v_duplicate_id
+     AND s.player_id=v_survivor_id
+     AND d.provider=s.provider
+     AND d.provider_player_id=s.provider_player_id;
+  GET DIAGNOSTICS v_rows=ROW_COUNT;
+  v_updates:=v_updates||jsonb_build_object('provider_ids_deduplicated',v_rows);
 
   -- Rewrite every single-column FK that targets tennis_players.id. A uniqueness
   -- conflict aborts the transaction instead of dropping or overwriting data.
