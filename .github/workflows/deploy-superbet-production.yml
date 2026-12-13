@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "workers/superbet/index.ts"
+      - "workers/shared/**"
       - "workers/superbet/normalization.ts"
       - "workers/superbet/sync.ts"
       - "workers/shared/market-catalogue.ts"
@@ -17,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "workers/superbet/index.ts"
+      - "workers/shared/**"
       - "workers/superbet/normalization.ts"
       - "workers/superbet/sync.ts"
       - "workers/shared/market-catalogue.ts"
