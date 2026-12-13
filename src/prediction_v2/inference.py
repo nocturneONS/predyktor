@@ -147,6 +147,39 @@ LEFT JOIN LATERAL (
        AND (
            position(lower(c.city) in lower(COALESCE(e.tournament_name,''))) > 0
            OR position(lower(c.tournament_name) in lower(COALESCE(e.tournament_name,''))) > 0
+           OR EXISTS (
+               SELECT 1
+                 FROM public.tennis_event_provider_ids ep_hint
+                WHERE ep_hint.event_id=e.id
+                  AND (
+                      position(lower(c.city) in lower(concat_ws(' ',
+                          ep_hint.raw_payload->>'location',
+                          ep_hint.raw_payload->>'categoryName',
+                          ep_hint.raw_payload->>'category_name',
+                          ep_hint.raw_payload->>'competition_name',
+                          ep_hint.raw_payload->>'competitionName',
+                          ep_hint.raw_payload->>'tournament_name',
+                          ep_hint.raw_payload->>'tournamentName',
+                          ep_hint.raw_payload->>'tournamentSeoName',
+                          ep_hint.raw_payload->>'tournament_slug',
+                          ep_hint.raw_payload->>'providerTournamentName',
+                          ep_hint.raw_payload->>'seoName'
+                      ))) > 0
+                      OR position(lower(c.tournament_name) in lower(concat_ws(' ',
+                          ep_hint.raw_payload->>'location',
+                          ep_hint.raw_payload->>'categoryName',
+                          ep_hint.raw_payload->>'category_name',
+                          ep_hint.raw_payload->>'competition_name',
+                          ep_hint.raw_payload->>'competitionName',
+                          ep_hint.raw_payload->>'tournament_name',
+                          ep_hint.raw_payload->>'tournamentName',
+                          ep_hint.raw_payload->>'tournamentSeoName',
+                          ep_hint.raw_payload->>'tournament_slug',
+                          ep_hint.raw_payload->>'providerTournamentName',
+                          ep_hint.raw_payload->>'seoName'
+                      ))) > 0
+                  )
+           )
        )
 ) exact_calendar ON TRUE
 JOIN public.tennis_players pa ON pa.id=e.player_a_id
@@ -322,14 +355,47 @@ def _calendar_edition_matches(event: dict, prefix: str) -> bool:
     if not week_start <= calendar_date <= week_start + timedelta(days=7):
         return False
 
-    event_name = norm_name(event.get("tournament_name"))
-    if not event_name:
+    event_names = {norm_name(event.get("tournament_name"))}
+    hint_keys = {
+        "location", "categoryname", "category_name", "competition_name",
+        "competitionname", "tournament_name", "tournamentname",
+        "tournamentseoname", "tournament_slug", "providertournamentname",
+        "seo_name", "seoname",
+    }
+
+    def collect_hints(payload: object) -> None:
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except ValueError:
+                return
+        if isinstance(payload, dict):
+            for key, value in payload.items():
+                key_norm = str(key).casefold().replace("-", "_").replace(" ", "_")
+                compact_key = key_norm.replace("_", "")
+                if (key_norm in hint_keys or compact_key in hint_keys) and isinstance(value, str):
+                    hint = norm_name(value)
+                    if hint:
+                        event_names.add(hint)
+                elif isinstance(value, (dict, list, str)):
+                    collect_hints(value)
+        elif isinstance(payload, list):
+            for value in payload:
+                collect_hints(value)
+
+    collect_hints(event.get("metadata") or {})
+    collect_hints(event.get("provider_payloads") or [])
+    event_names.discard("")
+    if not event_names:
         return False
     calendar_names = (
         norm_name(event.get(f"{prefix}_tournament_name")),
         norm_name(event.get(f"{prefix}_city")),
     )
-    return any(name and name in event_name for name in calendar_names)
+    return any(
+        name and any(name in event_name for event_name in event_names)
+        for name in calendar_names
+    )
 
 
 def _surface(event: dict, historical: list[dict] | None = None) -> str | None:

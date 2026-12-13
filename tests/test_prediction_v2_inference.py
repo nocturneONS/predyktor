@@ -176,12 +176,50 @@ def test_surface_does_not_use_ambiguous_exact_calendar_match():
     assert _surface(event) is None
 
 
+def test_surface_uses_provider_location_hint_for_same_week_calendar_match():
+    event = {
+        "surface": None,
+        "tournament_name": "Challenger",
+        "competition_label": "CHALLENGER",
+        "scheduled_at": "2026-12-15T15:00:00+00:00",
+        "provider_payloads": [
+            {"location": "ATP Challenger La Paz 2, Bolivia Men Singles"}
+        ],
+        "calendar_exact_candidate_count": 1,
+        "calendar_exact_tournament_name": "La Paz 2",
+        "calendar_exact_city": "La Paz 2",
+        "calendar_exact_date": "2026-12-14",
+        "calendar_exact_surface": "Clay",
+    }
+    assert _surface(event) == "Clay"
+
+
+def test_surface_does_not_match_reused_provider_hint_to_wrong_calendar_edition():
+    event = {
+        "surface": None,
+        "tournament_name": "Challenger",
+        "competition_label": "CHALLENGER",
+        "scheduled_at": "2026-12-15T15:00:00+00:00",
+        "provider_payloads": [
+            {"location": "ATP Challenger La Paz 2, Bolivia Men Singles"}
+        ],
+        "calendar_exact_candidate_count": 1,
+        "calendar_exact_tournament_name": "La Paz 1",
+        "calendar_exact_city": "La Paz 1",
+        "calendar_exact_date": "2026-12-14",
+        "calendar_exact_surface": "Clay",
+    }
+    assert _surface(event) is None
+
+
 def test_event_sql_resolves_calendar_by_same_week_and_tour():
     from src.prediction_v2.inference import EVENTS_SQL
 
     assert "calendar_exact_candidate_count" in EVENTS_SQL
     assert "date_trunc('week', e.scheduled_at)" in EVENTS_SQL
     assert "position(lower(c.city)" in EVENTS_SQL
+    assert "ep_hint.raw_payload->>'location'" in EVENTS_SQL
+    assert "ep_hint.raw_payload->>'tournamentSeoName'" in EVENTS_SQL
     assert "THEN 'WTA'" in EVENTS_SQL
     assert "THEN 'Challenger'" in EVENTS_SQL
 
