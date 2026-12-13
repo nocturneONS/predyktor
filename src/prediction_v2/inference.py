@@ -22,6 +22,28 @@ ROOT = Path(__file__).resolve().parents[2]
 ODDS_SQL = """
 SELECT e.id::text AS event_id, e.scheduled_at,
        pa.display_name AS player_a_name, pb.display_name AS player_b_name,
+       COALESCE((
+         SELECT array_agg(DISTINCT a.normalized_alias)
+           FROM public.tennis_player_aliases a
+          WHERE a.player_id=pa.id AND a.status='confirmed'
+            AND NOT EXISTS (
+              SELECT 1 FROM public.tennis_player_aliases ca
+              JOIN public.tennis_players cp ON cp.id=ca.player_id
+              WHERE ca.normalized_alias=a.normalized_alias AND ca.status='confirmed'
+                AND ca.player_id<>a.player_id AND cp.merged_into_player_id IS NULL
+            )
+       ), ARRAY[]::text[]) AS player_a_aliases,
+       COALESCE((
+         SELECT array_agg(DISTINCT a.normalized_alias)
+           FROM public.tennis_player_aliases a
+          WHERE a.player_id=pb.id AND a.status='confirmed'
+            AND NOT EXISTS (
+              SELECT 1 FROM public.tennis_player_aliases ca
+              JOIN public.tennis_players cp ON cp.id=ca.player_id
+              WHERE ca.normalized_alias=a.normalized_alias AND ca.status='confirmed'
+                AND ca.player_id<>a.player_id AND cp.merged_into_player_id IS NULL
+            )
+       ), ARRAY[]::text[]) AS player_b_aliases,
        ep.provider, m.id::text AS market_id, m.market_name,
        m.approved_market_kind, o.id::text AS outcome_id, o.outcome_name,
        o.raw_payload->>'longName' AS long_name,
