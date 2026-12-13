@@ -348,7 +348,9 @@ BEGIN
 
   UPDATE public.tennis_events
   SET status=v_status,
-      metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object(
+      metadata=COALESCE(v_duplicate.metadata,'{}'::jsonb)
+        || COALESCE(metadata,'{}'::jsonb)
+        || jsonb_build_object(
         'last_identity_merge',jsonb_build_object(
           'audit_id',v_audit_id,
           'removed_event_id',p_duplicate_event_id,
