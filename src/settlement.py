@@ -733,24 +733,13 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
         elif abs((result["match_date"] - match_date).days) > 1:
             # ATP archive dates are venue-local; WTA API timestamps are UTC.
             continue
-        tournament_slug = result.get("tournament_slug")
-        prediction_tournament = str(prediction.get("tourney_name") or "")
-        # TDI's city/tournament slug remains a useful guard. TNS has no city
-        # slug, so it is scoped by exact date + both player identities instead.
-        if (
-            not is_tns
-            and tournament_slug
-            and _tournament_tokens(prediction_tournament)
-            and not tournament_name_matches(
-                prediction_tournament,
-                str(result.get("tournament") or ""),
-                tournament_slug,
-            )
-        ):
-            continue
-        # Permit token-order/abbreviated-name matching for TNS only after the
-        # exact-date check. TDI retains its existing city-scoped safeguards.
-        allow_surname_fallback = result.get("tour") != "WTA" and (bool(tournament_slug) or is_tns)
+        # Match player identities for both TDI and TNS records. TDI uses
+        # abbreviated first names (for example O.Roca Batalla) and can render
+        # given-name/surname tokens in a different order from our fixtures.
+        # The date + tour + unique two-player pair remain the hard constraints;
+        # tournament labels are not reliable enough to veto an otherwise exact
+        # player-pair match (feed labels often differ from TDI event labels).
+        allow_surname_fallback = result.get("tour") != "WTA"
         if _same_player_pair(
             prediction, result,
             allow_surname_fallback=allow_surname_fallback,

@@ -103,8 +103,10 @@ class OfficialSettlementParserTests(unittest.TestCase):
         }]
         self.assertEqual(len(find_match_candidates(prediction, official)), 1)
 
+        # The feed event label can differ from TDI's city; a unique pair on
+        # the same date/tour remains matchable even when the slug differs.
         wrong_city = [{**official[0], "tournament_slug": "monastir"}]
-        self.assertEqual(len(find_match_candidates(prediction, wrong_city)), 0)
+        self.assertEqual(len(find_match_candidates(prediction, wrong_city)), 1)
  
     def test_surname_fallback_handles_surname_first_canonical_names(self):
         prediction = {
