@@ -128,9 +128,12 @@ BEGIN
     FROM external_ids
     WHERE external_id=v_shared_external_id;
 
-    IF v_shared_event_count<>2 THEN
-      RAISE EXCEPTION 'shared_external_id_is_not_unique_across_exactly_two_events';
+    IF v_shared_event_count<2 THEN
+      RAISE EXCEPTION 'shared_external_id_not_present_on_both_events';
     END IF;
+    -- The same Sportradar ID may be attached to three or more provider-created
+    -- canonical rows. Merge them sequentially into the STS survivor; do not
+    -- reject the identity just because more than two rows currently exist.
     IF NOT EXISTS (
       SELECT 1 FROM public.tennis_event_provider_ids
       WHERE event_id=p_survivor_event_id AND provider='sts'
@@ -308,16 +311,6 @@ BEGIN
   WHERE event_id=p_duplicate_event_id;
 
   UPDATE public.admin_event_match_reviews
-  SET status='approved',
-      decision_event_id=p_survivor_event_id,
-      decision_note='Merged by verified shared event identity; provider tournament labels are non-authoritative',
-      reviewed_by=p_actor_user_id,reviewed_at=now(),updated_at=now()
-  WHERE status IN ('pending','deferred')
-    AND observed_fixture->>'reason' IN ('shared_external_id_duplicate_canonical_event','same_player_pair_warsaw_date_35m_duplicate_canonical_event')
-    AND candidate_event_ids @> jsonb_build_array(p_survivor_event_id::text)
-    AND candidate_event_ids @> jsonb_build_array(p_duplicate_event_id::text);
-
-  UPDATE public.admin_event_match_reviews
   SET decision_event_id=p_survivor_event_id,updated_at=now()
   WHERE decision_event_id=p_duplicate_event_id;
 
@@ -333,6 +326,20 @@ BEGIN
     ) x
   ),updated_at=now()
   WHERE r.candidate_event_ids ? p_duplicate_event_id::text;
+
+  -- Resolve a review only after every candidate row has collapsed to the same
+  -- survivor. A three-provider collision therefore stays pending after merge 1
+  -- and is approved only after the final duplicate is merged.
+  UPDATE public.admin_event_match_reviews r
+  SET status='approved',
+      decision_event_id=p_survivor_event_id,
+      decision_note='All canonical rows merged by shared event identity; tournament labels are non-authoritative',
+      reviewed_by=p_actor_user_id,reviewed_at=now(),updated_at=now()
+  WHERE r.status IN ('pending','deferred')
+    AND r.observed_fixture->>'reason' IN ('shared_external_id_duplicate_canonical_event','same_player_pair_warsaw_date_35m_duplicate_canonical_event')
+    AND r.decision_event_id=p_survivor_event_id
+    AND jsonb_array_length(r.candidate_event_ids)=1
+    AND r.candidate_event_ids @> jsonb_build_array(p_survivor_event_id::text);
 
   v_status := CASE
     WHEN v_survivor.status='finished' OR v_duplicate.status='finished' THEN 'finished'
