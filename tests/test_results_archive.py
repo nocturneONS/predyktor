@@ -158,6 +158,34 @@ class ResultsArchiveTests(unittest.TestCase):
         self.assertEqual(len(find_match_candidates(prediction, [first])), 1)
         self.assertEqual(len(find_match_candidates(prediction, [first, dict(first)])), 2)
 
+    def test_primary_tdi_result_wins_over_duplicate_tns_fallback(self):
+        from datetime import datetime, timezone
+        from src.settlement import find_match_candidates
+
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 12, 18, 0, tzinfo=timezone.utc),
+            "player_a": "Landaluce Martin",
+            "player_b": "Sakamoto Rei",
+            "tourney_name": "ATP",
+        }
+        tdi = {
+            "tour": "ATP", "match_date": date(2026, 12, 12),
+            "player_a": "M.Landaluce", "player_b": "R.Sakamoto",
+            "winner_side": "A", "score_raw": "4-0 3-4 4-2 4-3",
+            "result_type": "regular", "source": "TDI",
+            "source_match_id": "TDI:landaluce-sakamoto",
+        }
+        tns = {
+            "tour": "ATP", "match_date": date(2026, 12, 12),
+            "player_a": "Martin Landaluce", "player_b": "Rei Sakamoto",
+            "winner_side": "A", "score_raw": "4-0 3-4(4-7) 4-2 4-3(7-4)",
+            "result_type": "regular", "source": "TNS",
+            "source_match_id": "TNS:landaluce-sakamoto",
+        }
+        candidates = find_match_candidates(prediction, [tdi, tns])
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["source"], "TDI")
+
     def test_next_gen_format_comes_from_official_tournament_label(self):
         from datetime import date, datetime, timezone
         from src.settlement import _apply_official_result
