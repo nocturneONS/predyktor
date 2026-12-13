@@ -206,7 +206,7 @@ def test_surface_does_not_match_reused_provider_hint_to_wrong_calendar_edition()
         "calendar_exact_candidate_count": 1,
         "calendar_exact_tournament_name": "La Paz 1",
         "calendar_exact_city": "La Paz 1",
-        "calendar_exact_date": "2026-12-07",
+        "calendar_exact_date": "2026-12-14",
         "calendar_exact_surface": "Clay",
     }
     assert _surface(event) is None
