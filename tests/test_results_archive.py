@@ -332,3 +332,65 @@ class ResultsArchiveTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_archive_event_result_payload_orients_regular_result_to_canonical_players(self):
+        from datetime import datetime, timezone
+        from src.results_archive import _archive_event_result_payload
+
+        event = {
+            "kickoff_utc": datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
+            "player_a": "Ivanov Ivan",
+            "player_b": "Karol Milos",
+        }
+        official = {
+            "match_date": date(2026, 12, 12),
+            "player_a": "I.Ivanov",
+            "player_b": "M.Karol",
+            "winner_side": "B",
+            "winner_name": "M.Karol",
+            "score_raw": "2-6 6-4 2-6",
+            "set_score_a": 1,
+            "set_score_b": 2,
+            "result_type": "regular",
+            "source": "TDI",
+            "source_match_id": "official-karol-match",
+            "source_status": "final",
+        }
+        payload = _archive_event_result_payload(event, official)
+        self.assertIsNotNone(payload)
+        self.assertEqual(payload["winner_side"], "B")
+        self.assertEqual(payload["winner_name"], "Karol Milos")
+        self.assertEqual(payload["score_raw"], "2-6 6-4 2-6")
+        self.assertEqual((payload["set_score_a"], payload["set_score_b"]), (1, 2))
+
+    def test_archive_event_result_payload_preserves_retirement_and_reverses_score(self):
+        from datetime import datetime, timezone
+        from src.results_archive import _archive_event_result_payload
+
+        event = {
+            "kickoff_utc": datetime(2026, 12, 12, 14, 0, tzinfo=timezone.utc),
+            "player_a": "Gomez Federico Agustin",
+            "player_b": "Villanueva Gonzalo",
+        }
+        official = {
+            "match_date": date(2026, 12, 12),
+            "player_a": "G.Villanueva",
+            "player_b": "F.Gomez",
+            "winner_side": "A",
+            "winner_name": "G.Villanueva",
+            "score_raw": "6-3 2-0",
+            "set_score_a": 1,
+            "set_score_b": 0,
+            "result_type": "retirement",
+            "source": "TDI",
+            "source_match_id": "official-retirement-match",
+            "source_status": "final",
+        }
+        payload = _archive_event_result_payload(event, official)
+        self.assertIsNotNone(payload)
+        self.assertEqual(payload["result_type"], "retirement")
+        self.assertEqual(payload["winner_side"], "B")
+        self.assertEqual(payload["winner_name"], "Villanueva Gonzalo")
+        self.assertEqual(payload["score_raw"], "3-6 0-2")
+        self.assertEqual((payload["set_score_a"], payload["set_score_b"]), (0, 1))
