@@ -337,7 +337,6 @@ BEGIN
       reviewed_by=p_actor_user_id,reviewed_at=now(),updated_at=now()
   WHERE r.status IN ('pending','deferred')
     AND r.observed_fixture->>'reason' IN ('shared_external_id_duplicate_canonical_event','same_player_pair_warsaw_date_35m_duplicate_canonical_event')
-    AND r.decision_event_id=p_survivor_event_id
     AND jsonb_array_length(r.candidate_event_ids)=1
     AND r.candidate_event_ids @> jsonb_build_array(p_survivor_event_id::text);
 
