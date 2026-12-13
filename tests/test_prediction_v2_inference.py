@@ -191,3 +191,25 @@ def test_event_archive_provider_lookup_is_case_insensitive_and_tour_scoped():
     assert "'predyktor_archive:atp'" in EVENTS_SQL
     assert "'predyktor_archive:WTA'" not in EVENTS_SQL
     assert "'predyktor_archive:ATP'" not in EVENTS_SQL
+
+
+def test_wta_challenger_metadata_overrides_generic_challenger_label():
+    from src.prediction_v2.inference import competition_level_for_event
+
+    event = {
+        "tournament_name": "Limoges WTA Challenger",
+        "provider_payloads": [{"categorySeoName": "wta-125-x"}],
+    }
+    segment = segment_for_event(
+        "CHALLENGER", event["tournament_name"], event["provider_payloads"]
+    )
+    assert segment == "WTA"
+    assert competition_level_for_event(event, segment) == "WTA_125"
+
+
+def test_regular_challenger_remains_atp_challenger_segment():
+    event = {"tournament_name": "Nonthaburi Challenger", "provider_payloads": []}
+    segment = segment_for_event("CHALLENGER", event["tournament_name"], event["provider_payloads"])
+    assert segment == "CHALLENGER"
+    from src.prediction_v2.inference import competition_level_for_event
+    assert competition_level_for_event(event, segment) == "CHALLENGER"
