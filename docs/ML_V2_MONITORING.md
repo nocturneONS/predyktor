@@ -33,7 +33,6 @@ Widok `v_ml_v2_weekly_metrics` agreguje per tydzień, segment i wersję modelu:
 
 ROI nie jest częścią widoku. Można je dodać dopiero po potwierdzeniu kompletności i semantyki kursów przedmeczowych. Wtedy raport powinien liczyć wyłącznie zakłady, dla których snapshot kursu jest zweryfikowany jako sprzed startu.
 
-
 ## Rozpoznanie istniejącej bazy (10.12.2026)
 
 - Istniejące `predictions` (158 rekordów), `prediction_runs` (136) i `settlement_checks` są częścią obecnego pipeline'u; ML v2 pozostaje od nich odseparowany.
@@ -57,7 +56,6 @@ Obecny artefakt `ml-v2-dataset-qa` jest artefaktem GitHub Actions z retencją 90
 
 Nie uruchamiać migracji ani inference na produkcji w ramach walidacji PR.
 
-
 ## Porównanie ML v1 vs ML v2 — monitoring dzienny
 
 - Rejestr modeli rozróżnia rodziny `ml_v1` i `ml_v2`. Istniejący model jest kopiowany z `public.predictions` jako niezmienny baseline; oryginalna tabela v1 nie jest modyfikowana.
@@ -75,3 +73,10 @@ Nie uruchamiać migracji ani inference na produkcji w ramach walidacji PR.
 - Log Loss i Brier Score mierzą jakość prawdopodobieństw; niższy wynik jest lepszy.
 - Wszystkie porównania są sparowane na tych samych meczach. Liczba wspólnych spotkań jest widoczna w panelu.
 - ROI pozostaje poza dashboardem, dopóki kursy i reguły rozliczeń nie zostaną zatwierdzone jako kompletne.
+
+## Rewalidacja po naprawie tożsamości archiwalnych (13.12.2026)
+
+- W produkcyjnym rejestrze wykonano audytowane scalenie 12 dokładnych kolizji między `predyktor_archive` i `predyktor_archive:atp`. Każde scalenie ma osobny wpis w `tennis_player_identity_merges`; żadne aktywne zależności nie wskazują już na scalone UUID.
+- Jedyną niezgodnością faktograficzną jest kraj dla archive ID `B0V0` (UKR vs UZB). Obie wartości pozostają zachowane w audycie, a survivor nie otrzymał automatycznie nadpisanego kraju.
+- Po tej zmianie należy ponownie zbudować dataset i wykonać inference w trybie dry-run. Wynik ma być porównany z poprzednim raportem, ze szczególną uwagą na ranking, historię zawodników, mapowanie kolejności A/B, nawierzchnię oraz liczbę predykcji cold-start wyłączonych z rekomendacji.
+- Rewalidacja nie zapisuje predykcji do tabel produkcyjnych, nie uruchamia settlementu i nie tworzy kuponów. Wyniki EV z bieżących kursów nie są traktowane jako zweryfikowany ROI.
