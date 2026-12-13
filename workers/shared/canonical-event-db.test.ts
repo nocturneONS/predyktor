@@ -75,6 +75,77 @@ describe("canonical event database resolver", () => {
     });
   });
 
+  it("uses a shared Sportradar ID to tolerate provider-specific tournament slugs after both names and Warsaw date match", async () => {
+    const { client, calls } = mockClient((sql) => {
+      if (sql.includes("mapping_method='admin_manual_identity_review'")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "nextgen-event",
+          player_a_id: "blanch-id",
+          player_b_id: "landaluce-id",
+          scheduled_at: new Date("2026-12-13T16:00:00.000Z"),
+          tournament_name: "ATP",
+          competition_label: "ATP",
+          player_a_name: "Landaluce Martin",
+          player_b_name: "Blanch Darwin",
+          player_a_aliases: [],
+          player_b_aliases: [],
+          has_shared_external_id: true,
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "ufo:mtch:nextgen-test",
+      participantNames: ["Blanch D.", "Landaluce M."],
+      scheduledAt: new Date("2026-12-13T16:00:00.000Z"),
+      tournamentName: "atp-nextgen-reggio-calabria-singiel",
+      competitionLabel: "atp-nextgen",
+      sourcePayload: { sportradarIds: ["77762700"] },
+    });
+    const candidateQuery = calls.find(({ sql }) => sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa"))?.sql ?? "";
+    expect(candidateQuery).toContain("external_match.raw_payload->>'sid'");
+    expect(candidateQuery).toContain("external_match.raw_payload->>'betradar_id'");
+    expect(candidateQuery).toContain("sportradarIds");
+    expect(result).toEqual({
+      eventId: "nextgen-event",
+      playerIds: ["blanch-id", "landaluce-id"],
+      method: "two_player_names_external_id",
+    });
+  });
+
+  it("does not use a shared external ID to bypass participant or date checks", async () => {
+    const { client } = mockClient((sql) => {
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return { rows: [{
+          id: "wrong-player-event",
+          player_a_id: "other-a",
+          player_b_id: "other-b",
+          scheduled_at: new Date("2026-12-13T16:00:00.000Z"),
+          tournament_name: "ATP",
+          competition_label: "ATP",
+          player_a_name: "Different Player A",
+          player_b_name: "Different Player B",
+          player_a_aliases: [],
+          player_b_aliases: [],
+          has_shared_external_id: true,
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const result = await resolveCanonicalEventByParticipantNames(client, {
+      provider: "efortuna",
+      providerEventId: "ufo:mtch:wrong-players",
+      participantNames: ["Blanch D.", "Landaluce M."],
+      scheduledAt: new Date("2026-12-13T16:00:00.000Z"),
+      tournamentName: "atp-nextgen-reggio-calabria-singiel",
+      competitionLabel: "atp-nextgen",
+      sourcePayload: { sportradarIds: ["77762700"] },
+    });
+    expect(result).toBeNull();
+  });
+
   it("matches each player by surname and compatible given-name initials", async () => {
     const cases = [
       { observed: ["Heck H.", "Pieleanu R.T."], canonical: ["Hunter Heck", "Rares Teodor Pieleanu"] },
