@@ -111,14 +111,14 @@ LEFT JOIN LATERAL (
     SELECT pi.provider_player_id
       FROM public.tennis_player_provider_ids pi
      WHERE pi.player_id=pa.id
-       AND pi.provider IN (
+       AND lower(pi.provider) IN (
          CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
-              THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END,
+              THEN 'predyktor_archive:wta' ELSE 'predyktor_archive:atp' END,
          'predyktor_archive'
        )
      ORDER BY CASE
-       WHEN pi.provider = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
-                               THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END THEN 0
+       WHEN lower(pi.provider) = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+                                      THEN 'predyktor_archive:wta' ELSE 'predyktor_archive:atp' END THEN 0
        ELSE 1 END
      LIMIT 1
 ) pia ON TRUE
@@ -126,14 +126,14 @@ LEFT JOIN LATERAL (
     SELECT pi.provider_player_id
       FROM public.tennis_player_provider_ids pi
      WHERE pi.player_id=pb.id
-       AND pi.provider IN (
+       AND lower(pi.provider) IN (
          CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
-              THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END,
+              THEN 'predyktor_archive:wta' ELSE 'predyktor_archive:atp' END,
          'predyktor_archive'
        )
      ORDER BY CASE
-       WHEN pi.provider = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
-                               THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END THEN 0
+       WHEN lower(pi.provider) = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+                                      THEN 'predyktor_archive:wta' ELSE 'predyktor_archive:atp' END THEN 0
        ELSE 1 END
      LIMIT 1
 ) pib ON TRUE
