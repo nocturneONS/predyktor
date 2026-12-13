@@ -301,7 +301,7 @@ export default {
             ) q
           ), prediction_stats AS (
             SELECT COUNT(*) FILTER (WHERE status = 'settled') AS settled,
-                   COUNT(*) FILTER (WHERE status <> 'settled') AS unsettled,
+                   COUNT(*) FILTER (WHERE status IN ('pending', 'unresolved')) AS unsettled,
                    COUNT(*) FILTER (WHERE model_correct IS TRUE) AS model_correct,
                    COUNT(*) FILTER (WHERE model_correct IS FALSE) AS model_wrong
             FROM predictions
