@@ -173,18 +173,18 @@ export function resolveFixtureAgainstEvents(
     const eventDate = new Date(eventTime);
     const eventDay = Date.UTC(eventDate.getUTCFullYear(), eventDate.getUTCMonth(), eventDate.getUTCDate());
     if (eventDay !== incomingDay) return false;
-    if (!tournamentCompatible(incoming.tournament, event.tournament)) return false;
-    if (incoming.category && event.category && normalizeIdentityText(incoming.category) !== normalizeIdentityText(event.category)) return false;
+    // Tournament names, slugs and category labels are provider metadata, not
+    // identity keys. Player IDs plus the calendar date are the fallback.
     return known.every(id => event.playerIds.includes(id));
   });
-  if (!viable.length) return { status:"unmatched", candidateEventIds:[], reason:"no_event_matches_utc_date_tournament_and_known_player" };
+  if (!viable.length) return { status:"unmatched", candidateEventIds:[], reason:"no_event_matches_utc_date_and_known_player" };
   if (viable.length > 1) return { status:"ambiguous", candidateEventIds:viable.map(e=>e.eventId), reason:"multiple_events_share_context" };
   const event = viable[0];
   if (known.length === 2) {
-    return { status:"matched", eventId:event.eventId, method:"two_player_ids", evidence:["both_player_ids","utc_date","tournament","category"] };
+    return { status:"matched", eventId:event.eventId, method:"two_player_ids", evidence:["both_player_ids","utc_date"] };
   }
   const inferred = event.playerIds.find(id => id !== known[0]);
   if (!inferred) return { status:"unmatched", candidateEventIds:[event.eventId], reason:"cannot_infer_missing_opponent" };
   return { status:"matched", eventId:event.eventId, method:"one_player_context", inferredPlayerId:inferred,
-    evidence:["one_confirmed_player_id","unique_event","utc_date","tournament","category"] };
+    evidence:["one_confirmed_player_id","unique_event","utc_date"] };
 }
