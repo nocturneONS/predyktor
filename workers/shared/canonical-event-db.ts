@@ -224,13 +224,18 @@ export async function resolveCanonicalEventByParticipantNames(
     );
     let target = externalMatches.rows.length === 1 ? externalMatches.rows[0] : null;
     if (externalMatches.rows.length > 1) {
-      // Prefer the STS-seeded canonical event only when exactly one exists.
+      // The shared ID proves these are the same event, but multiple canonical
+      // rows must be consolidated first. Prefer STS as the proposed survivor
+      // in the review queue; never re-home mappings into an unmerged duplicate.
       const stsCandidates = externalMatches.rows.filter((row: Row) => row.has_sts_mapping === true || row.has_sts_mapping === "t");
-      if (stsCandidates.length === 1) target = stsCandidates[0];
-      else {
-        await recordUnresolved("shared_external_event_id_collision", externalMatches.rows.map((row: Row) => String(row.id)));
-        return null;
-      }
+      const orderedCandidates = stsCandidates.length === 1
+        ? [...stsCandidates, ...externalMatches.rows.filter((row: Row) => row !== stsCandidates[0])]
+        : externalMatches.rows;
+      const reason = stsCandidates.length === 1
+        ? "shared_external_id_duplicate_canonical_event"
+        : "shared_external_event_id_collision";
+      await recordUnresolved(reason, orderedCandidates.map((row: Row) => String(row.id)));
+      return null;
     }
     if (target) {
       const targetEventId = String(target.id);
@@ -535,9 +540,7 @@ export async function resolveCanonicalEventByExternalId(
   );
   let candidate = candidates.rows.length === 1 ? candidates.rows[0] : null;
   if (candidates.rows.length > 1) {
-    const stsCandidates = candidates.rows.filter((row: Row) => row.has_sts_mapping === true || row.has_sts_mapping === "t");
-    if (stsCandidates.length === 1) candidate = stsCandidates[0];
-    else throw new Error("canonical_event_external_id_ambiguous: shared external ID maps to multiple canonical events without one unique STS seed");
+    throw new Error("canonical_event_external_id_duplicate_rows: shared external ID confirms one event, but canonical rows must be merged before provider mapping");
   }
   if (!candidate) return null;
   const eventId = String(candidate.id);
