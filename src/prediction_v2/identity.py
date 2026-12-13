@@ -40,8 +40,8 @@ def load_neon_identity_index(connection: Any, tour: str) -> dict[str, set[str]]:
         JOIN public.tennis_players p ON p.id = x.player_id
         JOIN public.tennis_player_provider_ids pi ON pi.player_id = p.id
         WHERE p.merged_into_player_id IS NULL
-          AND pi.provider IN ('predyktor_archive', 'predyktor_archive:ATP',
-                              'predyktor_archive:WTA')
+          AND lower(pi.provider) IN ('predyktor_archive', 'predyktor_archive:atp',
+                                    'predyktor_archive:wta')
           AND x.normalized_name IS NOT NULL
           AND pi.provider_player_id IS NOT NULL
     """

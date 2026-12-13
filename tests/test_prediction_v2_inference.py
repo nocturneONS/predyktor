@@ -3,6 +3,7 @@ import math
 from src.prediction_v2.inference import (
     event_a_probability,
     orient_model_pair,
+    competition_level_for_event,
     _surface,
     resolve_event_archive_id,
     segment_for_event,
@@ -212,4 +213,119 @@ def test_regular_challenger_remains_atp_challenger_segment():
     segment = segment_for_event("CHALLENGER", event["tournament_name"], event["provider_payloads"])
     assert segment == "CHALLENGER"
     from src.prediction_v2.inference import competition_level_for_event
+    assert competition_level_for_event(event, segment) == "CHALLENGER"
+
+
+def test_segment_uses_tournament_metadata_when_competition_label_is_country():
+    assert segment_for_event("Brazylia", "ATP Challenger Blumenau") == "CHALLENGER"
+
+
+def test_event_archive_provider_lookup_uses_wta_tournament_metadata():
+    from src.prediction_v2.inference import EVENTS_SQL
+
+    assert "e.tournament_name" in EVENTS_SQL
+    assert "categorySeoName" in EVENTS_SQL
+    assert "tournamentSeoName" in EVENTS_SQL
+
+
+def test_neon_identity_index_loads_lowercase_and_uppercase_archive_providers():
+    from src.prediction_v2.identity import load_neon_identity_index
+
+    class Cursor:
+        sql = ""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql):
+            self.sql = sql
+
+        def fetchall(self):
+            return [
+                {
+                    "normalized_name": "tamara korpatsch",
+                    "provider_player_id": "211337",
+                    "provider": "predyktor_archive:wta",
+                },
+                {
+                    "normalized_name": "anna friedsam",
+                    "provider_player_id": "204431",
+                    "provider": "predyktor_archive:WTA",
+                },
+                {
+                    "normalized_name": "atp-only player",
+                    "provider_player_id": "ATP001",
+                    "provider": "predyktor_archive:atp",
+                },
+            ]
+
+    class Connection:
+        def __init__(self):
+            self.cursor_instance = Cursor()
+
+        def cursor(self):
+            return self.cursor_instance
+
+    connection = Connection()
+    index = load_neon_identity_index(connection, "WTA")
+
+    assert index == {
+        "tamara korpatsch": {"211337"},
+        "anna friedsam": {"204431"},
+    }
+    assert "lower(pi.provider)" in connection.cursor_instance.sql
+
+
+def test_legacy_wta_challenger_label_is_wta_125_not_atp_challenger():
+    event = {
+        "competition_label": "CHALLENGER",
+        "tournament_name": "Limoges WTA Challenger",
+        "provider_payloads": [],
+    }
+    segment = segment_for_event(
+        event["competition_label"], event["tournament_name"], event["provider_payloads"]
+    )
+    assert segment == "WTA"
+    assert competition_level_for_event(event, segment) == "WTA_125"
+
+
+def test_provider_legacy_wta_challenger_name_maps_to_wta_125():
+    event = {
+        "competition_label": "CHALLENGER",
+        "tournament_name": "Limoges",
+        "provider_payloads": [{"competition_name": "Limoges WTA Challenger"}],
+    }
+    segment = segment_for_event(
+        event["competition_label"], event["tournament_name"], event["provider_payloads"]
+    )
+    assert segment == "WTA"
+    assert competition_level_for_event(event, segment) == "WTA_125"
+
+
+def test_wta_125_provider_category_maps_to_wta_125_without_challenger_word():
+    event = {
+        "competition_label": "WTA_125",
+        "tournament_name": "Quito",
+        "provider_payloads": [{"categorySeoName": "wta-125-x"}],
+    }
+    segment = segment_for_event(
+        event["competition_label"], event["tournament_name"], event["provider_payloads"]
+    )
+    assert segment == "WTA"
+    assert competition_level_for_event(event, segment) == "WTA_125"
+
+
+def test_atp_challenger_is_not_reclassified_as_wta_125():
+    event = {
+        "competition_label": "CHALLENGER",
+        "tournament_name": "Blumenau ATP Challenger",
+        "provider_payloads": [],
+    }
+    segment = segment_for_event(
+        event["competition_label"], event["tournament_name"], event["provider_payloads"]
+    )
+    assert segment == "CHALLENGER"
     assert competition_level_for_event(event, segment) == "CHALLENGER"
