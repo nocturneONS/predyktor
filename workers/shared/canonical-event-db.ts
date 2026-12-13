@@ -25,6 +25,7 @@ export function participantNameMatches(observed: string, canonical: string, alia
   return candidates.some(candidate => {
     const observedTokens = normalizeIdentityText(observed).split(" ").filter(Boolean);
     const canonicalTokens = normalizeIdentityText(candidate).split(" ").filter(Boolean);
+    if (normalizeIdentityText(observed) === normalizeIdentityText(candidate)) return true;
     const observedInitials = observedTokens.filter(token => token.length === 1);
     if (!observedInitials.length) return participantHasSharedNamePhrase(observed, candidate);
 
