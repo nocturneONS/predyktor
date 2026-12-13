@@ -175,7 +175,7 @@ export async function resolveCanonicalEventByParticipantNames(
     };
   }
 
-  const recordUnresolved = async (reason: string, ids: string[]) => {
+  const recordExternalIdUnresolved = async (reason: string, ids: string[]) => {
     const observedFixture = {
       ...(input.sourcePayload ?? {}),
       fixture_name: input.fixtureName ?? input.sourcePayload?.name ?? input.sourcePayload?.event_name ?? null,
@@ -234,7 +234,7 @@ export async function resolveCanonicalEventByParticipantNames(
       const reason = stsCandidates.length === 1
         ? "shared_external_id_duplicate_canonical_event"
         : "shared_external_event_id_collision";
-      await recordUnresolved(reason, orderedCandidates.map((row: Row) => String(row.id)));
+      await recordExternalIdUnresolved(reason, orderedCandidates.map((row: Row) => String(row.id)));
       return null;
     }
     if (target) {
@@ -252,7 +252,7 @@ export async function resolveCanonicalEventByParticipantNames(
       );
       if (linked.rowCount && linked.rows[0].mapping_method === "admin_manual_identity_review"
           && String(linked.rows[0].event_id) !== targetEventId) {
-        await recordUnresolved("shared_external_id_conflicts_with_manual_mapping", [targetEventId, String(linked.rows[0].event_id)]);
+        await recordExternalIdUnresolved("shared_external_id_conflicts_with_manual_mapping", [targetEventId, String(linked.rows[0].event_id)]);
         return null;
       }
       if (linked.rowCount && String(linked.rows[0].event_id) !== targetEventId) {
@@ -261,7 +261,7 @@ export async function resolveCanonicalEventByParticipantNames(
           [targetEventId, input.provider, input.providerEventId],
         );
         if (providerCollision.rowCount) {
-          await recordUnresolved("shared_external_id_provider_mapping_collision", [targetEventId, String(linked.rows[0].event_id)]);
+          await recordExternalIdUnresolved("shared_external_id_provider_mapping_collision", [targetEventId, String(linked.rows[0].event_id)]);
           return null;
         }
         // Move only the provider mapping row: its markets and odds remain attached.
