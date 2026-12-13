@@ -109,6 +109,31 @@ describe("strict canonical player resolution", () => {
     expect(resolved).toBe("complete-joao");
   });
 
+  it("allows existing STS provider IDs to resolve established profiles without archive IDs", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({ sql, values });
+        if (sql.includes("SELECT pi.player_id,p.normalized_name")) {
+          return { rows: [{ player_id: "canonical-sts-player", normalized_name: "rafael tosetto" }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    } as any;
+
+    const resolved = await resolveCanonicalPlayer(client, {
+      name: "Rafael Tosetto",
+      provider: "sts",
+      providerPlayerId: "sts-123",
+      createIfMissing: false,
+    });
+
+    expect(resolved).toBe("canonical-sts-player");
+    const lookup = calls.find(({ sql }) => sql.includes("SELECT pi.player_id,p.normalized_name"));
+    expect(lookup?.sql).toContain("$4::boolean OR public.tennis_player_has_archive_identity");
+    expect(lookup?.values).toEqual(["sts", "sts-123", false, true]);
+  });
+
   it("allows STS rotated aliases to resolve established profiles without archive IDs", async () => {
     const calls: Array<{ sql: string; values: unknown[] }> = [];
     const client = {
