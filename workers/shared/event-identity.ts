@@ -118,6 +118,15 @@ function timestamp(value: string | Date): number {
   const n = value instanceof Date ? value.getTime() : Date.parse(value);
   return Number.isFinite(n) ? n : NaN;
 }
+function warsawCalendarDate(value: string | Date): string {
+  const date = new Date(timestamp(value));
+  if (!Number.isFinite(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
 function tournamentTokens(value: string): Set<string> {
   const ignored = new Set(["atp","wta","itf","challenger","chall","tour","tennis","men","women","singles","singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde","ziemne","trawiaste","oglad","ogladac","ogladal","ogladac","ogladaj","zywo","live","watch","stream","transmisja","m","k","qualification","qualifications","qualifying","qualifier","qualifiers","kwalifikacje","kwalifikacja","singiel","singles","main draw"]);
   let normalized = normalizeIdentityText(value);
@@ -158,8 +167,7 @@ export function resolveFixtureAgainstEvents(
 ): EventMatchResult {
   const incomingTime = timestamp(incoming.scheduledAt);
   if (!Number.isFinite(incomingTime)) return { status:"unmatched", candidateEventIds:[], reason:"invalid_fixture_time" };
-  const incomingDate = new Date(incomingTime);
-  const incomingDay = Date.UTC(incomingDate.getUTCFullYear(), incomingDate.getUTCMonth(), incomingDate.getUTCDate());
+  const incomingDay = warsawCalendarDate(incoming.scheduledAt);
   const ids = incoming.participants.map(p => p.playerId ?? null);
   const known = ids.filter((id): id is string => Boolean(id));
   if (!known.length) return { status:"unmatched", candidateEventIds:[], reason:"no_confirmed_player_identity" };
@@ -170,21 +178,20 @@ export function resolveFixtureAgainstEvents(
   const viable = candidates.filter(event => {
     const eventTime = timestamp(event.scheduledAt);
     if (!Number.isFinite(eventTime)) return false;
-    const eventDate = new Date(eventTime);
-    const eventDay = Date.UTC(eventDate.getUTCFullYear(), eventDate.getUTCMonth(), eventDate.getUTCDate());
+    const eventDay = warsawCalendarDate(event.scheduledAt);
     if (eventDay !== incomingDay) return false;
-    if (!tournamentCompatible(incoming.tournament, event.tournament)) return false;
-    if (incoming.category && event.category && normalizeIdentityText(incoming.category) !== normalizeIdentityText(event.category)) return false;
+    // Tournament names, slugs and category labels are provider metadata, not
+    // identity keys. Player IDs plus the calendar date are the fallback.
     return known.every(id => event.playerIds.includes(id));
   });
-  if (!viable.length) return { status:"unmatched", candidateEventIds:[], reason:"no_event_matches_utc_date_tournament_and_known_player" };
+  if (!viable.length) return { status:"unmatched", candidateEventIds:[], reason:"no_event_matches_warsaw_date_and_known_player" };
   if (viable.length > 1) return { status:"ambiguous", candidateEventIds:viable.map(e=>e.eventId), reason:"multiple_events_share_context" };
   const event = viable[0];
   if (known.length === 2) {
-    return { status:"matched", eventId:event.eventId, method:"two_player_ids", evidence:["both_player_ids","utc_date","tournament","category"] };
+    return { status:"matched", eventId:event.eventId, method:"two_player_ids", evidence:["both_player_ids","warsaw_date"] };
   }
   const inferred = event.playerIds.find(id => id !== known[0]);
   if (!inferred) return { status:"unmatched", candidateEventIds:[event.eventId], reason:"cannot_infer_missing_opponent" };
   return { status:"matched", eventId:event.eventId, method:"one_player_context", inferredPlayerId:inferred,
-    evidence:["one_confirmed_player_id","unique_event","utc_date","tournament","category"] };
+    evidence:["one_confirmed_player_id","unique_event","warsaw_date"] };
 }

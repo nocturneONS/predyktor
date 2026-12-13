@@ -80,11 +80,18 @@ describe("cross-bookmaker event identity", () => {
     const second = { ...event, eventId: "event-2" };
     expect(resolveFixtureAgainstEvents(fixture(), [event, second])).toMatchObject({ status: "ambiguous" });
   });
-  it("ignores start-time differences but does not match across UTC dates", () => {
-    expect(resolveFixtureAgainstEvents(fixture({ scheduledAt: "2026-12-06T14:00:00Z" }), [event]))
-      .toMatchObject({ status: "matched", eventId: "event-1", method: "one_player_context" });
-    expect(resolveFixtureAgainstEvents(fixture({ scheduledAt: "2026-12-07T00:00:00Z" }), [event]).status).toBe("unmatched");
-    expect(resolveFixtureAgainstEvents(fixture({ tournament: "WTA Auckland" }), [event]).status).toBe("unmatched");
+  it("ignores tournament/category labels and uses the Warsaw calendar date for fallback", () => {
+    expect(resolveFixtureAgainstEvents(fixture({
+      scheduledAt: "2026-12-06T14:00:00Z",
+      tournament: "WTA Auckland",
+      category: "WTA",
+    }), [event])).toMatchObject({ status: "matched", eventId: "event-1", method: "one_player_context" });
+    // These timestamps are on different UTC dates but the same Warsaw date.
+    expect(resolveFixtureAgainstEvents(fixture({ scheduledAt: "2026-12-05T23:30:00Z" }), [
+      { ...event, scheduledAt: "2026-12-06T00:30:00Z" },
+    ]).status).toBe("matched");
+    // A different Warsaw date must remain unmatched.
+    expect(resolveFixtureAgainstEvents(fixture({ scheduledAt: "2026-12-07T23:30:00Z" }), [event]).status).toBe("unmatched");
   });
   it("does not accept duplicate player IDs", () => {
     expect(resolveFixtureAgainstEvents(fixture({
