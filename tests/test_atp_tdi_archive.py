@@ -354,6 +354,7 @@ class ATPArchiveEnrichmentTests(unittest.TestCase):
         self.assertTrue(player_names_match("N.Jarry", "Jarry Nicolas"))
         self.assertTrue(player_names_match("F.De Dios", "Felipe De Dios"))
         self.assertTrue(player_names_match("J.S. Gomez", "Gomez Juan Sebastian"))
+        self.assertFalse(player_names_match("J.Gomez", "Gomez Juan Sebastian"))
         self.assertFalse(player_names_match("H.Hurkacz", "Hubert Hurkaczewski"))
 
     def test_main_market_allowlist_excludes_set_winner_and_conditional_markets(self):
