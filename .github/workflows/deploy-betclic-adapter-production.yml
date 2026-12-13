@@ -6,6 +6,7 @@ on:
     paths:
       - "workers/betclic/client.ts"
       - "workers/betclic/index.ts"
+      - "workers/shared/**"
       - "workers/betclic/normalization.ts"
       - "workers/betclic/protobuf.ts"
       - "workers/betclic/sync.ts"
