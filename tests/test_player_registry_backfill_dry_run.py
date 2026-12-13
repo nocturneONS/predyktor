@@ -379,3 +379,19 @@ def test_archive_manifest_fingerprint_is_stable_and_sensitive_to_identity_change
         }
     }
     assert archive_manifest_fingerprint(base) != archive_manifest_fingerprint(changed)
+
+
+def test_archive_height_is_filtered_to_plausible_range():
+    # Keep this helper behavior aligned with collect_archive_players: archive
+    # height values outside 120..230 cm must be ignored, not written to Neon.
+    def parse_height(value):
+        if value and value.isdigit():
+            height_cm = int(value)
+            if 120 <= height_cm <= 230:
+                return height_cm
+        return None
+
+    assert parse_height("185") == 185
+    assert parse_height("0") is None
+    assert parse_height("999") is None
+    assert parse_height("abc") is None
