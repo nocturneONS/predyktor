@@ -189,7 +189,8 @@ def _legacy_rows(cur) -> list[dict[str, Any]]:
                pa.display_name AS event_player_a_name,
                pb.display_name AS event_player_b_name,
                ma.provider_player_id AS event_player_a_archive_id,
-               mb.provider_player_id AS event_player_b_archive_id
+               mb.provider_player_id AS event_player_b_archive_id,
+               e.scheduled_at AS canonical_scheduled_at
         FROM public.predictions p
         JOIN public.tennis_events e
           ON e.id::text=p.provider_match_id AND p.provider='tennis_events'
@@ -202,6 +203,7 @@ def _legacy_rows(cur) -> list[dict[str, Any]]:
         WHERE p.model_probability_a IS NOT NULL
           AND p.status IN ('pending','settled')
         ORDER BY p.created_at,p.id
+        FOR SHARE OF e
         """
     )
     return list(cur.fetchall())
@@ -234,6 +236,31 @@ def _insert_prediction(cur, values: tuple[Any, ...]) -> tuple[int | None, bool]:
     return (int(existing["id"] if isinstance(existing, dict) else existing[0]), False) if existing else (None, False)
 
 
+def _canonical_event_snapshot_mismatch(cur, event_id: str, scheduled_at: datetime,
+                                       player_a_id: str, player_b_id: str) -> str | None:
+    """Return why a dry-run snapshot no longer matches the locked canonical event."""
+    cur.execute(
+        """
+        SELECT scheduled_at, player_a_id::text, player_b_id::text
+        FROM public.tennis_events WHERE id=%s::uuid
+        FOR SHARE
+        """,
+        (event_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return "missing_event"
+    if isinstance(row, dict):
+        canonical_time, canonical_a, canonical_b = row["scheduled_at"], row["player_a_id"], row["player_b_id"]
+    else:
+        canonical_time, canonical_a, canonical_b = row
+    if canonical_time != scheduled_at:
+        return "schedule_changed"
+    if str(canonical_a) != str(player_a_id) or str(canonical_b) != str(player_b_id):
+        return "player_orientation_changed"
+    return None
+
+
 def _settle(cur, prediction_id: int, winner_player_id: str, score: str | None, source_id: str) -> bool:
     cur.execute(
         """
@@ -264,7 +291,8 @@ def persist_monitoring_snapshots(
 
     counts = {"legacy_registered": 0, "legacy_snapshots": 0, "v2_registered": 0,
               "v2_snapshots": 0, "legacy_existing": 0, "v2_existing": 0,
-              "settlements": 0, "legacy_identity_skipped": 0, "legacy_time_skipped": 0}
+              "settlements": 0, "legacy_identity_skipped": 0, "legacy_time_skipped": 0,
+              "v2_event_missing": 0, "v2_schedule_skipped": 0, "v2_identity_skipped": 0}
     with connection.cursor() as cur:
         legacy = _legacy_rows(cur)
         v2_prediction_times: dict[str, datetime] = {}
@@ -296,9 +324,11 @@ def persist_monitoring_snapshots(
             predicted_at = row.get("created_at")
             scheduled_at = row.get("kickoff_utc")
             v2_predicted_at = v2_prediction_times.get(row["event_id"])
-            if not predicted_at or not scheduled_at or not v2_predicted_at or not forecasts_comparable(
-                predicted_at, v2_predicted_at, scheduled_at
-            ):
+            if (not predicted_at or not scheduled_at
+                    or scheduled_at != row.get("canonical_scheduled_at")
+                    or not v2_predicted_at or not forecasts_comparable(
+                        predicted_at, v2_predicted_at, scheduled_at
+                    )):
                 counts["legacy_time_skipped"] += 1
                 continue
             version = _registry_v1(cur, segment)
@@ -333,8 +363,6 @@ def persist_monitoring_snapshots(
         for row in prediction_rows:
             if not row.get("event_id") or not row.get("model_version"):
                 continue
-            _registry_v2(cur, row, run_id)
-            counts["v2_registered"] += 1
             try:
                 snapshot = json.loads(row.get("feature_snapshot") or "{}")
                 scheduled = _as_datetime(row["scheduled_at"])
@@ -343,6 +371,20 @@ def persist_monitoring_snapshots(
                 probability_b = float(row["probability_b"])
             except (KeyError, TypeError, ValueError, json.JSONDecodeError):
                 continue
+            mismatch = _canonical_event_snapshot_mismatch(
+                cur, row["event_id"], scheduled, row["player_a_id"], row["player_b_id"]
+            )
+            if mismatch == "missing_event":
+                counts["v2_event_missing"] += 1
+                continue
+            if mismatch == "schedule_changed":
+                counts["v2_schedule_skipped"] += 1
+                continue
+            if mismatch:
+                counts["v2_identity_skipped"] += 1
+                continue
+            _registry_v2(cur, row, run_id)
+            counts["v2_registered"] += 1
             event_odds = odds_by_event.get(row["event_id"], [])
             event_odds.sort(key=lambda x: ({"sts": 0, "efortuna": 1, "betclic": 2, "lvbet": 3,
                                             "superbet": 4, "betfan": 5}.get(x.get("provider", ""), 9),
