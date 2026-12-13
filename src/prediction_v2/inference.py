@@ -6,7 +6,7 @@ import csv
 import hashlib
 import json
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -67,8 +67,15 @@ SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
        e.competition_label, e.surface, e.metadata,
        v.calendar_tournament_id::text AS calendar_tournament_id,
        v.calendar_season, v.calendar_surface,
+       vc.tournament_name AS calendar_tournament_name,
+       vc.city AS calendar_city, vc.calendar_date AS calendar_date,
        v.all_aliases_approved AS calendar_mapping_approved,
        v.mapped_provider_count, v.matched_alias_count,
+       exact_calendar.candidate_count AS calendar_exact_candidate_count,
+       exact_calendar.surface AS calendar_exact_surface,
+       exact_calendar.tournament_name AS calendar_exact_tournament_name,
+       exact_calendar.city AS calendar_exact_city,
+       exact_calendar.calendar_date AS calendar_exact_date,
        e.player_a_id::text AS event_player_a_id,
        e.player_b_id::text AS event_player_b_id,
        pa.display_name AS player_a_name, pb.display_name AS player_b_name,
@@ -105,6 +112,39 @@ SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
        (SELECT jsonb_agg(ep.raw_payload) FROM public.tennis_event_provider_ids ep WHERE ep.event_id=e.id) AS provider_payloads
 FROM public.tennis_events e
 LEFT JOIN public.v_tennis_event_calendar_mapping v ON v.event_id=e.id
+LEFT JOIN public.tennis_tournament_calendar vc ON vc.id = v.calendar_tournament_id
+LEFT JOIN LATERAL (
+    SELECT count(*)::int AS candidate_count,
+           (array_agg(c.surface))[1] AS surface,
+           (array_agg(c.tournament_name))[1] AS tournament_name,
+           (array_agg(c.city))[1] AS city,
+           (array_agg(c.calendar_date))[1] AS calendar_date
+      FROM public.tennis_tournament_calendar c
+     WHERE c.calendar_date >= date_trunc('week', e.scheduled_at)::date
+       AND c.calendar_date <= date_trunc('week', e.scheduled_at)::date + 7
+       AND c.surface IS NOT NULL
+       AND c.tour = CASE
+           WHEN (
+             upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%%WTA%%'
+             OR EXISTS (
+                 SELECT 1
+                   FROM public.tennis_event_provider_ids epw
+                  WHERE epw.event_id=e.id
+                    AND (
+                        COALESCE(epw.raw_payload->>'categorySeoName','') ILIKE '%%wta%%'
+                        OR COALESCE(epw.raw_payload->>'tournamentSeoName','') ILIKE '%%wta%%'
+                    )
+             )
+           ) THEN 'WTA'
+           WHEN upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%%CHALLENGER%%'
+             THEN 'Challenger'
+           ELSE 'ATP'
+       END
+       AND (
+           position(lower(c.city) in lower(COALESCE(e.tournament_name,''))) > 0
+           OR position(lower(c.tournament_name) in lower(COALESCE(e.tournament_name,''))) > 0
+       )
+) exact_calendar ON TRUE
 JOIN public.tennis_players pa ON pa.id=e.player_a_id
 JOIN public.tennis_players pb ON pb.id=e.player_b_id
 LEFT JOIN LATERAL (
@@ -253,8 +293,33 @@ def resolve_event_archive_id(provider_id: object, player_name: str, index: dict,
     return (resolved, method) if resolved else (None, method)
 
 
+def _calendar_edition_matches(event: dict, prefix: str) -> bool:
+    """Accept calendar surfaces only when edition date and tournament/city agree."""
+    scheduled = event.get("scheduled_at")
+    scheduled_date = scheduled.date() if isinstance(scheduled, datetime) else (
+        scheduled if isinstance(scheduled, date) else parse_date(scheduled)
+    )
+    calendar_value = event.get(f"{prefix}_date")
+    calendar_date = calendar_value if isinstance(calendar_value, date) else parse_date(calendar_value)
+    if not scheduled_date or not calendar_date:
+        return False
+
+    week_start = scheduled_date - timedelta(days=scheduled_date.weekday())
+    if not week_start <= calendar_date <= week_start + timedelta(days=7):
+        return False
+
+    event_name = norm_name(event.get("tournament_name"))
+    if not event_name:
+        return False
+    calendar_names = (
+        norm_name(event.get(f"{prefix}_tournament_name")),
+        norm_name(event.get(f"{prefix}_city")),
+    )
+    return any(name and name in event_name for name in calendar_names)
+
+
 def _surface(event: dict, historical: list[dict] | None = None) -> str | None:
-    """Resolve surface from event metadata, then exact tournament history if unambiguous."""
+    """Resolve surface from event/provider data, a verified same-edition calendar match, then history."""
     values = []
 
     def normalize(value: object) -> str | None:
@@ -296,11 +361,21 @@ def _surface(event: dict, historical: list[dict] | None = None) -> str | None:
     walk(event.get("metadata") or {})
     walk(event.get("provider_payloads") or [])
 
-    # The canonical tournament calendar is keyed by tournament edition and
-    # provider aliases. Trust its surface only when the event is linked to a
-    # calendar edition and every matched provider alias is approved.
+    # Prefer an exact calendar city/name match in the same tournament week.
+    # This avoids reusing provider tournament IDs that feeds recycle between
+    # editions (e.g. Nonthaburi 3 -> Nonthaburi 4).
+    if (event.get("calendar_exact_candidate_count") == 1
+            and _calendar_edition_matches(event, "calendar_exact")):
+        exact_surface = normalize(event.get("calendar_exact_surface"))
+        if exact_surface:
+            values.append(exact_surface)
+
+    # Legacy provider-alias mappings are only trusted if both the edition date
+    # and tournament/city agree with the canonical event. Approval alone is
+    # insufficient when a provider key has been reused across editions.
     if (event.get("calendar_tournament_id")
-            and event.get("calendar_mapping_approved") is True):
+            and event.get("calendar_mapping_approved") is True
+            and _calendar_edition_matches(event, "calendar")):
         calendar_surface = normalize(event.get("calendar_surface"))
         if calendar_surface:
             values.append(calendar_surface)
@@ -577,8 +652,20 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         "skipped_events": len(skipped), "history_rows": len(historical),
         "feature_report": feature_report, "read_only": True, "database_writes": 0,
         "identity_policy": "trusted predyktor_archive provider ID or exact normalized/full-token archive-name match with unique identity; no fuzzy/initial matching",
-        "surface_policy": "combine explicit canonical/provider surface with the edition-linked tennis_tournament_calendar surface only when the canonical event calendar mapping exists and all matched provider aliases are approved; conflicts remain missing; historical exact-name fallback is last resort",
-        "calendar_surface_predictions": sum(1 for event in event_by_id.values() if event.get("calendar_tournament_id") and event.get("calendar_mapping_approved") is True and event.get("calendar_surface") and _surface(event, historical) == event.get("calendar_surface")),
+        "surface_policy": "combine explicit canonical/provider surface with a unique same-week calendar city/name match; legacy provider-alias mappings require approved status plus matching edition date and tournament/city; conflicts remain missing; historical exact-name fallback is last resort",
+        "calendar_surface_predictions": sum(
+            1 for event in event_by_id.values()
+            if (
+                event.get("calendar_exact_candidate_count") == 1
+                and _calendar_edition_matches(event, "calendar_exact")
+                and _surface(event, historical) == event.get("calendar_exact_surface")
+            ) or (
+                event.get("calendar_tournament_id")
+                and event.get("calendar_mapping_approved") is True
+                and _calendar_edition_matches(event, "calendar")
+                and _surface(event, historical) == event.get("calendar_surface")
+            )
+        ),
         "odds_used": bool(odds_snapshots),
         "odds_snapshot_report": odds_report,
         "odds_snapshot_file": "prematch_odds_snapshots.csv",

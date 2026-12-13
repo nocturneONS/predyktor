@@ -110,8 +110,12 @@ def test_surface_uses_approved_calendar_edition_mapping():
         "metadata": {},
         "tournament_name": "Rio de Janeiro Challenger",
         "competition_label": "CHALLENGER",
+        "scheduled_at": "2026-12-14T10:00:00+00:00",
         "calendar_tournament_id": "calendar-edition-2026",
         "calendar_season": 2026,
+        "calendar_tournament_name": "Rio de Janeiro",
+        "calendar_city": "Rio de Janeiro",
+        "calendar_date": "2026-12-14",
         "calendar_surface": "Clay",
         "calendar_mapping_approved": True,
     }
@@ -129,12 +133,70 @@ def test_surface_does_not_use_unapproved_calendar_mapping():
     assert _surface(event) is None
 
 
+def test_surface_rejects_approved_calendar_mapping_for_wrong_tournament_edition():
+    event = {
+        "surface": None,
+        "tournament_name": "Nonthaburi 4 Challenger",
+        "scheduled_at": "2026-12-14T03:05:00+00:00",
+        "calendar_tournament_id": "nonthaburi-3",
+        "calendar_tournament_name": "Nonthaburi 3",
+        "calendar_city": "Nonthaburi 3",
+        "calendar_date": "2026-12-07",
+        "calendar_surface": "Hard",
+        "calendar_mapping_approved": True,
+    }
+    assert _surface(event) is None
+
+
+def test_surface_uses_unique_exact_calendar_edition_match():
+    event = {
+        "surface": None,
+        "tournament_name": "Nonthaburi 4 Challenger Kwalifikacje",
+        "scheduled_at": "2026-12-14T03:05:00+00:00",
+        "calendar_exact_candidate_count": 1,
+        "calendar_exact_tournament_name": "Nonthaburi 4",
+        "calendar_exact_city": "Nonthaburi 4",
+        "calendar_exact_date": "2026-12-14",
+        "calendar_exact_surface": "Hard",
+    }
+    assert _surface(event) == "Hard"
+
+
+def test_surface_does_not_use_ambiguous_exact_calendar_match():
+    event = {
+        "surface": None,
+        "tournament_name": "Blumenau Challenger",
+        "scheduled_at": "2026-12-14T13:30:00+00:00",
+        "calendar_exact_candidate_count": 2,
+        "calendar_exact_tournament_name": "Blumenau",
+        "calendar_exact_city": "Blumenau",
+        "calendar_exact_date": "2026-12-14",
+        "calendar_exact_surface": "Clay",
+    }
+    assert _surface(event) is None
+
+
+def test_event_sql_resolves_calendar_by_same_week_and_tour():
+    from src.prediction_v2.inference import EVENTS_SQL
+
+    assert "calendar_exact_candidate_count" in EVENTS_SQL
+    assert "date_trunc('week', e.scheduled_at)" in EVENTS_SQL
+    assert "position(lower(c.city)" in EVENTS_SQL
+    assert "THEN 'WTA'" in EVENTS_SQL
+    assert "THEN 'Challenger'" in EVENTS_SQL
+
+
 def test_surface_conflict_between_provider_and_calendar_stays_missing():
     event = {
         "surface": "Grass",
         "metadata": {},
         "provider_payloads": [],
+        "tournament_name": "Rio de Janeiro Challenger",
+        "scheduled_at": "2026-12-14T10:00:00+00:00",
         "calendar_tournament_id": "calendar-edition-2026",
+        "calendar_tournament_name": "Rio de Janeiro",
+        "calendar_city": "Rio de Janeiro",
+        "calendar_date": "2026-12-14",
         "calendar_surface": "Hard",
         "calendar_mapping_approved": True,
     }
