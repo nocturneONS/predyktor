@@ -781,17 +781,22 @@ def _oriented_result(prediction: dict, result: dict) -> dict:
     # A regular official result must tell the same story in the winner field
     # and the set totals; otherwise never persist it as settled.
     if result.get("result_type") == "regular":
-        if winner_side not in ("A", "B") or score_a is None or score_b is None:
+        if winner_side not in ("A", "B"):
             return {
                 **result, "winner_side": None, "winner_name": None,
                 "_orientation_valid": False,
             }
-        score_winner = "A" if score_a > score_b else "B" if score_b > score_a else None
-        if score_winner != winner_side:
-            return {
-                **result, "winner_side": None, "winner_name": None,
-                "_orientation_valid": False,
-            }
+        # If both set totals are available, they must agree with the official
+        # winner. Missing totals are left to the match-format completeness
+        # check in _apply_official_result, not used to erase an otherwise
+        # unambiguous player identity and winner mapping.
+        if score_a is not None and score_b is not None:
+            score_winner = "A" if score_a > score_b else "B" if score_b > score_a else None
+            if score_winner != winner_side:
+                return {
+                    **result, "winner_side": None, "winner_name": None,
+                    "_orientation_valid": False,
+                }
 
     winner_name = (
         prediction["player_a"] if winner_side == "A"
@@ -821,7 +826,7 @@ def _reverse_score_orientation(score: object) -> str | None:
     # Preserve the source's punctuation and tiebreak annotations while
     # reversing every numeric pair in each set and its parenthetical tiebreak.
     return re.sub(
-        r"(?<!\\d)(\\d{1,2})\\s*([-:])\\s*(\\d{1,2})(?!\\d)",
+        r"(?<!\d)(\d{1,2})\s*([-:])\s*(\d{1,2})(?!\d)",
         lambda m: f"{m.group(3)}{m.group(2)}{m.group(1)}",
         raw,
     )
