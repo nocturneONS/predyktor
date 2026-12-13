@@ -22,6 +22,28 @@ ROOT = Path(__file__).resolve().parents[2]
 ODDS_SQL = """
 SELECT e.id::text AS event_id, e.scheduled_at,
        pa.display_name AS player_a_name, pb.display_name AS player_b_name,
+       COALESCE((
+         SELECT array_agg(DISTINCT a.normalized_alias)
+           FROM public.tennis_player_aliases a
+          WHERE a.player_id=pa.id AND a.status='confirmed'
+            AND NOT EXISTS (
+              SELECT 1 FROM public.tennis_player_aliases ca
+              JOIN public.tennis_players cp ON cp.id=ca.player_id
+              WHERE ca.normalized_alias=a.normalized_alias AND ca.status='confirmed'
+                AND ca.player_id<>a.player_id AND cp.merged_into_player_id IS NULL
+            )
+       ), ARRAY[]::text[]) AS player_a_aliases,
+       COALESCE((
+         SELECT array_agg(DISTINCT a.normalized_alias)
+           FROM public.tennis_player_aliases a
+          WHERE a.player_id=pb.id AND a.status='confirmed'
+            AND NOT EXISTS (
+              SELECT 1 FROM public.tennis_player_aliases ca
+              JOIN public.tennis_players cp ON cp.id=ca.player_id
+              WHERE ca.normalized_alias=a.normalized_alias AND ca.status='confirmed'
+                AND ca.player_id<>a.player_id AND cp.merged_into_player_id IS NULL
+            )
+       ), ARRAY[]::text[]) AS player_b_aliases,
        ep.provider, m.id::text AS market_id, m.market_name,
        m.approved_market_kind, o.id::text AS outcome_id, o.outcome_name,
        o.raw_payload->>'longName' AS long_name,
@@ -50,6 +72,32 @@ SELECT e.id::text AS event_id, e.scheduled_at, e.tournament_name,
        e.player_a_id::text AS event_player_a_id,
        e.player_b_id::text AS event_player_b_id,
        pa.display_name AS player_a_name, pb.display_name AS player_b_name,
+       COALESCE((
+         SELECT array_agg(DISTINCT a.normalized_alias)
+           FROM public.tennis_player_aliases a
+          WHERE a.player_id=pa.id AND a.status='confirmed'
+            AND NOT EXISTS (
+              SELECT 1
+                FROM public.tennis_player_aliases ca
+                JOIN public.tennis_players cp ON cp.id=ca.player_id
+               WHERE ca.normalized_alias=a.normalized_alias
+                 AND ca.status='confirmed' AND ca.player_id<>a.player_id
+                 AND cp.merged_into_player_id IS NULL
+            )
+       ), ARRAY[]::text[]) AS player_a_aliases,
+       COALESCE((
+         SELECT array_agg(DISTINCT a.normalized_alias)
+           FROM public.tennis_player_aliases a
+          WHERE a.player_id=pb.id AND a.status='confirmed'
+            AND NOT EXISTS (
+              SELECT 1
+                FROM public.tennis_player_aliases ca
+                JOIN public.tennis_players cp ON cp.id=ca.player_id
+               WHERE ca.normalized_alias=a.normalized_alias
+                 AND ca.status='confirmed' AND ca.player_id<>a.player_id
+                 AND cp.merged_into_player_id IS NULL
+            )
+       ), ARRAY[]::text[]) AS player_b_aliases,
        pa.active_ranking AS player_a_rank, pa.ranking_tour AS player_a_ranking_tour,
        pb.active_ranking AS player_b_rank, pb.ranking_tour AS player_b_ranking_tour,
        pia.provider_player_id AS player_a_archive_id,
@@ -59,10 +107,36 @@ FROM public.tennis_events e
 LEFT JOIN public.v_tennis_event_calendar_mapping v ON v.event_id=e.id
 JOIN public.tennis_players pa ON pa.id=e.player_a_id
 JOIN public.tennis_players pb ON pb.id=e.player_b_id
-LEFT JOIN public.tennis_player_provider_ids pia
-  ON pia.player_id=pa.id AND pia.provider='predyktor_archive'
-LEFT JOIN public.tennis_player_provider_ids pib
-  ON pib.player_id=pb.id AND pib.provider='predyktor_archive'
+LEFT JOIN LATERAL (
+    SELECT pi.provider_player_id
+      FROM public.tennis_player_provider_ids pi
+     WHERE pi.player_id=pa.id
+       AND pi.provider IN (
+         CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+              THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END,
+         'predyktor_archive'
+       )
+     ORDER BY CASE
+       WHEN pi.provider = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+                               THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END THEN 0
+       ELSE 1 END
+     LIMIT 1
+) pia ON TRUE
+LEFT JOIN LATERAL (
+    SELECT pi.provider_player_id
+      FROM public.tennis_player_provider_ids pi
+     WHERE pi.player_id=pb.id
+       AND pi.provider IN (
+         CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+              THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END,
+         'predyktor_archive'
+       )
+     ORDER BY CASE
+       WHEN pi.provider = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+                               THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END THEN 0
+       ELSE 1 END
+     LIMIT 1
+) pib ON TRUE
 WHERE e.status='scheduled' AND e.scheduled_at >= now()
   AND e.scheduled_at < now() + (%s * interval '1 day')
 ORDER BY e.scheduled_at,e.id
@@ -94,13 +168,17 @@ def event_a_probability(model_a_probability: float, model_a_is_event_a: bool) ->
 
 def resolve_event_archive_id(provider_id: object, player_name: str, index: dict,
                              aliases: dict) -> tuple[str | None, str]:
-    """Use a trusted provider ID first; otherwise exact normalized/full-token matching only."""
+    """Trust a tour-scoped canonical archive ID before considering display names.
+
+    Provider/archive IDs are the identity key. Names are a fallback for records
+    without an ID, not a second veto over an already linked canonical profile.
+    """
     direct = str(provider_id or "").strip()
-    resolved, method = resolve(player_name, index, aliases)
     if direct:
-        if resolved and resolved != direct:
-            return None, "provider_id_name_conflict"
-        return direct, "provider_id"
+        known_ids = {str(value) for values in index.values() for value in values}
+        if direct in known_ids:
+            return direct, "provider_id"
+    resolved, method = resolve(player_name, index, aliases)
     return (resolved, method) if resolved else (None, method)
 
 

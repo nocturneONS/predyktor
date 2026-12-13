@@ -30,12 +30,37 @@ def test_rejects_post_start_and_unapproved_market():
           row("Carlos Alcaraz",1.8,START-timedelta(hours=1),approved_market_kind="total_games")]
     assert not build_prematch_market_snapshots(rows)[0]
 
-def test_rejects_initials_and_partial_names():
+def test_resolves_initials_and_missing_middle_names_when_side_is_unique():
     rows=[row("N. Djokovic",2,START-timedelta(hours=1)),
-          row("Carlos Alcaraz",1.8,START-timedelta(hours=1))]
+          row("Carlos A.",1.8,START-timedelta(hours=1))]
+    snapshots, report=build_prematch_market_snapshots(rows)
+    assert len(snapshots)==1
+    assert snapshots[0]["odds_a"]==2
+    assert snapshots[0]["odds_b"]==1.8
+    assert report["valid_market_snapshots"]==1
+
+
+def test_resolves_confirmed_alias_even_when_provider_uses_different_display_name():
+    rows=[
+        row("R. Nadal",2,START-timedelta(hours=1),
+            player_a_name="Rafael Nadal", player_a_aliases=["rafael nadal", "r nadal"]),
+        row("Carlos Alcaraz",1.8,START-timedelta(hours=1)),
+    ]
+    snapshots, report=build_prematch_market_snapshots(rows)
+    assert len(snapshots)==1
+    assert snapshots[0]["odds_a"]==2
+
+
+def test_does_not_guess_when_surname_matches_both_players():
+    rows=[
+        row("Williams",2,START-timedelta(hours=1),
+            player_a_name="Serena Williams", player_b_name="Venus Williams"),
+        row("Another Player",1.8,START-timedelta(hours=1),
+            player_a_name="Serena Williams", player_b_name="Venus Williams"),
+    ]
     snapshots, report=build_prematch_market_snapshots(rows)
     assert not snapshots
-    assert report["rejected_rows_by_reason"]["unresolved_outcome_name"]==1
+    assert report["rejected_rows_by_reason"]["unresolved_outcome_name"]==2
 
 def test_rejects_stale_two_sided_pair():
     rows=[row("Novak Djokovic",2,START-timedelta(hours=2)),

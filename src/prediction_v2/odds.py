@@ -9,28 +9,57 @@ def _dt(value):
     return value.to_pydatetime() if hasattr(value, "to_pydatetime") else value
 
 
-def _name_keys(row):
-    keys = set()
-    for value in (row.get("outcome_name"), row.get("long_name"), row.get("payload_name")):
-        tokens = norm_name(value).split()
-        if len(tokens) >= 2 and all(len(token) > 1 for token in tokens):
-            keys.add(" ".join(sorted(tokens)))
-    return keys
+def _candidate_names(row, side):
+    values = [row.get(f"player_{side}_name")]
+    aliases = row.get(f"player_{side}_aliases") or []
+    if isinstance(aliases, str):
+        aliases = [aliases]
+    values.extend(aliases)
+    return [norm_name(value).split() for value in values if value]
+
+
+def _matches_player(observed, candidate):
+    observed_tokens = norm_name(observed).split()
+    candidate_tokens = candidate
+    if not observed_tokens or not candidate_tokens:
+        return False
+
+    # A provider may omit middle names or reverse token order. Full tokens
+    # must still belong to this participant; a surname-only label is allowed
+    # only when it uniquely identifies one side of this specific match.
+    observed_full = [token for token in observed_tokens if len(token) > 1]
+    observed_initials = [token for token in observed_tokens if len(token) == 1]
+    if observed_full and set(observed_full).issubset(set(candidate_tokens)):
+        remaining = list(candidate_tokens)
+        for token in observed_full:
+            if token in remaining:
+                remaining.remove(token)
+        for initial in observed_initials:
+            match = next((token for token in remaining if token.startswith(initial)), None)
+            if match is None:
+                return False
+            remaining.remove(match)
+        return True
+    return False
 
 
 def _side(row):
-    keys = _name_keys(row)
+    outcome_names = [
+        row.get("outcome_name"),
+        row.get("long_name"),
+        row.get("payload_name"),
+    ]
     sides = []
     for side in ("a", "b"):
-        tokens = norm_name(row.get(f"player_{side}_name")).split()
-        key = " ".join(sorted(tokens))
-        if len(tokens) >= 2 and all(len(token) > 1 for token in tokens) and key in keys:
+        candidates = _candidate_names(row, side)
+        if any(_matches_player(outcome, candidate)
+               for outcome in outcome_names if outcome
+               for candidate in candidates):
             sides.append(side.upper())
     return sides[0] if len(sides) == 1 else None
 
-
 def build_prematch_market_snapshots(rows, cutoff_minutes=5, max_pair_skew_minutes=15):
-    """Rows are read-only Neon joins; side mapping requires exact full-name tokens."""
+    """Rows are read-only Neon joins; map provider labels to unique canonical sides using confirmed aliases and full-token evidence."""
     if cutoff_minutes < 0 or max_pair_skew_minutes < 0:
         raise ValueError("cutoffs must be non-negative")
     groups, rejected = defaultdict(list), defaultdict(int)
@@ -93,6 +122,6 @@ def build_prematch_market_snapshots(rows, cutoff_minutes=5, max_pair_skew_minute
         "input_rows": len(rows), "valid_market_snapshots": len(snapshots),
         "rejected_rows_by_reason": dict(rejected), "cutoff_minutes_before_start": cutoff_minutes,
         "max_pair_skew_minutes": max_pair_skew_minutes,
-        "side_mapping": "exact normalized full-name token set only; initials and partial names rejected",
+        "side_mapping": "unique participant match using canonical name and confirmed aliases; order-independent full-token/initial compatibility",
         "probability_method": "two-way proportional de-vig",
     }
