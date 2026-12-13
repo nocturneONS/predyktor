@@ -1303,6 +1303,9 @@ def main() -> int:
     # All dates for this year live in one CSV, so the annual file is the only
     # lookup source needed for idempotent matching and stats enrichment.
     lookup_rows = list(existing_rows)
+    allowed_dates = {target}
+    if args.include_adjacent:
+        allowed_dates.update({target - timedelta(days=1), target + timedelta(days=1)})
     links = discover_match_links(target, include_adjacent=args.include_adjacent)
     LOG.info("TDI discovery: %d candidate match links for %s", len(links), target)
     if len(links) > args.max_matches:
@@ -1315,7 +1318,8 @@ def main() -> int:
     fetched_at = datetime.now().astimezone().isoformat()
     for index, link in enumerate(links, start=1):
         url = link["url"]
-        old = _find_existing_tdi_row(link, lookup_rows, target)
+        listing_day = date.fromisoformat(link.get("listing_date") or target.isoformat())
+        old = _find_existing_tdi_row(link, lookup_rows, listing_day)
         if old is not None:
             old["source_match_id"] = link["source_match_id"]
             matched_existing[url] = old if any(old is item for item in existing_rows) else None
@@ -1326,12 +1330,12 @@ def main() -> int:
         try:
             detail_html = fetch_text(url, origin=TDI_ROOT)
             row, reason = parse_detail_diagnostic(detail_html, url, fetched_at)
-            if row and row["match_date"] == target.isoformat():
+            if row and date.fromisoformat(row["match_date"]) in allowed_dates:
                 row["source_match_id"] = link["source_match_id"]
                 row["source_provider"] = "TDI"
                 rows.append(row)
             else:
-                key = "out_of_target_date" if row else reason
+                key = "out_of_allowed_dates" if row else reason
                 skipped[key] = skipped.get(key, 0) + 1
                 LOG.warning("Skipped %s (%d/%d): %s", key, index, len(links), url)
         except Exception:
@@ -1344,8 +1348,6 @@ def main() -> int:
 
     enrichment_stats = {}
     if rows:
-        enrichment_rows = load_neon_odds(target)
-        LOG.info("Neon production odds lookup returned %d outcome rows", len(enrichment_rows))
         try:
             mto_entries = fetch_mto_entries()
             LOG.info("MTO source parsed: %d dated player entries", len(mto_entries))
@@ -1353,12 +1355,24 @@ def main() -> int:
             LOG.warning("MTO source unavailable; MTO columns will remain blank: %s", exc)
             mto_entries = None
         calendar_rows = []
-        if target.year == 2027:
+        if any(date.fromisoformat(row["match_date"]).year == 2027 for row in rows):
             try:
                 calendar_rows = load_neon_tournament_calendar()
             except Exception as exc:
                 LOG.warning("Neon tournament calendar unavailable; surface stays blank: %s", exc)
-        enrichment_stats = enrich_archive_rows(rows, enrichment_rows, mto_entries, calendar_rows)
+        enrichment_totals = {
+            "neon_event_matches": 0, "odds_pairs": 0,
+            "mto_rows_checked": 0, "mto_flagged_players": 0,
+            "surface_matches": 0,
+        }
+        for match_day in sorted({date.fromisoformat(row["match_date"]) for row in rows}):
+            day_rows = [row for row in rows if date.fromisoformat(row["match_date"]) == match_day]
+            enrichment_rows = load_neon_odds(match_day)
+            LOG.info("Neon production odds lookup returned %d outcome rows for %s", len(enrichment_rows), match_day)
+            day_stats = enrich_archive_rows(day_rows, enrichment_rows, mto_entries, calendar_rows)
+            for key, value in day_stats.items():
+                enrichment_totals[key] = enrichment_totals.get(key, 0) + value
+        enrichment_stats = enrichment_totals
         LOG.info("Archive enrichment: %s", json.dumps(enrichment_stats, ensure_ascii=False))
 
     metric_labels = sorted(set(SUMMARY_METRIC_LABELS).union(*(
