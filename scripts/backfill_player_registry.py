@@ -90,7 +90,12 @@ def collect_archive_players() -> tuple[dict[str, dict], dict[str, dict[str, set[
                                 item["handedness"] = item["handedness"] or hand
                             height = _first(row, f"{prefix}_ht")
                             if height and height.isdigit():
-                                item["height_cm"] = item["height_cm"] or int(height)
+                                height_cm = int(height)
+                                # Only accept plausible tennis-player heights.
+                                # The DB enforces height_cm > 0; malformed archive
+                                # values must not abort an otherwise valid identity.
+                                if 120 <= height_cm <= 230:
+                                    item["height_cm"] = item["height_cm"] or height_cm
                             for tour in tours:
                                 indexes[tour][normalized].add(player_id)
             except (OSError, UnicodeError, csv.Error) as exc:
