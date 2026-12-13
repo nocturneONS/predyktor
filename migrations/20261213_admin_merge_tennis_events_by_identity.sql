@@ -56,8 +56,8 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'duplicate_event_not_found'; END IF;
 
   IF EXISTS (
-    SELECT 1 FROM public.tennis_event_merge_audit
-    WHERE removed_event_id=p_duplicate_event_id
+    SELECT 1 FROM public.tennis_event_merge_audit a
+    WHERE a.removed_event_id=p_duplicate_event_id
   ) THEN
     RAISE EXCEPTION 'duplicate_event_already_merged';
   END IF;
