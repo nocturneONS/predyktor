@@ -728,7 +728,7 @@ describe("canonical event database resolver", () => {
         return { rows: [{ event_id: "event-duplicate", mapping_method: "external_event_id" }], rowCount: 1 };
       }
       if (sql.includes("SELECT 1 FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
-      if (sql.includes("UPDATE tennis_event_provider_ids SET event_id")) return { rows: [], rowCount: 1 };
+      if (sql.includes("UPDATE tennis_event_provider_ids")) return { rows: [], rowCount: 1 };
       throw new Error("Unexpected SQL: " + sql);
     });
     const result = await resolveCanonicalEventByExternalId(client, {
@@ -1060,7 +1060,7 @@ describe("canonical event database resolver", () => {
     })).rejects.toThrow("admin_manual_identity_mapping_conflict");
   });
 
-  it("does not let an external event ID override a manual mapping when tournament context changes", async () => {
+  it("keeps an explicitly approved manual mapping when a shared external ID points elsewhere", async () => {
     const { client } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
         return { rows: [{ id: "event-canonical", player_a_id: "player-a", player_b_id: "player-b", has_sts_mapping: true }], rowCount: 1 };
