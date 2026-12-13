@@ -721,11 +721,14 @@ def _same_player_pair(
 def find_match_candidates(prediction: dict, official_results: list[dict]) -> list[dict]:
     kickoff = prediction["kickoff_utc"]
     match_date = kickoff.date() if isinstance(kickoff, datetime) else date.fromisoformat(str(kickoff)[:10])
-    candidates = []
+    tdi_candidates = []
+    tns_candidates = []
     for result in official_results:
-        # TNS annual-archive rows have no reliable city slug: TNS uses a
-        # tournament label and can reverse given-name/surname token order.
-        # Their date is exact, and settlement still requires one unique pair.
+        # TDI is the primary official results source. TNS is a fallback and
+        # may contain the same match with a different score representation.
+        # Do not count the same fixture twice merely because both archives
+        # contain it: prefer a unique TDI match, and consult TNS only when no
+        # TDI candidate exists for this prediction.
         is_tns = result.get("source") == "TNS" or str(result.get("source_match_id") or "").startswith("TNS:")
         if is_tns:
             if result["match_date"] != match_date:
@@ -744,8 +747,8 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
             prediction, result,
             allow_surname_fallback=allow_surname_fallback,
         ):
-            candidates.append(result)
-    return candidates
+            (tns_candidates if is_tns else tdi_candidates).append(result)
+    return tdi_candidates if tdi_candidates else tns_candidates
 
 
 def _oriented_result(prediction: dict, result: dict) -> dict:
