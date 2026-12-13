@@ -60,6 +60,48 @@ def load_neon_identity_index(connection: Any, tour: str) -> dict[str, set[str]]:
     return dict(result)
 
 
+def load_neon_cold_start_identity_index(connection: Any, tour: str) -> dict[str, set[str]]:
+    """Load verified ITF identities for players with no archive history.
+
+    ITF IDs are kept in a separate namespace and are used only as cold-start
+    identifiers. They never override an archive ID or resolve an ambiguous
+    archive-name match.
+    """
+    normalized_tour = str(tour).upper()
+    if normalized_tour not in {"ATP", "WTA"}:
+        raise ValueError(f"Unsupported tour: {tour!r}")
+
+    sql = """
+        SELECT DISTINCT x.normalized_name, pi.provider_player_id
+          FROM (
+              SELECT a.player_id, a.normalized_alias AS normalized_name
+                FROM public.tennis_player_aliases a
+               WHERE a.status = 'confirmed'
+              UNION
+              SELECT p.id AS player_id, p.normalized_name
+                FROM public.tennis_players p
+          ) x
+          JOIN public.tennis_players p ON p.id = x.player_id
+          JOIN public.tennis_player_provider_ids pi ON pi.player_id = p.id
+         WHERE p.merged_into_player_id IS NULL
+           AND lower(pi.provider) = 'itf'
+           AND upper(COALESCE(pi.metadata->>'tour', '')) = %s
+           AND COALESCE(pi.metadata->>'identity_verified', 'false') = 'true'
+           AND x.normalized_name IS NOT NULL
+           AND pi.provider_player_id IS NOT NULL
+    """
+    result: dict[str, set[str]] = defaultdict(set)
+    with connection.cursor() as cur:
+        cur.execute(sql, (normalized_tour,))
+        rows = cur.fetchall()
+    for row in rows:
+        alias = normalize_player_name(row["normalized_name"])
+        player_id = str(row["provider_player_id"]).strip()
+        if alias and player_id:
+            result[alias].add(f"itf:{player_id}")
+    return dict(result)
+
+
 def merge_identity_indexes(
     local_index: dict[str, set[str]],
     neon_index: dict[str, set[str]],
