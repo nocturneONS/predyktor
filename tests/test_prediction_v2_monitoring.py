@@ -176,3 +176,21 @@ def test_canonical_event_snapshot_accepts_exact_locked_event():
     assert _canonical_event_snapshot_mismatch(
         Cursor(), "event-1", datetime(2026, 12, 12, 13, 40, tzinfo=timezone.utc), "uuid-a", "uuid-b"
     ) is None
+
+
+
+def test_itf_cold_start_predictions_are_excluded_from_production_monitoring():
+    from src.prediction_v2.monitoring import _is_cold_start_snapshot
+
+    assert _is_cold_start_snapshot({
+        "cold_start": True,
+        "player_a_identity_resolution": "itf_cold_start",
+    })
+    assert _is_cold_start_snapshot({
+        "player_a_identity_resolution": "provider_id",
+        "player_b_identity_resolution": "itf_cold_start",
+    })
+    assert not _is_cold_start_snapshot({
+        "player_a_identity_resolution": "provider_id",
+        "player_b_identity_resolution": "exact_legacy_name",
+    })
