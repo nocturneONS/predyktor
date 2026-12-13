@@ -281,6 +281,27 @@ def _settle(cur, prediction_id: int, winner_player_id: str, score: str | None, s
     return cur.fetchone() is not None
 
 
+def _settle_existing_v2_predictions(cur, legacy_results: dict[str, dict[str, Any]]) -> int:
+    """Apply newly confirmed regular results to immutable v2 snapshots already stored."""
+    settlements = 0
+    for event_id, result in legacy_results.items():
+        cur.execute(
+            """
+            SELECT id FROM public.ml_v2_predictions
+            WHERE event_id=%s::uuid AND model_family='ml_v2'
+            """,
+            (event_id,),
+        )
+        for row in cur.fetchall():
+            prediction_id = int(row["id"] if isinstance(row, dict) else row[0])
+            if _settle(
+                cur, prediction_id, result["winner_player_id"],
+                result.get("score"), result["source_id"],
+            ):
+                settlements += 1
+    return settlements
+
+
 def persist_monitoring_snapshots(
     connection: Any, prediction_rows: list[dict[str, str]],
     odds_rows: list[dict[str, str]], run_id: str = "manual",
@@ -433,6 +454,10 @@ def persist_monitoring_snapshots(
                 cur, prediction_id, result["winner_player_id"], result["score"], result["source_id"]
             ):
                 counts["settlements"] += 1
+
+        # Results often arrive after the immutable v2 prediction was inserted.
+        # Revisit stored v2 snapshots so they receive the same verified result.
+        counts["settlements"] += _settle_existing_v2_predictions(cur, legacy_results)
     connection.commit()
     return counts
 
