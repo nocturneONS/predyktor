@@ -34,14 +34,23 @@ def test_missing_provider_id_uses_exact_full_name_order_independent_match():
     assert method == "exact_full_token_set"
 
 
-def test_ambiguous_name_is_not_auto_linked_and_provider_conflict_is_rejected():
+def test_ambiguous_name_is_not_auto_linked_but_known_provider_id_is_authoritative():
     index = {"john smith": {"ID1", "ID2"}, "jane doe": {"ID3"}}
     archive_id, method = resolve_event_archive_id(None, "John Smith", index, {})
     assert archive_id is None
     assert method == "ambiguous_legacy_name"
-    archive_id, method = resolve_event_archive_id("OTHER", "Jane Doe", index, {})
-    assert archive_id is None
-    assert method == "provider_id_name_conflict"
+    # A canonical profile's linked archive ID wins even if the current
+    # provider/display spelling differs from the historical archive name.
+    archive_id, method = resolve_event_archive_id("ID3", "Jane D.", index, {})
+    assert archive_id == "ID3"
+    assert method == "provider_id"
+
+
+def test_unknown_provider_id_falls_back_to_name_resolution():
+    index = {"jane doe": {"ID3"}}
+    archive_id, method = resolve_event_archive_id("UNKNOWN", "Doe Jane", index, {})
+    assert archive_id == "ID3"
+    assert method == "exact_full_token_set"
 
 
 def test_surface_is_read_from_nested_metadata_and_normalized():
