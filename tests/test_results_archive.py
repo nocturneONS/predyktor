@@ -385,6 +385,12 @@ class ResultsArchiveIdentityTests(unittest.TestCase):
         self.assertTrue(_same_person("M.Bouzige", "Manuel Bouzige"))
         self.assertTrue(_same_person("J.S. Gomez", "Juan Sebastian Gomez"))
         self.assertFalse(_same_person("J.Gomez", "Juan Sebastian Gomez"))
+        self.assertTrue(_same_person(
+            "J.Gomez", "Juan Sebastian Gomez", allow_tdi_initials=True
+        ))
+        self.assertFalse(_same_person(
+            "K.Gomez", "Juan Sebastian Gomez", allow_tdi_initials=True
+        ))
         self.assertFalse(_same_person("M.Bouzige", "Nicolas Bouzige"))
 
 
