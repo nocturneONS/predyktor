@@ -103,6 +103,53 @@ def test_model_forecasts_are_comparable_only_within_12_hours_before_start():
 
 
 
+
+def test_new_regular_results_settle_already_stored_v2_snapshots():
+    from src.prediction_v2.monitoring import _settle_existing_v2_predictions
+
+    class Cursor:
+        def __init__(self):
+            self.queries = []
+            self.insert_params = None
+
+        def execute(self, query, params):
+            self.queries.append(query)
+            if "INSERT INTO public.ml_v2_prediction_settlements" in query:
+                self.insert_params = params
+
+        def fetchall(self):
+            return [(901,)]
+
+        def fetchone(self):
+            return (1,)
+
+    cursor = Cursor()
+    results = {
+        "event-uuid": {
+            "winner_player_id": "winner-uuid",
+            "score": "6-4 6-3",
+            "source_id": "legacy-77",
+        }
+    }
+
+    assert _settle_existing_v2_predictions(cursor, results) == 1
+    assert len(cursor.queries) == 2
+    assert "model_family='ml_v2'" in cursor.queries[0]
+    assert cursor.insert_params == (
+        901, "winner-uuid", "winner-uuid", "6-4 6-3", "legacy-77", 901, "winner-uuid"
+    )
+
+
+def test_void_or_retirement_results_are_not_sent_to_v2_settlement():
+    from src.prediction_v2.monitoring import _settle_existing_v2_predictions
+
+    class Cursor:
+        def execute(self, *_args):
+            raise AssertionError("void results must not create settlement queries")
+
+    assert _settle_existing_v2_predictions(Cursor(), {}) == 0
+
+
 def test_canonical_event_snapshot_mismatch_rejects_rescheduled_event():
     from src.prediction_v2.monitoring import _canonical_event_snapshot_mismatch
 
