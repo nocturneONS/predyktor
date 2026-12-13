@@ -219,7 +219,7 @@ def load_mto_alerts(
     current = today or datetime.now(WARSAW).date()
     cutoff = current - timedelta(days=lookback_days)
     alerts: dict[str, tuple[date, str]] = {}
-    for path, _folder in _csv_files(root):
+    for path, folder in _csv_files(root):
         try:
             with path.open("r", encoding="utf-8-sig", newline="") as handle:
                 for row in csv.DictReader(handle):
