@@ -424,8 +424,32 @@ class OfficialSettlementParserTests(unittest.TestCase):
             "match_date": date(2026, 12, 10),
             "player_a": "M.Smith",
             "player_b": "J.Jones",
+            "source": "TDI",
+            "source_match_id": "TDI:wrong-initial",
         }]
         self.assertEqual(find_match_candidates(prediction, official), [])
+
+    def test_tdi_single_initial_matches_multigiven_name_only_in_source_context(self):
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 10, 12, 0),
+            "player_a": "Juan Sebastian Gomez",
+            "player_b": "Pavel Lagutin",
+        }
+        tdi_result = {
+            "tour": "ATP",
+            "match_date": date(2026, 12, 10),
+            "player_a": "J.Gomez",
+            "player_b": "P.Lagutin",
+            "winner_side": "A",
+            "result_type": "regular",
+            "source": "TDI",
+            "source_match_id": "TDI:jgomez-lagutin",
+        }
+        self.assertEqual(len(find_match_candidates(prediction, [tdi_result])), 1)
+        self.assertTrue(_oriented_result(prediction, tdi_result)["_orientation_valid"])
+
+        tns_result = {**tdi_result, "source": "TNS", "source_match_id": "TNS:jgomez-lagutin"}
+        self.assertEqual(find_match_candidates(prediction, [tns_result]), [])
 
     def test_generic_tour_label_does_not_block_unique_next_gen_player_pair(self):
         prediction = {
