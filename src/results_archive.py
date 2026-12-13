@@ -76,6 +76,37 @@ def _csv_files(root: Path):
             yield from ((path, folder) for path in sorted(directory.glob("*.csv")))
 
 
+def _parse_retirement_set_counts(score: object, *, next_gen: bool = False) -> tuple[int, int] | None:
+    """Count only completed sets in a retirement score, including tied set counts."""
+    raw = str(score or "").strip()
+    if next_gen:
+        # Ignore tiebreak annotations such as 4-3(7-5).
+        raw = re.sub(r"\([^)]*\)", " ", raw)
+    pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", raw)
+    if not pairs:
+        return None
+
+    sets_a = sets_b = 0
+    for raw_a, raw_b in pairs:
+        a, b = int(raw_a), int(raw_b)
+        if next_gen:
+            completed = (
+                (a == 4 and b <= 3) or (b == 4 and a <= 3)
+                or (a == 5 and b == 4) or (b == 5 and a == 4)
+            )
+        else:
+            completed = (
+                (a >= 6 and a - b >= 2) or (a == 7 and b in (5, 6))
+                or (b >= 6 and b - a >= 2) or (b == 7 and a in (5, 6))
+            )
+        if completed:
+            if a > b:
+                sets_a += 1
+            elif b > a:
+                sets_b += 1
+    return sets_a, sets_b
+
+
 def load_official_results(
     archive_root: str | Path | None = None,
     *,
@@ -120,8 +151,16 @@ def load_official_results(
                     sets_b = _int_or_none(row.get("sets_b"))
                     score_raw = str(row.get("score") or "").strip()
                     parsed_score = None
-                    if sets_a is None or sets_b is None:
-                        if "next gen" in str(row.get("tournament") or "").casefold():
+                    is_next_gen = "next gen" in str(row.get("tournament") or "").casefold()
+                    if result_type == "retirement":
+                        # CSV totals may include the unfinished retirement set.
+                        # Recompute from raw score and preserve 1:1 / 2:2 ties.
+                        parsed_score = _parse_retirement_set_counts(
+                            score_raw, next_gen=is_next_gen
+                        )
+                        sets_a, sets_b = parsed_score if parsed_score is not None else (None, None)
+                    elif sets_a is None or sets_b is None:
+                        if is_next_gen:
                             parsed_score = parse_next_gen_score_sets(score_raw)
                         if not parsed_score:
                             parsed_score = parse_score_sets(score_raw)

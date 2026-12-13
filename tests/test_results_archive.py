@@ -57,6 +57,48 @@ class ResultsArchiveTests(unittest.TestCase):
             self.assertEqual(wta["source"], "WTA")
 
 
+    def test_retirement_counts_only_completed_sets_and_keeps_tied_scores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_csv(tmp, "atp-tdi", "2026-12-12.csv", [
+                {
+                    "match_date": "2026-12-12", "tour": "Challenger",
+                    "player_a": "Gomez Federico", "player_b": "Villanueva Gonzalo",
+                    "winner": "Villanueva Gonzalo", "score": "6-3 2-0",
+                    # Deliberately bad legacy totals include the incomplete set.
+                    "sets_a": "2", "sets_b": "0", "result_type": "retirement",
+                },
+                {
+                    "match_date": "2026-12-12", "tour": "ATP",
+                    "player_a": "Player A", "player_b": "Player B",
+                    "winner": "Player B", "score": "6-3 3-6 1-2",
+                    "sets_a": "1", "sets_b": "2", "result_type": "retirement",
+                },
+                {
+                    "match_date": "2026-12-12", "tour": "ATP",
+                    "player_a": "Player C", "player_b": "Player D",
+                    "winner": "Player C", "score": "6-4 4-6 6-3 1-0",
+                    "sets_a": "3", "sets_b": "1", "result_type": "retirement",
+                },
+            ])
+            rows = load_official_results(tmp)
+            self.assertEqual(
+                [(row["set_score_a"], row["set_score_b"]) for row in rows],
+                [(1, 0), (1, 1), (2, 1)],
+            )
+
+    def test_next_gen_retirement_counts_completed_sets_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_csv(tmp, "atp-tdi", "2026-12-12.csv", [{
+                "match_date": "2026-12-12", "tour": "ATP",
+                "tournament": "Next Gen ATP Finals",
+                "player_a": "Player A", "player_b": "Player B",
+                "winner": "Player A", "score": "4-2 2-1",
+                "sets_a": "2", "sets_b": "0", "result_type": "retirement",
+            }])
+            rows = load_official_results(tmp)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual((rows[0]["set_score_a"], rows[0]["set_score_b"]), (1, 0))
+
     def test_loads_flat_annual_archive_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
