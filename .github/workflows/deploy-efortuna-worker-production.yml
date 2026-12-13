@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "workers/efortuna/index.ts"
+      - "workers/shared/**"
       - "workers/efortuna/sync.ts"
       - "workers/shared/market-catalogue.ts"
       - "workers/shared/canonical-event-db.ts"
