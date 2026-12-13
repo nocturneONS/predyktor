@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { identityTokenCompatible, normalizeIdentityText, tournamentCompatible } from "./event-identity";
+import { identityTokenCompatible, normalizeIdentityText } from "./event-identity";
 import { participantHasSharedNamePhrase, participantPairMatchesByNamePhrases } from "./name-phrase-match";
 
 type Row = Record<string, any>;
@@ -66,15 +66,6 @@ export function participantNameMatches(observed: string, canonical: string, alia
   });
 }
 
-function hasMeaningfulTournamentName(value: unknown): boolean {
-  const generic = new Set([
-    "atp","wta","itf","challenger","chall","tour","tennis","men","women","singles",
-    "singiel","korty","court","hard","clay","grass","indoor","outdoor","twarde",
-    "ziemne","trawiaste","qualification","qualifications","qualifying","qualifier",
-    "qualifiers","kwalifikacje","kwalifikacja","main","draw","live","watch","stream",
-  ]);
-  return normalizeIdentityText(value).split(" ").some(token => token.length > 1 && !generic.has(token));
-}
 
 /**
  * Resolve a complete provider fixture from both participant names plus event context.
@@ -521,89 +512,61 @@ export async function resolveCanonicalEventByExternalId(
   },
 ): Promise<{ eventId: string; playerIds: [string, string]; method: "external_event_id" } | null> {
   const externalEventId = String(input.externalEventId ?? "").trim();
-  if (!externalEventId || !Number.isFinite(input.scheduledAt.getTime())) return null;
-
-  // Serialize mappings that share a Sportradar/Betradar event ID across providers.
+  if (!externalEventId) return null;
   await client.query(
     "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
     ["canonical-event-external-id", externalEventId],
   );
-
   const candidates = await client.query(
-    `SELECT DISTINCT e.id,e.player_a_id,e.player_b_id
-     FROM tennis_event_provider_ids p
-     JOIN tennis_events e ON e.id=p.event_id
-     WHERE p.provider<>$1
-       AND (
-         p.raw_payload->>'betradar_id'=$2
-         OR p.raw_payload->>'sid'=$2
-         OR COALESCE(p.raw_payload->'sportradarIds','[]'::jsonb) ? $2
-       )
-       AND (e.scheduled_at AT TIME ZONE 'UTC')::date =
-               ($3::timestamptz AT TIME ZONE 'UTC')::date
-       AND COALESCE(e.status,'scheduled')='scheduled'`,
-    [input.provider, externalEventId, input.scheduledAt],
+    `SELECT e.id,e.player_a_id,e.player_b_id,bool_or(p.provider='sts') AS has_sts_mapping
+       FROM tennis_event_provider_ids p
+       JOIN tennis_events e ON e.id=p.event_id
+      WHERE p.provider<>$1
+        AND (
+          p.raw_payload->>'sid'=$2
+          OR p.raw_payload->>'betradar_id'=$2
+          OR p.raw_payload->>'remoteId'=$2
+          OR p.raw_payload->>'remote_id'=$2
+          OR p.raw_payload->>'sportradarId'=$2
+          OR COALESCE(p.raw_payload->'sportradarIds','[]'::jsonb) ? $2
+        )
+      GROUP BY e.id,e.player_a_id,e.player_b_id`,
+    [input.provider, externalEventId],
   );
-  // External event IDs are not globally trustworthy: providers can reuse or
-  // mispublish them for different fixtures. A shared ID is only corroborating
-  // evidence; the canonical player pair must match the incoming fixture first.
-  const incomingPair = input.playerIds.filter((id): id is string => Boolean(id));
-  if (incomingPair.length !== 2 || new Set(incomingPair).size !== 2) return null;
-  const incomingSorted = [...incomingPair].sort();
-  const matchingCandidates = candidates.rows.filter((row: Row) => {
-    const candidatePair = [String(row.player_a_id), String(row.player_b_id)].sort();
-    return candidatePair[0] === incomingSorted[0] && candidatePair[1] === incomingSorted[1];
-  });
-  if (!matchingCandidates.length) return null;
-  // External IDs can be reused or stale. Start time must never choose
-  // between canonical events; multiple same-day pair matches are ambiguous.
-  if (matchingCandidates.length > 1) {
-    throw new Error("canonical_event_external_id_ambiguous: multiple same-day events share the external event ID and player pair");
+  let candidate = candidates.rows.length === 1 ? candidates.rows[0] : null;
+  if (candidates.rows.length > 1) {
+    const stsCandidates = candidates.rows.filter((row: Row) => row.has_sts_mapping === true || row.has_sts_mapping === "t");
+    if (stsCandidates.length === 1) candidate = stsCandidates[0];
+    else throw new Error("canonical_event_external_id_ambiguous: shared external ID maps to multiple canonical events without one unique STS seed");
   }
-
-  const candidate = matchingCandidates[0];
+  if (!candidate) return null;
   const eventId = String(candidate.id);
   const playerA = String(candidate.player_a_id);
   const playerB = String(candidate.player_b_id);
-
   const linked = await client.query(
-    `SELECT ep.event_id,ep.mapping_method,e.player_a_id,e.player_b_id,e.scheduled_at
-       FROM tennis_event_provider_ids ep
-       JOIN tennis_events e ON e.id=ep.event_id
-      WHERE ep.provider=$1 AND ep.provider_event_id=$2`,
+    `SELECT event_id,mapping_method
+       FROM tennis_event_provider_ids
+      WHERE provider=$1 AND provider_event_id=$2
+      FOR UPDATE`,
     [input.provider, input.providerEventId],
   );
-  if (linked.rowCount && linked.rows[0].mapping_method === "admin_manual_identity_review") {
-    const current = linked.rows[0];
-    const currentPair = [String(current.player_a_id), String(current.player_b_id)].sort();
-    const incomingPair = [...incomingSorted];
-    const samePair = currentPair[0] === incomingPair[0] && currentPair[1] === incomingPair[1];
-    const sameDate = warsawDateOrdinal(new Date(current.scheduled_at)) === warsawDateOrdinal(input.scheduledAt);
-    const sameTournament = !input.tournamentName || !current.tournament_name ||
-      tournamentCompatible(input.tournamentName, String(current.tournament_name));
-    if (!samePair || !sameDate || !sameTournament || String(current.event_id) !== eventId) {
-      throw new Error("admin_manual_identity_mapping_conflict: external event evidence cannot override an approved provider mapping");
-    }
+  if (linked.rowCount && linked.rows[0].mapping_method === "admin_manual_identity_review"
+      && String(linked.rows[0].event_id) !== eventId) {
+    throw new Error("admin_manual_identity_mapping_conflict: shared external ID conflicts with an approved manual mapping");
   }
   if (linked.rowCount && String(linked.rows[0].event_id) !== eventId) {
     const collision = await client.query(
-      "SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2",
-      [eventId, input.provider],
+      "SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3",
+      [eventId, input.provider, input.providerEventId],
     );
-    if (collision.rowCount) {
-      throw new Error("canonical_event_external_id_provider_collision: target event already has this provider");
-    }
+    if (collision.rowCount) throw new Error("canonical_event_external_id_provider_collision: target already has another event from this provider");
     await client.query(
-      "UPDATE tennis_event_provider_ids SET event_id=$1,mapping_method='external_event_id' WHERE provider=$2 AND provider_event_id=$3",
+      `UPDATE tennis_event_provider_ids
+          SET event_id=$1,mapping_method='external_event_id',confidence=1.0,is_verified=true
+        WHERE provider=$2 AND provider_event_id=$3`,
       [eventId, input.provider, input.providerEventId],
     );
   }
-
-  await client.query(
-    "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
-    [eventId, input.scheduledAt],
-  );
-
   return { eventId, playerIds: [playerA, playerB], method: "external_event_id" };
 }
 
@@ -690,6 +653,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
       scheduledAt: input.scheduledAt,
       tournamentName: input.tournamentName,
       competitionLabel: input.competitionLabel,
+      sourcePayload: input.sourcePayload,
     });
     if (contextual) return { eventId: contextual.eventId, method: contextual.method };
   }
@@ -729,9 +693,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
       const incomingPair = [...knownPlayers].sort();
       const samePair = currentPair[0] === incomingPair[0] && currentPair[1] === incomingPair[1];
       const sameDate = warsawDateOrdinal(new Date(row.scheduled_at)) === warsawDateOrdinal(input.scheduledAt);
-      const sameTournament = !input.tournamentName || !row.tournament_name ||
-        tournamentCompatible(input.tournamentName, String(row.tournament_name));
-      if (!samePair || !sameDate || !sameTournament) {
+      if (!samePair || !sameDate) {
         throw new Error("admin_manual_identity_mapping_conflict: provider event payload changed after manual approval");
       }
       return { eventId: String(row.id), method: "admin_manual_identity_review" };
@@ -774,8 +736,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
         const dayDelta = Number.isFinite(linkedDate.getTime()) && Number.isFinite(candidateDate.getTime())
           ? Math.abs(warsawDateOrdinal(linkedDate) - warsawDateOrdinal(candidateDate))
           : Infinity;
-        if (dayDelta !== 0 || !input.tournamentName || !candidate.tournament_name ||
-            !tournamentCompatible(input.tournamentName, String(candidate.tournament_name))) return false;
+        if (dayDelta !== 0) return false;
         return true;
       });
       if (compatible.length > 1) {
@@ -831,8 +792,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     knownPlayers.length === 2 ? [playerA, playerB, input.scheduledAt] : [playerA, input.scheduledAt],
   );
   const viable = exact.rows.filter((row: Row) => {
-    if (!input.tournamentName || !row.tournament_name ||
-        !tournamentCompatible(input.tournamentName, String(row.tournament_name))) return false;
     if (knownPlayers.length === 1) {
       const knownInputIndex = input.playerIds[0] ? 0 : 1;
       const sourceOpponentName = input.playerNames?.[1 - knownInputIndex] ?? null;
