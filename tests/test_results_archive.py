@@ -189,10 +189,10 @@ class ResultsArchiveTests(unittest.TestCase):
         }
         class Cursor:
             rowcount = 1
-            def __init__(self): self.query = None; self.params = None
+            def __init__(self): self.executions = []
             def __enter__(self): return self
             def __exit__(self, *args): return False
-            def execute(self, query, params=None): self.query,self.params=query,params
+            def execute(self, query, params=None): self.executions.append((query,params))
         class Connection:
             def __init__(self): self.cursors=[]
             def cursor(self):
@@ -200,9 +200,10 @@ class ResultsArchiveTests(unittest.TestCase):
         conn=Connection()
         status=_apply_official_result(conn,prediction,official)
         self.assertEqual(status,"settled")
-        self.assertEqual(conn.cursors[0].params[0],"settled")
-        self.assertEqual(conn.cursors[0].params[1],date(2026,12,12))
-        self.assertEqual(conn.cursors[0].params[6],1)
+        update_params = conn.cursors[0].executions[0][1]
+        self.assertEqual(update_params[0],"settled")
+        self.assertEqual(update_params[1],date(2026,12,12))
+        self.assertEqual(update_params[6],1)
 
     def test_reverse_player_order_flips_winner_and_set_scores(self):
         from datetime import date, datetime, timezone
