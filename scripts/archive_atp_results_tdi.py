@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from src.settlement import TreeParser, classes, descendants, fetch_text, parse_score_sets
+from src.settlement import TreeParser, classes, descendants, fetch_text, parse_score_sets, _same_player_identity
 
 LOG = logging.getLogger("predyktor.atp_tdi_archive")
 TDI_ROOT = "https://results.tennisdata.com"
@@ -481,45 +481,10 @@ def _normalized_tokens(value: object) -> list[str]:
     return re.findall(r"[a-z0-9]+", text)
 
 
-def _abbreviation_matches(abbreviated: list[str], full: list[str]) -> bool:
-    initials = [token for token in abbreviated if len(token) == 1]
-    surname = [token for token in abbreviated if len(token) > 1]
-    if not initials or not surname:
-        return False
-    for start in range(len(full) - len(surname) + 1):
-        if full[start:start + len(surname)] != surname:
-            continue
-        remaining = full[:start] + full[start + len(surname):]
-        # TDI often keeps only the first given-name initial, while Neon has
-        # two or more given names (e.g. J.Gomez -> Juan Sebastian Gomez).
-        # Match initials as an ordered subsequence, not a same-length list.
-        cursor = 0
-        for initial in initials:
-            found = next(
-                (index for index in range(cursor, len(remaining))
-                 if remaining[index].startswith(initial)),
-                None,
-            )
-            if found is None:
-                break
-            cursor = found + 1
-        else:
-            return True
-    return False
-
-
 def player_names_match(left: object, right: object) -> bool:
-    """Match full names and abbreviated first names/surnames in either name order."""
-    left_tokens = _normalized_tokens(left)
-    right_tokens = _normalized_tokens(right)
-    if not left_tokens or not right_tokens:
-        return False
-    if sorted(left_tokens) == sorted(right_tokens):
-        return True
-    return (
-        _abbreviation_matches(left_tokens, right_tokens)
-        or _abbreviation_matches(right_tokens, left_tokens)
-    )
+    """Use the same strict full-token/compatible-initial identity rule as settlement."""
+    return _same_player_identity(left, right)
+
 
 
 def _player_matches_record(source_name: object, canonical_name: object, aliases) -> bool:
