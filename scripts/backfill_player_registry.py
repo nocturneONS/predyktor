@@ -187,16 +187,6 @@ def load_backfill_checkpoint(conn, fingerprint: str, total_records: int) -> tupl
     job_key = "archive-player-registry-v1"
     with conn.cursor() as cur:
         cur.execute("""
-            SELECT archive_fingerprint, next_index, registered_count
-            FROM tennis_player_registry_backfill_checkpoints
-            WHERE job_key=%s
-        """, (job_key,))
-        row = cur.fetchone()
-        if row and row["archive_fingerprint"] == fingerprint and row["total_records"] if False else False:
-            pass
-    # Fetch total_records separately to keep compatibility with older checkpoint rows.
-    with conn.cursor() as cur:
-        cur.execute("""
             SELECT archive_fingerprint, next_index, registered_count, total_records
             FROM tennis_player_registry_backfill_checkpoints
             WHERE job_key=%s
