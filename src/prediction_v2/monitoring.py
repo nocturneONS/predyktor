@@ -169,6 +169,16 @@ def _registry_v2(cur, row: dict[str, str], run_id: str) -> None:
     )
 
 
+def _is_cold_start_snapshot(snapshot: dict[str, Any]) -> bool:
+    """Cold-start outputs are research-only and must not enter production picks."""
+    if snapshot.get("cold_start") is True:
+        return True
+    return any(
+        snapshot.get(key) == "itf_cold_start"
+        for key in ("player_a_identity_resolution", "player_b_identity_resolution")
+    )
+
+
 def _float(snapshot: str | None, key: str) -> float | None:
     try:
         return float(json.loads(snapshot or "{}").get(key))
@@ -313,7 +323,8 @@ def persist_monitoring_snapshots(
     counts = {"legacy_registered": 0, "legacy_snapshots": 0, "v2_registered": 0,
               "v2_snapshots": 0, "legacy_existing": 0, "v2_existing": 0,
               "settlements": 0, "legacy_identity_skipped": 0, "legacy_time_skipped": 0,
-              "v2_event_missing": 0, "v2_schedule_skipped": 0, "v2_identity_skipped": 0}
+              "v2_event_missing": 0, "v2_schedule_skipped": 0, "v2_identity_skipped": 0,
+              "v2_cold_start_skipped": 0}
     with connection.cursor() as cur:
         legacy = _legacy_rows(cur)
         v2_prediction_times: dict[str, datetime] = {}
@@ -391,6 +402,9 @@ def persist_monitoring_snapshots(
                 probability_a = float(row["probability_a"])
                 probability_b = float(row["probability_b"])
             except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if _is_cold_start_snapshot(snapshot):
+                counts["v2_cold_start_skipped"] += 1
                 continue
             mismatch = _canonical_event_snapshot_mismatch(
                 cur, row["event_id"], scheduled, row["player_a_id"], row["player_b_id"]
