@@ -143,15 +143,37 @@ ORDER BY e.scheduled_at,e.id
 """
 
 
-def segment_for_event(label: object) -> str:
+def segment_for_event(
+    label: object, tournament_name: object = None, provider_payloads: object = None
+) -> str:
     value = str(label or "").strip().casefold()
+    context = " ".join((
+        value,
+        str(tournament_name or "").casefold(),
+        json.dumps(provider_payloads or [], ensure_ascii=False).casefold(),
+    ))
+    # Canonical event labels may say only CHALLENGER for WTA 125 events.
+    # Prefer explicit WTA evidence from the tournament/provider metadata so
+    # WTA archive IDs are resolved in the WTA namespace, not ATP.
+    if "wta" in context:
+        return "WTA"
     if "challenger" in value:
         return "CHALLENGER"
-    if "wta" in value:
-        return "WTA"
     if "atp" in value or not value:
         return "ATP"
     raise ValueError(f"Unsupported competition label: {label!r}")
+
+
+def competition_level_for_event(event: dict, segment: str) -> str:
+    if segment == "CHALLENGER":
+        return "CHALLENGER"
+    if segment == "WTA":
+        context = " ".join((
+            str(event.get("tournament_name") or "").casefold(),
+            json.dumps(event.get("provider_payloads") or [], ensure_ascii=False).casefold(),
+        ))
+        return "WTA_125" if "125" in context else "WTA_TOUR"
+    return "ATP_TOUR"
 
 
 def orient_model_pair(event_a: str, event_b: str) -> tuple[str, str, bool]:
@@ -247,7 +269,7 @@ def _surface(event: dict, historical: list[dict] | None = None) -> str | None:
     if not tournament_key or not historical:
         return None
     try:
-        segment = segment_for_event(event.get("competition_label"))
+        segment = segment_for_event(event.get("competition_label"), event.get("tournament_name"), event.get("provider_payloads"))
     except ValueError:
         return None
     expected_levels = {
@@ -351,7 +373,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
     for event in events:
         event_id = str(event["event_id"])
         try:
-            segment = segment_for_event(event.get("competition_label"))
+            segment = segment_for_event(event.get("competition_label"), event.get("tournament_name"), event.get("provider_payloads"))
         except ValueError as exc:
             skipped.append({"event_id": event_id, "reason": str(exc)})
             continue
@@ -390,11 +412,7 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
         })
         event_by_id[event_id] = event
         tour = "WTA" if segment == "WTA" else "ATP"
-        competition = (
-            "CHALLENGER" if segment == "CHALLENGER"
-            else "WTA_125" if segment == "WTA" and "125" in str(event.get("competition_label") or "").upper()
-            else "WTA_TOUR" if segment == "WTA" else "ATP_TOUR"
-        )
+        competition = competition_level_for_event(event, segment)
         rank_a = event.get("player_a_rank") if event.get("player_a_ranking_tour") == tour else None
         rank_b = event.get("player_b_rank") if event.get("player_b_ranking_tour") == tour else None
         if not model_a_is_event_a:
