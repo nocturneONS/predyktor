@@ -189,6 +189,17 @@ def _surface(event: dict, historical: list[dict] | None = None) -> str | None:
     return next(iter(archived_surfaces)) if len(archived_surfaces) == 1 else None
 
 
+def _write_dict_rows(path: Path, rows: list[dict], empty_fields: list[str]) -> None:
+    """Write heterogeneous dictionaries using the union of keys in stable first-seen order."""
+    fields = list(dict.fromkeys(
+        key for row in rows for key in row
+    )) or list(empty_fields)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def _write_outputs(out: Path, predictions: list[dict], skipped: list[dict], report: dict) -> None:
     out.mkdir(parents=True, exist_ok=True)
     fields = list(predictions[0]) if predictions else [
@@ -410,11 +421,10 @@ def run_dry_run(connection: Any, artifact_dir: str | Path, output_dir: str | Pat
             odds_snapshot["model_version"] = prediction["model_version"]
     odds_out = out / "prematch_odds_snapshots.csv"
     odds_out.parent.mkdir(parents=True, exist_ok=True)
-    odds_fields = list(odds_snapshots[0]) if odds_snapshots else ["event_id", "provider", "market_id", "odds_a", "odds_b"]
-    with odds_out.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=odds_fields)
-        writer.writeheader()
-        writer.writerows(odds_snapshots)
+    _write_dict_rows(
+        odds_out, odds_snapshots,
+        ["event_id", "provider", "market_id", "odds_a", "odds_b"],
+    )
 
     report = {
         "status": "dry_run_complete", "queried_events": len(events),

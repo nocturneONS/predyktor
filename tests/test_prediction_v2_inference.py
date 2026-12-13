@@ -129,3 +129,46 @@ def test_surface_conflict_between_provider_and_calendar_stays_missing():
         "calendar_mapping_approved": True,
     }
     assert _surface(event) is None
+
+
+def test_heterogeneous_odds_snapshots_export_all_model_columns(tmp_path):
+    import csv
+    from src.prediction_v2.inference import _write_dict_rows
+
+    snapshots = [
+        {"event_id": "event-without-prediction", "provider": "book", "odds_a": 2.0},
+        {
+            "event_id": "event-with-prediction", "provider": "book", "odds_a": 1.8,
+            "model_probability_a": 0.61, "model_probability_b": 0.39,
+            "model_version": "v2:atp:2026:abc123",
+        },
+    ]
+    path = tmp_path / "prematch_odds_snapshots.csv"
+
+    _write_dict_rows(path, snapshots, ["event_id", "provider", "odds_a"])
+
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        rows = list(reader)
+
+    assert reader.fieldnames == [
+        "event_id", "provider", "odds_a", "model_probability_a",
+        "model_probability_b", "model_version",
+    ]
+    assert rows[0]["model_probability_a"] == ""
+    assert rows[1]["model_probability_a"] == "0.61"
+    assert rows[1]["model_probability_b"] == "0.39"
+    assert rows[1]["model_version"] == "v2:atp:2026:abc123"
+
+
+def test_empty_odds_snapshot_export_keeps_minimal_header(tmp_path):
+    import csv
+    from src.prediction_v2.inference import _write_dict_rows
+
+    path = tmp_path / "prematch_odds_snapshots.csv"
+    _write_dict_rows(path, [], ["event_id", "provider", "market_id", "odds_a", "odds_b"])
+
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        assert reader.fieldnames == ["event_id", "provider", "market_id", "odds_a", "odds_b"]
+        assert list(reader) == []
