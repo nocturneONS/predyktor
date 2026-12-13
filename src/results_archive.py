@@ -220,25 +220,73 @@ def load_mto_alerts(
     return {name: (current - match_date).days for match_date, name in alerts.values()}
 
 
-def mark_finished_events_from_archive(conn, official_results: list[dict]) -> dict[str, int]:
-    """Mark canonical fixtures finished without copying their official scores into Neon."""
-    if not official_results:
-        return {"checked": 0, "marked_finished": 0, "ambiguous": 0}
+def _archive_event_result_payload(event: dict, result: dict) -> dict | None:
+    """Orient one uniquely matched official archive result to canonical event A/B."""
+    import json
+    from src.settlement import _oriented_result
 
+    oriented = _oriented_result(event, result)
+    if not oriented.get("_orientation_valid"):
+        return None
+    result_type = str(oriented.get("result_type") or "").casefold()
+    source_match_id = str(oriented.get("source_match_id") or "").strip()
+    if not source_match_id:
+        return None
+    if result_type not in {"regular", "walkover", "retirement", "cancelled"}:
+        return None
+    if result_type == "regular" and oriented.get("winner_side") not in {"A", "B"}:
+        return None
+    match_date = oriented.get("match_date")
+    return {
+        "source": oriented.get("source"),
+        "source_match_id": source_match_id,
+        "source_url": oriented.get("source_url"),
+        "source_status": oriented.get("source_status"),
+        "tournament": oriented.get("tournament"),
+        "match_date": match_date.isoformat() if hasattr(match_date, "isoformat") else str(match_date or ""),
+        "player_a": event.get("player_a"),
+        "player_b": event.get("player_b"),
+        "source_player_a": result.get("player_a"),
+        "source_player_b": result.get("player_b"),
+        "winner_side": oriented.get("winner_side"),
+        "winner_name": oriented.get("winner_name"),
+        "score_raw": oriented.get("score_raw"),
+        "set_score_a": oriented.get("set_score_a"),
+        "set_score_b": oriented.get("set_score_b"),
+        "result_type": result_type,
+        "fetched_at": datetime.now().astimezone().isoformat(),
+    }
+
+
+def mark_finished_events_from_archive(conn, official_results: list[dict]) -> dict[str, int]:
+    """Attach unique official CSV results to canonical events, including already-finished fixtures.
+
+    Some bookmaker feeds mark an event finished before the official result archive
+    has been reconciled. Such rows must remain eligible until metadata.result is
+    populated; filtering only on event status permanently stranded them without
+    a score and left them in the Admin result-review queue.
+    """
+    if not official_results:
+        return {"checked": 0, "marked_finished": 0, "results_attached": 0, "ambiguous": 0}
+
+    from datetime import timezone
     from src.settlement import find_match_candidates
 
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT e.id,e.scheduled_at AS kickoff_utc,e.tournament_name,
-                   e.tournament_name AS tourney_name,e.competition_label,e.status,
+                   e.tournament_name AS tourney_name,e.competition_label,e.status,e.metadata,
                    pa.display_name AS player_a,pb.display_name AS player_b
             FROM public.tennis_events e
             JOIN public.tennis_players pa ON pa.id=e.player_a_id
             JOIN public.tennis_players pb ON pb.id=e.player_b_id
             WHERE e.scheduled_at >= now() - interval '30 days'
               AND e.scheduled_at <= now()
-              AND lower(COALESCE(e.status,'')) NOT IN ('finished','completed','cancelled')
+              AND (
+                lower(COALESCE(e.status,'')) NOT IN ('finished','completed','cancelled')
+                OR COALESCE(e.metadata->'result'->>'source_match_id','')=''
+              )
             ORDER BY e.scheduled_at
             """
         )
@@ -253,29 +301,63 @@ def mark_finished_events_from_archive(conn, official_results: list[dict]) -> dic
         ]
         for tour in ("ATP", "CHALLENGER", "WTA")
     }
-    checked = marked = ambiguous = 0
+    checked = marked = attached = ambiguous = 0
     for event in events:
         label = f"{event.get('competition_label') or ''} {event.get('tournament_name') or ''}".casefold()
         tour = "WTA" if "wta" in label else "CHALLENGER" if "challenger" in label else "ATP" if "atp" in label else None
         if not tour:
             continue
         checked += 1
-        candidates = find_match_candidates(event, by_tour[tour])
+        kickoff = event.get("kickoff_utc")
+        if isinstance(kickoff, datetime):
+            if kickoff.tzinfo is None:
+                kickoff = kickoff.replace(tzinfo=timezone.utc)
+            event_for_match = {**event, "kickoff_utc": kickoff.astimezone(WARSAW)}
+        else:
+            event_for_match = event
+        candidates = find_match_candidates(event_for_match, by_tour[tour])
         if len(candidates) > 1:
             ambiguous += 1
             continue
         if len(candidates) != 1:
             continue
+
+        payload = _archive_event_result_payload(event_for_match, candidates[0])
+        if not payload:
+            continue
+        import json
         with conn.cursor() as cur:
             cur.execute(
                 """
                 UPDATE public.tennis_events
-                SET status='finished',updated_at=now()
-                WHERE id=%s AND lower(COALESCE(status,'')) NOT IN ('finished','completed','cancelled')
+                SET status='finished',
+                    metadata=jsonb_set(
+                      jsonb_set(COALESCE(metadata,'{}'::jsonb),'{result}',%s::jsonb,true),
+                      '{result_review}',
+                      COALESCE(metadata->'result_review','{}'::jsonb) ||
+                        jsonb_build_object(
+                          'status','resolved',
+                          'decision_note','resolved_from_official_archive',
+                          'resolved_at',now(),
+                          'source','annual_official_results_archive'
+                        ),
+                      true
+                    ),
+                    updated_at=now()
+                WHERE id=%s
+                  AND COALESCE(metadata->'result'->>'source_match_id','')=''
                 """,
-                (event["id"],),
+                (json.dumps(payload, ensure_ascii=False), event["id"]),
             )
-            marked += max(0, cur.rowcount)
+            if cur.rowcount:
+                attached += 1
+                if str(event.get("status") or "").casefold() not in {"finished","completed","cancelled"}:
+                    marked += 1
     if hasattr(conn, "commit"):
         conn.commit()
-    return {"checked": checked, "marked_finished": marked, "ambiguous": ambiguous}
+    return {
+        "checked": checked,
+        "marked_finished": marked,
+        "results_attached": attached,
+        "ambiguous": ambiguous,
+    }
