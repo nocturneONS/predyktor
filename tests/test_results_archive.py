@@ -111,6 +111,53 @@ class ResultsArchiveTests(unittest.TestCase):
             )
 
 
+    def test_tdi_matches_abbreviated_and_reordered_player_names_without_city_slug(self):
+        from datetime import datetime, timezone
+        from src.settlement import find_match_candidates, _oriented_result
+
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc),
+            "player_a": "Oriol Roca Batalla",
+            "player_b": "Alvaro Guillen Meza",
+            "tourney_name": "Rio de Janeiro Challenger",
+        }
+        official = {
+            "tour": "CHALLENGER",
+            "match_date": date(2026, 12, 11),
+            "player_a": "O.Roca Batalla",
+            "player_b": "A.Guillen Meza",
+            "winner_side": "A",
+            "winner_name": "O.Roca Batalla",
+            "result_type": "regular",
+            "source": "TDI",
+            "source_match_id": "TDI:roca-guillen",
+            "tournament": "Corcovado Tennis Open",
+            "tournament_slug": None,
+        }
+        candidates = find_match_candidates(prediction, [official])
+        self.assertEqual(len(candidates), 1)
+        oriented = _oriented_result(prediction, candidates[0])
+        self.assertEqual(oriented["winner_side"], "A")
+
+    def test_tdi_reordered_tokens_match_but_ambiguous_pairs_fail_closed(self):
+        from datetime import datetime, timezone
+        from src.settlement import find_match_candidates
+
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc),
+            "player_a": "Storck Franca Leonardo",
+            "player_b": "Rodriguez Joaquin Lorenzo",
+            "tourney_name": "Rio de Janeiro Challenger",
+        }
+        first = {
+            "tour": "CHALLENGER", "match_date": date(2026, 12, 11),
+            "player_a": "Leonardo Franca Storck", "player_b": "Joaquin Lorenzo Rodriguez",
+            "winner_side": "A", "result_type": "regular", "source": "TDI",
+            "tournament": "Corcovado Tennis Open",
+        }
+        self.assertEqual(len(find_match_candidates(prediction, [first])), 1)
+        self.assertEqual(len(find_match_candidates(prediction, [first, dict(first)])), 2)
+
     def test_mark_finished_updates_only_status_without_persisting_result_payload(self):
         from datetime import datetime, timezone
         from src.results_archive import mark_finished_events_from_archive
