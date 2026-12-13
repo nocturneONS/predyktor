@@ -483,7 +483,7 @@ def _normalized_tokens(value: object) -> list[str]:
 
 def player_names_match(left: object, right: object) -> bool:
     """Use the same strict full-token/compatible-initial identity rule as settlement."""
-    return _same_player_identity(left, right)
+    return _same_player_identity(left, right, allow_tdi_initials=True)
 
 
 
