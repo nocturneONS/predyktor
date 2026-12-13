@@ -276,3 +276,55 @@ def test_neon_identity_index_loads_lowercase_and_uppercase_archive_providers():
         "anna friedsam": {"204431"},
     }
     assert "lower(pi.provider)" in connection.cursor_instance.sql
+
+
+def test_legacy_wta_challenger_label_is_wta_125_not_atp_challenger():
+    event = {
+        "competition_label": "CHALLENGER",
+        "tournament_name": "Limoges WTA Challenger",
+        "provider_payloads": [],
+    }
+    segment = segment_for_event(
+        event["competition_label"], event["tournament_name"], event["provider_payloads"]
+    )
+    assert segment == "WTA"
+    assert competition_level_for_event(event, segment) == "WTA_125"
+
+
+def test_provider_legacy_wta_challenger_name_maps_to_wta_125():
+    event = {
+        "competition_label": "CHALLENGER",
+        "tournament_name": "Limoges",
+        "provider_payloads": [{"competition_name": "Limoges WTA Challenger"}],
+    }
+    segment = segment_for_event(
+        event["competition_label"], event["tournament_name"], event["provider_payloads"]
+    )
+    assert segment == "WTA"
+    assert competition_level_for_event(event, segment) == "WTA_125"
+
+
+def test_wta_125_provider_category_maps_to_wta_125_without_challenger_word():
+    event = {
+        "competition_label": "WTA_125",
+        "tournament_name": "Quito",
+        "provider_payloads": [{"categorySeoName": "wta-125-x"}],
+    }
+    segment = segment_for_event(
+        event["competition_label"], event["tournament_name"], event["provider_payloads"]
+    )
+    assert segment == "WTA"
+    assert competition_level_for_event(event, segment) == "WTA_125"
+
+
+def test_atp_challenger_is_not_reclassified_as_wta_125():
+    event = {
+        "competition_label": "CHALLENGER",
+        "tournament_name": "Blumenau ATP Challenger",
+        "provider_payloads": [],
+    }
+    segment = segment_for_event(
+        event["competition_label"], event["tournament_name"], event["provider_payloads"]
+    )
+    assert segment == "CHALLENGER"
+    assert competition_level_for_event(event, segment) == "CHALLENGER"
