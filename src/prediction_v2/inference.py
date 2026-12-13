@@ -112,12 +112,34 @@ LEFT JOIN LATERAL (
       FROM public.tennis_player_provider_ids pi
      WHERE pi.player_id=pa.id
        AND lower(pi.provider) IN (
-         CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+         CASE WHEN (
+         upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%%WTA%%'
+         OR EXISTS (
+             SELECT 1
+               FROM public.tennis_event_provider_ids epw
+              WHERE epw.event_id=e.id
+                AND (
+                    COALESCE(epw.raw_payload->>'categorySeoName','') ILIKE '%%wta%%'
+                    OR COALESCE(epw.raw_payload->>'tournamentSeoName','') ILIKE '%%wta%%'
+                )
+         )
+       )
               THEN 'predyktor_archive:wta' ELSE 'predyktor_archive:atp' END,
          'predyktor_archive'
        )
      ORDER BY CASE
-       WHEN lower(pi.provider) = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+       WHEN lower(pi.provider) = CASE WHEN (
+         upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%%WTA%%'
+         OR EXISTS (
+             SELECT 1
+               FROM public.tennis_event_provider_ids epw
+              WHERE epw.event_id=e.id
+                AND (
+                    COALESCE(epw.raw_payload->>'categorySeoName','') ILIKE '%%wta%%'
+                    OR COALESCE(epw.raw_payload->>'tournamentSeoName','') ILIKE '%%wta%%'
+                )
+         )
+       )
                                       THEN 'predyktor_archive:wta' ELSE 'predyktor_archive:atp' END THEN 0
        ELSE 1 END
      LIMIT 1
@@ -127,12 +149,34 @@ LEFT JOIN LATERAL (
       FROM public.tennis_player_provider_ids pi
      WHERE pi.player_id=pb.id
        AND lower(pi.provider) IN (
-         CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+         CASE WHEN (
+         upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%%WTA%%'
+         OR EXISTS (
+             SELECT 1
+               FROM public.tennis_event_provider_ids epw
+              WHERE epw.event_id=e.id
+                AND (
+                    COALESCE(epw.raw_payload->>'categorySeoName','') ILIKE '%%wta%%'
+                    OR COALESCE(epw.raw_payload->>'tournamentSeoName','') ILIKE '%%wta%%'
+                )
+         )
+       )
               THEN 'predyktor_archive:wta' ELSE 'predyktor_archive:atp' END,
          'predyktor_archive'
        )
      ORDER BY CASE
-       WHEN lower(pi.provider) = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
+       WHEN lower(pi.provider) = CASE WHEN (
+         upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%%WTA%%'
+         OR EXISTS (
+             SELECT 1
+               FROM public.tennis_event_provider_ids epw
+              WHERE epw.event_id=e.id
+                AND (
+                    COALESCE(epw.raw_payload->>'categorySeoName','') ILIKE '%%wta%%'
+                    OR COALESCE(epw.raw_payload->>'tournamentSeoName','') ILIKE '%%wta%%'
+                )
+         )
+       )
                                       THEN 'predyktor_archive:wta' ELSE 'predyktor_archive:atp' END THEN 0
        ELSE 1 END
      LIMIT 1
@@ -157,9 +201,9 @@ def segment_for_event(
     # WTA archive IDs are resolved in the WTA namespace, not ATP.
     if "wta" in context:
         return "WTA"
-    if "challenger" in value:
+    if "challenger" in context:
         return "CHALLENGER"
-    if "atp" in value or not value:
+    if "atp" in context or not value:
         return "ATP"
     raise ValueError(f"Unsupported competition label: {label!r}")
 
