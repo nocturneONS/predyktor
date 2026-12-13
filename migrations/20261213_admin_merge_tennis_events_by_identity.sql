@@ -290,7 +290,7 @@ BEGIN
       decision_note='Merged by verified shared event identity; provider tournament labels are non-authoritative',
       reviewed_by=p_actor_user_id,reviewed_at=now(),updated_at=now()
   WHERE status IN ('pending','deferred')
-    AND observed_fixture->>'reason'='shared_external_id_duplicate_canonical_event'
+    AND observed_fixture->>'reason' IN ('shared_external_id_duplicate_canonical_event','same_player_pair_warsaw_date_35m_duplicate_canonical_event')
     AND candidate_event_ids @> jsonb_build_array(p_survivor_event_id::text)
     AND candidate_event_ids @> jsonb_build_array(p_duplicate_event_id::text);
 
