@@ -610,8 +610,8 @@ describe("canonical event database resolver", () => {
     expect(calls.some(({ sql }) => sql.includes("interval"))).toBe(false);
   });
 
-  // External event-ID matching retains its independent UTC-date contract; only
-  // bookmaker participant-name matching uses the Warsaw calendar date.
+  // Shared external event IDs are independent of provider-specific dates,
+  // participant display names and tournament labels.
   it("resolves a shared Sportradar/Betradar ID without requiring player-pair or date confirmation", async () => {
     const { client, calls } = mockClient((sql) => {
       if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
