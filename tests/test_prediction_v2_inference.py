@@ -3,6 +3,7 @@ import math
 from src.prediction_v2.inference import (
     event_a_probability,
     orient_model_pair,
+    competition_level_for_event,
     _surface,
     resolve_event_archive_id,
     segment_for_event,
