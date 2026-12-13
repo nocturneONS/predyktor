@@ -112,12 +112,12 @@ LEFT JOIN LATERAL (
       FROM public.tennis_player_provider_ids pi
      WHERE pi.player_id=pa.id
        AND pi.provider IN (
-         CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%WTA%'
+         CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
               THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END,
          'predyktor_archive'
        )
      ORDER BY CASE
-       WHEN pi.provider = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%WTA%'
+       WHEN pi.provider = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
                                THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END THEN 0
        ELSE 1 END
      LIMIT 1
@@ -127,12 +127,12 @@ LEFT JOIN LATERAL (
       FROM public.tennis_player_provider_ids pi
      WHERE pi.player_id=pb.id
        AND pi.provider IN (
-         CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%WTA%'
+         CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
               THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END,
          'predyktor_archive'
        )
      ORDER BY CASE
-       WHEN pi.provider = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%WTA%'
+       WHEN pi.provider = CASE WHEN upper(COALESCE(e.competition_label,'')) LIKE '%%WTA%%'
                                THEN 'predyktor_archive:WTA' ELSE 'predyktor_archive:ATP' END THEN 0
        ELSE 1 END
      LIMIT 1
