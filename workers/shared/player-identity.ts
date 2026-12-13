@@ -241,8 +241,8 @@ export async function resolveCanonicalPlayer(
       "SELECT pi.player_id,p.normalized_name FROM tennis_player_provider_ids pi JOIN tennis_players p ON p.id=pi.player_id " +
       "WHERE pi.provider=$1 AND pi.provider_player_id=$2 " +
       "AND ($3::boolean OR COALESCE(p.metadata->>'provisional_identity','false') <> 'true') " +
-      "AND ($3::boolean OR public.tennis_player_has_archive_identity(p.id))",
-      [provider, String(input.providerPlayerId), allowProvisionalCreation],
+      "AND ($3::boolean OR $4::boolean OR public.tennis_player_has_archive_identity(p.id))",
+      [provider, String(input.providerPlayerId), allowProvisionalCreation, provider === "sts"],
     );
     if (linked.rowCount) {
       const linkedPlayerId = String(linked.rows[0].player_id);
