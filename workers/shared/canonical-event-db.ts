@@ -643,8 +643,8 @@ function mappedParticipantPairMatches(
 export async function resolveOrCreateCanonicalEvent(client: Client, input: CanonicalEventInput): Promise<{ eventId: string; method: "provider_id" | "two_player_pair" | "two_player_pair_extended_time" | "two_player_pair_extended_time_relinked" | "external_event_id" | "two_player_names_context" | "two_player_names_external_id" | "two_player_names_context_relinked" | "admin_manual_identity_review" | "one_player_context" | "created" }> {
   if (!Number.isFinite(input.scheduledAt.getTime())) throw new Error("canonical_event_requires_valid_start_time");
 
-  // Non-STS providers can only reuse an STS-seeded event when both complete
-  // participant phrases and the Europe/Warsaw calendar date identify one event.
+  // Resolve a shared Sportradar/Betradar ID first. If absent, reuse an STS-seeded
+  // event only when both participant phrases and the Europe/Warsaw date identify one event.
   if (input.provider !== "sts" && input.playerNames?.[0] && input.playerNames?.[1]) {
     const contextual = await resolveCanonicalEventByParticipantNames(client, {
       provider: input.provider,
@@ -706,8 +706,8 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
           [String(row.player_a_name ?? ""), String(row.player_b_name ?? "")],
         );
       if (sameProviderFixture) {
-        // A provider event ID plus matching date, tournament and both participant
-        // names is stronger evidence than a duplicate abbreviated player profile.
+        // A provider event ID plus matching date and both participant names is
+        // stronger evidence than a duplicate abbreviated player profile.
         // Keep the existing canonical event link; do not rewrite player identities.
         return { eventId: String(row.id), method: "provider_id" };
       }
@@ -715,7 +715,7 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     }
 
     // Existing mappings remain authoritative unless another corroborated
-    // canonical event represents the same pair/tournament on a later date.
+    // canonical event represents the same player pair on the same calendar date.
     // In that case only this provider mapping is re-homed; its market/odds rows
     // remain attached to the mapping ID.
     if (knownPlayers.length === 2 && !row.has_other_provider_links) {
