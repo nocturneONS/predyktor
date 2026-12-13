@@ -10,3 +10,4 @@ Manual production pipeline rerun after PR #199 and #200 merges; re-fetch TDI res
 Manual production pipeline rerun after PR #201 merge; retry pending Next Gen ATP Finals settlement using TDI primary result and refresh dashboard export. Trigger: 2026-12-13T11:25:00Z.
 Manual production pipeline rerun after PRs #204/#115/#205/#116; reconcile official archive results, refresh completed and void match history, and publish dashboard data. Trigger: 2026-12-13T12:45:00Z.
 Manual production pipeline rerun after PRs #206/#207 merges; validate ML v2 odds snapshot export and recompute retirement set scores from completed sets only. Trigger: 2026-12-13T13:15:00Z.
+Manual production pipeline verification requested on 2026-12-13; run after latest STS identity resolution changes to reconcile official results and refresh the production dashboard. Trigger: final verification.
