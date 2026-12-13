@@ -922,8 +922,16 @@ def main() -> int:
     dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not dsn:
         raise RuntimeError("Missing NEON_DATABASE_URL")
+    batch_size = int(os.environ.get("PLAYER_REGISTRY_BATCH_SIZE", "25"))
+    if not 1 <= batch_size <= 500:
+        raise ValueError("PLAYER_REGISTRY_BATCH_SIZE must be between 1 and 500")
+
     created_or_updated = 0
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=30) as conn:
+        # Fail visibly instead of waiting indefinitely on a contended lock/query.
+        conn.execute("SET lock_timeout = '30s'")
+        conn.execute("SET statement_timeout = '120s'")
+        conn.commit()
         with conn.cursor() as cur:
             for index, (source_id, item) in enumerate(players.items(), 1):
                 player_id = upsert_player(
@@ -931,23 +939,28 @@ def main() -> int:
                     provider_player_id=item.get("archive_player_id", source_id), provider_name=item["name"],
                     metadata={"archive_sources": sorted(item["sources"])},
                 )
-                if not player_id:
-                    continue
-                cur.execute(
-                    """UPDATE tennis_players SET
-                         country_code=COALESCE(country_code,%s),
-                         handedness=COALESCE(handedness,%s),
-                         height_cm=COALESCE(height_cm,%s),
-                         updated_at=now()
-                       WHERE id=%s""",
-                    (item["country_code"], item["handedness"],
-                     item["height_cm"], player_id),
-                )
-                created_or_updated += 1
-                if index % 250 == 0:
+                if player_id:
+                    cur.execute(
+                        """UPDATE tennis_players SET
+                             country_code=COALESCE(country_code,%s),
+                             handedness=COALESCE(handedness,%s),
+                             height_cm=COALESCE(height_cm,%s),
+                             updated_at=now()
+                           WHERE id=%s""",
+                        (item["country_code"], item["handedness"],
+                         item["height_cm"], player_id),
+                    )
+                    created_or_updated += 1
+
+                if index % batch_size == 0:
                     conn.commit()
-                    LOG.info("Backfilled %d/%d archive players", index, len(players))
+                    LOG.info(
+                        "Backfill progress: %d/%d archive players scanned; %d registered; batch committed",
+                        index, len(players), created_or_updated,
+                    )
         conn.commit()
+    print({"archive_players": len(players), "registered": created_or_updated,
+           "batch_size": batch_size})
     print({"archive_players": len(players), "registered": created_or_updated})
     return 0
 
