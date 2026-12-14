@@ -163,6 +163,73 @@ class TournamentClassificationTests(unittest.TestCase):
         )
 
 
+    def test_legacy_wta_challenger_label_is_wta_not_atp_challenger(self):
+        event = {
+            "competition_label": "CHALLENGER",
+            "tournament_name": "Limoges WTA Challenger",
+        }
+        self.assertEqual(
+            classify_match({
+                "league": classification_league(event),
+                "home": "Player One",
+                "away": "Player Two",
+            }),
+            ("WTA", "WTA_TOUR"),
+        )
+
+    def test_provider_wta_125_metadata_overrides_generic_challenger_label(self):
+        event = {
+            "competition_label": "CHALLENGER",
+            "tournament_name": "Limoges",
+            "providers": {
+                "efortuna": {
+                    "provider_payload": {
+                        "categorySeoName": "wta-125-x",
+                        "tournamentSeoName": "k-wta-limoges-singiel",
+                    }
+                },
+                "betfan": {
+                    "provider_payload": {
+                        "category_name": "WTA_125",
+                        "parentName": "WTA 125K",
+                    }
+                },
+            },
+        }
+        league = classification_league(event)
+        self.assertIn("wta-125-x", league)
+        self.assertIn("WTA 125K", league)
+        self.assertEqual(
+            classify_match({
+                "league": league,
+                "home": "Player One",
+                "away": "Player Two",
+            }),
+            ("WTA", "WTA_TOUR"),
+        )
+
+    def test_wta_125_underscore_category_is_classified_as_wta(self):
+        event = {
+            "competition_label": "WTA_125",
+            "tournament_name": "Limoges",
+        }
+        self.assertEqual(
+            classify_match({
+                "league": classification_league(event),
+                "home": "Player One",
+                "away": "Player Two",
+            }),
+            ("WTA", "WTA_TOUR"),
+        )
+
+    def test_archive_identity_bridge_uses_provider_wta_metadata(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "pipeline.py").read_text(encoding="utf-8")
+        self.assertIn("categorySeoName", source)
+        self.assertIn("tournamentSeoName", source)
+        self.assertIn("category_name", source)
+        self.assertIn("AS model_tour", source)
+
+
 class FirstOddsSelectionTests(unittest.TestCase):
     def test_priority_uses_complete_sts_pair(self):
         selected = select_first_odds(event_with_providers({
