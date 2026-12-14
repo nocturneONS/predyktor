@@ -477,6 +477,17 @@ export async function resolveCanonicalPlayer(
     if (linked.rowCount) playerId = String(linked.rows[0].player_id);
   }
 
+  // A successful identity resolution supersedes any older pending review for
+  // this exact provider ID. Keep the audit row and its decision history intact.
+  if (input.providerPlayerId) {
+    await client.query(
+      `UPDATE tennis_player_identity_review
+          SET status='resolved',updated_at=now()
+        WHERE provider=$1 AND provider_player_id=$2 AND status='pending'`,
+      [provider, String(input.providerPlayerId)],
+    );
+  }
+
   // Context-only matches must not become globally reusable aliases: the same
   // short spelling could refer to another player in a different fixture.
   if (!contextualPlayerId && !hasInitialToken) {
