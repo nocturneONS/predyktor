@@ -57,6 +57,59 @@ class ResultsArchiveTests(unittest.TestCase):
             self.assertEqual(wta["source"], "WTA")
 
 
+    def test_unknown_tdi_tournament_labels_still_load_as_challenger(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_csv(tmp, "atp-tdi", "atp-2026.csv", [
+                {
+                    "match_date": "2026-12-13", "tour": "Unknown",
+                    "tournament": "A-RETE PARK CHALLENGER",
+                    "player_a": "C.Ilkel", "player_b": "G.Perego",
+                    "winner": "G.Perego", "score": "4-6 6-7",
+                    "sets_a": "0", "sets_b": "2", "result_type": "regular",
+                    "source_provider": "TDI", "source_match_id": "tdi-guanzate-1",
+                },
+                {
+                    "match_date": "2026-12-13", "tour": "Unknown",
+                    "tournament": "Bangkok Open 4",
+                    "player_a": "J.De Cuyper", "player_b": "R.Tabata",
+                    "winner": "J.De Cuyper", "score": "7-6 6-4",
+                    "sets_a": "2", "sets_b": "0", "result_type": "regular",
+                    "source_provider": "TDI", "source_match_id": "tdi-bangkok-1",
+                },
+                {
+                    "match_date": "2026-12-13", "tour": "Unknown",
+                    "tournament": "Blumenau Open de Tenis",
+                    "player_a": "B.Braga", "player_b": "L.Bataljin",
+                    "winner": "L.Bataljin", "score": "6-7 4-6",
+                    "sets_a": "0", "sets_b": "2", "result_type": "regular",
+                    "source_provider": "TDI", "source_match_id": "tdi-blumenau-1",
+                },
+                {
+                    "match_date": "2026-12-13", "tour": "Unknown",
+                    "tournament": "La Paz 2 Open",
+                    "player_a": "L.Sverzut Corsini", "player_b": "G.Tunas",
+                    "winner": "", "score": "5-2",
+                    "sets_a": "", "sets_b": "", "result_type": "retirement",
+                    "source_provider": "TDI", "source_match_id": "tdi-lapaz-1",
+                },
+            ])
+            rows = load_official_results(tmp)
+            self.assertEqual(len(rows), 4)
+            self.assertEqual({row["tour"] for row in rows}, {"CHALLENGER"})
+
+    def test_tdi_tournament_classifier_recognizes_new_challenger_labels(self):
+        from scripts.archive_atp_results_tdi import _classify_tour
+
+        for tournament in (
+            "A-RETE PARK CHALLENGER",
+            "Bangkok Open 4",
+            "Blumenau Open de Tenis",
+            "La Paz 2 Open",
+        ):
+            with self.subTest(tournament=tournament):
+                self.assertEqual(_classify_tour(tournament), "Challenger")
+        self.assertEqual(_classify_tour("Next Gen ATP Finals"), "ATP")
+
     def test_regular_partial_final_set_is_rejected_even_with_stale_winner(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.write_csv(tmp, "atp-tdi", "atp-2026.csv", [{
