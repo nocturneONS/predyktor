@@ -61,7 +61,7 @@ jobs:
           npx wrangler deploy --dry-run --config wrangler.superbet.production.toml
 
   deploy:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirm_production == true)
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm_production == true
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
