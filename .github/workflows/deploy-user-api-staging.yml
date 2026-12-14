@@ -10,7 +10,7 @@ on:
       - "package-lock.json"
       - ".github/workflows/deploy-user-api-staging.yml"
   push:
-    branches: [feat/player-identity-review-v2]
+    branches: [feat/player-identity-review-v2, fix/wta125-archive-tour-classification]
     paths:
       - "workers/user-api/**"
       - "workers/shared/**"
