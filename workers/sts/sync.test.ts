@@ -51,4 +51,63 @@ describe("STS historical identity gate", () => {
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_event_markets"))).toBe(false);
     expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_players SET display_name"))).toBe(false);
   });
+
+  it("maps a corroborated shared event ID even when one STS player remains unresolved", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: vi.fn(async (sql: string, values: unknown[] = []) => {
+        calls.push({ sql, values });
+        if (sql.includes("exact_middle_initial_provider_match")) {
+          return { rows: [{ id: "canonical-prajwal" }], rowCount: 1 };
+        }
+        if (sql.includes("bool_or(p.provider='sts')")) {
+          return {
+            rows: [{
+              id: "canonical-event-77786576",
+              player_a_id: "canonical-prajwal",
+              player_b_id: "canonical-opponent",
+              status: "scheduled",
+              has_sts_mapping: false,
+              matching_providers: ["betfan"],
+            }],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("INSERT INTO tennis_player_provider_ids")) {
+          return { rows: [{ player_id: values[0] }], rowCount: 1 };
+        }
+        if (sql.includes("INSERT INTO tennis_event_provider_ids")) {
+          return { rows: [{ id: "sts-provider-event-row" }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      }),
+    } as any;
+
+    const fixture: StsFixture = {
+      id: "sts-event-77786576",
+      startDatetime: "2026-12-16T10:00:00.000Z",
+      name: "Dev S D Prajwal - Unknown Player",
+      participants: ["Dev S D Prajwal", "Unknown Player"],
+      home: "Dev S D Prajwal",
+      away: "Unknown Player",
+      categoryId: "70",
+      categoryName: "CHALLENGER",
+      tournamentId: "test-tournament",
+      tournamentName: "Test Challenger",
+      raw: {
+        sid: "77786576",
+        H: { i: "24806", n: "Dev S D Prajwal" },
+        A: { i: "unknown-999", n: "Unknown Player" },
+      },
+    };
+
+    const result = await syncFixture(client, fixture, []);
+
+    expect(result.event_id).toBe("canonical-event-77786576");
+    expect(result.status).toBeUndefined();
+    expect(result.unresolved_players).toBeUndefined();
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_event_provider_ids"))).toBe(true);
+    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
+  });
 });
