@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeName, numericOdds, startDate } from "./sync";
+import { normalizeName, numericOdds, startDate, syncFixture } from "./sync";
 import { isFuturePrematchFixture, isSinglesFixture, paginateTournamentPage } from "./index";
 
 describe("eFortuna sync normalization", () => {
@@ -74,5 +74,43 @@ describe("eFortuna tournament discovery pagination", () => {
     expect(page.items).toHaveLength(12);
     expect(page.limit).toBe(12);
     expect(page.hasMore).toBe(true);
+  });
+});
+
+
+describe("eFortuna player identity synchronization", () => {
+  it("adds provider IDs only to existing canonical players and never creates profiles", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({sql,values});
+        if (sql.includes("SELECT pi.player_id,p.normalized_name")) {
+          const id = String(values[1]);
+          return id === "ufo:plyr:known"
+            ? {rows:[{player_id:"canonical-carballes",normalized_name:"roberto carballes baena"}],rowCount:1}
+            : {rows:[],rowCount:0};
+        }
+        if (sql.includes("INSERT INTO tennis_player_provider_ids")) return {rows:[{player_id:"canonical-carballes"}],rowCount:1};
+        if (sql.includes("FROM (VALUES")) return {rows:[{event_id:"event-1",method:"external_event_id"}],rowCount:1};
+        if (sql.includes("INSERT INTO tennis_event_provider_ids")) return {rows:[{id:"44"}],rowCount:1};
+        return {rows:[],rowCount:0};
+      },
+    } as any;
+    const fixture:any = {
+      id:"ufo:mtch:test-1",
+      startDatetime:Date.now()+60*60*1000,
+      participants:[
+        {participantName:"Roberto Carballes Baena",participantId:"ufo:plyr:known"},
+        {participantName:"C. Player",participantId:"ufo:plyr:unknown"},
+      ],
+      sportradarIds:["77700001"],
+      tournamentName:"Test Challenger",
+    };
+    const result = await syncFixture(client,fixture,[]);
+    expect(result.status).not.toBe("unresolved_fixture_identity");
+    const writes=calls.filter(({sql})=>sql.includes("INSERT INTO tennis_player_provider_ids"));
+    expect(writes).toHaveLength(1);
+    expect(writes[0].values[0]).toBe("canonical-carballes");
+    expect(calls.some(({sql})=>sql.includes("INSERT INTO tennis_players"))).toBe(false);
   });
 });
