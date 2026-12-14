@@ -39,6 +39,10 @@ CSV_FIELDS = [
     "score", "sets_a", "sets_b", "result_type", "duration",
     "winner_odds", "loser_odds", "winner_mto", "loser_mto",
 ]
+class TNSNotFoundError(RuntimeError):
+    """The TNS archive has no result page for a circuit/date combination."""
+
+
 FINAL_STATUSES = {"finished", "complete", "completed", "final", "retired", "walkover",
                   "cancelled", "canceled", "abandoned", "not_played"}
 
@@ -54,7 +58,13 @@ def _fetch_json(url: str) -> dict:
             if getattr(response, "status", 200) != 200:
                 raise RuntimeError(f"TNS HTTP {response.status}: {url}")
             payload = json.loads(response.read().decode("utf-8"))
-    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+    except HTTPError as exc:
+        if exc.code == 404:
+            # TNS returns 404 when a circuit/date has no results page. This is
+            # not a reason to skip the other circuit (ATP vs Challenger).
+            raise TNSNotFoundError(f"TNS has no results page for {url}") from exc
+        raise RuntimeError(f"TNS results request failed for {url}: {exc}") from exc
+    except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"TNS results request failed for {url}: {exc}") from exc
     if not isinstance(payload, dict):
         raise RuntimeError(f"Unexpected TNS payload type for {url}")
@@ -67,7 +77,15 @@ def fetch_tns_matches(target: date, circuit: str) -> list[dict]:
     page = 1
     while page <= 50:
         url = f"{TNS_API}/{target.isoformat()}/pages/{quote(circuit)}/{page}"
-        payload = _fetch_json(url)
+        try:
+            payload = _fetch_json(url)
+        except TNSNotFoundError as exc:
+            # A missing first page means this circuit has no results for the
+            # requested date. A missing later page is treated as end-of-pages.
+            # In both cases continue safely; export_tns_fallback still queries
+            # the other circuit independently.
+            LOG.info("TNS page unavailable; treating circuit/date as empty/end: %s", exc)
+            break
         page_matches = payload.get("matches")
         if not isinstance(page_matches, list):
             raise RuntimeError(f"TNS response has no matches array: {url}")
@@ -253,8 +271,12 @@ def export_tns_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
     )
     tdi_results = [row for row in existing if row.get("source") == "TDI"]
     tns_matches = []
+    empty_circuits = []
     for circuit in ("atp", "challenger"):
-        tns_matches.extend(fetch_tns_matches(target, circuit))
+        circuit_matches = fetch_tns_matches(target, circuit)
+        if not circuit_matches:
+            empty_circuits.append(circuit)
+        tns_matches.extend(circuit_matches)
     parsed = []
     for match in tns_matches:
         circuit = str(match.get("circuit") or "")
@@ -268,6 +290,7 @@ def export_tns_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
     diagnostics = {
         "date": target.isoformat(), "events": len(atp_events),
         "tns_matches": len(tns_matches), "tns_final_singles": len(parsed),
+        "tns_empty_circuits": empty_circuits,
         "tdi_matches_preferred": 0, "tns_matches_added": 0,
         "unmatched_or_ambiguous": 0,
     }

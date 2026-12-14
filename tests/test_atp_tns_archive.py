@@ -1,7 +1,14 @@
 import unittest
 from datetime import date
+from unittest.mock import patch
+from urllib.error import HTTPError
 
-from scripts.archive_atp_results_tns import _match_result
+from scripts.archive_atp_results_tns import (
+    TNSNotFoundError,
+    _fetch_json,
+    _match_result,
+    fetch_tns_matches,
+)
 
 
 class TNSResultParsingTests(unittest.TestCase):
@@ -24,6 +31,24 @@ class TNSResultParsingTests(unittest.TestCase):
             ],
             "winner": "home",
         }
+
+    def test_tns_404_is_a_circuit_with_no_results_not_a_global_failure(self):
+        with patch("scripts.archive_atp_results_tns.urlopen", side_effect=HTTPError(
+            "https://gettennisscore.com/example", 404, "Not Found", {}, None
+        )):
+            with self.assertRaises(TNSNotFoundError):
+                _fetch_json("https://gettennisscore.com/example")
+
+        with patch("scripts.archive_atp_results_tns._fetch_json", side_effect=TNSNotFoundError("empty ATP page")):
+            self.assertEqual(fetch_tns_matches(self.target, "atp"), [])
+
+    def test_missing_later_page_returns_matches_already_collected(self):
+        first_page = {"matches": [{"id": "match-1"}], "total": 100}
+        with patch(
+            "scripts.archive_atp_results_tns._fetch_json",
+            side_effect=[first_page, TNSNotFoundError("no second page")],
+        ):
+            self.assertEqual(fetch_tns_matches(self.target, "challenger"), [{"id": "match-1"}])
 
     def test_next_gen_score_uses_four_game_sets(self):
         row = _match_result(self.match, "ATP", self.target)
