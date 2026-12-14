@@ -162,6 +162,41 @@ export async function resolveCanonicalPlayer(
 
   let playerId: string | null = null;
   let staleProviderPlayerId: string | null = null;
+  let ambiguousCandidates: string[] = [];
+
+  // STS sometimes supplies a complete name with middle initials (for example
+  // "Dev S D Prajwal"). Allow an exact, order-independent token-set match to
+  // one already provider-backed profile. This does not create or merge profiles.
+  // Require two full-name tokens, a different provider's existing ID, and no
+  // conflicting STS ID mapping; ambiguous matches remain in manual review.
+  if (provider === "sts" && hasInitialToken && input.providerPlayerId &&
+      normalized.split(" ").filter(token => token.length > 1).length >= 2) {
+    const exactInitialMatch = await client.query(
+      `/* exact_middle_initial_provider_match */
+       SELECT p.id
+         FROM tennis_players p
+        WHERE to_jsonb(p)->>'merged_into_player_id' IS NULL
+          AND COALESCE(p.metadata->>'provisional_identity','false') <> 'true'
+          AND ARRAY(
+            SELECT token FROM unnest(string_to_array(p.normalized_name,' ')) AS t(token)
+            ORDER BY token
+          ) = $1::text[]
+          AND EXISTS (
+            SELECT 1 FROM tennis_player_provider_ids other
+             WHERE other.player_id=p.id AND other.provider<>$2
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM tennis_player_provider_ids own
+             WHERE own.provider=$2 AND own.provider_player_id=$3
+               AND own.player_id<>p.id
+          )
+        ORDER BY p.created_at,p.id`,
+      [[...normalized.split(" ")].sort(), provider, String(input.providerPlayerId)],
+    );
+    const exactInitialIds = [...new Set(exactInitialMatch.rows.map((row: Row) => String(row.id)))];
+    if (exactInitialIds.length === 1) playerId = exactInitialIds[0];
+    else if (exactInitialIds.length > 1) ambiguousCandidates = exactInitialIds;
+  }
 
   // Permanent invariant: multiple active profiles with the same complete token
   // multiset are reconciled before any provider ID or alias can select one at random.
@@ -236,7 +271,7 @@ export async function resolveCanonicalPlayer(
       playerId = String(merged.rows[0].player_id);
     }
   }
-  if (input.providerPlayerId && !hasInitialToken) {
+  if (input.providerPlayerId) {
     const linked = await client.query(
       "SELECT pi.player_id,p.normalized_name FROM tennis_player_provider_ids pi JOIN tennis_players p ON p.id=pi.player_id " +
       "WHERE pi.provider=$1 AND pi.provider_player_id=$2 " +
@@ -248,13 +283,19 @@ export async function resolveCanonicalPlayer(
       const linkedPlayerId = String(linked.rows[0].player_id);
       const linkedName = normalizePlayerIdentityName(linked.rows[0].normalized_name);
       const linkedIsAbbreviated = linkedName.split(" ").some((token) => token.length === 1);
-      const compatible = !linkedIsAbbreviated && playerNameMatchScore(normalized, linkedName) === 1;
+      const exactMiddleInitialSet = provider === "sts" && hasInitialToken &&
+        [...normalized.split(" ")].sort().join(" ") === [...linkedName.split(" ")].sort().join(" ") &&
+        normalized.split(" ").filter((token) => token.length > 1).length >= 2;
+      const compatible = (!linkedIsAbbreviated && playerNameMatchScore(normalized, linkedName) === 1)
+        || exactMiddleInitialSet;
       if (compatible) playerId = linkedPlayerId;
-      else staleProviderPlayerId = linkedPlayerId;
+      else if (provider === "sts" && hasInitialToken && playerId && playerId !== linkedPlayerId) {
+        ambiguousCandidates = [...new Set([playerId, linkedPlayerId])];
+        playerId = null;
+      } else staleProviderPlayerId = linkedPlayerId;
     }
   }
 
-  let ambiguousCandidates: string[] = [];
   let contextualPlayerId: string | null = null;
   if (!playerId && !hasInitialToken) {
     const exactProviderAliases = await candidateIds(
@@ -312,7 +353,7 @@ export async function resolveCanonicalPlayer(
     else if (aliases.length > 1) ambiguousCandidates = aliases;
   }
 
-  if (!playerId && !ambiguousCandidates.length && !hasInitialToken) {
+  if (!playerId && !ambiguousCandidates.length) {
     const fullTokens = normalized.split(" ").filter((part) => part.length > 1);
     if (fullTokens.length) {
       const tokenCandidates = await client.query(
@@ -475,6 +516,17 @@ export async function resolveCanonicalPlayer(
          Boolean(staleProviderPlayerId && playerId && staleProviderPlayerId !== playerId)],
     );
     if (linked.rowCount) playerId = String(linked.rows[0].player_id);
+  }
+
+  // A successful identity resolution supersedes any older pending review for
+  // this exact provider ID. Keep the audit row and its decision history intact.
+  if (input.providerPlayerId) {
+    await client.query(
+      `UPDATE tennis_player_identity_review
+          SET status='resolved',updated_at=now()
+        WHERE provider=$1 AND provider_player_id=$2 AND status='pending'`,
+      [provider, String(input.providerPlayerId)],
+    );
   }
 
   // Context-only matches must not become globally reusable aliases: the same

@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
+import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
@@ -148,47 +148,57 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     homePlayer = await resolvePlayer(client, fixture.home, identityContext, homeProviderPlayerId);
     awayPlayer = await resolvePlayer(client, fixture.away, identityContext, awayProviderPlayerId);
   }
-  if (!homePlayer || !awayPlayer) {
-    return {
-      provider: "sts",
-      provider_event_id: fixture.id,
-      event_id: null,
-      status: "unresolved_player_identity",
-      unresolved_players: [
-        ...(!homePlayer ? [fixture.home] : []),
-        ...(!awayPlayer ? [fixture.away] : []),
-      ],
-      markets_saved: 0,
-      outcomes_saved: 0,
-      odds_changed: 0,
-    };
+  if (homePlayer && awayPlayer && homePlayer === awayPlayer) {
+    throw new Error("STS fixture resolves to the same canonical player twice");
   }
-  if (homePlayer === awayPlayer) throw new Error("STS fixture resolves to the same canonical player twice");
-  const playerA = homePlayer;
-  const playerB = awayPlayer;
-  let resolvedEvent: Awaited<ReturnType<typeof resolveOrCreateCanonicalEvent>> | Awaited<ReturnType<typeof resolveCanonicalEventByExternalId>>;
+
+  let resolvedEvent:
+    | Awaited<ReturnType<typeof resolveOrCreateCanonicalEvent>>
+    | Awaited<ReturnType<typeof resolveCanonicalEventByExternalId>>
+    | Awaited<ReturnType<typeof resolveCanonicalEventByParticipantNames>>
+    | null = null;
   try {
-    const externalEventId = String(fixture.raw?.sid ?? "").trim();
-    const externalEvent = externalEventId
-      ? await resolveCanonicalEventByExternalId(client, {
-          provider: "sts",
-          providerEventId: String(fixture.id),
-          externalEventId,
-          scheduledAt,
-          playerIds: [homePlayer, awayPlayer],
-          tournamentName: fixture.tournamentName ?? null,
-        })
-      : null;
-    resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
-      provider: "sts",
-      providerEventId: String(fixture.id),
-      playerIds: [playerA, playerB],
-      playerNames: [fixture.home, fixture.away],
-      scheduledAt,
-      tournamentName: fixture.tournamentName ?? null,
-      competitionLabel: fixture.categoryName ?? null,
-      sourcePayload: { fixture_name: fixture.name ?? null },
-    });
+    // Event identity is independent from player-profile completeness. When one
+    // participant remains unresolved, a unique shared external ID (or a strict
+    // two-name + Warsaw-date match) may still attach this provider fixture to an
+    // already corroborated canonical event. The unresolved player review stays open.
+    if (!homePlayer || !awayPlayer) {
+      resolvedEvent = await resolveCanonicalEventByParticipantNames(client, {
+        provider: "sts",
+        providerEventId: String(fixture.id),
+        participantNames: [fixture.home, fixture.away],
+        scheduledAt,
+        tournamentName: fixture.tournamentName ?? null,
+        competitionLabel: fixture.categoryName ?? null,
+        sourcePayload: fixture.raw ?? {},
+      });
+    }
+
+    // Preserve the established two-player path when both identities are known.
+    // It may create a canonical event only under the existing STS safeguards.
+    if (!resolvedEvent && homePlayer && awayPlayer) {
+      const externalEventId = String(fixture.raw?.sid ?? "").trim();
+      const externalEvent = externalEventId
+        ? await resolveCanonicalEventByExternalId(client, {
+            provider: "sts",
+            providerEventId: String(fixture.id),
+            externalEventId,
+            scheduledAt,
+            playerIds: [homePlayer, awayPlayer],
+            tournamentName: fixture.tournamentName ?? null,
+          })
+        : null;
+      resolvedEvent = externalEvent ?? await resolveOrCreateCanonicalEvent(client, {
+        provider: "sts",
+        providerEventId: String(fixture.id),
+        playerIds: [homePlayer, awayPlayer],
+        playerNames: [fixture.home, fixture.away],
+        scheduledAt,
+        tournamentName: fixture.tournamentName ?? null,
+        competitionLabel: fixture.categoryName ?? null,
+        sourcePayload: { fixture_name: fixture.name ?? null },
+      });
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!message.startsWith("admin_manual_identity_mapping_conflict") &&
@@ -209,6 +219,22 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     });
     return { provider: "sts", provider_event_id: String(fixture.id), event_id: null,
       status: "identity_review_reopened", markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+  }
+
+  if (!resolvedEvent) {
+    return {
+      provider: "sts",
+      provider_event_id: fixture.id,
+      event_id: null,
+      status: "unresolved_player_identity",
+      unresolved_players: [
+        ...(!homePlayer ? [fixture.home] : []),
+        ...(!awayPlayer ? [fixture.away] : []),
+      ],
+      markets_saved: 0,
+      outcomes_saved: 0,
+      odds_changed: 0,
+    };
   }
   const eventId = resolvedEvent.eventId;
 

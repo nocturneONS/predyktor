@@ -401,7 +401,11 @@ export async function resolveCanonicalEventByParticipantNames(
     throw new Error("canonical_event_name_context_ambiguous: multiple shared events match the same fixture date");
   }
   if (!viable.length) {
-    const reason = candidateEventIds.length ? "no_two_sided_name_match" : "no_corroborated_event_candidates";
+    const reason = candidateEventIds.length
+      ? "no_two_sided_name_match"
+      : externalEventIds.length
+        ? "shared_external_id_not_found_in_other_providers"
+        : "no_corroborated_event_candidates";
     await recordUnresolved(reason, candidateEventIds);
     return null;
   }
