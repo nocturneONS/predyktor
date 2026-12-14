@@ -34,13 +34,37 @@ def is_full_player_name(value: object) -> bool:
 
 
 def classification_league(event: dict) -> str:
-    """Combine provider label and tournament name so country-only labels retain tour context."""
-    return " ".join(
+    """Combine canonical and provider tournament metadata for reliable tour classification."""
+    parts = [
         str(value).strip()
         for value in (event.get("competition_label"), event.get("tournament_name"))
         if value is not None and str(value).strip()
+    ]
+    hint_keys = (
+        "categorySeoName", "tournamentSeoName", "category_name", "categoryName",
+        "parentName", "parent_name", "competition_name", "competitionName",
+        "tournament_name", "tournamentName", "location", "event_name", "eventName",
+        "seoName",
     )
 
+    def add_hints(payload: object) -> None:
+        if not isinstance(payload, dict):
+            return
+        for key in hint_keys:
+            value = payload.get(key)
+            if isinstance(value, (str, int, float)) and str(value).strip():
+                parts.append(str(value).strip())
+        for nested_key in ("raw", "raw_payload", "competition", "tournament", "category"):
+            nested = payload.get(nested_key)
+            if isinstance(nested, dict):
+                add_hints(nested)
+
+    add_hints(event.get("event_metadata") or {})
+    for provider in (event.get("providers") or {}).values():
+        if isinstance(provider, dict):
+            add_hints(provider.get("provider_payload") or {})
+    # Treat provider category separators uniformly (e.g. WTA_125 -> WTA 125).
+    return " ".join(parts).replace("_", " ")
 
 def _is_open(status: object) -> bool:
     return str(status or "").strip().casefold() in OPEN_STATUSES

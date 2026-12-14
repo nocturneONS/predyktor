@@ -80,22 +80,21 @@ def build_player_index(tour: str) -> dict[str, set[str]]:
 
 def classify_match(match: dict) -> tuple[str, str] | None:
     league = str(match.get("league") or "").strip()
-    value = league.casefold()
+    # Provider categories commonly encode WTA 125 as WTA_125 or wta-125-x.
+    # Normalize separators and give explicit WTA evidence precedence over the
+    # legacy "WTA Challenger" wording used by some feeds.
+    value = re.sub(r"[_]+", " ", league.casefold())
     if not value or re.search(r"\bitf\b|\butr\b|\bjunior(s)?\b|\bexhibition\b|\bvirtual\b", value):
         return None
     if re.search(r"\b(doubles?|women's doubles|men's doubles|mixed doubles)\b", value):
         return None
-    home, away = str(match.get("home") or "").strip(), str(match.get("away") or "").strip()
-    if not home or not away or "/" in home or "/" in away:
-        return None
+    if re.search(r"\bwta(?:\s*[- ]?125(?:k)?)?\b", value):
+        return "WTA", "WTA_TOUR"
     if re.search(r"\bchallenger\b|\bchallengers\b", value):
         return "CHALLENGER", "ATP_CHALLENGER"
-    if re.search(r"\bwta(?:\s*[- ]?125)?\b", value):
-        return "WTA", "WTA_TOUR"
     if re.search(r"\batp\b", value):
         return "ATP", "ATP_TOUR"
     return None
-
 
 def resolve_player(index: dict[str, set[str]], name: str) -> str | None:
     candidates = index.get(normalize_name(name), set())
@@ -290,8 +289,24 @@ def build_canonical_archive_player_index(
         JOIN LATERAL (
             SELECT DISTINCT CASE
                 WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%%WTA%%'
+                  OR EXISTS (
+                      SELECT 1
+                        FROM tennis_event_provider_ids epw
+                       WHERE epw.event_id = e.id
+                         AND (
+                             COALESCE(epw.raw_payload->>'categorySeoName', '') ILIKE '%%wta%%'
+                             OR COALESCE(epw.raw_payload->>'tournamentSeoName', '') ILIKE '%%wta%%'
+                             OR COALESCE(epw.raw_payload->>'category_name', '') ILIKE '%%wta%%'
+                             OR COALESCE(epw.raw_payload->>'categoryName', '') ILIKE '%%wta%%'
+                             OR COALESCE(epw.raw_payload->>'parentName', '') ILIKE '%%wta%%'
+                             OR COALESCE(epw.raw_payload->>'competition_name', '') ILIKE '%%wta%%'
+                             OR COALESCE(epw.raw_payload->>'competitionName', '') ILIKE '%%wta%%'
+                             OR COALESCE(epw.raw_payload->>'tournament_name', '') ILIKE '%%wta%%'
+                             OR COALESCE(epw.raw_payload->>'tournamentName', '') ILIKE '%%wta%%'
+                         )
+                  )
                     THEN 'WTA'
-                WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%ATP%'
+                WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%%ATP%%'
                   OR upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%%CHALLENGER%%'
                     THEN 'ATP'
                 ELSE NULL
@@ -328,7 +343,32 @@ def build_canonical_archive_player_index(
 
     active_sql = """
         SELECT e.id::text AS event_id, e.competition_label, e.tournament_name,
-               e.scheduled_at, p.id::text AS player_id, p.display_name,
+               e.scheduled_at,
+               CASE
+                 WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%%WTA%%'
+                   OR EXISTS (
+                       SELECT 1
+                         FROM tennis_event_provider_ids epw
+                        WHERE epw.event_id = e.id
+                          AND (
+                              COALESCE(epw.raw_payload->>'categorySeoName', '') ILIKE '%%wta%%'
+                              OR COALESCE(epw.raw_payload->>'tournamentSeoName', '') ILIKE '%%wta%%'
+                              OR COALESCE(epw.raw_payload->>'category_name', '') ILIKE '%%wta%%'
+                              OR COALESCE(epw.raw_payload->>'categoryName', '') ILIKE '%%wta%%'
+                              OR COALESCE(epw.raw_payload->>'parentName', '') ILIKE '%%wta%%'
+                              OR COALESCE(epw.raw_payload->>'competition_name', '') ILIKE '%%wta%%'
+                              OR COALESCE(epw.raw_payload->>'competitionName', '') ILIKE '%%wta%%'
+                              OR COALESCE(epw.raw_payload->>'tournament_name', '') ILIKE '%%wta%%'
+                              OR COALESCE(epw.raw_payload->>'tournamentName', '') ILIKE '%%wta%%'
+                          )
+                   ) THEN 'WTA'
+                 WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%%CHALLENGER%%'
+                   THEN 'CHALLENGER'
+                 WHEN upper(COALESCE(e.competition_label, '') || ' ' || COALESCE(e.tournament_name, '')) LIKE '%%ATP%%'
+                   THEN 'ATP'
+                 ELSE 'ATP'
+               END AS model_tour,
+               p.id::text AS player_id, p.display_name,
                op.display_name AS opponent_name
         FROM tennis_events e
         JOIN LATERAL (VALUES (e.player_a_id, e.player_b_id),
@@ -345,8 +385,9 @@ def build_canonical_archive_player_index(
 
     queued = 0
     for player in active_players:
-        label = str(player.get("competition_label") or "").upper()
-        tour = "WTA" if "WTA" in label else ("CHALLENGER" if "CHALLENGER" in label else "ATP")
+        # The provider metadata-aware SQL classification is authoritative here;
+        # country-only canonical labels are not enough to identify the tour.
+        tour = str(player.get("model_tour") or "ATP").upper()
         archive_tour = "WTA" if tour == "WTA" else "ATP"
         if player["player_id"] in resolved.get(archive_tour, {}):
             continue
@@ -371,7 +412,8 @@ def build_canonical_archive_player_index(
                   (event_id, player_id, tour, observed_name, candidate_archive_ids, source_context)
                 VALUES (%s::uuid, %s::uuid, %s, %s, %s, %s)
                 ON CONFLICT (event_id, player_id) DO UPDATE
-                  SET observed_name=EXCLUDED.observed_name,
+                  SET tour=EXCLUDED.tour,
+                      observed_name=EXCLUDED.observed_name,
                       candidate_archive_ids=EXCLUDED.candidate_archive_ids,
                       source_context=EXCLUDED.source_context,
                       updated_at=now()
