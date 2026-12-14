@@ -45,6 +45,15 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     ReturnType<typeof participantFields>, ReturnType<typeof participantFields>
   ];
   const participantNames = participantDetails.map(participant => participant.name) as [string, string];
+  const sharedExternalIds = [
+    ...(Array.isArray(fixture.sportradarIds) ? fixture.sportradarIds : []),
+    ...((fixture as Row).raw && Array.isArray((fixture as Row).raw.sportradarIds)
+      ? (fixture as Row).raw.sportradarIds : []),
+  ].filter((value: unknown) => value != null && String(value).trim()).map(String);
+  const eventIdentityPayload = {
+    ...fixture,
+    ...(sharedExternalIds.length ? { sportradarIds: sharedExternalIds } : {}),
+  };
   // Bookmaker feeds may attach IDs/names only to an existing canonical profile.
   // Never create a player from eFortuna data; initials remain review-only.
   const identityContext = {
@@ -78,7 +87,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
       scheduledAt,
       tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
       competitionLabel: fixture.categorySeoName ?? fixture.categoryName ?? null,
-      sourcePayload: fixture,
+      sourcePayload: eventIdentityPayload,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
