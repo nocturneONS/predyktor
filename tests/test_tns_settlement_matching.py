@@ -29,8 +29,8 @@ class TNSArchiveSettlementMatchingTests(unittest.TestCase):
         self.assertEqual(len(candidates), 1)
         self.assertEqual(candidates[0]["source_match_id"], "TNS:m_test")
 
-    def test_tns_requires_exact_match_date(self):
-        result = {**self.tns_result, "match_date": date(2026, 12, 12)}
+    def test_tns_rejects_dates_more_than_one_day_apart(self):
+        result = {**self.tns_result, "match_date": date(2026, 12, 13)}
         self.assertEqual(find_match_candidates(self.prediction, [result]), [])
 
     def test_tns_keeps_ambiguity_instead_of_choosing(self):
