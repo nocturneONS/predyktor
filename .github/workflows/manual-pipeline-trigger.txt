@@ -1,7 +1,7 @@
 Manual production pipeline run after TDI player identity hardening and odds snapshot recovery on 2026-12-12.
 Manual production pipeline rerun after PR #191 merge; regenerate missing predictions and retry pending official results for 2026-12-11 and 2026-12-12. Trigger: 2026-12-12T10:35:00Z.
 Manual production pipeline run after PR #192 merge; TDI primary with TNS fallback and no ATP Tour results requests. Trigger: 2026-12-12T10:45:00Z.
-Manual production pipeline run after PR #193 merge; retry TNS fallback for 2026-12-11 using normalized player-pair matching. Trigger: 2026-12-12T11:05:00Z.
+Manual production pipeline rerun after PR #193 merge; retry TNS fallback for 2026-12-11 using normalized player-pair matching. Trigger: 2026-12-12T11:05:00Z.
 Manual production pipeline rerun after PR #194 merge; re-settle 2026-12-11 using exact-date TNS annual archive matching. Trigger: requested after PR #194 merge.
 Manual production pipeline rerun after PR #195 merge; rerun official settlement and refresh dashboard export before ML v1/v2 monitoring. Trigger: post-merge verification.
 Manual production pipeline rerun after PR #196 merge; verify official settlements, refresh dashboard export and trigger ML v1/v2 monitoring with canonical schedule validation. Trigger: 2026-12-13T09:30:00Z.
@@ -11,3 +11,4 @@ Manual production pipeline rerun after PR #201 merge; retry pending Next Gen ATP
 Manual production pipeline rerun after PRs #204/#115/#205/#116; reconcile official archive results, refresh completed and void match history, and publish dashboard data. Trigger: 2026-12-13T12:45:00Z.
 Manual production pipeline rerun after PRs #206/#207 merges; validate ML v2 odds snapshot export and recompute retirement set scores from completed sets only. Trigger: 2026-12-13T13:15:00Z.
 Manual production pipeline verification requested on 2026-12-13; run after latest STS identity resolution changes to reconcile official results and refresh the production dashboard. Trigger: final verification.
+Manual production pipeline validation after PR #225 and #226 merges; verify WTA 125 routing, independent TNS ATP/Challenger empty-result handling, official settlement and dashboard export. Trigger: 2026-12-14T09:08:00Z.
