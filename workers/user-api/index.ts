@@ -1022,12 +1022,55 @@ export default {
         if (!["pending","approved","rejected","deferred"].includes(status)) {
           return errorResponse(request, env, 400, "invalid_status", "Invalid archive identity review status");
         }
+        // WTA 125 events are branded "WTA Challenger" by some feeds. Explicit
+        // provider category metadata must win over the tournament's display label.
         const rows = await sql`
-          SELECT r.id, r.event_id::text, r.player_id::text, r.tour, r.observed_name,
-                 r.candidate_archive_ids, r.source_context, r.status,
+          WITH provider_tour_evidence AS (
+            SELECT ep.event_id,
+              BOOL_OR(
+                lower(concat_ws(' ',
+                  ep.raw_payload->>'categorySeoName',
+                  ep.raw_payload->>'category_name',
+                  ep.raw_payload->>'categoryName',
+                  ep.raw_payload->>'parentName',
+                  ep.raw_payload->>'tournament_name',
+                  ep.raw_payload->>'tournamentName'
+                )) ~ '(^|[^a-z0-9])wta([ _-]*125)?([ _-]*x)?([^a-z0-9]|$)'
+                OR lower(concat_ws(' ',
+                  ep.raw_payload->>'categorySeoName',
+                  ep.raw_payload->>'category_name',
+                  ep.raw_payload->>'categoryName',
+                  ep.raw_payload->>'parentName',
+                  ep.raw_payload->>'tournament_name',
+                  ep.raw_payload->>'tournamentName'
+                )) ~ 'wta[_ -]?125'
+              ) AS has_wta_evidence,
+              BOOL_OR(
+                lower(concat_ws(' ',
+                  ep.raw_payload->>'categorySeoName',
+                  ep.raw_payload->>'category_name',
+                  ep.raw_payload->>'categoryName',
+                  ep.raw_payload->>'parentName'
+                )) ~ '(^|[^a-z0-9])atp([^a-z0-9]|$)'
+              ) AS has_atp_evidence
+            FROM tennis_event_provider_ids ep
+            GROUP BY ep.event_id
+          )
+          SELECT r.id, r.event_id::text, r.player_id::text,
+                 CASE
+                   WHEN COALESCE(ev.has_wta_evidence,false)
+                     OR upper(COALESCE(e.tournament_name,'') || ' ' || COALESCE(e.competition_label,'')) LIKE '%WTA%'
+                     THEN 'WTA'
+                   WHEN COALESCE(ev.has_atp_evidence,false) THEN 'ATP'
+                   WHEN upper(COALESCE(e.tournament_name,'') || ' ' || COALESCE(e.competition_label,'')) LIKE '%CHALLENGER%'
+                     THEN 'CHALLENGER'
+                   ELSE r.tour
+                 END AS tour,
+                 r.tour AS stored_tour,
+                 r.observed_name, r.candidate_archive_ids, r.source_context, r.status,
                  r.selected_archive_player_id, r.created_at, r.reviewed_at,
                  p.display_name AS canonical_player_name, p.country_code,
-                 e.tournament_name, e.scheduled_at,
+                 e.tournament_name, e.competition_label, e.scheduled_at,
                  CASE WHEN e.player_a_id=r.player_id THEN e.player_b_id::text ELSE e.player_a_id::text END AS opponent_player_id,
                  COALESCE(op.display_name, '') AS opponent_name,
                  COALESCE(r.source_context->>'opponent_name','') AS observed_opponent_name,
@@ -1041,12 +1084,13 @@ export default {
           FROM prediction_archive_identity_reviews r
           JOIN tennis_players p ON p.id=r.player_id
           JOIN tennis_events e ON e.id=r.event_id
+          LEFT JOIN provider_tour_evidence ev ON ev.event_id=e.id
           LEFT JOIN tennis_players op ON op.id=CASE
             WHEN e.player_a_id=r.player_id THEN e.player_b_id ELSE e.player_a_id END
           LEFT JOIN tennis_player_aliases a ON a.player_id=p.id AND a.status='confirmed'
           LEFT JOIN tennis_player_provider_ids pid ON pid.player_id=p.id
           WHERE r.status=${status}
-          GROUP BY r.id,p.id,e.id,op.id
+          GROUP BY r.id,p.id,e.id,op.id,ev.has_wta_evidence,ev.has_atp_evidence
           ORDER BY r.created_at DESC LIMIT 300
         `;
         return json(request, env, { reviews: rows });
