@@ -739,11 +739,10 @@ def find_match_candidates(prediction: dict, official_results: list[dict]) -> lis
         # contain it: prefer a unique TDI match, and consult TNS only when no
         # TDI candidate exists for this prediction.
         is_tns = result.get("source") == "TNS" or str(result.get("source_match_id") or "").startswith("TNS:")
-        if is_tns:
-            if result["match_date"] != match_date:
-                continue
-        elif abs((result["match_date"] - match_date).days) > 1:
-            # ATP archive dates are venue-local; WTA API timestamps are UTC.
+        if abs((result["match_date"] - match_date).days) > 1:
+            # Provider result dates can differ by one calendar day from the
+            # bookmaker kickoff date. Keep the two-player identity pair and
+            # unique-candidate requirement as the hard settlement constraints.
             continue
         # Match player identities for both TDI and TNS records. TDI uses
         # abbreviated first names (for example O.Roca Batalla) and can render

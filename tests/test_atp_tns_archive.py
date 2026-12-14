@@ -32,6 +32,42 @@ class TNSResultParsingTests(unittest.TestCase):
             "winner": "home",
         }
 
+    def test_tns_event_matching_accepts_adjacent_result_date_for_unique_pair(self):
+        from datetime import datetime, timezone
+        from scripts.archive_atp_results_tns import _tns_candidates_for_event
+
+        event = {
+            "kickoff_utc": datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc),
+            "player_a": "Ivan Ivanov",
+            "player_b": "Jack Loge",
+        }
+        result = {
+            "match_date": date(2026, 12, 8),
+            "player_a": "Ivan Ivanov",
+            "player_b": "Jack Loge",
+            "source_match_id": "TNS:ivanov-loge",
+        }
+        self.assertEqual(_tns_candidates_for_event(event, [result]), [result])
+
+    def test_tns_event_matching_keeps_adjacent_day_duplicates_ambiguous(self):
+        from datetime import datetime, timezone
+        from scripts.archive_atp_results_tns import _tns_candidates_for_event
+
+        event = {
+            "kickoff_utc": datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc),
+            "player_a": "Ivan Ivanov",
+            "player_b": "Jack Loge",
+        }
+        first = {
+            "match_date": date(2026, 12, 7),
+            "player_a": "Ivan Ivanov",
+            "player_b": "Jack Loge",
+            "source_match_id": "TNS:ivanov-loge-7",
+        }
+        second = {**first, "match_date": date(2026, 12, 8),
+                  "source_match_id": "TNS:ivanov-loge-8"}
+        self.assertEqual(len(_tns_candidates_for_event(event, [first, second])), 2)
+
     def test_tns_404_is_a_circuit_with_no_results_not_a_global_failure(self):
         with patch("scripts.archive_atp_results_tns.urlopen", side_effect=HTTPError(
             "https://gettennisscore.com/example", 404, "Not Found", {}, None

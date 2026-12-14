@@ -44,11 +44,18 @@ def _int_or_none(value: object) -> int | None:
         return None
 
 
-def _tour(value: object, folder: str) -> str:
+def _tour(value: object, folder: str, tournament: object = "") -> str:
     raw = f"{value or ''} {folder}".casefold()
     if "wta" in raw:
         return "WTA"
-    if "challenger" in raw:
+    tournament_key = _normalize(tournament)
+    challenger_events = {
+        "a rete park challenger",
+        "bangkok open 4",
+        "blumenau open de tenis",
+        "la paz 2 open",
+    }
+    if "challenger" in raw or "challenger" in tournament_key or tournament_key in challenger_events:
         return "CHALLENGER"
     return "ATP"
 
@@ -143,7 +150,7 @@ def load_official_results(
                     if not player_a or not player_b:
                         continue
 
-                    tour = _tour(row.get("tour"), folder)
+                    tour = _tour(row.get("tour"), folder, row.get("tournament"))
                     result_type = str(row.get("result_type") or "regular").strip().casefold()
                     if result_type in {"ret", "ret.", "retired"}:
                         result_type = "retirement"

@@ -248,7 +248,8 @@ def _tns_candidates_for_event(event: dict, rows: list[dict]) -> list[dict]:
         return []
     candidates = [
         row for row in rows
-        if row.get("match_date") == event_day
+        if isinstance(row.get("match_date"), date)
+        and abs((row["match_date"] - event_day).days) <= 1
         and _same_player_pair_loose(
             event.get("player_a"), event.get("player_b"),
             row.get("player_a"), row.get("player_b")
@@ -272,11 +273,21 @@ def export_tns_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
     tdi_results = [row for row in existing if row.get("source") == "TDI"]
     tns_matches = []
     empty_circuits = []
+    # Provider pages may place a completed/cancelled fixture on the
+    # calendar day adjacent to the bookmaker kickoff. Fetch the surrounding
+    # dates, then retain only unique exact two-player pairs for DB events.
+    tns_dates = tuple(
+        day for day in (target - timedelta(days=1), target, target + timedelta(days=1))
+        if day.year == target.year
+    )
     for circuit in ("atp", "challenger"):
-        circuit_matches = fetch_tns_matches(target, circuit)
-        if not circuit_matches:
+        circuit_count = 0
+        for tns_date in tns_dates:
+            circuit_matches = fetch_tns_matches(tns_date, circuit)
+            circuit_count += len(circuit_matches)
+            tns_matches.extend(circuit_matches)
+        if circuit_count == 0:
             empty_circuits.append(circuit)
-        tns_matches.extend(circuit_matches)
     parsed = []
     for match in tns_matches:
         circuit = str(match.get("circuit") or "")

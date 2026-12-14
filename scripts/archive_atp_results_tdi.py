@@ -228,14 +228,22 @@ def _classify_tour(tournament: str) -> str:
     key = re.sub(r"[^a-z0-9]+", " ", str(tournament or "").casefold()).strip()
     known_events = {
         "next gen atp finals": "ATP",
+        "a rete park challenger": "Challenger",
         "bangkok open 3": "Challenger",
+        "bangkok open 4": "Challenger",
+        "blumenau open de tenis": "Challenger",
         "corcovado tennis open": "Challenger",
         "empire trnava open 2": "Challenger",
         "kjobenhavn open": "Challenger",
         "la paz open": "Challenger",
+        "la paz 2 open": "Challenger",
         "monastir open 3": "Challenger",
     }
-    return known_events.get(key, "Unknown")
+    if key in known_events:
+        return known_events[key]
+    if "challenger" in key:
+        return "Challenger"
+    return "Unknown"
 
 
 def _name_tokens(value: str) -> set[str]:
