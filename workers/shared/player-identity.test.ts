@@ -134,6 +134,36 @@ describe("strict canonical player resolution", () => {
     expect(lookup?.values).toEqual(["sts", "sts-123", false, true]);
   });
 
+  it("links an STS full name with middle initials to one exact provider-backed token-set profile", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({sql,values});
+        if (sql.includes("exact_middle_initial_provider_match")) {
+          expect(values).toEqual([["d","dev","prajwal","s"],"sts","24806"]);
+          return {rows:[{id:"betfan-prajwal"}],rowCount:1};
+        }
+        if (sql.includes("SELECT pi.player_id,p.normalized_name")) return {rows:[],rowCount:0};
+        if (sql.includes("INSERT INTO tennis_player_provider_ids")) {
+          return {rows:[{player_id:"betfan-prajwal"}],rowCount:1};
+        }
+        return {rows:[],rowCount:0};
+      },
+    } as any;
+
+    const resolved = await resolveCanonicalPlayer(client, {
+      name:"Dev S D Prajwal",
+      provider:"sts",
+      providerPlayerId:"24806",
+      createIfMissing:false,
+    });
+
+    expect(resolved).toBe("betfan-prajwal");
+    const link = calls.find(({sql}) => sql.includes("INSERT INTO tennis_player_provider_ids"));
+    expect(link?.values.slice(0,3)).toEqual(["betfan-prajwal","sts","24806"]);
+    expect(calls.some(({sql}) => sql.includes("INSERT INTO tennis_players"))).toBe(false);
+  });
+
   it("allows STS rotated aliases to resolve established profiles without archive IDs", async () => {
     const calls: Array<{ sql: string; values: unknown[] }> = [];
     const client = {
