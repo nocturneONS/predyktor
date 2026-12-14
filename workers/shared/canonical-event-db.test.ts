@@ -176,6 +176,31 @@ describe("canonical event database resolver", () => {
     expect(JSON.parse(String(review?.values?.[2])).reason).toBe("shared_external_event_id_collision");
   });
 
+  it("explains when a shared Sportradar ID has no event mapping at another provider", async () => {
+    const {client,calls}=mockClient((sql) => {
+      if (sql.includes("FROM tennis_event_provider_ids p") && sql.includes("JOIN tennis_events e")) {
+        return {rows:[],rowCount:0};
+      }
+      if (sql.includes("FROM tennis_events e") && sql.includes("JOIN tennis_players pa")) {
+        return {rows:[],rowCount:0};
+      }
+      return {rows:[],rowCount:0};
+    });
+    const result=await resolveCanonicalEventByParticipantNames(client,{
+      provider:"efortuna",
+      providerEventId:"ufo:mtch:unmatched-shared-id",
+      participantNames:["Lene E.","Timofeeva M."],
+      scheduledAt:new Date("2026-12-14T10:10:00.000Z"),
+      tournamentName:"Limoges",
+      competitionLabel:"WTA_125",
+      sourcePayload:{sportradarIds:["77760478"]},
+    });
+    expect(result).toBeNull();
+    const review=calls.find(({sql})=>sql.includes("INSERT INTO admin_event_match_reviews"));
+    expect(review).toBeDefined();
+    expect(JSON.parse(String(review?.values?.[2])).reason).toBe("shared_external_id_not_found_in_other_providers");
+  });
+
   it("matches each player by surname and compatible given-name initials", async () => {
     const cases = [
       { observed: ["Heck H.", "Pieleanu R.T."], canonical: ["Hunter Heck", "Rares Teodor Pieleanu"] },
