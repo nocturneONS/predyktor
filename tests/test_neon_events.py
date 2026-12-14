@@ -228,6 +228,7 @@ class TournamentClassificationTests(unittest.TestCase):
         self.assertIn("tournamentSeoName", source)
         self.assertIn("category_name", source)
         self.assertIn("AS model_tour", source)
+        self.assertIn("tour=EXCLUDED.tour", source)
 
 
 class FirstOddsSelectionTests(unittest.TestCase):
