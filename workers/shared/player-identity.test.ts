@@ -188,6 +188,50 @@ describe("strict canonical player resolution", () => {
     expect(lookup?.values).toEqual([["tosetto rafael", "rafael tosetto"], false, true]);
   });
 
+  it("resolves an eFortuna provider ID with initials against an archive-backed canonical name", async () => {
+    const calls: Array<{sql:string;values:unknown[]}> = [];
+    const client = {
+      query: async (sql:string, values:unknown[] = []) => {
+        calls.push({sql,values});
+        if (sql.includes("SELECT pi.player_id,p.normalized_name")) {
+          return {rows:[{player_id:"archive-monnot",normalized_name:"amandine monnot"}],rowCount:1};
+        }
+        if (sql.includes("INSERT INTO tennis_player_provider_ids")) {
+          return {rows:[{player_id:"archive-monnot"}],rowCount:1};
+        }
+        return {rows:[],rowCount:0};
+      },
+    } as any;
+    const resolved = await resolveCanonicalPlayer(client,{
+      name:"Monnot A.",provider:"efortuna",providerPlayerId:"ufo:plyr:monnot",createIfMissing:false,
+    });
+    expect(resolved).toBe("archive-monnot");
+    const lookup=calls.find(({sql})=>sql.includes("SELECT pi.player_id,p.normalized_name"));
+    expect(lookup?.values).toEqual(["efortuna","ufo:plyr:monnot",false,false]);
+  });
+
+  it("resolves an abbreviated eFortuna name to one archive-backed profile when its provider ID is new", async () => {
+    const calls: Array<{sql:string;values:unknown[]}> = [];
+    const client = {
+      query: async (sql:string, values:unknown[] = []) => {
+        calls.push({sql,values});
+        if (sql.includes("regexp_split_to_array(normalized_name")) {
+          return {rows:[{id:"archive-monnot",normalized_name:"amandine monnot"}],rowCount:1};
+        }
+        if (sql.includes("INSERT INTO tennis_player_provider_ids")) {
+          return {rows:[{player_id:"archive-monnot"}],rowCount:1};
+        }
+        return {rows:[],rowCount:0};
+      },
+    } as any;
+    const resolved = await resolveCanonicalPlayer(client,{
+      name:"Monnot A.",provider:"efortuna",providerPlayerId:"ufo:plyr:monnot-new",createIfMissing:false,
+    });
+    expect(resolved).toBe("archive-monnot");
+    expect(calls.some(({sql})=>sql.includes("INSERT INTO tennis_players"))).toBe(false);
+    expect(calls.some(({sql})=>sql.includes("regexp_split_to_array(normalized_name"))).toBe(true);
+  });
+
   it("uses opponent, tournament and start-time context to resolve a shortened canonical name", async () => {
     const calls: Array<{ sql: string; values: unknown[] }> = [];
     const client = {
