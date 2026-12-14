@@ -276,7 +276,10 @@ def export_tns_fallback(target: date, output_dir: Path = ARCHIVE_DIR) -> dict:
     # Provider pages may place a completed/cancelled fixture on the
     # calendar day adjacent to the bookmaker kickoff. Fetch the surrounding
     # dates, then retain only unique exact two-player pairs for DB events.
-    tns_dates = (target - timedelta(days=1), target, target + timedelta(days=1))
+    tns_dates = tuple(
+        day for day in (target - timedelta(days=1), target, target + timedelta(days=1))
+        if day.year == target.year
+    )
     for circuit in ("atp", "challenger"):
         circuit_count = 0
         for tns_date in tns_dates:
