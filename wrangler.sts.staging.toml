@@ -1,0 +1,31 @@
+name = "predyktor-sts-ingest-staging"
+main = "workers/sts/index.ts"
+compatibility_date = "2026-12-04"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "747aeb10892449f79e984851868076a7"
+
+[vars]
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
