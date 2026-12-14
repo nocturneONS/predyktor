@@ -57,6 +57,26 @@ class ResultsArchiveTests(unittest.TestCase):
             self.assertEqual(wta["source"], "WTA")
 
 
+    def test_regular_partial_final_set_is_rejected_even_with_stale_winner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_csv(tmp, "atp-tdi", "atp-2026.csv", [{
+                "match_date": "2026-12-13", "tour": "ATP",
+                "tournament": "La Paz 2 Open",
+                "player_a": "L.Sverzut Corsini", "player_b": "G.Tunas",
+                "winner": "L.Sverzut Corsini", "score": "5-2",
+                "sets_a": "1", "sets_b": "0", "result_type": "regular",
+                "source_provider": "TDI", "source_match_id": "partial-set-1",
+            }])
+            self.assertEqual(load_official_results(tmp), [])
+
+    def test_tdi_detects_retirement_in_first_set(self):
+        from scripts.archive_atp_results_tdi import _has_incomplete_final_set
+
+        self.assertTrue(_has_incomplete_final_set("5-2"))
+        self.assertTrue(_has_incomplete_final_set("6-4 5-2"))
+        self.assertFalse(_has_incomplete_final_set("6-4 6-3"))
+        self.assertTrue(_has_incomplete_final_set("4-2 2-1", next_gen=True))
+
     def test_retirement_counts_only_completed_sets_and_keeps_tied_scores(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.write_csv(tmp, "atp-tdi", "2026-12-12.csv", [
