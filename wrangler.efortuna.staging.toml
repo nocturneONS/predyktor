@@ -20,6 +20,7 @@ id = "747aeb10892449f79e984851868076a7"
 PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
 
+# Isolated Neon branch for PR #223 identity-resolution validation.
 [observability]
 enabled = true
 head_sampling_rate = 1
