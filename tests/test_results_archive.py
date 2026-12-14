@@ -254,6 +254,49 @@ class ResultsArchiveTests(unittest.TestCase):
         oriented = _oriented_result(prediction, candidates[0])
         self.assertEqual(oriented["winner_side"], "A")
 
+    def test_tns_exact_player_pair_can_match_adjacent_calendar_date(self):
+        from datetime import datetime, timezone
+        from src.settlement import find_match_candidates
+
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 6, 16, 30, tzinfo=timezone.utc),
+            "player_a": "Fermin Tenti",
+            "player_b": "Tsz Fu Wong",
+            "tourney_name": "Rio de Janeiro Challenger",
+        }
+        official = {
+            "tour": "CHALLENGER",
+            "match_date": date(2026, 12, 7),
+            "player_a": "Fermin Tenti",
+            "player_b": "Wong Tsz Fu",
+            "winner_side": "A",
+            "winner_name": "Fermin Tenti",
+            "result_type": "regular",
+            "source": "TNS",
+            "source_match_id": "TNS:fermin-wong",
+            "tournament": "Rio de Janeiro",
+        }
+        self.assertEqual(len(find_match_candidates(prediction, [official])), 1)
+
+    def test_adjacent_day_tns_candidates_remain_ambiguous_and_fail_closed(self):
+        from datetime import datetime, timezone
+        from src.settlement import find_match_candidates
+
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 6, 16, 30, tzinfo=timezone.utc),
+            "player_a": "Fermin Tenti",
+            "player_b": "Tsz Fu Wong",
+        }
+        first = {
+            "tour": "CHALLENGER", "match_date": date(2026, 12, 6),
+            "player_a": "Fermin Tenti", "player_b": "Tsz Fu Wong",
+            "winner_side": "A", "result_type": "regular", "source": "TNS",
+            "source_match_id": "TNS:fermin-wong-day-1",
+        }
+        second = {**first, "match_date": date(2026, 12, 7),
+                  "source_match_id": "TNS:fermin-wong-day-2"}
+        self.assertEqual(len(find_match_candidates(prediction, [first, second])), 2)
+
     def test_tdi_reordered_tokens_match_but_ambiguous_pairs_fail_closed(self):
         from datetime import datetime, timezone
         from src.settlement import find_match_candidates
