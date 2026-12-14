@@ -1129,7 +1129,52 @@ export default {
               END,
               updated_at=now()
           WHERE r.id=${reviewId} AND r.status='pending'
-            AND ((r.tour='WTA' AND ${String(body.source)}='WTA') OR (r.tour IN ('ATP','CHALLENGER') AND ${String(body.source)} IN ('ATP','Challanger','Qualify')))
+            AND (
+              (
+                ${String(body.source)}='WTA'
+                AND (
+                  r.tour='WTA'
+                  OR upper(COALESCE((
+                    SELECT e.tournament_name || ' ' || e.competition_label
+                    FROM tennis_events e WHERE e.id=r.event_id
+                  ),'')) LIKE '%WTA%'
+                  OR EXISTS (
+                    SELECT 1 FROM tennis_event_provider_ids ep
+                    WHERE ep.event_id=r.event_id
+                      AND lower(concat_ws(' ',
+                        ep.raw_payload->>'categorySeoName',
+                        ep.raw_payload->>'category_name',
+                        ep.raw_payload->>'categoryName',
+                        ep.raw_payload->>'parentName',
+                        ep.raw_payload->>'tournament_name',
+                        ep.raw_payload->>'tournamentName'
+                      )) ~ '(^|[^a-z0-9])wta([ _-]*125)?([ _-]*x)?([^a-z0-9]|$)'
+                  )
+                )
+              )
+              OR (
+                ${String(body.source)} IN ('ATP','Challanger','Qualify')
+                AND r.tour IN ('ATP','CHALLENGER')
+                AND NOT (
+                  upper(COALESCE((
+                    SELECT e.tournament_name || ' ' || e.competition_label
+                    FROM tennis_events e WHERE e.id=r.event_id
+                  ),'')) LIKE '%WTA%'
+                  OR EXISTS (
+                    SELECT 1 FROM tennis_event_provider_ids ep
+                    WHERE ep.event_id=r.event_id
+                      AND lower(concat_ws(' ',
+                        ep.raw_payload->>'categorySeoName',
+                        ep.raw_payload->>'category_name',
+                        ep.raw_payload->>'categoryName',
+                        ep.raw_payload->>'parentName',
+                        ep.raw_payload->>'tournament_name',
+                        ep.raw_payload->>'tournamentName'
+                      )) ~ '(^|[^a-z0-9])wta([ _-]*125)?([ _-]*x)?([^a-z0-9]|$)'
+                  )
+                )
+              )
+            )
           RETURNING r.id,r.candidate_archive_ids
         `;
         if (!updated.length) return errorResponse(request, env, 409, "review_not_pending_or_tour_mismatch", "Review is no longer pending or archive tour does not match");
