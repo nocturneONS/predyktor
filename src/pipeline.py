@@ -412,7 +412,8 @@ def build_canonical_archive_player_index(
                   (event_id, player_id, tour, observed_name, candidate_archive_ids, source_context)
                 VALUES (%s::uuid, %s::uuid, %s, %s, %s, %s)
                 ON CONFLICT (event_id, player_id) DO UPDATE
-                  SET observed_name=EXCLUDED.observed_name,
+                  SET tour=EXCLUDED.tour,
+                      observed_name=EXCLUDED.observed_name,
                       candidate_archive_ids=EXCLUDED.candidate_archive_ids,
                       source_context=EXCLUDED.source_context,
                       updated_at=now()
