@@ -69,12 +69,12 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://predyktor-sts-ingest-staging.psz3ola4.workers.dev"
-          curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/preview?event_ids=f3957806,f3957808,f3957809" | tee /tmp/sts-target-preview.json
-          jq -e '.provider == "sts" and .preview_only == true and (.events | length == 3)' /tmp/sts-target-preview.json
+          curl --retry 3 --retry-delay 2 --retry-all-errors -fsS "$URL/preview?event_ids=f3960387,f3957806,f3957808,f3957809" | tee /tmp/sts-target-preview.json
+          jq -e '.provider == "sts" and .preview_only == true and (.events | length == 4)' /tmp/sts-target-preview.json
           curl --retry 3 --retry-delay 2 --retry-all-errors -fsS -X POST "$URL/sync" \
             -H "Authorization: Bearer $STS_SYNC_TOKEN" -H "Content-Type: application/json" \
-            --data '{"event_ids":["f3957806","f3957808","f3957809"]}' | tee /tmp/sts-target-sync.json
-          jq -e '.provider == "sts" and (.results | any(.event_id != null))' /tmp/sts-target-sync.json
+            --data '{"event_ids":["f3960387","f3957806","f3957808","f3957809"]}' | tee /tmp/sts-target-sync.json
+          jq -e '.provider == "sts" and (.results | any(.provider_event_id == "f3960387"))' /tmp/sts-target-sync.json
       - name: eFortuna abbreviated-player integration smoke test (isolated Neon staging)
         env:
           EFORTUNA_SYNC_TOKEN: ${{ secrets.EFORTUNA_SYNC_TOKEN }}
