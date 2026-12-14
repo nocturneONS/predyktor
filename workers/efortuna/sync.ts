@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalEventByParticipantNames, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
-import { tryResolveCanonicalPlayer } from "../shared/player-identity";
+import { isGenericPlayerPlaceholder, tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
@@ -63,8 +63,11 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     competition_label: fixture.categorySeoName ?? fixture.categoryName ?? null,
     participant_names: participantNames,
   };
-  const resolvedPlayers = await Promise.all(participantDetails.map(participant =>
-    tryResolveCanonicalPlayer(client, {
+  const resolvedPlayers = await Promise.all(participantDetails.map(participant => {
+    // Placeholder labels are valid event participants for Sportradar matching,
+    // but must never be sent to the player identity resolver.
+    if (isGenericPlayerPlaceholder(participant.name)) return Promise.resolve(null);
+    return tryResolveCanonicalPlayer(client, {
       name: participant.name,
       provider: "efortuna",
       providerPlayerId: participant.providerId,
@@ -76,8 +79,8 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
       tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
       competitionLabel: fixture.categorySeoName ?? fixture.categoryName ?? null,
       deferIdentityReview: true,
-    }),
-  ));
+    });
+  }));
   let contextualEvent: Awaited<ReturnType<typeof resolveCanonicalEventByParticipantNames>>;
   try {
     contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
