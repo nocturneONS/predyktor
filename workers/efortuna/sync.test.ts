@@ -21,6 +21,29 @@ describe("eFortuna sync normalization", () => {
   it("rejects invalid fixture timestamps", () => {
     expect(() => startDate("not-a-date")).toThrow("invalid startDatetime");
   });
+
+  it("passes Sportradar IDs from nested provider payloads to event resolution", async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const client = {
+      query: async (sql: string, values: unknown[] = []) => {
+        calls.push({sql,values});
+        if (sql.includes("FROM (VALUES")) return {rows:[{event_id:"event-shared",method:"external_event_id"}],rowCount:1};
+        if (sql.includes("INSERT INTO tennis_event_provider_ids")) return {rows:[{id:"44"}],rowCount:1};
+        return {rows:[],rowCount:0};
+      },
+    } as any;
+    const fixture:any = {
+      id:"ufo:mtch:test-sr",
+      startDatetime:Date.now()+60*60*1000,
+      participants:["A. Player","B. Player"],
+      raw:{sportradarIds:["77700099"]},
+      tournamentName:"Test Challenger",
+    };
+    await syncFixture(client,fixture,[]);
+    const query=calls.find(({sql})=>sql.includes("FROM (VALUES"));
+    expect(query?.values[0]).toBe("efortuna");
+    expect(query?.values[1]).toEqual(["77700099"]);
+  });
 });
 
 
