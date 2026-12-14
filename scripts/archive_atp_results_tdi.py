@@ -194,7 +194,7 @@ def _completed_set_pair(a: int, b: int, *, next_gen: bool = False) -> bool:
 
 def _has_incomplete_final_set(score: str, *, next_gen: bool = False) -> bool:
     pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", score or "")
-    if len(pairs) < 2:
+    if not pairs:
         return False
     try:
         a, b = map(int, pairs[-1])

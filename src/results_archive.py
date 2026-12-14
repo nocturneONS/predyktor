@@ -65,6 +65,24 @@ def _csv_files(root: Path):
             yield from ((path, folder) for path in sorted(directory.glob("*.csv")))
 
 
+def _has_incomplete_final_set(score: object, *, next_gen: bool = False) -> bool:
+    """Detect a final score pair that cannot represent a completed set."""
+    raw = str(score or "").strip()
+    if next_gen:
+        raw = re.sub(r"\([^)]*\)", " ", raw)
+    pairs = re.findall(r"(?<!\d)(\d{1,2})\s*[-:]\s*(\d{1,2})(?!\d)", raw)
+    if not pairs:
+        return False
+    a, b = map(int, pairs[-1])
+    if next_gen:
+        completed = ((a == 4 and b <= 3) or (b == 4 and a <= 3)
+                     or (a == 5 and b == 4) or (b == 5 and a == 4))
+    else:
+        completed = ((a >= 6 and a - b >= 2) or (a == 7 and b in (5, 6))
+                     or (b >= 6 and b - a >= 2) or (b == 7 and a in (5, 6)))
+    return not completed
+
+
 def _parse_retirement_set_counts(score: object, *, next_gen: bool = False) -> tuple[int, int] | None:
     """Count only completed sets in a retirement score, including tied set counts."""
     raw = str(score or "").strip()
@@ -163,6 +181,12 @@ def load_official_results(
                             parsed_score = parse_score_sets(score_raw)
                         if parsed_score:
                             sets_a, sets_b = parsed_score
+
+                    # Reject a partial final set even if stale winner/set columns exist.
+                    if result_type == "regular" and _has_incomplete_final_set(
+                        score_raw, next_gen=is_next_gen
+                    ):
+                        continue
 
                     if result_type == "regular" and winner_side is None and sets_a is not None and sets_b is not None and sets_a != sets_b:
                         winner_side = "A" if sets_a > sets_b else "B"
