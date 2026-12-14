@@ -1,5 +1,6 @@
 import type { Client } from "pg";
 import { resolveCanonicalEventByParticipantNames, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
+import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 type Row = Record<string, any>;
@@ -40,10 +41,34 @@ export async function syncFixture(client: Client, fixture: Fixture, markets: Mar
   const fixtureOptions = marketCatalogueOptionsForFixture(options, fixture);
 const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   markets = filterApprovedMarkets(markets, fixtureOptions);
-  // Resolve both abbreviated names against a unique canonical fixture before
-  // resolving players independently. This prevents provider-only profiles such
-  // as "Carboni L." / "Sahtali T." from creating a second event.
-  const participantNames = fixture.participants.map(participant => participantFields(participant).name) as [string, string];
+  const participantDetails = fixture.participants.map(participantFields) as [
+    ReturnType<typeof participantFields>, ReturnType<typeof participantFields>
+  ];
+  const participantNames = participantDetails.map(participant => participant.name) as [string, string];
+  // Bookmaker feeds may attach IDs/names only to an existing canonical profile.
+  // Never create a player from eFortuna data; initials remain review-only.
+  const identityContext = {
+    provider_event_id: String(fixture.id),
+    scheduled_at: scheduledAt.toISOString(),
+    tournament_name: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
+    competition_label: fixture.categorySeoName ?? fixture.categoryName ?? null,
+    participant_names: participantNames,
+  };
+  const resolvedPlayers = await Promise.all(participantDetails.map(participant =>
+    tryResolveCanonicalPlayer(client, {
+      name: participant.name,
+      provider: "efortuna",
+      providerPlayerId: participant.providerId,
+      providerName: participant.name,
+      providerSlug: participant.slug,
+      sourceContext: identityContext,
+      createIfMissing: false,
+      scheduledAt,
+      tournamentName: fixture.tournamentSeoName ?? fixture.tournamentName ?? null,
+      competitionLabel: fixture.categorySeoName ?? fixture.categoryName ?? null,
+      deferIdentityReview: true,
+    }),
+  ));
   let contextualEvent: Awaited<ReturnType<typeof resolveCanonicalEventByParticipantNames>>;
   try {
     contextualEvent = await resolveCanonicalEventByParticipantNames(client, {
@@ -77,7 +102,8 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   }
   if (!contextualEvent) {
     return { provider: "efortuna", provider_event_id: String(fixture.id), event_id: null,
-      status: "unresolved_fixture_identity", markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+      status: "unresolved_fixture_identity", resolved_player_ids: resolvedPlayers,
+      markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
   }
   const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
