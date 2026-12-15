@@ -8,7 +8,8 @@ CREATE SCHEMA IF NOT EXISTS app_private;
 CREATE TABLE IF NOT EXISTS public.published_tips (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id UUID NOT NULL REFERENCES public.tennis_events(id) ON DELETE RESTRICT,
-  source_prediction_id BIGINT REFERENCES public.predictions(id) ON DELETE SET NULL,
+  source_model_family TEXT NOT NULL CHECK (source_model_family IN ('ml_v1','ml_v2','manual','external')),
+  source_prediction_ref TEXT,
   tip_type TEXT NOT NULL CHECK (tip_type IN ('standard','value','strategic_value','dropping_odds')),
   market_key TEXT NOT NULL,
   selection_key TEXT NOT NULL,
@@ -42,8 +43,8 @@ CREATE INDEX IF NOT EXISTS published_tips_type_feed_idx
 CREATE INDEX IF NOT EXISTS published_tips_event_idx
   ON public.published_tips (event_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS published_tips_source_prediction_idx
-  ON public.published_tips (source_prediction_id)
-  WHERE source_prediction_id IS NOT NULL;
+  ON public.published_tips (source_model_family, source_prediction_ref)
+  WHERE source_prediction_ref IS NOT NULL;
 
 -- Append-only settlement facts; corrections are new revisions, never silent rewrites.
 CREATE TABLE IF NOT EXISTS public.published_tip_settlements (
