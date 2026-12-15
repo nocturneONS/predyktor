@@ -1,4 +1,4 @@
-name: Deploy PREDYKTOR user API and admin staging
+name: Deploy PREDYKTOR user API and published tips admin staging
 
 on:
   pull_request:
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: nocturneONS/predyktor-www
-          ref: architecture-v2
+          ref: 116d00c421278b7021a1f48f5beb55cbcc46bbb5
           path: frontend
       - uses: actions/setup-node@v4
         with:
