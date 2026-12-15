@@ -1,0 +1,66 @@
+export type TipPlan = "free" | "premium";
+export type TipCategory = "standard" | "value" | "strategic_value" | "dropping_odds";
+export type TipAccessTier = "free" | "premium";
+
+export interface TipEntitlementInput {
+  role: "user" | "premium" | "admin";
+  plan?: TipPlan | null;
+  validUntil?: string | null;
+}
+
+export interface TipEntitlements {
+  plan: TipPlan;
+  isPremium: boolean;
+  dailyLimits: Record<TipCategory, number | null>;
+  canViewStatistics: boolean;
+  canViewAiAnalysis: boolean;
+  canViewStrategicValue: boolean;
+}
+
+const FREE_LIMITS: Record<TipCategory, number | null> = {
+  standard: 3,
+  value: 3,
+  strategic_value: null,
+  dropping_odds: 3,
+};
+
+const PREMIUM_LIMITS: Record<TipCategory, number | null> = {
+  standard: null,
+  value: null,
+  strategic_value: null,
+  dropping_odds: null,
+};
+
+export function resolveTipEntitlements(
+  input: TipEntitlementInput,
+  now = new Date(),
+): TipEntitlements {
+  const rolePremium = input.role === "premium" || input.role === "admin";
+  const explicitPremium = input.plan === "premium"
+    && (!input.validUntil || new Date(input.validUntil).getTime() > now.getTime());
+  const isPremium = rolePremium || explicitPremium;
+  return {
+    plan: isPremium ? "premium" : "free",
+    isPremium,
+    dailyLimits: isPremium ? { ...PREMIUM_LIMITS } : { ...FREE_LIMITS },
+    canViewStatistics: isPremium,
+    canViewAiAnalysis: isPremium,
+    // Strategic Value entitlement is intentionally unresolved at product level.
+    // Keep it unavailable through this contract until the product rule is approved.
+    canViewStrategicValue: false,
+  };
+}
+
+export function canAccessTip(
+  entitlements: TipEntitlements,
+  accessTier: TipAccessTier,
+): boolean {
+  return accessTier === "free" || entitlements.isPremium;
+}
+
+export function dailyTipLimit(
+  entitlements: TipEntitlements,
+  category: TipCategory,
+): number | null {
+  return entitlements.dailyLimits[category];
+}
