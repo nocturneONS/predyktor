@@ -252,10 +252,17 @@ export default {
           SELECT p.id::text,p.event_id::text,p.source_model_family,p.source_prediction_ref,
                  p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
                  p.publication_snapshot,p.published_at,p.created_at,
+                 e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
+                 pa.display_name AS player_a,pa.country_code AS player_a_country,
+                 pb.display_name AS player_b,pb.country_code AS player_b_country,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id) AS like_count,
                  EXISTS (SELECT 1 FROM app_private.published_tip_reactions r
                          WHERE r.tip_id=p.id AND r.auth_user_id=${user.id}::uuid) AS liked_by_me
-          FROM visible p ORDER BY p.published_at DESC,p.id LIMIT ${requestedLimit}
+          FROM visible p
+          JOIN public.tennis_events e ON e.id=p.event_id
+          JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          ORDER BY p.published_at DESC,p.id LIMIT ${requestedLimit}
         `;
         const tips = rows.map((row: Record<string, any>) => {
           const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
@@ -333,6 +340,7 @@ export default {
         if (!body || Object.keys(body).some((key) => !allowed.includes(key))
           || typeof body.event_id !== "string" || !UUID_PATTERN.test(body.event_id)
           || !["ml_v1","ml_v2","manual","external"].includes(String(body.source_model_family))
+          || (["ml_v1","ml_v2"].includes(String(body.source_model_family)) && !validString(body.source_prediction_ref,180))
           || !["standard","value","strategic_value","dropping_odds"].includes(String(body.tip_type))
           || !validString(body.market_key,100) || !validString(body.selection_key,160)
           || !["free","premium"].includes(String(body.access_tier))
