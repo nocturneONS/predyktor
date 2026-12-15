@@ -30,7 +30,7 @@ export type MarketLike = {
   raw?: unknown;
 };
 
-export type ApprovedMarketKind = "match_winner" | "total_sets" | "correct_score" | "total_games";
+export type ApprovedMarketKind = "match_winner" | "total_sets" | "correct_score" | "total_games" | "first_set_winner" | "first_set_total_games" | "game_handicap" | "set_handicap" | "first_set_game_handicap";
 
 /** Keep market-level source metadata only; never duplicate an unfiltered selection array in raw_payload. */
 export function marketStoragePayload(market: MarketLike): Record<string, unknown> {
@@ -125,8 +125,14 @@ function classify(market: MarketLike): ApprovedMarketKind | null {
     || ["gracz 1", "gracz 2", "player 1", "player 2", "zawodnik 1", "zawodnik 2"].some(part => normalizedLabel.includes(part) || rawLabel.includes(part))
     || specifiers.player != null;
   if (playerSpecific) return null;
-  if (/(?:set\s*[1-5]|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|set winner|winner of set|zwyciezca seta|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
   if (!label && !normalizedKind) return null;
+  // Additional pre-match markets confirmed in current provider feeds.
+  if (/(?:1st|first|1\. set|pierwszy set|pierwszego seta).*?(?:total games|liczba gemow|suma gemow)/.test(label)) return "first_set_total_games";
+  if (/(?:1st|first|1\. set|pierwszy set|pierwszego seta).*?(?:winner|zwyciezca)/.test(label)) return "first_set_winner";
+  if (/(?:1st|first|1\. set).*?handicap.*?(?:games|gemow|gemowy)/.test(label)) return "first_set_game_handicap";
+  if (/(?:game handicap|handicap games|handicap gemowy|handicap w gemach)/.test(label)) return "game_handicap";
+  if (/(?:set handicap|handicap sets|handicap setowy)/.test(label) || normalizedKind === "handicap") return "set_handicap";
+  if (/(?:set\s*[1-5]|second set|third set|fourth set|fifth set|set score|score in set|score of set|set winner|winner of set|zwyciezca seta|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
   // Betclic normalizes the source market taxonomy to this explicit kind even when its Polish label is "Wynik w setach".
   if (normalizedKind === "correct score") return "correct_score";
   if (/(correct score|exact score|dokladny wynik meczu|dokladny rezultat meczu|wynik dokladny meczu)/.test(label)) return "correct_score";
@@ -231,6 +237,30 @@ function hasValidMatchWinnerPair(market: MarketLike): boolean {
   });
 }
 
+function hasValidHandicapPair(market: MarketLike): boolean {
+  const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
+  if (outcomes.length !== 2) return false;
+  const parsed = outcomes.map((item) => {
+    const name = String(item.name ?? item.outcome_name ?? item.outcomeName ?? item.longName ?? "");
+    const match = name.match(/\(([+-])\s*(\d+(?:[.,]\d+)?)\)\s*$/);
+    const price = odds(item);
+    return match && price !== null && price > 1
+      ? { sign: match[1], line: Number(match[2].replace(",", ".")) }
+      : null;
+  });
+  return parsed.every(Boolean)
+    && parsed[0]!.sign !== parsed[1]!.sign
+    && parsed[0]!.line === parsed[1]!.line;
+}
+
+function hasValidFirstSetWinnerPair(market: MarketLike): boolean {
+  return hasValidMatchWinnerPair(market)
+    && (market.outcomes ?? []).every((item) => {
+      const price = odds(item);
+      return price !== null && price > 1;
+    });
+}
+
 function hasValidTotalSetsPair(market: MarketLike): boolean {
   const pair = overUnderPair(market);
   if (!pair) return false;
@@ -265,11 +295,15 @@ export function classifyApprovedMarket(market: MarketLike, options: MarketCatalo
   const kind = classify(market);
   if (!kind) return null;
   if (kind === "match_winner" && !hasValidMatchWinnerPair(market)) return null;
+  if (kind === "first_set_winner" && !hasValidFirstSetWinnerPair(market)) return null;
+  if (kind === "game_handicap" || kind === "set_handicap" || kind === "first_set_game_handicap") {
+    if (!hasValidHandicapPair(market)) return null;
+  }
   const allowedTotalSetsLines = options.bestOf === 5 ? ALLOWED_TOTAL_SETS_LINES : new Set(["2.5"]);
   if (kind === "total_sets" && !allowedTotalSetsLines.has(lineValue(market) ?? "")) return null;
   if (kind === "total_sets" && !hasValidTotalSetsPair(market)) return null;
-  if (kind === "total_games" && !totalGamesLineValue(market)) return null;
-  if (kind === "total_games" && !hasValidTotalGamesPair(market, minOdds, maxOdds)) return null;
+  if ((kind === "total_games" || kind === "first_set_total_games") && !totalGamesLineValue(market)) return null;
+  if ((kind === "total_games" || kind === "first_set_total_games") && !hasValidTotalGamesPair(market, minOdds, maxOdds)) return null;
   if (kind === "correct_score" && !possibleCorrectScoreOutcomes(market, bestOfFor(market, options)).length) return null;
   return kind;
 }
@@ -283,10 +317,10 @@ export function filterApprovedMarkets<T extends MarketLike>(markets: T[], option
     if (kind === "correct_score") {
       const outcomes = possibleCorrectScoreOutcomes(market, bestOfFor(market, options));
       approved.push({ ...market, outcomes } as T);
-    } else if (kind === "total_sets" || kind === "total_games") {
+    } else if (kind === "total_sets" || kind === "total_games" || kind === "first_set_total_games") {
       const pair = overUnderPair(market);
       if (!pair) continue;
-      if (kind === "total_games") {
+      if (kind === "total_games" || kind === "first_set_total_games") {
         const specifiers = market.specifiers && typeof market.specifiers === "object"
           ? { ...(market.specifiers as Record<string, unknown>) } : {};
         if (specifiers.line == null || String(specifiers.line).trim() === "") {
@@ -337,6 +371,11 @@ const MARKET_KINDS: ApprovedMarketKind[] = [
   "total_sets",
   "correct_score",
   "total_games",
+  "first_set_winner",
+  "first_set_total_games",
+  "game_handicap",
+  "set_handicap",
+  "first_set_game_handicap",
 ];
 
 function emptyKindSummary(): MarketCatalogueKindSummary {
@@ -363,6 +402,11 @@ export function emptyMarketCatalogueSummary(options: MarketCatalogueOptions = {}
       total_sets: emptyKindSummary(),
       correct_score: emptyKindSummary(),
       total_games: emptyKindSummary(),
+      first_set_winner: emptyKindSummary(),
+      first_set_total_games: emptyKindSummary(),
+      game_handicap: emptyKindSummary(),
+      set_handicap: emptyKindSummary(),
+      first_set_game_handicap: emptyKindSummary(),
     },
   };
 }
@@ -411,8 +455,12 @@ export function summarizeMarketCatalogue(
       ? "match_winner_pair_incomplete_or_draw"
       : kind === "total_sets"
       ? (!ALLOWED_TOTAL_SETS_LINES.has(lineValue(market) ?? "") ? "unsupported_total_sets_line" : "total_sets_over_under_pair_incomplete")
-      : kind === "total_games"
+      : kind === "total_games" || kind === "first_set_total_games"
         ? (!totalGamesLineValue(market) ? "total_games_line_missing" : "total_games_pair_outside_band_or_incomplete")
+        : kind === "game_handicap" || kind === "set_handicap" || kind === "first_set_game_handicap"
+          ? "handicap_pair_incomplete_or_invalid"
+        : kind === "first_set_winner"
+          ? "first_set_winner_pair_incomplete_or_invalid"
         : kind === "correct_score"
           ? "correct_score_no_possible_selections"
           : "invalid_catalogue_configuration";
