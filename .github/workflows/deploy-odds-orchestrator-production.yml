@@ -70,4 +70,4 @@ jobs:
           set -euo pipefail
           URL="https://predyktor-odds-orchestrator.psz3ola4.workers.dev"
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/health" | tee /tmp/orchestrator-health.json
-          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true and .timezone == "Europe/Warsaw"' /tmp/orchestrator-health.json
+          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true and .timezone == "Europe/Warsaw" and ([.run_slots[].hour] == [0,3,6,9,12,15,18,21]) and all(.run_slots[]; .minute == 7)' /tmp/orchestrator-health.json
