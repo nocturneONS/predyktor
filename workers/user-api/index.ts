@@ -440,7 +440,7 @@ export default {
           WITH updated AS (
             UPDATE public.published_tips
             SET status='published',published_at=COALESCE(published_at,now()),updated_at=now()
-            WHERE id=${tipId}::uuid AND status='draft'
+            WHERE id=${tipId}::uuid AND status='draft' AND tip_type <> 'strategic_value'
             RETURNING id::text,status,published_at,tip_type,access_tier
           ), audited AS (
             INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
