@@ -104,6 +104,27 @@ CREATE TABLE IF NOT EXISTS public.published_tip_audit (
 CREATE INDEX IF NOT EXISTS published_tip_audit_tip_created_idx
   ON public.published_tip_audit (tip_id, created_at DESC);
 
+-- Enforce the append-only contract at the database layer, not only in API code.
+CREATE OR REPLACE FUNCTION app_private.reject_published_tip_history_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+  RAISE EXCEPTION '% is append-only; corrections must be inserted as a new revision', TG_TABLE_NAME
+    USING ERRCODE = '55000';
+END;
+$;
+
+CREATE TRIGGER published_tip_settlements_append_only
+  BEFORE UPDATE OR DELETE ON public.published_tip_settlements
+  FOR EACH ROW EXECUTE FUNCTION app_private.reject_published_tip_history_mutation();
+
+CREATE TRIGGER published_tip_audit_append_only
+  BEFORE UPDATE OR DELETE ON public.published_tip_audit
+  FOR EACH ROW EXECUTE FUNCTION app_private.reject_published_tip_history_mutation();
+
+REVOKE ALL ON FUNCTION app_private.reject_published_tip_history_mutation() FROM PUBLIC;
+
 REVOKE ALL ON public.published_tips,
   public.published_tip_settlements,
   public.published_tip_audit,
