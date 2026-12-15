@@ -17,6 +17,31 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ name: "Wynik w setach", kind: "correct_score", outcomes: [{ name: "2:1" }] })).toBe("correct_score");
     expect(classifyApprovedMarket({ name: "Set 1 Correct Score", outcomes: [{ name: "6:4" }] })).toBeNull();
     expect(classifyApprovedMarket({ name: "Łączna liczba gemów", specifiers: { line: "22.5" }, outcomes: [{ name: "Powyżej", odds: 2.1 }, { name: "Poniżej", odds: 1.8 }] })).toBe("total_games");
+    expect(classifyApprovedMarket({
+      name: "1. set - liczba gemów",
+      specifiers: { line: "8.5" },
+      outcomes: [{ name: "Powyżej 8.5", odds: 1.8 }, { name: "Poniżej 8.5", odds: 2.0 }],
+    })).toBe("first_set_total_games");
+    expect(classifyApprovedMarket({
+      name: "1. set - zwycięzca",
+      outcomes: [{ name: "Player A", odds: 1.8 }, { name: "Player B", odds: 2.0 }],
+    })).toBe("first_set_winner");
+    expect(classifyApprovedMarket({
+      name: "Handicap gemowy -3.5 / +3.5",
+      specifiers: { line: "-3.5" },
+      outcomes: [{ name: "Player A (-3.5)", odds: 1.85 }, { name: "Player B (+3.5)", odds: 1.95 }],
+    })).toBe("game_handicap");
+    expect(classifyApprovedMarket({
+      name: "Handicap setowy",
+      kind: "handicap",
+      specifiers: { line: "1.5" },
+      outcomes: [{ name: "Player A (+1,5)", odds: 1.25 }, { name: "Player B (-1.5)", odds: 3.5 }],
+    })).toBe("set_handicap");
+    expect(classifyApprovedMarket({
+      name: "1. set - handicap gemowy -3.5",
+      specifiers: { line: "-3.5" },
+      outcomes: [{ name: "Player A (-3.5)", odds: 1.8 }, { name: "Player B (-3.5)", odds: 2.0 }],
+    })).toBeNull();
   });
 
   it("does not treat promotional BOOST labels as approved market types", () => {
