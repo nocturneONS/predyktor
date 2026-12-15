@@ -325,6 +325,79 @@ export default {
         return errorResponse(request, env, 403, "admin_required", "Administrator access required");
       }
 
+      if (url.pathname === "/admin/tips" && request.method === "POST") {
+        const body = await readJson(request);
+        const allowed = ["event_id","source_model_family","source_prediction_ref","tip_type",
+          "market_key","selection_key","line_value","access_tier","publication_snapshot",
+          "analysis_text","analysis_metadata","idempotency_key"];
+        if (!body || Object.keys(body).some((key) => !allowed.includes(key))
+          || typeof body.event_id !== "string" || !UUID_PATTERN.test(body.event_id)
+          || !["ml_v1","ml_v2","manual","external"].includes(String(body.source_model_family))
+          || !["standard","value","strategic_value","dropping_odds"].includes(String(body.tip_type))
+          || !validString(body.market_key,100) || !validString(body.selection_key,160)
+          || !["free","premium"].includes(String(body.access_tier))
+          || !validString(body.idempotency_key,180)
+          || (body.source_prediction_ref !== undefined && body.source_prediction_ref !== null
+              && !validString(body.source_prediction_ref,180))
+          || (body.line_value !== undefined && body.line_value !== null
+              && (typeof body.line_value !== "number" || !Number.isFinite(body.line_value)))
+          || (body.publication_snapshot !== undefined
+              && (!body.publication_snapshot || typeof body.publication_snapshot !== "object" || Array.isArray(body.publication_snapshot)))
+          || (body.analysis_metadata !== undefined
+              && (!body.analysis_metadata || typeof body.analysis_metadata !== "object" || Array.isArray(body.analysis_metadata)))
+          || (body.analysis_text !== undefined && body.analysis_text !== null && typeof body.analysis_text !== "string")) {
+          return errorResponse(request, env, 400, "invalid_tip", "Invalid published tip payload");
+        }
+        const rows = await sql`
+          INSERT INTO public.published_tips (
+            event_id,source_model_family,source_prediction_ref,tip_type,market_key,selection_key,
+            line_value,access_tier,publication_snapshot,analysis_text,analysis_metadata,
+            idempotency_key,created_by
+          )
+          VALUES (
+            ${body.event_id}::uuid,${String(body.source_model_family)},${body.source_prediction_ref ?? null},
+            ${String(body.tip_type)},${body.market_key},${body.selection_key},
+            ${body.line_value ?? null},${String(body.access_tier)},
+            ${JSON.stringify(body.publication_snapshot ?? {})}::jsonb,
+            ${typeof body.analysis_text === "string" ? body.analysis_text.slice(0,4000) : null},
+            ${JSON.stringify(body.analysis_metadata ?? {})}::jsonb,
+            ${body.idempotency_key},${user.id}::uuid
+          )
+          ON CONFLICT (idempotency_key) DO NOTHING
+          RETURNING id::text,status,tip_type,created_at
+        `;
+        if (!rows.length) {
+          const existing = await sql`
+            SELECT id::text,status,tip_type,created_at FROM public.published_tips
+            WHERE idempotency_key=${body.idempotency_key} LIMIT 1
+          `;
+          return json(request, env, { tip: existing[0] ?? null, duplicate: true }, 200);
+        }
+        await sql`
+          INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
+          VALUES (${rows[0].id}::uuid,${user.id}::uuid,'created',
+            jsonb_build_object('status','draft','tip_type',${String(body.tip_type)}))
+        `;
+        return json(request, env, { tip: rows[0], duplicate: false }, 201);
+      }
+
+      const publishTip = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/publish$/i);
+      if (publishTip && request.method === "POST") {
+        const tipId = publishTip[1];
+        const rows = await sql`
+          UPDATE public.published_tips
+          SET status='published',published_at=COALESCE(published_at,now()),updated_at=now()
+          WHERE id=${tipId}::uuid AND status='draft'
+          RETURNING id::text,status,published_at,tip_type,access_tier
+        `;
+        if (!rows.length) return errorResponse(request, env, 409, "tip_not_publishable", "Tip does not exist or is not a draft");
+        await sql`
+          INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
+          VALUES (${tipId}::uuid,${user.id}::uuid,'published',${JSON.stringify(rows[0])}::jsonb)
+        `;
+        return json(request, env, { tip: rows[0] });
+      }
+
       if (url.pathname === "/admin/snapshot/publish" && request.method === "POST") {
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_publish_not_configured", "Public snapshot storage is not configured");
