@@ -13,7 +13,9 @@ describe("PREDYKTOR tip entitlements", () => {
     expect(dailyTipLimit(entitlements, "standard")).toBe(3);
     expect(dailyTipLimit(entitlements, "value")).toBe(3);
     expect(dailyTipLimit(entitlements, "dropping_odds")).toBe(3);
+    expect(dailyTipLimit(entitlements, "strategic_value")).toBe(0);
     expect(entitlements.canViewStatistics).toBe(false);
+    expect(entitlements.canViewAiAnalysis).toBe(false);
   });
 
   it("gives Premium unlimited access to agreed categories", () => {
@@ -22,6 +24,8 @@ describe("PREDYKTOR tip entitlements", () => {
     expect(dailyTipLimit(entitlements, "value")).toBeNull();
     expect(dailyTipLimit(entitlements, "dropping_odds")).toBeNull();
     expect(entitlements.canViewStatistics).toBe(true);
+    expect(entitlements.canViewAiAnalysis).toBe(false);
+    expect(dailyTipLimit(entitlements, "strategic_value")).toBe(0);
     expect(canAccessTip(entitlements, "premium")).toBe(true);
   });
 
