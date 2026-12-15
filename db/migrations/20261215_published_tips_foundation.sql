@@ -46,7 +46,7 @@ CREATE INDEX IF NOT EXISTS published_tips_source_prediction_idx
   ON public.published_tips (source_model_family, source_prediction_ref)
   WHERE source_prediction_ref IS NOT NULL;
 
--- Append-only settlement facts; corrections are new revisions, never silent rewrites.
+-- Append-only settlement facts use new revisions for corrections.
 CREATE TABLE IF NOT EXISTS public.published_tip_settlements (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tip_id UUID NOT NULL REFERENCES public.published_tips(id) ON DELETE RESTRICT,
@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS app_private.published_tip_reactions (
 CREATE INDEX IF NOT EXISTS published_tip_reactions_user_idx
   ON app_private.published_tip_reactions (auth_user_id, created_at DESC);
 
--- Missing entitlement row means Free. A row is an explicit account entitlement;
+-- Missing entitlement row means Free. A row is an explicit account entitlement.
 -- premium expires automatically when valid_until is in the past.
 CREATE TABLE IF NOT EXISTS app_private.user_entitlements (
   auth_user_id UUID PRIMARY KEY REFERENCES app_private.user_profiles(auth_user_id) ON DELETE CASCADE,
