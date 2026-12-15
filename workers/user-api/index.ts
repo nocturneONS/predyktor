@@ -332,6 +332,44 @@ export default {
         return errorResponse(request, env, 403, "admin_required", "Administrator access required");
       }
 
+      if (url.pathname === "/admin/tips/predictions" && request.method === "GET") {
+        const eventId = url.searchParams.get("event_id") ?? "";
+        const family = url.searchParams.get("family") ?? "";
+        if (!UUID_PATTERN.test(eventId) || !["ml_v1","ml_v2"].includes(family)) {
+          return errorResponse(request, env, 400, "invalid_prediction_query", "A valid event_id and ML family are required");
+        }
+        const rows = family === "ml_v1" ? await sql`
+          SELECT p.id::text AS source_prediction_ref,'ml_v1'::text AS source_model_family,
+                 p.player_a,p.player_b,p.tourney_name,p.surface,p.kickoff_utc AS scheduled_at,
+                 p.odds_a::double precision AS odds_a,p.odds_b::double precision AS odds_b,
+                 p.model_probability_a,p.model_probability_b,p.market_probability_a,p.market_probability_b,
+                 p.edge_a,p.edge_b,p.market_favorite_side,p.model_favorite_side,
+                 p.market_analysis,p.features,p.status,p.winner_name,p.winner_side,p.score_raw
+          FROM public.predictions p
+          JOIN public.prediction_event_locks l ON l.prediction_id=p.id
+          WHERE l.canonical_event_id=${eventId}::uuid
+          ORDER BY p.id DESC LIMIT 20
+        ` : await sql`
+          SELECT p.id::text AS source_prediction_ref,p.model_family AS source_model_family,
+                 p.model_version,p.segment,p.predicted_at,p.scheduled_at,
+                 pa.display_name AS player_a,pb.display_name AS player_b,
+                 e.tournament_name,e.competition_label,e.surface,
+                 p.odds_a::double precision AS odds_a,p.odds_b::double precision AS odds_b,
+                 p.probability_a AS model_probability_a,p.probability_b AS model_probability_b,
+                 p.odds_snapshot,p.feature_snapshot,p.odds_provider,p.odds_market_id,
+                 p.odds_observed_at,p.odds_are_verified_prematch,
+                 s.settlement_status,s.result_type,s.winner_side,s.score_raw
+          FROM public.ml_v2_predictions p
+          JOIN public.tennis_events e ON e.id=p.event_id
+          JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          LEFT JOIN public.ml_v2_prediction_settlements s ON s.prediction_id=p.id
+          WHERE p.event_id=${eventId}::uuid AND p.model_family=${family}
+          ORDER BY p.predicted_at DESC,p.id DESC LIMIT 20
+        `;
+        return json(request, env, { predictions: rows });
+      }
+
       if (url.pathname === "/admin/tips/events" && request.method === "GET") {
         const query = (url.searchParams.get("q") ?? "").trim().slice(0, 100);
         if (query.length > 0 && query.length < 2) {
