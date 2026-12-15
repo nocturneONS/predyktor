@@ -198,7 +198,19 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         ) odds_history ON TRUE
         WHERE e.scheduled_at >= now() - interval '2 days'
           AND e.scheduled_at <= now() + interval '30 days'
-          AND COALESCE(m.approved_market_kind, m.market_kind) IN ('match_winner', 'total_games', 'total_sets', 'correct_score')
+          AND (
+            COALESCE(m.approved_market_kind, m.market_kind) IN (
+              'match_winner', 'total_games', 'total_sets', 'correct_score',
+              'first_set_winner', 'first_set_total_games', 'game_handicap',
+              'set_handicap', 'first_set_game_handicap', 'handicap'
+            )
+            OR m.market_name ILIKE '%handicap%'
+            OR m.market_type_name ILIKE '%handicap%'
+            OR m.market_name ILIKE '%1. set%'
+            OR m.market_type_name ILIKE '%1. set%'
+            OR m.market_name ILIKE '%first set%'
+            OR m.market_type_name ILIKE '%first set%'
+          )
         ORDER BY e.scheduled_at, ep.provider, m.id, o.id
       `;
       const events = buildOddsCatalogue(rows as Array<Record<string, any>>);
