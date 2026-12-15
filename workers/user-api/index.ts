@@ -151,7 +151,7 @@ export default {
 
     const isAdminRoute = url.pathname.startsWith("/admin/");
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
-    if (!["/me", "/settings", "/favorites", "/saved-predictions", "/coupons", "/stats", "/leaderboard", "/tips"].includes(url.pathname) && !/^\\/tips\\/[0-9a-f-]{36}\\/reaction$/i.test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/favorites", "/saved-predictions", "/coupons", "/stats", "/leaderboard", "/tips"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
 
@@ -214,10 +214,10 @@ export default {
       const sql = neon(env.NEON_DATABASE_URL!);
 
       if (url.pathname === "/tips" && request.method === "GET") {
-        const entitlementRows = await sql\`
+        const entitlementRows = await sql`
           SELECT plan, valid_until FROM app_private.user_entitlements
-          WHERE auth_user_id = \${user.id}::uuid LIMIT 1
-        \`;
+          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
+        `;
         const entitlement = resolveTipEntitlements({
           role: profile.role,
           plan: entitlementRows[0]?.plan ?? null,
@@ -229,7 +229,7 @@ export default {
           return errorResponse(request, env, 400, "invalid_tip_type", "Invalid tip category");
         }
         const requestedLimit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 30) || 30));
-        const rows = await sql\`
+        const rows = await sql`
           WITH daily AS (
             SELECT p.id,
               row_number() OVER (PARTITION BY p.tip_type ORDER BY p.published_at DESC,p.id) AS daily_position
@@ -241,9 +241,9 @@ export default {
             SELECT p.* FROM public.published_tips p
             LEFT JOIN daily d ON d.id=p.id
             WHERE p.status IN ('published','settled')
-              AND (\${requestedType ?? null}::text IS NULL OR p.tip_type=\${requestedType ?? null})
+              AND (${requestedType ?? null}::text IS NULL OR p.tip_type=${requestedType ?? null})
               AND (
-                \${entitlement.isPremium}
+                ${entitlement.isPremium}
                 OR (p.access_tier='free' AND COALESCE(d.daily_position,999999) <=
                   CASE p.tip_type WHEN 'standard' THEN 3 WHEN 'value' THEN 3
                     WHEN 'dropping_odds' THEN 3 ELSE 0 END)
@@ -254,9 +254,9 @@ export default {
                  p.publication_snapshot,p.published_at,p.created_at,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id) AS like_count,
                  EXISTS (SELECT 1 FROM app_private.published_tip_reactions r
-                         WHERE r.tip_id=p.id AND r.auth_user_id=\${user.id}::uuid) AS liked_by_me
-          FROM visible p ORDER BY p.published_at DESC,p.id LIMIT \${requestedLimit}
-        \`;
+                         WHERE r.tip_id=p.id AND r.auth_user_id=${user.id}::uuid) AS liked_by_me
+          FROM visible p ORDER BY p.published_at DESC,p.id LIMIT ${requestedLimit}
+        `;
         const tips = rows.map((row: Record<string, any>) => {
           const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
             ? { ...row.publication_snapshot } : {};
