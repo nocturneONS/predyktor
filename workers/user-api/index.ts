@@ -356,6 +356,21 @@ export default {
           || (body.analysis_text !== undefined && body.analysis_text !== null && typeof body.analysis_text !== "string")) {
           return errorResponse(request, env, 400, "invalid_tip", "Invalid published tip payload");
         }
+        if (body.source_model_family === "ml_v1" || body.source_model_family === "ml_v2") {
+          const sourceTable = body.source_model_family === "ml_v1"
+            ? "public.predictions" : "public.ml_v2_predictions";
+          // The table name is selected from a closed allow-list above; the reference
+          // itself remains a bound parameter and is compared as text to support both
+          // bigint (ML v1) and UUID (ML v2) prediction identifiers.
+          const sourceRows = body.source_model_family === "ml_v1"
+            ? await sql`SELECT id::text FROM public.predictions WHERE id::text = ${body.source_prediction_ref} LIMIT 1`
+            : await sql`SELECT id::text FROM public.ml_v2_predictions WHERE id::text = ${body.source_prediction_ref} LIMIT 1`;
+          if (!sourceRows.length) {
+            return errorResponse(request, env, 400, "source_prediction_not_found",
+              "The referenced model prediction does not exist");
+          }
+        }
+
         const rows = await sql`
           WITH inserted AS (
             INSERT INTO public.published_tips (
