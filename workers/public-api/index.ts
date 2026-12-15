@@ -281,18 +281,22 @@ export function buildDroppingOddsSnapshot(catalogueEvents: Array<Record<string, 
       for (const market of Array.isArray(bookmaker?.markets) ? bookmaker.markets : []) {
         const kind = String(market.kind ?? market.source_market_kind ?? "").trim().toLowerCase();
         if (!kind) continue;
-        const line = stableLine(market.specifiers ?? {});
+        const rawLine = stableLine(market.specifiers ?? {});
+        const line = kind.includes("handicap") ? rawLine.replace(/([" :])-([0-9])/g, "$1$2") : rawLine;
         for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
           const opening = Number(outcome.first_update_odds), current = Number(outcome.odds);
           if (!Number.isFinite(opening) || !Number.isFinite(current) || opening <= 1 || current <= 1 || current >= opening) continue;
           const drop = (opening-current)/opening*100;
           if (drop < 5) continue;
           let selection = stableSelection(outcome.quote_name ?? outcome.name);
-          const rawSelection = String(outcome.quote_name ?? outcome.name ?? "").toLowerCase();
-          if (/^(over|o|powyzej|ponad)\\b/.test(rawSelection)) selection = "over";
-          else if (/^(under|u|ponizej|poniżej)\\b/.test(rawSelection)) selection = "under";
-          else if (sameCanonicalPlayer(outcome.quote_name ?? outcome.name, event.home_player)) selection = "player_a";
-          else if (sameCanonicalPlayer(outcome.quote_name ?? outcome.name, event.away_player)) selection = "player_b";
+          const rawSelection = String(outcome.quote_name ?? outcome.name ?? "");
+          const handicap = rawSelection.match(/\\(([+-])\\s*(\\d+(?:[.,]\\d+)?)\\)\\s*$/);
+          const playerSelection = rawSelection.replace(/\\s*\\([+-]\\s*\\d+(?:[.,]\\d+)?\\)\\s*$/, "");
+          const handicapSuffix = handicap ? ":" + handicap[1] + handicap[2].replace(",", ".") : "";
+          if (/^(over|o|powyzej|ponad)\\b/i.test(rawSelection)) selection = "over";
+          else if (/^(under|u|ponizej|poniżej)\\b/i.test(rawSelection)) selection = "under";
+          else if (sameCanonicalPlayer(playerSelection, event.home_player)) selection = "player_a" + handicapSuffix;
+          else if (sameCanonicalPlayer(playerSelection, event.away_player)) selection = "player_b" + handicapSuffix;
           else selection = selection.replace(/\\s*[:–-]\\s*/g, ":");
           if (!selection) continue;
           const key = [kind,line,selection].join("|");
