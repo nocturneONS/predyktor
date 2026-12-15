@@ -279,7 +279,19 @@ export function buildDroppingOddsSnapshot(catalogueEvents: Array<Record<string, 
     const groups = new Map<string, { market: any; selection: string; providers: any[] }>();
     for (const [provider, bookmaker] of Object.entries(event.bookmakers ?? {}) as Array<[string, any]>) {
       for (const market of Array.isArray(bookmaker?.markets) ? bookmaker.markets : []) {
-        const kind = String(market.kind ?? market.source_market_kind ?? "").trim().toLowerCase();
+        const descriptor = [market.label, market.name, market.source_market_kind, market.kind]
+          .filter(Boolean).join(" ").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+        const kind = /(?:1st|first|1\\. set|pierwszy set).*?(?:handicap).*?(?:games|gemow|gemowy)/.test(descriptor)
+          ? "first_set_game_handicap"
+          : /(?:1st|first|1\\. set|pierwszy set).*?(?:total games|liczba gemow|suma gemow)/.test(descriptor)
+            ? "first_set_total_games"
+            : /(?:1st|first|1\\. set|pierwszy set).*?(?:winner|zwyciezca)/.test(descriptor)
+              ? "first_set_winner"
+              : /(?:game handicap|handicap games|handicap gemowy|handicap w gemach)/.test(descriptor)
+                ? "game_handicap"
+                : /(?:set handicap|handicap sets|handicap setowy)/.test(descriptor) || String(market.kind).toLowerCase() === "handicap"
+                  ? "set_handicap"
+                  : String(market.approved_market_kind ?? market.kind ?? market.source_market_kind ?? "").trim().toLowerCase();
         if (!kind) continue;
         const rawLine = stableLine(market.specifiers ?? {});
         const line = kind.includes("handicap") ? rawLine.replace(/([" :])-([0-9])/g, "$1$2") : rawLine;
