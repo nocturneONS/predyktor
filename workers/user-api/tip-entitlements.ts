@@ -27,7 +27,7 @@ const FREE_LIMITS: Record<TipCategory, number | null> = {
 const PREMIUM_LIMITS: Record<TipCategory, number | null> = {
   standard: null,
   value: null,
-  strategic_value: null,
+  strategic_value: 0,
   dropping_odds: null,
 };
 
