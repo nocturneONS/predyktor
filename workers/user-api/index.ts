@@ -406,6 +406,52 @@ export default {
         return json(request, env, { tip: rows[0] });
       }
 
+      const settleTip = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/settlement$/i);
+      if (settleTip && request.method === "POST") {
+        const tipId = settleTip[1];
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["result","source","reason","official_result"].includes(key))
+          || !["won","lost","void","unresolved"].includes(String(body.result))
+          || !validString(body.source,80)
+          || (body.reason !== undefined && body.reason !== null && typeof body.reason !== "string")
+          || (body.official_result !== undefined
+              && (!body.official_result || typeof body.official_result !== "object" || Array.isArray(body.official_result)))) {
+          return errorResponse(request, env, 400, "invalid_tip_settlement", "Invalid tip settlement payload");
+        }
+        const rows = await sql`
+          WITH target AS MATERIALIZED (
+            SELECT id FROM public.published_tips
+            WHERE id=${tipId}::uuid AND status IN ('published','settled')
+            FOR UPDATE
+          ), inserted AS (
+            INSERT INTO public.published_tip_settlements
+              (tip_id,revision,result,official_result,source,reason)
+            SELECT target.id,
+              COALESCE((SELECT max(revision) FROM public.published_tip_settlements s WHERE s.tip_id=target.id),0)+1,
+              ${String(body.result)},${JSON.stringify(body.official_result ?? {})}::jsonb,
+              ${body.source},${typeof body.reason === "string" ? body.reason.slice(0,500) : null}
+            FROM target
+            RETURNING id::text,tip_id::text,revision,result,settled_at
+          ), updated AS (
+            UPDATE public.published_tips p
+            SET status=CASE WHEN ${String(body.result)}='unresolved' THEN p.status ELSE 'settled' END,
+                updated_at=now()
+            FROM inserted i
+            WHERE p.id=i.tip_id::uuid
+            RETURNING p.id::text,p.status
+          )
+          SELECT i.id,i.tip_id,i.revision,i.result,i.settled_at,u.status
+          FROM inserted i JOIN updated u ON u.id=i.tip_id
+        `;
+        if (!rows.length) return errorResponse(request, env, 409, "tip_not_settleable", "Tip does not exist or is not published");
+        await sql`
+          INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state,reason)
+          VALUES (${tipId}::uuid,${user.id}::uuid,'settled',${JSON.stringify(rows[0])}::jsonb,
+            ${typeof body.reason === "string" ? body.reason.slice(0,500) : null})
+        `;
+        return json(request, env, { settlement: rows[0] }, 201);
+      }
+
       if (url.pathname === "/admin/snapshot/publish" && request.method === "POST") {
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_publish_not_configured", "Public snapshot storage is not configured");
