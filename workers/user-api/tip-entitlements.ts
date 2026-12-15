@@ -20,7 +20,7 @@ export interface TipEntitlements {
 const FREE_LIMITS: Record<TipCategory, number | null> = {
   standard: 3,
   value: 3,
-  strategic_value: null,
+  strategic_value: 0,
   dropping_odds: 3,
 };
 
@@ -45,7 +45,8 @@ export function resolveTipEntitlements(
     isPremium,
     dailyLimits: isPremium ? { ...PREMIUM_LIMITS } : { ...FREE_LIMITS },
     canViewStatistics: isPremium,
-    canViewAiAnalysis: isPremium,
+    // AI-analysis visibility has not been approved as a plan entitlement yet.
+    canViewAiAnalysis: false,
     // Strategic Value entitlement is intentionally unresolved at product level.
     // Keep it unavailable through this contract until the product rule is approved.
     canViewStrategicValue: false,
