@@ -1,4 +1,4 @@
-name: Deploy PREDYKTOR user API and admin staging
+name: Deploy PREDYKTOR user API and published tips admin staging
 
 on:
   pull_request:
@@ -10,7 +10,7 @@ on:
       - "package-lock.json"
       - ".github/workflows/deploy-user-api-staging.yml"
   push:
-    branches: [feat/player-identity-review-v2]
+    branches: [feat/player-identity-review-v2, architecture-v2]
     paths:
       - "workers/user-api/**"
       - "workers/shared/**"
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: nocturneONS/predyktor-www
-          ref: dc849a36076cb3644e2f1d5d1a940fe162ecdb7e
+          ref: 5ef9d48e9818b3728df0a5e67fa5b4a507c5e665
           path: frontend
       - uses: actions/setup-node@v4
         with:
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: nocturneONS/predyktor-www
-          ref: dc849a36076cb3644e2f1d5d1a940fe162ecdb7e
+          ref: 5ef9d48e9818b3728df0a5e67fa5b4a507c5e665
           path: frontend
       - uses: actions/setup-node@v4
         with:

@@ -2,6 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
+import { resolveTipEntitlements } from "./tip-entitlements";
 
 interface Env {
   NEON_DATABASE_URL?: string;
@@ -150,7 +151,7 @@ export default {
 
     const isAdminRoute = url.pathname.startsWith("/admin/");
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
-    if (!["/me", "/settings", "/favorites", "/saved-predictions", "/coupons", "/stats", "/leaderboard"].includes(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/favorites", "/saved-predictions", "/coupons", "/stats", "/leaderboard", "/tips"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
 
@@ -212,8 +213,358 @@ export default {
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
       const sql = neon(env.NEON_DATABASE_URL!);
 
+      if (url.pathname === "/tips" && request.method === "GET") {
+        const entitlementRows = await sql`
+          SELECT plan, valid_until FROM app_private.user_entitlements
+          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
+        `;
+        const entitlement = resolveTipEntitlements({
+          role: profile.role,
+          plan: entitlementRows[0]?.plan ?? null,
+          validUntil: entitlementRows[0]?.valid_until
+            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
+        });
+        const requestedType = url.searchParams.get("type");
+        if (requestedType && !["standard","value","strategic_value","dropping_odds"].includes(requestedType)) {
+          return errorResponse(request, env, 400, "invalid_tip_type", "Invalid tip category");
+        }
+        const requestedLimit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 30) || 30));
+        const rows = await sql`
+          WITH daily AS (
+            SELECT p.id,
+              row_number() OVER (PARTITION BY p.tip_type ORDER BY p.published_at DESC,p.id) AS daily_position
+            FROM public.published_tips p
+            WHERE p.status IN ('published','settled') AND p.access_tier='free'
+              AND p.published_at >= date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw'
+              AND p.published_at < (date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') + interval '1 day') AT TIME ZONE 'Europe/Warsaw'
+          ), visible AS (
+            SELECT p.* FROM public.published_tips p
+            LEFT JOIN daily d ON d.id=p.id
+            WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
+              AND (${requestedType ?? null}::text IS NULL OR p.tip_type=${requestedType ?? null})
+              AND (
+                ${entitlement.isPremium}
+                OR (p.access_tier='free' AND COALESCE(d.daily_position,999999) <=
+                  CASE p.tip_type WHEN 'standard' THEN 3 WHEN 'value' THEN 3
+                    WHEN 'dropping_odds' THEN 3 ELSE 0 END)
+              )
+          )
+          SELECT p.id::text,p.event_id::text,p.source_model_family,p.source_prediction_ref,
+                 p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
+                 p.publication_snapshot,p.published_at,p.created_at,
+                 e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
+                 pa.display_name AS player_a,pa.country_code AS player_a_country,
+                 pb.display_name AS player_b,pb.country_code AS player_b_country,
+                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id) AS like_count,
+                 EXISTS (SELECT 1 FROM app_private.published_tip_reactions r
+                         WHERE r.tip_id=p.id AND r.auth_user_id=${user.id}::uuid) AS liked_by_me
+          FROM visible p
+          JOIN public.tennis_events e ON e.id=p.event_id
+          JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          ORDER BY p.published_at DESC,p.id LIMIT ${requestedLimit}
+        `;
+        const tips = rows.map((row: Record<string, any>) => {
+          const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
+            ? { ...row.publication_snapshot } : {};
+          if (!entitlement.canViewStatistics) delete snapshot.statistics;
+          delete snapshot.ai_analysis;
+          return { ...row, publication_snapshot: snapshot, analysis: null,
+            statistics_available: entitlement.canViewStatistics };
+        });
+        return json(request, env, { tips, entitlements: {
+          plan: entitlement.plan, statistics: entitlement.canViewStatistics,
+          daily_limits: entitlement.dailyLimits,
+        }});
+      }
+
+      const tipReaction = url.pathname.match(/^\/tips\/([0-9a-f-]{36})\/reaction$/i);
+      if (tipReaction && (request.method === "POST" || request.method === "DELETE")) {
+        const tipId = tipReaction[1];
+        const entitlementRows = await sql`
+          SELECT plan, valid_until FROM app_private.user_entitlements
+          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
+        `;
+        const entitlement = resolveTipEntitlements({
+          role: profile.role,
+          plan: entitlementRows[0]?.plan ?? null,
+          validUntil: entitlementRows[0]?.valid_until
+            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
+        });
+        if (request.method === "DELETE") {
+          const removed = await sql`
+            DELETE FROM app_private.published_tip_reactions
+            WHERE tip_id=${tipId}::uuid AND auth_user_id=${user.id}::uuid
+            RETURNING tip_id
+          `;
+          return json(request, env, { tip_id: tipId, liked: false, changed: removed.length > 0 });
+        }
+        const eligible = await sql`
+          WITH daily AS (
+            SELECT p.id,
+              row_number() OVER (PARTITION BY p.tip_type ORDER BY p.published_at DESC,p.id) AS daily_position
+            FROM public.published_tips p
+            WHERE p.status IN ('published','settled') AND p.access_tier='free'
+              AND p.published_at >= date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw'
+              AND p.published_at < (date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') + interval '1 day') AT TIME ZONE 'Europe/Warsaw'
+          )
+          SELECT p.id FROM public.published_tips p
+          LEFT JOIN daily d ON d.id=p.id
+          WHERE p.id=${tipId}::uuid AND p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
+            AND (
+              ${entitlement.isPremium}
+              OR (p.access_tier='free' AND COALESCE(d.daily_position,999999) <=
+                CASE p.tip_type WHEN 'standard' THEN 3 WHEN 'value' THEN 3
+                  WHEN 'dropping_odds' THEN 3 ELSE 0 END)
+            )
+          LIMIT 1
+        `;
+        if (!eligible.length) return errorResponse(request, env, 404, "tip_not_found", "Tip is not available");
+        await sql`
+          INSERT INTO app_private.published_tip_reactions (tip_id,auth_user_id,reaction)
+          VALUES (${tipId}::uuid,${user.id}::uuid,'like')
+          ON CONFLICT (tip_id,auth_user_id) DO NOTHING
+        `;
+        return json(request, env, { tip_id: tipId, liked: true });
+      }
+
       if (isAdminRoute && profile.role !== "admin") {
         return errorResponse(request, env, 403, "admin_required", "Administrator access required");
+      }
+
+      if (url.pathname === "/admin/tips/predictions" && request.method === "GET") {
+        const eventId = url.searchParams.get("event_id") ?? "";
+        const family = url.searchParams.get("family") ?? "";
+        if (!UUID_PATTERN.test(eventId) || !["ml_v1","ml_v2"].includes(family)) {
+          return errorResponse(request, env, 400, "invalid_prediction_query", "A valid event_id and ML family are required");
+        }
+        const rows = family === "ml_v1" ? await sql`
+          SELECT p.id::text AS source_prediction_ref,'ml_v1'::text AS source_model_family,
+                 p.player_a,p.player_b,p.tourney_name,p.surface,p.kickoff_utc AS scheduled_at,
+                 p.odds_a::double precision AS odds_a,p.odds_b::double precision AS odds_b,
+                 p.model_probability_a,p.model_probability_b,p.market_probability_a,p.market_probability_b,
+                 p.edge_a,p.edge_b,p.market_favorite_side,p.model_favorite_side,
+                 p.market_analysis,p.features,p.status,p.winner_name,p.winner_side,p.score_raw
+          FROM public.predictions p
+          JOIN public.prediction_event_locks l ON l.prediction_id=p.id
+          WHERE l.canonical_event_id=${eventId}::uuid
+          ORDER BY p.id DESC LIMIT 20
+        ` : await sql`
+          SELECT p.id::text AS source_prediction_ref,p.model_family AS source_model_family,
+                 p.model_version,p.segment,p.predicted_at,p.scheduled_at,
+                 pa.display_name AS player_a,pb.display_name AS player_b,
+                 e.tournament_name,e.competition_label,e.surface,
+                 p.odds_a::double precision AS odds_a,p.odds_b::double precision AS odds_b,
+                 p.probability_a AS model_probability_a,p.probability_b AS model_probability_b,
+                 p.odds_snapshot,p.feature_snapshot,p.odds_provider,p.odds_market_id,
+                 p.odds_observed_at,p.odds_are_verified_prematch,
+                 s.settlement_status,s.result_type,s.winner_side,s.score_raw
+          FROM public.ml_v2_predictions p
+          JOIN public.tennis_events e ON e.id=p.event_id
+          JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          LEFT JOIN public.ml_v2_prediction_settlements s ON s.prediction_id=p.id
+          WHERE p.event_id=${eventId}::uuid AND p.model_family=${family}
+          ORDER BY p.predicted_at DESC,p.id DESC LIMIT 20
+        `;
+        return json(request, env, { predictions: rows });
+      }
+
+      if (url.pathname === "/admin/tips/events" && request.method === "GET") {
+        const query = (url.searchParams.get("q") ?? "").trim().slice(0, 100);
+        if (query.length > 0 && query.length < 2) {
+          return errorResponse(request, env, 400, "query_too_short", "Search query must contain at least 2 characters");
+        }
+        const pattern = query ? "%" + query + "%" : null;
+        const rows = await sql`
+          SELECT e.id::text AS event_id,e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
+                 pa.display_name AS player_a,pa.country_code AS player_a_country,
+                 pb.display_name AS player_b,pb.country_code AS player_b_country
+          FROM public.tennis_events e
+          JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          WHERE e.scheduled_at >= now() - interval '30 days'
+            AND e.scheduled_at < now() + interval '90 days'
+            AND (
+              ${pattern}::text IS NULL
+              OR pa.display_name ILIKE ${pattern}
+              OR pb.display_name ILIKE ${pattern}
+              OR COALESCE(e.tournament_name,e.competition_label,'') ILIKE ${pattern}
+            )
+          ORDER BY e.scheduled_at DESC,e.id
+          LIMIT 100
+        `;
+        return json(request, env, { events: rows });
+      }
+
+      if (url.pathname === "/admin/tips" && request.method === "GET") {
+        const status = url.searchParams.get("status");
+        if (status && !["draft","published","settled","void","withdrawn","all"].includes(status)) {
+          return errorResponse(request, env, 400, "invalid_tip_status", "Invalid tip status");
+        }
+        const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 100) || 100));
+        const rows = await sql`
+          SELECT p.id::text,p.event_id::text,p.source_model_family,p.source_prediction_ref,
+                 p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
+                 p.publication_snapshot,p.analysis_text,p.analysis_metadata,p.published_at,p.created_at,p.updated_at,
+                 e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
+                 pa.display_name AS player_a,pb.display_name AS player_b,
+                 latest.result AS settlement_result,latest.revision AS settlement_revision,
+                 latest.official_result AS settlement_official_result,latest.source AS settlement_source,
+                 latest.settled_at
+          FROM public.published_tips p
+          JOIN public.tennis_events e ON e.id=p.event_id
+          JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          LEFT JOIN LATERAL (
+            SELECT s.result,s.revision,s.official_result,s.source,s.settled_at
+            FROM public.published_tip_settlements s
+            WHERE s.tip_id=p.id ORDER BY s.revision DESC LIMIT 1
+          ) latest ON true
+          WHERE ${status ?? "all"}::text='all' OR p.status=${status ?? "all"}
+          ORDER BY p.created_at DESC,p.id DESC LIMIT ${limit}
+        `;
+        return json(request, env, { tips: rows });
+      }
+
+      if (url.pathname === "/admin/tips" && request.method === "POST") {
+        const body = await readJson(request);
+        const allowed = ["event_id","source_model_family","source_prediction_ref","tip_type",
+          "market_key","selection_key","line_value","access_tier","publication_snapshot",
+          "analysis_text","analysis_metadata","idempotency_key"];
+        if (!body || Object.keys(body).some((key) => !allowed.includes(key))
+          || typeof body.event_id !== "string" || !UUID_PATTERN.test(body.event_id)
+          || !["ml_v1","ml_v2","manual","external"].includes(String(body.source_model_family))
+          || (["ml_v1","ml_v2"].includes(String(body.source_model_family)) && !validString(body.source_prediction_ref,180))
+          || !["standard","value","strategic_value","dropping_odds"].includes(String(body.tip_type))
+          || !validString(body.market_key,100) || !validString(body.selection_key,160)
+          || !["free","premium"].includes(String(body.access_tier))
+          || !validString(body.idempotency_key,180)
+          || (body.source_prediction_ref !== undefined && body.source_prediction_ref !== null
+              && !validString(body.source_prediction_ref,180))
+          || (body.line_value !== undefined && body.line_value !== null
+              && (typeof body.line_value !== "number" || !Number.isFinite(body.line_value)))
+          || (body.publication_snapshot !== undefined
+              && (!body.publication_snapshot || typeof body.publication_snapshot !== "object" || Array.isArray(body.publication_snapshot)))
+          || (body.analysis_metadata !== undefined
+              && (!body.analysis_metadata || typeof body.analysis_metadata !== "object" || Array.isArray(body.analysis_metadata)))
+          || (body.analysis_text !== undefined && body.analysis_text !== null && typeof body.analysis_text !== "string")) {
+          return errorResponse(request, env, 400, "invalid_tip", "Invalid published tip payload");
+        }
+        if (body.source_model_family === "ml_v1" || body.source_model_family === "ml_v2") {
+          // Compare as text to support bigint (ML v1) and UUID (ML v2) identifiers.
+          const sourceRows = body.source_model_family === "ml_v1"
+            ? await sql`SELECT id::text FROM public.predictions WHERE id::text = ${body.source_prediction_ref} LIMIT 1`
+            : await sql`SELECT id::text FROM public.ml_v2_predictions WHERE id::text = ${body.source_prediction_ref} LIMIT 1`;
+          if (!sourceRows.length) {
+            return errorResponse(request, env, 400, "source_prediction_not_found",
+              "The referenced model prediction does not exist");
+          }
+        }
+
+        const rows = await sql`
+          WITH inserted AS (
+            INSERT INTO public.published_tips (
+              event_id,source_model_family,source_prediction_ref,tip_type,market_key,selection_key,
+              line_value,access_tier,publication_snapshot,analysis_text,analysis_metadata,
+              idempotency_key,created_by
+            )
+            VALUES (
+              ${body.event_id}::uuid,${String(body.source_model_family)},${body.source_prediction_ref ?? null},
+              ${String(body.tip_type)},${body.market_key},${body.selection_key},
+              ${body.line_value ?? null},${String(body.access_tier)},
+              ${JSON.stringify(body.publication_snapshot ?? {})}::jsonb,
+              ${typeof body.analysis_text === "string" ? body.analysis_text.slice(0,4000) : null},
+              ${JSON.stringify(body.analysis_metadata ?? {})}::jsonb,
+              ${body.idempotency_key},${user.id}::uuid
+            )
+            ON CONFLICT (idempotency_key) DO NOTHING
+            RETURNING id::text,status,tip_type,created_at
+          ), audited AS (
+            INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
+            SELECT id::uuid,${user.id}::uuid,'created',
+              jsonb_build_object('status','draft','tip_type',tip_type)
+            FROM inserted RETURNING tip_id
+          )
+          SELECT inserted.* FROM inserted JOIN audited ON audited.tip_id=inserted.id::uuid
+        `;
+        if (!rows.length) {
+          const existing = await sql`
+            SELECT id::text,status,tip_type,created_at FROM public.published_tips
+            WHERE idempotency_key=${body.idempotency_key} LIMIT 1
+          `;
+          return json(request, env, { tip: existing[0] ?? null, duplicate: true }, 200);
+        }
+        return json(request, env, { tip: rows[0], duplicate: false }, 201);
+      }
+
+      const publishTip = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/publish$/i);
+      if (publishTip && request.method === "POST") {
+        const tipId = publishTip[1];
+        const rows = await sql`
+          WITH updated AS (
+            UPDATE public.published_tips
+            SET status='published',published_at=COALESCE(published_at,now()),updated_at=now()
+            WHERE id=${tipId}::uuid AND status='draft' AND tip_type <> 'strategic_value'
+            RETURNING id::text,status,published_at,tip_type,access_tier
+          ), audited AS (
+            INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
+            SELECT id::uuid,${user.id}::uuid,'published',to_jsonb(updated)
+            FROM updated RETURNING tip_id
+          )
+          SELECT updated.* FROM updated JOIN audited ON audited.tip_id=updated.id::uuid
+        `;
+        if (!rows.length) return errorResponse(request, env, 409, "tip_not_publishable", "Tip does not exist or is not a draft");
+        return json(request, env, { tip: rows[0] });
+      }
+
+      const settleTip = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/settlement$/i);
+      if (settleTip && request.method === "POST") {
+        const tipId = settleTip[1];
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => !["result","source","reason","official_result"].includes(key))
+          || !["won","lost","void","unresolved"].includes(String(body.result))
+          || !validString(body.source,80)
+          || (body.reason !== undefined && body.reason !== null && typeof body.reason !== "string")
+          || (body.official_result !== undefined
+              && (!body.official_result || typeof body.official_result !== "object" || Array.isArray(body.official_result)))) {
+          return errorResponse(request, env, 400, "invalid_tip_settlement", "Invalid tip settlement payload");
+        }
+        const rows = await sql`
+          WITH target AS MATERIALIZED (
+            SELECT id FROM public.published_tips
+            WHERE id=${tipId}::uuid AND status IN ('published','settled')
+            FOR UPDATE
+          ), inserted AS (
+            INSERT INTO public.published_tip_settlements
+              (tip_id,revision,result,official_result,source,reason)
+            SELECT target.id,
+              COALESCE((SELECT max(revision) FROM public.published_tip_settlements s WHERE s.tip_id=target.id),0)+1,
+              ${String(body.result)},${JSON.stringify(body.official_result ?? {})}::jsonb,
+              ${body.source},${typeof body.reason === "string" ? body.reason.slice(0,500) : null}
+            FROM target
+            RETURNING id::text,tip_id::text,revision,result,settled_at
+          ), updated AS (
+            UPDATE public.published_tips p
+            SET status=CASE WHEN ${String(body.result)}='unresolved' THEN p.status ELSE 'settled' END,
+                updated_at=now()
+            FROM inserted i
+            WHERE p.id=i.tip_id::uuid
+            RETURNING p.id::text,p.status
+          ), audited AS (
+            INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state,reason)
+            SELECT ${tipId}::uuid,${user.id}::uuid,'settled',
+              jsonb_build_object('settlement_id',i.id,'revision',i.revision,'result',i.result,'status',u.status),
+              ${typeof body.reason === "string" ? body.reason.slice(0,500) : null}
+            FROM inserted i JOIN updated u ON u.id=i.tip_id
+            RETURNING tip_id
+          )
+          SELECT i.id,i.tip_id,i.revision,i.result,i.settled_at,u.status
+          FROM inserted i JOIN updated u ON u.id=i.tip_id
+          JOIN audited a ON a.tip_id=i.tip_id
+        `;
+        if (!rows.length) return errorResponse(request, env, 409, "tip_not_settleable", "Tip does not exist or is not published");
+        return json(request, env, { settlement: rows[0] }, 201);
       }
 
       if (url.pathname === "/admin/snapshot/publish" && request.method === "POST") {
