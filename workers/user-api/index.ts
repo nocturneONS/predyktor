@@ -234,7 +234,7 @@ export default {
             SELECT p.id,
               row_number() OVER (PARTITION BY p.tip_type ORDER BY p.published_at DESC,p.id) AS daily_position
             FROM public.published_tips p
-            WHERE p.status IN ('published','settled')
+            WHERE p.status IN ('published','settled') AND p.access_tier='free'
               AND p.published_at >= date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw'
               AND p.published_at < (date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') + interval '1 day') AT TIME ZONE 'Europe/Warsaw'
           ), visible AS (
