@@ -101,4 +101,10 @@ jobs:
             curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE$path" -o /tmp/snapshot.json
             jq -e 'type == "object"' /tmp/snapshot.json >/dev/null
           done
+      - name: Verify Dropping Odds endpoint
+        run: |
+          set -euo pipefail
+          BASE="https://predyktor-public-api.psz3ola4.workers.dev"
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE/snapshot/dropping-odds" -o /tmp/dropping-odds.json
+          jq -e '(.count | type == "number") and (.events | type == "array") and (.count == (.events | length))' /tmp/dropping-odds.json >/dev/null
 
