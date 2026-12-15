@@ -35,10 +35,11 @@ export function resolveTipEntitlements(
   input: TipEntitlementInput,
   now = new Date(),
 ): TipEntitlements {
-  const rolePremium = input.role === "premium" || input.role === "admin";
+  const explicitPlan = input.plan !== undefined && input.plan !== null;
   const explicitPremium = input.plan === "premium"
     && (!input.validUntil || new Date(input.validUntil).getTime() > now.getTime());
-  const isPremium = rolePremium || explicitPremium;
+  const isPremium = input.role === "admin"
+    || (explicitPlan ? explicitPremium : input.role === "premium");
   return {
     plan: isPremium ? "premium" : "free",
     isPremium,
