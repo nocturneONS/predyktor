@@ -271,6 +271,56 @@ export default {
         }});
       }
 
+      const tipReaction = url.pathname.match(/^\/tips\/([0-9a-f-]{36})\/reaction$/i);
+      if (tipReaction && (request.method === "POST" || request.method === "DELETE")) {
+        const tipId = tipReaction[1];
+        const entitlementRows = await sql`
+          SELECT plan, valid_until FROM app_private.user_entitlements
+          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
+        `;
+        const entitlement = resolveTipEntitlements({
+          role: profile.role,
+          plan: entitlementRows[0]?.plan ?? null,
+          validUntil: entitlementRows[0]?.valid_until
+            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
+        });
+        if (request.method === "DELETE") {
+          const removed = await sql`
+            DELETE FROM app_private.published_tip_reactions
+            WHERE tip_id=${tipId}::uuid AND auth_user_id=${user.id}::uuid
+            RETURNING tip_id
+          `;
+          return json(request, env, { tip_id: tipId, liked: false, changed: removed.length > 0 });
+        }
+        const eligible = await sql`
+          WITH daily AS (
+            SELECT p.id,
+              row_number() OVER (PARTITION BY p.tip_type ORDER BY p.published_at DESC,p.id) AS daily_position
+            FROM public.published_tips p
+            WHERE p.status IN ('published','settled') AND p.access_tier='free'
+              AND p.published_at >= date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw'
+              AND p.published_at < (date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') + interval '1 day') AT TIME ZONE 'Europe/Warsaw'
+          )
+          SELECT p.id FROM public.published_tips p
+          LEFT JOIN daily d ON d.id=p.id
+          WHERE p.id=${tipId}::uuid AND p.status IN ('published','settled')
+            AND (
+              ${entitlement.isPremium}
+              OR (p.access_tier='free' AND COALESCE(d.daily_position,999999) <=
+                CASE p.tip_type WHEN 'standard' THEN 3 WHEN 'value' THEN 3
+                  WHEN 'dropping_odds' THEN 3 ELSE 0 END)
+            )
+          LIMIT 1
+        `;
+        if (!eligible.length) return errorResponse(request, env, 404, "tip_not_found", "Tip is not available");
+        await sql`
+          INSERT INTO app_private.published_tip_reactions (tip_id,auth_user_id,reaction)
+          VALUES (${tipId}::uuid,${user.id}::uuid,'like')
+          ON CONFLICT (tip_id,auth_user_id) DO NOTHING
+        `;
+        return json(request, env, { tip_id: tipId, liked: true });
+      }
+
       if (isAdminRoute && profile.role !== "admin") {
         return errorResponse(request, env, 403, "admin_required", "Administrator access required");
       }
