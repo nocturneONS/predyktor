@@ -240,7 +240,7 @@ export default {
           ), visible AS (
             SELECT p.* FROM public.published_tips p
             LEFT JOIN daily d ON d.id=p.id
-            WHERE p.status IN ('published','settled')
+            WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
               AND (${requestedType ?? null}::text IS NULL OR p.tip_type=${requestedType ?? null})
               AND (
                 ${entitlement.isPremium}
@@ -303,7 +303,7 @@ export default {
           )
           SELECT p.id FROM public.published_tips p
           LEFT JOIN daily d ON d.id=p.id
-          WHERE p.id=${tipId}::uuid AND p.status IN ('published','settled')
+          WHERE p.id=${tipId}::uuid AND p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
             AND (
               ${entitlement.isPremium}
               OR (p.access_tier='free' AND COALESCE(d.daily_position,999999) <=
