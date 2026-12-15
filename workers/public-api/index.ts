@@ -261,6 +261,51 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
  * the same canonical Neon rows as the market catalogue, never fetched back
  * from the retired /odds endpoint.
  */
+function stableLine(value: unknown): string {
+  if (value == null) return "";
+  if (Array.isArray(value)) return JSON.stringify(value.map(stableLine));
+  if (typeof value !== "object") return String(value).normalize("NFKC").trim().toLowerCase();
+  return JSON.stringify(Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([key]) => !["requested_market_code", "requested_market_codes"].includes(key))
+    .sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, stableLine(item)])));
+}
+function stableSelection(value: unknown): string {
+  return String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+}
+export function buildDroppingOddsSnapshot(catalogueEvents: Array<Record<string, any>>, now = new Date()): { count: number; events: any[] } {
+  const events: any[] = [];
+  for (const event of catalogueEvents) {
+    const start = Date.parse(String(event.event_start ?? ""));
+    if (!Number.isFinite(start) || start <= now.getTime() || String(event.status ?? "scheduled").toLowerCase() !== "scheduled") continue;
+    const groups = new Map<string, { market: any; selection: string; providers: any[] }>();
+    for (const [provider, bookmaker] of Object.entries(event.bookmakers ?? {}) as Array<[string, any]>) {
+      for (const market of Array.isArray(bookmaker?.markets) ? bookmaker.markets : []) {
+        const kind = String(market.kind ?? market.source_market_kind ?? "").trim().toLowerCase();
+        if (!kind) continue;
+        const line = stableLine(market.specifiers ?? {});
+        for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
+          const opening = Number(outcome.first_update_odds), current = Number(outcome.odds);
+          if (!Number.isFinite(opening) || !Number.isFinite(current) || opening <= 1 || current <= 1 || current >= opening) continue;
+          const drop = (opening-current)/opening*100;
+          if (drop < 5) continue;
+          const selection = stableSelection(outcome.quote_name ?? outcome.name);
+          if (!selection) continue;
+          const key = [kind,line,selection].join("|");
+          const group = groups.get(key) ?? { market:{kind,name:market.label||market.name||kind,specifiers:market.specifiers??{}},selection,providers:[] };
+          if (group.providers.some(item=>item.provider===provider)) continue;
+          group.providers.push({provider,opening_odds:opening,current_odds:current,drop_pct:Number(drop.toFixed(2)),updated_at:outcome.updated_at??null});
+          groups.set(key,group);
+        }
+      }
+    }
+    const qualifying=[...groups.values()].filter(g=>g.providers.length>=3).map(g=>({...g,providers:g.providers.sort((a,b)=>b.drop_pct-a.drop_pct)})).sort((a,b)=>b.providers[0].drop_pct-a.providers[0].drop_pct);
+    if (!qualifying.length) continue;
+    events.push({event_id:String(event.event_id),event_start:event.event_start,event_name:event.event_name,home_player:event.home_player,away_player:event.away_player,tournament_name:event.tournament_name,tour:event.tour,category_name:event.category_name,drops:qualifying.map(g=>({market:g.market,selection:g.selection,bookmaker_count:g.providers.length,best_drop:g.providers[0],bookmakers:g.providers}))});
+  }
+  return {count:events.length,events};
+}
+
 export function buildLiveOddsSnapshot(catalogueEvents: Array<Record<string, any>>): { count: number; events: any[] } {
   const events: any[] = [];
   for (const event of catalogueEvents) {
@@ -335,6 +380,26 @@ export default {
       "/snapshot/odds/catalogue",
     ].includes(url.pathname)) {
       return servePublicSnapshot(request, env, url.pathname);
+    }
+
+    if (request.method === "GET" && url.pathname === "/snapshot/dropping-odds") {
+      const bucket=env.PUBLIC_SNAPSHOTS;
+      if(!bucket)return json({error:"snapshot_storage_not_configured"},503);
+      try {
+        const mo=await bucket.get("current/manifest.json");
+        if(!mo)return json({error:"snapshot_not_published"},503);
+        const manifest=JSON.parse(await mo.text()) as {files?:{catalogue?:string};published_at?:string};
+        const key=manifest.files?.catalogue;
+        if(!key||!key.startsWith("snapshots/")||key.includes(".."))return json({error:"snapshot_manifest_invalid"},502);
+        const object=await bucket.get(key);
+        if(!object)return json({error:"snapshot_object_missing"},503);
+        const catalogue=JSON.parse(await object.text()) as {events?:Array<Record<string,any>>};
+        const result=buildDroppingOddsSnapshot(Array.isArray(catalogue.events)?catalogue.events:[]);
+        return json({generated_at:manifest.published_at??null,count:result.count,events:result.events});
+      } catch(error) {
+        console.error("PREDYKTOR dropping odds snapshot failed",error);
+        return json({error:"dropping_odds_snapshot_failed"},503);
+      }
     }
 
     if (request.method === "GET" && ["/odds", "/odds/catalogue"].includes(url.pathname)) {
