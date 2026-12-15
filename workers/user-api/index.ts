@@ -337,7 +337,7 @@ export default {
         if (query.length > 0 && query.length < 2) {
           return errorResponse(request, env, 400, "query_too_short", "Search query must contain at least 2 characters");
         }
-        const pattern = query ? "%" + query.replace(/[\\%_]/g, "\\      if (url.pathname === "/admin/tips" && request.method === "GET") {") + "%" : null;
+        const pattern = query ? "%" + query + "%" : null;
         const rows = await sql`
           SELECT e.id::text AS event_id,e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
                  pa.display_name AS player_a,pa.country_code AS player_a_country,
@@ -349,9 +349,9 @@ export default {
             AND e.scheduled_at < now() + interval '90 days'
             AND (
               ${pattern}::text IS NULL
-              OR pa.display_name ILIKE ${pattern} ESCAPE '\\'
-              OR pb.display_name ILIKE ${pattern} ESCAPE '\\'
-              OR COALESCE(e.tournament_name,e.competition_label,'') ILIKE ${pattern} ESCAPE '\\'
+              OR pa.display_name ILIKE ${pattern}
+              OR pb.display_name ILIKE ${pattern}
+              OR COALESCE(e.tournament_name,e.competition_label,'') ILIKE ${pattern}
             )
           ORDER BY e.scheduled_at DESC,e.id
           LIMIT 100
