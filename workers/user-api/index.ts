@@ -332,6 +332,33 @@ export default {
         return errorResponse(request, env, 403, "admin_required", "Administrator access required");
       }
 
+      if (url.pathname === "/admin/tips/events" && request.method === "GET") {
+        const query = (url.searchParams.get("q") ?? "").trim().slice(0, 100);
+        if (query.length > 0 && query.length < 2) {
+          return errorResponse(request, env, 400, "query_too_short", "Search query must contain at least 2 characters");
+        }
+        const pattern = query ? "%" + query.replace(/[\\%_]/g, "\\      if (url.pathname === "/admin/tips" && request.method === "GET") {") + "%" : null;
+        const rows = await sql`
+          SELECT e.id::text AS event_id,e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
+                 pa.display_name AS player_a,pa.country_code AS player_a_country,
+                 pb.display_name AS player_b,pb.country_code AS player_b_country
+          FROM public.tennis_events e
+          JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          WHERE e.scheduled_at >= now() - interval '30 days'
+            AND e.scheduled_at < now() + interval '90 days'
+            AND (
+              ${pattern}::text IS NULL
+              OR pa.display_name ILIKE ${pattern} ESCAPE '\\'
+              OR pb.display_name ILIKE ${pattern} ESCAPE '\\'
+              OR COALESCE(e.tournament_name,e.competition_label,'') ILIKE ${pattern} ESCAPE '\\'
+            )
+          ORDER BY e.scheduled_at DESC,e.id
+          LIMIT 100
+        `;
+        return json(request, env, { events: rows });
+      }
+
       if (url.pathname === "/admin/tips" && request.method === "GET") {
         const status = url.searchParams.get("status");
         if (status && !["draft","published","settled","void","withdrawn","all"].includes(status)) {
