@@ -423,7 +423,7 @@ export function summarizeMarketCatalogue(
     const approvedKind = classifyApprovedMarket(market, options);
     const approvedOutcomeCount = !approvedKind ? 0
       : kind === "correct_score" ? possibleCorrectScoreOutcomes(market, bestOfFor(market, options)).length
-        : kind === "total_sets" || kind === "total_games" ? 2 : outcomeCount;
+        : kind === "total_sets" || kind === "total_games" || kind === "first_set_total_games" ? 2 : outcomeCount;
     summary.received++;
     summary.outcomes_received += outcomeCount;
 
