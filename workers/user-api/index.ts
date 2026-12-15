@@ -357,22 +357,30 @@ export default {
           return errorResponse(request, env, 400, "invalid_tip", "Invalid published tip payload");
         }
         const rows = await sql`
-          INSERT INTO public.published_tips (
-            event_id,source_model_family,source_prediction_ref,tip_type,market_key,selection_key,
-            line_value,access_tier,publication_snapshot,analysis_text,analysis_metadata,
-            idempotency_key,created_by
+          WITH inserted AS (
+            INSERT INTO public.published_tips (
+              event_id,source_model_family,source_prediction_ref,tip_type,market_key,selection_key,
+              line_value,access_tier,publication_snapshot,analysis_text,analysis_metadata,
+              idempotency_key,created_by
+            )
+            VALUES (
+              ${body.event_id}::uuid,${String(body.source_model_family)},${body.source_prediction_ref ?? null},
+              ${String(body.tip_type)},${body.market_key},${body.selection_key},
+              ${body.line_value ?? null},${String(body.access_tier)},
+              ${JSON.stringify(body.publication_snapshot ?? {})}::jsonb,
+              ${typeof body.analysis_text === "string" ? body.analysis_text.slice(0,4000) : null},
+              ${JSON.stringify(body.analysis_metadata ?? {})}::jsonb,
+              ${body.idempotency_key},${user.id}::uuid
+            )
+            ON CONFLICT (idempotency_key) DO NOTHING
+            RETURNING id::text,status,tip_type,created_at
+          ), audited AS (
+            INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
+            SELECT id::uuid,${user.id}::uuid,'created',
+              jsonb_build_object('status','draft','tip_type',tip_type)
+            FROM inserted RETURNING tip_id
           )
-          VALUES (
-            ${body.event_id}::uuid,${String(body.source_model_family)},${body.source_prediction_ref ?? null},
-            ${String(body.tip_type)},${body.market_key},${body.selection_key},
-            ${body.line_value ?? null},${String(body.access_tier)},
-            ${JSON.stringify(body.publication_snapshot ?? {})}::jsonb,
-            ${typeof body.analysis_text === "string" ? body.analysis_text.slice(0,4000) : null},
-            ${JSON.stringify(body.analysis_metadata ?? {})}::jsonb,
-            ${body.idempotency_key},${user.id}::uuid
-          )
-          ON CONFLICT (idempotency_key) DO NOTHING
-          RETURNING id::text,status,tip_type,created_at
+          SELECT inserted.* FROM inserted JOIN audited ON audited.tip_id=inserted.id::uuid
         `;
         if (!rows.length) {
           const existing = await sql`
@@ -381,11 +389,6 @@ export default {
           `;
           return json(request, env, { tip: existing[0] ?? null, duplicate: true }, 200);
         }
-        await sql`
-          INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
-          VALUES (${rows[0].id}::uuid,${user.id}::uuid,'created',
-            jsonb_build_object('status','draft','tip_type',${String(body.tip_type)}))
-        `;
         return json(request, env, { tip: rows[0], duplicate: false }, 201);
       }
 
@@ -393,16 +396,19 @@ export default {
       if (publishTip && request.method === "POST") {
         const tipId = publishTip[1];
         const rows = await sql`
-          UPDATE public.published_tips
-          SET status='published',published_at=COALESCE(published_at,now()),updated_at=now()
-          WHERE id=${tipId}::uuid AND status='draft'
-          RETURNING id::text,status,published_at,tip_type,access_tier
+          WITH updated AS (
+            UPDATE public.published_tips
+            SET status='published',published_at=COALESCE(published_at,now()),updated_at=now()
+            WHERE id=${tipId}::uuid AND status='draft'
+            RETURNING id::text,status,published_at,tip_type,access_tier
+          ), audited AS (
+            INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
+            SELECT id::uuid,${user.id}::uuid,'published',to_jsonb(updated)
+            FROM updated RETURNING tip_id
+          )
+          SELECT updated.* FROM updated JOIN audited ON audited.tip_id=updated.id::uuid
         `;
         if (!rows.length) return errorResponse(request, env, 409, "tip_not_publishable", "Tip does not exist or is not a draft");
-        await sql`
-          INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
-          VALUES (${tipId}::uuid,${user.id}::uuid,'published',${JSON.stringify(rows[0])}::jsonb)
-        `;
         return json(request, env, { tip: rows[0] });
       }
 
@@ -439,16 +445,19 @@ export default {
             FROM inserted i
             WHERE p.id=i.tip_id::uuid
             RETURNING p.id::text,p.status
+          ), audited AS (
+            INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state,reason)
+            SELECT ${tipId}::uuid,${user.id}::uuid,'settled',
+              jsonb_build_object('settlement_id',i.id,'revision',i.revision,'result',i.result,'status',u.status),
+              ${typeof body.reason === "string" ? body.reason.slice(0,500) : null}
+            FROM inserted i JOIN updated u ON u.id=i.tip_id
+            RETURNING tip_id
           )
           SELECT i.id,i.tip_id,i.revision,i.result,i.settled_at,u.status
           FROM inserted i JOIN updated u ON u.id=i.tip_id
+          JOIN audited a ON a.tip_id=i.tip_id
         `;
         if (!rows.length) return errorResponse(request, env, 409, "tip_not_settleable", "Tip does not exist or is not published");
-        await sql`
-          INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state,reason)
-          VALUES (${tipId}::uuid,${user.id}::uuid,'settled',${JSON.stringify(rows[0])}::jsonb,
-            ${typeof body.reason === "string" ? body.reason.slice(0,500) : null})
-        `;
         return json(request, env, { settlement: rows[0] }, 201);
       }
 
