@@ -224,7 +224,7 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
         market_type_id: row.market_type_id == null ? null : String(row.market_type_id),
         name: String(row.market_name ?? row.market_type_name ?? 'Market'),
         label: row.market_type_name == null ? null : String(row.market_type_name),
-        kind: row.market_kind == null ? null : String(row.market_kind),
+        kind: row.approved_market_kind == null ? (row.market_kind == null ? null : String(row.market_kind)) : String(row.approved_market_kind),
         source_market_kind: row.source_market_kind == null ? null : String(row.source_market_kind),
         specifiers: row.specifiers && typeof row.specifiers === 'object' ? row.specifiers : {},
         outcomes: [],
@@ -262,12 +262,10 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
  * from the retired /odds endpoint.
  */
 function stableLine(value: unknown): string {
-  if (value == null) return "";
-  if (Array.isArray(value)) return JSON.stringify(value.map(stableLine));
-  if (typeof value !== "object") return String(value).normalize("NFKC").trim().toLowerCase();
-  return JSON.stringify(Object.fromEntries(Object.entries(value as Record<string, unknown>)
-    .filter(([key]) => !["requested_market_code", "requested_market_codes"].includes(key))
-    .sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, stableLine(item)])));
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return "";
+  const spec = value as Record<string, unknown>;
+  const keys = ["line", "total", "points", "handicap", "special_bet_value", "line_value"];
+  return JSON.stringify(Object.fromEntries(keys.filter(key => spec[key] != null).map(key => [key, String(spec[key]).replace(",", ".").trim()])));
 }
 function stableSelection(value: unknown): string {
   return String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
@@ -289,7 +287,13 @@ export function buildDroppingOddsSnapshot(catalogueEvents: Array<Record<string, 
           if (!Number.isFinite(opening) || !Number.isFinite(current) || opening <= 1 || current <= 1 || current >= opening) continue;
           const drop = (opening-current)/opening*100;
           if (drop < 5) continue;
-          const selection = stableSelection(outcome.quote_name ?? outcome.name);
+          let selection = stableSelection(outcome.quote_name ?? outcome.name);
+          const rawSelection = String(outcome.quote_name ?? outcome.name ?? "").toLowerCase();
+          if (/^(over|o|powyzej|ponad)\\b/.test(rawSelection)) selection = "over";
+          else if (/^(under|u|ponizej|poniżej)\\b/.test(rawSelection)) selection = "under";
+          else if (sameCanonicalPlayer(outcome.quote_name ?? outcome.name, event.home_player)) selection = "player_a";
+          else if (sameCanonicalPlayer(outcome.quote_name ?? outcome.name, event.away_player)) selection = "player_b";
+          else selection = selection.replace(/\\s*[:–-]\\s*/g, ":");
           if (!selection) continue;
           const key = [kind,line,selection].join("|");
           const group = groups.get(key) ?? { market:{kind,name:market.label||market.name||kind,specifiers:market.specifiers??{}},selection,providers:[] };
