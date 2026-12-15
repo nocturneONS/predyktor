@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: nocturneONS/predyktor-www
-          ref: 6fa18205e6233cd5ca6ddc651afb4eae357d810e
+          ref: 5ef9d48e9818b3728df0a5e67fa5b4a507c5e665
           path: frontend
       - uses: actions/setup-node@v4
         with:
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: nocturneONS/predyktor-www
-          ref: dc849a36076cb3644e2f1d5d1a940fe162ecdb7e
+          ref: 5ef9d48e9818b3728df0a5e67fa5b4a507c5e665
           path: frontend
       - uses: actions/setup-node@v4
         with:
