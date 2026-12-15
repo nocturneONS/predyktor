@@ -8,10 +8,10 @@ binding = "PUBLIC_SNAPSHOTS"
 bucket_name = "predyktor-public-snapshots"
 
 [triggers]
-crons = ["7,12,23,34,41,52 * * * *"]
+crons = ["7 * * * *"]
 
 # The legacy bookmaker trigger is paused. This Worker now owns only bookmaker odds aggregation.
-# The handler checks the same Europe/Warsaw dispatch slots as the legacy trigger.
+# The handler gates the hourly UTC trigger to eight three-hourly Europe/Warsaw slots.
 
 [[workflows]]
 name = "predyktor-odds-batch"
