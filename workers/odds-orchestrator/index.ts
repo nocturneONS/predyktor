@@ -67,14 +67,11 @@ async function startProviderBatch(env: Env, source: string, runKey: string) {
   }
 }
 
-const WARSAW_RUN_SLOTS = new Map<number, number>([
-  [1, 7],
-  [5, 23],
-  [9, 41],
-  [13, 12],
-  [17, 34],
-  [21, 52],
-]);
+// Dispatch every three hours in Europe/Warsaw. The cron itself fires hourly
+// at minute 7 UTC; this local-time gate keeps the schedule stable across DST.
+const WARSAW_RUN_SLOTS = new Map<number, number>(
+  [0, 3, 6, 9, 12, 15, 18, 21].map((hour) => [hour, 7]),
+);
 function warsawParts(timestamp: number): { hour: number; minute: number } {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Warsaw",
