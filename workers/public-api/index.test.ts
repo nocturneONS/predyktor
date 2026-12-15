@@ -307,7 +307,8 @@ describe("dropping odds qualification", () => {
   it("does not combine different lines, different selections, or non-qualifying drops", () => {
     const changed=structuredClone(event);
     changed.bookmakers.superbet.markets[0].specifiers.line="23.5";
-    changed.bookmakers.betclic.markets[0].outcomes[0].odds=2.10;\n    changed.bookmakers.betclic.markets[0].outcomes[0].current_odds=2.10;
+    changed.bookmakers.betclic.markets[0].outcomes[0].odds=2.10;
+    changed.bookmakers.betclic.markets[0].outcomes[0].current_odds=2.10;
     expect(buildDroppingOddsSnapshot([changed],now).count).toBe(0);
   });
   it("excludes started matches", () => {
