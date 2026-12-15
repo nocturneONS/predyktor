@@ -2,6 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
+import { resolveTipEntitlements } from "./tip-entitlements";
 
 interface Env {
   NEON_DATABASE_URL?: string;
@@ -150,7 +151,7 @@ export default {
 
     const isAdminRoute = url.pathname.startsWith("/admin/");
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
-    if (!["/me", "/settings", "/favorites", "/saved-predictions", "/coupons", "/stats", "/leaderboard"].includes(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/favorites", "/saved-predictions", "/coupons", "/stats", "/leaderboard", "/tips"].includes(url.pathname) && !/^\\/tips\\/[0-9a-f-]{36}\\/reaction$/i.test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
 
@@ -211,6 +212,64 @@ export default {
       failureStage = "route";
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
       const sql = neon(env.NEON_DATABASE_URL!);
+
+      if (url.pathname === "/tips" && request.method === "GET") {
+        const entitlementRows = await sql\`
+          SELECT plan, valid_until FROM app_private.user_entitlements
+          WHERE auth_user_id = \${user.id}::uuid LIMIT 1
+        \`;
+        const entitlement = resolveTipEntitlements({
+          role: profile.role,
+          plan: entitlementRows[0]?.plan ?? null,
+          validUntil: entitlementRows[0]?.valid_until
+            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
+        });
+        const requestedType = url.searchParams.get("type");
+        if (requestedType && !["standard","value","strategic_value","dropping_odds"].includes(requestedType)) {
+          return errorResponse(request, env, 400, "invalid_tip_type", "Invalid tip category");
+        }
+        const requestedLimit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 30) || 30));
+        const rows = await sql\`
+          WITH daily AS (
+            SELECT p.id,
+              row_number() OVER (PARTITION BY p.tip_type ORDER BY p.published_at DESC,p.id) AS daily_position
+            FROM public.published_tips p
+            WHERE p.status IN ('published','settled')
+              AND p.published_at >= date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw'
+              AND p.published_at < (date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') + interval '1 day') AT TIME ZONE 'Europe/Warsaw'
+          ), visible AS (
+            SELECT p.* FROM public.published_tips p
+            LEFT JOIN daily d ON d.id=p.id
+            WHERE p.status IN ('published','settled')
+              AND (\${requestedType ?? null}::text IS NULL OR p.tip_type=\${requestedType ?? null})
+              AND (
+                \${entitlement.isPremium}
+                OR (p.access_tier='free' AND COALESCE(d.daily_position,999999) <=
+                  CASE p.tip_type WHEN 'standard' THEN 3 WHEN 'value' THEN 3
+                    WHEN 'dropping_odds' THEN 3 ELSE 0 END)
+              )
+          )
+          SELECT p.id::text,p.event_id::text,p.source_model_family,p.source_prediction_ref,
+                 p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
+                 p.publication_snapshot,p.published_at,p.created_at,
+                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id) AS like_count,
+                 EXISTS (SELECT 1 FROM app_private.published_tip_reactions r
+                         WHERE r.tip_id=p.id AND r.auth_user_id=\${user.id}::uuid) AS liked_by_me
+          FROM visible p ORDER BY p.published_at DESC,p.id LIMIT \${requestedLimit}
+        \`;
+        const tips = rows.map((row: Record<string, any>) => {
+          const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
+            ? { ...row.publication_snapshot } : {};
+          if (!entitlement.canViewStatistics) delete snapshot.statistics;
+          delete snapshot.ai_analysis;
+          return { ...row, publication_snapshot: snapshot, analysis: null,
+            statistics_available: entitlement.canViewStatistics };
+        });
+        return json(request, env, { tips, entitlements: {
+          plan: entitlement.plan, statistics: entitlement.canViewStatistics,
+          daily_limits: entitlement.dailyLimits,
+        }});
+      }
 
       if (isAdminRoute && profile.role !== "admin") {
         return errorResponse(request, env, 403, "admin_required", "Administrator access required");
