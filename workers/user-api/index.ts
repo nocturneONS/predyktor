@@ -332,6 +332,36 @@ export default {
         return errorResponse(request, env, 403, "admin_required", "Administrator access required");
       }
 
+      if (url.pathname === "/admin/tips" && request.method === "GET") {
+        const status = url.searchParams.get("status");
+        if (status && !["draft","published","settled","void","withdrawn","all"].includes(status)) {
+          return errorResponse(request, env, 400, "invalid_tip_status", "Invalid tip status");
+        }
+        const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 100) || 100));
+        const rows = await sql`
+          SELECT p.id::text,p.event_id::text,p.source_model_family,p.source_prediction_ref,
+                 p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
+                 p.publication_snapshot,p.analysis_text,p.analysis_metadata,p.published_at,p.created_at,p.updated_at,
+                 e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
+                 pa.display_name AS player_a,pb.display_name AS player_b,
+                 latest.result AS settlement_result,latest.revision AS settlement_revision,
+                 latest.official_result AS settlement_official_result,latest.source AS settlement_source,
+                 latest.settled_at
+          FROM public.published_tips p
+          JOIN public.tennis_events e ON e.id=p.event_id
+          JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          LEFT JOIN LATERAL (
+            SELECT s.result,s.revision,s.official_result,s.source,s.settled_at
+            FROM public.published_tip_settlements s
+            WHERE s.tip_id=p.id ORDER BY s.revision DESC LIMIT 1
+          ) latest ON true
+          WHERE ${status ?? "all"}::text='all' OR p.status=${status ?? "all"}
+          ORDER BY p.created_at DESC,p.id DESC LIMIT ${limit}
+        `;
+        return json(request, env, { tips: rows });
+      }
+
       if (url.pathname === "/admin/tips" && request.method === "POST") {
         const body = await readJson(request);
         const allowed = ["event_id","source_model_family","source_prediction_ref","tip_type",
