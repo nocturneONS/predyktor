@@ -138,6 +138,7 @@ export async function syncFixture(
     mappingMethod: resolved.method,
     confidence: 0.9,
     isVerified: false,
+    updateMappingMetadata: true,
     rawPayload,
   });
 
