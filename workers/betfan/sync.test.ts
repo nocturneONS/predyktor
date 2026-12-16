@@ -23,7 +23,7 @@ function makeClient(candidates: Array<Record<string, unknown>> = [{
     if (sql.startsWith("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2")) {
       return { rows: [], rowCount: 0 };
     }
-    if (sql.includes("INSERT INTO tennis_event_provider_ids")) {
+    if (sql.includes("public.upsert_provider_event_mapping")) {
       return { rows: [{ id: "41" }], rowCount: 1 };
     }
     if (sql.includes("INSERT INTO tennis_event_markets")) {
