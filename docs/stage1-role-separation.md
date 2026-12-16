@@ -154,3 +154,14 @@ Migration `migrations/20261216_user_api_least_privilege.sql` was applied to the 
 Negative tests returned SQLSTATE 42501 for reads of legacy favorites, coupons, legacy predictions, admin event reviews and player aliases, and for execution of the archive-identity admin helper. Privilege checks confirm the two identity helpers are executable by `predyktor_admin_api` but not `predyktor_user_api`. The user role has no write privilege on canonical player records.
 
 The new migration is test-branch evidence only. Production `predyktor_user_api` grants are unchanged pending a deployed Worker cutover, authenticated staging regression tests and activation of the dedicated Admin API connection.
+
+
+#### Column-level User API hardening (2026-12-16)
+
+A second-pass review found that table-level profile/settings writes were broader than the Worker code requires. The least-privilege migration now grants column-level writes only:
+
+- `user_profiles`: INSERT only `auth_user_id,email,display_name`; UPDATE only `email,display_name,updated_at`; SELECT remains available for profile/role/status reads.
+- `user_settings`: INSERT only `auth_user_id`; UPDATE only `locale,timezone,email_notifications,updated_at`.
+- `published_tip_reactions`: SELECT and DELETE at table level; INSERT only `tip_id,auth_user_id,reaction`, with no ability to override `created_at`.
+
+The migration was reapplied on the isolated role-test branch. A rollback-only positive test passed the profile upsert, settings insert/update, profile display-name update and Like/Unlike insert/delete paths. Negative tests confirmed SQLSTATE 42501 for profile role/status UPDATE and INSERT, settings owner reassignment, and reaction timestamp override. Column privilege checks confirm no User API INSERT/UPDATE on profile `role` or `status`, and no UPDATE of settings `auth_user_id`. Production grants remain unchanged.
