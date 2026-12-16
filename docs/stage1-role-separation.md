@@ -100,6 +100,12 @@ On the isolated `stage1-role-tests-2026-12-16` branch, six `*_ingest_test` NOLOG
 
 This is test-branch evidence only. Production roles, production RLS, and provider Worker Hyperdrive bindings have not been cut over. On `architecture-v2`, all six provider sync modules now use guarded DB functions for event mapping, event creation and canonical metadata updates. `canonical-event-db.ts` no longer directly inserts/updates `tennis_events` or directly updates provider mappings. The production migrations are prepared but not deployed. CI validation and end-to-end staging ingestion remain pending.
 
+## Admin API access audit (2026-12-16)
+
+The Admin API role is prepared as NOLOGIN/NOINHERIT. The isolated test branch applied `admin_api_db_permissions.sql`; table grants matched the audited 25-table surface, RLS read/write policies passed, direct provider-mapping writes remained denied, and test updates were rolled back. Only four directly invoked admin functions are granted to the role; internal SECURITY DEFINER dependencies remain owner-only. Details: `docs/admin-api-db-access-audit.md`.
+
+The production Admin API Worker has not yet been deployed with `NEON_ADMIN_DATABASE_URL`. The User API still performs the admin authorization/profile lookup first; the separate Admin API connection must be securely provisioned and tested before `admin_function_exec_role_separation.sql` is applied in production.
+
 ## Current blockers
 
 - The available credential-transfer path refused to move a Neon connection string into the Cloudflare Worker secret. Do not encode, obfuscate or otherwise bypass that protection. Use a supported Cloudflare secret-entry flow or have an authorized operator provision the secret directly in the Cloudflare dashboard without posting it in chat.
