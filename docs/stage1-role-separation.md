@@ -94,6 +94,12 @@ This means separate provider DB roles require six separate credential/Hyperdrive
 
 Detailed bundle-by-bundle table references and the proposed access model are in `docs/provider-worker-db-access-audit.md`. Production Worker bindings and production data were not changed. The only production database change in this continuation was revoking PUBLIC EXECUTE from the exact-name merge function while retaining the existing `neondb_owner` execution path.
 
+## Provider RLS prototype (2026-12-16)
+
+On the isolated `stage1-role-tests-2026-12-16` branch, six `*_ingest_test` NOLOGIN roles were created and provider-scoped RLS enabled on ten provider-owned tables (event mapping, markets, outcomes, odds, review queue/history, player aliases/provider IDs/identity review). All six passed own-provider write chains and were denied cross-provider writes. Market and review queue reads were limited to own provider; cross-provider SELECT remains on mapping and identity lookup rows where resolution needs it. STS/eFortuna passed player identity writes under own provider and were denied cross-provider alias writes. The unchecked exact-name merge function was denied to all six roles; a new provider-scoped SECURITY DEFINER wrapper was tested, including a real synthetic merge that was rolled back and cleaned up. See `docs/provider-rls-prototype-test-results.md` and `docs/provider-worker-db-access-audit.md`.
+
+This is test-branch evidence only. Production roles, production RLS, and provider Worker Hyperdrive bindings have not been cut over. Current Worker code still directly updates shared `tennis_events` in canonical matching paths and has canonical player creation paths. These must be refactored behind narrowly guarded DB functions before the provider roles can replace `neondb_owner`.
+
 ## Current blockers
 
 - The available credential-transfer path refused to move a Neon connection string into the Cloudflare Worker secret. Do not encode, obfuscate or otherwise bypass that protection. Use a supported Cloudflare secret-entry flow or have an authorized operator provision the secret directly in the Cloudflare dashboard without posting it in chat.
