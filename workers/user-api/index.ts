@@ -3,6 +3,7 @@ import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shar
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
+import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 
 interface Env {
   NEON_DATABASE_URL?: string;
@@ -1430,17 +1431,21 @@ export default {
             && review[0].candidate_archive_ids.some((candidate: { archive_player_id?: string }) => candidate?.archive_player_id === selectedArchiveId);
           if (!isCandidate) return errorResponse(request, env, 409, "archive_merge_not_allowed", "This archive ID is not a saved candidate");
 
-          const archiveOwner = await sql`
-            SELECT player_id::text
-            FROM tennis_player_provider_ids
-            WHERE provider='predyktor_archive' AND provider_player_id=${selectedArchiveId}
-            LIMIT 1
+          const [legacyArchiveProvider, atpArchiveProvider, wtaArchiveProvider] = ARCHIVE_IDENTITY_PROVIDER_SCOPES;
+          const archiveOwners = await sql`
+            SELECT DISTINCT i.player_id::text AS player_id
+            FROM tennis_player_provider_ids i
+            JOIN tennis_players p ON p.id=i.player_id AND p.merged_into_player_id IS NULL
+            WHERE i.provider IN (${legacyArchiveProvider},${atpArchiveProvider},${wtaArchiveProvider})
+              AND i.provider_player_id=${selectedArchiveId}
+            ORDER BY i.player_id
           `;
-          if (!archiveOwner.length) return errorResponse(request, env, 409, "archive_id_not_assigned", "Selected archive ID is not assigned to a canonical player");
+          if (!archiveOwners.length) return errorResponse(request, env, 409, "archive_id_not_assigned", "Selected archive ID is not assigned to an active canonical player");
+          if (archiveOwners.length > 1) return errorResponse(request, env, 409, "archive_id_ambiguous_across_tours", "Archive ID maps to multiple canonical players; manual review is required");
 
           // If the merge already succeeded earlier, the review's player now equals
           // the archive owner. Treat this as completion, not as a second merge.
-          let survivorId = String(archiveOwner[0].player_id);
+          let survivorId = String(archiveOwners[0].player_id);
           if (String(review[0].player_id) !== survivorId) {
             const merged = await sql`
               SELECT public.admin_merge_player_into_archive_owner(
@@ -1473,7 +1478,7 @@ export default {
           return json(request, env, { id: reviewId, survivor_player_id: survivorId, status: "approved" });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          if (/archive_id_not_assigned|profiles_already_same|duplicate_profile_missing|duplicate_name_not_abbreviated|surname_does_not_match|initial_does_not_match|provider_id_conflict|player_facts_conflict|duplicate_event_review_collision|archive_review_collision/i.test(message)) {
+          if (/archive_id_not_assigned|archive_id_ambiguous_across_tours|profiles_already_same|duplicate_profile_missing|duplicate_name_not_abbreviated|surname_does_not_match|initial_does_not_match|provider_id_conflict|player_facts_conflict|duplicate_event_review_collision|archive_review_collision/i.test(message)) {
             return errorResponse(request, env, 409, "archive_merge_conflict", message);
           }
           throw error;
