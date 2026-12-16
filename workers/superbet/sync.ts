@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { upsertProviderEventMapping } from "../shared/provider-event-mapping";
 import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
