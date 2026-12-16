@@ -155,3 +155,33 @@ $function$;
 REVOKE ALL ON FUNCTION public.cleanup_expired_predictions_for_pipeline() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.cleanup_expired_predictions_for_pipeline()
 TO predyktor_results_pipeline;
+
+-- The results pipeline reads all providers' event/market/odds and identity rows.
+-- It receives SELECT policies only; provider-specific write policies remain intact.
+DROP POLICY IF EXISTS results_pipeline_event_mapping_read ON public.tennis_event_provider_ids;
+CREATE POLICY results_pipeline_event_mapping_read ON public.tennis_event_provider_ids
+  FOR SELECT TO predyktor_results_pipeline USING (true);
+
+DROP POLICY IF EXISTS results_pipeline_markets_read ON public.tennis_event_markets;
+CREATE POLICY results_pipeline_markets_read ON public.tennis_event_markets
+  FOR SELECT TO predyktor_results_pipeline USING (true);
+
+DROP POLICY IF EXISTS results_pipeline_outcomes_read ON public.tennis_event_outcomes;
+CREATE POLICY results_pipeline_outcomes_read ON public.tennis_event_outcomes
+  FOR SELECT TO predyktor_results_pipeline USING (true);
+
+DROP POLICY IF EXISTS results_pipeline_first_odds_read ON public.tennis_event_odds_first_update;
+CREATE POLICY results_pipeline_first_odds_read ON public.tennis_event_odds_first_update
+  FOR SELECT TO predyktor_results_pipeline USING (true);
+
+DROP POLICY IF EXISTS results_pipeline_odds_history_read ON public.tennis_event_odds_history;
+CREATE POLICY results_pipeline_odds_history_read ON public.tennis_event_odds_history
+  FOR SELECT TO predyktor_results_pipeline USING (true);
+
+DROP POLICY IF EXISTS results_pipeline_player_aliases_read ON public.tennis_player_aliases;
+CREATE POLICY results_pipeline_player_aliases_read ON public.tennis_player_aliases
+  FOR SELECT TO predyktor_results_pipeline USING (true);
+
+DROP POLICY IF EXISTS results_pipeline_player_provider_ids_read ON public.tennis_player_provider_ids;
+CREATE POLICY results_pipeline_player_provider_ids_read ON public.tennis_player_provider_ids
+  FOR SELECT TO predyktor_results_pipeline USING (true);
