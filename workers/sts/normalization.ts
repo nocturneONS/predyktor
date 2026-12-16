@@ -136,6 +136,8 @@ export function parseStsMarkets(frame: unknown, eventId: string): StsMarket[] {
     for (const [marketId, rawMarket] of Object.entries(nestedMarkets)) {
       if (marketId === STS_OUTRIGHT_MARKET_ID) continue;
       const market = object(rawMarket);
+      const definition = object(definitions[marketId]);
+      const outcomeDefinitions = object(definition.o);
       const lines = object(market.l);
       for (const [lineId, rawLine] of Object.entries(lines)) {
         const line = object(rawLine);
@@ -143,9 +145,10 @@ export function parseStsMarkets(frame: unknown, eventId: string): StsMarket[] {
         const outcomes = Object.entries(rawOutcomes).map(([outcomeId, rawOutcome]) => {
           const outcome = object(rawOutcome);
           const odds = numericOdds(outcome.O);
+          const outcomeDefinition = object(outcomeDefinitions[outcomeId]);
           return {
             id: outcomeId,
-            name: text(outcome.n) || outcomeId,
+            name: text(first(outcome.n, outcomeDefinition.n, outcomeId)),
             odds,
             previousOdds: numericOdds(outcome.pO),
             status: odds === null ? "suspended" : "1",
@@ -156,7 +159,6 @@ export function parseStsMarkets(frame: unknown, eventId: string): StsMarket[] {
         const id = marketId + ":" + lineId;
         if (seen.has(id)) continue;
         seen.add(id);
-        const definition = object(definitions[marketId]);
         const name = text(first(line.n, market.n, definition.n, definition.name)) || "Market " + marketId;
         result.push({
           id,
