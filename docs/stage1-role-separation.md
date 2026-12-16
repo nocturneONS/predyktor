@@ -129,3 +129,19 @@ Three separate NOLOGIN/NOINHERIT role principals were created and validated on t
 Detailed table/column grants and test outcomes: `docs/pipeline-db-access-audit.md`.
 
 These migrations and roles are prepared for production but have not been applied there. ML GitHub Actions, results pipeline and snapshot Worker still use the existing owner-backed connection paths. Credential provisioning and end-to-end staging tests remain rollout gates.
+
+
+## User API legacy-route retirement and privilege boundary (2026-12-16)
+
+The `architecture-v2` Worker now retires the legacy user routes `/favorites`, `/saved-predictions`, `/coupons`, `/stats` and `/leaderboard`. A dedicated Vitest suite checks the supported methods and confirms that every retired route returns 404 without constructing a Neon client.
+
+A new idempotent migration, `migrations/20261216_user_api_least_privilege.sql`, defines the final ordinary User API grant boundary: profile/settings self-service, entitlement reads, published-tip/event/player display reads, and Like/Unlike reaction operations. It revokes access to retired favorites/coupons, legacy prediction and admin/review tables, canonical player writes, and the admin-only player identity helper functions. The surname normalization helper is explicitly revoked from PUBLIC/User API and granted to the separate Admin API role.
+
+On the isolated role-test branch:
+- the actual login principal `predyktor_user_api_login_test` exercised profile insert/upsert, settings insert/upsert/update and reads through its `predyktor_user_api_test` role; the synthetic transaction was rolled back and zero test rows remained;
+- legacy favorites, coupons and predictions reads were denied;
+- admin review reads and player alias/canonical player writes were denied;
+- both admin-only player identity helper functions were denied to User API;
+- the role retained profile/settings/entitlement/tip/event/player/reaction grants.
+
+The test branch currently has no published-tip rows, so a full Like/Unlike insert/delete cycle against a real tip row remains to be covered in staging once a controlled published test tip exists. No production User API grants were revoked. Production still has legacy grants until the new Worker and separate Admin API connection are deployed and verified.
