@@ -49,7 +49,7 @@ describe("guarded provider event mapping client", () => {
       playerIds: [null, undefined],
       scheduledAt: new Date("2026-12-16T10:00:00.000Z"),
       mappingMethod: "provider_fixture",
-    })).rejects.toThrow("provider_mapping_requires_event_provider_id_and_canonical_player_ids");
+    })).rejects.toThrow("provider_mapping_requires_event_provider_id_and_two_distinct_canonical_player_ids");
     expect(query).not.toHaveBeenCalled();
   });
 
