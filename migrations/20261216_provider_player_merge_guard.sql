@@ -48,5 +48,10 @@ $function$;
 REVOKE ALL ON FUNCTION public.merge_exact_name_player_duplicates_for_provider(uuid[], text) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.merge_exact_name_player_duplicates_for_provider(uuid[], text)
-TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest,
-   predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest;
+TO predyktor_sts_ingest, predyktor_efortuna_ingest;
+
+-- These two providers are the only deployed adapters that perform player
+-- identity resolution. Keep the read-only archive identity helper private to
+-- those roles (plus the existing User API grant).
+GRANT EXECUTE ON FUNCTION public.tennis_player_has_archive_identity(uuid)
+TO predyktor_sts_ingest, predyktor_efortuna_ingest;
