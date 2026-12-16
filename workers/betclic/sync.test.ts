@@ -43,7 +43,7 @@ describe("Betclic fixture persistence", () => {
         if (sql.startsWith("UPDATE tennis_events SET scheduled_at=GREATEST")) {
           return { rows: [], rowCount: 1 };
         }
-        if (sql.includes("INSERT INTO tennis_event_provider_ids")) {
+        if (sql.includes("public.upsert_provider_event_mapping")) {
           return { rows: [{ id: "provider-event-id" }], rowCount: 1 };
         }
         if (sql.includes("WITH input AS") && sql.includes("INSERT INTO tennis_event_markets")) {
@@ -76,7 +76,7 @@ describe("Betclic fixture persistence", () => {
       odds_changed: 0,
     });
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
-    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_event_provider_ids"))).toBe(true);
+    expect(calls.some(({ sql }) => sql.includes("public.upsert_provider_event_mapping"))).toBe(true);
     expect(calls.some(({ sql, values }) =>
       sql.includes("INSERT INTO tennis_event_markets") && values[1] === "[]"
     )).toBe(true);
@@ -109,7 +109,7 @@ describe("Betclic fixture persistence", () => {
           return { rows: [], rowCount: 0 };
         }
         if (sql.startsWith("UPDATE tennis_events SET scheduled_at=GREATEST")) return { rows: [], rowCount: 1 };
-        if (sql.includes("INSERT INTO tennis_event_provider_ids")) return { rows: [{ id: "provider-event-id" }], rowCount: 1 };
+        if (sql.includes("public.upsert_provider_event_mapping")) return { rows: [{ id: "provider-event-id" }], rowCount: 1 };
         if (sql.includes("WITH input AS") && sql.includes("INSERT INTO tennis_event_markets")) return { rows: [], rowCount: 0 };
         return { rows: [], rowCount: 0 };
       }),
@@ -168,7 +168,7 @@ describe("Betclic fixture persistence", () => {
           return { rows: [], rowCount: 0 };
         }
         if (sql.startsWith("UPDATE tennis_events SET scheduled_at=GREATEST")) return { rows: [], rowCount: 1 };
-        if (sql.includes("INSERT INTO tennis_event_provider_ids")) return { rows: [{ id: "provider-event-id" }], rowCount: 1 };
+        if (sql.includes("public.upsert_provider_event_mapping")) return { rows: [{ id: "provider-event-id" }], rowCount: 1 };
         if (sql.includes("INSERT INTO tennis_event_markets")) {
           savedMarkets = JSON.parse(String(values[1]));
           return {
