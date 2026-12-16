@@ -53,11 +53,11 @@ BEGIN
 
   IF p_event_id IS NULL OR NULLIF(trim(p_provider_event_id), '') IS NULL
      OR p_scheduled_at IS NULL OR p_player_ids IS NULL
-     OR cardinality(p_player_ids) < 1 OR cardinality(p_player_ids) > 2
+     OR cardinality(p_player_ids) <> 2
      OR p_mapping IS NULL OR jsonb_typeof(p_mapping) <> 'object' THEN
     RAISE EXCEPTION 'provider_mapping_invalid_input' USING ERRCODE = '22023';
   END IF;
-  IF cardinality(p_player_ids) = 2 AND p_player_ids[1] = p_player_ids[2] THEN
+  IF p_player_ids[1] = p_player_ids[2] THEN
     RAISE EXCEPTION 'provider_mapping_duplicate_player_ids' USING ERRCODE = '22023';
   END IF;
 
@@ -100,15 +100,11 @@ BEGIN
     RAISE EXCEPTION 'provider_mapping_event_date_mismatch' USING ERRCODE = '23514';
   END IF;
 
-  IF cardinality(p_player_ids) = 2 THEN
-    IF NOT (
-      (v_event_a = p_player_ids[1] AND v_event_b = p_player_ids[2]) OR
-      (v_event_a = p_player_ids[2] AND v_event_b = p_player_ids[1])
-    ) THEN
-      RAISE EXCEPTION 'provider_mapping_player_pair_mismatch' USING ERRCODE = '42501';
-    END IF;
-  ELSIF NOT (v_event_a = p_player_ids[1] OR v_event_b = p_player_ids[1]) THEN
-    RAISE EXCEPTION 'provider_mapping_known_player_mismatch' USING ERRCODE = '42501';
+  IF NOT (
+    (v_event_a = p_player_ids[1] AND v_event_b = p_player_ids[2]) OR
+    (v_event_a = p_player_ids[2] AND v_event_b = p_player_ids[1])
+  ) THEN
+    RAISE EXCEPTION 'provider_mapping_player_pair_mismatch' USING ERRCODE = '42501';
   END IF;
 
   IF EXISTS (
