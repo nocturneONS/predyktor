@@ -37,7 +37,7 @@ Wszystkie poniższe wpisy są **kandydatami**, nie zatwierdzonymi aliasami. Potw
 |---|---|---|---|---|
 | Betclic | `match_winner` | Zwycięzca meczu | MATCH_WINNER | kandydat |
 | Betfan | `6` | Zwycięzca; nazwy zawodników | MATCH_WINNER | kandydat |
-| eFortuna | `ufo:mtyp:0x-01` | Zwycięzca meczu (krecz=zwrot) | MATCH_WINNER + settlement profile `RETIREMENT_REFUND` | kandydat |
+| eFortuna | `ufo:mtyp:0x-01` | Zwycięzca meczu (krecz=zwrot) | MATCH_WINNER + source settlement profile `RETIREMENT_REFUND` | kandydat |
 | LVBet | `4162` | match winner | MATCH_WINNER | kandydat |
 | STS | `259` | Zwycięzca meczu; line_id `1` | MATCH_WINNER | kandydat |
 | Superbet | `521` | Zwycięzca; preselected outcomes | MATCH_WINNER | kandydat |
@@ -63,7 +63,7 @@ eFortuna `ufo:mtyp:0x-3t` jest wykluczona, zgodnie z decyzją product ownera.
 | Betclic | `total_sets_exact` | Liczba setów | EXACT_COUNT: 2 lub 3 | kandydat |
 | Betfan | `174` | Liczba setów | O/U; 2.5, 3.5, 4.5 w staging | kandydat |
 | LVBet | `5292` | Mecz - Suma setów | O/U 2.5 w staging | kandydat |
-| eFortuna | `ufo:mtyp:0x-0a` | Dokładna liczba setów (krecz=zwrot) | EXACT_COUNT: 2 lub 3 | kandydat |
+| eFortuna | `ufo:mtyp:0x-0a` | Dokładna liczba setów (krecz=zwrot) | EXACT_COUNT: 2 → Under 2.5; 3 → Over 2.5 (BO3) | kandydat |
 | STS | `479` | Liczba setów | O/U; `+` / `-` | kandydat |
 | Superbet | `2392` | Liczba setów | O/U 2.5 | kandydat |
 | Superbet | `237050` | Dokładna liczba setów | EXACT_COUNT: dokładnie 2 / dokładnie 3 | kandydat |
@@ -143,6 +143,7 @@ Nie mapować do pięciu rodzin:
 - LVBet `16165` — sumy gemów konkretnego zawodnika.
 - LVBet `3500` — suma gemów pierwszego seta.
 - eFortuna `ufo:mtyp:0x-3t` — wykluczony warunkowy rynek zwycięzcy.
+- eFortuna help article mentions a distinct `ZWYCIĘZCA SPOTKANIA (KRECZ=BRAK ZWROTU)` contract; source ID not yet found in live sample, do not merge with `0x-01`.
 - eFortuna `ufo:mtyp:0x-0b` — parzysta/nieparzysta suma gemów, nie O/U.
 - STS `293` — zwycięzca pierwszego seta, nie zwycięzca meczu.
 - STS `282` — `24` = nieparzysta, `25` = parzysta; odd/even total-games parity, excluded.
