@@ -200,3 +200,14 @@ Cloudflare's deployed `predyktor-user-api-staging` settings show `SUPABASE_URL` 
 Backend PR `predyktor#237` was merged as `446c6a69f8a72b388af99b133e1aff523f18924e`. The staging deployment workflow now validates and deploys the current `architecture-v2` frontend rather than stale pinned frontend commits. CI passed. The workflow remains explicitly gated by manual `workflow_dispatch` input `deploy_staging=true`; no deployment was triggered as part of this change.
 
 Live authenticated admin-panel verification remains pending. The Auth user and admin profile exist, but no password or access token was available to perform the sign-in and end-to-end write test. Production Auth, production Worker, production database and production frontend remain unchanged.
+
+
+### Staging Auth and Pages deployment verification update (2026-12-16, 22:xx UTC)
+
+- The dedicated staging Supabase project has one confirmed Auth user and `last_sign_in_at` is populated. The matching isolated Neon profile has `role=admin`, `status=active`. This is evidence of an Auth sign-in at some point, but not proof that the current Pages admin console completed its login flow or that an admin API write succeeded.
+- The staging admin Auth isolation change is merged in `predyktor-www` as `7b8e1d29f3643003e3ef3412452249e0a215b16a`. The current frontend tests pass and the production Auth project reference is prohibited by the test.
+- The staging workflow's frontend checkout was corrected to use the current `architecture-v2` branch (backend PR `#237`, merge `446c6a69f8a72b388af99b133e1aff523f18924e`). Its CI validation passed. The run was triggered by a pull request, so the deploy job was correctly skipped; no Pages or Worker deployment occurred from that run.
+- Cloudflare read-only inspection confirms Pages project `predyktor-admin-staging` is configured with production branch `main`. Its latest successful preview deployment is still associated with old frontend commit `879cb37a2c600624111a3d31af68b01fc65c28be`, not the merged Auth-isolation commit. A fresh staging deployment remains pending.
+- Cloudflare Worker settings show the staging Worker is configured for the dedicated Supabase staging URL, `STAGING_DATABASE_ISOLATED=true`, and the intended staging Pages origin. Both Neon secret bindings are present. Secret values were not exposed or read.
+
+Next gate: explicitly trigger the staging workflow with `deploy_staging=true`, verify the resulting Pages deployment is built from `architecture-v2`, then perform a live admin sign-in and a controlled, reversible write/read test against the isolated Neon branch. Production remains unchanged.
