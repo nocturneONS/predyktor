@@ -62,6 +62,16 @@ BEGIN
     RAISE EXCEPTION 'provider_event_mapping_exists_use_existing' USING ERRCODE = '23505';
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM public.tennis_events e
+     WHERE ((e.player_a_id = p_player_a_id AND e.player_b_id = p_player_b_id)
+         OR (e.player_a_id = p_player_b_id AND e.player_b_id = p_player_a_id))
+       AND (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date =
+           (p_scheduled_at AT TIME ZONE 'Europe/Warsaw')::date
+  ) THEN
+    RAISE EXCEPTION 'canonical_event_duplicate_requires_resolver' USING ERRCODE = '23505';
+  END IF;
+
   INSERT INTO public.tennis_events
     (player_a_id, player_b_id, scheduled_at, tournament_name, competition_label, status, metadata)
   VALUES
