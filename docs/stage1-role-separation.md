@@ -187,3 +187,16 @@ The SQL lookup migration was applied only to the isolated staging branch `br-gre
 Frontend PR `nocturneONS/predyktor-www#146` adds a VM-backed regression test that executes the actual archive-candidate click handler in both the main and staging admin consoles with a mocked API. It verifies the POST route and full provenance payload (`archive_player_id`, name, source, season, source file and occurrences), review-list refresh on success, and button restoration/error display on failure. Dashboard syntax and clean frontend validation passed.
 
 This is an automated UI request-contract test, not a live authenticated write to the staging database. The live UI write remains pending until the dedicated staging admin Auth user and URL/redirect configuration are ready.
+
+
+## Staging Auth isolation correction and deployment workflow (2026-12-16)
+
+Frontend PR `predyktor-www#147` was merged as `7b8e1d29f3643003e3ef3412452249e0a215b16a`. The staging admin console now uses the dedicated Supabase project `predyktor-auth-staging` (`ywuhdfisrrhpepxweggt`) and its publishable key; a regression test explicitly rejects the production Auth project reference. Frontend validation and syntax checks passed.
+
+Read-only verification of the dedicated Supabase project showed it is `ACTIVE_HEALTHY`, with one confirmed Auth user. The isolated Neon staging branch `user-api-staging-isolated-2026-12-16` contains the matching Auth user profile with `role=admin` and `status=active`. No email address or credential is recorded in this audit note.
+
+Cloudflare's deployed `predyktor-user-api-staging` settings show `SUPABASE_URL` points to the dedicated staging Auth project, `STAGING_DATABASE_ISOLATED=true`, and the allowed origin is `https://staging.predyktor-admin-staging.pages.dev`. Both `NEON_DATABASE_URL` and `NEON_ADMIN_DATABASE_URL` secret bindings exist. Secret values are intentionally not retrieved; therefore their exact target branch still requires a successful authenticated runtime request or a safe out-of-band verification.
+
+Backend PR `predyktor#237` was merged as `446c6a69f8a72b388af99b133e1aff523f18924e`. The staging deployment workflow now validates and deploys the current `architecture-v2` frontend rather than stale pinned frontend commits. CI passed. The workflow remains explicitly gated by manual `workflow_dispatch` input `deploy_staging=true`; no deployment was triggered as part of this change.
+
+Live authenticated admin-panel verification remains pending. The Auth user and admin profile exist, but no password or access token was available to perform the sign-in and end-to-end write test. Production Auth, production Worker, production database and production frontend remain unchanged.
