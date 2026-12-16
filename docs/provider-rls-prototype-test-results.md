@@ -47,6 +47,7 @@ All six provider roles were tested through the shared test login with `SET LOCAL
 - Temporary User API compatibility: after adding SELECT-only RLS policies for `predyktor_user_api`, its review and review-history counts matched the existing full read surface; provider roles remained restricted to their own review rows.
 - Direct event-mapping INSERT/UPDATE: denied for all six; `tennis_event_provider_ids` is SELECT-only.
 - Guarded mapping upsert: passed for all six on valid player-pair/date fixtures; wrong player-pair mapping was rejected for all six.
+- Mapping method compatibility: after the migration guard was aligned with the shared resolver's supported method list, `provider_id` mapping upsert passed independently under all six provider roles. Each call used that provider's own existing event mapping and was rolled back.
 - Guarded mapping re-home: LVBet and eFortuna passed a valid same-player-pair/same-Warsaw-day re-home from a provider-exclusive source event to a shared target; writes were rolled back.
 - Cross-provider event-mapping INSERT: rejected for all six.
 - Cross-provider event-mapping UPDATE: zero rows affected for all six.
