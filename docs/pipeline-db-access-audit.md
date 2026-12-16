@@ -109,3 +109,7 @@ Isolated role test:
 3. No ML, results or snapshot Worker/Actions secret has been changed.
 4. Production Worker and GitHub Actions credentials still use the existing owner-backed connection paths.
 5. Provision separate role credentials and bindings only through an approved secure path, then run end-to-end staging workflows before production cutover.
+
+## Credential activation model
+
+The three pipeline role principals remain NOLOGIN until credentials are provisioned. The current guarded-function and RLS role checks expect the Worker/Action to authenticate as the exact role name (for example `predyktor_results_pipeline`), not as an unrelated login role that merely inherits membership. When the secure credential path is ready, enable LOGIN and set the secret on the exact role principal; do not introduce a separate member-login role without updating and retesting the role checks.
