@@ -194,3 +194,27 @@ Verified in staging:
 - Existing provider market rows and odds history remain unchanged by the migration.
 
 The schema is a staging-only foundation. No provider ingestion code consumes it yet; no role grants have been broadened; no production resource was changed. Before aliases are approved, finish source-contract and settlement review, then add ingestion/read-path mapping and tests.
+
+
+## 10. Pending alias intake — 2026-12-16
+
+Seeded a first-pass **pending-only** discovery queue in isolated staging from the current source rows. The insert did not assign any canonical market IDs and did not update existing market/outcome/odds rows.
+
+| Provider | Pending aliases |
+|---|---:|
+| Betclic | 508 |
+| Betfan (shared + separate catalogue) | 1,388 |
+| eFortuna | 2 |
+| LVBet | 9 |
+| STS | 1 |
+| Superbet | 3 |
+| **Total** | **1,911** |
+
+Post-insert verification:
+- Every inserted alias has `mapping_status='pending'`.
+- Every alias has a source market type ID.
+- Zero aliases have `canonical_market_id` assigned.
+- The queue retains provider type IDs, source codes where present, raw labels, source kind, contract-level specifier signature and observed line/argument examples in evidence.
+- The 508 Betclic and 1,388 BETFAN aliases include player-specific/dynamic labels; they must be consolidated into semantic templates only after adapter/source-code review, not by naive text matching.
+
+This is an inventory queue, not a production mapping. No alias is approved, no odds are cross-provider joined by these records, and no production data or infrastructure was touched.
