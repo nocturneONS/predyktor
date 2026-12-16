@@ -206,13 +206,13 @@ Read-only staging preview exposed these whole-match families:
 
 STS negative controls:
 - `262`: match game handicap.
-- `282`: source label “Suma gemów” with outcomes `24` / `25`; meaning is unresolved. Do not map it as O/U or parity until the source definition is decoded.
+- `282`: source definition explicitly maps outcome `24` → `nieparzysta` and `25` → `parzysta`. This is total-games parity, not an O/U total-gems market; exclude it.
 - `293`: first-set winner (not match winner).
 - `292`: first-set / match-winner combination.
 - `296`, `299`, `300`, `302`: first-set game handicap, total games, parity and exact score.
 - `271` / `274`: player game totals.
 
-The source uses participant-side labels `1` and `2` for set handicap. Resolve them against the provider event's home/away participants, then map those participants to canonical event sides A/B. Do not use outcome array order. Some preview market instances were incomplete (only one selection returned); reject incomplete two-sided markets rather than manufacturing the missing side. The same fail-closed rule applies to winner markets when only one participant selection is present.
+The source uses participant-side labels `1` and `2` for set handicap. In live event `f3939059`, market `265` returned `1 (+1.5)` / `2 (-1.5)` and the opposite line `1 (-1.5)` / `2 (+1.5)`. Resolve `1`/`2` against the provider event's home/away participants, then map those participants to canonical event sides A/B. Do not use outcome array order. Some preview market instances were incomplete (only one selection returned); reject incomplete two-sided markets rather than manufacturing the missing side. The same fail-closed rule applies to winner markets when only one participant selection is present.
 
 ### Superbet
 
@@ -280,4 +280,14 @@ A dedicated, read-only STS diagnostic Worker (no Hyperdrive/database binding, `W
 | `1160` | `0:2` | `0:2` |
 
 This is direct source-definition evidence, not inference from odds or array order. The parser now reads `definition.o[outcomeId].n` when the price frame omits `outcome.n`, while retaining the original source selection ID and falling back to the ID only when no definition label exists.
+
+
+
+## 12. STS total-games and set-handicap source semantics — 2026-12-16
+
+The raw definitions for live STS event `f3939059` confirm:
+- Market `479` (`Liczba setów`) is an Over/Under total-sets market. The live line is `2.5`; source selections are `+2.5` and `-2.5`, so normalize `+` to `OVER` and `-` to `UNDER`. The numeric line is supplied by `line.SP.St`.
+- Market `265` (`Sety - handicap`) is whole-match set handicap. Its outcomes are participant-indexed (`1`, `2`) and carry signed handicap values, e.g. `1 (+1.5)` / `2 (-1.5)`. Map participant index to the event's home/away identity; never rely on selection order.
+- Market `282` (`Suma gemów`) is **not** total-games O/U: its definition maps `24` to `nieparzysta` and `25` to `parzysta`. Exclude as odd/even total-games parity.
+- No separate STS exact-count total-sets market was observed in the inspected live fixtures; market `479` is O/U. Keep searching future samples, but do not assume the provider offers exact-count sets.
 
