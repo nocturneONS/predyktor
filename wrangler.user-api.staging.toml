@@ -7,4 +7,4 @@ workers_dev = true
 SUPABASE_URL = "https://ywuhdfisrrhpepxweggt.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_VxEjohQTnw8cHcDZ8YS4HA_uPHAnp_k"
 ALLOWED_ORIGINS = "https://staging.predyktor-admin-staging.pages.dev"
-STAGING_DATABASE_ISOLATED = "false"
+STAGING_DATABASE_ISOLATED = "true"
