@@ -258,11 +258,14 @@ export async function resolveCanonicalEventByParticipantNames(
         "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
         ["canonical-event-external-id-target", targetEventId],
       );
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+        ["provider-event-mapping", `${input.provider}:${input.providerEventId}`],
+      );
       const linked = await client.query(
         `SELECT ep.event_id,ep.mapping_method
            FROM tennis_event_provider_ids ep
-          WHERE ep.provider=$1 AND ep.provider_event_id=$2
-          FOR UPDATE`,
+          WHERE ep.provider=$1 AND ep.provider_event_id=$2`,
         [input.provider, input.providerEventId],
       );
       if (linked.rowCount && linked.rows[0].mapping_method === "admin_manual_identity_review"
