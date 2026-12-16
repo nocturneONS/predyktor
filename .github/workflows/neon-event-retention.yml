@@ -1,8 +1,8 @@
 name: Neon event retention
 
+# Scheduled deletion is intentionally paused until the retention dependency audit
+# and an explicit retention policy are approved. Manual dispatch remains available.
 on:
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
