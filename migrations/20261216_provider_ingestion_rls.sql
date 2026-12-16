@@ -30,7 +30,7 @@ GRANT SELECT, INSERT, DELETE ON public.tennis_player_aliases TO predyktor_sts_in
 GRANT SELECT, INSERT, UPDATE ON public.tennis_player_provider_ids, public.tennis_player_identity_review TO predyktor_sts_ingest, predyktor_efortuna_ingest;
 
 
-GRANT USAGE ON SEQUENCE public.tennis_event_markets_id_seq, public.tennis_event_outcomes_id_seq, public.tennis_event_odds_history_id_seq, public.admin_event_match_review_history_id_seq TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest;
+GRANT USAGE ON SEQUENCE public.tennis_event_markets_id_seq, public.tennis_event_outcomes_id_seq, public.tennis_event_odds_history_id_seq, public.admin_event_match_reviews_id_seq, public.admin_event_match_review_history_id_seq TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest;
 
 GRANT USAGE ON SEQUENCE public.tennis_player_aliases_id_seq, public.tennis_player_provider_ids_id_seq, public.tennis_player_identity_review_id_seq TO predyktor_sts_ingest, predyktor_efortuna_ingest;
 
