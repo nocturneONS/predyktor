@@ -111,3 +111,8 @@ The production Admin API Worker has not yet been deployed with `NEON_ADMIN_DATAB
 - The available credential-transfer path refused to move a Neon connection string into the Cloudflare Worker secret. Do not encode, obfuscate or otherwise bypass that protection. Use a supported Cloudflare secret-entry flow or have an authorized operator provision the secret directly in the Cloudflare dashboard without posting it in chat.
 - The connected Supabase integration exposes project/database operations but not the Auth URL Configuration controls needed to update Site URL and redirect allowlist. Configure these in the Supabase dashboard for the staging project.
 - Staging Worker remains locked until the isolated Neon secret is independently verified.
+
+
+### Provider mapping compatibility follow-up (2026-12-16)
+
+A migration-guard mismatch was found: the shared resolver emits `provider_id` as a valid mapping method, but the SQL allowlist did not include it. The guard migration was corrected to accept that method without relaxing the provider-role or player-pair/date checks. On the isolated role-test branch, `provider_id` mapping upsert passed separately under STS, Betfan, eFortuna, LVBet, Superbet and Betclic test roles. All six operations used each role's own existing mapping and were rolled back. Details are recorded in `docs/provider-rls-prototype-test-results.md` and `docs/provider-worker-db-access-audit.md`.
