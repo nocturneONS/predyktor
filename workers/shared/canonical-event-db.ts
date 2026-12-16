@@ -279,13 +279,6 @@ export async function resolveCanonicalEventByParticipantNames(
           await recordExternalIdUnresolved("shared_external_id_provider_mapping_collision", [targetEventId, String(linked.rows[0].event_id)]);
           return null;
         }
-        // Move only the provider mapping row: its markets and odds remain attached.
-        await client.query(
-          `UPDATE tennis_event_provider_ids
-              SET event_id=$1,mapping_method='external_event_id',confidence=1.0,is_verified=true
-            WHERE provider=$2 AND provider_event_id=$3`,
-          [targetEventId, input.provider, input.providerEventId],
-        );
       }
       await client.query(
         `UPDATE admin_event_match_reviews
@@ -481,10 +474,6 @@ export async function resolveCanonicalEventByParticipantNames(
       if (collision.rowCount) {
         throw new Error("canonical_event_name_context_provider_collision: target already has another event from this provider");
       }
-      await client.query(
-        "UPDATE tennis_event_provider_ids SET event_id=$1,mapping_method='two_player_names_context_relinked',confidence=0.9 WHERE provider=$2 AND provider_event_id=$3",
-        [targetEventId, input.provider, input.providerEventId],
-      );
       method = "two_player_names_context_relinked";
     }
   }
@@ -589,12 +578,6 @@ export async function resolveCanonicalEventByExternalId(
       [eventId, input.provider, input.providerEventId],
     );
     if (collision.rowCount) throw new Error("canonical_event_external_id_provider_collision: target already has another event from this provider");
-    await client.query(
-      `UPDATE tennis_event_provider_ids
-          SET event_id=$1,mapping_method='external_event_id',confidence=1.0,is_verified=true
-        WHERE provider=$2 AND provider_event_id=$3`,
-      [eventId, input.provider, input.providerEventId],
-    );
   }
   return { eventId, playerIds: [playerA, playerB], method: "external_event_id" };
 }
@@ -780,10 +763,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
         if (collision.rowCount) {
           throw new Error("canonical_event_extended_time_provider_collision: target event already has another event from this provider");
         }
-        await client.query(
-          "UPDATE tennis_event_provider_ids SET event_id=$1,mapping_method='two_player_pair_extended_time_relinked',confidence=0.9 WHERE provider=$2 AND provider_event_id=$3",
-          [targetEventId, input.provider, input.providerEventId],
-        );
         return { eventId: targetEventId, method: "two_player_pair_extended_time_relinked" };
       }
     }
