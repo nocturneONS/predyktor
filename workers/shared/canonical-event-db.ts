@@ -781,10 +781,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
           throw new Error("canonical_event_extended_time_provider_collision: target event already has another event from this provider");
         }
         await client.query(
-          "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz,$3::timestamptz),updated_at=now() WHERE id=$1",
-          [targetEventId, input.scheduledAt, row.scheduled_at],
-        );
-        await client.query(
           "UPDATE tennis_event_provider_ids SET event_id=$1,mapping_method='two_player_pair_extended_time_relinked',confidence=0.9 WHERE provider=$2 AND provider_event_id=$3",
           [targetEventId, input.provider, input.providerEventId],
         );
@@ -851,10 +847,9 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
   if (input.allowCreate === false) throw new Error("canonical_event_not_found: creation disabled for this provider");
 
   const created = await client.query(
-    `INSERT INTO tennis_events(player_a_id,player_b_id,scheduled_at,tournament_name,competition_label,status,metadata)
-     VALUES($1,$2,$3,$4,$5,'scheduled',$6::jsonb) RETURNING id`,
+    `SELECT public.create_provider_canonical_event($1,$2,$3,$4,$5,$6,$7::jsonb) AS id`,
     [playerA, playerB, input.scheduledAt, input.tournamentName, input.competitionLabel,
-      JSON.stringify({ ...(input.sourcePayload ?? {}), canonical_event_created_by: input.provider, provider_event_id: input.providerEventId })],
+      input.providerEventId, JSON.stringify(input.sourcePayload ?? {})],
   );
   return { eventId: String(created.rows[0].id), method: "created" };
 }
