@@ -53,10 +53,8 @@ GRANT USAGE ON SEQUENCE
 TO predyktor_admin_api;
 
 GRANT EXECUTE ON FUNCTION
-  public.admin_merge_player_archive_scope_collision(text, uuid),
   public.admin_merge_player_into_archive_owner(uuid, text, uuid),
   public.admin_merge_tennis_events(uuid, uuid, uuid),
-  public.admin_merge_tennis_events_by_identity(uuid, uuid, uuid),
   public.admin_resolve_event_match_review(bigint, uuid, uuid, text, text, uuid, text),
   public.admin_update_event_match_review(bigint, text, text, text, uuid, text),
   public.tennis_player_has_archive_identity(uuid),
