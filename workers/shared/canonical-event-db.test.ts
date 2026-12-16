@@ -283,7 +283,7 @@ describe("canonical event database resolver", () => {
       playerIds: ["carboni-id", "sahtali-id"],
       method: "two_player_names_context_relinked",
     });
-    expect(calls.some(call => call.sql.startsWith("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(true);
+    expect(calls.some(call => call.sql.startsWith("UPDATE tennis_event_provider_ids SET event_id=$1"))).toBe(false);
   });
 
   it("fails closed when multiple same-day events match, even if their start times differ", async () => {
@@ -356,7 +356,6 @@ describe("canonical event database resolver", () => {
       }
       if (sql.startsWith("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3")) return { rows: [], rowCount: 0 };
       if (sql.startsWith("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1")) return { rows: [], rowCount: 0 };
-      if (sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1")) return { rows: [], rowCount: 1 };
       if (sql.includes("FROM tennis_events e") && sql.includes("EXISTS(SELECT 1 FROM tennis_event_provider_ids other")) {
         return { rows: [{
           id: "event-shared",
@@ -366,7 +365,6 @@ describe("canonical event database resolver", () => {
         }], rowCount: 1 };
       }
       if (sql.includes("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1")) return { rows: [], rowCount: 0 };
-      if (sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1")) return { rows: [], rowCount: 1 };
       throw new Error("Unexpected SQL: " + sql);
     });
     const result = await resolveOrCreateCanonicalEvent(client, {
@@ -376,7 +374,7 @@ describe("canonical event database resolver", () => {
       competitionLabel: "CHALLENGER",
     });
     expect(result).toEqual({ eventId: "event-shared", method: "two_player_pair_extended_time_relinked" });
-    expect(calls.some(({ sql }) => sql.includes("mapping_method='two_player_pair_extended_time_relinked'") && sql.includes("confidence=0.9"))).toBe(true);
+    expect(calls.some(({ sql }) => sql.includes("mapping_method='two_player_pair_extended_time_relinked'") && sql.includes("confidence=0.9"))).toBe(false);
   });
 
   it("keeps an existing mapping when its event is already shared with other providers", async () => {
@@ -415,7 +413,6 @@ describe("canonical event database resolver", () => {
         }], rowCount: 1 };
       }
       if (sql.startsWith("SELECT 1 FROM tennis_event_provider_ids WHERE event_id=$1 AND provider=$2 AND provider_event_id<>$3")) return { rows: [], rowCount: 0 };
-      if (sql.includes("UPDATE tennis_event_provider_ids SET event_id=$1")) return { rows: [], rowCount: 1 };
       if (sql.includes("FROM tennis_events e") && sql.includes("EXISTS(SELECT 1 FROM tennis_event_provider_ids other")) {
         return { rows: [
           { id: "event-shared-1", scheduled_at: new Date("2026-12-06T10:00:00.000Z"), tournament_name: "Soma Bay Challenger", competition_label: "CHALLENGER" },
@@ -763,7 +760,6 @@ describe("canonical event database resolver", () => {
         return { rows: [{ event_id: "event-duplicate", mapping_method: "external_event_id" }], rowCount: 1 };
       }
       if (sql.includes("SELECT 1 FROM tennis_event_provider_ids")) return { rows: [], rowCount: 0 };
-      if (sql.includes("UPDATE tennis_event_provider_ids")) return { rows: [], rowCount: 1 };
       throw new Error("Unexpected SQL: " + sql);
     });
     const result = await resolveCanonicalEventByExternalId(client, {
@@ -774,7 +770,7 @@ describe("canonical event database resolver", () => {
       playerIds: ["player-a", "player-b"],
     });
     expect(result?.eventId).toBe("event-canonical");
-    expect(calls.some(({ sql }) => sql.includes("mapping_method='external_event_id'"))).toBe(true);
+    expect(calls.some(({ sql }) => sql.includes("mapping_method='external_event_id'"))).toBe(false);
   });
 
   it("fails closed when an external event ID matches multiple canonical events", async () => {
