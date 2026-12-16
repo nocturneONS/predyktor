@@ -6,6 +6,7 @@ import { resolveTipEntitlements } from "./tip-entitlements";
 
 interface Env {
   NEON_DATABASE_URL?: string;
+  NEON_ADMIN_DATABASE_URL?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   ALLOWED_ORIGINS?: string;
@@ -217,7 +218,13 @@ export default {
       const profile = await loadProfile(user, env);
       failureStage = "route";
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
-      const sql = neon(env.NEON_DATABASE_URL!);
+      if (isAdminRoute && profile.role !== "admin") {
+        return errorResponse(request, env, 403, "admin_required", "Administrator access required");
+      }
+      if (isAdminRoute && !env.NEON_ADMIN_DATABASE_URL) {
+        return errorResponse(request, env, 503, "admin_database_not_configured", "Administrator database connection is not configured");
+      }
+      const sql = neon(isAdminRoute ? env.NEON_ADMIN_DATABASE_URL! : env.NEON_DATABASE_URL!);
 
       if (url.pathname === "/tips" && request.method === "GET") {
         const entitlementRows = await sql`
@@ -332,10 +339,6 @@ export default {
           ON CONFLICT (tip_id,auth_user_id) DO NOTHING
         `;
         return json(request, env, { tip_id: tipId, liked: true });
-      }
-
-      if (isAdminRoute && profile.role !== "admin") {
-        return errorResponse(request, env, 403, "admin_required", "Administrator access required");
       }
 
       if (url.pathname === "/admin/tips/predictions" && request.method === "GET") {
