@@ -18,29 +18,36 @@ Exclude all first-set/period-specific markets, game handicaps, player props, pla
 
 For eFortuna, explicitly exclude source type `ufo:mtyp:0x-3t`. Do not create a provider alias, canonical market, or settlement profile for it.
 
-## 2. Important distinction: exact number of sets vs Over/Under
+## 2. Exact number of sets and its Over/Under equivalents
 
-Some bookmakers publish an exact-count market (outcomes such as `2`, `3`, `4`, `5`) instead of an Over/Under market. Preserve this as a source market variant with a canonical selection such as `EXACTLY_N_SETS` and numeric value N. Do not blindly rewrite the selection as Over or Under.
+The user explicitly requires exact-count offers to participate in the common total-sets model even when a bookmaker does not offer Over/Under. Examples:
+- In BO3, exactly 3 sets corresponds to Over 2.5; exactly 2 sets corresponds to Under 2.5.
+- In BO5, exactly 4 sets corresponds to Over 3.5, Under 4.5 and Under 5.5; exactly 3 sets corresponds to Under 3.5, Under 4.5 and Under 5.5; exactly 5 sets corresponds to Over 3.5, Over 4.5 and Under 5.5.
 
-The exact-count selection must remain its own source contract. Separately, when a match result is known, calculate how that result settles every O/U line. This is a result-to-line settlement matrix, not a claim that the exact-count bet and one O/U bet have identical odds or winning-event sets.
+The source contract must nevertheless be preserved as `EXACT_COUNT` with integer `N`. Do not rewrite the provider's exact-count price as an O/U price or invent an O/U line that the bookmaker did not offer. Instead, normalize its selection into a deterministic set of equivalent result predicates for comparison and settlement.
 
-| Match format | Actual sets played | O/U lines won by that result |
+### Result-predicate matrix
+
+| Format | Exact count | Equivalent O/U predicates |
 |---|---:|---|
 | BO3 | 2 | Under 2.5 |
 | BO3 | 3 | Over 2.5 |
-| BO5 | 3 | Under 3.5, Under 4.5, Under 5.5 |
-| BO5 | 4 | Over 3.5, Under 4.5, Under 5.5 |
-| BO5 | 5 | Over 3.5, Over 4.5, Under 5.5 |
+| BO5 | 3 | Under 3.5; Under 4.5; Under 5.5 |
+| BO5 | 4 | Over 3.5; Under 4.5; Under 5.5 |
+| BO5 | 5 | Over 3.5; Over 4.5; Under 5.5 |
 
-The number of possible sets depends on match format. A BO5 exact-count outcome of 4 sets is not interchangeable with Over 3.5 or Under 4.5: those O/U selections also win on other completed match lengths. Preserve exact-count and O/U contracts separately, while allowing the result-settlement engine to evaluate each O/U line from the actual completed set count.
+This is a mapping of the *winning match-result set*, not a claim that the source exact-count contract and each O/U contract have interchangeable prices or settlement rules. In particular, retirement/abandonment can affect settlement differently; keep settlement profile separate and only compare contracts with compatible settlement treatment.
 
-Recommended data model:
-- Keep `MATCH_TOTAL_SETS` as the family.
-- Preserve the contract variant: `OVER_UNDER` (line + OVER/UNDER) versus `EXACT_COUNT` (EXACTLY_N).
-- Store match format / maximum possible sets.
-- Build a deterministic outcome-compatibility function for comparing settlement sets; only mark two selections as equivalent when their winning outcome sets are exactly equal. Similar or overlapping events must not be joined as if they were identical bets.
+### Recommended representation
 
-This distinction is essential before using exact-count offers in cross-bookmaker odds comparison, Value, or Dropping Odds.
+- Canonical family: `MATCH_TOTAL_SETS`.
+- Contract variant: `OVER_UNDER` or `EXACT_COUNT`.
+- O/U selection: `OVER` / `UNDER` plus numeric line.
+- Exact-count selection: `EXACTLY_N_SETS` plus integer `N`.
+- Match format: `BO3` / `BO5` (or a validated maximum-set count).
+- Derived result predicates: a normalized list of `{ relation: OVER|UNDER, line: decimal }` generated from exact count + match format.
+
+For cross-bookmaker matching, compare the derived winning-result predicates and settlement profile, but retain original contract variant, source line and provider selection ID. An exact-count price must never be shown or stored as if it were the bookmaker's O/U price.
 
 ## 3. Newly confirmed provider/source evidence from isolated staging
 
