@@ -482,10 +482,6 @@ export async function resolveCanonicalEventByParticipantNames(
         throw new Error("canonical_event_name_context_provider_collision: target already has another event from this provider");
       }
       await client.query(
-        "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz,$3::timestamptz),updated_at=now() WHERE id=$1",
-        [targetEventId, input.scheduledAt, current.scheduled_at],
-      );
-      await client.query(
         "UPDATE tennis_event_provider_ids SET event_id=$1,mapping_method='two_player_names_context_relinked',confidence=0.9 WHERE provider=$2 AND provider_event_id=$3",
         [targetEventId, input.provider, input.providerEventId],
       );
@@ -501,10 +497,6 @@ export async function resolveCanonicalEventByParticipantNames(
     throw new Error("canonical_event_name_context_provider_collision: target already has another event from this provider");
   }
 
-  await client.query(
-    "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
-    [targetEventId, input.scheduledAt],
-  );
 
   // A deferred review can become safe automatically after both player aliases
   // are confirmed. Only close it after all provider-mapping collision checks pass.
@@ -799,10 +791,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
         return { eventId: targetEventId, method: "two_player_pair_extended_time_relinked" };
       }
     }
-    await client.query(
-      "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
-      [String(row.id), input.scheduledAt],
-    );
     return { eventId: String(row.id), method: "provider_id" };
   }
 
@@ -845,10 +833,6 @@ export async function resolveOrCreateCanonicalEvent(client: Client, input: Canon
     throw new Error("canonical_event_ambiguous: multiple events share the same player pair and tournament Europe/Warsaw date");
   }
   if (viable.length === 1) {
-    await client.query(
-      "UPDATE tennis_events SET scheduled_at=GREATEST(scheduled_at,$2::timestamptz),updated_at=now() WHERE id=$1",
-      [String(viable[0].id), input.scheduledAt],
-    );
     if (knownPlayers.length === 1) {
       const row = viable[0];
       const inferred = String(row.player_a_id) === playerA ? String(row.player_b_id) : String(row.player_a_id);
