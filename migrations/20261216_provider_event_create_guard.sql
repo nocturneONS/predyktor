@@ -93,5 +93,4 @@ $function$;
 REVOKE ALL ON FUNCTION public.create_provider_canonical_event(uuid, uuid, timestamptz, text, text, text, jsonb) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.create_provider_canonical_event(uuid, uuid, timestamptz, text, text, text, jsonb)
-TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest,
-   predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest;
+TO predyktor_sts_ingest;
