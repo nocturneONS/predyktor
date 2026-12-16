@@ -36,6 +36,34 @@ describe("STS tennis normalization", () => {
     expect(rows[0].categoryId).toBe("2");
   });
 
+  it("decodes exact-score outcome IDs from the STS market definition", () => {
+    const frame = {
+      B: { S: { "3": { m: {
+        "285": {
+          D: 9,
+          U: { Sety: {} },
+          n: "Dokładny wynik",
+          o: {
+            "1157": { D: 1, n: "2:0" },
+            "1158": { D: 2, n: "2:1" },
+            "1159": { D: 3, n: "1:2" },
+            "1160": { D: 4, n: "0:2" },
+          },
+        },
+      } } } },
+      P: { p1: { f: "f3864378", m: {
+        "285": { l: { "1": { n: "Dokładny wynik", o: {
+          "1157": { O: 1.8 }, "1158": { O: 3.2 }, "1159": { O: 5.5 }, "1160": { O: 7.0 },
+        } } } },
+      } } },
+    };
+    const market = parseStsMarkets(frame, "f3864378")[0];
+    expect(market.marketTypeId).toBe("285");
+    expect(market.outcomes.map(x => [x.id, x.name])).toEqual([
+      ["1157", "2:0"], ["1158", "2:1"], ["1159", "1:2"], ["1160", "0:2"],
+    ]);
+  });
+
   it("normalizes ATP/WTA/Challenger singles with a bounded horizon", () => {
     const fixture = normalizeStsFixture({
       sportId: 3, categoryId: 70, tournamentId: 12, eventId: "f3864378",
