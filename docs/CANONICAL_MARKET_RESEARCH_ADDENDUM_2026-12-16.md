@@ -199,13 +199,13 @@ Read-only staging preview exposed these whole-match families:
 
 STS negative controls:
 - `262`: match game handicap.
-- `282`: total-games parity, not O/U.
+- `282`: source label “Suma gemów” with outcomes `24` / `25`; meaning is unresolved. Do not map it as O/U or parity until the source definition is decoded.
 - `293`: first-set winner (not match winner).
 - `292`: first-set / match-winner combination.
 - `296`, `299`, `300`, `302`: first-set game handicap, total games, parity and exact score.
 - `271` / `274`: player game totals.
 
-The source uses participant-side labels `1` and `2` for set handicap. Resolve them against the provider event's home/away participants, then map those participants to canonical event sides A/B. Do not use outcome array order.
+The source uses participant-side labels `1` and `2` for set handicap. Resolve them against the provider event's home/away participants, then map those participants to canonical event sides A/B. Do not use outcome array order. Some preview market instances were incomplete (only one selection returned); reject incomplete two-sided markets rather than manufacturing the missing side. The same fail-closed rule applies to winner markets when only one participant selection is present.
 
 ### Superbet
 
