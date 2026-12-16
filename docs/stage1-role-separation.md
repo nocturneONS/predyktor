@@ -86,6 +86,14 @@ A test-branch-only role-separation exercise confirmed that the six admin functio
 
 The dedicated Supabase project `predyktor-auth-staging` reports `ACTIVE_HEALTHY`. Supabase security, performance and health checks completed with no warning-level findings. This confirms project/database health only; it does not confirm the Auth Site URL, redirect allowlist or test admin account, which remain pending.
 
+## Provider Worker audit (2026-12-16)
+
+A live audit of the six production provider Worker bundles and Cloudflare settings confirmed that STS, Betfan, eFortuna, LVBet, Superbet and Betclic all use the same Hyperdrive config ID `16702b5fd9fa453693895cdb3b3e0a29`. The config was previously confirmed to authenticate to production Neon as `neondb_owner`. Their SQL bundles perform provider writes to event mappings, markets, outcomes, odds and an ingestion review queue; STS/eFortuna additionally write player aliases, provider player IDs and player identity reviews. All six share canonical `tennis_events` and `tennis_players` tables.
+
+This means separate provider DB roles require six separate credential/Hyperdrive boundaries, not only grants. Provider-scoped RLS is needed on provider-owned rows. Canonical event updates must be narrowed to metadata columns or moved behind a guarded resolver because current matching logic sometimes updates `tennis_events` before a new provider mapping is linked. STS/eFortuna also call `public.merge_exact_name_player_duplicates(uuid[])`, a SECURITY INVOKER function with default PUBLIC EXECUTE and dynamic FK updates; it must be replaced or safely encapsulated before granting ingestion roles.
+
+Detailed bundle-by-bundle table references and the proposed access model are in `docs/provider-worker-db-access-audit.md`. No production Worker binding or production data was changed during this audit.
+
 ## Current blockers
 
 - The available credential-transfer path refused to move a Neon connection string into the Cloudflare Worker secret. Do not encode, obfuscate or otherwise bypass that protection. Use a supported Cloudflare secret-entry flow or have an authorized operator provision the secret directly in the Cloudflare dashboard without posting it in chat.
