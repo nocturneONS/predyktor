@@ -19,6 +19,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, app_private
 AS $function$
+#variable_conflict use_column
 BEGIN
   RETURN QUERY
   INSERT INTO app_private.user_profiles AS profile
