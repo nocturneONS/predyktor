@@ -125,7 +125,7 @@ Brak wpisu w tabelach nie oznacza, że bukmacher nie oferuje rynku. Obecne tabel
 | Bukmacher | Rodziny niepotwierdzone kodem w aktualnym staging |
 |---|---|
 | eFortuna | osobny O/U dla sumy setów nie wystąpił w próbce; dokładna liczba setów jest dostępna |
-| STS | dekodowanie selekcji dokładnego wyniku (285) nadal wymaga potwierdzenia |
+| STS | dekodowanie selekcji dokładnego wyniku (285) oraz znaczenie rynku 282 wymagają potwierdzenia |
 | Superbet | wszystkie pięć rodzin potwierdzone; osobny zakład „zostanie rozegrany 3. set” pozostaje poza mapowaniem |
 | LVBet | klasa źródłowa handicapu setowego nadal nieustalona mimo potwierdzenia rynku w live preview |
 
@@ -145,7 +145,7 @@ Nie mapować do pięciu rodzin:
 - eFortuna `ufo:mtyp:0x-3t` — wykluczony warunkowy rynek zwycięzcy.
 - eFortuna `ufo:mtyp:0x-0b` — parzysta/nieparzysta suma gemów, nie O/U.
 - STS `293` — zwycięzca pierwszego seta, nie zwycięzca meczu.
-- STS `282` — parzysta/nieparzysta suma gemów, nie O/U.
+- STS `282` — label “Suma gemów” with outcomes `24` / `25`; semantics unresolved. Do not map until source definition is decoded.
 - STS `262` — handicap gemowy meczu.
 - Superbet `520` — handicap gemowy meczu; `1003` — handicap gemowy pierwszego seta; `527` — dokładny wynik pierwszego seta.
 - Superbet `232690` — propozycja „zostanie rozegrany 3. set”; nie jest rynkiem EXACT_COUNT.
