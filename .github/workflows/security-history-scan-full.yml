@@ -38,8 +38,43 @@ jobs:
           path: frontend
           fetch-depth: 0
       - name: Scan every backend ref and commit (redacted)
+        id: backend
+        continue-on-error: true
         run: |
           gitleaks git "$GITHUB_WORKSPACE" --log-opts="--all" --redact=100 --report-format=json --report-path="$RUNNER_TEMP/backend-gitleaks.json" --exit-code=1
       - name: Scan every frontend ref and commit (redacted)
+        id: frontend
+        continue-on-error: true
         run: |
           gitleaks git "$GITHUB_WORKSPACE/frontend" --log-opts="--all" --redact=100 --report-format=json --report-path="$RUNNER_TEMP/frontend-gitleaks.json" --exit-code=1
+      - name: Print sanitized finding metadata only
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          for label in ("backend", "frontend"):
+              path = Path(os.environ["RUNNER_TEMP"]) / f"{label}-gitleaks.json"
+              if not path.exists():
+                  print(f"{label}: no report produced")
+                  continue
+              findings = json.loads(path.read_text(encoding="utf-8"))
+              print(f"{label}: {len(findings)} finding(s)")
+              for item in findings:
+                  safe = {key: item.get(key) for key in ("RuleID", "File", "Commit", "StartLine", "EndLine", "Description")}
+                  print(json.dumps(safe, ensure_ascii=False))
+          PY
+      - name: Fail if either repository contains findings
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          found = 0
+          for label in ("backend", "frontend"):
+              path = Path(os.environ["RUNNER_TEMP"]) / f"{label}-gitleaks.json"
+              if path.exists():
+                  found += len(json.loads(path.read_text(encoding="utf-8")))
+          print(f"Total redacted findings: {found}")
+          sys.exit(1 if found else 0)
+          PY
