@@ -9,6 +9,7 @@ interface Env {
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   ALLOWED_ORIGINS?: string;
+  STAGING_DATABASE_ISOLATED?: string;
   MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_SNAPSHOTS?: R2Bucket;
 }
@@ -146,6 +147,11 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return json(request, env, { service: "predyktor-user-api", status: "ok" });
+    }
+    // Staging must fail closed until its Neon connection is verified as branch-isolated.
+    // Production does not set this flag, so production behavior is unchanged.
+    if (env.STAGING_DATABASE_ISOLATED === "false") {
+      return errorResponse(request, env, 503, "staging_database_isolation_pending", "Staging database is not yet isolated");
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
 
