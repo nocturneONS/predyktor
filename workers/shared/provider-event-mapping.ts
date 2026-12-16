@@ -20,8 +20,8 @@ export async function upsertProviderEventMapping(
   input: ProviderEventMappingInput,
 ): Promise<string> {
   const playerIds = [...new Set(input.playerIds.filter((value): value is string => Boolean(value)))];
-  if (!input.eventId || !input.providerEventId || !playerIds.length || playerIds.length > 2) {
-    throw new Error("provider_mapping_requires_event_provider_id_and_canonical_player_ids");
+  if (!input.eventId || !input.providerEventId || playerIds.length !== 2) {
+    throw new Error("provider_mapping_requires_event_provider_id_and_two_distinct_canonical_player_ids");
   }
 
   const mapping = {
