@@ -1,0 +1,32 @@
+name: PREDYKTOR secret history audit
+
+on:
+  push:
+    branches:
+      - security/stage0-secret-history-audit
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-secret-history-audit
+  cancel-in-progress: false
+
+jobs:
+  gitleaks:
+    name: Scan repository history
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Scan current tree and Git history
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          GITLEAKS_ENABLE_SUMMARY: "true"
