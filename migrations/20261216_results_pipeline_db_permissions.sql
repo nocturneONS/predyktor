@@ -53,7 +53,7 @@ GRANT UPDATE (prediction_id) ON public.prediction_event_locks TO predyktor_resul
 GRANT INSERT (status) ON public.prediction_runs TO predyktor_results_pipeline;
 GRANT UPDATE (status, finished_at, metrics, error) ON public.prediction_runs TO predyktor_results_pipeline;
 
-GRANT SELECT (status) ON public.prediction_archive_identity_reviews TO predyktor_results_pipeline;
+GRANT SELECT ON public.prediction_archive_identity_reviews TO predyktor_results_pipeline;
 GRANT INSERT (
   event_id, player_id, tour, observed_name, candidate_archive_ids, source_context
 ) ON public.prediction_archive_identity_reviews TO predyktor_results_pipeline;
