@@ -218,3 +218,15 @@ Post-insert verification:
 - The 508 Betclic and 1,388 BETFAN aliases include player-specific/dynamic labels; they must be consolidated into semantic templates only after adapter/source-code review, not by naive text matching.
 
 This is an inventory queue, not a production mapping. No alias is approved, no odds are cross-provider joined by these records, and no production data or infrastructure was touched.
+
+
+## 11. Identity and alias constraints — follow-up hardening
+
+The staging schema was tightened after reviewing the first pending-alias intake:
+
+- Added a unique natural-identity index to `canonical_markets` over sport, discipline, family, scope, period, settlement profile and contract parameters. This prevents two canonical IDs from representing the same contract definition.
+- Added a unique provider-market alias identity index including the provider type ID, source code, exact source label, source kind, contract signature and mapping version.
+- Added `source_market_type_id` to `provider_selection_aliases`. Selection labels such as `1`, `2`, `Over` or `Under` can have different meanings in different market types, so selection mapping is now explicitly market-context-aware.
+- Added a unique provider-selection alias identity index including market type context and mapping version.
+- Verified all three indexes and the new selection context column on isolated staging.
+- The existing 1,911 market aliases remain pending; no canonical market IDs were assigned.
