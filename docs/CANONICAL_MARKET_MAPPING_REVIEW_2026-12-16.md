@@ -91,7 +91,7 @@ Nie wolno używać kursu EXACTLY_N jako kursu O/U. Macierz służy do rozliczeni
 | Betclic | `sets_handicap` | Handicap setowy | nazwa zawodnika + `(+1,5)` / `(-1.5)`; line specifier 1.5 | kandydat |
 | Betfan | `-2572` | Handicap setowy ±1.5 / ±2.5 | nazwa zawodnika + signed handicap; specifier ±1.5 / ±2.5 | kandydat |
 | eFortuna | `ufo:mtyp:0x-03` | Mecz: handicap setowy (krecz=zwrot) | uczestnik 1/2 + signed ±1.5 | kandydat |
-| STS | `265` | Sety - handicap | uczestnik 1/2 + signed ±1.5 | kandydat |
+| STS | `265` | Sety - handicap | participant index `1` / `2` + signed handicap; map index to event home/away | kandydat |
 | Superbet | `200776` | Handicap setowy | `specifiers.hcp` + participant-named selections | kandydat |
 | LVBet | `3322` | Mecz - Handicap setowy | two live market lines; player-named signed outcomes, two selections each | kandydat; side orientation to verify |
 
@@ -125,7 +125,7 @@ Brak wpisu w tabelach nie oznacza, że bukmacher nie oferuje rynku. Obecne tabel
 | Bukmacher | Rodziny niepotwierdzone kodem w aktualnym staging |
 |---|---|
 | eFortuna | osobny O/U dla sumy setów nie wystąpił w próbce; dokładna liczba setów jest dostępna |
-| STS | selekcje dokładnego wyniku zdekodowane; znaczenie rynku 282 nadal wymaga potwierdzenia |
+| STS | exact score decoded; `282` confirmed as parity and excluded; confirm participant-side mapping for `265` |
 | Superbet | wszystkie pięć rodzin potwierdzone; osobny zakład „zostanie rozegrany 3. set” pozostaje poza mapowaniem |
 | LVBet | klasa źródłowa handicapu setowego nadal nieustalona mimo potwierdzenia rynku w live preview |
 
@@ -145,7 +145,7 @@ Nie mapować do pięciu rodzin:
 - eFortuna `ufo:mtyp:0x-3t` — wykluczony warunkowy rynek zwycięzcy.
 - eFortuna `ufo:mtyp:0x-0b` — parzysta/nieparzysta suma gemów, nie O/U.
 - STS `293` — zwycięzca pierwszego seta, nie zwycięzca meczu.
-- STS `282` — label “Suma gemów” with outcomes `24` / `25`; semantics unresolved. Do not map until source definition is decoded.
+- STS `282` — `24` = nieparzysta, `25` = parzysta; odd/even total-games parity, excluded.
 - STS `262` — handicap gemowy meczu.
 - Superbet `520` — handicap gemowy meczu; `1003` — handicap gemowy pierwszego seta; `527` — dokładny wynik pierwszego seta.
 - Superbet `232690` — propozycja „zostanie rozegrany 3. set”; nie jest rynkiem EXACT_COUNT.
