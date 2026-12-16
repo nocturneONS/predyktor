@@ -22,12 +22,17 @@ For eFortuna, explicitly exclude source type `ufo:mtyp:0x-3t`. Do not create a p
 
 Some bookmakers publish an exact-count market (outcomes such as `2`, `3`, `4`, `5`) instead of an Over/Under market. Preserve this as a source market variant with a canonical selection such as `EXACTLY_N_SETS` and numeric value N. Do not blindly rewrite the selection as Over or Under.
 
-The result can be evaluated against any O/U threshold when the match format is known. However, an exact-count outcome is equivalent to an O/U outcome only when the set of possible match lengths makes the two settlement sets identical.
+The exact-count selection must remain its own source contract. Separately, when a match result is known, calculate how that result settles every O/U line. This is a result-to-line settlement matrix, not a claim that the exact-count bet and one O/U bet have identical odds or winning-event sets.
 
-Examples:
-- BO3: exactly 2 sets is equivalent to Under 2.5; exactly 3 sets is equivalent to Over 2.5.
-- BO5: exactly 3 sets is equivalent to Under 3.5 (the minimum possible completed match length is 3 sets).
-- BO5: exactly 4 sets is **not** identical to Over 3.5, because Over 3.5 also wins on a five-set match. It is also not identical to Under 4.5, because Under 4.5 also wins on a three-set match. Under 5.5 wins on every completed BO5 match and therefore is not equivalent to exactly 4 sets.
+| Match format | Actual sets played | O/U lines won by that result |
+|---|---:|---|
+| BO3 | 2 | Under 2.5 |
+| BO3 | 3 | Over 2.5 |
+| BO5 | 3 | Under 3.5, Under 4.5, Under 5.5 |
+| BO5 | 4 | Over 3.5, Under 4.5, Under 5.5 |
+| BO5 | 5 | Over 3.5, Over 4.5, Under 5.5 |
+
+The number of possible sets depends on match format. A BO5 exact-count outcome of 4 sets is not interchangeable with Over 3.5 or Under 4.5: those O/U selections also win on other completed match lengths. Preserve exact-count and O/U contracts separately, while allowing the result-settlement engine to evaluate each O/U line from the actual completed set count.
 
 Recommended data model:
 - Keep `MATCH_TOTAL_SETS` as the family.
@@ -69,7 +74,7 @@ The exact-count Betclic type is a confirmed separate source contract variant. Do
 |---|---|---|
 | Betclic | `exact_set_score` | Wynik w setach; BO3 outcomes 0-2, 1-2, 2-0, 2-1 |
 | Betfan | `42` | Dokładny wynik; set-score outcomes |
-| LVBet | not resolved | Existing approved class `correct_score`; raw source type ID still requires focused extraction |
+| LVBet | `10339` | `set betting` / Dokładny wynik meczu; outcomes 0-2, 1-2, 2-0, 2-1 |
 
 Set-specific correct-score source types remain excluded.
 
@@ -85,12 +90,12 @@ The public pages confirm product-level availability, but they do not disclose th
 
 ## 5. Remaining provider-code gaps
 
-1. **eFortuna**: source code for the supported match set handicap and exact-number-of-sets market is not yet resolved. Do not infer it from labels or from the excluded `0x-3t` code.
-2. **STS**: official help confirms the market families, but the current staging snapshot only exposes one source type ID in the shared market table; source codes for set handicap and exact-set count are not present in the current stored sample.
-3. **Superbet**: public help confirms set handicap, but the source type ID / market UUID mapping is not resolved in the current staging sample.
-4. **LVBet**: exact score class is known, but its exact source type ID and the set-handicap source class need focused raw payload extraction.
-5. **Betclic**: the exact-count market and match set handicap are now identified in staging; adapter-level payload contract tests still need to prove which outcome field carries the participant identity and signed handicap.
-6. **Betfan**: `-2572` and `174` are identified in the shared table; separate BETFAN catalogue ingestion needs the same source-code and outcome-contract verification.
+1. **eFortuna**: `ufo:mtyp:0x-01` is confirmed for match winner with retirement-refund wording. The only other observed winner type, `ufo:mtyp:0x-3t`, is explicitly excluded by product scope. No supported set-handicap or exact-set-count type is present in the current shared staging snapshot. These missing codes must be obtained from adapter source/live payloads; do not infer them.
+2. **STS**: `259` is confirmed for match winner. The current shared staging snapshot contains no other STS market type. Source codes for match set handicap, exact set count, total games, total sets and exact score are therefore not yet established from this DB snapshot, despite documented live-offer availability.
+3. **Superbet**: `521` (winner), `1002` (total games) and `2392` (total sets) are confirmed. The current shared staging snapshot does not contain a match set-handicap or exact-score market type. Public offer documentation confirms those products exist, but their provider source codes are not resolved here.
+4. **LVBet**: `4162` (winner), `4436` (total games), `5292` (total sets) and `10339` (exact match score / set betting) are confirmed. The current shared staging snapshot contains no match set-handicap type. The exact-score source type is now resolved.
+5. **Betclic**: `sets_handicap`, `total_sets_exact`, `total_sets` and `exact_set_score` are confirmed. Adapter-level tests still need to prove participant identity and signed handicap parsing.
+6. **Betfan**: `-2572` (set handicap), `174` (total sets), `42` (exact score), `47` (total games), and `6` (winner) are confirmed in the shared table. The separate BETFAN catalogue contains only a subset of those families in this snapshot; do not assume its current import path supports every shared-table market.
 
 No absence in the current staging snapshot should be interpreted as proof that a provider does not offer a market. The shared table currently reflects the ingest/filter coverage, not necessarily every live provider market.
 
@@ -102,3 +107,49 @@ No absence in the current staging snapshot should be interpreted as proof that a
 4. Verify exact-count set outcome parsing and the BO3/BO5 outcome-compatibility function.
 5. Keep all aliases pending until the user reviews semantic proposals; do not seed canonical definitions or backfill odds yet.
 6. Add adapter tests for all five families, including negative tests for game handicap, first-set handicap, first-set totals, player props and excluded eFortuna `0x-3t`.
+
+
+## 7. Additional raw-source verification — isolated staging
+
+Focused, read-only inspection of the isolated staging snapshot confirmed the following provider type IDs and raw selection formats. Counts below are distinct market rows unless stated otherwise.
+
+| Provider | Market family | Source type ID | Distinct markets | Raw selection format / notes |
+|---|---|---:|---:|---|
+| eFortuna | Match winner | `ufo:mtyp:0x-01` | 353 | Outcomes `1` / `2`; outcome raw payload carries `longName` player and option type ID |
+| STS | Match winner | `259` | 387 | `line_id=1`; outcome raw payload carries source event/market IDs and price key |
+| LVBet | Match winner | `4162` | 358 | Player-name outcomes |
+| LVBet | Exact match score | `10339` | 10 | Source label `set betting`; four possible BO3 scores; source outcomes `0-2`, `1-2`, `2-0`, `2-1` |
+| LVBet | Match total games | `4436` | 1,187 | `specifiers.line`; outcome labels `Poniżej/Powyżej (line)` |
+| LVBet | Match total sets | `5292` | 307 | `specifiers.line=2.5`; outcome labels `Poniżej/Powyżej (2.5)` |
+| Superbet | Match winner | `521` | 382 | `preselected` market; outcome metadata includes participant identity |
+| Superbet | Match total games | `1002` | 1,552 | `special_bet_value`, `specifiers.total`, line code and per-line UUID; outcome metadata carries Over/Under |
+| Superbet | Match total sets | `2392` | 374 | Same Superbet line/UUID structure; current snapshot line 2.5 |
+
+### Set-handicap source selection evidence
+
+- **Betclic**: `sets_handicap`, 234 distinct market rows. Market specifier line is 1.5; outcome labels carry participant name and signed handicap, e.g. `Player (+1,5)` / `Player (-1.5)`. The sign and decimal comma/dot must be normalized without losing the player identity.
+- **Betfan**: `-2572`, 536 distinct market rows across lines 1.5 and 2.5 (both signs). Outcome labels carry participant name and signed handicap, e.g. `Player (+1.5)` / `Player (-1.5)`. The source market label itself changes to `Handicap setowy +1.5 / -1.5` or `-2.5 / +2.5`.
+- **Important parser rule**: do not infer the participant from the order of outcomes or from the order of players in the match. Parse the participant name and signed handicap from each outcome, resolve the participant against the canonical event, then store a canonical side (A/B) and signed line. Reject the market if either selection cannot be resolved uniquely or the two sides are not symmetric.
+
+### BETFAN separate catalogue caveat
+
+The separate `betfan_catalog_markets` / `betfan_catalog_outcomes` path currently contains `6` (winner), `47` (total games), and `174` (total sets) in the inspected snapshot. The set-handicap `-2572` and exact-score `42` were confirmed in the shared market tables, not in this separate catalogue sample. This is a storage/ingestion coverage distinction, not proof that BETFAN lacks those markets.
+
+### Exact-count set market evidence
+
+- Betclic `total_sets_exact`: 235 distinct market rows; observed selections are exactly `2` and `3`.
+- Store as a distinct contract variant `EXACT_COUNT`, with selection type `EXACTLY_N_SETS` and integer N. Do not fabricate an O/U line for the source contract.
+- When a final match result is available, evaluate all relevant O/U lines using the result-to-line matrix in section 2. This enables settlement and result comparison without pretending that exact-count and O/U prices are interchangeable.
+
+### Snapshot coverage warning
+
+The current shared tables are filtered by the provider ingestion/classifier path. For STS, eFortuna, LVBet and Superbet, missing market families in these tables are not proof that the bookmaker does not offer them. Their provider adapters may filter those markets before persistence. Next work must inspect provider-specific Worker source and/or a controlled read-only live payload before deciding that a source type does not exist.
+
+## 8. Revised next steps
+
+1. Locate and inspect each provider Worker implementation (the orchestrator in this repository only dispatches provider-specific Workers).
+2. For each of the five in-scope families, capture a minimal, redacted raw payload from a provider that currently offers it, including source type ID, market-level line/specifiers and all outcome labels/IDs.
+3. Complete source ID discovery for eFortuna, STS, Superbet and LVBet, especially set handicap and exact match score.
+4. Verify participant-side orientation and signed-line parsing for set handicap with both positive and negative outcomes.
+5. Add adapter tests for exact-count sets and the BO3/BO5 result-to-line matrix.
+6. Keep aliases pending until semantic review; no canonical definitions, odds backfill or production changes.
