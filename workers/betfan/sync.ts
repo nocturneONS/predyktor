@@ -146,12 +146,8 @@ export async function syncFixture(
   const providerEventId = String(providerEvent.rows[0].id);
 
   await client.query(
-    `UPDATE tennis_events
-        SET tournament_name=COALESCE($1,tournament_name),
-            competition_label=COALESCE($2,competition_label),
-            updated_at=now()
-      WHERE id=$3`,
-    [tournamentName, categoryName, resolved.eventId],
+    "SELECT public.update_provider_event_metadata($1,$2,$3,$4)",
+    [resolved.eventId, row.start, tournamentName, categoryName],
   );
   await client.query(
     "UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)",
