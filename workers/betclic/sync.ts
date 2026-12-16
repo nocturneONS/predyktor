@@ -136,18 +136,19 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
-  const providerEvent = await client.query(
-    "INSERT INTO tennis_event_provider_ids " +
-    "(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at) " +
-    "VALUES($1,'betclic',$2,$3,$4,'https://www.betclic.pl/',$6,1.0,false,$5::jsonb,now()) " +
-    "ON CONFLICT(provider,provider_event_id) DO UPDATE SET " +
-    "last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id," +
-    "provider_tournament_id=EXCLUDED.provider_tournament_id,source_url=EXCLUDED.source_url," +
-    "raw_payload=EXCLUDED.raw_payload RETURNING id",
-    [eventId, fixture.id, label, fixture.competitionId,
-      JSON.stringify({ ...fixture.raw, home: fixture.home, away: fixture.away, competition_id: fixture.competitionId, competition_name: fixture.competitionName }), resolvedEvent.method],
-  );
-  const providerEventId = String(providerEvent.rows[0].id);
+  const providerEventId = await upsertProviderEventMapping(client, {
+    eventId,
+    providerEventId: String(fixture.id),
+    playerIds: resolvedEvent.playerIds,
+    scheduledAt,
+    providerCategoryId: label,
+    providerTournamentId: fixture.competitionId,
+    sourceUrl: "https://www.betclic.pl/",
+    mappingMethod: resolvedEvent.method,
+    confidence: 1,
+    isVerified: false,
+    rawPayload: { ...fixture.raw, home: fixture.home, away: fixture.away, competition_id: fixture.competitionId, competition_name: fixture.competitionName },
+  });
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
 
   await client.query(
