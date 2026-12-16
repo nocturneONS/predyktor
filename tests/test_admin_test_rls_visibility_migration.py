@@ -6,11 +6,13 @@ import psycopg
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = (ROOT / "migrations/20261216_admin_test_rls_visibility.sql").read_text(encoding="utf-8")
-DSN = os.environ["TEST_DATABASE_URL"]
 
 
 def main() -> None:
-    with psycopg.connect(DSN) as conn:
+    dsn = os.environ.get("TEST_DATABASE_URL")
+    if not dsn:
+        raise SystemExit("TEST_DATABASE_URL is required to run this migration integration test")
+    with psycopg.connect(dsn) as conn:
         with conn.cursor() as cur:
             cur.execute("CREATE ROLE predyktor_admin_api NOLOGIN")
             cur.execute("CREATE ROLE predyktor_admin_test NOLOGIN")
