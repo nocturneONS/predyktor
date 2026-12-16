@@ -73,10 +73,8 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const categoryName = fixture.categoryId ? groupNames.get(fixture.categoryId) ?? null : null;
   const tournamentName = fixture.tournamentId ? groupNames.get(fixture.tournamentId) ?? null : null;
   await client.query(
-    `UPDATE tennis_events SET tournament_name=COALESCE($1,tournament_name),
-     competition_label=COALESCE($2,competition_label),
-     updated_at=now() WHERE id=$3`,
-    [tournamentName, categoryName, eventId],
+    "SELECT public.update_provider_event_metadata($1,$2,$3,$4)",
+    [eventId, scheduledAt, tournamentName, categoryName],
   );
 
   await client.query("UPDATE tennis_event_markets SET approved_market_kind=NULL WHERE event_provider_id=$1", [providerEventId]);
