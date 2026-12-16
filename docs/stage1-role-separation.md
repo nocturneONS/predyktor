@@ -165,3 +165,18 @@ A second-pass review found that table-level profile/settings writes were broader
 - `published_tip_reactions`: SELECT and DELETE at table level; INSERT only `tip_id,auth_user_id,reaction`, with no ability to override `created_at`.
 
 The migration was reapplied on the isolated role-test branch. A rollback-only positive test passed the profile upsert, settings insert/update, profile display-name update and Like/Unlike insert/delete paths. Negative tests confirmed SQLSTATE 42501 for profile role/status UPDATE and INSERT, settings owner reassignment, and reaction timestamp override. Column privilege checks confirm no User API INSERT/UPDATE on profile `role` or `status`, and no UPDATE of settings `auth_user_id`. Persistent read-only assertions are saved in `tests/sql/20261216_user_api_least_privilege_assertions.sql`; that script passed on the isolated role-test branch. Production grants remain unchanged.
+
+
+## Admin test RLS visibility migration validation (2026-12-16)
+
+Commit `f16a006` updates `migrations/20261216_admin_test_rls_visibility.sql` so the dedicated `predyktor_admin_test` role is added to every public RLS policy that already targets `predyktor_admin_api`, rather than maintaining a brittle hand-written list of policy names.
+
+The migration was applied to the isolated Neon branch `stage1-role-tests-2026-12-16` (`br-old-voice-bhl9jzbd`). Before the migration, the branch had 14 public policies assigned to `predyktor_admin_api` and zero assigned to `predyktor_admin_test`. Afterward, all 14 admin API policies also included the test role; checks returned zero admin policies missing the test role and zero test-only policies. No unrelated policy was changed. Production was not touched.
+
+An automated PostgreSQL 16 CI test now covers the migration's role-present behavior, idempotency, preservation of unrelated policies, and safe no-op behavior when the test role is absent. The test runs on pull requests and pushes to `architecture-v2` when this migration or its test changes.
+
+## Manual archive merge provider-scope correction (2026-12-16)
+
+The staging User API archive-merge preflight and guarded SQL function previously searched only `predyktor_archive`. The staging registry contains 2,031 ATP-scoped IDs and 839 WTA-scoped IDs; 2,497 scoped IDs have no legacy generic alias. The lookup now checks the legacy, ATP and WTA namespaces, requires one active canonical owner, and fails closed if an ID resolves to multiple active players. The selected provider scopes are recorded in merge audit metadata.
+
+The SQL lookup migration was applied only to the isolated staging branch `br-green-river-bhcbm40k`. Runtime smoke tests for an ATP-only ID and a WTA-only ID both resolved the expected canonical owner and stopped at the deliberate `profiles_already_same` guard. No player merge or row rewrite occurred. The corresponding Worker change and Vitest contract test are under review on a branch based on `architecture-v2`; no Worker deployment or production change has been made.
