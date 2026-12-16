@@ -303,3 +303,31 @@ The raw definitions for live STS event `f3939059` confirm:
 - LVBet staging probe now exposes `market_type_id` and `raw_markets_class_id`; confirmed set-handicap class `3322`. This is a staging-only diagnostic field addition; no production Worker changed.
 - No canonical provider aliases have been approved, no odds have been backfilled, and the migration has not been applied to production.
 
+
+
+## 14. eFortuna current offer and retirement variants — 2026-12-16
+
+A fresh read-only staging preview covered 14 fixtures, 442 market instances and confirmed these current eFortuna families:
+- `ufo:mtyp:0x-01`: `Zwycięzca meczu (krecz=zwrot)`.
+- `ufo:mtyp:0x-03`: match set handicap (krecz=zwrot).
+- `ufo:mtyp:0x-0a`: exact number of match sets, with selections `2` and `3`. Preserve as `EXACT_COUNT`; derive BO3 O/U predicates (2 → Under 2.5; 3 → Over 2.5).
+- `ufo:mtyp:0x-04`: match total games O/U.
+- `ufo:mtyp:0x-0c`: exact match score.
+- `ufo:mtyp:0x-3t`: explicitly excluded by product owner (conditional refund if the selected winner loses 1:2).
+- `ufo:mtyp:0x-0b`: match total-games odd/even; excluded.
+- `ufo:mtyp:0x-0d`: first-set winner / match-winner combination; excluded.
+
+The live sample did **not** contain a separate eFortuna winner type labelled `krecz=brak zwrotu`. However, eFortuna's own player-help article describes a separate `ZWYCIĘZCA SPOTKANIA (KRECZ=BRAK ZWROTU)` contract whose selected winner is not refunded after retirement. Do not merge it with `0x-01`, and do not invent its source type ID; continue looking for it in future offer samples. Source: `https://pomoc.efortuna.pl/article/abc-gracza-sporty-walki/1240`.
+
+### eFortuna general retirement rules
+
+The current online regulations §21(5) and §28 distinguish:
+- A market already settled (e.g. a completed set) remains valid.
+- A market whose condition has become mathematically determined can remain valid.
+- A market whose result cannot be determined at interruption is refunded.
+- §28(1)(a) explicitly lists tennis retirement/disqualification as a refund case, subject to §21 exceptions.
+
+Official regulation: `https://api.efortuna.pl/cms-client/file/65363b3614cfa56f35ffb4be#page=21`.
+
+The market-specific labels `krecz=zwrot` and `krecz=brak zwrotu` are source-contract distinctions and must be retained separately from the generic §21/§28 settlement rules. The source ID for the no-refund winner contract remains unconfirmed.
+
