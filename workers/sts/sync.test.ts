@@ -47,7 +47,7 @@ describe("STS historical identity gate", () => {
     }
 
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
-    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_event_provider_ids"))).toBe(false);
+    expect(calls.some(({ sql }) => sql.includes("public.upsert_provider_event_mapping"))).toBe(false);
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_event_markets"))).toBe(false);
     expect(calls.some(({ sql }) => sql.includes("UPDATE tennis_players SET display_name"))).toBe(false);
   });
@@ -76,7 +76,7 @@ describe("STS historical identity gate", () => {
         if (sql.includes("INSERT INTO tennis_player_provider_ids")) {
           return { rows: [{ player_id: values[0] }], rowCount: 1 };
         }
-        if (sql.includes("INSERT INTO tennis_event_provider_ids")) {
+        if (sql.includes("public.upsert_provider_event_mapping")) {
           return { rows: [{ id: "sts-provider-event-row" }], rowCount: 1 };
         }
         return { rows: [], rowCount: 0 };
@@ -107,7 +107,7 @@ describe("STS historical identity gate", () => {
     expect(result.status).toBeUndefined();
     expect(result.unresolved_players).toBeUndefined();
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(true);
-    expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_event_provider_ids"))).toBe(true);
+    expect(calls.some(({ sql }) => sql.includes("public.upsert_provider_event_mapping"))).toBe(true);
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_events"))).toBe(false);
   });
 });
