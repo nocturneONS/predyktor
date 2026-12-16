@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, marketStoragePayload, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
+import { classifyApprovedMarket, exactSetCountPredicates, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, marketStoragePayload, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
 
 describe("approved odds market catalogue", () => {
   it("keeps match winner and correct score markets", () => {
@@ -258,5 +258,41 @@ describe("match Total Games excludes named player totals", () => {
     expect(classifyApprovedMarket(markets[0])).toBeNull();
     expect(classifyApprovedMarket(markets[1])).toBeNull();
     expect(classifyApprovedMarket(markets[2])).toBe("total_games");
+  });
+});
+
+
+describe("exact-count total sets result predicates", () => {
+  it("maps BO3 exact counts to the equivalent O/U result", () => {
+    expect(exactSetCountPredicates(3, 2)).toEqual([{ relation: "UNDER", line: 2.5 }]);
+    expect(exactSetCountPredicates(3, 3)).toEqual([{ relation: "OVER", line: 2.5 }]);
+  });
+
+  it("maps BO5 exact counts across every relevant O/U threshold", () => {
+    expect(exactSetCountPredicates(5, 3)).toEqual([
+      { relation: "OVER", line: 2.5 },
+      { relation: "UNDER", line: 3.5 },
+      { relation: "UNDER", line: 4.5 },
+      { relation: "UNDER", line: 5.5 },
+    ]);
+    expect(exactSetCountPredicates(5, 4)).toEqual([
+      { relation: "OVER", line: 2.5 },
+      { relation: "OVER", line: 3.5 },
+      { relation: "UNDER", line: 4.5 },
+      { relation: "UNDER", line: 5.5 },
+    ]);
+    expect(exactSetCountPredicates(5, 5)).toEqual([
+      { relation: "OVER", line: 2.5 },
+      { relation: "OVER", line: 3.5 },
+      { relation: "OVER", line: 4.5 },
+      { relation: "UNDER", line: 5.5 },
+    ]);
+  });
+
+  it("rejects impossible exact-count selections", () => {
+    expect(exactSetCountPredicates(3, 1)).toBeNull();
+    expect(exactSetCountPredicates(3, 4)).toBeNull();
+    expect(exactSetCountPredicates(5, 2.5)).toBeNull();
+    expect(exactSetCountPredicates(5, 6)).toBeNull();
   });
 });
