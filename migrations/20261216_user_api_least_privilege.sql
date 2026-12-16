@@ -28,6 +28,7 @@ TO predyktor_user_api;
 
 -- The only user interaction retained by product scope: Like / Unlike.
 GRANT SELECT, DELETE ON app_private.published_tip_reactions TO predyktor_user_api;
+REVOKE INSERT ON app_private.published_tip_reactions FROM predyktor_user_api;
 GRANT INSERT (tip_id, auth_user_id, reaction)
   ON app_private.published_tip_reactions TO predyktor_user_api;
 
