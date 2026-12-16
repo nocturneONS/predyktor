@@ -1,0 +1,88 @@
+# Provider Worker database access audit
+
+Audit date: 2026-12-16. Scope: deployed Cloudflare Worker bundles, live bindings and Neon role model.
+
+## Executive finding
+
+All six production provider Workers use the same Hyperdrive binding ID, 16702b5fd9fa453693895cdb3b3e0a29, and the same HYPERDRIVE binding:
+
+- predyktor-sts-ingest-prod
+- predyktor-betfan-ingest
+- predyktor-efortuna-ingest-prod
+- predyktor-lvbet-ingest-prod
+- predyktor-superbet-ingest-prod
+- predyktor-betclic-ingest-prod
+
+The shared Hyperdrive was previously confirmed to connect to production Neon as neondb_owner. Provider-specific DB roles cannot be achieved by changing Neon grants alone: each Worker needs a separate credential/Hyperdrive boundary.
+
+## Deployed SQL table references
+
+Static extraction from the deployed bundles (R=SELECT, I=INSERT, U=UPDATE, D=DELETE; — means no reference found):
+
+| Table | STS | Betfan | eFortuna | LVBet | Superbet | Betclic |
+|---|---|---|---|---|---|---|
+| tennis_events | R/I/U | R/U | R/I/U | R/U | R/I/U | R/I/U |
+| tennis_event_provider_ids | R/I/U | R/I/U | R/I/U | R/I/U | R/I/U | R/I/U |
+| tennis_event_markets | R/I/U | R/I/U | R/I/U | R/I/U | R/I/U | R/I/U |
+| tennis_event_outcomes | R/I/U | R/I/U | R/I/U | R/I/U | R/I/U | R/I/U |
+| tennis_event_odds_first_update | I | I | I | I | I | I |
+| tennis_event_odds_history | I | I | I | I | I | I |
+| admin_event_match_reviews | R/I/U | I/U | R/I/U | R/I/U | R/I/U | R/I/U |
+| admin_event_match_review_history | I | — | I | I | I | I |
+| tennis_players | R/I | R | R/I | R | R | R |
+| tennis_player_aliases | R/I/D | R | R/I/D | R | R | R |
+| tennis_player_provider_ids | R/I/U | — | R/I/U | — | — | — |
+| tennis_player_identity_review | R/I/U | — | R/I/U | — | — | — |
+
+These are SQL references in the deployed bundles; they do not prove every branch runs on every ingestion cycle.
+
+## Important implementation details
+
+- Provider mapping rows carry a provider discriminator. Markets and outcomes link through event_provider_id and market_id; odds history links through outcome_id.
+- admin_event_match_reviews is used as an ingestion-created review queue. Workers insert/update rows and can automatically mark reviews approved after deterministic event identity resolution. The history table is append-only from the provider bundles.
+- tennis_events and tennis_players are shared canonical entities. Some provider code updates event schedule/tournament metadata before or while relinking provider mappings. A simple RLS rule requiring an existing own-provider mapping may break legitimate resolution paths. Refactor or encapsulate these updates before strict event-row RLS.
+- STS and eFortuna bundles call public.merge_exact_name_player_duplicates(uuid[]). It is SECURITY INVOKER, has default PUBLIC EXECUTE (null ACL), and dynamically updates every FK table referencing tennis_players. Do not blindly grant it to provider roles. Replace the direct call with a narrowly guarded database operation or a review-only fallback before role cutover.
+
+## Staging role gap
+
+The existing staging group predyktor_ingestion_provider_test has SELECT/INSERT/UPDATE on event, market, outcome and odds tables, but not the complete privileges needed by the deployed identity-review and admin-review paths. No RLS is enabled on the twelve provider-related tables in the test branch. Table grants alone would permit cross-provider row changes.
+
+## Target provider-role design
+
+Create separate roles and credentials:
+- predyktor_sts_ingest
+- predyktor_betfan_ingest
+- predyktor_efortuna_ingest
+- predyktor_lvbet_ingest
+- predyktor_superbet_ingest
+- predyktor_betclic_ingest
+
+Each role should be LOGIN only when its own Hyperdrive credential is provisioned. No role should own tables, be superuser, create roles or bypass RLS.
+
+Proposed access boundaries (all writes must be protected by provider-scoped RLS):
+
+- Shared canonical reads: tennis_events, tennis_players, tennis_event_provider_ids and required player identity lookup tables.
+- Provider mappings: SELECT/INSERT/UPDATE on tennis_event_provider_ids, restricted to own provider.
+- Markets/outcomes: SELECT/INSERT/UPDATE on tennis_event_markets and tennis_event_outcomes, scoped through the parent provider mapping.
+- Odds: INSERT on tennis_event_odds_history; SELECT/INSERT/UPDATE on tennis_event_odds_first_update; scope through outcome → market → provider mapping.
+- Review queue: SELECT/INSERT/UPDATE on admin_event_match_reviews; SELECT/INSERT on admin_event_match_review_history; both scoped by provider.
+- Player identity writes: only STS and eFortuna bundles reference writes to tennis_player_aliases, tennis_player_provider_ids and tennis_player_identity_review. Scope those writes to the current provider.
+- Player aliases: SELECT across canonical aliases; INSERT/DELETE only for own provider aliases.
+- Canonical tennis_events: current code needs schedule and competition metadata updates. Prefer column-level UPDATE only on scheduled_at, tournament_name, competition_label and updated_at; do not grant unrestricted UPDATE.
+- Canonical tennis_players: SELECT/INSERT only unless exact-name merge is replaced with a controlled function.
+- Sequences: USAGE only on sequences needed by each provider's INSERT paths; never ALL SEQUENCES.
+
+RLS is required on provider-owned rows in tennis_event_provider_ids, tennis_event_markets, tennis_event_outcomes, tennis_event_odds_first_update, tennis_event_odds_history, tennis_player_aliases, tennis_player_provider_ids, tennis_player_identity_review, admin_event_match_reviews and admin_event_match_review_history. Derive the provider discriminator from the authenticated DB role, not a request parameter or arbitrary session variable. Preserve cross-provider SELECT only where current identity/event resolution SQL requires it.
+
+## Rollout gates
+
+1. Refactor or safely encapsulate the exact-name player merge function used by STS/eFortuna.
+2. Refactor canonical event updates so provider identity can be enforced without breaking cross-provider event matching.
+3. Build/test provider-scoped RLS on the isolated Neon test branch, including cross-provider read and denied cross-provider write cases.
+4. Create six separate Hyperdrive configurations with separate Neon login roles/credentials using a supported secret-provisioning process.
+5. Test each provider in staging and compare ingestion outcomes before production cutover.
+6. Replace production Hyperdrive bindings one Worker at a time only after tests pass.
+
+## Safety status
+
+No production Worker binding, Neon role or production data was changed during this audit. Staging User API remains fail-closed. This is an audit/design document, not an executable migration.
