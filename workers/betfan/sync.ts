@@ -128,22 +128,17 @@ export async function syncFixture(
   const categoryName = row.categoryName === "WTA_125" ? "WTA" : row.categoryName ?? null;
   const tournamentName = row.tournament ?? row.location ?? null;
   const rawPayload = eventPayload(row);
-  const providerEvent = await client.query(
-    `INSERT INTO tennis_event_provider_ids
-       (event_id,provider,provider_event_id,provider_category_id,mapping_method,confidence,is_verified,raw_payload,first_seen_at,last_seen_at)
-     VALUES($1,'betfan',$2,$3,$4,0.900,FALSE,$5::jsonb,now(),now())
-     ON CONFLICT(provider,provider_event_id) DO UPDATE SET
-       last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id,
-       mapping_method=EXCLUDED.mapping_method,confidence=EXCLUDED.confidence,
-       raw_payload=EXCLUDED.raw_payload
-     WHERE tennis_event_provider_ids.event_id=EXCLUDED.event_id
-     RETURNING id`,
-    [resolved.eventId, String(row.eventId), String(row.categoryId), resolved.method, JSON.stringify(rawPayload)],
-  );
-  if (providerEvent.rowCount !== 1) {
-    throw new Error("provider_event_identity_conflict: BETFAN event is already linked to a different canonical event");
-  }
-  const providerEventId = String(providerEvent.rows[0].id);
+  const providerEventId = await upsertProviderEventMapping(client, {
+    eventId: resolved.eventId,
+    providerEventId: String(row.eventId),
+    playerIds: resolved.playerIds,
+    scheduledAt: row.start,
+    providerCategoryId: row.categoryId,
+    mappingMethod: resolved.method,
+    confidence: 0.9,
+    isVerified: false,
+    rawPayload,
+  });
 
   await client.query(
     "SELECT public.update_provider_event_metadata($1,$2,$3,$4)",
