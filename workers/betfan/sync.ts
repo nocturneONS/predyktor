@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { upsertProviderEventMapping } from "../shared/provider-event-mapping";
 import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import {
   classifyApprovedMarket,
