@@ -230,3 +230,19 @@ The staging schema was tightened after reviewing the first pending-alias intake:
 - Added a unique provider-selection alias identity index including market type context and mapping version.
 - Verified all three indexes and the new selection context column on isolated staging.
 - The existing 1,911 market aliases remain pending; no canonical market IDs were assigned.
+
+
+## 12. Initial official settlement evidence (research only)
+
+The following official/public sources demonstrate why settlement must be part of the market contract identity. This is not yet a complete terms audit; no provider mapping is approved from this evidence alone.
+
+- **STS** — its tennis help page states that markets already unconditionally decided before interruption are settled, while unresolved markets are returned at 1.00: https://pomoc.sts.pl/tenis/
+- **BETFAN** — its current internet betting regulations, section 3.8.10, state that interrupted tennis matches (including retirement) are void except markets already definitively settled; section 3.8.19 gives an example where a completed first set remains valid after a retirement in the second set: https://storage.betfan.pl/regulations/RegulamininternetowychzakadowwzajemnychBETFAN.pdf#page=21
+- **LVBet** — its tennis rules page describes voiding bets after an unfinished match due to retirement/injury/disqualification, except markets unconditionally settled before interruption: https://lvbet.pl/blog/tenis-zasady-gry/
+- **Superbet** — official tennis communication NR 01/2023 (dated 31.07.2026) says unresolved bets are cancelled on an interrupted match, but also preserves bets that have become mathematically determined; it specifies that tie-break and match tie-break count as one game and match tie-break as a third set: https://www.superbet.pl/wiki/oficjalny-komunikat-nr-01-2020
+- **eFortuna** — current match offer pages expose distinct contracts “Zwycięzca meczu (krecz=zwrot)” and “Zwycięzca meczu (zwrot jeżeli przegra 1:2 w setach)”; the labels themselves prove these are not one interchangeable market: https://www.efortuna.pl/zaklady-bukmacherskie/tenis/atp-challenger/m-atp-chall-soma-bay-singiel/makk-p-sciahbasi-m and https://www.efortuna.pl/zaklady-bukmacherskie/tenis/atp-challenger/m-atp-chall-trnava-singiel/sperle-j-young-g
+
+Still to verify from current Polish official terms / source contracts:
+- Betclic tennis settlement conditions and any market-specific exceptions.
+- eFortuna exact meaning and settlement of every observed `ufo:mtyp` code; its separate help content also documents a “krecz=brak zwrotu” winner variant, so code-level identity must be checked against the live offer rather than inferred from a generic rule.
+- The full market-specific settlement profile for all source codes, including tie-break treatment and mathematically determined totals/handicaps.
