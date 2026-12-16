@@ -169,7 +169,20 @@ export default {
         const selectedIds = discovered.slice(0, MAX_EVENTS);
         const details = await fetchDetails(env, selectedIds);
         const detailFetchErrors = Math.max(0, selectedIds.length - details.length);
-        const preview = details.map(x => ({ event_id: x.fixture.id, event_name: x.fixture.name, category: x.fixture.categoryName, tournament: x.fixture.tournamentName, markets: x.markets.map(m => ({ id: m.marketTypeId, name: m.name, outcomes: m.outcomes.map(o => ({ name: o.name, odds: o.odds })) })) }));
+        const debug = url.searchParams.get("debug") === "1";
+        const preview = details.map(x => ({
+          event_id: x.fixture.id, event_name: x.fixture.name, category: x.fixture.categoryName, tournament: x.fixture.tournamentName,
+          markets: x.markets.map(m => ({
+            id: m.marketTypeId, name: m.name,
+            outcomes: m.outcomes.map(o => ({ name: o.name, odds: o.odds })),
+            ...(debug && m.marketTypeId === "285" ? {
+              source_debug: {
+                market: m.raw.market, line: m.raw.line, definition: m.raw.definition,
+                outcomes: m.outcomes.map(o => ({ id: o.id, name: o.name, raw: o.raw })),
+              },
+            } : {}),
+          })),
+        }));
         if (url.pathname === "/preview") return json({ provider: "sts", preview_only: true, events: preview, writes_performed: false });
         if (!details.length) return json({ provider: "sts", skipped: "no_valid_match_details", events_saved: 0, markets_saved: 0, outcomes_saved: 0 });
         const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
