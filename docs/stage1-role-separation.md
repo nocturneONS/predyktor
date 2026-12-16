@@ -180,3 +180,10 @@ An automated PostgreSQL 16 CI test now covers the migration's role-present behav
 The staging User API archive-merge preflight and guarded SQL function previously searched only `predyktor_archive`. The staging registry contains 2,031 ATP-scoped IDs and 839 WTA-scoped IDs; 2,497 scoped IDs have no legacy generic alias. The lookup now checks the legacy, ATP and WTA namespaces, requires one active canonical owner, and fails closed if an ID resolves to multiple active players. The selected provider scopes are recorded in merge audit metadata.
 
 The SQL lookup migration was applied only to the isolated staging branch `br-green-river-bhcbm40k`. Runtime smoke tests for an ATP-only ID and a WTA-only ID both resolved the expected canonical owner and stopped at the deliberate `profiles_already_same` guard. No player merge or row rewrite occurred. The corresponding Worker change and Vitest contract test are under review on a branch based on `architecture-v2`; no Worker deployment or production change has been made.
+
+
+## Admin archive candidate UI write-contract test (2026-12-16)
+
+Frontend PR `nocturneONS/predyktor-www#146` adds a VM-backed regression test that executes the actual archive-candidate click handler in both the main and staging admin consoles with a mocked API. It verifies the POST route and full provenance payload (`archive_player_id`, name, source, season, source file and occurrences), review-list refresh on success, and button restoration/error display on failure. Dashboard syntax and clean frontend validation passed.
+
+This is an automated UI request-contract test, not a live authenticated write to the staging database. The live UI write remains pending until the dedicated staging admin Auth user and URL/redirect configuration are ready.
