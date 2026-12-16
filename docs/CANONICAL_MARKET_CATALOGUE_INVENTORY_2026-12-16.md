@@ -174,6 +174,23 @@ Unknown/ambiguous aliases remain pending and are excluded from cross-provider co
 - [x] Existing schema and shared allowlist inspected.
 - [ ] Full raw-code/specifier inventory for every provider.
 - [ ] Settlement rules confirmed per provider and market family.
-- [ ] Canonical schema approved and migration tested on isolated branch.
+- [x] Additive canonical schema migration applied and structurally verified on isolated branch; canonical market and settlement definitions intentionally remain unseeded pending contract review.
 - [ ] Provider alias mappings approved with evidence.
 - [ ] Historical backfill dry-run and consumer contract tests.
+
+
+## 9. Staging schema rollout — 2026-12-16
+
+Applied `migrations/20261216_canonical_market_dictionary.sql` to isolated Neon branch `br-green-river-bhcbm40k` only. Migration commit: `81c1e87838dc93775ae7a5bcf17971326e51c687`.
+
+Verified in staging:
+- Created `canonical_settlement_profiles`, `canonical_markets`, `provider_market_aliases`, `canonical_selections`, and `provider_selection_aliases`.
+- Added nullable canonical market/line/subject-player columns to both shared and BETFAN market tables.
+- Added nullable canonical selection/value columns to both shared and BETFAN outcome tables.
+- Verified foreign keys and lookup indexes on all four source tables.
+- Seeded six generic selection identities: OVER, UNDER, PARTICIPANT_A, PARTICIPANT_B, DRAW, EXACT_SCORE.
+- Zero settlement profiles, canonical markets, provider market aliases, or provider selection aliases were seeded.
+- Zero historical market/outcome rows were backfilled: all canonical market/selection columns remain NULL.
+- Existing provider market rows and odds history remain unchanged by the migration.
+
+The schema is a staging-only foundation. No provider ingestion code consumes it yet; no role grants have been broadened; no production resource was changed. Before aliases are approved, finish source-contract and settlement review, then add ingestion/read-path mapping and tests.
