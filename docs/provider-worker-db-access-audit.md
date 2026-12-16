@@ -66,14 +66,14 @@ Each role should be LOGIN only when its own Hyperdrive credential is provisioned
 Proposed access boundaries (all writes must be protected by provider-scoped RLS):
 
 - Shared canonical reads: tennis_events, tennis_players, tennis_event_provider_ids and required player identity lookup tables.
-- Provider mappings: SELECT/INSERT/UPDATE on tennis_event_provider_ids, restricted to own provider.
+- Provider mappings: SELECT only on `tennis_event_provider_ids`; all INSERT/UPDATE operations go through `upsert_provider_event_mapping`, a role-guarded SECURITY DEFINER function that validates the active provider role and identity constraints.
 - Markets/outcomes: SELECT/INSERT/UPDATE on tennis_event_markets and tennis_event_outcomes, scoped through the parent provider mapping.
 - Odds: INSERT on tennis_event_odds_history; SELECT/INSERT/UPDATE on tennis_event_odds_first_update; scope through outcome → market → provider mapping.
 - Review queue: SELECT/INSERT/UPDATE on admin_event_match_reviews; SELECT/INSERT on admin_event_match_review_history; both scoped by provider.
 - Player identity writes: only STS and eFortuna bundles reference writes to tennis_player_aliases, tennis_player_provider_ids and tennis_player_identity_review. Scope those writes to the current provider.
 - Player aliases: SELECT across canonical aliases; INSERT/DELETE only for own provider aliases.
-- Canonical tennis_events: current code needs schedule and competition metadata updates. Prefer column-level UPDATE only on scheduled_at, tournament_name, competition_label and updated_at; do not grant unrestricted UPDATE.
-- Canonical tennis_players: SELECT/INSERT only unless exact-name merge is replaced with a controlled function.
+- Canonical `tennis_events`: provider roles have SELECT only. Canonical creation and metadata changes go through `create_provider_canonical_event` (STS only) and `update_provider_event_metadata` (all six, provider-scoped). No direct event table writes are permitted.
+- Canonical `tennis_players`: provider roles have SELECT only. Exact-name duplicate consolidation goes through `merge_exact_name_player_duplicates_for_provider` (STS/eFortuna only); the unchecked merge function is not executable by provider roles.
 - Sequences: USAGE only on sequences needed by each provider's INSERT paths; never ALL SEQUENCES.
 
 RLS is required on provider-owned rows in tennis_event_provider_ids, tennis_event_markets, tennis_event_outcomes, tennis_event_odds_first_update, tennis_event_odds_history, tennis_player_aliases, tennis_player_provider_ids, tennis_player_identity_review, admin_event_match_reviews and admin_event_match_review_history. Derive the provider discriminator from the authenticated DB role, not a request parameter or arbitrary session variable. Preserve cross-provider SELECT only where current identity/event resolution SQL requires it.
@@ -86,7 +86,7 @@ This prototype grants policies only to `*_ingest_test` roles on the test branch.
 
 ## Rollout gates
 
-1. Merge and validate the guarded provider code on a reviewable branch; run TypeScript validation and all Worker unit tests. CI has not yet been run for the current `architecture-v2` changes.
+1. Merge and validate the guarded provider code on a reviewable branch; run TypeScript validation and all Worker unit tests. The current branch's `workers-ci.yml` only runs on `main` pushes, pull requests, or manual dispatch; no CI run has yet been associated with the latest `architecture-v2` commits.
 2. Create the six NOLOGIN role principals using `migrations/20261216_provider_ingestion_roles.sql`.
 3. Apply the guarded function migrations in this order:
    - `20261216_provider_event_create_guard.sql`
@@ -101,3 +101,8 @@ This prototype grants policies only to `*_ingest_test` roles on the test branch.
 ## Safety status
 
 No production Worker binding, Neon role or production data was changed during this audit. Staging User API remains fail-closed. This is an audit/design document, not an executable migration.
+
+
+## Latest compatibility check (2026-12-16)
+
+The DB mapping guard now accepts the full resolver method set, including `provider_id`, while retaining the provider-role checks. The `provider_id` upsert was exercised independently under each of the six test roles using that provider's own event mapping; all six passed and each test was rolled back. The migration is still prepared on `architecture-v2`; no production migration or provider Hyperdrive cutover has occurred.
