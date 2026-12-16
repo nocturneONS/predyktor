@@ -44,6 +44,7 @@ All six provider roles were tested through the shared test login with `SET LOCAL
 - Other-provider market visibility: zero rows for all six.
 - Own-provider review queue visibility: correct for providers with existing review rows.
 - Other-provider review queue visibility: zero rows for all six.
+- Temporary User API compatibility: after adding SELECT-only RLS policies for `predyktor_user_api`, its review and review-history counts matched the existing full read surface; provider roles remained restricted to their own review rows.
 - Direct event-mapping INSERT/UPDATE: denied for all six; `tennis_event_provider_ids` is SELECT-only.
 - Guarded mapping upsert: passed for all six on valid player-pair/date fixtures; wrong player-pair mapping was rejected for all six.
 - Guarded mapping re-home: LVBet and eFortuna passed a valid same-player-pair/same-Warsaw-day re-home from a provider-exclusive source event to a shared target; writes were rolled back.
