@@ -1,0 +1,85 @@
+# Stage 1 — Database role separation
+
+Status: implementation in progress. This document records the verified privilege boundary and the safe rollout order. It does not authorize production credential changes or privilege revocations.
+
+## Current production state (2026-12-16)
+
+- Production Neon project: `billowing-breeze-37306871`, branch `br-broad-poetry-bht3ehzc`.
+- Live database roles: `neondb_owner` and `predyktor_user_api`.
+- Provider Workers (STS, Betfan, eFortuna, LVBet, Superbet, Betclic) still share the production Hyperdrive connection that authenticates as `neondb_owner`.
+- Production User API still uses `predyktor_user_api` for both user and admin paths. The `architecture-v2` Worker code separates these paths using `NEON_ADMIN_DATABASE_URL`, but that version has not been deployed to production.
+- Staging User API is intentionally fail-closed (`STAGING_DATABASE_ISOLATED=false`). Its current `NEON_DATABASE_URL` is not proven to point at the dedicated Neon test branch.
+
+## Verified User API privileges
+
+The production `predyktor_user_api` role has the minimum grants required for profile synchronization, settings, entitlements, published-tip reads and Like/Unlike reactions:
+
+- `app_private.user_profiles`: SELECT, INSERT, UPDATE
+- `app_private.user_settings`: SELECT, INSERT, UPDATE
+- `app_private.user_entitlements`: SELECT
+- `public.published_tips`: SELECT
+- `app_private.published_tip_reactions`: SELECT, INSERT, DELETE
+
+However, the same role still has additional grants for legacy routes and older admin functionality, including favorites, saved predictions, player identity tables, event identity review tables and audit insertion. These grants must not be revoked until the deployed Worker no longer relies on them and an authenticated regression test passes.
+
+## Required separation
+
+### User API role
+
+Retain only privileges used by the user-facing routes after legacy routes are retired or deliberately retained:
+
+- profile synchronization and profile/settings self-service;
+- entitlement reads;
+- published tip and match/player read access;
+- reaction read/insert/delete.
+
+The current `workers/user-api/index.ts` still implements `/favorites`, `/saved-predictions`, `/coupons`, `/stats`, and `/leaderboard`. These routes are inconsistent with the current product direction (published tips with Like/Unlike as the only user interaction). Their retirement must be a deliberate API/UI change before removing their grants; do not silently break them during a DB privilege migration.
+
+### Admin API role
+
+Use a separate connection exclusively for authenticated admin routes. The `architecture-v2` implementation already:
+
+1. authenticates the Supabase user;
+2. loads the profile through the user connection;
+3. requires `role='admin'` and `status='active'`;
+4. returns 503 when `NEON_ADMIN_DATABASE_URL` is absent;
+5. routes admin SQL through the separate admin connection, without fallback.
+
+The admin role must receive explicit table-level privileges for the operations in the current admin routes, plus EXECUTE on the required guarded admin functions. It must not be a database owner, superuser, role creator, or RLS-bypass role. Do not grant broad write access to every table in `public` or `app_private`.
+
+### Provider ingestion roles
+
+Each provider should authenticate as a dedicated least-privilege role, not `neondb_owner`. Permissions must be based on the provider worker's actual SQL writes and limited to the required event/provider/market/outcome/odds-history tables and sequences. Do not assign schema-wide read_write access.
+
+### ML, results and snapshot roles
+
+Keep these roles separate from provider ingestion, User API and admin access. Grant only the tables/functions each pipeline needs. The prior branch role tests are a starting point, not proof that production Worker secrets have been migrated.
+
+## Verified security hardening
+
+The following production SECURITY DEFINER functions now check both administrator role and active status:
+
+- `admin_merge_player_archive_scope_collision(text, uuid)`
+- `admin_merge_tennis_events(uuid, uuid, uuid)`
+- `admin_merge_tennis_events_by_identity(uuid, uuid, uuid)`
+- `admin_merge_player_into_archive_owner(uuid, text, uuid)` (previously hardened with a guarded wrapper)
+
+On the test branch, suspended admin actors were rejected. Active-admin test calls reached downstream validation without performing a merge. Non-admin calls were rejected. Test profiles were cleaned up.
+
+Read-only SECURITY DEFINER helpers such as `tennis_player_has_archive_identity` and `tennis_player_matches_observed_abbreviation` remain under review; do not revoke their EXECUTE grants until all view, function and application dependencies have been checked.
+
+## Safe rollout sequence
+
+1. Confirm the staging Auth project URL/redirect allowlist and create a dedicated staging admin test user. Never copy production Auth users to staging.
+2. Provision a separate Neon staging connection and set the staging Worker secret through a supported secure secret-provisioning path. Verify the connection's branch and role from a safe, non-secret fingerprint before setting `STAGING_DATABASE_ISOLATED=true`.
+3. Exercise authenticated staging user/admin flows, including profile sync, settings, published tips, Like/Unlike, admin tip operations, user management and review workflows.
+4. Provision and test dedicated production admin and provider roles with explicit grants. Do not switch production secrets until each role's access matrix and workflow tests pass.
+5. Deploy the Worker version that uses the separate admin connection and verify production admin operations.
+6. Only then revoke legacy/admin write grants from `predyktor_user_api` and replace provider `neondb_owner` credentials with dedicated roles.
+7. Verify all production Workers and workflows, then record the Stage 1 DoD.
+
+## Current blockers
+
+- The available credential-transfer path refused to move a Neon connection string into the Cloudflare Worker secret. Do not encode, obfuscate or otherwise bypass that protection. Use a supported Cloudflare secret-entry flow or have an authorized operator provision the secret directly in the Cloudflare dashboard without posting it in chat.
+- The connected Supabase integration exposes project/database operations but not the Auth URL Configuration controls needed to update Site URL and redirect allowlist. Configure these in the Supabase dashboard for the staging project.
+- Staging Worker remains locked until the isolated Neon secret is independently verified.
