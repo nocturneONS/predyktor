@@ -59,17 +59,11 @@ $function$;
 
 REVOKE ALL ON FUNCTION app_private.sync_user_profile(uuid, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.update_user_display_name(uuid, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION app_private.sync_user_profile(uuid, text, text) FROM predyktor_user_api_test;
-REVOKE ALL ON FUNCTION app_private.update_user_display_name(uuid, text) FROM predyktor_user_api_test;
 
 GRANT EXECUTE ON FUNCTION app_private.sync_user_profile(uuid, text, text)
   TO predyktor_user_api, predyktor_user_api_test;
 GRANT EXECUTE ON FUNCTION app_private.update_user_display_name(uuid, text)
   TO predyktor_user_api, predyktor_user_api_test;
 
-REVOKE INSERT, UPDATE ON TABLE app_private.user_profiles FROM predyktor_user_api_test;
-
-REVOKE EXECUTE ON FUNCTION public.admin_merge_player_into_archive_owner(uuid, text, uuid)
-  FROM predyktor_user_api_test;
 
 COMMIT;
