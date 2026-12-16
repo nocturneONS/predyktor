@@ -97,6 +97,17 @@ DROP POLICY IF EXISTS provider_reviews_write_own ON public.admin_event_match_rev
 CREATE POLICY provider_reviews_read_own ON public.admin_event_match_reviews FOR SELECT TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest USING (provider=CASE current_user WHEN 'predyktor_sts_ingest' THEN 'sts' WHEN 'predyktor_betfan_ingest' THEN 'betfan' WHEN 'predyktor_efortuna_ingest' THEN 'efortuna' WHEN 'predyktor_lvbet_ingest' THEN 'lvbet' WHEN 'predyktor_superbet_ingest' THEN 'superbet' WHEN 'predyktor_betclic_ingest' THEN 'betclic' ELSE NULL END) ;
 CREATE POLICY provider_reviews_insert_own ON public.admin_event_match_reviews FOR INSERT TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest  WITH CHECK (provider=CASE current_user WHEN 'predyktor_sts_ingest' THEN 'sts' WHEN 'predyktor_betfan_ingest' THEN 'betfan' WHEN 'predyktor_efortuna_ingest' THEN 'efortuna' WHEN 'predyktor_lvbet_ingest' THEN 'lvbet' WHEN 'predyktor_superbet_ingest' THEN 'superbet' WHEN 'predyktor_betclic_ingest' THEN 'betclic' ELSE NULL END);
 CREATE POLICY provider_reviews_update_own ON public.admin_event_match_reviews FOR UPDATE TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest USING (provider=CASE current_user WHEN 'predyktor_sts_ingest' THEN 'sts' WHEN 'predyktor_betfan_ingest' THEN 'betfan' WHEN 'predyktor_efortuna_ingest' THEN 'efortuna' WHEN 'predyktor_lvbet_ingest' THEN 'lvbet' WHEN 'predyktor_superbet_ingest' THEN 'superbet' WHEN 'predyktor_betclic_ingest' THEN 'betclic' ELSE NULL END) WITH CHECK (provider=CASE current_user WHEN 'predyktor_sts_ingest' THEN 'sts' WHEN 'predyktor_betfan_ingest' THEN 'betfan' WHEN 'predyktor_efortuna_ingest' THEN 'efortuna' WHEN 'predyktor_lvbet_ingest' THEN 'lvbet' WHEN 'predyktor_superbet_ingest' THEN 'superbet' WHEN 'predyktor_betclic_ingest' THEN 'betclic' ELSE NULL END);
+-- Temporary compatibility: the current User API still performs authenticated
+-- admin review SELECTs with predyktor_user_api. Keep its existing read surface
+-- unchanged until the separate Admin API role/Worker is deployed. The admin
+-- write functions are SECURITY DEFINER and continue to execute as owner.
+DROP POLICY IF EXISTS user_api_admin_review_read ON public.admin_event_match_reviews;
+CREATE POLICY user_api_admin_review_read ON public.admin_event_match_reviews
+  FOR SELECT TO predyktor_user_api USING (true);
+DROP POLICY IF EXISTS user_api_admin_review_history_read ON public.admin_event_match_review_history;
+CREATE POLICY user_api_admin_review_history_read ON public.admin_event_match_review_history
+  FOR SELECT TO predyktor_user_api USING (true);
+
 
 DROP POLICY IF EXISTS provider_review_history_insert_own ON public.admin_event_match_review_history;
 DROP POLICY IF EXISTS provider_review_history_read_own ON public.admin_event_match_review_history;
