@@ -59,7 +59,7 @@ describe("guarded provider event mapping client", () => {
     await expect(upsertProviderEventMapping(client, {
       eventId: "event-uuid",
       providerEventId: "provider-event-1",
-      playerIds: ["player-a"],
+      playerIds: ["player-a", "player-b"],
       scheduledAt: new Date("2026-12-16T10:00:00.000Z"),
       mappingMethod: "provider_fixture",
     })).rejects.toThrow("provider_mapping_upsert_returned_no_id");
