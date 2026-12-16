@@ -1407,7 +1407,11 @@ export default {
                 COALESCE(r.source_context->>'tournament','') ILIKE '%WTA%'
                 OR EXISTS (
                   SELECT 1 FROM tennis_events e
-                  WHERE e.id=r.event_id AND e.tournament_name ILIKE '%WTA%'
+                  WHERE e.id=r.event_id
+                    AND (
+                      e.competition_label='WTA'
+                      OR e.tournament_name ILIKE '%WTA%'
+                    )
                 )
               )
             )
