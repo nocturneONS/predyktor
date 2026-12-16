@@ -78,6 +78,30 @@ export function marketCatalogueOptionsFromEnv(env: MarketCatalogueOptionsEnv): M
 }
 const ALLOWED_TOTAL_SETS_LINES = new Set(["2.5", "3.5", "4.5"]);
 
+export type TotalSetsPredicate = {
+  relation: "OVER" | "UNDER";
+  line: 2.5 | 3.5 | 4.5 | 5.5;
+};
+
+/**
+ * Derive the O/U result predicates implied by an exact set-count selection.
+ * This does not convert an exact-count bookmaker price into an O/U price.
+ * The source contract and its settlement profile must remain preserved.
+ */
+export function exactSetCountPredicates(
+  bestOf: 3 | 5,
+  exactCount: number,
+): TotalSetsPredicate[] | null {
+  if (!Number.isInteger(exactCount) || exactCount < 2 || exactCount > bestOf) return null;
+  const lines: TotalSetsPredicate["line"][] = bestOf === 3
+    ? [2.5]
+    : [2.5, 3.5, 4.5, 5.5];
+  return lines.map(line => ({
+    relation: exactCount > line ? "OVER" : "UNDER",
+    line,
+  }));
+}
+
 function text(value: unknown): string {
   return String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/ł/g, "l").replace(/[_-]+/g, " ").replace(/[^a-z0-9.]+/g, " ").trim().replace(/\s+/g, " ");
