@@ -86,12 +86,17 @@ This prototype grants policies only to `*_ingest_test` roles on the test branch.
 
 ## Rollout gates
 
-1. Refactor or safely encapsulate the exact-name player merge function used by STS/eFortuna.
-2. Refactor canonical event updates so provider identity can be enforced without breaking cross-provider event matching.
-3. Build/test provider-scoped RLS on the isolated Neon test branch, including cross-provider read and denied cross-provider write cases.
-4. Create six separate Hyperdrive configurations with separate Neon login roles/credentials using a supported secret-provisioning process.
-5. Test each provider in staging and compare ingestion outcomes before production cutover.
-6. Replace production Hyperdrive bindings one Worker at a time only after tests pass.
+1. Merge and validate the guarded provider code on a reviewable branch; run TypeScript validation and all Worker unit tests. CI has not yet been run for the current `architecture-v2` changes.
+2. Create the six NOLOGIN role principals using `migrations/20261216_provider_ingestion_roles.sql`.
+3. Apply the guarded function migrations in this order:
+   - `20261216_provider_event_create_guard.sql`
+   - `20261216_provider_event_metadata_guard.sql`
+   - `20261216_provider_event_mapping_guard.sql`
+   - `20261216_provider_player_merge_guard.sql`
+4. Apply `20261216_provider_ingestion_rls.sql` to grant the exact table/sequence surface and enable provider-scoped RLS. Verify all six roles have no direct event or mapping writes and no BYPASSRLS/owner privileges.
+5. Provision each role's LOGIN credential through a supported secure path and create six separate Hyperdrive configurations. Do not put credentials in Git, chat or workflow files.
+6. Run authenticated staging ingestion for every provider, including a schedule update, mapping re-home, market/outcome upsert, odds history insert and review queue operation. Compare event, mapping, market, outcome and odds counts against the current owner-backed staging Workers.
+7. Replace production Hyperdrive bindings one Worker at a time only after tests pass. Verify ingestion after each cutover and retain an immediate rollback path to the previous Hyperdrive configuration.
 
 ## Safety status
 
