@@ -1,0 +1,45 @@
+name: PREDYKTOR full secret history audit
+
+on:
+  push:
+    branches:
+      - security/stage0-secret-history-audit-full
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-secret-history-audit-full
+  cancel-in-progress: false
+
+jobs:
+  gitleaks:
+    name: Scan full Git history
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout backend with all refs and history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Install Gitleaks and scan triggering commit
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          GITLEAKS_ENABLE_SUMMARY: "true"
+      - name: Checkout frontend with all refs and history
+        uses: actions/checkout@v6
+        with:
+          repository: nocturneONS/predyktor-www
+          ref: main
+          path: frontend
+          fetch-depth: 0
+      - name: Scan every backend ref and commit (redacted)
+        run: |
+          gitleaks git "$GITHUB_WORKSPACE" --log-opts="--all" --redact=100 --report-format=json --report-path="$RUNNER_TEMP/backend-gitleaks.json" --exit-code=1
+      - name: Scan every frontend ref and commit (redacted)
+        run: |
+          gitleaks git "$GITHUB_WORKSPACE/frontend" --log-opts="--all" --redact=100 --report-format=json --report-path="$RUNNER_TEMP/frontend-gitleaks.json" --exit-code=1
