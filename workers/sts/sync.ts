@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { upsertProviderEventMapping } from "../shared/provider-event-mapping";
 import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId, resolveCanonicalEventByParticipantNames, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
