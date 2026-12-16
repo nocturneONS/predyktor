@@ -27,7 +27,7 @@ describe("eFortuna sync normalization", () => {
     const client = {
       query: async (sql: string, values: unknown[] = []) => {
         calls.push({sql,values});
-        if (sql.includes("FROM (VALUES")) return {rows:[{event_id:"event-shared",method:"external_event_id"}],rowCount:1};
+        if (sql.includes("FROM (VALUES")) return {rows:[{id:"event-shared",player_a_id:"canonical-a",player_b_id:"canonical-b",method:"external_event_id"}],rowCount:1};
         if (sql.includes("public.upsert_provider_event_mapping")) return {rows:[{id:"44"}],rowCount:1};
         return {rows:[],rowCount:0};
       },
@@ -114,7 +114,7 @@ describe("eFortuna player identity synchronization", () => {
             : {rows:[],rowCount:0};
         }
         if (sql.includes("INSERT INTO tennis_player_provider_ids")) return {rows:[{player_id:"canonical-carballes"}],rowCount:1};
-        if (sql.includes("FROM (VALUES")) return {rows:[{event_id:"event-1",method:"external_event_id"}],rowCount:1};
+        if (sql.includes("FROM (VALUES")) return {rows:[{id:"event-1",player_a_id:"canonical-carballes",player_b_id:"canonical-other"},],rowCount:1};
         if (sql.includes("public.upsert_provider_event_mapping")) return {rows:[{id:"44"}],rowCount:1};
         return {rows:[],rowCount:0};
       },
