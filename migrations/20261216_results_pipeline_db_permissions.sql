@@ -50,6 +50,7 @@ GRANT INSERT (
 ) ON public.prediction_event_locks TO predyktor_results_pipeline;
 GRANT UPDATE (prediction_id) ON public.prediction_event_locks TO predyktor_results_pipeline;
 
+GRANT SELECT (id) ON public.prediction_runs TO predyktor_results_pipeline;
 GRANT INSERT (status) ON public.prediction_runs TO predyktor_results_pipeline;
 GRANT UPDATE (status, finished_at, metrics, error) ON public.prediction_runs TO predyktor_results_pipeline;
 
