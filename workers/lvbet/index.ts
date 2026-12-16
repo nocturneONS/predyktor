@@ -386,7 +386,7 @@ export default {
           match_id: matchId,
           markets_count: markets.length,
           outcomes_count: markets.reduce((total, market) => total + market.outcomes.length, 0),
-          markets: markets.map((market) => ({ id: market.id, name: market.name, label: market.label, selections: market.outcomes.length })),
+          markets: markets.map((market) => ({ id: market.id, market_type_id: market.marketTypeId, raw_markets_class_id: market.raw.markets_class_id ?? null, name: market.name, label: market.label, selections: market.outcomes.length })),
         });
       }
 
