@@ -73,3 +73,18 @@ The current User API temporarily retains its existing SELECT policies on event-m
 3. Deploy the Worker refactor and verify admin reads/writes end-to-end while ordinary User API routes continue using `predyktor_user_api`.
 4. Only then apply the production function-execution separation migration and remove the temporary User API review-read compatibility policy when safe.
 5. Keep all admin DB functions guarded by active-admin profile checks; the DB role alone is not a substitute for user authorization.
+
+## Isolated Admin API role test
+
+The prepared `admin_api_db_permissions.sql` migration was applied on the isolated `stage1-role-tests-2026-12-16` branch to the existing NOLOGIN Admin API role.
+
+- Role attributes: NOLOGIN, NOINHERIT, NOSUPERUSER, NOCREATEROLE, NOCREATEDB, NOBYPASSRLS.
+- The resulting table grant list contains only the 25 audited tables and only the operations shown in the matrix above.
+- Admin API can read provider mappings, markets, outcomes, first odds, odds history, event-match review queue, player aliases/provider IDs and player identity review through its explicit RLS policies.
+- Admin API can update alias/provider-ID/player-identity rows and canonical event/player/archive-review fixtures under its grants; all test updates were rolled back.
+- Admin API cannot INSERT or UPDATE provider event mappings directly; the provider mapping table remains SELECT-only for this role.
+- Required identity/audit sequences have USAGE only.
+- Only the four directly invoked admin functions are granted to Admin API; internal SECURITY DEFINER dependencies remain owner-only.
+- The test branch had no ranking-review fixture, so a direct ranking-review UPDATE was not exercised. Its table grant is limited to SELECT/UPDATE.
+
+No production Admin API role, table grants, RLS policy or Worker binding was changed during this test. The role and migration are prepared; secure credential provisioning and end-to-end Worker validation remain outstanding.
