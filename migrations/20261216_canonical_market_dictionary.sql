@@ -45,6 +45,12 @@ CREATE TABLE IF NOT EXISTS public.canonical_markets (
 CREATE INDEX IF NOT EXISTS canonical_markets_family_scope_idx
   ON public.canonical_markets (sport, discipline, market_family, market_scope, period_type, period_number);
 
+-- Prevent two IDs from representing the same contract identity.
+CREATE UNIQUE INDEX IF NOT EXISTS canonical_markets_identity_uq
+  ON public.canonical_markets
+    (sport, discipline, market_family, market_scope, period_type,
+     COALESCE(period_number, 0), settlement_profile_id, contract_parameters);
+
 CREATE TABLE IF NOT EXISTS public.provider_market_aliases (
   id bigserial PRIMARY KEY,
   provider text NOT NULL,
@@ -80,6 +86,11 @@ CREATE INDEX IF NOT EXISTS provider_market_aliases_canonical_idx
   ON public.provider_market_aliases (canonical_market_id)
   WHERE canonical_market_id IS NOT NULL;
 
+CREATE UNIQUE INDEX IF NOT EXISTS provider_market_aliases_identity_uq
+  ON public.provider_market_aliases
+    (provider, COALESCE(source_market_type_id, ''), COALESCE(source_market_code, ''),
+     source_market_name, COALESCE(source_market_kind, ''), source_specifier_signature, mapping_version);
+
 CREATE TABLE IF NOT EXISTS public.canonical_selections (
   canonical_selection_id text PRIMARY KEY,
   selection_family text NOT NULL,
@@ -114,9 +125,12 @@ CREATE TABLE IF NOT EXISTS public.provider_selection_aliases (
   CHECK (mapping_status <> 'approved' OR canonical_selection_id IS NOT NULL)
 );
 
+ALTER TABLE public.provider_selection_aliases
+  ADD COLUMN IF NOT EXISTS source_market_type_id text;
+
 CREATE INDEX IF NOT EXISTS provider_selection_aliases_lookup_idx
   ON public.provider_selection_aliases
-    (provider, source_selection_id, source_selection_name_normalized, mapping_status);
+    (provider, source_market_type_id, source_selection_id, source_selection_name_normalized, mapping_status);
 
 -- Stable generic selection identities. Dynamic player names and exact scores are
 -- represented by canonical_selection_value, not by creating one alias per value.
