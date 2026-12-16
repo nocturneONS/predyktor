@@ -88,26 +88,29 @@ Set-specific correct-score source types remain excluded.
 
 The public pages confirm product-level availability, but they do not disclose the source market type IDs used by the provider APIs. Those IDs still need to be extracted from live adapter payloads or current provider catalogues.
 
-## 5. Remaining provider-code gaps
+## 5. Remaining provider-code and selection-decoding gaps
 
-1. **eFortuna**: `ufo:mtyp:0x-01` is confirmed for match winner with retirement-refund wording. The only other observed winner type, `ufo:mtyp:0x-3t`, is explicitly excluded by product scope. No supported set-handicap or exact-set-count type is present in the current shared staging snapshot. These missing codes must be obtained from adapter source/live payloads; do not infer them.
-2. **STS**: `259` is confirmed for match winner. The current shared staging snapshot contains no other STS market type. Source codes for match set handicap, exact set count, total games, total sets and exact score are therefore not yet established from this DB snapshot, despite documented live-offer availability.
-3. **Superbet**: `521` (winner), `1002` (total games) and `2392` (total sets) are confirmed. The current shared staging snapshot does not contain a match set-handicap or exact-score market type. Public offer documentation confirms those products exist, but their provider source codes are not resolved here.
-4. **LVBet**: `4162` (winner), `4436` (total games), `5292` (total sets) and `10339` (exact match score / set betting) are confirmed. The current shared staging snapshot contains no match set-handicap type. The exact-score source type is now resolved.
-5. **Betclic**: `sets_handicap`, `total_sets_exact`, `total_sets` and `exact_set_score` are confirmed. Adapter-level tests still need to prove participant identity and signed handicap parsing.
-6. **Betfan**: `-2572` (set handicap), `174` (total sets), `42` (exact score), `47` (total games), and `6` (winner) are confirmed in the shared table. The separate BETFAN catalogue contains only a subset of those families in this snapshot; do not assume its current import path supports every shared-table market.
+1. **eFortuna**: live staging preview confirms all required families except a separate O/U total-sets offer: `0x-01` winner, `0x-04` match total games, `0x-03` match set handicap, `0x-0a` exact number of sets, and `0x-0c` exact match score. The explicitly excluded `0x-3t` remains excluded. `0x-0b` is parity of total games, not an O/U line, so it is also out of scope.
+2. **STS**: live preview confirms `259` match winner, `265` match set handicap, `268` match total games, `479` match total sets O/U and `285` exact match score. The exact-score market's outcome names are numeric source codes (`1157`–`1160`) and still need decoding to 0:2 / 1:2 / 2:0 / 2:1. `293` is first-set winner, not match winner.
+3. **Superbet**: read-only raw event preview confirms `521` winner, `1002` total games, `2392` total sets O/U, `200776` set handicap, `237052` exact match score and `237050` exact number of sets. The exact-count market exposes selections for exactly 2 and exactly 3 sets. The separate `232690` proposition “third set will be played” is not an exact-count market and is not mapped yet.
+4. **LVBet**: `4162` (winner), `4436` (total games), `5292` (total sets) and `10339` (exact match score) are confirmed. A read-only live preview also exposes a match market labelled `Mecz - Handicap setowy`, but the current preview response omits `markets_class_id`; no corresponding row exists in the shared staging table. Its class ID remains unresolved.
+5. **Betclic**: the adapter normalizes `match_winner`, `total_games`, `total_sets`, `total_sets_exact`, `sets_handicap` and `exact_set_score`. These are adapter-level `marketTypeId` values derived from source market names/outcomes, not raw numeric provider type IDs. The live preview confirms the five in-scope families and distinct exact-count selections.
+6. **Betfan**: `6` (winner), `47` (total games), `174` (total sets), `-2572` (set handicap) and `42` (exact score) are confirmed in the shared market table. The separate BETFAN catalogue path currently contains only a subset of those families in this snapshot.
 
-No absence in the current staging snapshot should be interpreted as proof that a provider does not offer a market. The shared table currently reflects the ingest/filter coverage, not necessarily every live provider market.
+### Current classifier gap
+
+The shared `workers/shared/market-catalogue.ts` currently recognizes only four approved kinds: winner, total sets O/U, correct score and total games O/U. It does not define set handicap or exact-count sets. It also recognizes O/U sides primarily from words such as “Powyżej/Poniżej”; STS uses `+` / `-` selections. Labels such as eFortuna/STS “Dokładny wynik” are not currently covered by the exact-score label matcher. These are ingestion/classifier gaps, not evidence that the providers lack those markets. Do not patch the allowlist until the semantic mapping has been reviewed.
+
+No absence in the current staging snapshot should be interpreted as proof that a provider does not offer a market. The shared table reflects ingest/filter coverage, not necessarily every live provider market.
 
 ## 6. Next research / implementation sequence
 
-1. Extract focused raw market/outcome payload examples for the five in-scope families from each provider adapter.
-2. Resolve source IDs for eFortuna, STS, Superbet and LVBet without guessing.
-3. Verify participant-side orientation and signed-line parsing for set handicap.
-4. Verify exact-count set outcome parsing and the BO3/BO5 outcome-compatibility function.
-5. Keep all aliases pending until the user reviews semantic proposals; do not seed canonical definitions or backfill odds yet.
-6. Add adapter tests for all five families, including negative tests for game handicap, first-set handicap, first-set totals, player props and excluded eFortuna `0x-3t`.
-
+1. Decode STS exact-score selection IDs `1157`–`1160` using the provider's source definition payload.
+2. Obtain LVBet `markets_class_id` for the live `Mecz - Handicap setowy` market; the current preview omits this field.
+3. Confirm eFortuna, STS and Superbet settlement profiles for retirement/interruption separately from market-family identity. Explicit eFortuna “krecz=zwrot” labels can be recorded as source evidence; do not infer identical rules for other markets or providers.
+4. Verify participant-side orientation and signed-line parsing for set handicap for each provider.
+5. Keep aliases pending until the user reviews semantic proposals; do not seed canonical definitions or backfill odds.
+6. Only after approval, extend the shared classifier and adapter tests for set handicap, exact-count sets, O/U result settlement and the negative market exclusions.
 
 ## 7. Additional raw-source verification — isolated staging
 
@@ -153,3 +156,90 @@ The current shared tables are filtered by the provider ingestion/classifier path
 4. Verify participant-side orientation and signed-line parsing for set handicap with both positive and negative outcomes.
 5. Add adapter tests for exact-count sets and the BO3/BO5 result-to-line matrix.
 6. Keep aliases pending until semantic review; no canonical definitions, odds backfill or production changes.
+
+
+## 9. Live provider preview verification — 2026-12-16
+
+All checks below were read-only previews against staging provider Workers or public offer API endpoints. No sync, database write, alias approval or production deployment was performed.
+
+### eFortuna
+
+Staging preview covered 15 fixtures, 448 market instances and 1,098 outcomes. Observed in-scope source types:
+
+| Source type ID | Market | Observed selection contract | Decision |
+|---|---|---|---|
+| `ufo:mtyp:0x-01` | Zwycięzca meczu (krecz=zwrot) | participants 1 / 2 | include as MATCH_WINNER candidate; retirement-refund wording |
+| `ufo:mtyp:0x-04` | Mecz: liczba gemów | Mniej niż / Więcej niż, e.g. 23.5 | include as MATCH_TOTAL_GAMES |
+| `ufo:mtyp:0x-03` | Mecz: handicap setowy (krecz=zwrot) | participant 1/2 with signed ±1.5 | include as MATCH_SET_HANDICAP candidate; retirement-refund wording |
+| `ufo:mtyp:0x-0a` | Mecz: dokładna liczba setów (krecz=zwrot) | exactly 2 / exactly 3 | include as MATCH_TOTAL_SETS / EXACT_COUNT |
+| `ufo:mtyp:0x-0c` | Mecz: dokładny wynik | 0:2, 1:2, 2:1, 2:0 | include as MATCH_CORRECT_SCORE |
+
+Additional eFortuna types deliberately excluded:
+- `0x-3t`: conditional winner contract (“refund if loses 1:2”); explicitly excluded by product owner.
+- `0x-0b`: total-games parity (odd/even), not a total-games O/U line.
+- `0x-02`: match game handicap.
+- `0x-05` / `0x-06`: player game totals.
+- `0x-0d`: first-set winner / match-winner combination.
+- `0x-0e`, `0x-0f`, `0x-0g`, `0x-0h`: first-set winner, first-set game handicap, first-set total games and first-set exact score.
+- `0x-07`, `0x-08`, `0x-09`, `0x-0j`, `0x-0k`: player-specific set propositions / set props.
+
+No match-total-sets O/U type appeared in this small preview sample; the exact-count market is present and in scope.
+
+### STS
+
+Read-only staging preview exposed these whole-match families:
+
+| Source type ID | Source label | Contract |
+|---|---|---|
+| `259` | Zwycięzca meczu | winner |
+| `265` | Sety - handicap | match set handicap, signed ±1.5 |
+| `268` | Liczba gemów | match total games; `+` / `-` sides and half-point lines |
+| `479` | Liczba setów | match total sets O/U; `+` / `-` sides |
+| `285` | Dokładny wynik | exact match score; selection codes `1157`–`1160` still need decoding |
+
+STS negative controls:
+- `262`: match game handicap.
+- `282`: total-games parity, not O/U.
+- `293`: first-set winner (not match winner).
+- `292`: first-set / match-winner combination.
+- `296`, `299`, `300`, `302`: first-set game handicap, total games, parity and exact score.
+- `271` / `274`: player game totals.
+
+The source uses participant-side labels `1` and `2` for set handicap. Resolve them against the provider event's home/away participants, then map those participants to canonical event sides A/B. Do not use outcome array order.
+
+### Superbet
+
+A read-only raw event preview confirmed:
+
+| Source type ID | Market label | Contract / metadata |
+|---|---|---|
+| `521` | Zwycięzca | participant winner |
+| `1002` | Liczba gemów | O/U; `specifiers.total`, `special_bet_value`, per-line UUID |
+| `2392` | Liczba setów | O/U; `specifiers.total`, line 2.5 in the inspected event |
+| `200776` | Handicap setowy | signed `specifiers.hcp`, per-line UUID, outcomes identify participant |
+| `237052` | Dokładny wynik | exact match score; outcome text explicitly gives 2:0, 2:1, 0:2, 1:2 |
+| `237050` | Dokładna liczba setów | EXACT_COUNT; outcomes explicitly “dokładnie 2 sety” / “dokładnie 3 sety” |
+
+For `200776`, do not infer participant side from the order of selections: the outcome text names the player and includes the signed handicap. Preserve `market_line_uuid`, `special_bet_value` and `specifiers.hcp`.
+
+The separate `232690` market (“Zostanie rozegrany 3. set”) is a yes/no proposition, not the exact-count contract. Keep it outside the approved aliases until product semantics are explicitly reviewed.
+
+### LVBet
+
+The read-only staging preview covered five fixtures, 138 market instances and 286 outcomes. It showed a whole-match market named `Mecz - Handicap setowy` with player-named signed outcomes, proving that LVBet offers the in-scope family. However, the Worker preview intentionally omits `markets_class_id`, and the corresponding market was not present in the shared staging table. Do not infer the missing class ID from the display label or market instance ID.
+
+The known LVBet source classes remain:
+- `4162`: match winner.
+- `4436`: match total games.
+- `5292`: match total sets.
+- `10339`: exact match score.
+
+### Implementation consequence
+
+The raw preview confirms that several markets missing from staging persistence are available upstream. The shared classifier must be extended only after semantic approval, with:
+- `MATCH_SET_HANDICAP` and signed participant-specific selections;
+- `MATCH_TOTAL_SETS` contract variants `OVER_UNDER` and `EXACT_COUNT`;
+- `+` / `-` O/U selection decoding for STS;
+- broader exact-score label/selection decoding for eFortuna and STS;
+- negative tests for parity, game handicap, first-set markets and player props.
+
