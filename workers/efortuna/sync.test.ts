@@ -28,7 +28,7 @@ describe("eFortuna sync normalization", () => {
       query: async (sql: string, values: unknown[] = []) => {
         calls.push({sql,values});
         if (sql.includes("FROM (VALUES")) return {rows:[{event_id:"event-shared",method:"external_event_id"}],rowCount:1};
-        if (sql.includes("INSERT INTO tennis_event_provider_ids")) return {rows:[{id:"44"}],rowCount:1};
+        if (sql.includes("public.upsert_provider_event_mapping")) return {rows:[{id:"44"}],rowCount:1};
         return {rows:[],rowCount:0};
       },
     } as any;
@@ -115,7 +115,7 @@ describe("eFortuna player identity synchronization", () => {
         }
         if (sql.includes("INSERT INTO tennis_player_provider_ids")) return {rows:[{player_id:"canonical-carballes"}],rowCount:1};
         if (sql.includes("FROM (VALUES")) return {rows:[{event_id:"event-1",method:"external_event_id"}],rowCount:1};
-        if (sql.includes("INSERT INTO tennis_event_provider_ids")) return {rows:[{id:"44"}],rowCount:1};
+        if (sql.includes("public.upsert_provider_event_mapping")) return {rows:[{id:"44"}],rowCount:1};
         return {rows:[],rowCount:0};
       },
     } as any;
