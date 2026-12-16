@@ -33,7 +33,7 @@ Retain only privileges used by the user-facing routes after legacy routes are re
 - published tip and match/player read access;
 - reaction read/insert/delete.
 
-The current `workers/user-api/index.ts` still implements `/favorites`, `/saved-predictions`, `/coupons`, `/stats`, and `/leaderboard`. These routes are inconsistent with the current product direction (published tips with Like/Unlike as the only user interaction). Their retirement must be a deliberate API/UI change before removing their grants; do not silently break them during a DB privilege migration.
+The `architecture-v2` Worker has retired `/favorites`, `/saved-predictions`, `/coupons`, `/stats`, and `/leaderboard`; each returns 404 before creating a Neon client. `workers/user-api/legacy-routes-retired.test.ts` covers supported methods. The product surface remains published tips and Like/Unlike only.
 
 ### Admin API role
 
@@ -145,3 +145,12 @@ On the isolated role-test branch:
 - the role retained profile/settings/entitlement/tip/event/player/reaction grants.
 
 The test branch currently has no published-tip rows, so a full Like/Unlike insert/delete cycle against a real tip row remains to be covered in staging once a controlled published test tip exists. No production User API grants were revoked. Production still has legacy grants until the new Worker and separate Admin API connection are deployed and verified.
+
+
+### User API least-privilege verification (continued 2026-12-16)
+
+Migration `migrations/20261216_user_api_least_privilege.sql` was applied to the isolated role-test branch. A direct connection as `predyktor_user_api` successfully read profiles, settings, entitlements, published tips, reaction rows, canonical events and player display records. A rollback-only write test passed profile/settings synchronization and Like/Unlike insert/delete.
+
+Negative tests returned SQLSTATE 42501 for reads of legacy favorites, coupons, legacy predictions, admin event reviews and player aliases, and for execution of the archive-identity admin helper. Privilege checks confirm the two identity helpers are executable by `predyktor_admin_api` but not `predyktor_user_api`. The user role has no write privilege on canonical player records.
+
+The new migration is test-branch evidence only. Production `predyktor_user_api` grants are unchanged pending a deployed Worker cutover, authenticated staging regression tests and activation of the dedicated Admin API connection.
