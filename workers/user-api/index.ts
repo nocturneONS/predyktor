@@ -106,13 +106,9 @@ async function loadProfile(user: AuthUser, env: Env): Promise<UserProfile> {
   const sql = neon(env.NEON_DATABASE_URL);
   const displayName = String(user.user_metadata?.full_name ?? user.user_metadata?.name ?? "").trim().slice(0, 80) || null;
   const profiles = await sql`
-    INSERT INTO app_private.user_profiles (auth_user_id, email, display_name)
-    VALUES (${user.id}::uuid, ${user.email ?? ""}, ${displayName})
-    ON CONFLICT (auth_user_id) DO UPDATE
-      SET email = EXCLUDED.email,
-          display_name = COALESCE(EXCLUDED.display_name, app_private.user_profiles.display_name),
-          updated_at = now()
-    RETURNING auth_user_id::text, email, display_name, role, status
+    SELECT * FROM app_private.sync_user_profile(
+      ${user.id}::uuid, ${user.email ?? ""}, ${displayName}
+    )
   ` as UserProfile[];
   const profile = profiles[0];
   if (!profile) throw new Error("profile_sync_failed");
@@ -1917,10 +1913,9 @@ export default {
           ? profile.display_name
           : String(body.display_name ?? "").trim().slice(0, 80) || null;
         const rows = await sql`
-          UPDATE app_private.user_profiles
-          SET display_name = ${displayName}, updated_at = now()
-          WHERE auth_user_id = ${user.id}::uuid
-          RETURNING auth_user_id::text, email, display_name, role, status
+          SELECT * FROM app_private.update_user_display_name(
+            ${user.id}::uuid, ${displayName}
+          )
         ` as UserProfile[];
         return json(request, env, { profile: rows[0] });
       }
