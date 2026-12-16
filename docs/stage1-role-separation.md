@@ -8,7 +8,7 @@ Status: implementation in progress. This document records the verified privilege
 - Live database roles: `neondb_owner` and `predyktor_user_api`.
 - Provider Workers (STS, Betfan, eFortuna, LVBet, Superbet, Betclic) still share the production Hyperdrive connection that authenticates as `neondb_owner`.
 - Production User API still uses `predyktor_user_api` for both user and admin paths. The `architecture-v2` Worker code separates these paths using `NEON_ADMIN_DATABASE_URL`, but that version has not been deployed to production.
-- Staging User API is intentionally fail-closed (`STAGING_DATABASE_ISOLATED=false`). Its current `NEON_DATABASE_URL` is not proven to point at the dedicated Neon test branch.
+- Staging User API now uses the dedicated isolated Neon branch `br-green-river-bhcbm40k`; `STAGING_DATABASE_ISOLATED=true` is set in the live Worker and in `wrangler.user-api.staging.toml`. The user confirmed both Worker database secrets point to that branch, and the two dedicated login roles were independently tested there. The admin console is connected to the staging API and displays data from the staging database.
 
 ## Verified User API privileges
 
@@ -75,7 +75,7 @@ A test-branch-only role-separation exercise confirmed that the six admin functio
 ## Safe rollout sequence
 
 1. Confirm the staging Auth project URL/redirect allowlist and create a dedicated staging admin test user. Never copy production Auth users to staging.
-2. Provision a separate Neon staging connection and set the staging Worker secret through a supported secure secret-provisioning path. Verify the connection's branch and role from a safe, non-secret fingerprint before setting `STAGING_DATABASE_ISOLATED=true`.
+2. Completed for staging: provisioned the isolated Neon branch and dedicated user/admin login roles, configured both Worker secrets through the Cloudflare dashboard, verified the branch/roles with direct connection tests, and enabled `STAGING_DATABASE_ISOLATED=true`. The staging deploy config must retain this value.
 3. Exercise authenticated staging user/admin flows, including profile sync, settings, published tips, Like/Unlike, admin tip operations, user management and review workflows.
 4. Provision and test dedicated production admin and provider roles with explicit grants. Do not switch production secrets until each role's access matrix and workflow tests pass.
 5. Deploy the Worker version that uses the separate admin connection and verify production admin operations.
@@ -108,9 +108,9 @@ The production Admin API Worker has not yet been deployed with `NEON_ADMIN_DATAB
 
 ## Current blockers
 
-- The available credential-transfer path refused to move a Neon connection string into the Cloudflare Worker secret. Do not encode, obfuscate or otherwise bypass that protection. Use a supported Cloudflare secret-entry flow or have an authorized operator provision the secret directly in the Cloudflare dashboard without posting it in chat.
+- Resolved: database connection secrets were entered directly in the Cloudflare dashboard by the user. Their values remain hidden and are not copied into GitHub or chat.
 - The connected Supabase integration exposes project/database operations but not the Auth URL Configuration controls needed to update Site URL and redirect allowlist. Configure these in the Supabase dashboard for the staging project.
-- Staging Worker remains locked until the isolated Neon secret is independently verified.
+- Remaining Stage 1 gate: finish authenticated runtime regression checks for the admin queues and representative read/write operations on staging. Production remains unchanged.
 
 
 ### Provider mapping compatibility follow-up (2026-12-16)
