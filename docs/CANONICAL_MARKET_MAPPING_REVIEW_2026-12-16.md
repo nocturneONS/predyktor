@@ -1,0 +1,150 @@
+# PREDYKTOR — propozycja mapowania rynków tenisowych do zatwierdzenia
+
+Data: 2026-12-16  
+Branch: `feature/canonical-market-dictionary`  
+Status: propozycja semantyczna oparta na danych staging; żaden alias nie został zatwierdzony ani użyty do łączenia kursów.
+
+## Zakres zatwierdzony przez product ownera
+
+Wyłącznie:
+1. Zwycięzca meczu.
+2. Suma gemów w meczu.
+3. Liczba setów.
+4. Handicap setowy meczu.
+5. Dokładny wynik meczu w setach.
+
+Poza zakresem: rynki pierwszego seta i innych okresów, handicap gemowy, sumy gemów zawodnika, zakłady na zawodnika i pozostałe rynki poboczne.
+
+eFortuna `ufo:mtyp:0x-3t` jest jawnie wykluczona. Nie mapować jej do `MATCH_WINNER`, nie tworzyć dla niej profilu rozliczenia i nie pobierać jej do porównań.
+
+## 1. Proponowane rodziny kanoniczne
+
+| Canonical ID | Polska nazwa | Co opisuje | Parametry poza ID |
+|---|---|---|---|
+| `MATCH_WINNER` | Zwycięzca meczu | Kto wygra cały mecz | strona A/B; profil rozliczenia |
+| `MATCH_TOTAL_GAMES` | Suma gemów w meczu | Łączna liczba gemów w całym meczu | linia; OVER/UNDER |
+| `MATCH_TOTAL_SETS` | Liczba setów w meczu | Łączna liczba setów rozegranych w całym meczu | wariant O/U albo EXACT_COUNT; linia lub N |
+| `MATCH_SET_HANDICAP` | Handicap setowy meczu | Handicap liczby setów dla konkretnego zawodnika | strona A/B; signed line |
+| `MATCH_CORRECT_SCORE` | Dokładny wynik meczu | Końcowy wynik setowy | score A:B; BO3/BO5 ogranicza możliwe wyniki |
+
+## 2. Zidentyfikowane aliasy — kandydaci do akceptacji
+
+Wszystkie poniższe wpisy są **kandydatami**, nie zatwierdzonymi aliasami. Potwierdzenie oznacza, że kod i surowy kontrakt zostały zaobserwowane w odizolowanej bazie staging. Nie oznacza to jeszcze pełnego testu wszystkich przypadków brzegowych.
+
+### MATCH_WINNER
+
+| Bukmacher | Source type ID | Etykieta / selekcje | Proponowana interpretacja | Status |
+|---|---|---|---|---|
+| Betclic | `match_winner` | Zwycięzca meczu | MATCH_WINNER | kandydat |
+| Betfan | `6` | Zwycięzca; nazwy zawodników | MATCH_WINNER | kandydat |
+| eFortuna | `ufo:mtyp:0x-01` | Zwycięzca meczu (krecz=zwrot) | MATCH_WINNER + settlement profile `RETIREMENT_REFUND` | kandydat |
+| LVBet | `4162` | match winner | MATCH_WINNER | kandydat |
+| STS | `259` | Zwycięzca meczu; line_id `1` | MATCH_WINNER | kandydat |
+| Superbet | `521` | Zwycięzca; preselected outcomes | MATCH_WINNER | kandydat |
+
+eFortuna `ufo:mtyp:0x-3t` jest wykluczona, zgodnie z decyzją product ownera.
+
+### MATCH_TOTAL_GAMES
+
+| Bukmacher | Source type ID | Etykieta | Dane linii / selekcji | Status |
+|---|---|---|---|---|
+| Betclic | `total_games` | Łączna liczba gemów | specifier line + Poniżej/Powyżej | kandydat |
+| Betfan | `47` | Liczba gemów | argument + Poniżej/Powyżej | kandydat |
+| LVBet | `4436` | Mecz - Suma Gemów | `specifiers.line` + Poniżej/Powyżej | kandydat |
+| Superbet | `1002` | Liczba gemów | `special_bet_value` / `specifiers.total` + Poniżej/Powyżej | kandydat |
+
+### MATCH_TOTAL_SETS
+
+| Bukmacher | Source type ID | Etykieta | Wariant / selekcje | Status |
+|---|---|---|---|---|
+| Betclic | `total_sets` | Liczba setów | O/U 2.5 | kandydat |
+| Betclic | `total_sets_exact` | Liczba setów | EXACT_COUNT: 2 lub 3 | kandydat |
+| Betfan | `174` | Liczba setów | O/U; 2.5, 3.5, 4.5 w staging | kandydat |
+| LVBet | `5292` | Mecz - Suma setów | O/U 2.5 w staging | kandydat |
+| Superbet | `2392` | Liczba setów | O/U 2.5 w staging | kandydat |
+
+Dokładna liczba setów nie jest aliasem O/U. W bazie powinna być zachowana jako odrębny wariant kontraktu:
+- `contract_variant=OVER_UNDER`: line + OVER/UNDER;
+- `contract_variant=EXACT_COUNT`: `EXACTLY_N_SETS` + integer N.
+
+Przeliczenie rzeczywistego wyniku meczu na rozliczenie linii O/U odbywa się osobno:
+
+| Format | Sety rozegrane | Linie O/U wygrywające przy takim wyniku |
+|---|---:|---|
+| BO3 | 2 | Under 2.5 |
+| BO3 | 3 | Over 2.5 |
+| BO5 | 3 | Under 3.5, Under 4.5, Under 5.5 |
+| BO5 | 4 | Over 3.5, Under 4.5, Under 5.5 |
+| BO5 | 5 | Over 3.5, Over 4.5, Under 5.5 |
+
+Nie wolno używać kursu EXACTLY_N jako kursu O/U. Macierz służy do rozliczenia wyniku i analizy, a nie do utożsamiania cen różnych kontraktów.
+
+### MATCH_SET_HANDICAP
+
+| Bukmacher | Source type ID | Etykieta | Surowe selekcje | Status |
+|---|---|---|---|---|
+| Betclic | `sets_handicap` | Handicap setowy | nazwa zawodnika + `(+1,5)` / `(-1.5)`; line specifier 1.5 | kandydat |
+| Betfan | `-2572` | Handicap setowy ±1.5 / ±2.5 | nazwa zawodnika + signed handicap; specifier ±1.5 / ±2.5 | kandydat |
+
+Zasada normalizacji:
+- odczytaj zawodnika z outcome;
+- dopasuj go do uczestnika kanonicznego meczu;
+- zapisz `canonical_subject_player_id` oraz stronę A/B;
+- zachowaj znak handicapu przy tym zawodniku;
+- nie wyprowadzaj strony z kolejności outcomes ani kolejności graczy w evencie;
+- jeżeli zawodnik lub znak nie są jednoznaczne, odrzuć mapowanie do czasu ręcznego review.
+
+### MATCH_CORRECT_SCORE
+
+| Bukmacher | Source type ID | Etykieta | Surowe selekcje | Status |
+|---|---|---|---|---|
+| Betclic | `exact_set_score` | Wynik w setach | 0-2, 1-2, 2-0, 2-1 | kandydat |
+| Betfan | `42` | Dokładny wynik | 0:2, 1:2, 2:0, 2:1, 0:3, 1:3, 2:3, 3:0, 3:1, 3:2 | kandydat |
+| LVBet | `10339` | set betting / Dokładny wynik meczu | 0-2, 1-2, 2-0, 2-1 | kandydat |
+
+Wynik setowy musi być znormalizowany do dwóch stron kanonicznego eventu. BO3 dopuszcza zwycięstwo do dwóch setów, BO5 do trzech. Nie mapować dokładnego wyniku pierwszego seta do tej rodziny.
+
+## 3. Braki w aktualnym staging snapshot
+
+Brak wpisu w tabelach nie oznacza, że bukmacher nie oferuje rynku. Obecne tabele odzwierciedlają filtry i zakres aktualnej ingestii.
+
+| Bukmacher | Rodziny niepotwierdzone kodem w aktualnym staging |
+|---|---|
+| eFortuna | suma gemów, suma setów, handicap setowy, dokładny wynik |
+| STS | suma gemów, suma setów, handicap setowy, dokładny wynik |
+| Superbet | handicap setowy, dokładny wynik |
+| LVBet | handicap setowy |
+
+Dla tych braków trzeba przejrzeć provider-specific Worker i/lub wykonać kontrolowany odczyt surowej oferty. Nie wolno dopisywać kodów na podstawie samych nazw w dokumentacji bukmachera.
+
+## 4. Negatywne mapowania — poza zakresem
+
+Nie mapować do pięciu rodzin:
+- Betclic `games_handicap` — handicap gemowy.
+- Betclic `other:1-set-handicap-w-gemach` / `other:2-set-handicap-w-gemach` — handicap gemowy w konkretnym secie.
+- Betfan `-2560` — handicap gemowy.
+- Betfan `-2929` — handicap gemowy pierwszego seta.
+- Betfan `-2970` — suma gemów pierwszego seta.
+- Betfan `-2564` / `-2565` — sumy gemów konkretnego zawodnika.
+- LVBet `16165` — sumy gemów konkretnego zawodnika.
+- LVBet `3500` — suma gemów pierwszego seta.
+- eFortuna `ufo:mtyp:0x-3t` — wykluczony warunkowy rynek zwycięzcy.
+
+## 5. Decyzje do zatwierdzenia
+
+Proszę sprawdzić semantykę rodzin i kandydatów, nie tylko same polskie etykiety:
+
+1. Czy wszystkie sześć źródeł zwycięzcy z sekcji MATCH_WINNER opisuje ten sam podstawowy kontrakt, przy czym eFortuna `0x-01` ma jawny profil `RETIREMENT_REFUND`?
+2. Czy Betclic `total_sets_exact` traktujemy jako EXACT_COUNT (2, 3), niezależny od O/U?
+3. Czy handicap setowy ma być przechowywany jako signed line przypisany do konkretnego zawodnika (A/B), a nie jako abstrakcyjna para `+/-`?
+4. Czy dokładny wynik ma być jednym kontraktem MATCH_CORRECT_SCORE, z możliwymi wynikami walidowanymi przez BO3/BO5?
+
+Nie trzeba zatwierdzać brakujących kodów. Te zostaną uzupełnione dopiero po uzyskaniu surowych danych źródłowych.
+
+## 6. Granice bezpieczeństwa / wdrożenia
+
+- Wszystkie odczyty wykonano na odizolowanym staging Neon branch `br-green-river-bhcbm40k`.
+- Kanoniczne tabele i aliasy nadal nie mają zatwierdzonych mapowań.
+- Nie wykonano backfillu historycznych kursów.
+- Nie zmieniano ingestii ani filtrów providerów.
+- Nie zmieniano produkcyjnej bazy, Workerów ani frontendu.
