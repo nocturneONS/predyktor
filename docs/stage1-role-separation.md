@@ -53,7 +53,7 @@ Each provider should authenticate as a dedicated least-privilege role, not `neon
 
 ### ML, results and snapshot roles
 
-Keep these roles separate from provider ingestion, User API and admin access. Grant only the tables/functions each pipeline needs. The prior branch role tests are a starting point, not proof that production Worker secrets have been migrated.
+Keep these roles separate from provider ingestion, User API and admin access. The current isolated-branch audit now covers the exact ML monitoring, main results/prediction and odds snapshot publisher SQL paths. Prepared grants are in `migrations/20261216_ml_pipeline_db_permissions.sql`, `migrations/20261216_results_pipeline_db_permissions.sql` and `migrations/20261216_snapshot_publisher_db_permissions.sql`. Production credentials and bindings remain unchanged.
 
 ## Verified security hardening
 
@@ -70,7 +70,7 @@ On the test branch, suspended admin actors were rejected. Active-admin test call
 
 Read-only SECURITY DEFINER helpers such as `tennis_player_has_archive_identity` and `tennis_player_matches_observed_abbreviation` remain under review; do not revoke their EXECUTE grants until all view, function and application dependencies have been checked.
 
-A test-branch-only role-separation exercise confirmed that the six admin functions can be removed from `predyktor_user_api` and granted to the separate admin group role. The privilege check returned `false` for User API and `true` for the admin role. The exact production migration was also applied successfully on the isolated Neon test branch using a NOLOGIN `predyktor_admin_api` role. Post-checks confirmed that User API cannot execute any of the six admin functions, the admin role can execute the six guarded wrappers, and neither role can execute the unchecked archive-merge implementation. The admin role has no table privileges yet; its explicit table-level grants are a separate required step. No equivalent revocation has been applied on production. The production migration is staged at `migrations/20261216_admin_function_exec_role_separation.sql` and must run only after the dedicated admin role exists, has its complete explicit table grants, and the production Worker is switched to the separate admin connection.
+A test-branch-only role-separation exercise confirmed that the six admin functions can be removed from `predyktor_user_api` and granted to the separate admin group role. The privilege check returned `false` for User API and `true` for the admin role. The exact production migration was also applied successfully on the isolated Neon test branch using a NOLOGIN `predyktor_admin_api` role. Post-checks confirmed that User API cannot execute any of the six admin functions, the admin role can execute the six guarded wrappers, and neither role can execute the unchecked archive-merge implementation. The Admin API role now has an audited 25-table/function/sequence grant set in `migrations/20261216_admin_api_db_permissions.sql`, applied and tested on the isolated role-test branch. Production grants and Worker cutover remain pending. No equivalent revocation has been applied on production. The production migration is staged at `migrations/20261216_admin_function_exec_role_separation.sql` and must run only after the dedicated admin role exists, has its complete explicit table grants, and the production Worker is switched to the separate admin connection.
 
 ## Safe rollout sequence
 
@@ -116,3 +116,16 @@ The production Admin API Worker has not yet been deployed with `NEON_ADMIN_DATAB
 ### Provider mapping compatibility follow-up (2026-12-16)
 
 A migration-guard mismatch was found: the shared resolver emits `provider_id` as a valid mapping method, but the SQL allowlist did not include it. The guard migration was corrected to accept that method without relaxing the provider-role or player-pair/date checks. On the isolated role-test branch, `provider_id` mapping upsert passed separately under STS, Betfan, eFortuna, LVBet, Superbet and Betclic test roles. All six operations used each role's own existing mapping and were rolled back. Details are recorded in `docs/provider-rls-prototype-test-results.md` and `docs/provider-worker-db-access-audit.md`.
+
+
+## ML, results and snapshot pipeline role audit (2026-12-16)
+
+Three separate NOLOGIN/NOINHERIT role principals were created and validated on the isolated role-test branch: `predyktor_ml_pipeline`, `predyktor_results_pipeline` and `predyktor_snapshot_publisher`. All three were verified NOSUPERUSER, NOCREATEROLE, NOCREATEDB, NOREPLICATION and NOBYPASSRLS.
+
+- ML: SELECT/INSERT only on the monitoring registry and ML prediction tables, SELECT on the legacy/source inputs, INSERT-only settlements and only the required sequences. The insert trigger's registry SELECT dependency was caught and tested. A synthetic registry/prediction/settlement transaction passed and was rolled back.
+- Results: exact source reads, column-level prediction/event/run/identity/coupon/strategy writes, and no direct DELETE on `predictions`. A guarded SECURITY DEFINER cleanup function enforces the existing expiry predicate and is the only cleanup permission. Direct DELETE was denied. A synthetic pipeline transaction covering predictions, event locks, settlements, strategy rows, run audit and identity review passed and was rolled back.
+- Snapshot publisher: SELECT-only on the seven tables used by `workers/odds-orchestrator/batch-workflow.ts`; it cannot write odds/events or read published tips/user data. Cross-provider RLS reads passed.
+
+Detailed table/column grants and test outcomes: `docs/pipeline-db-access-audit.md`.
+
+These migrations and roles are prepared for production but have not been applied there. ML GitHub Actions, results pipeline and snapshot Worker still use the existing owner-backed connection paths. Credential provisioning and end-to-end staging tests remain rollout gates.
