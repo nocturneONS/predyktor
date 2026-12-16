@@ -98,7 +98,7 @@ The public pages confirm product-level availability, but they do not disclose th
 ## 5. Remaining provider-code and selection-decoding gaps
 
 1. **eFortuna**: live staging preview confirms all required families except a separate O/U total-sets offer: `0x-01` winner, `0x-04` match total games, `0x-03` match set handicap, `0x-0a` exact number of sets, and `0x-0c` exact match score. The explicitly excluded `0x-3t` remains excluded. `0x-0b` is parity of total games, not an O/U line, so it is also out of scope.
-2. **STS**: live preview confirms `259` match winner, `265` match set handicap, `268` match total games, `479` match total sets O/U and `285` exact match score. The exact-score market's outcome names are numeric source codes (`1157`–`1160`) and still need decoding to 0:2 / 1:2 / 2:0 / 2:1. `293` is first-set winner, not match winner.
+2. **STS**: live preview confirms `259` match winner, `265` match set handicap, `268` match total games, `479` match total sets O/U and `285` exact match score. Raw market definition `B.S.3.m[285].o` maps exact-score selection IDs: `1157` → 2:0, `1158` → 2:1, `1159` → 1:2, `1160` → 0:2. The STS parser now resolves selection names from the market definition rather than displaying numeric IDs. `293` is first-set winner, not match winner.
 3. **Superbet**: read-only raw event preview confirms `521` winner, `1002` total games, `2392` total sets O/U, `200776` set handicap, `237052` exact match score and `237050` exact number of sets. The exact-count market exposes selections for exactly 2 and exactly 3 sets. The separate `232690` proposition “third set will be played” is not an exact-count market and is not mapped yet.
 4. **LVBet**: `4162` (winner), `4436` (total games), `5292` (total sets), `10339` (exact match score) and `3322` (set handicap) are confirmed. A staging-only diagnostic probe now exposes the adapter's `marketTypeId` and raw `markets_class_id`; two whole-match set-handicap lines were observed with two selections each.
 5. **Betclic**: the adapter normalizes `match_winner`, `total_games`, `total_sets`, `total_sets_exact`, `sets_handicap` and `exact_set_score`. These are adapter-level `marketTypeId` values derived from source market names/outcomes, not raw numeric provider type IDs. The live preview confirms the five in-scope families and distinct exact-count selections.
@@ -112,7 +112,7 @@ No absence in the current staging snapshot should be interpreted as proof that a
 
 ## 6. Next research / implementation sequence
 
-1. Decode STS exact-score selection IDs `1157`–`1160` using the provider's source definition payload.
+1. Confirm STS signed-handicap side orientation and verify that the source definition labels for market `479` are correctly interpreted as Over/Under.
 2. Confirm LVBet signed-line orientation against the participant order and settlement profile; source class `3322` is now confirmed.
 3. Confirm eFortuna, STS and Superbet settlement profiles for retirement/interruption separately from market-family identity. Explicit eFortuna “krecz=zwrot” labels can be recorded as source evidence; do not infer identical rules for other markets or providers.
 4. Verify participant-side orientation and signed-line parsing for set handicap for each provider.
@@ -265,4 +265,19 @@ Validation on PR #234, commit `f013507eb2014f3feeb45dc7a7d8927eec29140c`:
 - Cloudflare Workers CI: success (TypeScript validation, Worker unit tests, workflow YAML).
 - Staging API validation workflow: success; deployment job skipped.
 - Public API validation workflow: success; production deployment job skipped.
+
+
+
+## 11. STS exact-score source definition decoded — 2026-12-16
+
+A dedicated, read-only STS diagnostic Worker (no Hyperdrive/database binding, `WRITE_ENABLED=false`, and `/sync` hard-disabled) exposed the raw market definition for live event `f3939059`. The provider's definition map contains:
+
+| STS selection ID | Source definition label | Canonical exact-score selection |
+|---|---|---|
+| `1157` | `2:0` | `2:0` |
+| `1158` | `2:1` | `2:1` |
+| `1159` | `1:2` | `1:2` |
+| `1160` | `0:2` | `0:2` |
+
+This is direct source-definition evidence, not inference from odds or array order. The parser now reads `definition.o[outcomeId].n` when the price frame omits `outcome.n`, while retaining the original source selection ID and falling back to the ID only when no definition label exists.
 
