@@ -31,6 +31,7 @@ DECLARE
   v_confidence numeric;
   v_verified boolean;
   v_raw jsonb;
+  v_target_shared boolean;
 BEGIN
   v_actor_role := NULLIF(current_setting('role', true), 'none');
   IF v_actor_role IS NULL THEN
@@ -88,7 +89,13 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'canonical_event_not_found' USING ERRCODE = 'P0002';
   END IF;
-  IF (v_event_time AT TIME ZONE 'Europe/Warsaw')::date <>
+  SELECT EXISTS (
+    SELECT 1 FROM public.tennis_event_provider_ids ep
+     WHERE ep.event_id = p_event_id AND ep.provider <> v_provider
+  ) INTO v_target_shared;
+
+  IF v_target_shared AND
+     (v_event_time AT TIME ZONE 'Europe/Warsaw')::date <>
      (p_scheduled_at AT TIME ZONE 'Europe/Warsaw')::date THEN
     RAISE EXCEPTION 'provider_mapping_event_date_mismatch' USING ERRCODE = '23514';
   END IF;
