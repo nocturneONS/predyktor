@@ -151,9 +151,8 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
 
   await client.query(
-    "UPDATE tennis_events SET tournament_name=COALESCE($1,tournament_name)," +
-    "competition_label=COALESCE($2,competition_label),updated_at=now() WHERE id=$3",
-    [fixture.competitionName, label, eventId],
+    "SELECT public.update_provider_event_metadata($1,$2,$3,$4)",
+    [eventId, scheduledAt, fixture.competitionName ?? null, label ?? null],
   );
 
   await client.query("UPDATE tennis_event_markets SET approved_market_kind=NULL WHERE event_provider_id=$1", [providerEventId]);
