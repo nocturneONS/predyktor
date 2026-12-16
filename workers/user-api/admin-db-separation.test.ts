@@ -41,7 +41,7 @@ describe("User API admin database separation", () => {
     mocks.neon.mockReset();
     mocks.neon.mockImplementation(() => async (strings: TemplateStringsArray) => {
       const query = strings.join(" ");
-      if (query.includes("INSERT INTO app_private.user_profiles")) return [profile];
+      if (query.includes("app_private.sync_user_profile")) return [profile];
       return [];
     });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
