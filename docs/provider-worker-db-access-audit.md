@@ -13,7 +13,7 @@ All six production provider Workers use the same Hyperdrive binding ID, 16702b5f
 - predyktor-superbet-ingest-prod
 - predyktor-betclic-ingest-prod
 
-The shared Hyperdrive was previously confirmed to connect to production Neon as neondb_owner. Provider-specific DB roles cannot be achieved by changing Neon grants alone: each Worker needs a separate credential/Hyperdrive boundary.
+The shared Hyperdrive is named neon-database-predyktor and connects to production Neon as neondb_owner. All six production Workers currently have PROVIDER_MODE=write and WRITE_ENABLED=true. Provider-specific DB roles cannot be achieved by changing Neon grants alone: each Worker needs a separate credential/Hyperdrive boundary.
 
 ## Deployed SQL table references
 
@@ -41,7 +41,11 @@ These are SQL references in the deployed bundles; they do not prove every branch
 - Provider mapping rows carry a provider discriminator. Markets and outcomes link through event_provider_id and market_id; odds history links through outcome_id.
 - admin_event_match_reviews is used as an ingestion-created review queue. Workers insert/update rows and can automatically mark reviews approved after deterministic event identity resolution. The history table is append-only from the provider bundles.
 - tennis_events and tennis_players are shared canonical entities. Some provider code updates event schedule/tournament metadata before or while relinking provider mappings. A simple RLS rule requiring an existing own-provider mapping may break legitimate resolution paths. Refactor or encapsulate these updates before strict event-row RLS.
-- STS and eFortuna bundles call public.merge_exact_name_player_duplicates(uuid[]). It is SECURITY INVOKER, has default PUBLIC EXECUTE (null ACL), and dynamically updates every FK table referencing tennis_players. Do not blindly grant it to provider roles. Replace the direct call with a narrowly guarded database operation or a review-only fallback before role cutover.
+- STS and eFortuna bundles call public.merge_exact_name_player_duplicates(uuid[]). It is SECURITY INVOKER and dynamically updates every FK table referencing tennis_players. Its production ACL has now been hardened: PUBLIC EXECUTE was revoked and EXECUTE retained for neondb_owner only. The live provider Workers remain functional because they still use neondb_owner. This is a temporary owner-only boundary, not the final provider-role design. Replace the direct call with a narrowly guarded database operation or a review-only fallback before role cutover.
+
+## Existing provider staging Worker topology
+
+The provider staging Workers do not currently use the Stage 1 role-test branch. STS/eFortuna staging share Hyperdrive `predyktor-identity-resolution-staging` (ID `747aeb10892449f79e984851868076a7`), which targets Neon branch `identity-resolution-staging-2026-12-14`; both are in write mode with writes enabled. Betfan/LVBet/Superbet/Betclic staging share Hyperdrive `neon-predyktor-staging` (ID `e779d92266c54ae3a947ca9d99464808`), targeting branch `sts-first-pair-phrase-test-2026-12-08`; Betclic is write-enabled, while Betfan/LVBet/Superbet are preview mode with writes disabled. Both Hyperdrive configs authenticate as `neondb_owner`. These are separate Neon child branches, not production, but they are not the dedicated Stage 1 role-test branch.
 
 ## Staging role gap
 
