@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { upsertProviderEventMapping } from "../shared/provider-event-mapping";
 import { resolveCanonicalEventByParticipantNames, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
 import { isGenericPlayerPlaceholder, tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
