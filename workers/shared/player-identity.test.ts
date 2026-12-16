@@ -489,10 +489,11 @@ describe("continuous exact full-name duplicate reconciliation", () => {
         if (sql.includes("FROM tennis_players p") && sql.includes("ARRAY(")) {
           return { rows: [{ id: "archive-canonical" }, { id: "efortuna-duplicate" }], rowCount: 2 };
         }
-        if (sql.includes("to_regprocedure('public.merge_exact_name_player_duplicates")) {
+        if (sql.includes("to_regprocedure('public.merge_exact_name_player_duplicates_for_provider")) {
           return { rows: [{ available: true }], rowCount: 1 };
         }
-        if (sql.includes("SELECT public.merge_exact_name_player_duplicates")) {
+        if (sql.includes("SELECT public.merge_exact_name_player_duplicates_for_provider")) {
+          expect(values).toEqual([["archive-canonical", "efortuna-duplicate"], "efortuna"]);
           return { rows: [{ player_id: "archive-canonical" }], rowCount: 1 };
         }
         return { rows: [], rowCount: 0 };
@@ -515,7 +516,7 @@ describe("continuous exact full-name duplicate reconciliation", () => {
     });
 
     expect(resolved).toBe("archive-canonical");
-    const mergeCall = calls.find(({ sql }) => sql.includes("SELECT public.merge_exact_name_player_duplicates"));
+    const mergeCall = calls.find(({ sql }) => sql.includes("SELECT public.merge_exact_name_player_duplicates_for_provider"));
     expect(mergeCall?.values[0]).toEqual(["archive-canonical", "efortuna-duplicate"]);
     expect(calls.some(({ sql }) => sql.includes("INSERT INTO tennis_player_identity_review"))).toBe(false);
   });
@@ -528,7 +529,7 @@ describe("continuous exact full-name duplicate reconciliation", () => {
         if (sql.includes("FROM tennis_players p") && sql.includes("ARRAY(")) {
           return { rows: [{ id: "profile-a" }, { id: "profile-b" }], rowCount: 2 };
         }
-        if (sql.includes("to_regprocedure('public.merge_exact_name_player_duplicates")) {
+        if (sql.includes("to_regprocedure('public.merge_exact_name_player_duplicates_for_provider")) {
           return { rows: [{ available: false }], rowCount: 1 };
         }
         return { rows: [], rowCount: 0 };
