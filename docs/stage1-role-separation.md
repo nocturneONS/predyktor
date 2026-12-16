@@ -82,6 +82,10 @@ A test-branch-only role-separation exercise confirmed that the six admin functio
 6. Only then revoke legacy/admin write grants from `predyktor_user_api` and replace provider `neondb_owner` credentials with dedicated roles.
 7. Verify all production Workers and workflows, then record the Stage 1 DoD.
 
+## Staging Auth health check (2026-12-16)
+
+The dedicated Supabase project `predyktor-auth-staging` reports `ACTIVE_HEALTHY`. Supabase security, performance and health checks completed with no warning-level findings. This confirms project/database health only; it does not confirm the Auth Site URL, redirect allowlist or test admin account, which remain pending.
+
 ## Current blockers
 
 - The available credential-transfer path refused to move a Neon connection string into the Cloudflare Worker secret. Do not encode, obfuscate or otherwise bypass that protection. Use a supported Cloudflare secret-entry flow or have an authorized operator provision the secret directly in the Cloudflare dashboard without posting it in chat.
