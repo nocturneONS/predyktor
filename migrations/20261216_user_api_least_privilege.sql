@@ -58,4 +58,6 @@ REVOKE INSERT, UPDATE, DELETE ON public.tennis_players FROM predyktor_user_api;
 REVOKE EXECUTE ON FUNCTION public.tennis_player_has_archive_identity(uuid)
 FROM predyktor_user_api;
 REVOKE EXECUTE ON FUNCTION public.tennis_player_surname_key(text)
-FROM predyktor_user_api;
+FROM PUBLIC, predyktor_user_api;
+GRANT EXECUTE ON FUNCTION public.tennis_player_surname_key(text)
+TO predyktor_admin_api;
