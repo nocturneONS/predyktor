@@ -111,7 +111,7 @@ Zasada normalizacji:
 | Betfan | `42` | Dokładny wynik | 0:2, 1:2, 2:0, 2:1, 0:3, 1:3, 2:3, 3:0, 3:1, 3:2 | kandydat |
 | LVBet | `10339` | set betting / Dokładny wynik meczu | 0-2, 1-2, 2-0, 2-1 | kandydat |
 | eFortuna | `ufo:mtyp:0x-0c` | Mecz: dokładny wynik | 0:2, 1:2, 2:1, 2:0 | kandydat |
-| STS | `285` | Dokładny wynik | selection IDs 1157–1160; score decoding pending | family candidate; selections pending |
+| STS | `285` | Dokładny wynik | `1157`=2:0, `1158`=2:1, `1159`=1:2, `1160`=0:2 from source definition | kandydat; selekcje zdekodowane |
 | Superbet | `237052` | Dokładny wynik | 2:0, 2:1, 0:2, 1:2 | kandydat |
 
 Wynik setowy musi być znormalizowany do dwóch stron kanonicznego eventu. BO3 dopuszcza zwycięstwo do dwóch setów, BO5 do trzech. Nie mapować dokładnego wyniku pierwszego seta do tej rodziny.
@@ -125,7 +125,7 @@ Brak wpisu w tabelach nie oznacza, że bukmacher nie oferuje rynku. Obecne tabel
 | Bukmacher | Rodziny niepotwierdzone kodem w aktualnym staging |
 |---|---|
 | eFortuna | osobny O/U dla sumy setów nie wystąpił w próbce; dokładna liczba setów jest dostępna |
-| STS | dekodowanie selekcji dokładnego wyniku (285) oraz znaczenie rynku 282 wymagają potwierdzenia |
+| STS | selekcje dokładnego wyniku zdekodowane; znaczenie rynku 282 nadal wymaga potwierdzenia |
 | Superbet | wszystkie pięć rodzin potwierdzone; osobny zakład „zostanie rozegrany 3. set” pozostaje poza mapowaniem |
 | LVBet | klasa źródłowa handicapu setowego nadal nieustalona mimo potwierdzenia rynku w live preview |
 
