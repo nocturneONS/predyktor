@@ -51,6 +51,8 @@ eFortuna `ufo:mtyp:0x-3t` jest wykluczona, zgodnie z decyzją product ownera.
 | Betclic | `total_games` | Łączna liczba gemów | specifier line + Poniżej/Powyżej | kandydat |
 | Betfan | `47` | Liczba gemów | argument + Poniżej/Powyżej | kandydat |
 | LVBet | `4436` | Mecz - Suma Gemów | `specifiers.line` + Poniżej/Powyżej | kandydat |
+| eFortuna | `ufo:mtyp:0x-04` | Mecz: liczba gemów | Mniej niż / Więcej niż + linia | kandydat |
+| STS | `268` | Liczba gemów | `+` / `-` + linia | kandydat |
 | Superbet | `1002` | Liczba gemów | `special_bet_value` / `specifiers.total` + Poniżej/Powyżej | kandydat |
 
 ### MATCH_TOTAL_SETS
@@ -61,7 +63,10 @@ eFortuna `ufo:mtyp:0x-3t` jest wykluczona, zgodnie z decyzją product ownera.
 | Betclic | `total_sets_exact` | Liczba setów | EXACT_COUNT: 2 lub 3 | kandydat |
 | Betfan | `174` | Liczba setów | O/U; 2.5, 3.5, 4.5 w staging | kandydat |
 | LVBet | `5292` | Mecz - Suma setów | O/U 2.5 w staging | kandydat |
-| Superbet | `2392` | Liczba setów | O/U 2.5 w staging | kandydat |
+| eFortuna | `ufo:mtyp:0x-0a` | Dokładna liczba setów (krecz=zwrot) | EXACT_COUNT: 2 lub 3 | kandydat |
+| STS | `479` | Liczba setów | O/U; `+` / `-` | kandydat |
+| Superbet | `2392` | Liczba setów | O/U 2.5 | kandydat |
+| Superbet | `237050` | Dokładna liczba setów | EXACT_COUNT: dokładnie 2 / dokładnie 3 | kandydat |
 
 Dokładna liczba setów nie jest aliasem O/U. W bazie powinna być zachowana jako odrębny wariant kontraktu:
 - `contract_variant=OVER_UNDER`: line + OVER/UNDER;
@@ -85,6 +90,10 @@ Nie wolno używać kursu EXACTLY_N jako kursu O/U. Macierz służy do rozliczeni
 |---|---|---|---|---|
 | Betclic | `sets_handicap` | Handicap setowy | nazwa zawodnika + `(+1,5)` / `(-1.5)`; line specifier 1.5 | kandydat |
 | Betfan | `-2572` | Handicap setowy ±1.5 / ±2.5 | nazwa zawodnika + signed handicap; specifier ±1.5 / ±2.5 | kandydat |
+| eFortuna | `ufo:mtyp:0x-03` | Mecz: handicap setowy (krecz=zwrot) | uczestnik 1/2 + signed ±1.5 | kandydat |
+| STS | `265` | Sety - handicap | uczestnik 1/2 + signed ±1.5 | kandydat |
+| Superbet | `200776` | Handicap setowy | `specifiers.hcp` + participant-named selections | kandydat |
+| LVBet | unresolved | Mecz - Handicap setowy | live preview confirms market; `markets_class_id` not exposed | source class ID do ustalenia |
 
 Zasada normalizacji:
 - odczytaj zawodnika z outcome;
@@ -101,8 +110,13 @@ Zasada normalizacji:
 | Betclic | `exact_set_score` | Wynik w setach | 0-2, 1-2, 2-0, 2-1 | kandydat |
 | Betfan | `42` | Dokładny wynik | 0:2, 1:2, 2:0, 2:1, 0:3, 1:3, 2:3, 3:0, 3:1, 3:2 | kandydat |
 | LVBet | `10339` | set betting / Dokładny wynik meczu | 0-2, 1-2, 2-0, 2-1 | kandydat |
+| eFortuna | `ufo:mtyp:0x-0c` | Mecz: dokładny wynik | 0:2, 1:2, 2:1, 2:0 | kandydat |
+| STS | `285` | Dokładny wynik | selection IDs 1157–1160; score decoding pending | family candidate; selections pending |
+| Superbet | `237052` | Dokładny wynik | 2:0, 2:1, 0:2, 1:2 | kandydat |
 
 Wynik setowy musi być znormalizowany do dwóch stron kanonicznego eventu. BO3 dopuszcza zwycięstwo do dwóch setów, BO5 do trzech. Nie mapować dokładnego wyniku pierwszego seta do tej rodziny.
+
+> **Uwaga dotycząca Betclic:** wartości `match_winner`, `total_games`, `total_sets`, `total_sets_exact`, `sets_handicap` i `exact_set_score` to `marketTypeId` tworzone przez adapter na podstawie nazw rynków i selekcji. Nie są to surowe numeryczne identyfikatory typu rynku z API Betclic.
 
 ## 3. Braki w aktualnym staging snapshot
 
@@ -110,10 +124,10 @@ Brak wpisu w tabelach nie oznacza, że bukmacher nie oferuje rynku. Obecne tabel
 
 | Bukmacher | Rodziny niepotwierdzone kodem w aktualnym staging |
 |---|---|
-| eFortuna | suma gemów, suma setów, handicap setowy, dokładny wynik |
-| STS | suma gemów, suma setów, handicap setowy, dokładny wynik |
-| Superbet | handicap setowy, dokładny wynik |
-| LVBet | handicap setowy |
+| eFortuna | osobny O/U dla sumy setów nie wystąpił w próbce; dokładna liczba setów jest dostępna |
+| STS | dekodowanie selekcji dokładnego wyniku (285) nadal wymaga potwierdzenia |
+| Superbet | wszystkie pięć rodzin potwierdzone; osobny zakład „zostanie rozegrany 3. set” pozostaje poza mapowaniem |
+| LVBet | klasa źródłowa handicapu setowego nadal nieustalona mimo potwierdzenia rynku w live preview |
 
 Dla tych braków trzeba przejrzeć provider-specific Worker i/lub wykonać kontrolowany odczyt surowej oferty. Nie wolno dopisywać kodów na podstawie samych nazw w dokumentacji bukmachera.
 
@@ -129,6 +143,12 @@ Nie mapować do pięciu rodzin:
 - LVBet `16165` — sumy gemów konkretnego zawodnika.
 - LVBet `3500` — suma gemów pierwszego seta.
 - eFortuna `ufo:mtyp:0x-3t` — wykluczony warunkowy rynek zwycięzcy.
+- eFortuna `ufo:mtyp:0x-0b` — parzysta/nieparzysta suma gemów, nie O/U.
+- STS `293` — zwycięzca pierwszego seta, nie zwycięzca meczu.
+- STS `282` — parzysta/nieparzysta suma gemów, nie O/U.
+- STS `262` — handicap gemowy meczu.
+- Superbet `520` — handicap gemowy meczu; `1003` — handicap gemowy pierwszego seta; `527` — dokładny wynik pierwszego seta.
+- Superbet `232690` — propozycja „zostanie rozegrany 3. set”; nie jest rynkiem EXACT_COUNT.
 
 ## 5. Decyzje do zatwierdzenia
 
