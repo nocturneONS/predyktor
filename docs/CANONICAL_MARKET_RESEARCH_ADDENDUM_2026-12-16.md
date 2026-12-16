@@ -291,3 +291,15 @@ The raw definitions for live STS event `f3939059` confirm:
 - Market `282` (`Suma gemów`) is **not** total-games O/U: its definition maps `24` to `nieparzysta` and `25` to `parzysta`. Exclude as odd/even total-games parity.
 - No separate STS exact-count total-sets market was observed in the inspected live fixtures; market `479` is O/U. Keep searching future samples, but do not assume the provider offers exact-count sets.
 
+
+
+## 13. Final validation and diagnostic cleanup — 2026-12-16
+
+- PR #234 remains **Draft**: [Canonical tennis market dictionary and mapping research](https://github.com/nocturneONS/predyktor/pull/234).
+- Latest validated commit: `91ce9a6f62f9175e212bd5187b34b1dec5ea9c28`.
+- Cloudflare Workers CI: **success**, including TypeScript validation, Worker unit tests (including STS exact-score decoding and BO3/BO5 exact-count predicates), and workflow YAML validation.
+- Staging API and public JSON API workflows passed their validation jobs; their deployment jobs were skipped. No production deployment occurred.
+- Temporary STS market-debug Worker was deleted after source IDs were decoded. It had no database binding, writes disabled, and `/sync` blocked.
+- LVBet staging probe now exposes `market_type_id` and `raw_markets_class_id`; confirmed set-handicap class `3322`. This is a staging-only diagnostic field addition; no production Worker changed.
+- No canonical provider aliases have been approved, no odds have been backfilled, and the migration has not been applied to production.
+
