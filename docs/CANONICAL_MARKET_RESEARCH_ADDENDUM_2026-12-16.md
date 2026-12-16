@@ -100,7 +100,7 @@ The public pages confirm product-level availability, but they do not disclose th
 1. **eFortuna**: live staging preview confirms all required families except a separate O/U total-sets offer: `0x-01` winner, `0x-04` match total games, `0x-03` match set handicap, `0x-0a` exact number of sets, and `0x-0c` exact match score. The explicitly excluded `0x-3t` remains excluded. `0x-0b` is parity of total games, not an O/U line, so it is also out of scope.
 2. **STS**: live preview confirms `259` match winner, `265` match set handicap, `268` match total games, `479` match total sets O/U and `285` exact match score. The exact-score market's outcome names are numeric source codes (`1157`–`1160`) and still need decoding to 0:2 / 1:2 / 2:0 / 2:1. `293` is first-set winner, not match winner.
 3. **Superbet**: read-only raw event preview confirms `521` winner, `1002` total games, `2392` total sets O/U, `200776` set handicap, `237052` exact match score and `237050` exact number of sets. The exact-count market exposes selections for exactly 2 and exactly 3 sets. The separate `232690` proposition “third set will be played” is not an exact-count market and is not mapped yet.
-4. **LVBet**: `4162` (winner), `4436` (total games), `5292` (total sets) and `10339` (exact match score) are confirmed. A read-only live preview also exposes a match market labelled `Mecz - Handicap setowy`, but the current preview response omits `markets_class_id`; no corresponding row exists in the shared staging table. Its class ID remains unresolved.
+4. **LVBet**: `4162` (winner), `4436` (total games), `5292` (total sets), `10339` (exact match score) and `3322` (set handicap) are confirmed. A staging-only diagnostic probe now exposes the adapter's `marketTypeId` and raw `markets_class_id`; two whole-match set-handicap lines were observed with two selections each.
 5. **Betclic**: the adapter normalizes `match_winner`, `total_games`, `total_sets`, `total_sets_exact`, `sets_handicap` and `exact_set_score`. These are adapter-level `marketTypeId` values derived from source market names/outcomes, not raw numeric provider type IDs. The live preview confirms the five in-scope families and distinct exact-count selections.
 6. **Betfan**: `6` (winner), `47` (total games), `174` (total sets), `-2572` (set handicap) and `42` (exact score) are confirmed in the shared market table. The separate BETFAN catalogue path currently contains only a subset of those families in this snapshot.
 
@@ -113,7 +113,7 @@ No absence in the current staging snapshot should be interpreted as proof that a
 ## 6. Next research / implementation sequence
 
 1. Decode STS exact-score selection IDs `1157`–`1160` using the provider's source definition payload.
-2. Obtain LVBet `markets_class_id` for the live `Mecz - Handicap setowy` market; the current preview omits this field.
+2. Confirm LVBet signed-line orientation against the participant order and settlement profile; source class `3322` is now confirmed.
 3. Confirm eFortuna, STS and Superbet settlement profiles for retirement/interruption separately from market-family identity. Explicit eFortuna “krecz=zwrot” labels can be recorded as source evidence; do not infer identical rules for other markets or providers.
 4. Verify participant-side orientation and signed-line parsing for set handicap for each provider.
 5. Keep aliases pending until the user reviews semantic proposals; do not seed canonical definitions or backfill odds.
@@ -233,13 +233,14 @@ The separate `232690` market (“Zostanie rozegrany 3. set”) is a yes/no propo
 
 ### LVBet
 
-The read-only staging preview covered five fixtures, 138 market instances and 286 outcomes. It showed a whole-match market named `Mecz - Handicap setowy` with player-named signed outcomes, proving that LVBet offers the in-scope family. However, the Worker preview intentionally omits `markets_class_id`, and the corresponding market was not present in the shared staging table. Do not infer the missing class ID from the display label or market instance ID.
+The read-only staging preview covered five fixtures, 139 market instances and 288 outcomes. It showed whole-match `Mecz - Handicap setowy` offers with player-named signed outcomes. A staging-only probe was extended to expose the already-parsed `marketTypeId` and raw `markets_class_id`; on match `bc:31913735`, the provider returned class ID `3322` for two set-handicap lines, each with two selections. The probe was deployed only to `predyktor-lvbet-ingest-staging` with `PROVIDER_MODE=preview` and `WRITE_ENABLED=false`. No production Worker was touched.
 
 The known LVBet source classes remain:
 - `4162`: match winner.
 - `4436`: match total games.
 - `5292`: match total sets.
 - `10339`: exact match score.
+- `3322`: match set handicap (live raw class ID confirmed).
 
 ### Implementation consequence
 
@@ -249,4 +250,19 @@ The raw preview confirms that several markets missing from staging persistence a
 - `+` / `-` O/U selection decoding for STS;
 - broader exact-score label/selection decoding for eFortuna and STS;
 - negative tests for parity, game handicap, first-set markets and player props.
+
+
+
+## 10. Exact-count predicate implementation and CI — 2026-12-16
+
+The shared market catalogue now contains a pure helper `exactSetCountPredicates(bestOf, exactCount)`. It returns all deterministic Over/Under result predicates implied by an exact-count selection:
+- BO3: exactly 2 → Under 2.5; exactly 3 → Over 2.5.
+- BO5: exact 3 / 4 / 5 → predicates for 2.5, 3.5, 4.5 and 5.5 thresholds.
+
+This helper does **not** convert an exact-count bookmaker price into an O/U price. The source contract remains `EXACT_COUNT`; the derived predicates are used only for result-equivalence matching. The helper rejects impossible or fractional exact-count values.
+
+Validation on PR #234, commit `f013507eb2014f3feeb45dc7a7d8927eec29140c`:
+- Cloudflare Workers CI: success (TypeScript validation, Worker unit tests, workflow YAML).
+- Staging API validation workflow: success; deployment job skipped.
+- Public API validation workflow: success; production deployment job skipped.
 
