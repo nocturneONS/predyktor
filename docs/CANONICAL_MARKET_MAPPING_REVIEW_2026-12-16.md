@@ -93,7 +93,7 @@ Nie wolno używać kursu EXACTLY_N jako kursu O/U. Macierz służy do rozliczeni
 | eFortuna | `ufo:mtyp:0x-03` | Mecz: handicap setowy (krecz=zwrot) | uczestnik 1/2 + signed ±1.5 | kandydat |
 | STS | `265` | Sety - handicap | uczestnik 1/2 + signed ±1.5 | kandydat |
 | Superbet | `200776` | Handicap setowy | `specifiers.hcp` + participant-named selections | kandydat |
-| LVBet | unresolved | Mecz - Handicap setowy | live preview confirms market; `markets_class_id` not exposed | source class ID do ustalenia |
+| LVBet | `3322` | Mecz - Handicap setowy | two live market lines; player-named signed outcomes, two selections each | kandydat; side orientation to verify |
 
 Zasada normalizacji:
 - odczytaj zawodnika z outcome;
