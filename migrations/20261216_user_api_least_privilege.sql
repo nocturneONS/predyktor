@@ -8,8 +8,18 @@
 GRANT USAGE ON SCHEMA public, app_private TO predyktor_user_api;
 
 -- User profile and self-service settings.
-GRANT SELECT, INSERT, UPDATE ON app_private.user_profiles TO predyktor_user_api;
-GRANT SELECT, INSERT, UPDATE ON app_private.user_settings TO predyktor_user_api;
+GRANT SELECT ON app_private.user_profiles TO predyktor_user_api;
+REVOKE INSERT, UPDATE ON app_private.user_profiles FROM predyktor_user_api;
+GRANT INSERT (auth_user_id, email, display_name)
+  ON app_private.user_profiles TO predyktor_user_api;
+GRANT UPDATE (email, display_name, updated_at)
+  ON app_private.user_profiles TO predyktor_user_api;
+
+GRANT SELECT ON app_private.user_settings TO predyktor_user_api;
+REVOKE INSERT, UPDATE ON app_private.user_settings FROM predyktor_user_api;
+GRANT INSERT (auth_user_id) ON app_private.user_settings TO predyktor_user_api;
+GRANT UPDATE (locale, timezone, email_notifications, updated_at)
+  ON app_private.user_settings TO predyktor_user_api;
 GRANT SELECT ON app_private.user_entitlements TO predyktor_user_api;
 
 -- Read-only published product data and its canonical event/player labels.
@@ -17,8 +27,9 @@ GRANT SELECT ON public.published_tips, public.tennis_events, public.tennis_playe
 TO predyktor_user_api;
 
 -- The only user interaction retained by product scope: Like / Unlike.
-GRANT SELECT, INSERT, DELETE ON app_private.published_tip_reactions
-TO predyktor_user_api;
+GRANT SELECT, DELETE ON app_private.published_tip_reactions TO predyktor_user_api;
+GRANT INSERT (tip_id, auth_user_id, reaction)
+  ON app_private.published_tip_reactions TO predyktor_user_api;
 
 -- Remove retired user modules and coupon functionality.
 REVOKE ALL ON
