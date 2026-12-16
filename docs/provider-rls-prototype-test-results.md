@@ -34,7 +34,7 @@ RLS was enabled on ten provider-owned tables:
 
 Policies derive provider identity from the active database role, not a request parameter or arbitrary user-set session variable. Event mappings and player aliases/provider IDs permit cross-provider SELECT where identity matching needs it. Provider roles have SELECT only on `tennis_event_provider_ids`; direct INSERT/UPDATE/DELETE was revoked. Writes go through `upsert_provider_event_mapping`, which validates the caller role, canonical player pair, Warsaw date, provider collision and any mapping re-home. Markets/outcomes/odds are scoped through the parent mapping chain. Match-review queue rows and history are scoped by their provider column. Only STS/eFortuna receive player identity write privileges because only their deployed bundles use those write paths.
 
-Provider roles have SELECT on canonical `tennis_events` and `tennis_players`, but no UPDATE/INSERT/DELETE on those shared canonical tables. Canonical event creation is performed by `create_provider_canonical_event`, which validates the active provider role, two active player IDs, duplicate pair/date and atomically creates the event plus provider mapping. Metadata updates are performed by `update_provider_event_metadata`: provider-exclusive events may be updated; shared events may only receive missing tournament/competition labels and same-Warsaw-day schedule updates. Cross-day changes to shared events are rejected for identity review.
+Provider roles have SELECT on canonical `tennis_events` and `tennis_players`, but no UPDATE/INSERT/DELETE on those shared canonical tables. Canonical event creation is performed by `create_provider_canonical_event`, granted only to STS (the only provider adapter that seeds canonical events). It validates the active provider role, two active player IDs, duplicate pair/date and atomically creates the event plus provider mapping. Metadata updates are performed by `update_provider_event_metadata`: provider-exclusive events may be updated; shared events may only receive missing tournament/competition labels and same-Warsaw-day schedule updates. Cross-day changes to shared events are rejected for identity review.
 
 ## Test results
 
@@ -51,11 +51,12 @@ All six provider roles were tested through the shared test login with `SET LOCAL
 - Cross-provider event-mapping UPDATE: zero rows affected for all six.
 - Own-provider insert/update chain: passed for all six across guarded event mapping, market, outcome, first-odds row, odds history, match review and review history. Test writes were rolled back inside PL/pgSQL subtransactions.
 - Guarded canonical event metadata update: own mapped event accepted for all six; event not mapped to the caller's provider rejected; cross-provider shared-event date shift rejected. All metadata writes were rolled back.
-- Guarded canonical event creation: all six roles atomically created an event and own provider mapping using two active canonical player IDs; all writes were rolled back. Duplicate player-pair/Warsaw-date creation was rejected.
+- Guarded canonical event creation: STS atomically created an event and own provider mapping using two active canonical player IDs; the write was rolled back. Duplicate player-pair/Warsaw-date creation was rejected. The other five roles do not have EXECUTE on this function.
 - STS/eFortuna own-provider alias, player-provider-ID and identity-review writes: passed.
 - STS/eFortuna cross-provider alias INSERT: rejected.
 - Exact-name merge unchecked function: EXECUTE denied to all six provider roles.
-- Provider-scoped merge wrapper: correct provider accepted; mismatched provider rejected for all six.
+- Provider-scoped merge wrapper: correct provider accepted; mismatched provider rejected. EXECUTE is granted only to STS/eFortuna, the only adapters with player-identity merge paths.
+- `tennis_player_has_archive_identity(uuid)` is granted only to STS/eFortuna; other providers cannot execute this identity helper.
 - A real exact-token-set merge preflight was executed under the STS role using two synthetic test profiles, then rolled back. Both fixture profiles were subsequently deleted.
 - Final residual marker check: zero test rows remain in provider tables.
 
