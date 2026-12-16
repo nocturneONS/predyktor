@@ -63,7 +63,7 @@ BEGIN
 
   v_method := COALESCE(NULLIF(p_mapping->>'mapping_method', ''), 'provider_fixture');
   IF v_method NOT IN (
-    'provider_fixture', 'two_player_pair', 'two_player_pair_extended_time',
+    'provider_fixture', 'provider_id', 'two_player_pair', 'two_player_pair_extended_time',
     'two_player_pair_extended_time_relinked', 'external_event_id',
     'two_player_names_context', 'two_player_names_external_id',
     'two_player_names_context_relinked', 'admin_manual_identity_review',
