@@ -43,3 +43,35 @@ PR #254 keeps `scripts/archive_atp_results_tns.py` and the normal pipeline's def
 No production database, roles, Worker, secret, or Hyperdrive was changed. Automatic settlement and publishing were not run.
 
 P1 is not complete. Follow up on the contradictory TDI archive row and missing official results for the 14 staging events; then verify prediction/coupon settlement and cancelled/finished handling. Do not mark the refresh complete based only on archive-source success.
+
+## Follow-up audit and regression guard — 2026-12-17 22:00 CET
+
+A read-only Neon audit of staging branch `br-green-river-bhcbm40k` confirmed these prediction totals:
+
+| Status | Result type | Rows |
+|---|---|---:|
+| settled | regular | 259 |
+| void | cancelled | 5 |
+| void | retirement | 7 |
+| void | walkover | 1 |
+| unresolved | — | 1 |
+
+The staging `app_private.user_coupon_legs` table currently contains zero rows, so no coupon leg was affected by this refresh.
+
+The single unresolved prediction is event `711065b8-d26d-4a95-840f-922c912e8a5a`, Lorenzo Joaquin Rodriguez vs Guillen Meza Alvaro. Its source payload contains only one set (`4-6`), while the prediction is best-of-three. Settlement correctly leaves prediction 282 unresolved with `official_score_incomplete`. However, the event reconciliation path had attached this one-set row as a regular result and marked the event `finished`, which is inconsistent with the prediction settlement guard and prematurely resolves the event-review metadata.
+
+**Regression fixed in PR #254 head (commit `e68662466c9da965445d2976a39d93f794f34542`):**
+- `_archive_event_result_payload` now requires a regular result to satisfy `completed_score` for the event's `best_of` before it can be attached or mark the event finished.
+- Event reconciliation reads `best_of` from associated predictions, defaulting to BO3 and BO5 for Next Gen when no prediction exists.
+- Added a regression test proving a one-set 4-6 row cannot finish a BO3 event.
+- Official settlement CI run #649 (`50158632639`) passed, including TypeScript validation, Python compile, all unit tests and the source smoke step.
+
+The current staging record is not rewritten automatically by this code change. It remains a single, explicitly identified inconsistent staging event requiring a separately guarded repair after confirming the source's final status. Do not settle prediction 282 from the one-set row.
+
+## Remaining P1 gates
+
+1. Recheck the Rodriguez–Guillen Meza fixture against a complete official source result. As of this audit, the available public score feeds still list the fixture as scheduled/upcoming or do not expose a completed score; the TDI one-set row is insufficient evidence of a completed BO3 result.
+2. Run the existing `Refresh isolated staging event results` workflow on branch `fix/staging-official-results-refresh`, with `confirm_staging_refresh=true`, `STAGING_RESULTS_REFRESH_ENABLED=true`, the expected branch ID and only the isolated staging URL. The push-triggered workflow run #30 (`50154251797`) was correctly **skipped**; it is not evidence that the staging refresh ran. The connected GitHub action set does not expose a workflow-dispatch operation in this session.
+3. After the manual dispatch, verify source errors are empty, duplicate source IDs are absent, regular results meet best-of completion, official cancellations remain separate and source-linked, and event/prediction/coupon statuses agree.
+4. Perform a guarded correction of the one stale staging event metadata record only after the official source has been checked; preserve an audit trail. No production data or resources are involved.
+5. P1 remains PARTIAL until the workflow is rerun against the withdrawal-file loader and the staging data consistency checks pass.
