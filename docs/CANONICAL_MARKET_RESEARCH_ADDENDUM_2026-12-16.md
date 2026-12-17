@@ -347,3 +347,35 @@ The market-specific labels `krecz=zwrot` and `krecz=brak zwrotu` are source-cont
 
 
 **ATP Next Gen Finals format rule (17.12.2026):** the official 2026 event rules define matches as best-of-five tie-break sets, with each set first to four games, a tie-break at 3-3 and No-Ad scoring ([official 2026 rules](https://www.nextgenatpfinals.com/en/event/rules-and-innovations); [2026 ATP Rulebook, section 4.04](https://www.atptour.com/-/media/files/rulebook/2026/2026-rulebook-chapter-4_world-championships_193dec25.pdf#page=23)). Therefore Next Gen ATP Finals must be treated as **BO5 for set-count and match correct-score semantics**, even though its game-scoring format differs from standard ATP BO5. The market-catalogue fixture resolver now explicitly recognizes the Next Gen ATP Finals tournament name as BO5, with a regression test. This does not imply ordinary ATP events or all Challenger events are BO5; explicit match format and known tournament exceptions remain the source of truth.
+
+
+## 15. Superbet winner ordering and Betfan handicap payload audit — 2026-12-17
+
+Read-only queries against isolated staging branch `user-api-staging-isolated-2026-12-16` (`br-green-river-bhcbm40k`). This is persisted-snapshot evidence only; it is not a complete provider catalogue and approves no aliases or settlement rules.
+
+### Superbet
+
+Persisted inventory in this snapshot:
+- `521` — `Zwycięzca`: 382 markets / 764 outcomes.
+- `1002` — `Liczba gemów`: 1,552 markets / 3,104 outcomes.
+- `2392` — `Liczba setów`: 374 markets / 748 outcomes.
+
+For winner market `521`, raw outcome metadata identifies code `1` / outcome ID `1329` and code `2` / outcome ID `1330`. The provider event payload has `event_name` in `participant 1·participant 2` order. Code 1 matched the first event-name participant in 382/382 outcomes; code 2 matched the second in 381/382. The single exception is a participant alias case: provider event name says `Guillermo Tunas`, while the persisted outcome and canonical event participant say `Guillermo Delgadillo`. The outcome resolves to canonical participant B in this event. Therefore, never map Superbet code 1/2 directly to canonical `player_a`/`player_b`; resolve participant identity through provider-event participant mapping first. Sampled winner payloads contain the tag `void_service`; its settlement meaning is not established by this observation.
+
+For market `1002` (match total games), raw outcome ID `4263` / metadata code `+` is labelled Powyżej and ID `4262` / code `-` is Poniżej. For market `2392` (match total sets), raw outcome ID `6017` / code `+` is Powyżej and ID `6016` / code `-` is Poniżej. The line appears in `specifiers.line`, nested `specifiers.total`, and `special_bet_value`. This confirms source labels and payload structure only, not cross-provider settlement equivalence.
+
+### Betfan
+
+Persisted inventory:
+- `-2560` — handicap gemowy: 750 markets / 1,500 outcomes.
+- `-2572` — handicap setowy: 536 markets / 1,072 outcomes.
+
+Every market in both groups has exactly two outcomes. Each outcome label ends with its own signed handicap. A parser that extracts the final parenthesized numeric token (rather than the first parenthesized token) successfully parses both outcomes in all 750/750 game-handicap markets and 536/536 set-handicap markets. This matters because participant names can themselves contain parentheses, e.g. `Kenta (2004) Miyoshi (+1.5)`. In all 1,286 markets, the two outcome-level signed lines are exact opposites.
+
+The market-level `specifiers.line` matches one of the two outcome-level signed lines in all 750/750 game-handicap markets and 536/536 set-handicap markets. It does not identify which participant receives that line: for `-2560`, it matched the negative outcome in 417 markets and the positive outcome in 333; for `-2572`, it matched each side in 268 markets. Keep market-level line separate from each outcome's subject participant and signed line.
+
+### Implementation consequence
+
+Added regression tests to `workers/shared/market-catalogue.test.ts` for player names containing a parenthesized birth year followed by a signed handicap. The parser still extracts only the explicit participant string and signed line; it does not resolve player IDs, perform fuzzy alias matching, or approve a market. The tests are in the draft PR and await CI.
+
+No aliases, market IDs, selection IDs, participant aliases, or settlement rules are approved by this evidence. No staging/production deployment, migration, backfill, or data mutation was performed.
