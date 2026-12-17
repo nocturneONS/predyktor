@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS public.canonical_markets (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CHECK (
-    (period_type = 'set' AND period_number BETWEEN 1 AND 5)
+    (period_type = 'set' AND period_number IS NOT NULL AND period_number BETWEEN 1 AND 5)
     OR (period_type <> 'set' AND period_number IS NULL)
   )
 );
