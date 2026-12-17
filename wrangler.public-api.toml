@@ -6,3 +6,13 @@ workers_dev = true
 [[r2_buckets]]
 binding = "PUBLIC_SNAPSHOTS"
 bucket_name = "predyktor-public-snapshots"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
