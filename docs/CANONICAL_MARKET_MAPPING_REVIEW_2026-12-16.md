@@ -184,7 +184,8 @@ Odczyt wykonany bez zapisu na branchu Neon `user-api-staging-isolated-2026-12-16
 - 234 zapisane rynki `sets_handicap`; każdy ma dokładnie dwie selekcje: jedną z dodatnim i jedną z ujemnym handicapem.
 - Łącznie 468 selekcji.
 - Adapter `normalizeBetclicMarkets` grupuje selekcje po wartości bezwzględnej linii, zachowując oryginalną nazwę selekcji i jej znak. Nowy test regresyjny obejmuje `Adhithya Ganesan (+1,5)` oraz `Alan Magadan (-1.5)`.
-- Przy dopasowaniu do uczestników kanonicznego eventu, z użyciem aktualnych potwierdzonych aliasów Betclic, udało się przypisać 338/468 selekcji (162 do player_a, 176 do player_b); 130 pozostaje nierozpoznanych, bez przypadków dwuznacznych. Przykłady nierozpoznanych nazw mają często odwróconą kolejność imienia i nazwiska lub różnice zapisu. Nie wolno rozwiązywać ich automatycznie przez sortowanie tokenów ani fuzzy matching; wymagają aliasów potwierdzonych dla Betclic.
+- Przy dopasowaniu do uczestników kanonicznego eventu, z użyciem aktualnych potwierdzonych aliasów Betclic, udało się przypisać 338/468 selekcji (162 do player_a, 176 do player_b); 130 pozostaje nierozpoznanych, bez przypadków dwuznacznych. Przykłady nierozpoznanych nazw mają często odwróconą kolejność imienia i nazwiska lub różnice zapisu.
+- Dodatkowy test diagnostyczny, który porównuje dokładny multizbiór słów niezależnie od kolejności (bez fuzzy matching), wskazuje 112 z tych 130 jako kandydatów na aliasy do ręcznej weryfikacji; 18 nie ma nawet takiego kandydata. To nie jest zatwierdzenie mapowania ani podstawa do automatycznego sortowania nazw. Kandydaci mogą zostać dodani wyłącznie jako aliasy `pending` po weryfikacji tożsamości.
  
 ### Betfan
 
