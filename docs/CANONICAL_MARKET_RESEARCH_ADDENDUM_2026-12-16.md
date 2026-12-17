@@ -563,3 +563,25 @@ The isolated staging snapshot currently contains exactly two eFortuna winner mar
 - `ufo:mtyp:0x-3t`: 289 markets / 578 outcomes; source name explicitly says refund if the player loses 1:2 in sets.
 
 No third eFortuna market type or persisted market name indicating `krecz=brak zwrotu` is present in this staging inventory. Therefore its source ID and exact settlement wording remain unverified. Do not invent an ID, infer it from `0x-01`, or map it to either observed contract. This is a coverage limitation of the current persisted snapshot, not proof that the provider does not offer such a market elsewhere.
+
+
+## 27. Betfan handicap line-to-outcome-position invariant — 2026-12-17
+
+A more precise read-only check resolves the earlier ambiguity around `specifiers.line` for Betfan signed handicap markets. After numeric normalization (including an explicit leading plus sign), the market line matches the signed line of outcome position 0 in **every** persisted market in all three audited families:
+
+| Betfan source ID | Scope | Markets | Position-0 line matches market line |
+|---|---|---:|---:|
+| `-2560` | Match game handicap | 750 | 750 / 750 |
+| `-2572` | Match set handicap | 536 | 536 / 536 |
+| `-2929` | First-set game handicap | 378 | 378 / 378 |
+
+For Betclic `sets_handicap`, the market-level `specifiers.line` is an unsigned magnitude (1.5) and matches the absolute value of each signed outcome line in all 234 markets (234/234). The outcome labels themselves carry the participant-specific signed line; decimal comma and decimal point both occur.
+
+Important implementation rule:
+- Betfan `specifiers.line` is the signed line attached to source `outcomePosition=0`; it is not a canonical player-A/player-B line.
+- Resolve outcome subject from its explicit participant label and the provider event's participant identity layer. Never infer canonical A/B from outcome position alone.
+- Betclic `specifiers.line` is only the shared absolute magnitude; retain each outcome's own signed line and resolved subject.
+- Keep source market ID and period scope: `-2929` is first-set game handicap, not match game handicap.
+- A signed line is part of the selection contract, not merely a display attribute. Opposite signs on the two participant outcomes are distinct selections.
+
+This evidence establishes payload consistency only; it does not prove settlement equivalence between providers. No aliases were approved and no source rows were modified.
