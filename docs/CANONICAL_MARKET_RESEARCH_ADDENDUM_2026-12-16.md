@@ -485,3 +485,31 @@ The 40 exact token-multiset candidates identified in section 18 are listed below
 | Yaroslav Demin | Demin Yaroslav |
 
 The four unresolved labels remain: Igor Ribeiro Marcondes, Joao Goncalves, Santiago Fa Rodriguez Taverna, and Tomás Martinez. Do not invent aliases for them or use fuzzy matching to close the gap. This queue is evidence for manual review only; it does not alter player aliases or market mapping status.
+
+
+## 22. Player total games — provider source scope evidence — 2026-12-17
+
+Read-only audit of persisted staging markets found the same broad market family represented through three different provider contracts. It must remain distinct from match-level `TOTAL_GAMES`.
+
+| Provider | Source market ID | Markets / outcomes | How the player subject is represented |
+|---|---|---:|---|
+| Betclic | `player_total_games` | 1,349 / 2,698 | Explicit `specifiers.player`; 248 distinct subject labels; `specifiers.line`; selections Poniżej/Powyżej |
+| Betfan | `-2564`, `-2565` | 372 / 744; 386 / 772 | Player name embedded in `market_type_name` (e.g. `Tomas Martinez - liczba gemów`); line in specifiers; selections Poniżej/Powyżej |
+| LVBet | `16165` | 307 / 614 | Market label identifies `player 1 total games` or `player 2 total games`; subject must be resolved from the ordered participants in the provider fixture, not from a fixed canonical A/B assumption |
+
+Additional observations:
+- Every sampled source market in these three families has the Over/Under pair (two outcomes).
+- Betclic exposes 12 distinct line values in this snapshot; Betfan exposes 10 per player market ID; LVBet exposes 9.
+- LVBet's ID `16165` contains 150 `player 1 total games` markets, 155 `player 2 total games` markets, and two single-set variants (one per player). Do not collapse the single-set variants into match-level totals.
+- Betfan market title provides the explicit player subject even when the fixture participant strings use initials or surname-first order. The subject must still resolve to a canonical player through the player identity layer; do not infer identity from fixture position.
+- Betclic's explicit `specifiers.player` is the authoritative source subject field. The event fixture labels often use surname-first order, so literal string comparison is insufficient for identity validation.
+- LVBet participant order must be taken from its provider fixture representation. The shared result metadata can have a different player ordering and must not silently replace the provider's source order.
+
+Canonicalization consequence:
+- Introduce/use a distinct `PLAYER_TOTAL_GAMES` market family with an explicit canonical subject player, period scope (match vs set), line, and selection relation (OVER/UNDER).
+- Match total games and player total games are never aliases.
+- Player 1 / Player 2 are provider-relative labels. Resolve them to a player ID using the same provider fixture's participant ordering before aggregation.
+- A player name embedded in a market title or `specifiers.player` is a source identity field, not proof that the identity alias is approved.
+- Keep match-level and set-level player totals separate; a set-specific market must carry the set period.
+
+No aliases were approved and no provider rows were modified.
