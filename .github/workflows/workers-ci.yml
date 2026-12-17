@@ -39,6 +39,19 @@ jobs:
       - name: Worker unit tests
         run: npm test
 
+      - name: Validate isolated provider staging Wrangler configs
+        run: |
+          set -euo pipefail
+          for config in \
+            wrangler.sts.staging.toml \
+            wrangler.betclic.staging.toml \
+            wrangler.betfan.toml \
+            wrangler.efortuna.staging.toml \
+            wrangler.lvbet.staging.toml \
+            wrangler.superbet.staging.toml; do
+            npx wrangler deploy --dry-run --config "$config"
+          done
+
       - name: Validate GitHub Actions workflow YAML
         run: |
           set -euo pipefail

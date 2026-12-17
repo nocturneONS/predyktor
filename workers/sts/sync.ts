@@ -54,6 +54,10 @@ const UPSERT_MARKETS_SQL = [
   "SELECT id,provider_market_id FROM upserted",
 ].join("\n");
 
+// Provider RLS policies verify ownership of odds rows by joining the persisted
+// outcome. Rows inserted earlier in the same statement are invisible to those
+// policy subqueries, so outcomes, first odds and odds history are written in
+// separate statements inside the fixture transaction.
 const UPSERT_OUTCOMES_SQL = [
   "WITH input AS (",
   "  SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(",
@@ -75,24 +79,39 @@ const UPSERT_OUTCOMES_SQL = [
   "    approved_selection=EXCLUDED.approved_selection,outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,",
   "    display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()",
   "  RETURNING id,market_id,provider_outcome_id,odds",
-  "), first_saved AS (",
-  "  INSERT INTO tennis_event_odds_first_update",
-  "    (outcome_id,first_update_odds,first_update_at,first_update_display_status,first_update_approved_selection)",
-  "  SELECT u.id,u.odds,now(),i.display_status,i.approved_selection",
-  "  FROM upserted u JOIN input i ON i.market_id=u.market_id AND i.provider_outcome_id=u.provider_outcome_id",
-  "  WHERE u.odds > 1",
-  "  ON CONFLICT(outcome_id) DO NOTHING",
-  "  RETURNING outcome_id",
-  "), changed AS (",
-  "  SELECT u.id,u.odds",
-  "  FROM upserted u",
-  "  JOIN existing e ON e.market_id=u.market_id AND e.provider_outcome_id=u.provider_outcome_id",
-  "  WHERE u.odds > 1 AND (e.old_odds IS NULL OR e.old_odds <> u.odds)",
   ")",
+  "SELECT u.id,u.odds,e.old_odds,i.display_status,i.approved_selection",
+  "FROM upserted u",
+  "JOIN existing e ON e.market_id=u.market_id AND e.provider_outcome_id=u.provider_outcome_id",
+  "JOIN input i ON i.market_id=u.market_id AND i.provider_outcome_id=u.provider_outcome_id",
+].join("\n");
+
+const INSERT_FIRST_ODDS_SQL = [
+  "INSERT INTO tennis_event_odds_first_update",
+  "  (outcome_id,first_update_odds,first_update_at,first_update_display_status,first_update_approved_selection)",
+  "SELECT x.id,x.odds,now(),x.display_status,x.approved_selection",
+  "FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, odds numeric, display_status text, approved_selection boolean)",
+  "WHERE x.odds > 1",
+  "ON CONFLICT(outcome_id) DO NOTHING",
+].join("\n");
+
+const INSERT_ODDS_HISTORY_SQL = [
   "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at)",
-  "SELECT c.id,c.odds,now() FROM changed c",
+  "SELECT x.id,x.odds,now()",
+  "FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, odds numeric, old_odds numeric)",
+  "WHERE x.odds > 1 AND (x.old_odds IS NULL OR x.old_odds <> x.odds)",
   "RETURNING outcome_id",
 ].join("\n");
+
+// Guarded mapping rejections that concern one fixture's identity. They are
+// skipped for that fixture (and counted) instead of failing the whole batch.
+const MAPPING_GUARD_REJECTIONS = [
+  "provider_mapping_event_date_mismatch",
+  "provider_mapping_player_pair_mismatch",
+  "canonical_event_provider_collision",
+  "provider_mapping_relink_source_is_shared",
+  "provider_mapping_relink_identity_mismatch",
+];
 
 export async function syncFixture(
   client: Client,
@@ -240,19 +259,32 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const eventId = resolvedEvent.eventId;
 
   const mappingPlayerIds = "playerIds" in resolvedEvent ? resolvedEvent.playerIds : [homePlayer, awayPlayer];
-  const providerEventId = await upsertProviderEventMapping(client, {
-    eventId,
-    providerEventId: String(fixture.id),
-    playerIds: mappingPlayerIds,
-    scheduledAt,
-    providerCategoryId: fixture.categoryId,
-    providerTournamentId: fixture.tournamentId,
-    sourceUrl: "https://sts.pl/",
-    mappingMethod: resolvedEvent.method,
-    confidence: 1,
-    isVerified: false,
-    rawPayload: { ...fixture.raw, H: { n: fixture.home }, A: { n: fixture.away }, category_id: fixture.categoryId, tournament_id: fixture.tournamentId },
-  });
+  let providerEventId: string;
+  await client.query("SAVEPOINT sts_provider_mapping");
+  try {
+    providerEventId = await upsertProviderEventMapping(client, {
+      eventId,
+      providerEventId: String(fixture.id),
+      playerIds: mappingPlayerIds,
+      scheduledAt,
+      providerCategoryId: fixture.categoryId,
+      providerTournamentId: fixture.tournamentId,
+      sourceUrl: "https://sts.pl/",
+      mappingMethod: resolvedEvent.method,
+      confidence: 1,
+      isVerified: false,
+      rawPayload: { ...fixture.raw, H: { n: fixture.home }, A: { n: fixture.away }, category_id: fixture.categoryId, tournament_id: fixture.tournamentId },
+    });
+    await client.query("RELEASE SAVEPOINT sts_provider_mapping");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const rejection = MAPPING_GUARD_REJECTIONS.find((code) => message.includes(code));
+    if (!rejection) throw error;
+    await client.query("ROLLBACK TO SAVEPOINT sts_provider_mapping");
+    return { provider: "sts", provider_event_id: String(fixture.id), event_id: eventId,
+      status: "canonical_mapping_conflict", reason: rejection,
+      markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+  }
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
 
   await client.query(
@@ -300,9 +332,14 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const uniqueOutcomes = [...new Map(
     outcomeRows.map((row) => [String(row.market_id) + ":" + String(row.provider_outcome_id), row]),
   ).values()];
-  const history = uniqueOutcomes.length
-    ? await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)])
-    : { rowCount: 0 };
+  let oddsChanged = 0;
+  if (uniqueOutcomes.length) {
+    const saved = await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)]);
+    const savedRows = JSON.stringify(saved.rows ?? []);
+    await client.query(INSERT_FIRST_ODDS_SQL, [savedRows]);
+    const history = await client.query(INSERT_ODDS_HISTORY_SQL, [savedRows]);
+    oddsChanged = Number(history.rowCount ?? 0);
+  }
 
   return {
     provider: "sts",
@@ -312,7 +349,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
 
     markets_saved: marketRows.length,
     outcomes_saved: uniqueOutcomes.length,
-    odds_changed: Number(history.rowCount ?? 0),
+    odds_changed: oddsChanged,
   };
 }
 

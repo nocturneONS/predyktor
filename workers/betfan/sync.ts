@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { upsertProviderEventMapping } from "../shared/provider-event-mapping";
+import { providerMappingGuardRejection, upsertProviderEventMapping } from "../shared/provider-event-mapping";
 import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import {
   classifyApprovedMarket,
@@ -265,7 +265,7 @@ export async function syncFixtures(
         skipped.push({ provider_event_id: String(row.eventId), reason: "canonical_event_ambiguous" });
         continue;
       }
-      if (message.includes("provider_event_identity_conflict")) {
+      if (message.includes("provider_event_identity_conflict") || providerMappingGuardRejection(error)) {
         skipped.push({ provider_event_id: String(row.eventId), reason: "canonical_mapping_conflict" });
         continue;
       }
