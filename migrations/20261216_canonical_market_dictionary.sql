@@ -172,6 +172,14 @@ ALTER TABLE public.betfan_catalog_outcomes
 
 DO $migration$
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.canonical_markets'::regclass AND conname = 'canonical_markets_period_number_ck') THEN
+    ALTER TABLE public.canonical_markets
+      ADD CONSTRAINT canonical_markets_period_number_ck
+      CHECK (
+        (period_type = 'set' AND period_number IS NOT NULL AND period_number BETWEEN 1 AND 5)
+        OR (period_type <> 'set' AND period_number IS NULL)
+      );
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.tennis_event_markets'::regclass AND conname = 'tennis_event_markets_canonical_market_fk') THEN
     ALTER TABLE public.tennis_event_markets
       ADD CONSTRAINT tennis_event_markets_canonical_market_fk
