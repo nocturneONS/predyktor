@@ -27,8 +27,20 @@ def refresh_event_results(conn, lookback_days: int = 14) -> dict:
     archive = archive_recent_results(conn, lookback_days=lookback_days)
     official_results = load_official_results()
     event_status = mark_finished_events_from_archive(conn, official_results)
+    checked = int(event_status.get("checked") or 0)
+    attached = int(event_status.get("results_attached") or 0)
+    if archive.get("errors"):
+        status = "failed"
+        reason = "one_or_more_official_archive_sources_failed"
+    elif checked > 0 and attached == 0:
+        status = "partial"
+        reason = "eligible_events_checked_but_no_official_results_attached"
+    else:
+        status = "succeeded"
+        reason = None
     return {
-        "status": "partial" if archive.get("errors") else "succeeded",
+        "status": status,
+        "status_reason": reason,
         "archive": archive,
         "official_results": len(official_results),
         "event_status": event_status,
@@ -65,8 +77,12 @@ def main() -> int:
         verify_staging_target(conn, expected_branch_id)
         report = refresh_event_results(conn, lookback_days=args.lookback_days)
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
-    if report["status"] == "partial":
-        LOG.warning("Some official archive sources failed; successful results were still attached.")
+    if report["status"] != "succeeded":
+        LOG.error(
+            "Staging results refresh did not meet completion criteria: status=%s reason=%s",
+            report["status"], report.get("status_reason"),
+        )
+        return 1
     return 0
 
 
