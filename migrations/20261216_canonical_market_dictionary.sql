@@ -293,4 +293,27 @@ COMMENT ON TABLE public.canonical_selections IS
 COMMENT ON TABLE public.provider_selection_aliases IS
   'Auditable provider outcome label/code mappings to canonical selections.';
 
+-- Provider Workers need read-only access to the approved dictionary at runtime.
+-- Roles may be provisioned by a separate environment migration, so skip absent roles.
+DO $grants$
+DECLARE
+  role_name text;
+BEGIN
+  FOREACH role_name IN ARRAY ARRAY[
+    'predyktor_sts_ingest',
+    'predyktor_betfan_ingest',
+    'predyktor_efortuna_ingest',
+    'predyktor_lvbet_ingest',
+    'predyktor_superbet_ingest',
+    'predyktor_betclic_ingest'
+  ] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+      EXECUTE format(
+        'GRANT SELECT ON TABLE public.canonical_markets, public.canonical_selections, public.canonical_settlement_profiles, public.provider_market_aliases, public.provider_selection_aliases TO %I',
+        role_name
+      );
+    END IF;
+  END LOOP;
+END $grants$;
+
 COMMIT;
