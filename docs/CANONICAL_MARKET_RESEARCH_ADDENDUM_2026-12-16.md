@@ -532,3 +532,25 @@ Read-only counts from isolated staging:
 - `canonical_selections`: 6 rows, all approved (the stable generic selection identities).
 
 This confirms that the current provider market inventory is only a pending review queue. There are no approved market mappings in this staging snapshot and no canonical market definitions yet. Do not treat the presence of 1,911 alias rows as evidence of normalization or cross-provider equivalence. The new research sections enrich evidence only; they do not approve any of those rows.
+
+
+## 25. Exact score scope — match set-score vs individual-set game score — 2026-12-17
+
+The persisted staging sample confirms that labels containing a score are not one interchangeable market family:
+
+| Provider source | Source ID | Scope / selections observed |
+|---|---|---|
+| Betclic | `exact_set_score` | Match score in sets: 0-2, 1-2, 2-0, 2-1; 302 markets / 1,208 outcomes |
+| Betfan | `42` | Match score in sets: four BO3 outcomes (0:2, 1:2, 2:0, 2:1) or six BO5 outcomes (0:3 through 3:2); 255 markets / 1,048 outcomes |
+| Betclic | `set_correct_score` | Exact game score of a named set; 227 markets / 3,174 outcomes (226 first-set markets and one second-set market); 14 score selections per market |
+| Betfan | `-2930` | Exact game score of the first set; 224 markets / 3,136 outcomes; 14 score selections per market |
+
+For the individual-set score markets, the observed score list includes 6:0 through 6:4, 7:5, 6:7, 7:6 and reverse-side equivalents. This is a different contract from the match's final set score.
+
+Canonicalization requirements:
+- Keep `MATCH_SET_SCORE` distinct from `SET_GAME_SCORE`.
+- For `SET_GAME_SCORE`, period type and number are mandatory (e.g. first set vs second set); do not infer period from a generic label when the source has no period.
+- Match set-score outcome universe depends on best-of format; preserve BO3/BO5 and source settlement profile.
+- Exact score belongs in `canonical_selection_value`; participant orientation must be normalized only after source fixture participants have been resolved. Do not equate score strings by text alone.
+
+No aliases were approved and no source rows were modified.
