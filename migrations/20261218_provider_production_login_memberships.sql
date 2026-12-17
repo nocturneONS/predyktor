@@ -44,12 +44,15 @@ BEGIN
 END
 $preflight$;
 
-ALTER ROLE predyktor_sts_ingest_login_prod INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
-ALTER ROLE predyktor_betfan_ingest_login_prod INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
-ALTER ROLE predyktor_efortuna_ingest_login_prod INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
-ALTER ROLE predyktor_lvbet_ingest_login_prod INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
-ALTER ROLE predyktor_superbet_ingest_login_prod INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
-ALTER ROLE predyktor_betclic_ingest_login_prod INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
+-- Only INHERIT is set here. The attributes SUPERUSER/CREATEROLE/CREATEDB/REPLICATION/BYPASSRLS
+-- cannot be altered by neondb_owner (rehearsal on a production restore failed with 42501),
+-- so they are asserted by the preflight above and must be absent at role creation.
+ALTER ROLE predyktor_sts_ingest_login_prod INHERIT;
+ALTER ROLE predyktor_betfan_ingest_login_prod INHERIT;
+ALTER ROLE predyktor_efortuna_ingest_login_prod INHERIT;
+ALTER ROLE predyktor_lvbet_ingest_login_prod INHERIT;
+ALTER ROLE predyktor_superbet_ingest_login_prod INHERIT;
+ALTER ROLE predyktor_betclic_ingest_login_prod INHERIT;
 
 GRANT predyktor_sts_ingest TO predyktor_sts_ingest_login_prod WITH INHERIT TRUE, SET FALSE;
 GRANT predyktor_betfan_ingest TO predyktor_betfan_ingest_login_prod WITH INHERIT TRUE, SET FALSE;
