@@ -1039,7 +1039,7 @@ export default {
                  e.status AS event_status,
                  e.metadata->'result_review' AS review,
                  e.metadata->'result' AS result,
-                 (COALESCE(e.metadata->'result'->>'source_match_id','')<>'') AS has_result,
+                 (e.metadata->'result' IS NOT NULL) AS has_result,
                  pa.display_name AS player_a,
                  pb.display_name AS player_b,
                  CASE
@@ -1058,12 +1058,12 @@ export default {
               ${status}='all'
               OR (
                 ${status}='unresolved'
-                AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
+                AND e.metadata->'result' IS NULL
               )
               OR (
                 ${status}='resolved'
                 AND (
-                  COALESCE(e.metadata->'result'->>'source_match_id','')<>''
+                  e.metadata->'result' IS NOT NULL
                   OR e.metadata->'result_review'->>'status'='resolved'
                 )
               )
@@ -1080,7 +1080,7 @@ export default {
           SELECT
             COUNT(*)::int AS total_events,
             COUNT(*) FILTER (
-              WHERE COALESCE(metadata->'result'->>'source_match_id','')=''
+              WHERE metadata->'result' IS NULL
             )::int AS without_result,
             COUNT(*) FILTER (
               WHERE COALESCE(metadata->'result'->>'source_match_id','')=''
@@ -1095,7 +1095,7 @@ export default {
                 AND metadata->'result_review'->>'status'='rejected'
             )::int AS rejected,
             COUNT(*) FILTER (
-              WHERE COALESCE(metadata->'result'->>'source_match_id','')<>''
+              WHERE metadata->'result' IS NOT NULL
                 OR metadata->'result_review'->>'status'='resolved'
             )::int AS resolved
           FROM tennis_events
