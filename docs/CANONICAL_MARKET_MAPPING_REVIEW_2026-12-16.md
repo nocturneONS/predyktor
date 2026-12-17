@@ -173,3 +173,29 @@ Nie trzeba zatwierdzać brakujących kodów. Te zostaną uzupełnione dopiero po
 - Nie wykonano backfillu historycznych kursów.
 - Nie zmieniano ingestii ani filtrów providerów.
 - Nie zmieniano produkcyjnej bazy, Workerów ani frontendu.
+
+
+## 7. Kontrolny audyt handicapu setowego w izolowanym staging (17.12.2026)
+
+Odczyt wykonany bez zapisu na branchu Neon `user-api-staging-isolated-2026-12-16`.
+
+### Betclic
+
+- 234 zapisane rynki `sets_handicap`; każdy ma dokładnie dwie selekcje: jedną z dodatnim i jedną z ujemnym handicapem.
+- Łącznie 468 selekcji.
+- Adapter `normalizeBetclicMarkets` grupuje selekcje po wartości bezwzględnej linii, zachowując oryginalną nazwę selekcji i jej znak. Nowy test regresyjny obejmuje `Adhithya Ganesan (+1,5)` oraz `Alan Magadan (-1.5)`.
+- Przy dopasowaniu do uczestników kanonicznego eventu, z użyciem aktualnych potwierdzonych aliasów Betclic, udało się przypisać 338/468 selekcji (162 do player_a, 176 do player_b); 130 pozostaje nierozpoznanych, bez przypadków dwuznacznych. Przykłady nierozpoznanych nazw mają często odwróconą kolejność imienia i nazwiska lub różnice zapisu. Nie wolno rozwiązywać ich automatycznie przez sortowanie tokenów ani fuzzy matching; wymagają aliasów potwierdzonych dla Betclic.
+ 
+### Betfan
+
+- 536 zapisanych rynków `-2572`: 254 pary linii ±1.5 oraz 14 par linii ±2.5.
+- Każdy rynek ma dokładnie dwie selekcje z przeciwnymi znakami; łącznie 1 072 selekcje.
+- `specifiers.line` oraz `market_type_name` opisują jedną stronę pary handicapowej, natomiast znak przypisany do konkretnego zawodnika znajduje się w `outcome_name` / `raw_payload.outcomeName`. Dla rynku `-1.5 / +1.5` przykładowe selekcje to zawodnik A `(-1.5)` i zawodnik B `(+1.5)`; dla odwrotnego wariantu selekcje mają odwrotne znaki. **Znak dla kanonicznej selekcji musi być odczytywany z outcome, nigdy kopiowany z market-level specifier.**
+- Potwierdzone aliasy Betfan pozwalają przypisać 1 058/1 072 selekcji do uczestników (528 do player_a, 530 do player_b); 14 pozostaje nierozpoznanych, bez przypadków dwuznacznych.
+
+### Wniosek implementacyjny i status
+
+- Aktualny `ApprovedMarketKind` w `workers/shared/market-catalogue.ts` zawiera tylko `match_winner`, `total_sets`, `correct_score` i `total_games`; nie ma jeszcze `MATCH_SET_HANDICAP` ani parsera kanonicznej selekcji z podpisanym handicapem i graczem.
+- W staging wszystkie 770 rynków z tych dwóch źródeł mają `approved_market_kind IS NULL`, `canonical_market_id IS NULL` i `canonical_subject_player_id IS NULL`. To prawidłowy stan fail-closed, a nie potwierdzenie mapowania.
+- Dla STS `265`, eFortuna `ufo:mtyp:0x-03`, Superbet `200776` i LVBet `3322` nadal nie ma zapisanych w aktualnym snapshotcie wierszy handicapu setowego; wcześniejsze obserwacje LVBet/STS pozostają diagnostyczne. Nie wolno uznać tych providerów za zweryfikowane na podstawie samych nazw.
+- Żaden alias handicapu setowego nie został zatwierdzony. Następny etap wymaga: (1) jawnego modelu `signed_line + canonical_subject_player_id`, (2) rozstrzygnięcia nierozpoznanych nazw przez zatwierdzone aliasy, (3) surowych przykładów pozostałych czterech providerów oraz (4) osobnych profili rozliczenia dla krecz/walkower, jeżeli źródłowe kontrakty się różnią.
