@@ -46,6 +46,8 @@ For each login, a database transaction executed `SET ROLE <matching_provider_gro
 | Superbet | 2,308 |
 | Betclic | 6,351 |
 
+A further write-isolation test attempted to insert a market row linked to a different provider while each login had assumed its own provider role. All six attempts were rejected by PostgreSQL RLS with a row-level security violation. The transaction was rolled back and a follow-up query confirmed that zero probe rows persisted.
+
 The SQL role tests are successful. They are not yet end-to-end HTTP tests through the deployed Cloudflare Workers.
 
 ## Worker code
