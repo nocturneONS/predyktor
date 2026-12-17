@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   deploy-and-verify:
+    if: contains(github.event.head_commit.message, '[run-staging-cutover]')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
