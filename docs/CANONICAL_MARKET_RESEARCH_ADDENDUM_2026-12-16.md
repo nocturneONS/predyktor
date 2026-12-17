@@ -22,7 +22,7 @@ For eFortuna, explicitly exclude source type `ufo:mtyp:0x-3t`. Do not create a p
 
 The user explicitly requires exact-count offers to participate in the common total-sets model even when a bookmaker does not offer Over/Under. Examples:
 - In BO3, exactly 3 sets corresponds to Over 2.5; exactly 2 sets corresponds to Under 2.5.
-- In BO5, exactly 4 sets corresponds to Over 3.5, Under 4.5 and Under 5.5; exactly 3 sets corresponds to Under 3.5, Under 4.5 and Under 5.5; exactly 5 sets corresponds to Over 3.5, Over 4.5 and Under 5.5.
+- In BO5, exactly 3 sets corresponds to Over 2.5, Under 3.5, Under 4.5 and Under 5.5; exactly 4 sets corresponds to Over 2.5, Over 3.5, Under 4.5 and Under 5.5; exactly 5 sets corresponds to Over 2.5, Over 3.5, Over 4.5 and Under 5.5.
 
 The source contract must nevertheless be preserved as `EXACT_COUNT` with integer `N`. Do not rewrite the provider's exact-count price as an O/U price or invent an O/U line that the bookmaker did not offer. Instead, normalize its selection into a deterministic set of equivalent result predicates for comparison and settlement.
 
@@ -32,9 +32,9 @@ The source contract must nevertheless be preserved as `EXACT_COUNT` with integer
 |---|---:|---|
 | BO3 | 2 | Under 2.5 |
 | BO3 | 3 | Over 2.5 |
-| BO5 | 3 | Under 3.5; Under 4.5; Under 5.5 |
-| BO5 | 4 | Over 3.5; Under 4.5; Under 5.5 |
-| BO5 | 5 | Over 3.5; Over 4.5; Under 5.5 |
+| BO5 | 3 | Over 2.5; Under 3.5; Under 4.5; Under 5.5 |
+| BO5 | 4 | Over 2.5; Over 3.5; Under 4.5; Under 5.5 |
+| BO5 | 5 | Over 2.5; Over 3.5; Over 4.5; Under 5.5 |
 
 This is a mapping of the *winning match-result set*, not a claim that the source exact-count contract and each O/U contract have interchangeable prices or settlement rules. In particular, retirement/abandonment can affect settlement differently; keep settlement profile separate and only compare contracts with compatible settlement treatment.
 
