@@ -597,3 +597,17 @@ Read-only preflight against isolated staging confirms:
 Static migration cleanup:
 - Removed the duplicate anonymous period CHECK from the `CREATE TABLE` body. The migration now creates the single named, table-scoped period constraint in its idempotent DO block. This avoids installing two equivalent constraints on a fresh database while still hardening a table created by the earlier draft.
 - The full migration has not been executed. Neon currently exposes ten branches in the project and temporary migration preparation previously failed at the project branch limit. No existing branch was repurposed or deleted to make room.
+
+
+## 29. Match game handicap signed-outcome pair integrity — 2026-12-17
+
+Read-only staging checks for the match-level game handicap family:
+- Betclic `games_handicap`: 621 markets / 1,242 outcomes.
+- Betfan `-2560`: 750 markets / 1,500 outcomes.
+- Every market in both samples has exactly two outcomes, each label parses to a signed numeric line, and the two lines are exact opposites after decimal-comma normalization: Betclic 621/621; Betfan 750/750.
+- Betclic `specifiers.line` is the unsigned magnitude; each outcome label carries its signed participant line (as in the Betclic set-handicap family).
+- Betfan `specifiers.line` is the signed line for `outcomePosition=0`, consistent across all 750 markets, as established for the set-handicap families in section 27.
+
+The isolated staging sample also has one Betclic first-set and one second-set game-handicap market (two outcomes each). They must retain their set period and must not be collapsed into match-level `games_handicap`.
+
+This confirms structural line-pair integrity, not player identity or settlement equivalence. No aliases were approved and no source rows were modified.
