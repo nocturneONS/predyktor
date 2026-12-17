@@ -344,3 +344,6 @@ Official regulation: `https://api.efortuna.pl/cms-client/file/65363b3614cfa56f35
 
 The market-specific labels `krecz=zwrot` and `krecz=brak zwrotu` are source-contract distinctions and must be retained separately from the generic §21/§28 settlement rules. The source ID for the no-refund winner contract remains unconfirmed.
 
+
+
+**ATP Next Gen Finals format rule (17.12.2026):** the official 2026 event rules define matches as best-of-five tie-break sets, with each set first to four games, a tie-break at 3-3 and No-Ad scoring ([official 2026 rules](https://www.nextgenatpfinals.com/en/event/rules-and-innovations); [2026 ATP Rulebook, section 4.04](https://www.atptour.com/-/media/files/rulebook/2026/2026-rulebook-chapter-4_world-championships_193dec25.pdf#page=23)). Therefore Next Gen ATP Finals must be treated as **BO5 for set-count and match correct-score semantics**, even though its game-scoring format differs from standard ATP BO5. The market-catalogue fixture resolver now explicitly recognizes the Next Gen ATP Finals tournament name as BO5, with a regression test. This does not imply ordinary ATP events or all Challenger events are BO5; explicit match format and known tournament exceptions remain the source of truth.
