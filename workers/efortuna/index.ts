@@ -1,3 +1,4 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
 import { startDate, syncFixtures } from "./sync";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
@@ -5,6 +6,8 @@ import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
@@ -259,7 +262,7 @@ function authorized(request: Request, env: Env): boolean {
 async function databaseHealth(env: Env) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_efortuna_ingest");
     const result = await client.query("SELECT current_database() AS database, now() AS server_time");
     return { connected: true, ...result.rows[0] };
   } finally {
@@ -298,7 +301,7 @@ async function syncBatch(env: Env, fixtures: any[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   const persisted: any[] = [];
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_efortuna_ingest");
     for (const fixture of fixturesToSync) {
       try {
         persisted.push(...await syncFixtures(client, [fixture], marketsByFixture, marketCatalogueOptionsFromEnv(env)));
