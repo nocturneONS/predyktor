@@ -1,0 +1,129 @@
+# PREDYKTOR — stan prac i przekazanie zespołowi
+
+**Data aktualizacji:** 2026-12-17  
+**Repozytorium:** `nocturneONS/predyktor`  
+**Domyślna gałąź:** `main`  
+**Gałąź architektoniczna:** `architecture-v2`  
+**Status całości:** IN PROGRESS — nie wykonywać produkcyjnego cutoveru bez spełnienia warunków poniżej.
+
+## 1. Najważniejszy stan na moment przekazania
+
+1. Izolacja ról dostawców została przygotowana i zweryfikowana SQL-owo na dedykowanej gałęzi Neon staging `user-api-staging-isolated-2026-12-16` (`br-green-river-bhcbm40k`). Utworzono sześć grup NOLOGIN i sześć loginów NOINHERIT, z oddzielnym dostępem per provider.
+2. Kod Workerów z bezpiecznym `SET ROLE` i weryfikacją `current_user` został scalony do `architecture-v2` przez PR #247. Dokumentacja stanu została scalona przez PR #248.
+3. **Nie wykonano jeszcze przełączenia stagingowych Workerów Cloudflare na sześć dedykowanych Hyperdrive.** Nie zmieniano staging Worker bindings/secrets ani nie wdrażano staging Workerów. Nie ma jeszcze end-to-end HTTP proof.
+4. Audyt produkcji potwierdził, że sześć aktywnych writerów providerów współdzieli jeden Hyperdrive z rolą `neondb_owner`, a RLS dla tabel providerowych nie jest włączone. Produkcja nie została zmieniona.
+5. Ostatni run `Official settlement unit tests` na commit `6e726e39c940fdaf7afafd8f9b30d9c6744d986b` zakończył się błędem jednego testu (259 pozostałych przeszło): `test_enrichment_maps_winner_loser_odds_and_mto_flags` — `KeyError: winner_mto`. Przyczyna: test używał stałej daty 2026-12-09, poza siedmiodniowym oknem pokrycia źródła MTO na dzień uruchomienia 2026-12-17. Kod produkcyjny prawidłowo nie emituje pól MTO poza tym oknem.
+6. Przygotowano poprawkę wyłącznie testu w PR #249: fixture korzysta z daty lokalnej Europe/Warsaw przesuniętej o jeden dzień wstecz. PR jest otwarty i wymaga potwierdzenia zielonego CI; nie traktować go jako DONE do czasu testów.
+
+## 2. Zrealizowane prace i dowody
+
+| Obszar | Status | Dowód |
+|---|---|---|
+| Audyt produkcyjnych ról providerów | DONE — audyt, bez zmian | PR #245 |
+| Korekta opisu topologii staging i zakresu testu RLS | DONE | PR #246 |
+| Fail-closed guard tożsamości staging User API / Neon branch | DONE w kodzie; wdrożenie runtime do potwierdzenia | PR #242 |
+| Rozdzielenie staging principal ingestion/admin | PR scalony; zastosowanie migracji staging wymaga osobnego potwierdzenia | PR #243 |
+| Worker helper: dokładne `SET ROLE`, sprawdzenie `current_user`, fail-closed w staging | DONE w `architecture-v2` | PR #247 |
+| Sześć providerowych grup i loginów na dedykowanej gałęzi Neon staging; testy SELECT/INSERT/cross-role | DONE SQL-level | PR #248 / `reports/provider-staging-role-isolation-status.md` |
+| Staging Worker Hyperdrive cutover i testy HTTP | BLOCKED / TODO | Wymaga sześciu Hyperdrive i bezpiecznego provisioningu haseł |
+| Produkcyjna separacja sześciu writerów | TODO — HIGH | PR #245 wykazał współdzielony `neondb_owner`; brak zmian produkcji |
+| Produkcyjny User API 42501 | AUDYT DONE, naprawa i E2E TODO | PR #244; exact failing request niepotwierdzony, bo Worker Observability było wyłączone |
+| Osobny workflow odświeżania oficjalnych wyników na staging | Kod/workflow przygotowane; runtime DB refresh niepotwierdzony | PR #239; pierwszy run zakończył się błędem uwierzytelnienia do staging Neon, przed SQL write |
+| Admin Result Review: wszystkie nierozstrzygnięte daty | DONE w kodzie | PR #240 |
+| WTA official API account header | DONE w kodzie | PR #241 |
+| Roczne archiwa ATP/WTA | Aktualizowane; format roczny zachowany | commity 10b3d7f, e0a0098, 98e00af |
+| Dropping Odds cross-bookmaker snapshot i normalizacja tożsamości rynku/selekcji | DONE w tym zakresie; nie zastępuje pełnego słownika kanonicznego | PR/commit #231, SHA 114ddd182 |
+| Wstrzymanie automatycznego usuwania eventów do audytu retencji | DONE jako zabezpieczenie | commit 93a10a9 |
+
+## 3. Izolacja providerów — szczegóły staging
+
+Dedykowana gałąź Neon: `user-api-staging-isolated-2026-12-16` / `br-green-river-bhcbm40k`.
+
+Grupy NOLOGIN:
+- `predyktor_sts_ingest`
+- `predyktor_betfan_ingest`
+- `predyktor_efortuna_ingest`
+- `predyktor_lvbet_ingest`
+- `predyktor_superbet_ingest`
+- `predyktor_betclic_ingest`
+
+Loginy staging:
+- `predyktor_sts_ingest_login_stg`
+- `predyktor_betfan_ingest_login_stg`
+- `predyktor_efortuna_ingest_login_stg`
+- `predyktor_lvbet_ingest_login_stg`
+- `predyktor_superbet_ingest_login_stg`
+- `predyktor_betclic_ingest_login_stg`
+
+Zweryfikowano: LOGIN + NOINHERIT, bez SUPERUSER/BYPASSRLS, dokładnie jedno członkostwo w odpowiedniej grupie, brak bezpośrednich SELECT/INSERT na provider markets i brak członkostwa w obcych grupach. Domyślne SELECT grants dodane przez Neon API zostały cofnięte i sprawdzone.
+
+Testy SQL:
+- widoczność po `SET ROLE`: STS 387, Betfan 8 180, eFortuna 642, LVBet 2 194, Superbet 2 308, Betclic 6 351;
+- sześć prób cross-provider INSERT odrzuconych przez RLS; zero probe rows pozostało po rollback;
+- sześć prób `SET ROLE` do obcej grupy odrzuconych.
+
+To są testy SQL, nie testy HTTP Workerów.
+
+## 4. Blokery i ograniczenia bezpieczeństwa
+
+- Nie wpisywać haseł DB do repo, PR, logów ani dokumentacji.
+- Nie przełączać produkcyjnych Workerów ani Hyperdrive w ramach tego zadania.
+- Staging cutover wymaga sześciu oddzielnych Hyperdrive skierowanych do powyższej gałęzi Neon i loginów providerowych, bez współdzielenia credentiali.
+- Provisioning haseł musi odbyć się zatwierdzoną, bezpieczną ścieżką. Dotychczas żadne staging Worker binding/secret nie zostały zmienione.
+- Produkcyjne role i RLS wymagają osobnego projektu migracji, planu rollbacku i zatwierdzenia. Nie kopiować staging migracji wprost do produkcji.
+- Produkcyjny User API: PR #244 dokumentuje brakujące uprawnienia dla wybranych tras administracyjnych i prawdopodobne SQLSTATE 42501; dokładne historyczne żądanie nie zostało potwierdzone z powodu wyłączonej obserwowalności.
+- Workflow staging official results refresh: nie uruchamiać zapisu dopóki `STAGING_NEON_DATABASE_URL` nie wskazuje na izolowaną gałąź i nie przejdzie weryfikacji branch ID. Pierwszy run nie dotarł do SQL write z powodu błędu auth.
+
+## 5. Następne kroki — kolejność dla kolejnego zespołu
+
+### P0-A — domknąć PR #249
+1. Sprawdzić status checks PR #249.
+2. Jeżeli CI nadal nie startuje, sprawdzić konfigurację triggerów dla pull_request do `main`; nie uznawać pustego statusu za sukces.
+3. Po zielonym CI zmergować PR #249 do `main`.
+4. Potwierdzić, że `Official settlement unit tests` przechodzą bez pomijania testu.
+
+### P0-B — staging provider cutover (bez produkcji)
+1. Zweryfikować aktualny stan sześciu loginów i gałęzi `br-green-river-bhcbm40k`.
+2. Bezpiecznie provisionować hasła/login credentials i utworzyć sześć osobnych Hyperdrive configs do właściwej gałęzi Neon.
+3. Uzupełnić wyłącznie staging Wrangler configs: `DEPLOYMENT_ENV=staging`, dokładny `PROVIDER_DB_ROLE` i właściwy Hyperdrive binding.
+4. Wdrożyć tylko staging Workery.
+5. Wykonać authenticated health, preview, discovery i kontrolowany test zapisu jednego eventu dla każdego providera.
+6. Potwierdzić w runtime `session_user` / `current_user`, właściwy zakres danych, odmowę cross-provider i brak wpływu na pozostałe providery.
+7. Dopiero po dowodach runtime oznaczyć staging cutover jako DONE.
+
+### P0-C — produkcyjne role providerów
+1. Przygotować osobny ADR i migrację z backupem/rollbackiem.
+2. Utworzyć dedykowane produkcyjne loginy/role i oddzielne Hyperdrive.
+3. Testy pozytywne/negatywne i etapowy rollout; żadnych zmian produkcji przed zatwierdzeniem planu.
+
+### P0-D — User API 42501
+1. Włączyć/zweryfikować bezpieczną obserwowalność produkcyjnego User API.
+2. Odtworzyć failing request i skorelować z SQLSTATE.
+3. Naprawić minimalne granty lub funkcje DB; nie nadawać szerokich praw.
+4. Testy end-to-end: admin, Free, Premium, anonim, IDOR i granice entitlementów.
+
+### P1 — wyniki i archiwa
+1. Naprawić staging Neon URL/credentials dla workflow official results refresh.
+2. Potwierdzić expected branch ID i wykonać manualny refresh wyłącznie na staging.
+3. Sprawdzić wyniki, statusy cancelled/finished, brak duplikatów i archiwa roczne.
+4. Nie wykonywać automatycznego czyszczenia eventów przed zamknięciem audytu retencji.
+
+## 6. Linki do dowodów
+
+- PR #242 — https://github.com/nocturneONS/predyktor/pull/242
+- PR #243 — https://github.com/nocturneONS/predyktor/pull/243
+- PR #244 — https://github.com/nocturneONS/predyktor/pull/244
+- PR #245 — https://github.com/nocturneONS/predyktor/pull/245
+- PR #246 — https://github.com/nocturneONS/predyktor/pull/246
+- PR #247 — https://github.com/nocturneONS/predyktor/pull/247
+- PR #248 — https://github.com/nocturneONS/predyktor/pull/248
+- PR #249 — https://github.com/nocturneONS/predyktor/pull/249
+- Merged Worker role isolation commit — https://github.com/nocturneONS/predyktor/commit/f7fadf25769867be3f9f5db4e1ede6d983099bc1
+- Provider staging isolation report — https://github.com/nocturneONS/predyktor/blob/architecture-v2/reports/provider-staging-role-isolation-status.md
+- Latest failing official settlement run — https://github.com/nocturneONS/predyktor/actions/runs/50026172674
+
+## 7. Ważna uwaga o gałęziach
+
+PR #242–#248 z pracami nad izolacją ról były scalane do `architecture-v2`. Repozytorium ma domyślną gałąź `main`. Przed kolejnym wdrożeniem trzeba porównać obie gałęzie i zaplanować kontrolowaną integrację; nie zakładać, że `main` zawiera całą pracę z `architecture-v2`.
+
+**Kryterium zamknięcia przekazania:** kolejny zespół ma zacząć od P0-A, następnie P0-B. Nie wykonywać zmian produkcyjnych w ramach staging cutover.
