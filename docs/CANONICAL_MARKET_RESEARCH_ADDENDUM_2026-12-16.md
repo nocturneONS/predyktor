@@ -116,7 +116,9 @@ No absence in the current staging snapshot should be interpreted as proof that a
 
 ## 6. Next research / implementation sequence
 
-1. Confirm STS signed-handicap side orientation and verify that the source definition labels for market `479` are correctly interpreted as Over/Under.
+**STS official settlement/selection semantics verified (17.12.2026):** the official tennis help defines match set handicap as a whole-match set handicap and gives `1 (-1.5)` as subtracting 1.5 sets from the first-listed participant. For match total games, it defines `-19.5` as at most 19 games and `+19.5` as at least 20 games. Source: https://pomoc.sts.pl/tenis/. This confirms the public-facing meaning of the signs, but it does not by itself prove how every raw API outcome ID is ordered in each event. The STS adapter preserves source IDs and reads outcome labels from the live row or market definition; it does not yet convert these into canonical participant-side/OVER-UNDER values. Keep aliases pending until a raw market-265/479 payload is tested against the event's participant order.
+
+1. Verify the raw STS market-265/479 outcome IDs and event participant ordering; the public-facing sign semantics are now documented, but API-level orientation remains untested.
 2. Confirm LVBet signed-line orientation against the participant order and settlement profile; source class `3322` is now confirmed.
 3. Confirm eFortuna, STS and Superbet settlement profiles for retirement/interruption separately from market-family identity. Explicit eFortuna “krecz=zwrot” labels can be recorded as source evidence; do not infer identical rules for other markets or providers.
 4. Verify participant-side orientation and signed-line parsing for set handicap for each provider.
