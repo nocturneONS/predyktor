@@ -6,12 +6,15 @@ export interface StagingDatabaseIdentity {
   session_bypassrls: boolean;
   current_is_superuser: boolean;
   current_bypassrls: boolean;
+  session_is_neon_superuser: boolean;
+  current_is_neon_superuser: boolean;
 }
 
 export interface StagingEnvironment {
   DEPLOYMENT_ENV?: string;
   STAGING_DATABASE_ISOLATED?: string;
   STAGING_NEON_EXPECTED_BRANCH_ID?: string;
+  STAGING_NEON_EXPECTED_ENDPOINT_ID?: string;
 }
 
 export function getExpectedStagingBranchId(env: StagingEnvironment): string | null {
@@ -25,6 +28,13 @@ export function getExpectedStagingBranchId(env: StagingEnvironment): string | nu
   return expected;
 }
 
+export function assertStagingDatabaseEndpoint(databaseUrl: string, expectedEndpointId: string): void {
+  let hostname: string;
+  try { hostname = new URL(databaseUrl).hostname; } catch { throw new Error("staging_database_url_invalid"); }
+  const endpointId = hostname.split(".")[0].replace(/-pooler$/, "");
+  if (endpointId !== expectedEndpointId) throw new Error("staging_database_endpoint_mismatch");
+}
+
 export function assertStagingDatabaseIdentity(identity: StagingDatabaseIdentity | undefined, expectedBranchId: string, purpose: string): void {
   if (!identity) throw new Error(`${purpose}:database_identity_unavailable`);
   if (identity.branch_id !== expectedBranchId) throw new Error(`${purpose}:unexpected_neon_branch`);
@@ -32,7 +42,8 @@ export function assertStagingDatabaseIdentity(identity: StagingDatabaseIdentity 
   if (roles.some((role) => !role || ["neondb_owner", "postgres", "cloud_admin", "neon_superuser"].includes(role))) {
     throw new Error(`${purpose}:privileged_database_role_rejected`);
   }
-  if (identity.session_is_superuser || identity.current_is_superuser || identity.session_bypassrls || identity.current_bypassrls) {
+  if (identity.session_is_superuser || identity.current_is_superuser || identity.session_bypassrls || identity.current_bypassrls
+    || identity.session_is_neon_superuser || identity.current_is_neon_superuser) {
     throw new Error(`${purpose}:privileged_database_attributes_rejected`);
   }
 }
