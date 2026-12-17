@@ -1,0 +1,29 @@
+name = "predyktor-lvbet-ingest-staging"
+main = "workers/lvbet/index.ts"
+compatibility_date = "2026-12-03"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "c0697819b229403f94106ae2c2677b3d"
+
+[vars]
+DEPLOYMENT_ENV = "staging"
+PROVIDER_DB_ROLE = "predyktor_lvbet_ingest"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
