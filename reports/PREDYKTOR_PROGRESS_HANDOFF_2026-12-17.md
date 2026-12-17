@@ -124,7 +124,7 @@ To są testy SQL, nie testy HTTP Workerów.
 
 ## 7. Ważna uwaga o gałęziach
 
-PR #242–#248 z pracami nad izolacją ról były scalane do `architecture-v2`. Repozytorium ma domyślną gałąź `main`. Porównanie GitHub z 2026-12-17 wykazało, że architecture-v2 jest 187 commitów ahead i 9 behind względem main (gałęzie diverged). Przed kolejnym wdrożeniem trzeba zaplanować kontrolowaną integrację; nie wykonywać automatycznego merge ani nie zakładać, że main zawiera całą pracę z architecture-v2.
+PR #242–#248 z pracami nad izolacją ról były scalane do `architecture-v2`. Repozytorium ma domyślną gałąź `main`. Porównanie GitHub przy pierwotnym przekazaniu wykazało 187 commits ahead / 9 behind. Nowsze porównanie wieczorem 2026-12-17 wykazało 188 ahead / 11 behind względem main (gałęzie diverged). Najnowszy stan opisano w sekcji 8. Przed kolejnym wdrożeniem trzeba zaplanować kontrolowaną integrację; nie wykonywać automatycznego merge ani nie zakładać, że main zawiera całą pracę z architecture-v2.
 
 **Kryterium zamknięcia przekazania:** kolejny zespół ma zacząć od P0-A, następnie P0-B. Nie wykonywać zmian produkcyjnych w ramach staging cutover.
 
@@ -155,7 +155,7 @@ A further integrity issue was found: event `711065b8-d26d-4a95-840f-922c912e8a5a
 - a one-set 4-6 / BO3 regression test was added.
 Official settlement CI run [50158632639](https://github.com/nocturneONS/predyktor/actions/runs/50158632639) (#649) passed. This is a code/test fix only; no staging DB record was rewritten.
 
-PR #254 remains OPEN and is not mergeable against `architecture-v2`. The branch is 60 commits ahead and 11 behind; it needs a controlled integration/rebase, not an automatic merge. PR #253 records the P1 status and is documentation-only; its updated head has CI run #650 in progress.
+PR #254 remains OPEN and is not mergeable against `architecture-v2`. The branch is 60 commits ahead and 11 behind; it needs a controlled integration/rebase, not an automatic merge. PR #253 records the P1 status and is documentation-only; its updated head passed CI run #650 ([50158860134](https://github.com/nocturneONS/predyktor/actions/runs/50158860134)).
 
 The staging workflow push run #30 ([50154251797](https://github.com/nocturneONS/predyktor/actions/runs/50154251797)) was skipped by design. It is not a successful staging refresh. A manual `workflow_dispatch` is still required on branch `fix/staging-official-results-refresh`, with `confirm_staging_refresh=true`, the enable variable and the expected Neon staging branch ID. The connected GitHub actions in this session do not expose workflow dispatch, so this operational step remains pending. After it runs, verify the withdrawal-file loader, duplicate source IDs, BO3/BO5 completeness, cancellations, event/prediction consistency and coupon settlement.
 
