@@ -1,5 +1,4 @@
 export interface StagingDatabaseIdentity {
-  branch_id: string | null;
   session_user: string;
   current_user: string;
   session_is_superuser: boolean;
@@ -35,9 +34,8 @@ export function assertStagingDatabaseEndpoint(databaseUrl: string, expectedEndpo
   if (endpointId !== expectedEndpointId) throw new Error("staging_database_endpoint_mismatch");
 }
 
-export function assertStagingDatabaseIdentity(identity: StagingDatabaseIdentity | undefined, expectedBranchId: string, purpose: string): void {
+export function assertStagingDatabaseIdentity(identity: StagingDatabaseIdentity | undefined, purpose: string): void {
   if (!identity) throw new Error(`${purpose}:database_identity_unavailable`);
-  if (identity.branch_id !== expectedBranchId) throw new Error(`${purpose}:unexpected_neon_branch`);
   const roles = [identity.session_user, identity.current_user].map((role) => role?.toLowerCase());
   if (roles.some((role) => !role || ["neondb_owner", "postgres", "cloud_admin", "neon_superuser"].includes(role))) {
     throw new Error(`${purpose}:privileged_database_role_rejected`);
