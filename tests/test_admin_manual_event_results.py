@@ -19,6 +19,21 @@ class ManualOfficialResultReviewTests(unittest.TestCase):
         self.assertIn("manual_source_record_not_found", source)
         self.assertIn("'manual',true", source)
 
+
+    def test_result_review_api_defaults_to_all_dates_and_returns_global_summary(self):
+        source = Path("workers/user-api/index.ts").read_text()
+        route_start = source.index('if (url.pathname === "/admin/event-results-review"')
+        route_end = source.index('const resultDecision =', route_start)
+        route = source[route_start:route_end]
+        self.assertIn("${matchDate}::date IS NULL", route)
+        self.assertIn("AS without_result", route)
+        self.assertIn("AS pending", route)
+        self.assertIn("AS deferred", route)
+        self.assertIn("AS rejected", route)
+        self.assertIn("AS resolved", route)
+        self.assertIn("summary: summaryRows[0]", route)
+        self.assertNotIn("yesterday", route.lower())
+
     def test_manual_result_payload_keeps_standard_settlement_shape(self):
         source = Path("workers/user-api/index.ts").read_text()
         for field in ("source_match_id", "winner_side", "winner_name", "score_raw", "set_score_a", "set_score_b", "result_type"):
