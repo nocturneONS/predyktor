@@ -286,3 +286,27 @@ First-set markets, game handicaps, player totals and miscellaneous props remain 
 - Do not approve the 1,911 pending aliases in bulk.
 - P1 official-results refresh remains partial until the manual isolated-staging workflow dispatch and consistency checks are completed.
 - Do not merge the divergent `feature/canonical-market-dictionary` branch wholesale into `architecture-v2`.
+
+
+
+## 11. Runtime resolver permission audit — 2026-12-17
+
+A further read-only privilege check on isolated staging found that the six actual provider roles (`predyktor_sts_ingest`, `predyktor_betfan_ingest`, `predyktor_efortuna_ingest`, `predyktor_lvbet_ingest`, `predyktor_superbet_ingest`, `predyktor_betclic_ingest`) had **no SELECT privilege** on the canonical market dictionary or provider alias tables. They therefore could not perform the planned runtime resolver query under their least-privilege identity.
+
+PR #256 was extended to grant these six roles SELECT-only access to:
+- `canonical_markets`
+- `canonical_selections`
+- `canonical_settlement_profiles`
+- `provider_market_aliases`
+- `provider_selection_aliases`
+
+The grant blocks are conditional on role existence, because role provisioning is environment-specific and may happen separately. No INSERT/UPDATE/DELETE privileges are granted by these blocks. The migration test now creates the six roles in the ephemeral PostgreSQL fixture and verifies SELECT is granted while INSERT/UPDATE/DELETE remain denied for the dictionary and market alias tables.
+
+Latest PR head: `2941620f514826455c56d749e0707be585a6a434`.
+Latest CI at this head:
+- Database migration CI: PASS — run 50161264819.
+- Strategy pick rules tests: PASS — run 50161264806.
+- Official settlement unit tests: PASS — run 50161264781.
+- Cloudflare Workers CI: TypeScript validation, Worker unit tests, isolated Wrangler config validation and workflow YAML validation all completed successfully in run 50161265021; final job completion was still in progress at the time of this note.
+
+This permission audit and the added grants are still in the unmerged draft PR. No grants were applied to Neon by this chat session.
