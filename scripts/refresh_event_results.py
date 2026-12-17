@@ -13,8 +13,73 @@ sys.path.insert(0, str(ROOT))
 
 from src.pipeline import archive_recent_results, connect_db
 from src.results_archive import load_official_results, mark_finished_events_from_archive
+from src.settlement import settle_predictions
+from src.user_coupons import settle_user_coupons
 
 LOG = logging.getLogger("predyktor.staging_results")
+
+
+def settle_staging_official_predictions(conn, official_results: list[dict]) -> dict:
+    """Settle only pending predictions/coupon legs for events with official results."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT e.id::text AS event_id, p.provider_match_id
+            FROM public.tennis_events e
+            JOIN public.predictions p ON p.provider_match_id=e.id::text
+            WHERE e.scheduled_at >= now() - interval '30 days'
+              AND e.scheduled_at <= now()
+              AND COALESCE(e.metadata->'result'->>'source_match_id','') <> ''
+              AND upper(COALESCE(e.metadata->'result'->>'source','')) IN ('TDI','TNS','WTA','ATP')
+              AND p.status IN ('pending','unresolved')
+            ORDER BY e.id
+            """
+        )
+        rows = cur.fetchall()
+
+    event_ids = sorted({str(row["event_id"]) for row in rows})
+    provider_match_ids = sorted({str(row["provider_match_id"]) for row in rows})
+    if not event_ids:
+        return {
+            "scope_events": 0,
+            "scope_predictions": 0,
+            "predictions": {"checked": 0, "settled": 0, "void": 0, "unresolved": 0},
+            "coupons": {"checked": 0, "settled_legs": 0, "ambiguous": 0, "coupons_updated": 0},
+        }
+
+    predictions = settle_predictions(
+        conn,
+        lookback_days=30,
+        official_results=official_results,
+        provider_match_ids=provider_match_ids,
+    )
+    coupons = settle_user_coupons(
+        conn,
+        official_results=official_results,
+        event_ids=event_ids,
+    )
+    if hasattr(conn, "commit"):
+        conn.commit()
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT status,count(*)::int AS predictions
+            FROM public.predictions
+            WHERE provider_match_id = ANY(%s)
+            GROUP BY status ORDER BY status
+            """,
+            (provider_match_ids,),
+        )
+        status_rows = cur.fetchall()
+    predictions["status_counts"] = {
+        str(row["status"]): int(row["predictions"]) for row in status_rows
+    }
+    return {
+        "scope_events": len(event_ids),
+        "scope_predictions": len(provider_match_ids),
+        "predictions": predictions,
+        "coupons": coupons,
+    }
 
 
 def refresh_event_results(conn, lookback_days: int = 14) -> dict:
@@ -29,14 +94,23 @@ def refresh_event_results(conn, lookback_days: int = 14) -> dict:
     archive = archive_recent_results(conn, lookback_days=lookback_days, include_tns_fallback=False)
     official_results = load_official_results()
     event_status = mark_finished_events_from_archive(conn, official_results)
+    settlement_status = settle_staging_official_predictions(conn, official_results)
     checked = int(event_status.get("checked") or 0)
     attached = int(event_status.get("results_attached") or 0)
+    prediction_results = settlement_status.get("predictions") or {}
+    coupon_results = settlement_status.get("coupons") or {}
+    settled_predictions = int(prediction_results.get("settled") or 0) + int(prediction_results.get("void") or 0)
+    unresolved_predictions = int(prediction_results.get("unresolved") or 0)
+    settled_coupon_legs = int(coupon_results.get("settled_legs") or 0)
     if archive.get("errors"):
         status = "failed"
         reason = "one_or_more_official_archive_sources_failed"
-    elif checked > 0 and attached == 0:
+    elif unresolved_predictions:
         status = "partial"
-        reason = "eligible_events_checked_but_no_official_results_attached"
+        reason = "official_results_found_but_some_predictions_remain_unresolved"
+    elif checked > 0 and attached == 0 and settled_predictions == 0 and settled_coupon_legs == 0:
+        status = "partial"
+        reason = "eligible_events_had_no_new_results_or_settlements"
     else:
         status = "succeeded"
         reason = None
@@ -46,6 +120,7 @@ def refresh_event_results(conn, lookback_days: int = 14) -> dict:
         "archive": archive,
         "official_results": len(official_results),
         "event_status": event_status,
+        "settlement": settlement_status,
     }
 
 
