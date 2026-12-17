@@ -85,6 +85,29 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app_private FROM
   predyktor_efortuna_ingest_login_prod, predyktor_lvbet_ingest_login_prod,
   predyktor_superbet_ingest_login_prod, predyktor_betclic_ingest_login_prod;
 
+-- Neon role provisioning may add these principals to neondb_owner's default
+-- ACLs. Prevent future owner-created objects from granting direct privileges.
+ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA public
+  REVOKE ALL ON TABLES FROM
+  predyktor_sts_ingest_login_prod, predyktor_betfan_ingest_login_prod,
+  predyktor_efortuna_ingest_login_prod, predyktor_lvbet_ingest_login_prod,
+  predyktor_superbet_ingest_login_prod, predyktor_betclic_ingest_login_prod;
+ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA public
+  REVOKE ALL ON SEQUENCES FROM
+  predyktor_sts_ingest_login_prod, predyktor_betfan_ingest_login_prod,
+  predyktor_efortuna_ingest_login_prod, predyktor_lvbet_ingest_login_prod,
+  predyktor_superbet_ingest_login_prod, predyktor_betclic_ingest_login_prod;
+ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA app_private
+  REVOKE ALL ON TABLES FROM
+  predyktor_sts_ingest_login_prod, predyktor_betfan_ingest_login_prod,
+  predyktor_efortuna_ingest_login_prod, predyktor_lvbet_ingest_login_prod,
+  predyktor_superbet_ingest_login_prod, predyktor_betclic_ingest_login_prod;
+ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA app_private
+  REVOKE ALL ON SEQUENCES FROM
+  predyktor_sts_ingest_login_prod, predyktor_betfan_ingest_login_prod,
+  predyktor_efortuna_ingest_login_prod, predyktor_lvbet_ingest_login_prod,
+  predyktor_superbet_ingest_login_prod, predyktor_betclic_ingest_login_prod;
+
 DO $verify$
 DECLARE
   pair record;
