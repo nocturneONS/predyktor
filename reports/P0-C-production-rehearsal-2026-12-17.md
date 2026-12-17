@@ -28,3 +28,14 @@ Per provider (sts, betfan, efortuna, lvbet, superbet, betclic): login attributes
 
 ## Third finding: cutover needs a production code release
 Production STS Worker code on `main` inserts directly into `tennis_event_provider_ids` (`workers/sts/sync.ts`). Provider roles are denied that by design; `architecture-v2` uses `upsert_provider_event_mapping()` instead. Switching the Worker to its dedicated login therefore requires deploying the `architecture-v2` STS/shared code to production first (11 files, +326/-88 vs `main`), not only a Hyperdrive change.
+
+## Production rollout, STS (2026-12-17, 23:05–23:20 Warsaw)
+1. Production SQL applied in two transactions: provider groups + guarded functions; then provider RLS together with `20261218_user_api_rls_compat_policies.sql` (the transaction aborts on any User API visibility regression; result: 100% visible in all 10 tables).
+2. `predyktor_sts_ingest_login_prod` created (LOGIN, INHERIT, no elevated attributes, one membership with SET FALSE, no direct grants); 6/6 SQL checks passed. Hyperdrive `predyktor-sts-ingest-prod-isolated-2026-12-17` (`874edfbd…`, limit 5, cache off).
+3. First cutover (version `35d13245`) failed a controlled sync in 3/4 batches (RLS on `tennis_event_odds_history` from a single-statement CTE; one guarded date-mismatch failing a whole batch). Rolled back to v94 (`b9a335ae`) within minutes; rollback verified by a controlled sync (4/4, 0 errors).
+4. Fix #258 (separate statements; per-fixture skip on guarded mapping rejection). Root cause reproduced and fix verified as the prod login on a production restore.
+5. Second cutover (version `3cc118a0`): controlled sync 4/4 batches, 19 matches, 15 markets, 2 odds-history rows, 0 write errors; other providers untouched.
+
+**Rollback for STS:** deploy version `b9a335ae` (shared Hyperdrive, owner). Keep roles, RLS and the new Hyperdrive.
+
+**Next:** Betfan, eFortuna, LVBet and Superbet use the same single-statement outcome+history CTE and need the #258-style fix before their cutover. Betclic was already split in #250. Hold STS through at least one scheduled run (01:07) before the next provider.
