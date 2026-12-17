@@ -22,3 +22,9 @@ Per provider (sts, betfan, efortuna, lvbet, superbet, betclic): login attributes
 - Own-provider write path and a controlled sync per provider on production-sized data.
 - Rollback rehearsal and connection-limit sizing (6 configs x min 5 = 30 origin connections).
 - Production Hyperdrive creation and secret handling.
+
+## Second finding (pre-production check, 23:00)
+`predyktor_user_api` is the only non-BYPASSRLS role in production and holds SELECT on all 10 RLS tables (plus INSERT/UPDATE on `tennis_player_aliases` and `tennis_player_provider_ids`). With only the provider RLS migration applied, it saw **0 rows** in 8 tables (e.g. markets 0/21 717, odds history 0/104 222): the User API would have stopped returning odds and identity data. Fixed by `20261218_user_api_rls_compat_policies.sql`, which mirrors the existing grants and adds nothing. Re-verified on the rehearsal branch: User API sees all rows in all 10 tables; STS login still sees 0 cross-provider markets.
+
+## Third finding: cutover needs a production code release
+Production STS Worker code on `main` inserts directly into `tennis_event_provider_ids` (`workers/sts/sync.ts`). Provider roles are denied that by design; `architecture-v2` uses `upsert_provider_event_mapping()` instead. Switching the Worker to its dedicated login therefore requires deploying the `architecture-v2` STS/shared code to production first (11 files, +326/-88 vs `main`), not only a Hyperdrive change.
