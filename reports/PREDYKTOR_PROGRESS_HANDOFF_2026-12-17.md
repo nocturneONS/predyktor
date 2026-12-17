@@ -172,3 +172,55 @@ The staging workflow push run #30 ([50154251797](https://github.com/nocturneONS/
 
 ### Branch topology
 Latest GitHub compare on 2026-12-17 evening: `architecture-v2` is 188 commits ahead and 11 behind `main` (diverged). Do not bulk-merge or delete branches. Continue the architecture work on `architecture-v2`; promote to `main` only through reviewed, staged integration.
+
+
+
+## 9. Follow-up audit — 2026-12-17 (current repository and Stage 2 schema check)
+
+### Branch topology refreshed
+A fresh GitHub compare reports:
+- `architecture-v2` vs `main`: **188 commits ahead / 13 behind**, status `diverged`.
+- `feature/canonical-market-dictionary` vs `architecture-v2`: **77 commits ahead / 16 behind**, status `diverged`.
+- `fix/staging-official-results-refresh` vs `architecture-v2`: **60 commits ahead / 11 behind**, status `diverged`.
+
+These branches must not be merged wholesale. In particular, the canonical-market branch contains a substantial research/migration change set but is not a clean fast-forward of the current architecture branch. Integrate only after a controlled rebase/conflict review and fresh CI.
+
+### Stage 2 — read-only audit of isolated Neon staging
+Target checked: project `billowing-breeze-37306871`, branch `br-green-river-bhcbm40k` (`user-api-staging-isolated-2026-12-16`), database `neondb`. All checks in this section were SELECT/catalog reads only.
+
+Observed inventory:
+- `provider_market_aliases`: 1,911 rows.
+- `canonical_markets`: 0 rows.
+- `provider_selection_aliases`: 0 rows.
+- `canonical_selections`: 6 approved generic IDs: DRAW, EXACT_SCORE, OVER, PARTICIPANT_A, PARTICIPANT_B, UNDER.
+- No non-NULL canonical market references on `tennis_event_markets`, and no non-NULL canonical selection references on `tennis_event_outcomes`.
+- All 1,911 market aliases remain pending; none is approved.
+
+Schema drift found between the current migration file on `feature/canonical-market-dictionary` and the staging schema:
+1. Staging has `canonical_market_id`, `canonical_line`, `canonical_subject_player_id` on both market tables.
+2. Staging outcome tables currently have `canonical_selection_id` and `canonical_selection_value`, but are missing `canonical_subject_player_id` and `canonical_line` on both `tennis_event_outcomes` and `betfan_catalog_outcomes`.
+3. Staging has the old `canonical_markets_check`, whose set-period branch does not explicitly reject NULL `period_number`; the intended named hardening constraint `canonical_markets_period_number_ck` is absent.
+4. Staging has a unique identity index on `provider_selection_aliases` including provider, market type context, source selection ID/name and mapping version. The currently inspected migration file does not create that index.
+5. Staging contains six canonical selection IDs, while the currently inspected migration file's seed list contains seven, including `PLAYER_SET_HANDICAP`.
+
+This is a schema/version mismatch, not evidence that the staging migration is safe to rerun as-is. Reconcile the migration into one authoritative, idempotent revision and test both fresh-install and upgrade paths before applying it. No DDL or data changes were made during this audit.
+
+### Stage 2 — application integration gap
+The inspected `workers/shared/market-catalogue.ts` still classifies four approved market kinds through label/kind heuristics (`match_winner`, `total_sets`, `correct_score`, `total_games`). The canonical dictionary tables and provider alias review queue are not yet the runtime source of truth for cross-provider mapping in this code path. This classifier may remain a fail-closed ingestion filter, but it does not by itself satisfy canonical market normalization.
+
+Required next work:
+- Keep the separation between market identity, line, selection, player subject, period and settlement profile.
+- Add a deterministic resolver that uses approved provider alias + source market type/code + contract-defining specifier signature; unresolved or ambiguous aliases must remain pending and must not be guessed from fuzzy labels.
+- Make selection alias lookup market-context-aware.
+- Ensure player totals, handicaps, exact match set scores, individual set game scores, and provider-specific retirement settlement variants remain distinct contracts where the evidence requires it.
+- Reconcile and test the migration before any staging schema change; do not approve aliases or alter production ingestion during this phase.
+
+### P1 remains PARTIAL
+The staging-only official results workflow still requires a manual `workflow_dispatch` with explicit confirmation and verified staging secret/branch variables. The connected GitHub actions available in this session do not expose workflow dispatch. No claim of a successful manual refresh is made. Do not settle the one-set BO3 event described in section 8 without an official complete result.
+
+### Immediate execution order
+1. Keep production untouched.
+2. Resolve the staging official-results manual dispatch when an operator with GitHub Actions dispatch access is available; then run the documented consistency checks.
+3. Reconcile the canonical dictionary migration and add fresh-install/upgrade tests on an isolated disposable branch when branch capacity permits.
+4. Rebase/integrate the dictionary implementation into `architecture-v2` only after reviewing the 77-ahead/16-behind divergence.
+5. Implement approved-alias runtime resolution and admin review/approval workflow; retain fail-closed behavior.
