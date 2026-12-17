@@ -26,6 +26,7 @@ class ManualOfficialResultReviewTests(unittest.TestCase):
         route_end = source.index('const resultDecision =', route_start)
         route = source[route_start:route_end]
         self.assertIn("${matchDate}::date IS NULL", route)
+        self.assertIn('url.searchParams.get("status") ?? "unresolved"', route)
         self.assertIn("AS without_result", route)
         self.assertIn("AS pending", route)
         self.assertIn("AS deferred", route)
