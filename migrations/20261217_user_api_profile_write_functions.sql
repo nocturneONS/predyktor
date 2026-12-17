@@ -2,7 +2,6 @@
 -- Apply first to the isolated staging Neon branch and verify before production rollout.
 
 BEGIN;
--- predyktor_user_api_test exists only on staging; staging grants it separately.
 
 CREATE OR REPLACE FUNCTION app_private.sync_user_profile(
   p_auth_user_id uuid,
@@ -67,5 +66,15 @@ GRANT EXECUTE ON FUNCTION app_private.sync_user_profile(uuid, text, text)
 GRANT EXECUTE ON FUNCTION app_private.update_user_display_name(uuid, text)
   TO predyktor_user_api;
 
+
+-- predyktor_user_api_test exists only on staging; grant it only where present.
+DO $test_role$
+BEGIN
+  IF to_regrole('predyktor_user_api_test') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_private.sync_user_profile(uuid, text, text) TO predyktor_user_api_test;
+    GRANT EXECUTE ON FUNCTION app_private.update_user_display_name(uuid, text) TO predyktor_user_api_test;
+  END IF;
+END
+$test_role$;
 
 COMMIT;
