@@ -76,7 +76,7 @@ export async function resolveCanonicalMarketAlias(
            PARTITION BY a.provider,
              COALESCE(a.source_market_type_id, ''),
              COALESCE(a.source_market_code, ''),
-             a.source_market_name_normalized,
+             a.source_market_name,
              COALESCE(a.source_market_kind, ''),
              a.source_specifier_signature
            ORDER BY a.mapping_version DESC, a.updated_at DESC, a.id DESC
@@ -152,7 +152,7 @@ export async function resolveCanonicalSelectionAlias(
            PARTITION BY a.provider,
              COALESCE(a.source_market_type_id, ''),
              COALESCE(a.source_selection_id, ''),
-             a.source_selection_name_normalized
+             a.source_selection_name
            ORDER BY a.mapping_version DESC, a.updated_at DESC, a.id DESC
          ) AS version_rank
        FROM public.provider_selection_aliases a
