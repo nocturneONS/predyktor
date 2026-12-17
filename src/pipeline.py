@@ -1111,9 +1111,9 @@ def archive_recent_results(
 
     tdi_targets = compact_tdi_archive_dates(targets["atp"])
     LOG.info(
-        "TDI adjacent-date batches=%s; TNS fallback exact dates=%s",
+        "TDI adjacent-date batches=%s; TNS fallback=%s",
         [day.isoformat() for day in tdi_targets],
-        [day.isoformat() for day in targets["atp"]],
+        "enabled" if include_tns_fallback else "skipped",
     )
     for match_day in tdi_targets:
         run_command(
