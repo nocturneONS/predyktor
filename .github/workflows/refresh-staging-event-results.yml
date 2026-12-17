@@ -1,6 +1,19 @@
 name: Refresh isolated staging event results
 
 on:
+  push:
+    branches:
+      - fix/staging-official-results-refresh
+    paths:
+      - ".github/workflows/refresh-staging-event-results.yml"
+      - "scripts/refresh_event_results.py"
+      - "scripts/archive_atp_results_tdi.py"
+      - "scripts/archive_atp_results_tns.py"
+      - "scripts/archive_wta_results_api.py"
+      - "src/pipeline.py"
+      - "src/results_archive.py"
+      - "src/settlement.py"
+      - "data/archives/**"
   workflow_dispatch:
     inputs:
       lookback_days:
@@ -44,7 +57,10 @@ jobs:
             exit 1
           }
       - name: Refresh annual ATP/WTA archives and attach results to staging events
-        run: python scripts/refresh_event_results.py --lookback-days "${{ inputs.lookback_days }}"
+        run: |
+          set -euo pipefail
+          DAYS="${{ inputs.lookback_days || '14' }}"
+          python scripts/refresh_event_results.py --lookback-days "$DAYS"
       - name: Commit refreshed annual archives to this work branch
         if: success()
         run: |
