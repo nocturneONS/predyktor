@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { upsertProviderEventMapping } from "../shared/provider-event-mapping";
+import { upsertProviderEventMappingGuarded } from "../shared/provider-event-mapping";
 import { resolveCanonicalEventByParticipantNames, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
 import { isGenericPlayerPlaceholder, tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
@@ -121,7 +121,7 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
-  const providerEventId = await upsertProviderEventMapping(client, {
+  const guardedMapping = await upsertProviderEventMappingGuarded(client, {
     eventId,
     providerEventId: String(fixture.id),
     playerIds: resolvedEvent.playerIds,
@@ -135,6 +135,12 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
     isVerified: false,
     rawPayload: fixture,
   });
+  if (guardedMapping.rejected) {
+    return { provider: "efortuna", provider_event_id: String(fixture.id), event_id: eventId,
+      status: "canonical_mapping_conflict", reason: guardedMapping.rejected,
+      markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+  }
+  const providerEventId = guardedMapping.id;
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
   await client.query(
     "SELECT public.update_provider_event_metadata($1,$2,$3,$4)",
