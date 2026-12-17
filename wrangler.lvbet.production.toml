@@ -9,9 +9,11 @@ region = "aws:eu-central-1"
 
 [[hyperdrive]]
 binding = "HYPERDRIVE"
-id = "16702b5fd9fa453693895cdb3b3e0a29"
+id = "d7a83e6089a948dbb567d79a865dc97b"
 
 [vars]
+DEPLOYMENT_ENV = "production"
+PROVIDER_DB_ROLE = "predyktor_lvbet_ingest"
 PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
 
