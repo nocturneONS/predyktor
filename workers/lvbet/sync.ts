@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { upsertProviderEventMapping } from "../shared/provider-event-mapping";
+import { upsertProviderEventMappingGuarded } from "../shared/provider-event-mapping";
 import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
@@ -57,7 +57,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
-  const providerEventId = await upsertProviderEventMapping(client, {
+  const guardedMapping = await upsertProviderEventMappingGuarded(client, {
     eventId,
     providerEventId: String(fixture.id),
     playerIds: resolvedEvent.playerIds,
@@ -70,6 +70,12 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
     isVerified: false,
     rawPayload: fixture.raw,
   });
+  if (guardedMapping.rejected) {
+    return { provider: "lvbet", provider_event_id: String(fixture.id), event_id: eventId,
+      status: "canonical_mapping_conflict", reason: guardedMapping.rejected,
+      markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+  }
+  const providerEventId = guardedMapping.id;
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
 
   const categoryName = fixture.categoryId ? groupNames.get(fixture.categoryId) ?? null : null;
