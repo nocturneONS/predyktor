@@ -762,7 +762,7 @@ export default {
       }
 
       if (url.pathname === "/admin/identity-review" && request.method === "GET") {
-        const status = url.searchParams.get("status") ?? "pending";
+        const status = url.searchParams.get("status") ?? "unresolved";
         if (!["pending", "resolved", "rejected"].includes(status)) {
           return errorResponse(request, env, 400, "invalid_status", "Invalid review status");
         }
