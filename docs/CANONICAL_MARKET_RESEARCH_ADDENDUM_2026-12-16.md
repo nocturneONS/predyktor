@@ -411,3 +411,14 @@ Read-only audit of persisted Betclic `sets_handicap` rows:
 - An order-independent exact token-multiset comparison found candidate canonical player records for 40/44 names. Four names had no token-multiset candidate. None of the 44 had multiple distinct canonical merge roots among these candidates.
 
 These 40 are review candidates only. Token-multiset equality does not prove identity, and no aliases were created or approved. The 4 names without candidates remain unresolved. Do not use fuzzy auto-matching or use these candidate counts as evidence that the source selections are mapped. This is separate from the previously reported 130 outcome-level participant matches unresolved against event participant identities; the comparison sets and matching methods differ.
+
+
+## 19. Exact-count total sets — Betclic and Betfan staging evidence — 2026-12-17
+
+Read-only persisted-snapshot audit:
+- Betclic `total_sets_exact`: 235 markets / 470 outcomes. 224 markets carry requested source code `ca_ten_sts` (448 outcomes); 11 carry `default` (22 outcomes). All observed selections are exactly `2` and `3`. The two groups share the same displayed market type but differ in requested source-code metadata; keep the code/specifier signature in the provider alias identity and do not collapse solely by the label.
+- Betfan `-2943` (`Dokładna liczba setów`): 255 markets / 524 outcomes. 241 markets have selections `2,3`; 14 have selections `3,4,5`. The latter 14 events are Next Gen ATP Finals fixtures in the persisted snapshot, with event result evidence showing matches completed in three or four short sets; this is consistent with the Next Gen best-of-five format. The three-selection source contract is not the same source shape as the two-selection BO3 contract, even though both represent exact set count.
+
+The exact-count selection remains distinct from total-sets Over/Under. Derived result predicates are logical consequences only and must not be used to replace the source price or its settlement profile. For BO3, 2 sets implies Under 2.5 and 3 sets implies Over 2.5. For BO5, 3/4/5 sets imply the already documented threshold predicates. Preserve the exact-count source selection, match format, and provider settlement rules.
+
+No canonical alias was approved, and no market/outcome rows were updated.
