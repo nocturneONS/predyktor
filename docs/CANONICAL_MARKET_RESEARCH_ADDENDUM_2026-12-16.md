@@ -399,3 +399,15 @@ This is a coverage observation for the persisted staging sample, not approval of
 Static review found a PostgreSQL CHECK-constraint edge case in the canonical-market migration: a CHECK expression evaluating to NULL is accepted, so the former `period_type = 'set' AND period_number BETWEEN 1 AND 5` branch did not explicitly reject a NULL period number. Updated the constraint to require `period_number IS NOT NULL` for set periods, while retaining the 1–5 range and requiring NULL for non-set periods.
 
 This is a draft migration-only correction in this PR. It has not been applied to staging or production. A database execution/rollback test is still required before migration approval.
+
+
+## 18. Betclic set-handicap participant alias coverage — 2026-12-17
+
+Read-only audit of persisted Betclic `sets_handicap` rows:
+- 234 markets / 468 outcomes, with two outcomes and signed participant handicap labels per market.
+- The final signed numeric token was removed from each outcome label to obtain the participant name.
+- 345/468 outcome labels matched an existing confirmed Betclic alias or exact canonical player display name.
+- The remaining 123 outcomes represented 44 distinct participant names without an exact alias/display-name match.
+- An order-independent exact token-multiset comparison found candidate canonical player records for 40/44 names. Four names had no token-multiset candidate. None of the 44 had multiple distinct canonical merge roots among these candidates.
+
+These 40 are review candidates only. Token-multiset equality does not prove identity, and no aliases were created or approved. The 4 names without candidates remain unresolved. Do not use fuzzy auto-matching or use these candidate counts as evidence that the source selections are mapped. This is separate from the previously reported 130 outcome-level participant matches unresolved against event participant identities; the comparison sets and matching methods differ.
