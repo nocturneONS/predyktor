@@ -28,7 +28,7 @@ describe("canonical market alias resolver", () => {
       mappingVersion: 3,
     });
     expect(query).toHaveBeenCalledOnce();
-    const [sql, params] = query.mock.calls[0];
+    const [sql, params] = (query.mock.calls as unknown as Array<[string, unknown[]]>)[0];
     expect(sql).toContain("a.mapping_status = 'approved'");
     expect(sql).toContain("cm.status = 'approved'");
     expect(sql).toContain("a.source_market_type_id = $2");
@@ -68,7 +68,7 @@ describe("canonical market alias resolver", () => {
       sourceMarketNameNormalized: "zwyciezca meczu",
       sourceMarketKind: null,
     });
-    const [sql, params] = query.mock.calls[0];
+    const [sql, params] = (query.mock.calls as unknown as Array<[string, unknown[]]>)[0];
     expect(sql).toContain("a.source_market_name_normalized = $4");
     expect(params).toEqual(["sts", null, null, "zwyciezca meczu", null, "{}"]);
   });
@@ -95,7 +95,7 @@ describe("canonical selection alias resolver", () => {
       sourceSelectionNameNormalized: "powyzej",
     })).resolves.toEqual({ status: "resolved", canonicalId: "OVER", mappingVersion: 4 });
 
-    const [sql, params] = query.mock.calls[0];
+    const [sql, params] = (query.mock.calls as unknown as Array<[string, unknown[]]>)[0];
     expect(sql).toContain("a.source_market_type_id = $2");
     expect(sql).toContain("a.mapping_status = 'approved'");
     expect(sql).toContain("cs.status = 'approved'");
@@ -111,7 +111,7 @@ describe("canonical selection alias resolver", () => {
       sourceMarketTypeId: "268",
       sourceSelectionNameNormalized: "ponizej",
     });
-    const [sql, params] = query.mock.calls[0];
+    const [sql, params] = (query.mock.calls as unknown as Array<[string, unknown[]]>)[0];
     expect(sql).toContain("a.source_selection_name_normalized = $4");
     expect(params).toEqual(["sts", "268", null, "ponizej"]);
   });
