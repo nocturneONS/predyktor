@@ -212,6 +212,18 @@ BEGIN
       ADD CONSTRAINT betfan_catalog_outcomes_canonical_player_fk
       FOREIGN KEY (canonical_subject_player_id) REFERENCES public.tennis_players(id);
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tennis_event_outcomes_player_handicap_value_ck') THEN
+    ALTER TABLE public.tennis_event_outcomes
+      ADD CONSTRAINT tennis_event_outcomes_player_handicap_value_ck
+      CHECK (canonical_selection_id <> 'PLAYER_SET_HANDICAP'
+        OR (canonical_subject_player_id IS NOT NULL AND canonical_line IS NOT NULL));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'betfan_catalog_outcomes_player_handicap_value_ck') THEN
+    ALTER TABLE public.betfan_catalog_outcomes
+      ADD CONSTRAINT betfan_catalog_outcomes_player_handicap_value_ck
+      CHECK (canonical_selection_id <> 'PLAYER_SET_HANDICAP'
+        OR (canonical_subject_player_id IS NOT NULL AND canonical_line IS NOT NULL));
+  END IF;
 END $;
 
 CREATE INDEX IF NOT EXISTS tennis_event_markets_canonical_line_idx
