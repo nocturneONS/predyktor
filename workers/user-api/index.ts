@@ -4,6 +4,7 @@ import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
+import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
 interface Env {
   NEON_DATABASE_URL?: string;
@@ -12,6 +13,9 @@ interface Env {
   SUPABASE_PUBLISHABLE_KEY?: string;
   ALLOWED_ORIGINS?: string;
   STAGING_DATABASE_ISOLATED?: string;
+  DEPLOYMENT_ENV?: string;
+  STAGING_NEON_EXPECTED_BRANCH_ID?: string;
+  STAGING_NEON_EXPECTED_ENDPOINT_ID?: string;
   MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_SNAPSHOTS?: R2Bucket;
 }
@@ -34,6 +38,32 @@ interface UserProfile {
 }
 
 const MAX_BODY_BYTES = 48 * 1024;
+const stagingIdentityChecks = new Map<string, Promise<void>>();
+
+async function verifyStagingDatabaseConnection(databaseUrl: string, expectedEndpointId: string, purpose: string): Promise<void> {
+  const cached = stagingIdentityChecks.get(databaseUrl);
+  if (cached) return cached;
+  const check = (async () => {
+    assertStagingDatabaseEndpoint(databaseUrl, expectedEndpointId);
+    const sql = neon(databaseUrl);
+    const rows = await sql`
+      SELECT session_user AS session_user, current_user AS current_user,
+             sr.rolsuper AS session_is_superuser,
+             sr.rolbypassrls AS session_bypassrls,
+             cr.rolsuper AS current_is_superuser,
+             cr.rolbypassrls AS current_bypassrls,
+             pg_has_role(session_user, 'neon_superuser', 'MEMBER') AS session_is_neon_superuser,
+             pg_has_role(current_user, 'neon_superuser', 'MEMBER') AS current_is_neon_superuser
+      FROM pg_roles AS sr
+      JOIN pg_roles AS cr ON cr.rolname = current_user
+      WHERE sr.rolname = session_user
+    ` as StagingDatabaseIdentity[];
+    assertStagingDatabaseIdentity(rows[0], purpose);
+  })();
+  stagingIdentityChecks.set(databaseUrl, check);
+  try { await check; } catch (error) { stagingIdentityChecks.delete(databaseUrl); throw error; }
+}
+
 const DEFAULT_ORIGINS = ["https://nocturneons.github.io"];
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -146,18 +176,27 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json(request, env, { service: "predyktor-user-api", status: "ok" });
     }
-    // Staging must fail closed until its Neon connection is verified as branch-isolated.
-    // Production does not set this flag, so production behavior is unchanged.
-    if (env.STAGING_DATABASE_ISOLATED === "false") {
-      return errorResponse(request, env, 503, "staging_database_isolation_pending", "Staging database is not yet isolated");
-    }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
-
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
     if (!["/me", "/settings", "/tips"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
+    try {
+      const expectedBranchId = getExpectedStagingBranchId(env);
+      if (expectedBranchId) {
+        if (!env.NEON_DATABASE_URL) throw new Error("staging_user_database_missing");
+        const expectedEndpointId = env.STAGING_NEON_EXPECTED_ENDPOINT_ID;
+        if (!expectedEndpointId || !/^ep-[a-z0-9-]+$/.test(expectedEndpointId)) throw new Error("staging_expected_endpoint_missing_or_invalid");
+        await verifyStagingDatabaseConnection(env.NEON_DATABASE_URL, expectedEndpointId, "user_api");
+        if (isAdminRoute) {
+          if (!env.NEON_ADMIN_DATABASE_URL) throw new Error("staging_admin_database_missing");
+          await verifyStagingDatabaseConnection(env.NEON_ADMIN_DATABASE_URL, expectedEndpointId, "admin_api");
+        }
+      }
+    } catch {
+      return errorResponse(request, env, 503, "staging_database_identity_unverified", "Database environment or connection identity could not be verified");
+    }
+    const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
 
     let failureStage = "authenticate";
     try {

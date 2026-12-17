@@ -1,23 +1,47 @@
 import { describe, expect, it } from "vitest";
-import worker from "./index";
+import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
-const origin = "https://staging.predyktor-admin-staging.pages.dev";
-const env = {
-  ALLOWED_ORIGINS: origin,
-  STAGING_DATABASE_ISOLATED: "false",
-} as Parameters<typeof worker.fetch>[1];
+const safeIdentity: StagingDatabaseIdentity = {
+  session_user: "predyktor_user_api_login_test",
+  current_user: "predyktor_user_api_test",
+  session_is_superuser: false,
+  session_bypassrls: false,
+  current_is_superuser: false,
+  current_bypassrls: false,
+  session_is_neon_superuser: false,
+  current_is_neon_superuser: false,
+};
 
-describe("staging database isolation guard", () => {
-  it("keeps health checks available while blocking database-backed routes", async () => {
-    const health = await worker.fetch(new Request("https://staging-api.example/health"), env);
-    expect(health.status).toBe(200);
-
-    const profile = await worker.fetch(new Request("https://staging-api.example/me", {
-      headers: { Origin: origin },
-    }), env);
-    expect(profile.status).toBe(503);
-    await expect(profile.json()).resolves.toMatchObject({
-      error: "staging_database_isolation_pending",
-    });
+describe("staging database isolation", () => {
+  it("requires an explicit deployment environment", () => {
+    expect(() => getExpectedStagingBranchId({})).toThrow("deployment_environment_missing_or_invalid");
+  });
+  it("does not apply staging branch checks to explicitly configured production", () => {
+    expect(getExpectedStagingBranchId({ DEPLOYMENT_ENV: "production" })).toBeNull();
+  });
+  it("requires the isolation flag and expected branch in staging", () => {
+    expect(() => getExpectedStagingBranchId({ DEPLOYMENT_ENV: "staging" })).toThrow("staging_isolation_flag_not_true");
+    expect(() => getExpectedStagingBranchId({ DEPLOYMENT_ENV: "staging", STAGING_DATABASE_ISOLATED: "true" })).toThrow("staging_expected_branch_missing_or_invalid");
+  });
+  it("accepts only a well-formed expected Neon branch", () => {
+    expect(getExpectedStagingBranchId({ DEPLOYMENT_ENV: "staging", STAGING_DATABASE_ISOLATED: "true", STAGING_NEON_EXPECTED_BRANCH_ID: "br-green-river-bhcbm40k" })).toBe("br-green-river-bhcbm40k");
+    expect(() => getExpectedStagingBranchId({ DEPLOYMENT_ENV: "staging", STAGING_DATABASE_ISOLATED: "true", STAGING_NEON_EXPECTED_BRANCH_ID: "production" })).toThrow("staging_expected_branch_missing_or_invalid");
+  });
+  it("pins database URLs to the verified staging endpoint, including the pooler", () => {
+    expect(() => assertStagingDatabaseEndpoint("postgresql://user:pass@ep-small-scene-bhlepvzc-pooler.c-10.eu-central-1.aws.neon.tech/db", "ep-small-scene-bhlepvzc")).not.toThrow();
+    expect(() => assertStagingDatabaseEndpoint("postgresql://user:pass@ep-hidden-thunder-bh7tqvha.c-10.eu-central-1.aws.neon.tech/db", "ep-small-scene-bhlepvzc")).toThrow("staging_database_endpoint_mismatch");
+  });
+  it("accepts the exact staging branch and least-privilege roles", () => {
+    expect(() => assertStagingDatabaseIdentity(safeIdentity, "user_api")).not.toThrow();
+  });
+  it("rejects owner and superuser roles", () => {
+    expect(() => assertStagingDatabaseIdentity({ ...safeIdentity, session_user: "neondb_owner" }, "admin_api")).toThrow("privileged_database_role_rejected");
+    expect(() => assertStagingDatabaseIdentity({ ...safeIdentity, current_is_superuser: true }, "admin_api")).toThrow("privileged_database_attributes_rejected");
+  });
+  it("rejects inherited Neon superuser membership", () => {
+    expect(() => assertStagingDatabaseIdentity({ ...safeIdentity, session_is_neon_superuser: true }, "user_api")).toThrow("privileged_database_attributes_rejected");
+  });
+  it("rejects BYPASSRLS even when the branch is correct", () => {
+    expect(() => assertStagingDatabaseIdentity({ ...safeIdentity, session_bypassrls: true }, "admin_api")).toThrow("privileged_database_attributes_rejected");
   });
 });

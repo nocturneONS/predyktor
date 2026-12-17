@@ -23,6 +23,7 @@ function makeEnv(adminDatabaseUrl?: string) {
     SUPABASE_URL: "https://staging-auth.example.invalid",
     SUPABASE_PUBLISHABLE_KEY: "sb_publishable_staging_test",
     ALLOWED_ORIGINS: origin,
+  DEPLOYMENT_ENV: "production",
   } as Parameters<typeof userApi.fetch>[1];
 }
 
