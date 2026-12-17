@@ -39,12 +39,14 @@ Wszystkie poniższe wpisy są **kandydatami**, nie zatwierdzonymi aliasami. Potw
 | Betfan | `6` | Zwycięzca; nazwy zawodników | MATCH_WINNER | kandydat |
 | eFortuna | `ufo:mtyp:0x-01` | Zwycięzca meczu (krecz=zwrot) | MATCH_WINNER + source settlement profile `RETIREMENT_REFUND` | kandydat |
 | LVBet | `4162` | match winner | MATCH_WINNER | kandydat |
-| STS | `259` | Zwycięzca meczu; line_id `1` | MATCH_WINNER | kandydat |
+| STS | `259` | Zwycięzca meczu; line_id `1`; outcome `4` = source participant H, `5` = source participant A (387/387 each in persisted snapshot) | MATCH_WINNER; resolve provider A/H to canonical participants via event mapping | kandydat; selection orientation decoded |
 | Superbet | `521` | Zwycięzca; preselected outcomes | MATCH_WINNER | kandydat |
 
 eFortuna `ufo:mtyp:0x-3t` jest wykluczona, zgodnie z decyzją product ownera.
 
 **Dodatkowy dowód z oficjalnej pomocy eFortuny (17.12.2026):** istnieje osobny kontrakt „Zwycięzca spotkania (krecz=brak zwrotu)”; selekcja `1`/`2` oznacza pierwszego/drugiego zawodnika w ofercie, a przerwanie meczu z powodu kontuzji nie powoduje zwrotu ([oficjalna pomoc eFortuny](https://pomoc.efortuna.pl/article/abc-gracza-sporty-walki/1240)). Nie ustalono jeszcze source type ID tego wariantu w staging. Nie wolno utożsamiać go z obserwowanym `ufo:mtyp:0x-01` („krecz=zwrot”) ani używać jawnie wykluczonego `ufo:mtyp:0x-3t` jako zamiennika. Pozostaje poza mapowaniem do czasu pozyskania własnego ID i pełnego payloadu selekcji.
+
+**Persisted staging scope distinction (17.12.2026):** LVBet source class `3500` is `1 Set - Suma gemów` (set scope), while `16165` is player total games (including first-set player totals). Neither is `MATCH_TOTAL_GAMES`. LVBet match total games remains `4436`. Exact match score `10339` is persisted with the four BO3 score labels `2-0`, `2-1`, `0-2`, `1-2`; no BO5 selection sample was captured.
 
 ### MATCH_TOTAL_GAMES
 
@@ -95,7 +97,7 @@ Nie wolno używać kursu EXACTLY_N jako kursu O/U. Macierz służy do rozliczeni
 | eFortuna | `ufo:mtyp:0x-03` | Mecz: handicap setowy (krecz=zwrot) | uczestnik 1/2 + signed ±1.5 | kandydat |
 | STS | `265` | Sety - handicap | participant index `1` / `2` + signed handicap; map index to event home/away | kandydat |
 | Superbet | `200776` | Handicap setowy | `specifiers.hcp` + participant-named selections | kandydat |
-| LVBet | `3322` | Mecz - Handicap setowy | two live market lines; player-named signed outcomes, two selections each | kandydat; side orientation to verify |
+| LVBet | `3322` | Mecz - Handicap setowy | two live diagnostic lines with two selections each; no persisted `3322` row in current staging snapshot | kandydat; persisted coverage absent, side orientation to verify |
 
 Zasada normalizacji:
 - odczytaj zawodnika z outcome;
