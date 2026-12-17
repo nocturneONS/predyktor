@@ -1048,8 +1048,10 @@ export default {
           FROM tennis_events e
           JOIN tennis_players pa ON pa.id=e.player_a_id
           JOIN tennis_players pb ON pb.id=e.player_b_id
-          WHERE (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date =
-                COALESCE(${matchDate}::date, (now() AT TIME ZONE 'Europe/Warsaw')::date - 1)
+          WHERE (
+                  ${matchDate}::date IS NULL
+                  OR (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ${matchDate}::date
+                )
             AND (
               COALESCE(e.metadata->'result'->>'source_match_id','')=''
               OR (${status}='resolved' AND e.metadata->'result_review'->>'status'='resolved')
@@ -1061,7 +1063,33 @@ export default {
           ORDER BY e.scheduled_at,e.id
           LIMIT 300
         `;
-        return json(request, env, { date: matchDate, reviews: rows });
+        const summaryRows = await sql`
+          SELECT
+            COUNT(*)::int AS total_events,
+            COUNT(*) FILTER (
+              WHERE COALESCE(metadata->'result'->>'source_match_id','')=''
+            )::int AS without_result,
+            COUNT(*) FILTER (
+              WHERE COALESCE(metadata->'result'->>'source_match_id','')=''
+                AND COALESCE(metadata->'result_review'->>'status','pending')='pending'
+            )::int AS pending,
+            COUNT(*) FILTER (
+              WHERE COALESCE(metadata->'result'->>'source_match_id','')=''
+                AND metadata->'result_review'->>'status'='deferred'
+            )::int AS deferred,
+            COUNT(*) FILTER (
+              WHERE COALESCE(metadata->'result'->>'source_match_id','')=''
+                AND metadata->'result_review'->>'status'='rejected'
+            )::int AS rejected,
+            COUNT(*) FILTER (
+              WHERE COALESCE(metadata->'result'->>'source_match_id','')<>''
+                OR metadata->'result_review'->>'status'='resolved'
+            )::int AS resolved
+          FROM tennis_events
+        `;
+        return json(request, env, { date: matchDate, reviews: rows, summary: summaryRows[0] ?? {
+          total_events: 0, without_result: 0, pending: 0, deferred: 0, rejected: 0, resolved: 0
+        } });
       }
 
       const resultDecision = url.pathname.match(/^\/admin\/event-results-review\/([0-9a-f-]{36})\/decision$/i);
