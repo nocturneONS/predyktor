@@ -176,7 +176,11 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json(request, env, { service: "predyktor-user-api", status: "ok" });
     }
+    if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
+    if (!["/me", "/settings", "/tips"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
+      return errorResponse(request, env, 404, "not_found", "Not found");
+    }
     try {
       const expectedBranchId = getExpectedStagingBranchId(env);
       if (expectedBranchId) {
@@ -192,11 +196,7 @@ export default {
     } catch {
       return errorResponse(request, env, 503, "staging_database_identity_unverified", "Database environment or connection identity could not be verified");
     }
-    if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
-    if (!["/me", "/settings", "/tips"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
-      return errorResponse(request, env, 404, "not_found", "Not found");
-    }
 
     let failureStage = "authenticate";
     try {
