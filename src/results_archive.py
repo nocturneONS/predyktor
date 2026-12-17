@@ -396,6 +396,9 @@ def mark_finished_events_from_archive(conn, official_results: list[dict]) -> dic
         payload = _archive_event_result_payload(event_for_match, candidates[0])
         if not payload:
             continue
+        result_type = str(payload.get("result_type") or "").casefold()
+        if result_type not in {"regular", "walkover", "retirement", "cancelled"}:
+            continue
         import json
         with conn.cursor() as cur:
             cur.execute(
