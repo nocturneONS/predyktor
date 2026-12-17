@@ -26,6 +26,11 @@ describe("approved odds market catalogue", () => {
       .toEqual({ subjectName: "Alan Magadan", signedLine: -1.5 });
     expect(parsePlayerSetHandicapSelection({ name: "Player A (−2.5)" }))
       .toEqual({ subjectName: "Player A", signedLine: -2.5 });
+    // Betfan player labels may themselves contain a parenthesized birth year.
+    expect(parsePlayerSetHandicapSelection({ name: "Kenta (2004) Miyoshi (+1.5)" }))
+      .toEqual({ subjectName: "Kenta (2004) Miyoshi", signedLine: 1.5 });
+    expect(parsePlayerSetHandicapSelection({ name: "Kenta (2004) Miyoshi (-1.5)" }))
+      .toEqual({ subjectName: "Kenta (2004) Miyoshi", signedLine: -1.5 });
     expect(parsePlayerSetHandicapSelection({ name: "Player A (1.5)" })).toBeNull();
     expect(parsePlayerSetHandicapSelection({ name: "Player A (+0)" })).toBeNull();
     expect(parsePlayerSetHandicapSelection({ name: "Over 1.5" })).toBeNull();
