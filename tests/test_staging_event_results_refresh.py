@@ -21,7 +21,9 @@ class StagingEventResultsRefreshTests(unittest.TestCase):
 
         report = refresh_event_results.refresh_event_results(conn, lookback_days=14)
 
-        archive_mock.assert_called_once_with(conn, lookback_days=14)
+        archive_mock.assert_called_once_with(
+            conn, lookback_days=14, include_tns_fallback=False
+        )
         results_mock.assert_called_once_with()
         attach_mock.assert_called_once_with(conn, results_mock.return_value)
         self.assertEqual(report["status"], "succeeded")
