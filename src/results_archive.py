@@ -64,7 +64,7 @@ def _csv_files(root: Path):
     # Annual files are the primary layout. Keep support for the former
     # per-day subdirectories so an explicitly supplied legacy archive root
     # remains readable during migration.
-    for pattern, folder in (("atp-*.csv", "atp-tdi"), ("wta-*.csv", "wta-api"), ("atp-withdrawals-*.csv", "atp-draw")):
+    for pattern, folder in (("atp-*.csv", "atp-tdi"), ("wta-*.csv", "wta-api")):
         yield from ((path, folder) for path in sorted(root.glob(pattern)))
     for folder in ("atp-tdi", "wta-api"):
         directory = root / folder
