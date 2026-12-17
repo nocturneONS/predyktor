@@ -58,6 +58,17 @@ The six provider Worker implementations inspected (Betclic, Betfan, eFortuna, LV
 
 Therefore, merely changing a Worker binding to a login role that is a member of a NOLOGIN provider group will not make the current RLS policies work as written unless the connection's effective `current_user` is switched to the group role (or the policy design is changed to identify the login principal).
 
+## Provider staging branch topology — important correction
+
+The provider-ingestion staging Workers do **not** use the same Neon branch as the staging User API Worker:
+- The shared staging Hyperdrive config `e779d92266c54ae3a947ca9d99464808` points to branch `br-lucky-hill-bhzntpe8`. That branch had **zero** `predyktor_*` roles and RLS disabled on all four checked provider tables (`tennis_event_provider_ids`, `tennis_event_markets`, `tennis_event_outcomes`, `tennis_event_odds_history`).
+- The separate eFortuna staging Hyperdrive config `747aeb10892449f79e984851868076a7` points to branch `br-floral-bread-bhrwelfa`. That branch had only the `predyktor_user_api` role among `predyktor_*` roles and RLS disabled on all four checked provider tables.
+- Both staging Hyperdrive configs use `neondb_owner`, which has `BYPASSRLS=true`.
+
+The RLS behavior tests below were run on `br-green-river-bhcbm40k`, the staging branch used by the staging User API Worker. That branch has the role groups and provider policies, but it is **not** the branch currently used by the provider-ingestion staging Workers. The tests validate the SQL policy design on that branch only; they are not end-to-end staging provider Worker tests.
+
+Before changing provider staging credentials or applying RLS, designate one canonical provider staging branch (or explicitly maintain separate branches), then provision the per-provider principals, grants, policies and Hyperdrive configs on the actual branch each staging Worker will use.
+
 ## Staging RLS behavior test
 
 The staging database has provider RLS enabled and test policies that map `CURRENT_USER` to a provider name. The shared `predyktor_ingestion_login_test` login is a member of the provider test roles.
