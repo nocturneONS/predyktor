@@ -53,15 +53,23 @@ def calculate_coupon_outcome(legs: list[dict], stake: float) -> dict:
     return {"status": status, "payout": round(payout, 2), "profit": round(payout - float(stake), 2)}
 
 
-def settle_user_coupons(conn, official_results: list[dict] | None = None) -> dict:
-    """Resolve coupon legs exclusively against the prepared official-results CSV archive."""
+def settle_user_coupons(
+    conn, official_results: list[dict] | None = None, event_ids: list[str] | None = None
+) -> dict:
+    """Resolve coupon legs from official results, optionally within selected events."""
+    if event_ids is not None and not event_ids:
+        return {"checked": 0, "settled_legs": 0, "ambiguous": 0,
+                "coupons_updated": 0, "source_errors": {}, "archive_results": 0}
     if official_results is None:
         from src.results_archive import load_official_results
         official_results = load_official_results()
 
+    event_filter = ""
+    if event_ids is not None:
+        event_filter = " AND e.id = ANY(%s::uuid[])"
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             SELECT l.id,l.player_a,l.player_b,l.tournament_name,l.scheduled_at,
                    l.selection_side,l.odds,l.result_status,
                    CASE
@@ -73,8 +81,10 @@ def settle_user_coupons(conn, official_results: list[dict] | None = None) -> dic
             JOIN public.tennis_events e ON e.id=l.event_id
             WHERE l.result_status='pending'
               AND l.scheduled_at <= now() - interval '6 hours'
+              {event_filter}
             ORDER BY l.scheduled_at
-            """
+            """,
+            (event_ids,) if event_ids is not None else (),
         )
         legs = cur.fetchall()
 
@@ -150,7 +160,9 @@ def settle_user_coupons(conn, official_results: list[dict] | None = None) -> dic
             FROM outcomes o
             WHERE c.id=o.id
               AND (c.status IS DISTINCT FROM o.status OR c.payout IS DISTINCT FROM o.payout)
-            """
+              {("AND c.id IN (SELECT DISTINCT l2.coupon_id FROM app_private.user_coupon_legs l2 WHERE l2.event_id=ANY(%s::uuid[]))" if event_ids is not None else "")}
+            """,
+            (event_ids,) if event_ids is not None else (),
         )
         coupons_updated = cur.rowcount
 
