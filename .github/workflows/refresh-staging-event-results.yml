@@ -1,5 +1,6 @@
 name: Refresh isolated staging event results
 
+# Trigger a controlled staging-only refresh after credentials and enable flag are configured.
 on:
   push:
     branches:
