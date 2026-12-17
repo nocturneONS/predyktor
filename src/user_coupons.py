@@ -130,7 +130,7 @@ def settle_user_coupons(
 
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             WITH rollup AS (
               SELECT c.id,c.stake,
                      COUNT(l.id)::int AS leg_count,
