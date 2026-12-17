@@ -554,3 +554,12 @@ Canonicalization requirements:
 - Exact score belongs in `canonical_selection_value`; participant orientation must be normalized only after source fixture participants have been resolved. Do not equate score strings by text alone.
 
 No aliases were approved and no source rows were modified.
+
+
+## 26. eFortuna retirement winner market inventory boundary — 2026-12-17
+
+The isolated staging snapshot currently contains exactly two eFortuna winner market IDs:
+- `ufo:mtyp:0x-01`: 353 markets / 706 outcomes; source name explicitly says `krecz=zwrot`.
+- `ufo:mtyp:0x-3t`: 289 markets / 578 outcomes; source name explicitly says refund if the player loses 1:2 in sets.
+
+No third eFortuna market type or persisted market name indicating `krecz=brak zwrotu` is present in this staging inventory. Therefore its source ID and exact settlement wording remain unverified. Do not invent an ID, infer it from `0x-01`, or map it to either observed contract. This is a coverage limitation of the current persisted snapshot, not proof that the provider does not offer such a market elsewhere.
