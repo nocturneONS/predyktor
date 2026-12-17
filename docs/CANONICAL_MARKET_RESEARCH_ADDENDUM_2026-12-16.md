@@ -431,3 +431,57 @@ Static review found two safeguards worth making explicit before any migration ex
 - Outcome rows mapped to `EXACT_SCORE` must now carry a non-empty `canonical_selection_value` on both the main provider outcomes table and the Betfan catalogue outcomes table. This enforces the model's rule that dynamic exact-score values live on the selection, rather than in a per-score alias or market name.
 
 These are draft migration changes only. They have not been executed against staging or production. A PostgreSQL migration execution test and negative constraint tests are still required before approval.
+
+
+## 21. Betclic set-handicap name review queue — candidate pairs (not approved) — 2026-12-17
+
+The 40 exact token-multiset candidates identified in section 18 are listed below to make manual identity review reproducible. These are **not approved aliases**. Token equality ignores word order and therefore cannot establish identity by itself. A reviewer must verify the source event, participant, and canonical profile before adding any confirmed alias.
+
+| Betclic outcome participant label | Exact-token candidate in canonical player profiles |
+|---|---|
+| Adrian Oetzbach | Oetzbach Adrian |
+| Alan Magadan | Magadan Alan |
+| Alvaro Guillen Meza | Guillen Meza Alvaro |
+| Antoine Ghibaudo | Ghibaudo Antoine |
+| Boris Arias | Arias Boris |
+| Breno Braga | Braga Breno |
+| Bruno Fernandez | Fernandez Bruno |
+| Buvaysar Gadamauri | Gadamauri Buvaysar |
+| Carlos Eduardo Lino | Lino Carlos Eduardo |
+| Elmer Moeller | Moeller Elmer |
+| Florent Bax | Bax Florent |
+| Florian Broska | Broska Florian |
+| Franco Agamenone | Agamenone Franco |
+| Georgii Kravchenko | Kravchenko Georgii |
+| Gonzalo Villanueva | Villanueva Gonzalo |
+| Igor Ribeiro Marcondes | No exact-token candidate |
+| Ivan Marrero Curbelo | Marrero Curbelo Ivan |
+| Jie Cui | Cui Jie |
+| Joao Goncalves | No exact-token candidate |
+| Joao Vitor Goncalves Ceolin | Goncalves Ceolin Joao Vitor |
+| Juan Sebastian Gomez | Gomez Juan Sebastian |
+| Kasidit Samrej | Samrej Kasidit |
+| Keshav Chopra | Chopra Keshav |
+| Leonardo Rossi | Rossi Leonardo |
+| Leonardo Storck Franca | Storck Franca Leonardo |
+| Lorenzo Claverie | Claverie Lorenzo |
+| Luciano Emanuel Ambrogi | Ambrogi Luciano Emanuel |
+| Marat Sharipov | Sharipov Marat |
+| Martin Borisiouk | Borisiouk Martin |
+| Matthew Dellavedova | Dellavedova Matthew |
+| Max Wiskandt | Wiskandt Max |
+| Naoya Honda | Honda Naoya |
+| Pedro Boscardin Dias | Boscardin Dias Pedro |
+| Petr Brunclik | Brunclik Petr |
+| Preston Brown | Brown Preston |
+| Ryan Dickerson | Dickerson Ryan |
+| Santiago Fa Rodriguez Taverna | No exact-token candidate |
+| Thiago Cigarran | Cigarran Thiago |
+| Tomás Martinez | No exact-token candidate |
+| Tri Srisen | Srisen Tri |
+| Vadym Ursu | Ursu Vadym |
+| Victor Hugo Remondy Pagotto | Remondy Pagotto Victor Hugo |
+| Wilson Leite | Leite Wilson |
+| Yaroslav Demin | Demin Yaroslav |
+
+The four unresolved labels remain: Igor Ribeiro Marcondes, Joao Goncalves, Santiago Fa Rodriguez Taverna, and Tomás Martinez. Do not invent aliases for them or use fuzzy matching to close the gap. This queue is evidence for manual review only; it does not alter player aliases or market mapping status.
