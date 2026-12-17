@@ -17,8 +17,9 @@ BEGIN
 END;
 $check$;
 
-ALTER ROLE predyktor_admin_api_login_prod
-  LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+-- neondb_owner cannot ALTER the SUPERUSER attribute (42501, found in P0-C rehearsal);
+-- create the login without elevated attributes and only ensure INHERIT here.
+ALTER ROLE predyktor_admin_api_login_prod INHERIT;
 
 -- Remove direct grants: all effective admin capability must arrive through
 -- the reviewed NOLOGIN group, never through an overprivileged login principal.

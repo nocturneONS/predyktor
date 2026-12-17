@@ -32,3 +32,14 @@ This change affects production database authorization and Worker credentials. Th
 ## Observability
 
 Before enabling request logs, implement redaction-safe structured events that record route class, failure stage, SQLSTATE, and request correlation ID; never record tokens, email, SQL parameters, or database URLs. Production logs/traces are currently disabled, so there is no historical request evidence to recover.
+
+## Production rollout (2026-12-18, 00:05–00:40 Warsaw)
+1. Rehearsal on a production restore (`rehearsal-p0c-prod-roles-2026-12-17`): Admin API grants, admin function separation, active-admin guard, User API core permissions, profile write functions, admin login membership, least privilege and role lockdown; 11/11 checks passed.
+2. Findings fixed in this PR: `predyktor_user_api_test` exists only on staging (profile-function grant and role lockdown would fail on production); the admin-login migration must not ALTER SUPERUSER-class attributes as `neondb_owner`.
+3. Production phase A (old Worker still compatible): Admin API grants and RLS read policies, admin function separation, active-admin guard, core permissions, `app_private.sync_user_profile` / `update_user_display_name`, `predyktor_admin_api_login_prod` (one membership, SET FALSE).
+4. Worker secret `NEON_ADMIN_DATABASE_URL` set; User API deployed from `architecture-v2` (version `4ecc22f1`). Health 200; unauthenticated `/me` rejected. Admin login credentials verified through a temporary Hyperdrive connection check (deleted).
+5. Production phase B: User API least privilege and role lockdown; 6/6 checks (core reads, profile function, direct profile writes denied, ML denied; admin reads the former 42501 tables and can write tips/audit/settlements).
+
+**Rollback:** deploy User API version `92466e2a` (v59) and re-grant `INSERT, UPDATE ON app_private.user_profiles, app_private.user_settings` plus the provider-table SELECTs to `predyktor_user_api` (v59 writes profiles directly and runs admin routes on the user connection).
+
+**Not verified:** authenticated end-to-end requests (no user/admin token available to this session). Retired legacy routes (`/stats`, `/coupons`, `/leaderboard`) now return 404; the only callers are in `predyktor-www/src/app.js`, which `index.html` does not load.

@@ -2,6 +2,7 @@
 -- Apply first to the isolated staging Neon branch and verify before production rollout.
 
 BEGIN;
+-- predyktor_user_api_test exists only on staging; staging grants it separately.
 
 CREATE OR REPLACE FUNCTION app_private.sync_user_profile(
   p_auth_user_id uuid,
@@ -62,9 +63,9 @@ REVOKE ALL ON FUNCTION app_private.sync_user_profile(uuid, text, text) FROM PUBL
 REVOKE ALL ON FUNCTION app_private.update_user_display_name(uuid, text) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION app_private.sync_user_profile(uuid, text, text)
-  TO predyktor_user_api, predyktor_user_api_test;
+  TO predyktor_user_api;
 GRANT EXECUTE ON FUNCTION app_private.update_user_display_name(uuid, text)
-  TO predyktor_user_api, predyktor_user_api_test;
+  TO predyktor_user_api;
 
 
 COMMIT;
