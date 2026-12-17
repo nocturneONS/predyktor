@@ -14,7 +14,7 @@ export type CanonicalMarketAliasInput = {
 
 export type CanonicalSelectionAliasInput = {
   provider: string;
-  sourceMarketTypeId: string;
+  sourceMarketTypeId?: string | null;
   sourceSelectionId?: string | null;
   sourceSelectionNameNormalized?: string | null;
 };
