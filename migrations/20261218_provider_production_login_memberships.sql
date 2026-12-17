@@ -91,6 +91,7 @@ DECLARE
   login_oid oid;
   group_oid oid;
   member_count integer;
+  set_role_enabled boolean;
   other record;
 BEGIN
   FOR pair IN
@@ -106,8 +107,10 @@ BEGIN
     SELECT oid INTO login_oid FROM pg_roles WHERE rolname=pair.login_name;
     SELECT oid INTO group_oid FROM pg_roles WHERE rolname=pair.group_name;
     SELECT count(*) INTO member_count FROM pg_auth_members WHERE member=login_oid;
-    IF member_count <> 1 OR NOT pg_has_role(login_oid, group_oid, 'USAGE') THEN
-      RAISE EXCEPTION 'provider login must inherit exactly its own group: %', pair.login_name;
+    SELECT set_option INTO set_role_enabled FROM pg_auth_members WHERE member=login_oid AND roleid=group_oid;
+    IF member_count <> 1 OR NOT pg_has_role(login_oid, group_oid, 'USAGE')
+       OR COALESCE(set_role_enabled, true) THEN
+      RAISE EXCEPTION 'provider login must inherit exactly its own group and cannot SET ROLE: %', pair.login_name;
     END IF;
     IF pg_has_role(login_oid, 'predyktor_user_api', 'USAGE')
        OR pg_has_role(login_oid, 'neondb_owner', 'USAGE')
