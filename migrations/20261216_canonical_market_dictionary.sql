@@ -142,7 +142,8 @@ VALUES
   ('PARTICIPANT_A', 'participant', 'Zawodnik A', false),
   ('PARTICIPANT_B', 'participant', 'Zawodnik B', false),
   ('DRAW', 'participant', 'Remis', false),
-  ('EXACT_SCORE', 'score', 'Dokładny wynik', true)
+  ('EXACT_SCORE', 'score', 'Dokładny wynik', true),
+  ('PLAYER_SET_HANDICAP', 'participant_handicap', 'Handicap setowy zawodnika', true)
 ON CONFLICT (canonical_selection_id) DO NOTHING;
 
 -- Existing source records remain intact. These columns are intentionally NULL
@@ -159,11 +160,15 @@ ALTER TABLE public.betfan_catalog_markets
 
 ALTER TABLE public.tennis_event_outcomes
   ADD COLUMN IF NOT EXISTS canonical_selection_id text,
-  ADD COLUMN IF NOT EXISTS canonical_selection_value text;
+  ADD COLUMN IF NOT EXISTS canonical_selection_value text,
+  ADD COLUMN IF NOT EXISTS canonical_subject_player_id uuid,
+  ADD COLUMN IF NOT EXISTS canonical_line numeric(12,4);
 
 ALTER TABLE public.betfan_catalog_outcomes
   ADD COLUMN IF NOT EXISTS canonical_selection_id text,
-  ADD COLUMN IF NOT EXISTS canonical_selection_value text;
+  ADD COLUMN IF NOT EXISTS canonical_selection_value text,
+  ADD COLUMN IF NOT EXISTS canonical_subject_player_id uuid,
+  ADD COLUMN IF NOT EXISTS canonical_line numeric(12,4);
 
 DO $$
 BEGIN
@@ -197,7 +202,17 @@ BEGIN
       ADD CONSTRAINT betfan_catalog_outcomes_canonical_selection_fk
       FOREIGN KEY (canonical_selection_id) REFERENCES public.canonical_selections(canonical_selection_id);
   END IF;
-END $$;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tennis_event_outcomes_canonical_player_fk') THEN
+    ALTER TABLE public.tennis_event_outcomes
+      ADD CONSTRAINT tennis_event_outcomes_canonical_player_fk
+      FOREIGN KEY (canonical_subject_player_id) REFERENCES public.tennis_players(id);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'betfan_catalog_outcomes_canonical_player_fk') THEN
+    ALTER TABLE public.betfan_catalog_outcomes
+      ADD CONSTRAINT betfan_catalog_outcomes_canonical_player_fk
+      FOREIGN KEY (canonical_subject_player_id) REFERENCES public.tennis_players(id);
+  END IF;
+END $;
 
 CREATE INDEX IF NOT EXISTS tennis_event_markets_canonical_line_idx
   ON public.tennis_event_markets (canonical_market_id, canonical_line)
@@ -214,6 +229,23 @@ CREATE INDEX IF NOT EXISTS tennis_event_outcomes_canonical_selection_idx
 CREATE INDEX IF NOT EXISTS betfan_catalog_outcomes_canonical_selection_idx
   ON public.betfan_catalog_outcomes (canonical_selection_id)
   WHERE canonical_selection_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS tennis_event_outcomes_canonical_subject_idx
+  ON public.tennis_event_outcomes (canonical_subject_player_id)
+  WHERE canonical_subject_player_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS betfan_catalog_outcomes_canonical_subject_idx
+  ON public.betfan_catalog_outcomes (canonical_subject_player_id)
+  WHERE canonical_subject_player_id IS NOT NULL;
+
+COMMENT ON COLUMN public.tennis_event_outcomes.canonical_line IS
+  'Signed line for this selection when the contract is participant-specific (e.g. set handicap).';
+COMMENT ON COLUMN public.betfan_catalog_outcomes.canonical_line IS
+  'Signed line for this selection when the contract is participant-specific (e.g. set handicap).';
+COMMENT ON COLUMN public.tennis_event_outcomes.canonical_subject_player_id IS
+  'Participant identity for a participant-specific selection; distinct from market-level subject.';
+COMMENT ON COLUMN public.betfan_catalog_outcomes.canonical_subject_player_id IS
+  'Participant identity for a participant-specific selection; distinct from market-level subject.';
 
 COMMENT ON TABLE public.canonical_markets IS
   'Stable cross-provider contract identity. Line and selection are separate dimensions.';
