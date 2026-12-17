@@ -28,6 +28,8 @@ class ManualOfficialResultReviewTests(unittest.TestCase):
         self.assertIn("${matchDate}::date IS NULL", route)
         self.assertIn('url.searchParams.get("status") ?? "unresolved"', route)
         self.assertIn("AS without_result", route)
+        self.assertIn("e.metadata->'result' IS NULL", route)
+        self.assertIn("metadata->'result' IS NULL", route)
         self.assertIn("AS pending", route)
         self.assertIn("AS deferred", route)
         self.assertIn("AS rejected", route)
