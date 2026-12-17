@@ -199,3 +199,16 @@ Odczyt wykonany bez zapisu na branchu Neon `user-api-staging-isolated-2026-12-16
 - W staging wszystkie 770 rynków z tych dwóch źródeł mają `approved_market_kind IS NULL`, `canonical_market_id IS NULL` i `canonical_subject_player_id IS NULL`. To prawidłowy stan fail-closed, a nie potwierdzenie mapowania.
 - Dla STS `265`, eFortuna `ufo:mtyp:0x-03`, Superbet `200776` i LVBet `3322` nadal nie ma zapisanych w aktualnym snapshotcie wierszy handicapu setowego; wcześniejsze obserwacje LVBet/STS pozostają diagnostyczne. Nie wolno uznać tych providerów za zweryfikowane na podstawie samych nazw.
 - Żaden alias handicapu setowego nie został zatwierdzony. Następny etap wymaga: (1) jawnego modelu `signed_line + canonical_subject_player_id`, (2) rozstrzygnięcia nierozpoznanych nazw przez zatwierdzone aliasy, (3) surowych przykładów pozostałych czterech providerów oraz (4) osobnych profili rozliczenia dla krecz/walkower, jeżeli źródłowe kontrakty się różnią.
+
+
+### Ważna uwaga do modelu danych handicapu
+
+Obecna migracja dodaje `canonical_subject_player_id` i `canonical_line` do tabeli rynku (`tennis_event_markets` / `betfan_catalog_markets`). To wystarcza dla rynku, który dotyczy jednego zawodnika, np. sumy gemów zawodnika, ale **nie wystarcza dla dwustronnego handicapu setowego**: pojedynczy market ma dwie selekcje, każda dotyczy innego zawodnika i ma przeciwny signed line.
+
+Dla handicapu setowego nie należy więc wpisywać jednego `canonical_subject_player_id` ani jednego signed `canonical_line` na poziomie marketu. Zalecany model przed implementacją mapowania:
+- market: `canonical_market_id = MATCH_SET_HANDICAP`, bez market-level subject i bez market-level signed line;
+- outcome: własne `canonical_subject_player_id` oraz własny signed `canonical_line` (np. zawodnik A `-1.5`, zawodnik B `+1.5`);
+- `canonical_selection_id` wskazuje typ selekcji handicapowej, a `canonical_selection_value` może zachować źródłową wartość do audytu;
+- dla rynków jednozawodnikowych, np. player total games, obecne market-level `canonical_subject_player_id` nadal ma sens.
+
+To jest wymóg wynikający z dwóch różnych selekcji obecnych w jednym źródłowym rynku Betclic/Betfan, a nie tylko preferencja implementacyjna. Przed zatwierdzeniem handicapu trzeba rozszerzyć schemat outcome-level albo zdefiniować równie jednoznaczny, walidowalny kontrakt strukturalny. Do tego czasu handicap pozostaje niezatwierdzony i poza kanonicznym katalogiem.
