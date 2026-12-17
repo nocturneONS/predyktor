@@ -35,11 +35,7 @@ CREATE TABLE IF NOT EXISTS public.canonical_markets (
   status text NOT NULL DEFAULT 'draft'
     CHECK (status IN ('draft','approved','deprecated')),
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (
-    (period_type = 'set' AND period_number IS NOT NULL AND period_number BETWEEN 1 AND 5)
-    OR (period_type <> 'set' AND period_number IS NULL)
-  )
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS canonical_markets_family_scope_idx
