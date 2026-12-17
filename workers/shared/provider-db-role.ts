@@ -12,7 +12,7 @@ export interface ProviderDbRoleEnv {
 }
 
 export interface ProviderDatabaseClient {
-  connect(): Promise<void>;
+  connect(): Promise<unknown>;
   query(queryText: string): Promise<{ rows: Array<Record<string, unknown>> }>;
   end(): Promise<void>;
 }
