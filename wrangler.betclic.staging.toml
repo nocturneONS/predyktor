@@ -14,9 +14,11 @@ remote = true
 
 [[hyperdrive]]
 binding = "HYPERDRIVE"
-id = "e779d92266c54ae3a947ca9d99464808"
+id = "146a745de08f4afb91adee3a55b22aeb"
 
 [vars]
+DEPLOYMENT_ENV = "staging"
+PROVIDER_DB_ROLE = "predyktor_betclic_ingest"
 BETCLIC_LOCALE = "pl"
 BETCLIC_APP_VERSION = "10.9.0-0"
 PROVIDER_MODE = "write"
