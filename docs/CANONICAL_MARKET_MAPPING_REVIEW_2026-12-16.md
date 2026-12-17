@@ -44,6 +44,8 @@ Wszystkie poniższe wpisy są **kandydatami**, nie zatwierdzonymi aliasami. Potw
 
 eFortuna `ufo:mtyp:0x-3t` jest wykluczona, zgodnie z decyzją product ownera.
 
+**Dodatkowy dowód z oficjalnej pomocy eFortuny (17.12.2026):** istnieje osobny kontrakt „Zwycięzca spotkania (krecz=brak zwrotu)”; selekcja `1`/`2` oznacza pierwszego/drugiego zawodnika w ofercie, a przerwanie meczu z powodu kontuzji nie powoduje zwrotu ([oficjalna pomoc eFortuny](https://pomoc.efortuna.pl/article/abc-gracza-sporty-walki/1240)). Nie ustalono jeszcze source type ID tego wariantu w staging. Nie wolno utożsamiać go z obserwowanym `ufo:mtyp:0x-01` („krecz=zwrot”) ani używać jawnie wykluczonego `ufo:mtyp:0x-3t` jako zamiennika. Pozostaje poza mapowaniem do czasu pozyskania własnego ID i pełnego payloadu selekcji.
+
 ### MATCH_TOTAL_GAMES
 
 | Bukmacher | Source type ID | Etykieta | Dane linii / selekcji | Status |
