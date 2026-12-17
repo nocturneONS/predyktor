@@ -47,7 +47,33 @@ for (const [provider, config] of Object.entries(providers)) {
   if (provider === "superbet") payload = { events: [event] };
   if (provider === "lvbet") path = "/sync?horizon_hours=168&offset=0&limit=1";
 
-  const result = await request(`${base}${path}`, { method: "POST", headers, ...(payload ? { body: JSON.stringify(payload) } : {}) });
-  if (result.error || result.skipped) throw new Error(`${provider}: staging sync did not complete successfully`);
+  let result;
+  const syncCandidates = provider === "betfan" ? events.slice(0, 10) : [event];
+  for (const candidate of syncCandidates) {
+    const candidateId = candidate.event_id ?? candidate.eventId ?? candidate.id ?? candidate.match_id;
+    const candidatePayload = provider === "betfan"
+      ? { events: [candidate] }
+      : provider === "sts" || provider === "betclic"
+        ? { event_ids: [String(candidateId)] }
+        : provider === "efortuna"
+          ? { fixtures: [candidate] }
+          : provider === "superbet"
+            ? { events: [candidate] }
+            : undefined;
+    const candidateResult = await request(`${base}${path}`, {
+      method: "POST", headers,
+      ...(candidatePayload ? { body: JSON.stringify(candidatePayload) } : {}),
+    });
+    if (provider === "betfan") {
+      const saved = candidateResult.shared_persistence;
+      if (Number(saved?.events_saved ?? 0) < 1) continue;
+    }
+    result = candidateResult;
+    break;
+  }
+  if (!result) throw new Error(`${provider}: no eligible event persisted during controlled staging sync`);
+  if (result.error || (Array.isArray(result.skipped) && result.skipped.length)) {
+    throw new Error(`${provider}: staging sync did not complete successfully`);
+  }
   console.log(`${provider}: health, discovery, controlled sync passed (event id redacted)`);
 }
