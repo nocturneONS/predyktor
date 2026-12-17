@@ -27,7 +27,7 @@ After disabling TNS only in the staging refresh path (PR #254), retried the same
 - Events checked: 14; newly attached: 0; ambiguous: 0.
 - The job remained partial with `eligible_events_checked_but_no_official_results_attached`.
 - Read-only SQL showed 14 eligible events still without result metadata.
-- Compared those events with the annual ATP archive. One exact pair/date match exists for Kicker Nicolas vs Gomez Federico Agustin on 2026-12-06, but the row is internally inconsistent: winner is player B while `sets_a=2, sets_b=0` and score `7-5 7-5` indicate player A won. The settlement matcher correctly rejects it. Other checked events had no exact pair/date row in the archive; no result was written for them.
+- Compared those events with the annual archive. This row's provider is `ATP`, not TDI. One exact pair/date match exists for Kicker Nicolas vs Gomez Federico Agustin on 2026-12-06, but the row is internally inconsistent: winner is player B while `sets_a=2, sets_b=0` and score `7-5 7-5` indicate player A won. The settlement matcher correctly rejects it. Other checked events had no exact pair/date row in the archive; no result was written for them.
 - No new duplicate attachments or cancelled outcomes were created.
 
 The refresh command does not settle predictions or coupons; this remains a separate verification step.
