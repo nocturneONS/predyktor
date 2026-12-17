@@ -7,7 +7,9 @@ const safeIdentity: StagingDatabaseIdentity = {
   session_is_superuser: false,
   session_bypassrls: false,
   current_is_superuser: false,
-  current_bypassrls: false,\n  session_is_neon_superuser: false,\n  current_is_neon_superuser: false,
+  current_bypassrls: false,
+  session_is_neon_superuser: false,
+  current_is_neon_superuser: false,
 };
 
 describe("staging database isolation", () => {
@@ -25,14 +27,21 @@ describe("staging database isolation", () => {
     expect(getExpectedStagingBranchId({ DEPLOYMENT_ENV: "staging", STAGING_DATABASE_ISOLATED: "true", STAGING_NEON_EXPECTED_BRANCH_ID: "br-green-river-bhcbm40k" })).toBe("br-green-river-bhcbm40k");
     expect(() => getExpectedStagingBranchId({ DEPLOYMENT_ENV: "staging", STAGING_DATABASE_ISOLATED: "true", STAGING_NEON_EXPECTED_BRANCH_ID: "production" })).toThrow("staging_expected_branch_missing_or_invalid");
   });
-  it("pins database URLs to the verified staging endpoint, including the pooler", () => {\n    expect(() => assertStagingDatabaseEndpoint("postgresql://user:pass@ep-small-scene-bhlepvzc-pooler.c-10.eu-central-1.aws.neon.tech/db", "ep-small-scene-bhlepvzc")).not.toThrow();\n    expect(() => assertStagingDatabaseEndpoint("postgresql://user:pass@ep-hidden-thunder-bh7tqvha.c-10.eu-central-1.aws.neon.tech/db", "ep-small-scene-bhlepvzc")).toThrow("staging_database_endpoint_mismatch");\n  });\n  it("accepts the exact staging branch and least-privilege roles", () => {
+  it("pins database URLs to the verified staging endpoint, including the pooler", () => {
+    expect(() => assertStagingDatabaseEndpoint("postgresql://user:pass@ep-small-scene-bhlepvzc-pooler.c-10.eu-central-1.aws.neon.tech/db", "ep-small-scene-bhlepvzc")).not.toThrow();
+    expect(() => assertStagingDatabaseEndpoint("postgresql://user:pass@ep-hidden-thunder-bh7tqvha.c-10.eu-central-1.aws.neon.tech/db", "ep-small-scene-bhlepvzc")).toThrow("staging_database_endpoint_mismatch");
+  });
+  it("accepts the exact staging branch and least-privilege roles", () => {
     expect(() => assertStagingDatabaseIdentity(safeIdentity, "user_api")).not.toThrow();
   });
   it("rejects owner and superuser roles", () => {
     expect(() => assertStagingDatabaseIdentity({ ...safeIdentity, session_user: "neondb_owner" }, "admin_api")).toThrow("privileged_database_role_rejected");
     expect(() => assertStagingDatabaseIdentity({ ...safeIdentity, current_is_superuser: true }, "admin_api")).toThrow("privileged_database_attributes_rejected");
   });
-  it("rejects inherited Neon superuser membership", () => {\n    expect(() => assertStagingDatabaseIdentity({ ...safeIdentity, session_is_neon_superuser: true }, "user_api")).toThrow("privileged_database_attributes_rejected");\n  });\n  it("rejects BYPASSRLS even when the branch is correct", () => {
+  it("rejects inherited Neon superuser membership", () => {
+    expect(() => assertStagingDatabaseIdentity({ ...safeIdentity, session_is_neon_superuser: true }, "user_api")).toThrow("privileged_database_attributes_rejected");
+  });
+  it("rejects BYPASSRLS even when the branch is correct", () => {
     expect(() => assertStagingDatabaseIdentity({ ...safeIdentity, session_bypassrls: true }, "admin_api")).toThrow("privileged_database_attributes_rejected");
   });
 });
