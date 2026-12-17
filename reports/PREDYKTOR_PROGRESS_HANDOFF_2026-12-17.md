@@ -127,3 +127,48 @@ To są testy SQL, nie testy HTTP Workerów.
 PR #242–#248 z pracami nad izolacją ról były scalane do `architecture-v2`. Repozytorium ma domyślną gałąź `main`. Porównanie GitHub z 2026-12-17 wykazało, że architecture-v2 jest 187 commitów ahead i 9 behind względem main (gałęzie diverged). Przed kolejnym wdrożeniem trzeba zaplanować kontrolowaną integrację; nie wykonywać automatycznego merge ani nie zakładać, że main zawiera całą pracę z architecture-v2.
 
 **Kryterium zamknięcia przekazania:** kolejny zespół ma zacząć od P0-A, następnie P0-B. Nie wykonywać zmian produkcyjnych w ramach staging cutover.
+
+
+## 8. Follow-up work after the initial handoff — 2026-12-17 evening
+
+### P0-B — provider staging Hyperdrive isolation
+**Runtime staging verification: DONE.** GitHub Actions run [50133539515](https://github.com/nocturneONS/predyktor/actions/runs/50133539515) passed:
+- six isolated staging Worker deployments and all six staging config dry-runs;
+- authenticated health, discovery, preview and controlled sync for STS, Betfan, eFortuna, LVBet, Superbet and Betclic;
+- post-run SQL confirmed provider-owned market updates and odds-history rows: STS 14/4, Betfan 121/47, eFortuna 21/6, LVBet 33/12, Superbet 72/19, Betclic 125/59.
+PR #255 was merged to `architecture-v2` to align all six staging Wrangler configs. PR #250 remains open with the implementation and runtime evidence; do not treat its PR state as evidence that staging runtime is incomplete. No production resource changed.
+
+### P1 — official results staging refresh
+Staging prediction totals from read-only SQL:
+- 259 settled regular results;
+- 5 void official cancellations;
+- 7 void retirements;
+- 1 void walkover;
+- 1 unresolved prediction.
+The staging `app_private.user_coupon_legs` table currently has zero rows.
+
+A further integrity issue was found: event `711065b8-d26d-4a95-840f-922c912e8a5a` (Lorenzo Joaquin Rodriguez vs Guillen Meza Alvaro) has a one-set TDI score `4-6` for a BO3 match. Prediction 282 correctly remains unresolved with `official_score_incomplete`, but the event reconciliation code had attached the row as a regular result and marked the event finished. Do not treat this as a completed match or settle prediction 282.
+
+**Regression guard added on PR #254 head:**
+- regular event results must pass `completed_score` for the event's `best_of` before metadata is attached or event status becomes finished;
+- `best_of` is read from associated predictions, with BO3 default and BO5 for Next Gen if no prediction exists;
+- a one-set 4-6 / BO3 regression test was added.
+Official settlement CI run [50158632639](https://github.com/nocturneONS/predyktor/actions/runs/50158632639) (#649) passed. This is a code/test fix only; no staging DB record was rewritten.
+
+PR #254 remains OPEN and is not mergeable against `architecture-v2`. The branch is 60 commits ahead and 11 behind; it needs a controlled integration/rebase, not an automatic merge. PR #253 records the P1 status and is documentation-only; its updated head has CI run #650 in progress.
+
+The staging workflow push run #30 ([50154251797](https://github.com/nocturneONS/predyktor/actions/runs/50154251797)) was skipped by design. It is not a successful staging refresh. A manual `workflow_dispatch` is still required on branch `fix/staging-official-results-refresh`, with `confirm_staging_refresh=true`, the enable variable and the expected Neon staging branch ID. The connected GitHub actions in this session do not expose workflow dispatch, so this operational step remains pending. After it runs, verify the withdrawal-file loader, duplicate source IDs, BO3/BO5 completeness, cancellations, event/prediction consistency and coupon settlement.
+
+### Remaining P0 work
+- PR #251: production provider-role migration artifact/ADR prepared only. No production SQL, credentials, Hyperdrive, Worker or secret changes. Requires fresh snapshot, restore rehearsal, branch protection, production-equivalent rehearsal, measured connection baseline, review and explicit production rollout approval.
+- PR #252: production User API 42501 remediation prepared only. No production changes. Depends on P0-C gates and authenticated E2E verification.
+- Production remains untouched by the staging work.
+
+### Next plan work after P1
+1. Complete the manual isolated staging refresh and resolve the single incomplete-score event only after source confirmation.
+2. Integrate PR #254 into `architecture-v2` through a controlled conflict resolution; keep `main` out of this staging-only integration.
+3. Continue Stage 2 / canonical market dictionary from draft PR #234. Current staging inventory: 1,911 provider alias rows, all pending; zero approved aliases, zero canonical market definitions and zero selection aliases. Do not approve ambiguous aliases or alter production ingestion.
+4. Continue Stage 5 Dropping Odds monitoring after the three-hour orchestrator PR #232 is validated and merged.
+
+### Branch topology
+Latest GitHub compare on 2026-12-17 evening: `architecture-v2` is 188 commits ahead and 11 behind `main` (diverged). Do not bulk-merge or delete branches. Continue the architecture work on `architecture-v2`; promote to `main` only through reviewed, staged integration.
