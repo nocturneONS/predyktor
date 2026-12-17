@@ -250,6 +250,10 @@ CREATE INDEX IF NOT EXISTS betfan_catalog_outcomes_canonical_subject_idx
   ON public.betfan_catalog_outcomes (canonical_subject_player_id)
   WHERE canonical_subject_player_id IS NOT NULL;
 
+COMMENT ON COLUMN public.tennis_event_markets.canonical_line IS
+  'Shared market-level line or absolute handicap magnitude; never use it as an outcome-specific signed handicap.';
+COMMENT ON COLUMN public.betfan_catalog_markets.canonical_line IS
+  'Shared market-level line or absolute handicap magnitude; never use it as an outcome-specific signed handicap.';
 COMMENT ON COLUMN public.tennis_event_outcomes.canonical_line IS
   'Signed line for this selection when the contract is participant-specific (e.g. set handicap).';
 COMMENT ON COLUMN public.betfan_catalog_outcomes.canonical_line IS
