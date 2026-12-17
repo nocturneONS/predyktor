@@ -168,6 +168,28 @@ function side(name: unknown): "over" | "under" | null {
   return null;
 }
 
+export type PlayerSetHandicapSelection = {
+  subjectName: string;
+  signedLine: number;
+};
+
+/**
+ * Parse only the explicit player and signed line in one source selection.
+ * This deliberately does not resolve the player identity or approve a market.
+ */
+export function parsePlayerSetHandicapSelection(
+  outcome: MarketOutcomeLike,
+): PlayerSetHandicapSelection | null {
+  const rawName = String(outcome.name ?? outcome.outcome_name ?? outcome.outcomeName ?? outcome.longName ?? "")
+    .trim().replace(/[−–]/g, "-").replace(/＋/g, "+");
+  const match = rawName.match(/^(.+?)\s*\(([+-]\s*\d+(?:[.,]\d+)?)\)$/);
+  if (!match) return null;
+  const subjectName = match[1].trim();
+  const signedLine = Number(match[2].replace(/\s+/g, "").replace(",", "."));
+  if (!subjectName || !Number.isFinite(signedLine) || signedLine === 0) return null;
+  return { subjectName, signedLine };
+}
+
 function odds(outcome: MarketOutcomeLike): number | null {
   const value = outcome.odds ?? outcome.price ?? outcome.outcomeOdds;
   if (value == null || value === "") return null;
