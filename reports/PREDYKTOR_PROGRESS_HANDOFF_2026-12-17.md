@@ -224,3 +224,65 @@ The staging-only official results workflow still requires a manual `workflow_dis
 3. Reconcile the canonical dictionary migration and add fresh-install/upgrade tests on an isolated disposable branch when branch capacity permits.
 4. Rebase/integrate the dictionary implementation into `architecture-v2` only after reviewing the 77-ahead/16-behind divergence.
 5. Implement approved-alias runtime resolution and admin review/approval workflow; retain fail-closed behavior.
+
+
+
+## 10. Canonical market dictionary migration reconciliation — 2026-12-17
+
+### PR #256 opened against architecture-v2
+Draft PR: https://github.com/nocturneONS/predyktor/pull/256
+Branch: `fix/canonical-market-dictionary-reconciliation`
+Base: `architecture-v2`
+Head at CI completion: `91e155c9b91f0e62e5e634246c3b94fecc5aca59`.
+
+Changes:
+- Added the canonical dictionary base migration to the architecture branch, including the unique provider-selection alias identity index.
+- Added a separate rerunnable reconciliation migration for the observed staging drift.
+- Added missing outcome-level `canonical_subject_player_id` and signed `canonical_line` fields, selection FKs, and lookup indexes.
+- Added the `PLAYER_SET_HANDICAP` generic selection seed.
+- Removed only the identified permissive legacy `canonical_markets_check`; enforce set periods 1–5 and reject NULL period numbers.
+- Added a preflight that aborts if provider-selection alias identity duplicates exist; no rows are deleted or auto-selected.
+- Added fresh-install and legacy-staging-upgrade tests using an ephemeral PostgreSQL 16 CI service.
+
+CI on head `91e155c9b91f0e62e5e634246c3b94fecc5aca59`:
+- Database migration CI: PASS — run 50160758123.
+- Cloudflare Workers CI: PASS — run 50160758044.
+- Strategy pick rules tests: PASS — run 50160757802.
+- Official settlement unit tests: PASS — run 50160757772.
+
+The first PR commit exposed a test-isolation issue: the new destructive migration test was auto-discovered by unrelated Python test workflows without a DB URL. It now skips when the dedicated migration DB URL is absent and refuses to run unless the database name includes `migration_test`. The follow-up CI runs are green.
+
+PR remains DRAFT / OPEN, unmerged and undeployed. No Neon migration was executed. Production is unchanged.
+
+### New market alias inventory from isolated staging (read-only)
+Target remains `br-green-river-bhcbm40k`. Counts:
+- Betclic: 508 aliases (all pending).
+- Betfan: 1,388 aliases (all pending).
+- eFortuna: 2 aliases (all pending).
+- LVBet: 9 aliases (all pending).
+- STS: 1 alias (pending).
+- Superbet: 3 aliases (all pending).
+- Total: 1,911 pending; 0 approved.
+
+Important distinctions:
+- Betclic `player_total_games` and `player_to_win_set` each produce many player-named aliases (248 and 219 respectively); player name is a subject dimension, not a different canonical market family.
+- Betfan `-2564`/`-2565`, `-2570`/`-2571`, `-8027`/`-8028`, etc. similarly include many player-specific labels. Do not generate a different canonical market ID for each player.
+- Betclic source type IDs distinguish first-set markets and player props from match markets. LVBet `3500` is first-set total games; `16165` is player total games; neither is match total games.
+- eFortuna has two different match-winner source types in this inventory: `ufo:mtyp:0x-01` includes retirement-refund wording; `ufo:mtyp:0x-3t` describes a conditional refund after a 1:2 loss. The latter remains explicitly excluded from the agreed mapping scope; settlement variants must never be merged based on similar display names.
+- Provider alias records currently have empty `source_specifier_signature` in the sampled inventory. Before approving mappings, verify that provider type ID + market kind is sufficient for the source contract, and capture contract-defining specifiers where necessary. Line and selection remain separate from market identity.
+
+### Stage 2 implementation rule reaffirmed
+The product-owner mapping scope from the earlier research is limited to five families:
+1. `MATCH_WINNER`
+2. `MATCH_TOTAL_GAMES`
+3. `MATCH_TOTAL_SETS` (O/U and EXACT_COUNT remain separate contract variants)
+4. `MATCH_SET_HANDICAP`
+5. `MATCH_CORRECT_SCORE`
+
+First-set markets, game handicaps, player totals and miscellaneous props remain outside this scope. The next implementation step is a fail-closed resolver keyed by provider, source market type/code and contract-defining specifier signature, with participant identity and line stored separately. Alias names may be evidence, but fuzzy label matching must not approve or join markets.
+
+### Remaining gates
+- Do not apply PR #256 migrations to Neon until reviewed and explicitly approved for isolated staging.
+- Do not approve the 1,911 pending aliases in bulk.
+- P1 official-results refresh remains partial until the manual isolated-staging workflow dispatch and consistency checks are completed.
+- Do not merge the divergent `feature/canonical-market-dictionary` branch wholesale into `architecture-v2`.
