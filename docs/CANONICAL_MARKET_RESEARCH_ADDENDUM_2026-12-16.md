@@ -97,8 +97,6 @@ The public pages confirm product-level availability, but they do not disclose th
 
 ## 5. Remaining provider-code and selection-decoding gaps
 
-
-
 **Additional official eFortuna contract evidence (17.12.2026):** eFortuna's official “ABC Gracza: tenis” page documents a separate market named “Zwycięzca spotkania (krecz=brak zwrotu)”. It states that selection `1`/`2` refers to the first/second participant in the offer and that interruption (e.g. injury) does not result in a refund ([official eFortuna help](https://pomoc.efortuna.pl/article/abc-gracza-sporty-walki/1240)). This is semantically distinct from the observed `ufo:mtyp:0x-01` contract labelled “krecz=zwrot”. The current staging sample does not identify the source type ID for this no-refund variant. Do not infer its ID, do not map it to `0x-01`, and do not use the explicitly excluded `ufo:mtyp:0x-3t` as a substitute. Keep this contract unmapped until its own source ID and full selection payload are captured.
 
 1. **eFortuna**: live staging preview confirms all required families except a separate O/U total-sets offer: `0x-01` winner, `0x-04` match total games, `0x-03` match set handicap, `0x-0a` exact number of sets, and `0x-0c` exact match score. The explicitly excluded `0x-3t` remains excluded. `0x-0b` is parity of total games, not an O/U line, so it is also out of scope.
