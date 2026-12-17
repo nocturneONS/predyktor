@@ -64,12 +64,13 @@ jobs:
             exit 1
           }
       - name: Refresh annual ATP/WTA archives and attach results to staging events
+        id: refresh_results
         run: |
           set -euo pipefail
           DAYS="${{ inputs.lookback_days || '14' }}"
           python scripts/refresh_event_results.py --lookback-days "$DAYS"
       - name: Commit refreshed annual archives to this work branch
-        if: success()
+        if: always() && steps.refresh_results.outcome != 'skipped'
         run: |
           set -euo pipefail
           if [ -n "$(git status --porcelain -- data/archives)" ]; then
@@ -80,4 +81,12 @@ jobs:
             git push origin "HEAD:${GITHUB_REF_NAME}"
           else
             echo "Annual official result archives unchanged."
+          fi
+      - name: Enforce complete refresh result
+        if: always() && steps.refresh_results.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.refresh_results.outcome }}" != "success" ]; then
+            echo "::error::Results refresh was incomplete. Any successfully collected archive rows were preserved, but this workflow must remain failed."
+            exit 1
           fi
