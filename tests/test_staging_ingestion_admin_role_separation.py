@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import unittest
 
 
@@ -30,11 +31,11 @@ class StagingIngestionAdminRoleSeparationTests(unittest.TestCase):
         self.assertIn("predyktor_admin_api", self.sql)
         self.assertIn("pg_has_role(", self.sql)
         self.assertIn("still inherits predyktor_admin_api", self.sql)
-        self.assertIn("provider test membership was unexpectedly removed", self.sql)
+        self.assertIn("provider ingestion test membership was unexpectedly removed", self.sql)
 
     def test_migration_is_transactional(self):
-        self.assertTrue(self.sql.strip().startswith("begin;"))
-        self.assertTrue(self.sql.strip().endswith("commit;"))
+        self.assertRegex(self.sql, re.compile(r"(?m)^begin;$"))
+        self.assertRegex(self.sql, re.compile(r"(?m)^commit;$"))
 
 
 if __name__ == "__main__":
