@@ -69,6 +69,11 @@ A read-only transaction demonstrated the policy behavior:
 
 This confirms that role membership alone is not sufficient for the existing `CURRENT_USER`-based policy mapping. The Worker must assume the provider role, or the policy must be redesigned.
 
+A second read-only transaction verified both the isolation and the shared-login weakness:
+- After assuming `predyktor_sts_ingest_test`, the market query returned only STS rows (387).
+- After resetting and assuming `predyktor_betfan_ingest_test`, the same login returned only Betfan rows (8,180).
+- The shared `predyktor_ingestion_login_test` login can assume both provider test roles. It is therefore useful as a broad test harness but must never become a production provider credential.
+
 The shared test login is not suitable as a production credential: it has membership in multiple provider test roles and can switch between them. The individual `predyktor_*_ingest_test` roles are NOLOGIN group roles, not separate provider login principals.
 
 ## Risk
