@@ -221,6 +221,9 @@ export function marketCatalogueOptionsForFixture(
   const tournament = String(row.tournamentName ?? row.tournament_name ?? row.competitionName ?? "").toLowerCase();
   const grandSlam = /australian open|roland[- ]garros|french open|wimbledon|us open/.test(tournament);
   const qualifying = /qualif|qualification|qualifying/.test(tournament);
+  // Next Gen ATP Finals uses best-of-five sets despite its short-set scoring (first to four games).
+  const nextGenFinals = /next[ -]?gen(?:eration)?(?: atp)? finals/.test(tournament);
+  if (nextGenFinals) return { ...options, bestOf: 5 };
   if (grandSlam && !qualifying && /\batp\b/.test(tour)) return { ...options, bestOf: 5 };
   return { ...options, bestOf: 3 };
 }
