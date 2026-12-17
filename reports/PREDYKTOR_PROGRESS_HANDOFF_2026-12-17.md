@@ -13,7 +13,7 @@
 3. **Nie wykonano jeszcze przełączenia stagingowych Workerów Cloudflare na sześć dedykowanych Hyperdrive.** Nie zmieniano staging Worker bindings/secrets ani nie wdrażano staging Workerów. Nie ma jeszcze end-to-end HTTP proof.
 4. Audyt produkcji potwierdził, że sześć aktywnych writerów providerów współdzieli jeden Hyperdrive z rolą `neondb_owner`, a RLS dla tabel providerowych nie jest włączone. Produkcja nie została zmieniona.
 5. Ostatni run `Official settlement unit tests` na commit `6e726e39c940fdaf7afafd8f9b30d9c6744d986b` zakończył się błędem jednego testu (259 pozostałych przeszło): `test_enrichment_maps_winner_loser_odds_and_mto_flags` — `KeyError: winner_mto`. Przyczyna: test używał stałej daty 2026-12-09, poza siedmiodniowym oknem pokrycia źródła MTO na dzień uruchomienia 2026-12-17. Kod produkcyjny prawidłowo nie emituje pól MTO poza tym oknem.
-6. Przygotowano poprawkę wyłącznie testu w PR #249: fixture korzysta z daty lokalnej Europe/Warsaw przesuniętej o jeden dzień wstecz. PR jest otwarty i wymaga potwierdzenia zielonego CI; nie traktować go jako DONE do czasu testów.
+6. Przygotowano poprawkę wyłącznie testu w PR #249: fixture korzysta z daty lokalnej Europe/Warsaw przesuniętej o jeden dzień wstecz. Ta sama poprawka jest już obecna na architecture-v2, ale nie na main. PR #249 przenosi ją na main; PR pozostaje otwarty. Nie uzyskano potwierdzenia zielonego CI dla PR #249 (status checks nie zwróciły żadnego wyniku), więc nie traktować go jako DONE.
 
 ## 2. Zrealizowane prace i dowody
 
@@ -124,6 +124,6 @@ To są testy SQL, nie testy HTTP Workerów.
 
 ## 7. Ważna uwaga o gałęziach
 
-PR #242–#248 z pracami nad izolacją ról były scalane do `architecture-v2`. Repozytorium ma domyślną gałąź `main`. Przed kolejnym wdrożeniem trzeba porównać obie gałęzie i zaplanować kontrolowaną integrację; nie zakładać, że `main` zawiera całą pracę z `architecture-v2`.
+PR #242–#248 z pracami nad izolacją ról były scalane do `architecture-v2`. Repozytorium ma domyślną gałąź `main`. Porównanie GitHub z 2026-12-17 wykazało, że architecture-v2 jest 187 commitów ahead i 9 behind względem main (gałęzie diverged). Przed kolejnym wdrożeniem trzeba zaplanować kontrolowaną integrację; nie wykonywać automatycznego merge ani nie zakładać, że main zawiera całą pracę z architecture-v2.
 
 **Kryterium zamknięcia przekazania:** kolejny zespół ma zacząć od P0-A, następnie P0-B. Nie wykonywać zmian produkcyjnych w ramach staging cutover.
