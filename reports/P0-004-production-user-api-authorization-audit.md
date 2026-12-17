@@ -60,6 +60,13 @@ Staging has a separate `predyktor_admin_api` group role with the corresponding A
 
 The accidental staging-only membership of `predyktor_admin_api` by `predyktor_ingestion_login_test` was removed and verified separately in PR #243. The dedicated provider-ingestion memberships were preserved.
 
+A separate SQL-level staging smoke test was also run using the dedicated test login principals:
+- `predyktor_user_api_login_test` successfully executed `sync_user_profile`, inserted its own settings row, and executed `update_user_display_name` inside one transaction that was rolled back.
+- `predyktor_admin_login_test` had the expected SELECT/INSERT/UPDATE privileges for the ML prediction, published-tip, audit, and settlement tables listed in the production mismatch.
+- The ingestion test login was verified unable to inherit Admin API, call admin merge/review functions, or write the admin audit table.
+
+These are database-level authorization tests. They do not replace authenticated HTTP tests against the staging Worker.
+
 ## Confidence and limitations
 
 **High confidence:** the production authorization model is insufficient for the administrative SQL operations listed above. This is a concrete, reproducible privilege mismatch.
