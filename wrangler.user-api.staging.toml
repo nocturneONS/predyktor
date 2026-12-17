@@ -7,4 +7,6 @@ workers_dev = true
 SUPABASE_URL = "https://ywuhdfisrrhpepxweggt.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_VxEjohQTnw8cHcDZ8YS4HA_uPHAnp_k"
 ALLOWED_ORIGINS = "https://staging.predyktor-admin-staging.pages.dev"
+DEPLOYMENT_ENV = "staging"
 STAGING_DATABASE_ISOLATED = "true"
+STAGING_NEON_EXPECTED_BRANCH_ID = "br-green-river-bhcbm40k"
