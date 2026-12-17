@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyApprovedMarket, exactSetCountPredicates, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, marketStoragePayload, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
+import { classifyApprovedMarket, exactSetCountPredicates, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketCatalogueOptionsFromEnv, marketStoragePayload, parsePlayerSetHandicapSelection, mergeMarketCatalogueSummaries, summarizeMarketCatalogue } from "./market-catalogue";
 
 describe("approved odds market catalogue", () => {
   it("keeps match winner and correct score markets", () => {
@@ -17,6 +17,18 @@ describe("approved odds market catalogue", () => {
     expect(classifyApprovedMarket({ name: "Wynik w setach", kind: "correct_score", outcomes: [{ name: "2:1" }] })).toBe("correct_score");
     expect(classifyApprovedMarket({ name: "Set 1 Correct Score", outcomes: [{ name: "6:4" }] })).toBeNull();
     expect(classifyApprovedMarket({ name: "Łączna liczba gemów", specifiers: { line: "22.5" }, outcomes: [{ name: "Powyżej", odds: 2.1 }, { name: "Poniżej", odds: 1.8 }] })).toBe("total_games");
+  });
+
+  it("parses player-specific signed set handicap selections without guessing player identity", () => {
+    expect(parsePlayerSetHandicapSelection({ name: "Adhithya Ganesan (+1,5)" }))
+      .toEqual({ subjectName: "Adhithya Ganesan", signedLine: 1.5 });
+    expect(parsePlayerSetHandicapSelection({ name: "Alan Magadan (-1.5)" }))
+      .toEqual({ subjectName: "Alan Magadan", signedLine: -1.5 });
+    expect(parsePlayerSetHandicapSelection({ name: "Player A (−2.5)" }))
+      .toEqual({ subjectName: "Player A", signedLine: -2.5 });
+    expect(parsePlayerSetHandicapSelection({ name: "Player A (1.5)" })).toBeNull();
+    expect(parsePlayerSetHandicapSelection({ name: "Player A (+0)" })).toBeNull();
+    expect(parsePlayerSetHandicapSelection({ name: "Over 1.5" })).toBeNull();
   });
 
   it("does not treat promotional BOOST labels as approved market types", () => {
