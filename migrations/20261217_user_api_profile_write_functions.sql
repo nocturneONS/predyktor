@@ -62,9 +62,19 @@ REVOKE ALL ON FUNCTION app_private.sync_user_profile(uuid, text, text) FROM PUBL
 REVOKE ALL ON FUNCTION app_private.update_user_display_name(uuid, text) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION app_private.sync_user_profile(uuid, text, text)
-  TO predyktor_user_api, predyktor_user_api_test;
+  TO predyktor_user_api;
 GRANT EXECUTE ON FUNCTION app_private.update_user_display_name(uuid, text)
-  TO predyktor_user_api, predyktor_user_api_test;
+  TO predyktor_user_api;
 
+
+-- predyktor_user_api_test exists only on staging; grant it only where present.
+DO $test_role$
+BEGIN
+  IF to_regrole('predyktor_user_api_test') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_private.sync_user_profile(uuid, text, text) TO predyktor_user_api_test;
+    GRANT EXECUTE ON FUNCTION app_private.update_user_display_name(uuid, text) TO predyktor_user_api_test;
+  END IF;
+END
+$test_role$;
 
 COMMIT;
