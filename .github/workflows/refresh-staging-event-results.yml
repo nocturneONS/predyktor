@@ -42,6 +42,7 @@ jobs:
     timeout-minutes: 45
     env:
       NEON_DATABASE_URL: ${{ secrets.STAGING_NEON_DATABASE_URL }}
+      STAGING_NEON_EXPECTED_BRANCH_ID: ${{ vars.STAGING_NEON_EXPECTED_BRANCH_ID }}
     steps:
       - name: Checkout staging-only work branch
         uses: actions/checkout@v4
