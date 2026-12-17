@@ -19,9 +19,10 @@
 
 1. Workflow run 50126027002 failed at STS because the previous helper depended on session-level `SET ROLE`, which Hyperdrive transaction pooling does not preserve between queries. The helper was changed to verify inherited membership in one query.
 2. Workflow run 50127605891 passed validation and deployment, then failed at STS with an RLS violation for `tennis_player_provider_ids`. The staging RLS policy and four guarded functions were updated to map each staging login to its provider, and those SQL changes were applied to the isolated staging branch.
-3. The STS sync path wraps each event in a transaction and rolls it back on any error, so the failed RLS attempt did not leave a partial event write. The next marked workflow run will repeat the full six-provider deployment and runtime smoke test against the corrected staging policies.
+3. Run 50129645463 passed TypeScript, all tests (287 passed, 2 skipped), six Wrangler dry-runs, secret provisioning, and deployment of all six staging Workers. The STS HTTP sync then failed because the `capture_first_tennis_odds_update()` trigger reads `tennis_event_odds_history` while provider roles had INSERT but no SELECT. Each STS event is wrapped in a transaction, and the error path rolls it back.
+4. Added the minimum required SELECT grant and a provider-scoped SELECT RLS policy for odds history to the migration. Applied those two changes to the isolated staging branch. Read tests as all six dedicated logins show access only to rows for their own provider (STS 1,453; Betfan 37,444; eFortuna 2,425; LVBet 6,037; Superbet 8,929; Betclic 33,468). A new marked run will repeat deployment and full runtime smoke against the corrected policy.
 
-**Current state:** SQL isolation and dedicated Hyperdrive provisioning are verified. Final HTTP/runtime verification for all six staging workers is pending the run triggered by this commit. Do not mark P0-B done until that run passes and the expected database writes are confirmed.
+**Current state:** SQL isolation and dedicated Hyperdrive provisioning are verified. Final HTTP/runtime verification for all six staging workers is pending the next marked workflow run. Do not mark P0-B done until that run passes and the expected database writes are confirmed.
 
 ## Runtime run safeguards
 
@@ -29,3 +30,6 @@
 - It deploys the six staging Worker names from staging Wrangler configs and does not target production Worker names/configs.
 - Sync tokens are generated ephemerally in CI; database passwords and sync tokens are not committed.
 - No production role, grants, RLS policy, worker, Hyperdrive configuration, or secret has been changed.
+
+
+**Latest verification attempt:** GitHub Actions run 50129645463 deployed all six workers, but the STS one-event sync returned HTTP 502 (`permission denied for table tennis_event_odds_history`). The subsequent staging migration update is narrowly scoped as described above; rerun required before P0-B can be closed.
