@@ -1,0 +1,28 @@
+name = "predyktor-superbet-ingest-staging"
+main = "workers/superbet/index.ts"
+compatibility_date = "2026-12-04"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "b453ff6292794ea096e5d085e850aa08"
+
+[vars]
+DEPLOYMENT_ENV = "staging"
+PROVIDER_DB_ROLE = "predyktor_superbet_ingest"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
