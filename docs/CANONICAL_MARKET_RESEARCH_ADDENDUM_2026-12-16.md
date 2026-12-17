@@ -379,3 +379,16 @@ The market-level `specifiers.line` matches one of the two outcome-level signed l
 Added regression tests to `workers/shared/market-catalogue.test.ts` for player names containing a parenthesized birth year followed by a signed handicap. The parser still extracts only the explicit participant string and signed line; it does not resolve player IDs, perform fuzzy alias matching, or approve a market. The tests are in the draft PR and await CI.
 
 No aliases, market IDs, selection IDs, participant aliases, or settlement rules are approved by this evidence. No staging/production deployment, migration, backfill, or data mutation was performed.
+
+
+## 16. Betfan handicap participant identity coverage — 2026-12-17
+
+A read-only audit extracted the participant label by removing only the final signed handicap token (not earlier parentheses) from every persisted Betfan handicap outcome, then compared the result with confirmed Betfan aliases and canonical player display names.
+
+- Game handicap `-2560`: 1,500 outcomes, 225 distinct participant labels.
+- Set handicap `-2572`: 1,072 outcomes, 230 distinct participant labels.
+- Every outcome label matched either a confirmed Betfan alias or an exact canonical player display name.
+- Three labels initially appeared to have two player records: Markus Malaszszak, Pierre Delage and Yasutaka Uchiyama. In each case one record is a duplicate whose `merged_into_player_id` points to the other record. After resolving the merge root, all 225/225 game-handicap participant labels and 230/230 set-handicap labels resolve to exactly one canonical player.
+- No unresolved or genuinely ambiguous participant labels remained in this snapshot after applying the existing player-merge relationship.
+
+This is a coverage observation for the persisted staging sample, not approval of any market mapping. The ingestion path must still use explicit alias/provider identity and merge-root resolution; it must not select a player from fuzzy text similarity. No alias rows, player records, or source data were changed.
