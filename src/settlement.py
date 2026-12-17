@@ -977,24 +977,36 @@ def settle_predictions(
     conn,
     lookback_days: int = LOOKBACK_DAYS,
     official_results: list[dict] | None = None,
+    provider_match_ids: list[str] | None = None,
 ) -> dict:
-    """Settle predictions exclusively from the prepared official-results CSV archive.
+    """Settle predictions from the prepared official-results archive.
 
-    No TDI, ATP Tour (atptour.com) or WTA API requests are made here. The caller can load the
-    archive once and pass the same in-memory result set to prediction and coupon
-    settlement.
+    When provider_match_ids is supplied, limit writes to those canonical events.
+    This supports isolated staging verification without changing unrelated
+    pending or unresolved predictions.
     """
+    if provider_match_ids is not None and not provider_match_ids:
+        return {"checked": 0, "settled": 0, "void": 0, "unresolved": 0,
+                "source_errors": {}, "archive_results": 0}
+
+    match_filter = ""
+    params = [MIN_HOURS_AFTER_KICKOFF, lookback_days]
+    if provider_match_ids is not None:
+        match_filter = " AND provider_match_id = ANY(%s)"
+        params.append(provider_match_ids)
+
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT id,tour,competition_level,tourney_name,kickoff_utc,player_a,player_b,
+            f"""SELECT id,tour,competition_level,tourney_name,kickoff_utc,player_a,player_b,
                       player_a_id,player_b_id,provider_match_id,
                       best_of,model_favorite_side,market_favorite_side
                FROM predictions
                WHERE status IN ('pending','unresolved')
                  AND kickoff_utc < now() - (%s * interval '1 hour')
                  AND kickoff_utc >= now() - (%s * interval '1 day')
+                 {match_filter}
                ORDER BY kickoff_utc""",
-            (MIN_HOURS_AFTER_KICKOFF, lookback_days),
+            tuple(params),
         )
         pending = cur.fetchall()
     if not pending:
