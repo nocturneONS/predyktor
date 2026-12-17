@@ -307,6 +307,6 @@ Latest CI at this head:
 - Database migration CI: PASS — run 50161264819.
 - Strategy pick rules tests: PASS — run 50161264806.
 - Official settlement unit tests: PASS — run 50161264781.
-- Cloudflare Workers CI: TypeScript validation, Worker unit tests, isolated Wrangler config validation and workflow YAML validation all completed successfully in run 50161265021; final job completion was still in progress at the time of this note.
+- Cloudflare Workers CI: PASS — run 50161265021 (TypeScript validation, Worker unit tests, isolated Wrangler config validation and workflow YAML validation).
 
 This permission audit and the added grants are still in the unmerged draft PR. No grants were applied to Neon by this chat session.
