@@ -13,12 +13,13 @@ function fakeClient(rows: Array<Record<string, unknown>>) {
 describe("canonical market alias resolver", () => {
   it("resolves only one approved canonical market and preserves mapping version", async () => {
     const { client, query } = fakeClient([
-      { canonical_market_id: "MATCH_TOTAL_GAMES", mapping_version: 3 },
+      { alias_count: 1, unresolved_count: 0, canonical_count: 1, canonical_id: "MATCH_TOTAL_GAMES", mapping_version: 3 },
     ]);
     const result = await resolveCanonicalMarketAlias(client, {
       provider: "betclic",
       sourceMarketTypeId: "total_games",
       sourceMarketKind: "total",
+      sourceMarketNameNormalized: "laczna liczba gemow",
       sourceSpecifierSignature: {},
     });
 
@@ -33,12 +34,15 @@ describe("canonical market alias resolver", () => {
     expect(sql).toContain("cm.status = 'approved'");
     expect(sql).toContain("a.source_market_type_id = $2");
     expect(sql).toContain("a.source_specifier_signature = $6::jsonb");
+    expect(sql).toContain("row_number() OVER");
+    expect(sql).toContain("ORDER BY a.mapping_version DESC");
+    expect(sql).toContain("a.source_market_name_normalized = $4");
     expect(sql).not.toMatch(/ILIKE|similarity\s*\(/i);
-    expect(params).toEqual(["betclic", "total_games", null, null, "total", "{}"]);
+    expect(params).toEqual(["betclic", "total_games", null, "laczna liczba gemow", "total", "{}"]);
   });
 
   it("does not resolve pending or absent aliases", async () => {
-    const { client, query } = fakeClient([]);
+    const { client, query } = fakeClient([{ alias_count: 1, unresolved_count: 1, canonical_count: 0, canonical_id: null, mapping_version: null }]);
     await expect(resolveCanonicalMarketAlias(client, {
       provider: "betclic",
       sourceMarketTypeId: "total_games",
@@ -49,8 +53,7 @@ describe("canonical market alias resolver", () => {
 
   it("returns ambiguous instead of choosing one of multiple canonical markets", async () => {
     const { client } = fakeClient([
-      { canonical_market_id: "MATCH_TOTAL_GAMES", mapping_version: 1 },
-      { canonical_market_id: "SET_TOTAL_GAMES", mapping_version: 1 },
+      { alias_count: 2, unresolved_count: 0, canonical_count: 2, canonical_id: null, mapping_version: null },
     ]);
     await expect(resolveCanonicalMarketAlias(client, {
       provider: "betclic",
@@ -61,7 +64,7 @@ describe("canonical market alias resolver", () => {
 
   it("uses exact normalized name only when no provider type/code exists", async () => {
     const { client, query } = fakeClient([
-      { canonical_market_id: "MATCH_WINNER", mapping_version: 2 },
+      { alias_count: 1, unresolved_count: 0, canonical_count: 1, canonical_id: "MATCH_WINNER", mapping_version: 2 },
     ]);
     await resolveCanonicalMarketAlias(client, {
       provider: "sts",
@@ -86,7 +89,7 @@ describe("canonical market alias resolver", () => {
 describe("canonical selection alias resolver", () => {
   it("resolves selections within the exact provider market-type context", async () => {
     const { client, query } = fakeClient([
-      { canonical_selection_id: "OVER", mapping_version: 4 },
+      { alias_count: 1, unresolved_count: 0, canonical_count: 1, canonical_id: "OVER", mapping_version: 4 },
     ]);
     await expect(resolveCanonicalSelectionAlias(client, {
       provider: "betfan",
@@ -104,7 +107,7 @@ describe("canonical selection alias resolver", () => {
 
   it("uses exact normalized selection label only when source selection ID is absent", async () => {
     const { client, query } = fakeClient([
-      { canonical_selection_id: "UNDER", mapping_version: 1 },
+      { alias_count: 1, unresolved_count: 0, canonical_count: 1, canonical_id: "UNDER", mapping_version: 1 },
     ]);
     await resolveCanonicalSelectionAlias(client, {
       provider: "sts",
@@ -118,8 +121,7 @@ describe("canonical selection alias resolver", () => {
 
   it("returns ambiguous when one source selection maps to multiple canonical selections", async () => {
     const { client } = fakeClient([
-      { canonical_selection_id: "OVER", mapping_version: 1 },
-      { canonical_selection_id: "PARTICIPANT_A", mapping_version: 1 },
+      { alias_count: 2, unresolved_count: 0, canonical_count: 2, canonical_id: null, mapping_version: null },
     ]);
     await expect(resolveCanonicalSelectionAlias(client, {
       provider: "betfan",
