@@ -80,15 +80,7 @@ const UPSERT_OUTCOMES_SQL = [
   "    approved_selection=EXCLUDED.approved_selection,outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,",
   "    display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()",
   "  RETURNING id,market_id,provider_outcome_id,odds",
-  "), first_saved AS (",
-  "  INSERT INTO tennis_event_odds_first_update",
-  "    (outcome_id,first_update_odds,first_update_at,first_update_display_status,first_update_approved_selection)",
-  "  SELECT u.id,u.odds,now(),i.display_status,i.approved_selection",
-  "  FROM upserted u JOIN input i ON i.market_id=u.market_id AND i.provider_outcome_id=u.provider_outcome_id",
-  "  WHERE u.odds > 1",
-  "  ON CONFLICT(outcome_id) DO NOTHING",
-  "  RETURNING outcome_id",
-  "), changed AS (",
+  "), changed AS ("
   "  SELECT u.id,u.odds",
   "  FROM upserted u",
   "  JOIN existing e ON e.market_id=u.market_id AND e.provider_outcome_id=u.provider_outcome_id",
@@ -200,6 +192,12 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   const changedOdds = uniqueOutcomes.length
     ? await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)])
     : { rows: [] as Row[], rowCount: 0 };
+  if (uniqueOutcomes.length) {
+    await client.query(
+      "INSERT INTO tennis_event_odds_first_update(outcome_id,first_update_odds,first_update_at,first_update_display_status,first_update_approved_selection) SELECT o.id,o.odds,now(),x.display_status,x.approved_selection FROM jsonb_to_recordset($1::jsonb) AS x(market_id bigint,provider_outcome_id text,display_status text,approved_selection boolean) JOIN tennis_event_outcomes o ON o.market_id=x.market_id AND o.provider_outcome_id=x.provider_outcome_id WHERE o.odds>1 ON CONFLICT(outcome_id) DO NOTHING",
+      [JSON.stringify(uniqueOutcomes)],
+    );
+  }
   if (changedOdds.rows.length) {
     await client.query(
       "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at) SELECT x.outcome_id,x.odds,now() FROM jsonb_to_recordset($1::jsonb) AS x(outcome_id bigint,odds numeric)",
