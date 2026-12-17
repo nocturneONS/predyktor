@@ -14,5 +14,5 @@ id = "92f1deaa0bff4b1ea523e126dafb594c"
 [vars]
 DEPLOYMENT_ENV = "staging"
 PROVIDER_DB_ROLE = "predyktor_betfan_ingest"
-PROVIDER_MODE = "dry-run"
-WRITE_ENABLED = "false"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
