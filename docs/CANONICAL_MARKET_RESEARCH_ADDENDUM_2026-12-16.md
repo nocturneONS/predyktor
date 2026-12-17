@@ -422,3 +422,12 @@ Read-only persisted-snapshot audit:
 The exact-count selection remains distinct from total-sets Over/Under. Derived result predicates are logical consequences only and must not be used to replace the source price or its settlement profile. For BO3, 2 sets implies Under 2.5 and 3 sets implies Over 2.5. For BO5, 3/4/5 sets imply the already documented threshold predicates. Preserve the exact-count source selection, match format, and provider settlement rules.
 
 No canonical alias was approved, and no market/outcome rows were updated.
+
+
+## 20. Canonical migration integrity hardening — 2026-12-17
+
+Static review found two safeguards worth making explicit before any migration execution:
+- The idempotency guards for foreign keys and CHECK constraints now scope `pg_constraint` lookups to the target table's `conrelid`, not only the constraint name. This avoids a same-named constraint on another relation incorrectly suppressing creation.
+- Outcome rows mapped to `EXACT_SCORE` must now carry a non-empty `canonical_selection_value` on both the main provider outcomes table and the Betfan catalogue outcomes table. This enforces the model's rule that dynamic exact-score values live on the selection, rather than in a per-score alias or market name.
+
+These are draft migration changes only. They have not been executed against staging or production. A PostgreSQL migration execution test and negative constraint tests are still required before approval.
