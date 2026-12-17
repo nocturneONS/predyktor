@@ -297,7 +297,9 @@ def load_mto_alerts(
 def _archive_event_result_payload(event: dict, result: dict) -> dict | None:
     """Orient one uniquely matched official archive result to canonical event A/B."""
     import json
-    from src.settlement import _oriented_result
+    from src.settlement import (
+        _oriented_result, completed_score, parse_next_gen_score_sets,
+    )
 
     oriented = _oriented_result(event, result)
     if not oriented.get("_orientation_valid"):
@@ -308,8 +310,26 @@ def _archive_event_result_payload(event: dict, result: dict) -> dict | None:
         return None
     if result_type not in {"regular", "walkover", "retirement", "cancelled"}:
         return None
-    if result_type == "regular" and oriented.get("winner_side") not in {"A", "B"}:
-        return None
+    if result_type == "regular":
+        if oriented.get("winner_side") not in {"A", "B"}:
+            return None
+        # Do not mark an event resolved/finished from a source row that only
+        # contains one completed set. Prediction settlement already enforces
+        # best_of; event reconciliation must apply the same completion rule.
+        best_of = int(event.get("best_of") or 3)
+        tournament = str(oriented.get("tournament") or event.get("tourney_name") or "").casefold()
+        next_gen = "next gen" in tournament
+        score = (oriented.get("set_score_a"), oriented.get("set_score_b"))
+        if next_gen:
+            parsed = parse_next_gen_score_sets(oriented.get("score_raw"))
+            if parsed:
+                score = parsed
+        if not completed_score(
+            score if score[0] is not None and score[1] is not None else None,
+            best_of,
+            next_gen=next_gen,
+        ):
+            return None
     match_date = oriented.get("match_date")
     return {
         "source": oriented.get("source"),
@@ -351,7 +371,12 @@ def mark_finished_events_from_archive(conn, official_results: list[dict]) -> dic
             """
             SELECT e.id,e.scheduled_at AS kickoff_utc,e.tournament_name,
                    e.tournament_name AS tourney_name,e.competition_label,e.status,e.metadata,
-                   pa.display_name AS player_a,pb.display_name AS player_b
+                   pa.display_name AS player_a,pb.display_name AS player_b,
+                   COALESCE(
+                     (SELECT MAX(p.best_of) FROM public.predictions p
+                      WHERE p.provider_match_id=e.id::text),
+                     CASE WHEN lower(COALESCE(e.tournament_name,'')) LIKE '%next gen%' THEN 5 ELSE 3 END
+                   ) AS best_of
             FROM public.tennis_events e
             JOIN public.tennis_players pa ON pa.id=e.player_a_id
             JOIN public.tennis_players pb ON pb.id=e.player_b_id
