@@ -94,9 +94,9 @@ const UPSERT_OUTCOMES_SQL = [
   "  JOIN existing e ON e.market_id=u.market_id AND e.provider_outcome_id=u.provider_outcome_id",
   "  WHERE u.odds > 1 AND (e.old_odds IS NULL OR e.old_odds <> u.odds)",
   ")",
-  "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at)",
-  "SELECT c.id,c.odds,now() FROM changed c",
-  "RETURNING outcome_id",
+  // Keep history as a separate statement so newly upserted outcomes are visible
+  // to the provider-scoped RLS policy on tennis_event_odds_history.
+  "SELECT c.id AS outcome_id,c.odds FROM changed c",
 ].join("\n");
 
 export async function syncFixture(client: Client, fixture: BetclicMatch, markets: BetclicMarket[], options: MarketCatalogueOptions = {}): Promise<Row> {
@@ -197,9 +197,16 @@ export async function syncFixture(client: Client, fixture: BetclicMatch, markets
   const uniqueOutcomes = [...new Map(
     outcomeRows.map((row) => [String(row.market_id) + ":" + String(row.provider_outcome_id), row]),
   ).values()];
-  const history = uniqueOutcomes.length
+  const changedOdds = uniqueOutcomes.length
     ? await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)])
-    : { rowCount: 0 };
+    : { rows: [] as Row[], rowCount: 0 };
+  if (changedOdds.rows.length) {
+    await client.query(
+      "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at) SELECT x.outcome_id,x.odds,now() FROM jsonb_to_recordset($1::jsonb) AS x(outcome_id bigint,odds numeric)",
+      [JSON.stringify(changedOdds.rows)],
+    );
+  }
+  const history = { rowCount: changedOdds.rows.length };
 
   return {
     provider: "betclic",
