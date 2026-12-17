@@ -39,3 +39,19 @@ Production STS Worker code on `main` inserts directly into `tennis_event_provide
 **Rollback for STS:** deploy version `b9a335ae` (shared Hyperdrive, owner). Keep roles, RLS and the new Hyperdrive.
 
 **Next:** Betfan, eFortuna, LVBet and Superbet use the same single-statement outcome+history CTE and need the #258-style fix before their cutover. Betclic was already split in #250. Hold STS through at least one scheduled run (01:07) before the next provider.
+
+## Production rollout, remaining five providers (2026-12-17, 23:25–00:00 Warsaw)
+- #259: Superbet CTE split (same defect as STS); per-fixture skip of guarded mapping rejections for eFortuna, LVBet, Superbet, Betclic; Betfan adds them to its skip list. Betfan, eFortuna and LVBet already wrote outcomes, first odds and history in separate statements.
+- Five production logins created by SQL (35/35 checks: clean attributes, one membership with SET FALSE, no cross-provider/user_api/owner inheritance, no direct grants, RLS own-only, `predictions` denied, guards recognise the login). Five Hyperdrives (limit 5, cache off).
+- Controlled syncs through the orchestrator workflows on the dedicated logins:
+  - eFortuna `658762f6`: 4/4 batches, 30 markets, 0 write errors.
+  - LVBet `5d6da118`: 2/2, 62 markets, 0 write errors.
+  - Superbet `0b68b796`: 7/7, 93 markets, 0 write errors.
+  - Betclic `66754028`: 4/4, 327 markets, 346 odds changes, 0 write errors.
+  - Betfan `a908a869`: 6/8 clean; 2 batches persisted 2 of 3 events, each with one `canonical_mapping_conflict`. The previous Betfan version (owner) also fails one batch with the same data conflict tonight (`BETFAN event is already linked to a different canonical event`), so this is a data-identity item, not a permissions failure. Needs identity review.
+- Finding: the eFortuna and Superbet deploy workflows hard-coded `checkout ref: main`; the first dispatch silently redeployed `main` with the shared owner Hyperdrive. Fixed on the release branch and redeployed (#260).
+- Live configuration merged to `architecture-v2` in #260. **`main` still has the shared Hyperdrive in all provider production configs and its deploy workflows run on push to `main`.**
+
+Rollback (per Worker, previous versions on the shared owner Hyperdrive): STS b9a335ae, Betfan 2f10c7f8, eFortuna 2b0d8af8, LVBet 468bcb85, Superbet 50e5f85c, Betclic d0ad32d3.
+
+Still on the shared owner Hyperdrive: `predyktor-comeon-ingest-prod` (not in the orchestrator provider list; candidate for Stage 8 cleanup).
