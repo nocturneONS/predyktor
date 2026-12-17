@@ -392,3 +392,10 @@ A read-only audit extracted the participant label by removing only the final sig
 - No unresolved or genuinely ambiguous participant labels remained in this snapshot after applying the existing player-merge relationship.
 
 This is a coverage observation for the persisted staging sample, not approval of any market mapping. The ingestion path must still use explicit alias/provider identity and merge-root resolution; it must not select a player from fuzzy text similarity. No alias rows, player records, or source data were changed.
+
+
+## 17. Migration constraint review — 2026-12-17
+
+Static review found a PostgreSQL CHECK-constraint edge case in the canonical-market migration: a CHECK expression evaluating to NULL is accepted, so the former `period_type = 'set' AND period_number BETWEEN 1 AND 5` branch did not explicitly reject a NULL period number. Updated the constraint to require `period_number IS NOT NULL` for set periods, while retaining the 1–5 range and requiring NULL for non-set periods.
+
+This is a draft migration-only correction in this PR. It has not been applied to staging or production. A database execution/rollback test is still required before migration approval.
