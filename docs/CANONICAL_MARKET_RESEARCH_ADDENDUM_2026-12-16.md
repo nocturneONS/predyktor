@@ -513,3 +513,10 @@ Canonicalization consequence:
 - Keep match-level and set-level player totals separate; a set-specific market must carry the set period.
 
 No aliases were approved and no provider rows were modified.
+
+
+## 23. Existing canonical-markets CHECK constraint hardening — 2026-12-17
+
+The isolated staging schema already contains `canonical_markets_check`, whose set-period branch uses `period_number >= 1 AND period_number <= 5` without an explicit `period_number IS NOT NULL`. In PostgreSQL, a CHECK expression evaluating to NULL does not reject the row. Therefore a `period_type='set'` row with a NULL period number could pass that legacy constraint.
+
+The migration now adds a separate, table-scoped, idempotency-guarded `canonical_markets_period_number_ck` constraint that explicitly requires `period_number IS NOT NULL` for set periods and requires NULL for non-set periods. This is additive and leaves the legacy constraint in place. It has not been executed; migration and negative tests remain pending.
