@@ -24,18 +24,12 @@ BEGIN
   END IF;
 
   v_provider := CASE v_actor_role
-    WHEN 'predyktor_sts_ingest' THEN 'sts'
-    WHEN 'predyktor_sts_ingest_login_stg' THEN 'sts'
-    WHEN 'predyktor_betfan_ingest' THEN 'betfan'
-    WHEN 'predyktor_betfan_ingest_login_stg' THEN 'betfan'
-    WHEN 'predyktor_efortuna_ingest' THEN 'efortuna'
-    WHEN 'predyktor_efortuna_ingest_login_stg' THEN 'efortuna'
-    WHEN 'predyktor_lvbet_ingest' THEN 'lvbet'
-    WHEN 'predyktor_lvbet_ingest_login_stg' THEN 'lvbet'
-    WHEN 'predyktor_superbet_ingest' THEN 'superbet'
-    WHEN 'predyktor_superbet_ingest_login_stg' THEN 'superbet'
-    WHEN 'predyktor_betclic_ingest' THEN 'betclic'
-    WHEN 'predyktor_betclic_ingest_login_stg' THEN 'betclic'
+    WHEN 'predyktor_sts_ingest' THEN 'sts' WHEN 'predyktor_sts_ingest_login_stg' THEN 'sts' WHEN 'predyktor_sts_ingest_login_prod' THEN 'sts'
+    WHEN 'predyktor_betfan_ingest' THEN 'betfan' WHEN 'predyktor_betfan_ingest_login_stg' THEN 'betfan' WHEN 'predyktor_betfan_ingest_login_prod' THEN 'betfan'
+    WHEN 'predyktor_efortuna_ingest' THEN 'efortuna' WHEN 'predyktor_efortuna_ingest_login_stg' THEN 'efortuna' WHEN 'predyktor_efortuna_ingest_login_prod' THEN 'efortuna'
+    WHEN 'predyktor_lvbet_ingest' THEN 'lvbet' WHEN 'predyktor_lvbet_ingest_login_stg' THEN 'lvbet' WHEN 'predyktor_lvbet_ingest_login_prod' THEN 'lvbet'
+    WHEN 'predyktor_superbet_ingest' THEN 'superbet' WHEN 'predyktor_superbet_ingest_login_stg' THEN 'superbet' WHEN 'predyktor_superbet_ingest_login_prod' THEN 'superbet'
+    WHEN 'predyktor_betclic_ingest' THEN 'betclic' WHEN 'predyktor_betclic_ingest_login_stg' THEN 'betclic' WHEN 'predyktor_betclic_ingest_login_prod' THEN 'betclic'
     ELSE NULL
   END;
 
