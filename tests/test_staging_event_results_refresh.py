@@ -43,7 +43,8 @@ class StagingEventResultsRefreshTests(unittest.TestCase):
 
         report = refresh_event_results.refresh_event_results(conn, lookback_days=7)
 
-        self.assertEqual(report["status"], "partial")
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["status_reason"], "one_or_more_official_archive_sources_failed")
         attach_mock.assert_called_once_with(conn, results_mock.return_value)
         self.assertEqual(report["event_status"]["results_attached"], 1)
 
