@@ -1021,7 +1021,7 @@ export default {
 
       if (url.pathname === "/admin/event-results-review" && request.method === "GET") {
         const status = url.searchParams.get("status") ?? "pending";
-        if (!["pending", "resolved", "rejected", "deferred", "all"].includes(status)) {
+        if (!["pending", "resolved", "rejected", "deferred", "unresolved", "all"].includes(status)) {
           return errorResponse(request, env, 400, "invalid_status", "Invalid result review status");
         }
         const requestedDate = url.searchParams.get("date");
@@ -1038,6 +1038,8 @@ export default {
                  e.competition_label,
                  e.status AS event_status,
                  e.metadata->'result_review' AS review,
+                 e.metadata->'result' AS result,
+                 (COALESCE(e.metadata->'result'->>'source_match_id','')<>'') AS has_result,
                  pa.display_name AS player_a,
                  pb.display_name AS player_b,
                  CASE
@@ -1053,15 +1055,26 @@ export default {
                   OR (e.scheduled_at AT TIME ZONE 'Europe/Warsaw')::date = ${matchDate}::date
                 )
             AND (
-              COALESCE(e.metadata->'result'->>'source_match_id','')=''
-              OR (${status}='resolved' AND e.metadata->'result_review'->>'status'='resolved')
-            )
-            AND (
               ${status}='all'
-              OR COALESCE(e.metadata->'result_review'->>'status','pending')=${status}
+              OR (
+                ${status}='unresolved'
+                AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
+              )
+              OR (
+                ${status}='resolved'
+                AND (
+                  COALESCE(e.metadata->'result'->>'source_match_id','')<>''
+                  OR e.metadata->'result_review'->>'status'='resolved'
+                )
+              )
+              OR (
+                ${status} IN ('pending','deferred','rejected')
+                AND COALESCE(e.metadata->'result'->>'source_match_id','')=''
+                AND COALESCE(e.metadata->'result_review'->>'status','pending')=${status}
+              )
             )
           ORDER BY e.scheduled_at,e.id
-          LIMIT 300
+          LIMIT 500
         `;
         const summaryRows = await sql`
           SELECT
