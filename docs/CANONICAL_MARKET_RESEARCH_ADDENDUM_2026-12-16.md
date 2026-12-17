@@ -585,3 +585,15 @@ Important implementation rule:
 - A signed line is part of the selection contract, not merely a display attribute. Opposite signs on the two participant outcomes are distinct selections.
 
 This evidence establishes payload consistency only; it does not prove settlement equivalence between providers. No aliases were approved and no source rows were modified.
+
+
+## 28. Migration staging preflight and idempotency cleanup — 2026-12-17
+
+Read-only preflight against isolated staging confirms:
+- All four source tables targeted by the migration currently have zero non-NULL canonical references (20,062 tennis markets; 47,834 tennis outcomes; 1,433 Betfan catalogue markets; 2,866 Betfan catalogue outcomes). Adding the new foreign keys will not encounter existing dangling canonical references in this snapshot.
+- The latest staging schema already has market-level canonical columns, but the outcome-level subject/line columns are not yet present; the migration is expected to add those columns.
+- Existing canonical dictionary inventory remains empty for canonical markets and market aliases remain pending (see section 24).
+
+Static migration cleanup:
+- Removed the duplicate anonymous period CHECK from the `CREATE TABLE` body. The migration now creates the single named, table-scoped period constraint in its idempotent DO block. This avoids installing two equivalent constraints on a fresh database while still hardening a table created by the earlier draft.
+- The full migration has not been executed. Neon currently exposes ten branches in the project and temporary migration preparation previously failed at the project branch limit. No existing branch was repurposed or deleted to make room.
