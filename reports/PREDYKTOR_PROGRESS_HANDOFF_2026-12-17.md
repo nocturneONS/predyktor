@@ -310,3 +310,38 @@ Latest CI at this head:
 - Cloudflare Workers CI: PASS — run 50161265021 (TypeScript validation, Worker unit tests, isolated Wrangler config validation and workflow YAML validation).
 
 This permission audit and the added grants are still in the unmerged draft PR. No grants were applied to Neon by this chat session.
+
+
+
+## 12. Fail-closed runtime alias resolver — 2026-12-17
+
+PR #256 now also contains:
+- `workers/shared/canonical-market-resolver.ts`
+- `workers/shared/canonical-market-resolver.test.ts`
+
+Resolver guarantees:
+- Market lookup is scoped by provider and exact source type/code/name identity plus exact contract-defining specifier signature.
+- Selection lookup is scoped by provider and source market type, then exact source selection ID or normalized label.
+- Latest mapping version wins for each exact source alias identity; an older approved version cannot override a newer pending/rejected/deprecated review.
+- Both alias status and canonical dictionary definition status must be `approved`.
+- If a type/code group contains pending or rejected latest aliases, resolution fails closed unless an exact normalized source name selects a single approved alias.
+- Multiple canonical IDs return `ambiguous`; no first-row choice, fuzzy matching or automatic approval is used.
+- Market line and outcome selection/participant/signed-line remain separate dimensions; the resolver only identifies canonical IDs.
+
+A read-only execution of the resolver's aggregate SQL against isolated staging `br-green-river-bhcbm40k` passed:
+- Betclic `total_games` sample: one matching alias row, one unresolved/pending, zero approved canonical IDs — expected `unmapped`.
+- Betclic selection sample: zero matching selection aliases — expected `unmapped`.
+No staging writes were made.
+
+### Final CI for PR #256
+Head: `b035b550a9a69d75bba129be3f243f34384271a9`.
+All five validation workflows passed:
+- Database migration CI: 50162008803.
+- Cloudflare Workers CI: 50162008774.
+- Strategy pick rules tests: 50162008785.
+- Official settlement unit tests: 50162008776.
+- User API/admin staging validation and Worker dry-run: 50162008967. The deploy job was skipped.
+
+PR #256 remains DRAFT / OPEN, unmerged and undeployed. It currently has schema migration + resolver foundation, but it does not yet wire the resolver into six provider sync paths, and no market alias has been approved. Next implementation stage should be the controlled alias review/approval workflow and then batched provider-sync integration; do not activate comparisons until approved aliases and selection/settlement mappings are verified.
+
+No database migration, privilege grant, Worker deploy, or alias approval was performed against Neon during this work.
