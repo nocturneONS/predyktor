@@ -23,7 +23,8 @@ GRANT SELECT ON public.tennis_events, public.tennis_players, public.tennis_event
 
 GRANT SELECT, INSERT, UPDATE ON public.tennis_event_markets, public.tennis_event_outcomes, public.tennis_event_odds_first_update, public.admin_event_match_reviews TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest;
 
-GRANT INSERT ON public.tennis_event_odds_history, public.admin_event_match_review_history TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest;
+GRANT SELECT, INSERT ON public.tennis_event_odds_history TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest;
+GRANT INSERT ON public.admin_event_match_review_history TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest;
 
 GRANT SELECT, INSERT, DELETE ON public.tennis_player_aliases TO predyktor_sts_ingest, predyktor_efortuna_ingest;
 
@@ -160,6 +161,14 @@ CREATE POLICY provider_first_odds_update_own ON public.tennis_event_odds_first_u
 
 DROP POLICY IF EXISTS provider_odds_history_insert_own ON public.tennis_event_odds_history;
 DROP POLICY IF EXISTS provider_odds_history_read_own ON public.tennis_event_odds_history;
+DROP POLICY IF EXISTS provider_odds_history_read_own ON public.tennis_event_odds_history;
+CREATE POLICY provider_odds_history_read_own ON public.tennis_event_odds_history FOR SELECT TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest  USING (EXISTS (SELECT 1 FROM public.tennis_event_outcomes o JOIN public.tennis_event_markets m ON m.id=o.market_id JOIN public.tennis_event_provider_ids ep ON ep.id=m.event_provider_id WHERE o.id=outcome_id AND ep.provider=CASE current_user WHEN 'predyktor_sts_ingest' THEN 'sts'
+    WHEN 'predyktor_sts_ingest_login_stg' THEN 'sts' WHEN 'predyktor_betfan_ingest' THEN 'betfan'
+    WHEN 'predyktor_betfan_ingest_login_stg' THEN 'betfan' WHEN 'predyktor_efortuna_ingest' THEN 'efortuna'
+    WHEN 'predyktor_efortuna_ingest_login_stg' THEN 'efortuna' WHEN 'predyktor_lvbet_ingest' THEN 'lvbet'
+    WHEN 'predyktor_lvbet_ingest_login_stg' THEN 'lvbet' WHEN 'predyktor_superbet_ingest' THEN 'superbet'
+    WHEN 'predyktor_superbet_ingest_login_stg' THEN 'superbet' WHEN 'predyktor_betclic_ingest' THEN 'betclic'
+    WHEN 'predyktor_betclic_ingest_login_stg' THEN 'betclic' ELSE NULL END));
 CREATE POLICY provider_odds_history_insert_own ON public.tennis_event_odds_history FOR INSERT TO predyktor_sts_ingest, predyktor_betfan_ingest, predyktor_efortuna_ingest, predyktor_lvbet_ingest, predyktor_superbet_ingest, predyktor_betclic_ingest  WITH CHECK (EXISTS (SELECT 1 FROM public.tennis_event_outcomes o JOIN public.tennis_event_markets m ON m.id=o.market_id JOIN public.tennis_event_provider_ids ep ON ep.id=m.event_provider_id WHERE o.id=outcome_id AND ep.provider=CASE current_user WHEN 'predyktor_sts_ingest' THEN 'sts'
     WHEN 'predyktor_sts_ingest_login_stg' THEN 'sts' WHEN 'predyktor_betfan_ingest' THEN 'betfan'
     WHEN 'predyktor_betfan_ingest_login_stg' THEN 'betfan' WHEN 'predyktor_efortuna_ingest' THEN 'efortuna'
