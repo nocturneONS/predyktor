@@ -32,7 +32,7 @@ The initial retry checked 14 events and attached none because the matcher requir
 - A separate archive row for Kicker Nicolas vs Gomez Federico Agustin (2026-12-06) remains rejected: provider `ATP` reports winner B while `sets_a=2, sets_b=0` and score `7-5 7-5` indicate player A won. No result was attached for this contradictory row.
 - TNS was logged as skipped; TDI/WTA archive collection completed with `errors=[]`.
 
-The refresh command does not settle predictions or coupons; this remains a separate verification step.
+The refresh command itself does not settle predictions or coupons. A separate staging settlement pass was subsequently run; its final prediction and coupon counts are recorded in the follow-up audit below.
 
 ## Code change
 
