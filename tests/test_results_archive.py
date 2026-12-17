@@ -278,6 +278,30 @@ class ResultsArchiveTests(unittest.TestCase):
         }
         self.assertEqual(len(find_match_candidates(prediction, [official])), 1)
 
+    def test_exact_player_pair_matches_within_three_day_postponement_window(self):
+        from datetime import datetime, timezone
+        from src.settlement import find_match_candidates
+
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 6, 16, 30, tzinfo=timezone.utc),
+            "player_a": "Fermin Tenti",
+            "player_b": "Tsz Fu Wong",
+            "tourney_name": "Rio de Janeiro Challenger",
+        }
+        postponed = {
+            "tour": "CHALLENGER", "match_date": date(2026, 12, 9),
+            "player_a": "Fermin Tenti", "player_b": "Wong Tsz Fu",
+            "winner_side": "A", "result_type": "regular", "source": "TNS",
+            "source_match_id": "TNS:fermin-wong-postponed",
+        }
+        wrong_pair = {**postponed, "match_date": date(2026, 12, 6),
+                      "player_b": "Another Player"}
+        outside_window = {**postponed, "match_date": date(2026, 12, 10)}
+
+        self.assertEqual(find_match_candidates(prediction, [postponed]), [postponed])
+        self.assertEqual(find_match_candidates(prediction, [wrong_pair]), [])
+        self.assertEqual(find_match_candidates(prediction, [outside_window]), [])
+
     def test_adjacent_day_tns_candidates_remain_ambiguous_and_fail_closed(self):
         from datetime import datetime, timezone
         from src.settlement import find_match_candidates
