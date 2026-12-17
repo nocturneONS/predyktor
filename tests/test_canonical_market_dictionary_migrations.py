@@ -98,6 +98,21 @@ def create_source_tables(conn: psycopg.Connection) -> None:
           approved_selection boolean NOT NULL DEFAULT false
         );
     """)
+    conn.execute("""
+      DO $roles$
+      DECLARE role_name text;
+      BEGIN
+        FOREACH role_name IN ARRAY ARRAY[
+          'predyktor_sts_ingest','predyktor_betfan_ingest',
+          'predyktor_efortuna_ingest','predyktor_lvbet_ingest',
+          'predyktor_superbet_ingest','predyktor_betclic_ingest'
+        ] LOOP
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=role_name) THEN
+            EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
+          END IF;
+        END LOOP;
+      END $roles$;
+    """)
 
 
 def create_legacy_staging_shape(conn: psycopg.Connection) -> None:
@@ -276,6 +291,26 @@ def assert_reconciled(conn: psycopg.Connection) -> None:
     """).fetchone()[0]
     if not index_exists:
         raise AssertionError("Missing unique provider-selection identity index")
+
+    provider_roles = (
+        "predyktor_sts_ingest", "predyktor_betfan_ingest",
+        "predyktor_efortuna_ingest", "predyktor_lvbet_ingest",
+        "predyktor_superbet_ingest", "predyktor_betclic_ingest",
+    )
+    for role_name in provider_roles:
+        privileges = conn.execute("""
+          SELECT
+            has_table_privilege(%s, 'public.canonical_markets', 'SELECT'),
+            has_table_privilege(%s, 'public.canonical_markets', 'INSERT'),
+            has_table_privilege(%s, 'public.canonical_markets', 'UPDATE'),
+            has_table_privilege(%s, 'public.canonical_markets', 'DELETE'),
+            has_table_privilege(%s, 'public.provider_market_aliases', 'SELECT'),
+            has_table_privilege(%s, 'public.provider_market_aliases', 'INSERT'),
+            has_table_privilege(%s, 'public.provider_market_aliases', 'UPDATE'),
+            has_table_privilege(%s, 'public.provider_market_aliases', 'DELETE')
+        """, (role_name,) * 8).fetchone()
+        if privileges != (True, False, False, False, True, False, False, False):
+            raise AssertionError(f"Provider role {role_name} must have SELECT-only dictionary access: {privileges}")
 
     constraints = {
         row[0] for row in conn.execute("""
