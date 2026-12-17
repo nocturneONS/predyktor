@@ -1,3 +1,4 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
 import {
   discoverMatches, fetchMatchMarkets, type BetclicEnv,
@@ -15,6 +16,8 @@ import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 
 interface Env extends BetclicEnv {
   HYPERDRIVE?: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   PROVIDER_MODE?: string;
   WRITE_ENABLED?: string;
   BETCLIC_DIAGNOSTICS?: string;
@@ -262,7 +265,7 @@ export default {
 
       const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
       try {
-        await client.connect();
+        await connectProviderDatabase(client, env, "predyktor_betclic_ingest");
         const discovered = await discoverMatches(env, 168);
         const fixtures = eventIds.map(id => discovered.matches.find(fixture => fixture.id === id)).filter((fixture): fixture is BetclicMatch => Boolean(fixture));
         if (fixtures.length !== eventIds.length) {
