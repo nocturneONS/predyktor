@@ -127,9 +127,9 @@ Brak wpisu w tabelach nie oznacza, że bukmacher nie oferuje rynku. Obecne tabel
 | Bukmacher | Rodziny niepotwierdzone kodem w aktualnym staging |
 |---|---|
 | eFortuna | osobny O/U dla sumy setów nie wystąpił w próbce; dokładna liczba setów jest dostępna |
-| STS | exact score decoded; `282` confirmed as parity and excluded; confirm participant-side mapping for `265` |
+| STS | exact score decoded; `282` confirmed as parity and excluded; public sign semantics confirmed, raw outcome-ID to event-side mapping for `265` still pending |
 | Superbet | wszystkie pięć rodzin potwierdzone; osobny zakład „zostanie rozegrany 3. set” pozostaje poza mapowaniem |
-| LVBet | klasa źródłowa handicapu setowego nadal nieustalona mimo potwierdzenia rynku w live preview |
+| LVBet | source class `3322` confirmed; signed-line orientation still requires participant-name resolution against the canonical event |
 
 Dla tych braków trzeba przejrzeć provider-specific Worker i/lub wykonać kontrolowany odczyt surowej oferty. Nie wolno dopisywać kodów na podstawie samych nazw w dokumentacji bukmachera.
 
