@@ -1,0 +1,92 @@
+name: Refresh isolated staging event results
+
+# Trigger a controlled staging-only refresh after credentials and enable flag are configured.
+on:
+  push:
+    branches:
+      - fix/staging-official-results-refresh
+    paths:
+      - ".github/workflows/refresh-staging-event-results.yml"
+      - "scripts/refresh_event_results.py"
+      - "scripts/archive_atp_results_tdi.py"
+      - "scripts/archive_atp_results_tns.py"
+      - "scripts/archive_wta_results_api.py"
+      - "src/pipeline.py"
+      - "src/results_archive.py"
+      - "src/settlement.py"
+      - "data/archives/**"
+  workflow_dispatch:
+    inputs:
+      lookback_days:
+        description: "Days to backfill for pending staging matches (1-30)"
+        required: true
+        default: "14"
+        type: string
+      confirm_staging_refresh:
+        description: "Explicitly authorize writes to the isolated staging database"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: predyktor-staging-event-results
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm_staging_refresh == true && github.ref == 'refs/heads/fix/staging-official-results-refresh' && vars.STAGING_RESULTS_REFRESH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEON_DATABASE_URL: ${{ secrets.STAGING_NEON_DATABASE_URL }}
+      STAGING_NEON_EXPECTED_BRANCH_ID: ${{ vars.STAGING_NEON_EXPECTED_BRANCH_ID }}
+    steps:
+      - name: Checkout staging-only work branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Verify isolated staging database secret
+        run: |
+          set -euo pipefail
+          test -n "$NEON_DATABASE_URL" || {
+            echo "::error::Missing STAGING_NEON_DATABASE_URL repository secret. Use only the isolated staging Neon branch URL."
+            exit 1
+          }
+      - name: Refresh annual ATP/WTA archives and attach results to staging events
+        id: refresh_results
+        run: |
+          set -euo pipefail
+          DAYS="${{ inputs.lookback_days || '14' }}"
+          python scripts/refresh_event_results.py --lookback-days "$DAYS"
+      - name: Commit refreshed annual archives to this work branch
+        if: always() && steps.refresh_results.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain -- data/archives)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/archives
+            git commit -m "Refresh annual official results archives"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "Annual official result archives unchanged."
+          fi
+      - name: Enforce complete refresh result
+        if: always() && steps.refresh_results.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.refresh_results.outcome }}" != "success" ]; then
+            echo "::error::Results refresh was incomplete. Any successfully collected archive rows were preserved, but this workflow must remain failed."
+            exit 1
+          fi

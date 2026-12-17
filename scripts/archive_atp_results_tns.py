@@ -12,6 +12,7 @@ import json
 import logging
 import sys
 import re
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -47,29 +48,52 @@ FINAL_STATUSES = {"finished", "complete", "completed", "final", "retired", "walk
                   "cancelled", "canceled", "abandoned", "not_played"}
 
 
-def _fetch_json(url: str) -> dict:
+def _fetch_json(url: str, *, max_attempts: int = 3, backoff_seconds: float = 1.0) -> dict:
+    """Fetch one TNS page, retrying transient transport and server failures only."""
     request = Request(url, headers={
         "User-Agent": "PREDYKTOR-results-archive/1.0 (+https://nocturneons.github.io/predyktor-www/)",
         "Accept": "application/json",
         "Referer": "https://gettennisscore.com/",
     })
-    try:
-        with urlopen(request, timeout=25) as response:
-            if getattr(response, "status", 200) != 200:
-                raise RuntimeError(f"TNS HTTP {response.status}: {url}")
-            payload = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        if exc.code == 404:
-            # TNS returns 404 when a circuit/date has no results page. This is
-            # not a reason to skip the other circuit (ATP vs Challenger).
-            raise TNSNotFoundError(f"TNS has no results page for {url}") from exc
-        raise RuntimeError(f"TNS results request failed for {url}: {exc}") from exc
-    except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"TNS results request failed for {url}: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise RuntimeError(f"Unexpected TNS payload type for {url}")
-    return payload
-
+    last_error = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with urlopen(request, timeout=25) as response:
+                status = int(getattr(response, "status", 200))
+                if status != 200:
+                    if status in {429, 500, 502, 503, 504}:
+                        raise RuntimeError(f"Transient TNS HTTP {status}: {url}")
+                    raise RuntimeError(f"TNS HTTP {status}: {url}")
+                payload = json.loads(response.read().decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise RuntimeError(f"Unexpected TNS payload type for {url}")
+            return payload
+        except HTTPError as exc:
+            if exc.code == 404:
+                raise TNSNotFoundError(f"TNS has no results page for {url}") from exc
+            if exc.code not in {429, 500, 502, 503, 504}:
+                raise RuntimeError(f"TNS results request failed for {url}: {exc}") from exc
+            last_error = exc
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            try:
+                delay = min(30.0, max(0.0, float(retry_after))) if retry_after else backoff_seconds * (2 ** (attempt - 1))
+            except (TypeError, ValueError):
+                delay = backoff_seconds * (2 ** (attempt - 1))
+        except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            last_error = exc
+            delay = backoff_seconds * (2 ** (attempt - 1))
+        except RuntimeError as exc:
+            if not str(exc).startswith("Transient TNS HTTP "):
+                raise
+            last_error = exc
+            delay = backoff_seconds * (2 ** (attempt - 1))
+        if attempt < max_attempts:
+            LOG.warning("Transient TNS failure (attempt %d/%d); retrying in %.1fs: %s",
+                        attempt, max_attempts, delay, last_error)
+            time.sleep(delay)
+    raise RuntimeError(
+        f"TNS results request failed after {max_attempts} attempts for {url}: {last_error}"
+    ) from last_error
 
 def fetch_tns_matches(target: date, circuit: str) -> list[dict]:
     """Read every page for one circuit; page objects contain complete match summaries."""

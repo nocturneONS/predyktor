@@ -5,9 +5,11 @@ on:
     branches:
       - main
       - feat/official-match-settlement
+      - fix/staging-official-results-refresh
   pull_request:
     branches:
       - main
+      - architecture-v2
   workflow_dispatch:
 
 permissions:
