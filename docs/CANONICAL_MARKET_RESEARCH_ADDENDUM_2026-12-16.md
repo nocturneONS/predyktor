@@ -520,3 +520,15 @@ No aliases were approved and no provider rows were modified.
 The isolated staging schema already contains `canonical_markets_check`, whose set-period branch uses `period_number >= 1 AND period_number <= 5` without an explicit `period_number IS NOT NULL`. In PostgreSQL, a CHECK expression evaluating to NULL does not reject the row. Therefore a `period_type='set'` row with a NULL period number could pass that legacy constraint.
 
 The migration now adds a separate, table-scoped, idempotency-guarded `canonical_markets_period_number_ck` constraint that explicitly requires `period_number IS NOT NULL` for set periods and requires NULL for non-set periods. This is additive and leaves the legacy constraint in place. It has not been executed; migration and negative tests remain pending.
+
+
+## 24. Existing canonical dictionary staging inventory — 2026-12-17
+
+Read-only counts from isolated staging:
+- `provider_market_aliases`: 1,911 rows; all 1,911 are `pending`; zero approved.
+  - Betclic 508, Betfan 1,388, eFortuna 2, LVBet 9, STS 1, Superbet 3.
+- `provider_selection_aliases`: 0 rows.
+- `canonical_markets`: 0 rows.
+- `canonical_selections`: 6 rows, all approved (the stable generic selection identities).
+
+This confirms that the current provider market inventory is only a pending review queue. There are no approved market mappings in this staging snapshot and no canonical market definitions yet. Do not treat the presence of 1,911 alias rows as evidence of normalization or cross-provider equivalence. The new research sections enrich evidence only; they do not approve any of those rows.
