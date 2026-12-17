@@ -22,7 +22,7 @@
 3. Run 50129645463 passed TypeScript, all tests (287 passed, 2 skipped), six Wrangler dry-runs, secret provisioning, and deployment of all six staging Workers. The STS HTTP sync then failed because the `capture_first_tennis_odds_update()` trigger reads `tennis_event_odds_history` while provider roles had INSERT but no SELECT. Each STS event is wrapped in a transaction, and the error path rolls it back.
 4. Added the minimum required SELECT grant and a provider-scoped SELECT RLS policy for odds history to the migration. Applied those two changes to the isolated staging branch. Read tests as all six dedicated logins show access only to rows for their own provider (STS 1,453; Betfan 37,444; eFortuna 2,425; LVBet 6,037; Superbet 8,929; Betclic 33,468). Run 50130640217 passed validation and deployed all six workers. STS, Betfan, eFortuna, LVBet, and Superbet health/discovery/controlled sync passed. Betclic reached its sync but the chosen event inserted outcomes and history in one SQL statement; RLS correctly could not see the just-inserted outcomes while evaluating the history insert. The Betclic code now writes outcomes first and provider-scoped history in a second statement within the same event transaction. Run 50131566882 passed validation/deployment and the five existing-provider syncs. Betclic reached its sync, wrote the outcomes statement, then RLS denied the first-update/history writes because the inserted outcomes were not visible to same-statement policy checks. The transaction rolled back. Betclic now performs the outcomes upsert first, then inserts first-update and history rows in later statements in the same event transaction. A new marked run will repeat validation and the six-provider runtime smoke.
 
-**Current state:** SQL isolation and dedicated Hyperdrive provisioning are verified. Final HTTP/runtime verification for all six staging workers is pending the next marked workflow run. Do not mark P0-B done until that run passes and the expected database writes are confirmed.
+**Current state:** P0-B staging cutover and runtime verification are complete. GitHub Actions run 50133539515 passed typecheck, unit tests (287 passed, 2 skipped), six Wrangler dry-runs, six staging deployments, health/discovery/preview checks, and controlled provider writes. Post-run SQL confirmed fresh market updates and odds-history writes for every provider (see final evidence below). No production resources were changed.
 
 ## Runtime run safeguards
 
@@ -39,3 +39,27 @@
 
 
 **Data verification follow-up:** Run 50132489707 passed HTTP smoke for all six workers. A post-run SQL check confirmed new staging writes for STS, eFortuna, LVBet, Superbet, and Betclic, but no recent Betfan rows or provider-event mapping. The old smoke check accepted a 200 response even when Betfan's nested `shared_persistence.events_saved` was zero (the first discovered fixture had no canonical match). Updated the smoke test to try up to ten discovered Betfan references one at a time and require at least one persisted event. P0-B remains open until the stricter test passes and Betfan persistence is verified.
+
+
+## Final P0-B evidence — 2026-12-17
+
+GitHub Actions run [50133539515](https://github.com/nocturneONS/predyktor/actions/runs/50133539515) completed successfully:
+- TypeScript validation and all repository unit tests passed (287 passed, 2 skipped).
+- Six staging Wrangler configurations passed dry-run.
+- Six dedicated ephemeral sync tokens were provisioned and six staging Worker deployments succeeded.
+- Authenticated health and discovery passed for all six providers; applicable preview routes passed; controlled sync succeeded for STS, Betfan, eFortuna, LVBet, Superbet, and Betclic.
+- The smoke test now requires Betfan's nested persistence result to report at least one saved event; it tries up to ten candidate event references one at a time, preventing a 200 response with zero writes from being treated as success.
+- Post-run SQL on the isolated Neon staging branch showed fresh provider-owned market updates and odds history in the last 30 minutes:
+
+| Provider | Markets updated | Odds-history rows |
+|---|---:|---:|
+| STS | 14 | 4 |
+| Betfan | 121 | 47 |
+| eFortuna | 21 | 6 |
+| LVBet | 33 | 12 |
+| Superbet | 72 | 19 |
+| Betclic | 125 | 59 |
+
+Earlier failed attempts were safely rolled back per event transaction. Their diagnoses and fixes remain documented above. Six login-role checks confirmed each login has USAGE only on its own provider role, and SQL visibility checks showed no cross-provider rows. Hyperdrive connection pooling is handled through inherited membership verification without session-level `SET ROLE`.
+
+P0-B is complete for staging. Production roles, grants, RLS, Workers, Hyperdrive and secrets remain unchanged. Production rollout remains a separately reviewed operation.
