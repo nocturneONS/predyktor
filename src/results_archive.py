@@ -357,10 +357,7 @@ def mark_finished_events_from_archive(conn, official_results: list[dict]) -> dic
             JOIN public.tennis_players pb ON pb.id=e.player_b_id
             WHERE e.scheduled_at >= now() - interval '30 days'
               AND e.scheduled_at <= now()
-              AND (
-                lower(COALESCE(e.status,'')) NOT IN ('finished','completed','cancelled')
-                OR COALESCE(e.metadata->'result'->>'source_match_id','')=''
-              )
+              AND COALESCE(e.metadata->'result','null'::jsonb) = 'null'::jsonb
             ORDER BY e.scheduled_at
             """
         )
@@ -404,7 +401,7 @@ def mark_finished_events_from_archive(conn, official_results: list[dict]) -> dic
             cur.execute(
                 """
                 UPDATE public.tennis_events
-                SET status='finished',
+                SET status=CASE WHEN %s = 'cancelled' THEN 'cancelled' ELSE 'finished' END,
                     metadata=jsonb_set(
                       jsonb_set(COALESCE(metadata,'{}'::jsonb),'{result}',%s::jsonb,true),
                       '{result_review}',
@@ -419,9 +416,9 @@ def mark_finished_events_from_archive(conn, official_results: list[dict]) -> dic
                     ),
                     updated_at=now()
                 WHERE id=%s
-                  AND COALESCE(metadata->'result'->>'source_match_id','')=''
+                  AND COALESCE(metadata->'result','null'::jsonb) = 'null'::jsonb
                 """,
-                (json.dumps(payload, ensure_ascii=False), event["id"]),
+                (result_type, json.dumps(payload, ensure_ascii=False), event["id"]),
             )
             if cur.rowcount:
                 attached += 1
