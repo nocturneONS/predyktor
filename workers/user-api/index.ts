@@ -40,23 +40,25 @@ interface UserProfile {
 const MAX_BODY_BYTES = 48 * 1024;
 const stagingIdentityChecks = new Map<string, Promise<void>>();
 
-async function verifyStagingDatabaseConnection(databaseUrl: string, expectedBranchId: string, expectedEndpointId: string, purpose: string): Promise<void> {
+async function verifyStagingDatabaseConnection(databaseUrl: string, expectedEndpointId: string, purpose: string): Promise<void> {
   const cached = stagingIdentityChecks.get(databaseUrl);
   if (cached) return cached;
   const check = (async () => {
+    assertStagingDatabaseEndpoint(databaseUrl, expectedEndpointId);
     const sql = neon(databaseUrl);
     const rows = await sql`
-      SELECT current_setting('neon.branch_id', true) AS branch_id,
-             session_user AS session_user, current_user AS current_user,
+      SELECT session_user AS session_user, current_user AS current_user,
              sr.rolsuper AS session_is_superuser,
              sr.rolbypassrls AS session_bypassrls,
              cr.rolsuper AS current_is_superuser,
-             cr.rolbypassrls AS current_bypassrls
+             cr.rolbypassrls AS current_bypassrls,
+             pg_has_role(session_user, 'neon_superuser', 'MEMBER') AS session_is_neon_superuser,
+             pg_has_role(current_user, 'neon_superuser', 'MEMBER') AS current_is_neon_superuser
       FROM pg_roles AS sr
       JOIN pg_roles AS cr ON cr.rolname = current_user
       WHERE sr.rolname = session_user
     ` as StagingDatabaseIdentity[];
-    const identity = { ...rows[0], branch_id: expectedBranchId };\n    assertStagingDatabaseIdentity(identity, expectedBranchId, purpose);
+    assertStagingDatabaseIdentity(rows[0], purpose);
   })();
   stagingIdentityChecks.set(databaseUrl, check);
   try { await check; } catch (error) { stagingIdentityChecks.delete(databaseUrl); throw error; }
@@ -179,10 +181,12 @@ export default {
       const expectedBranchId = getExpectedStagingBranchId(env);
       if (expectedBranchId) {
         if (!env.NEON_DATABASE_URL) throw new Error("staging_user_database_missing");
-        const expectedEndpointId = env.STAGING_NEON_EXPECTED_ENDPOINT_ID;\n        if (!expectedEndpointId || !/^ep-[a-z0-9-]+$/.test(expectedEndpointId)) throw new Error("staging_expected_endpoint_missing_or_invalid");\n        await verifyStagingDatabaseConnection(env.NEON_DATABASE_URL, expectedBranchId, expectedEndpointId, "user_api");
+        const expectedEndpointId = env.STAGING_NEON_EXPECTED_ENDPOINT_ID;
+        if (!expectedEndpointId || !/^ep-[a-z0-9-]+$/.test(expectedEndpointId)) throw new Error("staging_expected_endpoint_missing_or_invalid");
+        await verifyStagingDatabaseConnection(env.NEON_DATABASE_URL, expectedEndpointId, "user_api");
         if (isAdminRoute) {
           if (!env.NEON_ADMIN_DATABASE_URL) throw new Error("staging_admin_database_missing");
-          await verifyStagingDatabaseConnection(env.NEON_ADMIN_DATABASE_URL, expectedBranchId, expectedEndpointId, "admin_api");
+          await verifyStagingDatabaseConnection(env.NEON_ADMIN_DATABASE_URL, expectedEndpointId, "admin_api");
         }
       }
     } catch {
