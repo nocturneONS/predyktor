@@ -24,7 +24,9 @@ def refresh_event_results(conn, lookback_days: int = 14) -> dict:
     settlement, cleanup, and website publication. It is safe to point only at the
     isolated staging Neon branch.
     """
-    archive = archive_recent_results(conn, lookback_days=lookback_days)
+    # The staging workflow uses the primary TDI ATP source; TNS remains available
+    # to the normal pipeline but is skipped here to avoid blocking this refresh.
+    archive = archive_recent_results(conn, lookback_days=lookback_days, include_tns_fallback=False)
     official_results = load_official_results()
     event_status = mark_finished_events_from_archive(conn, official_results)
     checked = int(event_status.get("checked") or 0)
