@@ -67,6 +67,8 @@ The provider-ingestion staging Workers do **not** use the same Neon branch as th
 
 The RLS behavior tests below were run on `br-green-river-bhcbm40k`, the staging branch used by the staging User API Worker. That branch has the role groups and provider policies, but it is **not** the branch currently used by the provider-ingestion staging Workers. The tests validate the SQL policy design on that branch only; they are not end-to-end staging provider Worker tests.
 
+A full role inventory on `br-green-river-bhcbm40k` also showed that the actual NOLOGIN roles defined in `20261216_provider_ingestion_roles.sql` (for example `predyktor_sts_ingest` and `predyktor_betfan_ingest`) are absent there. Only the corresponding `*_ingest_test` roles exist. Thus the staging policy test exercises test-only role names, not the exact production role names in the migration. The provider role-principal migration has not yet been applied to the User API staging branch.
+
 Before changing provider staging credentials or applying RLS, designate one canonical provider staging branch (or explicitly maintain separate branches), then provision the per-provider principals, grants, policies and Hyperdrive configs on the actual branch each staging Worker will use.
 
 ## Staging RLS behavior test
