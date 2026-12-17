@@ -1,9 +1,12 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
 import { syncFixtures, type BetfanSyncRow } from "./sync";
 import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
@@ -313,7 +316,7 @@ async function fetchDetails(discovered: any[]) {
 async function databaseHealth(env: Env) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_betfan_ingest");
     const result = await client.query("SELECT current_database() AS database, now() AS server_time");
     return { connected: true, ...result.rows[0] };
   } finally { await client.end(); }
@@ -322,7 +325,7 @@ async function databaseHealth(env: Env) {
 async function persistCatalog(env: Env, rows: any[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_betfan_ingest");
     const fixtures: BetfanSyncRow[] = rows.map((row) => ({
       eventId: row.eventId,
       categoryId: row.categoryId,

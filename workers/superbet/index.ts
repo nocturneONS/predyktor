@@ -1,3 +1,4 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
 import {
   normalizeFixture,
@@ -18,6 +19,8 @@ import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
@@ -198,7 +201,7 @@ async function databaseHealth(env: Env) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   let stage = "connect";
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_superbet_ingest");
     stage = "query";
     const result = await client.query("SELECT current_database() AS database, now() AS server_time");
     return { connected: true, ...result.rows[0] };
@@ -254,7 +257,7 @@ async function syncBatch(env: Env, refs: Row[]) {
 
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_superbet_ingest");
     let synced: Row[];
     try {
       synced = await syncFixtures(client, details, [20261204, 44], marketCatalogueOptionsFromEnv(env));

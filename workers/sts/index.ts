@@ -1,3 +1,4 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
 import {
   classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
@@ -9,6 +10,8 @@ import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   PROVIDER_MODE?: string;
   WRITE_ENABLED?: string;
@@ -173,7 +176,7 @@ export default {
         if (url.pathname === "/preview") return json({ provider: "sts", preview_only: true, events: preview, writes_performed: false });
         if (!details.length) return json({ provider: "sts", skipped: "no_valid_match_details", events_saved: 0, markets_saved: 0, outcomes_saved: 0 });
         const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-        await client.connect();
+        await connectProviderDatabase(client, env, "predyktor_sts_ingest");
         try {
           let results: Awaited<ReturnType<typeof syncFixtures>>;
           try {
