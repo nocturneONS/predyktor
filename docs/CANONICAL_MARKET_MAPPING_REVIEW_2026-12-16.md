@@ -78,9 +78,9 @@ Przeliczenie rzeczywistego wyniku meczu na rozliczenie linii O/U odbywa się oso
 |---|---:|---|
 | BO3 | 2 | Under 2.5 |
 | BO3 | 3 | Over 2.5 |
-| BO5 | 3 | Under 3.5, Under 4.5, Under 5.5 |
-| BO5 | 4 | Over 3.5, Under 4.5, Under 5.5 |
-| BO5 | 5 | Over 3.5, Over 4.5, Under 5.5 |
+| BO5 | 3 | Over 2.5, Under 3.5, Under 4.5, Under 5.5 |
+| BO5 | 4 | Over 2.5, Over 3.5, Under 4.5, Under 5.5 |
+| BO5 | 5 | Over 2.5, Over 3.5, Over 4.5, Under 5.5 |
 
 Nie wolno używać kursu EXACTLY_N jako kursu O/U. Macierz służy do rozliczenia wyniku i analizy, a nie do utożsamiania cen różnych kontraktów.
 
