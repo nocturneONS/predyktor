@@ -170,7 +170,7 @@ ALTER TABLE public.betfan_catalog_outcomes
   ADD COLUMN IF NOT EXISTS canonical_subject_player_id uuid,
   ADD COLUMN IF NOT EXISTS canonical_line numeric(12,4);
 
-DO $$
+DO $migration$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tennis_event_markets_canonical_market_fk') THEN
     ALTER TABLE public.tennis_event_markets
@@ -224,7 +224,7 @@ BEGIN
       CHECK (canonical_selection_id <> 'PLAYER_SET_HANDICAP'
         OR (canonical_subject_player_id IS NOT NULL AND canonical_line IS NOT NULL));
   END IF;
-END $;
+END $migration$;
 
 CREATE INDEX IF NOT EXISTS tennis_event_markets_canonical_line_idx
   ON public.tennis_event_markets (canonical_market_id, canonical_line)
