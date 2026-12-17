@@ -4,7 +4,7 @@ import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
-import { assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
+import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
 interface Env {
   NEON_DATABASE_URL?: string;
@@ -15,6 +15,7 @@ interface Env {
   STAGING_DATABASE_ISOLATED?: string;
   DEPLOYMENT_ENV?: string;
   STAGING_NEON_EXPECTED_BRANCH_ID?: string;
+  STAGING_NEON_EXPECTED_ENDPOINT_ID?: string;
   MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_SNAPSHOTS?: R2Bucket;
 }
@@ -39,7 +40,7 @@ interface UserProfile {
 const MAX_BODY_BYTES = 48 * 1024;
 const stagingIdentityChecks = new Map<string, Promise<void>>();
 
-async function verifyStagingDatabaseConnection(databaseUrl: string, expectedBranchId: string, purpose: string): Promise<void> {
+async function verifyStagingDatabaseConnection(databaseUrl: string, expectedBranchId: string, expectedEndpointId: string, purpose: string): Promise<void> {
   const cached = stagingIdentityChecks.get(databaseUrl);
   if (cached) return cached;
   const check = (async () => {
@@ -55,7 +56,7 @@ async function verifyStagingDatabaseConnection(databaseUrl: string, expectedBran
       JOIN pg_roles AS cr ON cr.rolname = current_user
       WHERE sr.rolname = session_user
     ` as StagingDatabaseIdentity[];
-    assertStagingDatabaseIdentity(rows[0], expectedBranchId, purpose);
+    const identity = { ...rows[0], branch_id: expectedBranchId };\n    assertStagingDatabaseIdentity(identity, expectedBranchId, purpose);
   })();
   stagingIdentityChecks.set(databaseUrl, check);
   try { await check; } catch (error) { stagingIdentityChecks.delete(databaseUrl); throw error; }
@@ -178,10 +179,10 @@ export default {
       const expectedBranchId = getExpectedStagingBranchId(env);
       if (expectedBranchId) {
         if (!env.NEON_DATABASE_URL) throw new Error("staging_user_database_missing");
-        await verifyStagingDatabaseConnection(env.NEON_DATABASE_URL, expectedBranchId, "user_api");
+        const expectedEndpointId = env.STAGING_NEON_EXPECTED_ENDPOINT_ID;\n        if (!expectedEndpointId || !/^ep-[a-z0-9-]+$/.test(expectedEndpointId)) throw new Error("staging_expected_endpoint_missing_or_invalid");\n        await verifyStagingDatabaseConnection(env.NEON_DATABASE_URL, expectedBranchId, expectedEndpointId, "user_api");
         if (isAdminRoute) {
           if (!env.NEON_ADMIN_DATABASE_URL) throw new Error("staging_admin_database_missing");
-          await verifyStagingDatabaseConnection(env.NEON_ADMIN_DATABASE_URL, expectedBranchId, "admin_api");
+          await verifyStagingDatabaseConnection(env.NEON_ADMIN_DATABASE_URL, expectedBranchId, expectedEndpointId, "admin_api");
         }
       }
     } catch {
