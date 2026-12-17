@@ -1259,6 +1259,15 @@ def annual_archive_path(output_dir: Path, match_day: date) -> Path:
     return Path(output_dir) / f"atp-{match_day.year}.csv"
 
 
+def archive_exit_code(candidate_links: int, parsed_rows: int, complete_skips: int, failures: int) -> int:
+    """Return non-zero when any discovered official detail page failed."""
+    if failures:
+        return 1
+    if candidate_links and not parsed_rows and not complete_skips:
+        return 3
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--date", help="Match date YYYY-MM-DD; default is yesterday in Europe/Warsaw")
@@ -1401,7 +1410,7 @@ def main() -> int:
         "enrichment": enrichment_stats,
         "output": str(output),
     }, ensure_ascii=False, indent=2))
-    return 3 if links and not rows and complete_skips == 0 else 0
+    return archive_exit_code(len(links), len(rows), complete_skips, failures)
 
 
 if __name__ == "__main__":
