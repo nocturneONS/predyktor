@@ -32,7 +32,7 @@ def settle_staging_official_predictions(conn, official_results: list[dict]) -> d
             WHERE e.scheduled_at >= now() - interval '30 days'
               AND e.scheduled_at <= now()
               AND COALESCE(e.metadata->'result'->>'source_match_id','') <> ''
-              AND upper(COALESCE(e.metadata->'result'->>'source','')) IN ('TDI','TNS','WTA','ATP')
+              AND upper(COALESCE(e.metadata->'result'->>'source','')) IN ('TDI','TNS','WTA','ATP','ATP_DRAW')
             """
         )
         rows = cur.fetchall()
