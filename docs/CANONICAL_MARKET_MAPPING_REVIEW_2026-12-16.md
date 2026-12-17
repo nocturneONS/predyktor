@@ -207,9 +207,11 @@ Odczyt wykonany bez zapisu na branchu Neon `user-api-staging-isolated-2026-12-16
 Obecna migracja dodaje `canonical_subject_player_id` i `canonical_line` do tabeli rynku (`tennis_event_markets` / `betfan_catalog_markets`). To wystarcza dla rynku, który dotyczy jednego zawodnika, np. sumy gemów zawodnika, ale **nie wystarcza dla dwustronnego handicapu setowego**: pojedynczy market ma dwie selekcje, każda dotyczy innego zawodnika i ma przeciwny signed line.
 
 Dla handicapu setowego nie należy więc wpisywać jednego `canonical_subject_player_id` ani jednego signed `canonical_line` na poziomie marketu. Zalecany model przed implementacją mapowania:
-- market: `canonical_market_id = MATCH_SET_HANDICAP`, bez market-level subject i bez market-level signed line;
+- market: `canonical_market_id = MATCH_SET_HANDICAP`; market-level `canonical_subject_player_id` pozostaje NULL, a market-level `canonical_line` może przechowywać wyłącznie wspólną dodatnią wartość bezwzględną linii (np. `1.5`), nigdy znak przypisany do zawodnika;
 - outcome: własne `canonical_subject_player_id` oraz własny signed `canonical_line` (np. zawodnik A `-1.5`, zawodnik B `+1.5`);
-- `canonical_selection_id` wskazuje typ selekcji handicapowej, a `canonical_selection_value` może zachować źródłową wartość do audytu;
+- `canonical_selection_id = PLAYER_SET_HANDICAP` wskazuje typ selekcji handicapowej; `canonical_selection_value` może dodatkowo zachować źródłową wartość do audytu;
 - dla rynków jednozawodnikowych, np. player total games, obecne market-level `canonical_subject_player_id` nadal ma sens.
+ 
+Migracja w gałęzi PR została rozszerzona o outcome-level `canonical_subject_player_id`, signed `canonical_line`, klucz selekcji `PLAYER_SET_HANDICAP`, klucze obce oraz CHECK wymagający zawodnika i signed line dla tej selekcji. Zmiana pozostaje wyłącznie w draft PR; nie została zastosowana na staging ani produkcji.
 
 To jest wymóg wynikający z dwóch różnych selekcji obecnych w jednym źródłowym rynku Betclic/Betfan, a nie tylko preferencja implementacyjna. Przed zatwierdzeniem handicapu trzeba rozszerzyć schemat outcome-level albo zdefiniować równie jednoznaczny, walidowalny kontrakt strukturalny. Do tego czasu handicap pozostaje niezatwierdzony i poza kanonicznym katalogiem.
