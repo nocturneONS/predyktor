@@ -1,5 +1,6 @@
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from scripts.archive_atp_results_tdi import (
     parse_date, parse_detail, parse_detail_diagnostic, discover_urls,
 )
@@ -399,7 +400,7 @@ class ATPArchiveEnrichmentTests(unittest.TestCase):
 
     def test_enrichment_maps_winner_loser_odds_and_mto_flags(self):
         from scripts.archive_atp_results_tdi import enrich_archive_rows
-        match_day = date(2026, 12, 9)
+        match_day = datetime.now(ZoneInfo("Europe/Warsaw")).date() - timedelta(days=1)
         rows = [{
             "match_date": match_day.isoformat(),
             "tournament": "La Paz Open",
