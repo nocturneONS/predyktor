@@ -80,7 +80,7 @@ const UPSERT_OUTCOMES_SQL = [
   "    approved_selection=EXCLUDED.approved_selection,outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,",
   "    display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()",
   "  RETURNING id,market_id,provider_outcome_id,odds",
-  "), changed AS ("
+  "), changed AS (",
   "  SELECT u.id,u.odds",
   "  FROM upserted u",
   "  JOIN existing e ON e.market_id=u.market_id AND e.provider_outcome_id=u.provider_outcome_id",
