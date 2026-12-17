@@ -508,6 +508,55 @@ class ResultsArchiveTests(unittest.TestCase):
         self.assertIn("official-1", conn.params[1][1])
         self.assertEqual(conn.commits, 1)
 
+    def test_mark_finished_does_not_attach_one_set_regular_result_to_best_of_three(self):
+        from datetime import datetime, timezone
+        from src.results_archive import mark_finished_events_from_archive
+
+        event = {
+            "id": "event-incomplete",
+            "kickoff_utc": datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc),
+            "tournament_name": "Blumenau Challenger",
+            "tourney_name": "Blumenau Challenger",
+            "competition_label": "ATP Challenger",
+            "status": "scheduled",
+            "player_a": "Lorenzo Rodriguez",
+            "player_b": "Alvaro Guillen Meza",
+            "best_of": 3,
+        }
+        class Cursor:
+            rowcount = 1
+            def __init__(self, connection):
+                self.connection = connection
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params=None):
+                self.connection.queries.append(query)
+                self.connection.params.append(params)
+            def fetchall(self): return [event]
+        class Connection:
+            def __init__(self):
+                self.queries = []
+                self.params = []
+                self.commits = 0
+            def cursor(self): return Cursor(self)
+            def commit(self): self.commits += 1
+
+        conn = Connection()
+        results = [{
+            "tour": "CHALLENGER", "match_date": date(2026, 12, 9),
+            "player_a": "L.Rodriguez", "player_b": "A.Guillen Meza",
+            "winner_side": "B", "winner_name": "A.Guillen Meza",
+            "score_raw": "4-6", "set_score_a": 0, "set_score_b": 1,
+            "result_type": "regular", "source_status": "final", "source": "TDI",
+            "source_match_id": "incomplete-one-set",
+            "tournament": "Blumenau Open de Tenis",
+        }]
+        result = mark_finished_events_from_archive(conn, results)
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["results_attached"], 0)
+        self.assertEqual(len(conn.queries), 1)  # SELECT only; no UPDATE
+        self.assertEqual(conn.commits, 1)
+
     def test_mark_finished_skips_database_when_archive_is_empty(self):
         from src.results_archive import mark_finished_events_from_archive
         class Connection:
