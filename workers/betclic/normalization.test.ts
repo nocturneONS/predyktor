@@ -101,6 +101,31 @@ describe("Betclic response normalization", () => {
     expect(markets[0].outcomes).toHaveLength(2);
   });
 
+  it("preserves player-specific signed set handicaps while grouping by absolute line", () => {
+    const markets = normalizeBetclicMarkets([{
+      marketCode: "ca_ten_rslt",
+      markets: [{
+        id: "source:set-handicap",
+        marketTypeId: "sets_handicap",
+        name: "Handicap setowy",
+        label: "Handicap setowy",
+        kind: "handicap",
+        specifiers: { requested_market_code: "ca_ten_rslt" },
+        outcomes: [
+          { id: "player-a-plus", name: "Adhithya Ganesan (+1,5)", odds: 1.67, status: "active", raw: {} },
+          { id: "player-b-minus", name: "Alan Magadan (-1.5)", odds: 1.93, status: "active", raw: {} },
+        ],
+        raw: {},
+      }],
+    }]);
+    expect(markets).toHaveLength(1);
+    expect(markets[0].marketTypeId).toBe("sets_handicap");
+    expect(markets[0].specifiers.line).toBe("1.5");
+    expect(markets[0].outcomes.map(outcome => outcome.name)).toEqual([
+      "Adhithya Ganesan (+1,5)", "Alan Magadan (-1.5)",
+    ]);
+  });
+
   it("rejects future offers beyond the seven-day horizon by default", () => {
     const now = Date.parse("2027-01-01T00:00:00Z");
     const future = { id: "far-future", name: "A - B", startDatetime: "2029-01-20T12:00:00Z", isLive: false, liveStream: null, competitionId: null, competitionName: "ATP Example", home: "A", away: "B", participants: ["A", "B"], raw: {} };
