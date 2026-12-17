@@ -13,17 +13,21 @@ export interface ProviderDbRoleEnv {
 
 export interface ProviderDatabaseClient {
   connect(): Promise<unknown>;
-  query(queryText: string): Promise<{ rows: Array<Record<string, unknown>> }>;
+  query(queryText: string, values?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }>;
   end(): Promise<void>;
 }
 
 /**
- * Connects a provider Worker and assumes its compile-time provider role.
+ * Connects a provider Worker using the privileges inherited from its single
+ * provider group membership. Hyperdrive uses transaction pooling and resets
+ * session state between queries, so provider authorization must not depend on
+ * session-level SET ROLE.
  *
  * Staging is fail-closed: DEPLOYMENT_ENV=staging requires an exact role binding
- * and verifies current_user after SET ROLE. Production remains backward
- * compatible until its dedicated credentials are provisioned; if a role
- * binding is present in any environment, it must match the compile-time role.
+ * and verifies, in one query, that current_user is the login session and that
+ * the login inherits the expected provider role. Production remains backward
+ * compatible until production credentials are provisioned; if a role binding
+ * is present in any environment, it must match the compile-time role.
  *
  * The SQL identifier is never taken from an environment variable or request.
  */
@@ -33,21 +37,25 @@ export async function connectProviderDatabase(
   expectedRole: ProviderDbRole,
 ): Promise<void> {
   const roleConfigured = env.PROVIDER_DB_ROLE;
-  const shouldAssumeRole = env.DEPLOYMENT_ENV === "staging" || Boolean(roleConfigured);
+  const shouldVerifyRole = env.DEPLOYMENT_ENV === "staging" || Boolean(roleConfigured);
 
-  if (shouldAssumeRole && roleConfigured !== expectedRole) {
+  if (shouldVerifyRole && roleConfigured !== expectedRole) {
     throw new Error("provider_database_role_configuration_mismatch");
   }
 
   await client.connect();
   try {
-    if (!shouldAssumeRole) return;
+    if (!shouldVerifyRole) return;
 
-    await client.query(`SET ROLE ${expectedRole}`);
     const identity = await client.query(
-      "SELECT session_user AS session_user, current_user AS current_user",
+      "SELECT session_user AS session_user, current_user AS current_user, pg_has_role(session_user, $1, 'USAGE') AS provider_role_granted",
+      [expectedRole],
     );
-    if (identity.rows[0]?.current_user !== expectedRole) {
+    const row = identity.rows[0];
+    if (
+      row?.current_user !== row?.session_user
+      || row?.provider_role_granted !== true
+    ) {
       throw new Error("provider_database_role_verification_failed");
     }
   } catch (error) {
