@@ -42,7 +42,24 @@ def main() -> int:
     if not 1 <= args.lookback_days <= 30:
         parser.error("--lookback-days must be between 1 and 30")
 
+    expected_branch_id = __import__("os").environ.get("STAGING_NEON_EXPECTED_BRANCH_ID", "").strip()
+    if not expected_branch_id:
+        raise RuntimeError("Missing STAGING_NEON_EXPECTED_BRANCH_ID; refusing to write without an explicit staging branch allowlist.")
+
     with connect_db() as conn:
+        # Neon exposes the actual branch ID as a PostgreSQL setting. Verify the
+        # connected database before any archive or event writes are attempted.
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT current_database() AS database_name, current_setting('neon.branch_id', true) AS branch_id"
+            )
+            target = cur.fetchone()
+        actual_branch_id = str((target or {}).get("branch_id") or "").strip()
+        database_name = str((target or {}).get("database_name") or "").strip()
+        if actual_branch_id != expected_branch_id or database_name != "neondb":
+            raise RuntimeError(
+                "Connected Neon target does not match the explicitly allowed staging branch/database; refusing all writes."
+            )
         report = refresh_event_results(conn, lookback_days=args.lookback_days)
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
     if report["status"] == "partial":
