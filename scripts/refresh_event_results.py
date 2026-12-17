@@ -26,19 +26,22 @@ def settle_staging_official_predictions(conn, official_results: list[dict]) -> d
             """
             SELECT DISTINCT e.id::text AS event_id, p.provider_match_id
             FROM public.tennis_events e
-            JOIN public.predictions p ON p.provider_match_id=e.id::text
+            LEFT JOIN public.predictions p
+              ON p.provider_match_id=e.id::text
+             AND p.status IN ('pending','unresolved')
             WHERE e.scheduled_at >= now() - interval '30 days'
               AND e.scheduled_at <= now()
               AND COALESCE(e.metadata->'result'->>'source_match_id','') <> ''
               AND upper(COALESCE(e.metadata->'result'->>'source','')) IN ('TDI','TNS','WTA','ATP')
-              AND p.status IN ('pending','unresolved')
             ORDER BY e.id
             """
         )
         rows = cur.fetchall()
 
     event_ids = sorted({str(row["event_id"]) for row in rows})
-    provider_match_ids = sorted({str(row["provider_match_id"]) for row in rows})
+    provider_match_ids = sorted({
+        str(row["provider_match_id"]) for row in rows if row.get("provider_match_id")
+    })
     if not event_ids:
         return {
             "scope_events": 0,
