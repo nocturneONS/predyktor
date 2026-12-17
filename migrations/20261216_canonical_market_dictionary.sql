@@ -172,57 +172,69 @@ ALTER TABLE public.betfan_catalog_outcomes
 
 DO $migration$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tennis_event_markets_canonical_market_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.tennis_event_markets'::regclass AND conname = 'tennis_event_markets_canonical_market_fk') THEN
     ALTER TABLE public.tennis_event_markets
       ADD CONSTRAINT tennis_event_markets_canonical_market_fk
       FOREIGN KEY (canonical_market_id) REFERENCES public.canonical_markets(canonical_market_id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'betfan_catalog_markets_canonical_market_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.betfan_catalog_markets'::regclass AND conname = 'betfan_catalog_markets_canonical_market_fk') THEN
     ALTER TABLE public.betfan_catalog_markets
       ADD CONSTRAINT betfan_catalog_markets_canonical_market_fk
       FOREIGN KEY (canonical_market_id) REFERENCES public.canonical_markets(canonical_market_id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tennis_event_markets_canonical_player_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.tennis_event_markets'::regclass AND conname = 'tennis_event_markets_canonical_player_fk') THEN
     ALTER TABLE public.tennis_event_markets
       ADD CONSTRAINT tennis_event_markets_canonical_player_fk
       FOREIGN KEY (canonical_subject_player_id) REFERENCES public.tennis_players(id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'betfan_catalog_markets_canonical_player_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.betfan_catalog_markets'::regclass AND conname = 'betfan_catalog_markets_canonical_player_fk') THEN
     ALTER TABLE public.betfan_catalog_markets
       ADD CONSTRAINT betfan_catalog_markets_canonical_player_fk
       FOREIGN KEY (canonical_subject_player_id) REFERENCES public.tennis_players(id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tennis_event_outcomes_canonical_selection_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.tennis_event_outcomes'::regclass AND conname = 'tennis_event_outcomes_canonical_selection_fk') THEN
     ALTER TABLE public.tennis_event_outcomes
       ADD CONSTRAINT tennis_event_outcomes_canonical_selection_fk
       FOREIGN KEY (canonical_selection_id) REFERENCES public.canonical_selections(canonical_selection_id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'betfan_catalog_outcomes_canonical_selection_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.betfan_catalog_outcomes'::regclass AND conname = 'betfan_catalog_outcomes_canonical_selection_fk') THEN
     ALTER TABLE public.betfan_catalog_outcomes
       ADD CONSTRAINT betfan_catalog_outcomes_canonical_selection_fk
       FOREIGN KEY (canonical_selection_id) REFERENCES public.canonical_selections(canonical_selection_id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tennis_event_outcomes_canonical_player_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.tennis_event_outcomes'::regclass AND conname = 'tennis_event_outcomes_canonical_player_fk') THEN
     ALTER TABLE public.tennis_event_outcomes
       ADD CONSTRAINT tennis_event_outcomes_canonical_player_fk
       FOREIGN KEY (canonical_subject_player_id) REFERENCES public.tennis_players(id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'betfan_catalog_outcomes_canonical_player_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.betfan_catalog_outcomes'::regclass AND conname = 'betfan_catalog_outcomes_canonical_player_fk') THEN
     ALTER TABLE public.betfan_catalog_outcomes
       ADD CONSTRAINT betfan_catalog_outcomes_canonical_player_fk
       FOREIGN KEY (canonical_subject_player_id) REFERENCES public.tennis_players(id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tennis_event_outcomes_player_handicap_value_ck') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.tennis_event_outcomes'::regclass AND conname = 'tennis_event_outcomes_player_handicap_value_ck') THEN
     ALTER TABLE public.tennis_event_outcomes
       ADD CONSTRAINT tennis_event_outcomes_player_handicap_value_ck
       CHECK (canonical_selection_id <> 'PLAYER_SET_HANDICAP'
         OR (canonical_subject_player_id IS NOT NULL AND canonical_line IS NOT NULL));
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'betfan_catalog_outcomes_player_handicap_value_ck') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.betfan_catalog_outcomes'::regclass AND conname = 'betfan_catalog_outcomes_player_handicap_value_ck') THEN
     ALTER TABLE public.betfan_catalog_outcomes
       ADD CONSTRAINT betfan_catalog_outcomes_player_handicap_value_ck
       CHECK (canonical_selection_id <> 'PLAYER_SET_HANDICAP'
         OR (canonical_subject_player_id IS NOT NULL AND canonical_line IS NOT NULL));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.tennis_event_outcomes'::regclass AND conname = 'tennis_event_outcomes_exact_score_value_ck') THEN
+    ALTER TABLE public.tennis_event_outcomes
+      ADD CONSTRAINT tennis_event_outcomes_exact_score_value_ck
+      CHECK (canonical_selection_id <> 'EXACT_SCORE'
+        OR NULLIF(BTRIM(canonical_selection_value), '') IS NOT NULL);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.betfan_catalog_outcomes'::regclass AND conname = 'betfan_catalog_outcomes_exact_score_value_ck') THEN
+    ALTER TABLE public.betfan_catalog_outcomes
+      ADD CONSTRAINT betfan_catalog_outcomes_exact_score_value_ck
+      CHECK (canonical_selection_id <> 'EXACT_SCORE'
+        OR NULLIF(BTRIM(canonical_selection_value), '') IS NOT NULL);
   END IF;
 END $migration$;
 
