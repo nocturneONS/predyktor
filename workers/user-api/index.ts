@@ -47,13 +47,13 @@ async function verifyStagingDatabaseConnection(databaseUrl: string, expectedBran
     const rows = await sql`
       SELECT current_setting('neon.branch_id', true) AS branch_id,
              session_user AS session_user, current_user AS current_user,
-             session_role.rolsuper AS session_is_superuser,
-             session_role.rolbypassrls AS session_bypassrls,
-             current_role.rolsuper AS current_is_superuser,
-             current_role.rolbypassrls AS current_bypassrls
-      FROM pg_roles AS session_role
-      JOIN pg_roles AS current_role ON current_role.rolname = current_user
-      WHERE session_role.rolname = session_user
+             sr.rolsuper AS session_is_superuser,
+             sr.rolbypassrls AS session_bypassrls,
+             cr.rolsuper AS current_is_superuser,
+             cr.rolbypassrls AS current_bypassrls
+      FROM pg_roles AS sr
+      JOIN pg_roles AS cr ON cr.rolname = current_user
+      WHERE sr.rolname = session_user
     ` as StagingDatabaseIdentity[];
     assertStagingDatabaseIdentity(rows[0], expectedBranchId, purpose);
   })();
