@@ -73,8 +73,8 @@ def settle_user_coupons(
             SELECT l.id,l.player_a,l.player_b,l.tournament_name,l.scheduled_at,
                    l.selection_side,l.odds,l.result_status,
                    CASE
-                     WHEN upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%WTA%' THEN 'WTA'
-                     WHEN upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%CHALLENGER%' THEN 'CHALLENGER'
+                     WHEN upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%%WTA%%' THEN 'WTA'
+                     WHEN upper(COALESCE(e.competition_label,'') || ' ' || COALESCE(e.tournament_name,'')) LIKE '%%CHALLENGER%%' THEN 'CHALLENGER'
                      ELSE 'ATP'
                    END AS tour
             FROM app_private.user_coupon_legs l
