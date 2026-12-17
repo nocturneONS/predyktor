@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Refresh official result archives and attach verified results to isolated staging Neon."""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+
+from src.pipeline import archive_recent_results, connect_db
+from src.results_archive import load_official_results, mark_finished_events_from_archive
+
+LOG = logging.getLogger("predyktor.staging_results")
+
+
+def refresh_event_results(conn, lookback_days: int = 14) -> dict:
+    """Refresh annual CSV archives, then attach unique official results to canonical events.
+
+    This deliberately excludes prediction generation, prediction settlement, coupon
+    settlement, cleanup, and website publication. It is safe to point only at the
+    isolated staging Neon branch.
+    """
+    archive = archive_recent_results(conn, lookback_days=lookback_days)
+    official_results = load_official_results()
+    event_status = mark_finished_events_from_archive(conn, official_results)
+    return {
+        "status": "partial" if archive.get("errors") else "succeeded",
+        "archive": archive,
+        "official_results": len(official_results),
+        "event_status": event_status,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lookback-days", type=int, default=14)
+    args = parser.parse_args()
+    if not 1 <= args.lookback_days <= 30:
+        parser.error("--lookback-days must be between 1 and 30")
+
+    with connect_db() as conn:
+        report = refresh_event_results(conn, lookback_days=args.lookback_days)
+    print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+    if report["status"] == "partial":
+        LOG.warning("Some official archive sources failed; successful results were still attached.")
+    return 0
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    raise SystemExit(main())
