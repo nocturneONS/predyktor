@@ -9,3 +9,4 @@
 | [05-PLAN-WDROZENIA-I-TESTY.md](05-PLAN-WDROZENIA-I-TESTY.md) | zadania z priorytetami i statusami, plan testów, Definition of Done |
 | [06-REJESTR-DECYZJI.md](06-REJESTR-DECYZJI.md) | decyzje przyjęte i proponowane |
 - `07-PLATNOSCI-KRYPTO-PAYPAL.md` — Etap 10: płatności kryptowalutowe + PayPal, pośrednicy do rozpatrzenia (18.12.2026).
+- `08-METODOLOGIA-VALUE.md` — Etap 5: definicja sygnału Value, kurs referencyjny, bramka odblokowania i pomiar z 18.12.2026 (Value wyłączone).
