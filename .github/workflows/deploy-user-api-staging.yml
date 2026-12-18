@@ -1,23 +1,6 @@
 name: Deploy PREDYKTOR user API and published tips admin staging
 
 on:
-  pull_request:
-    paths:
-      - "workers/user-api/**"
-      - "workers/shared/**"
-      - "wrangler.user-api.staging.toml"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/deploy-user-api-staging.yml"
-  push:
-    branches: [feat/player-identity-review-v2, architecture-v2]
-    paths:
-      - "workers/user-api/**"
-      - "workers/shared/**"
-      - "wrangler.user-api.staging.toml"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/deploy-user-api-staging.yml"
   workflow_dispatch:
     inputs:
       deploy_staging:

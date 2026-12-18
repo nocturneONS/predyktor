@@ -1,32 +1,6 @@
 name: Deploy Superbet provider Worker (production)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "workers/superbet/index.ts"
-      - "workers/shared/**"
-      - "workers/superbet/normalization.ts"
-      - "workers/superbet/sync.ts"
-      - "workers/shared/market-catalogue.ts"
-      - "workers/shared/canonical-event-db.ts"
-      - "workers/shared/event-identity.ts"
-      - "wrangler.superbet.production.toml"
-      - "package.json"
-      - "package-lock.json"
-  pull_request:
-    branches: [main]
-    paths:
-      - "workers/superbet/index.ts"
-      - "workers/shared/**"
-      - "workers/superbet/normalization.ts"
-      - "workers/superbet/sync.ts"
-      - "workers/shared/market-catalogue.ts"
-      - "workers/shared/canonical-event-db.ts"
-      - "workers/shared/event-identity.ts"
-      - "wrangler.superbet.production.toml"
-      - "package.json"
-      - "package-lock.json"
   workflow_dispatch:
     inputs:
       confirm_production:
