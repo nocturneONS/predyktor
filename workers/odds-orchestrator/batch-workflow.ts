@@ -4,6 +4,7 @@ import { batchFailureMessage, failedProviderNames } from "./result-contract";
 import { neon } from "@neondatabase/serverless";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { publishOddsSnapshot } from "./snapshot-publisher";
+import { runObservabilityProbes, probeGauges, type ProbeResult } from "./observability-probes";
 import { exportGauges, jobGauges, type JobReport, type TelemetryEnv } from "../shared/telemetry";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
@@ -244,6 +245,12 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     }));
     const completedSummary = { ...summary, snapshot };
     console.log(JSON.stringify({ event: "odds_public_snapshot_published", ...snapshot }));
+    const probes = await step.do("observability-probes", { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () =>
+      runObservabilityProbes(
+        this.env.NEON_DATABASE_URL ? (neon(this.env.NEON_DATABASE_URL) as any) : null,
+        this.env.PUBLIC_SNAPSHOTS,
+      ),
+    ) as ProbeResult;
     await this.reportTelemetry(step, "telemetry-batch-completed", {
       operation: "odds_batch",
       startedAtMs,
@@ -251,6 +258,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       recordsProcessed: cataloguePayload.cataloguePayload.count,
       providers: providerOutcomes,
       datasets: [{ dataset: "odds_snapshot", updatedAtMs: Date.now() }],
+      extra: probeGauges(probes),
     });
     return completedSummary;
   }

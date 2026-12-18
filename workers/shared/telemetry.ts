@@ -114,6 +114,7 @@ export interface JobReport {
   recordsProcessed?: number;
   providers?: Array<{ provider: string; success: boolean }>;
   datasets?: Array<{ dataset: string; updatedAtMs: number }>;
+  extra?: GaugePoint[];
 }
 
 export function jobGauges(report: JobReport): GaugePoint[] {
@@ -135,5 +136,6 @@ export function jobGauges(report: JobReport): GaugePoint[] {
   for (const dataset of report.datasets ?? []) {
     points.push({ name: "predyktor_dataset_last_update_timestamp_seconds", unit: "s", value: dataset.updatedAtMs / 1000, labels: { dataset: dataset.dataset } });
   }
+  points.push(...(report.extra ?? []));
   return points;
 }
