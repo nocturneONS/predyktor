@@ -4,6 +4,7 @@ import { batchFailureMessage, failedProviderNames } from "./result-contract";
 import { neon } from "@neondatabase/serverless";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { publishOddsSnapshot } from "./snapshot-publisher";
+import { exportGauges, jobGauges, type JobReport, type TelemetryEnv } from "../shared/telemetry";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
 
@@ -17,7 +18,7 @@ interface ProviderWorkflowBinding {
   get(id: string): Promise<ProviderWorkflowInstance>;
 }
 
-interface Env {
+interface Env extends TelemetryEnv {
   BETFAN_WORKFLOW: ProviderWorkflowBinding;
   EFORTUNA_WORKFLOW: ProviderWorkflowBinding;
   LVBET_WORKFLOW: ProviderWorkflowBinding;
@@ -72,7 +73,15 @@ async function createOrReuse(
 }
 
 export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?: string; runKey: string }> {
+  // Telemetry never changes the batch outcome: errors are swallowed inside exportGauges.
+  private async reportTelemetry(step: WorkflowStep, name: string, report: Omit<JobReport, "finishedAtMs">) {
+    await step.do(name, { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () =>
+      exportGauges(this.env, "predyktor-odds-orchestrator", jobGauges({ ...report, finishedAtMs: Date.now() })),
+    );
+  }
+
   async run(event: WorkflowEvent<{ source?: string; runKey: string }>, step: WorkflowStep) {
+    const startedAtMs = event.timestamp instanceof Date ? event.timestamp.getTime() : Date.now();
     const source = event.payload?.source ?? "manual";
     const runKey = String(event.payload?.runKey ?? event.instanceId);
     const completed: Array<{ provider: ProviderName; instance_id: string; status: string }> = [];
@@ -103,6 +112,10 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       });
       completed.push(result as { provider: ProviderName; instance_id: string; status: string });
       if (provider === "sts" && result.status !== "complete") {
+        await this.reportTelemetry(step, "telemetry-sts-seed-failed", {
+          operation: "odds_batch", startedAtMs, success: false,
+          providers: completed.map((item) => ({ provider: item.provider, success: item.status === "complete" })),
+        });
         throw new Error("STS canonical seed failed; downstream bookmaker ingestion was stopped to prevent non-STS event/player creation");
       }
     }
@@ -143,8 +156,13 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     };
     console.log(JSON.stringify({ event: "odds_provider_batch_completed", ...summary }));
     const failure = batchFailureMessage(failedProviders);
+    const providerOutcomes = [...completed, betclicResult as { provider: ProviderName; status: string }]
+      .map((item) => ({ provider: item.provider, success: item.status === "complete" }));
     // Never replace a known-good public snapshot with data from a partial provider cycle.
-    if (failure) throw new Error(failure);
+    if (failure) {
+      await this.reportTelemetry(step, "telemetry-batch-failed", { operation: "odds_batch", startedAtMs, success: false, providers: providerOutcomes });
+      throw new Error(failure);
+    }
 
     // Read the canonical catalogue from Neon after all provider workers finish; the same payload feeds every scheduled snapshot.
     // The public API is intentionally an R2-only reader and must never be used as
@@ -226,6 +244,14 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     }));
     const completedSummary = { ...summary, snapshot };
     console.log(JSON.stringify({ event: "odds_public_snapshot_published", ...snapshot }));
+    await this.reportTelemetry(step, "telemetry-batch-completed", {
+      operation: "odds_batch",
+      startedAtMs,
+      success: true,
+      recordsProcessed: cataloguePayload.cataloguePayload.count,
+      providers: providerOutcomes,
+      datasets: [{ dataset: "odds_snapshot", updatedAtMs: Date.now() }],
+    });
     return completedSummary;
   }
 }

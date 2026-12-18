@@ -80,6 +80,9 @@ SUPERBET_ENABLED = "true"
 STS_WORKER_URL = "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
 BETCLIC_WORKER_URL = "https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev"
 PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
+# Etap 12: Grafana Cloud OTLP (token w sekrecie GRAFANA_OTLP_AUTHORIZATION).
+GRAFANA_OTLP_ENDPOINT = "https://otlp-gateway-prod-eu-west-4.grafana.net/otlp"
+ENVIRONMENT = "production"
 
 [observability]
 enabled = true
