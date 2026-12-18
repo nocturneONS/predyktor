@@ -30,6 +30,18 @@ Strategic Value i analiza AI nie mają zadań wdrożeniowych dla użytkowników 
 
 ## Etap 10 (koniec planu) — płatności i subskrypcje — ODŁOŻONE
 
+> **Aktualizacja 18.12.2026:** zakres Etapu 10 to kryptowaluty (Crypto-Only) + PayPal oraz ocena pośredników Zeyla/QuadraPay/Patreon — pełny plan, decyzje, kolejność i DoD w `07-PLATNOSCI-KRYPTO-PAYPAL.md`. Punkty 10.1–10.2 poniżej (Stripe/CoinGate) są nieaktualne jako plan.
+
+## Etap 11 — GitHub Actions przed prywatnymi repozytoriami (grudzień 2026)
+
+- Zrobione 18.12: jeden workflow testów Pythona zamiast pięciu, deploye tylko przez workflow_dispatch, Workers CI z dry-runem konfiguracji produkcyjnych, anulowanie starszych uruchomień w PR (predyktor #286, #287); jeden workflow frontendu zamiast czterech (predyktor-www #156); monitoring ML raz dziennie (#288, #289).
+- Zostało: tygodniowy pomiar (cel < 1500 min/mies.); styczeń 2027 — repozytoria prywatne, wyłączenie GitHub Pages.
+
+## Etap 12 — Grafana (ostatni etap planu)
+
+- Brief centrum monitoringu w planie głównym v1.10. Start od Fazy A (audyt, bez zmian produkcyjnych): `docs/observability/ARCHITECTURE.md`.
+
+
 Decyzja właściciela z 18.12.2026: nie wdrażamy płatności na tym etapie. Projekt (dok. 03), weryfikacja operatorów (dok. 04)
 i lista zadań zostają, żeby można było wrócić bez ponownej analizy. Do tego czasu Premium nadaje wyłącznie administrator
 (granty z powodem i audytem, OT-15).

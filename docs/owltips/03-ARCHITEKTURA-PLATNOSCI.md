@@ -1,5 +1,7 @@
 # OwlTips — architektura płatności, zamówień, transakcji i uprawnień
 
+> **Uwaga (18.12.2026):** kierunek płatności zmieniony decyzjami OT-ADR-14/15 — kryptowaluty (Crypto-Only) + PayPal, patrz `07-PLATNOSCI-KRYPTO-PAYPAL.md`. Opis Stripe/CoinGate poniżej zostaje jako materiał porównawczy; model zamówień, grantów i `user_entitlements` nadal obowiązuje.
+
 Wersja robocza 1.0, 18.12.2026. Stan: **projekt, nic z tego nie jest jeszcze w kodzie** (audyt A-02).
 Produkcyjne płatności nie zostaną uruchomione przed pisemnym potwierdzeniem operatorów (dok. 04).
 
