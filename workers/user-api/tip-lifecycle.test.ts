@@ -88,20 +88,62 @@ describe("entitlements", () => {
     expect((await call("PATCH", `/admin/users/${targetId}/entitlement`, { plan: "free", valid_until: "2027-01-01T00:00:00Z" })).status).toBe(400);
     expect((await call("PATCH", `/admin/users/${targetId}/entitlement`, { plan: "premium", valid_until: "soon" })).status).toBe(400);
   });
-  it("upserts the entitlement row as the source of truth", async () => {
-    responder = (text) => text.includes("INSERT INTO app_private.user_entitlements")
-      ? [{ auth_user_id: targetId, plan: "premium", valid_until: "2027-01-31T23:00:00.000Z", source: "admin" }] : [];
-    const response = await call("PATCH", `/admin/users/${targetId}/entitlement`, { plan: "premium", valid_until: "2027-01-31T23:00:00Z" });
-    expect(response.status).toBe(200);
-    const query = mocks.queries.find((q) => q.text.includes("INSERT INTO app_private.user_entitlements"))!;
-    expect(query.values).toEqual([targetId, "premium", "2027-01-31T23:00:00Z"]);
-    expect(mocks.neon).toHaveBeenLastCalledWith("postgres://admin-db");
+  it("requires a reason", async () => {
+    expect((await call("PATCH", `/admin/users/${targetId}/entitlement`, { plan: "premium" })).status).toBe(400);
   });
-  it("keeps the legacy premium role in step with the entitlement", async () => {
+  it("grants Premium through the audited function", async () => {
+    responder = (text) => text.includes("admin_set_premium") ? [{ plan: "premium", valid_until: "2027-01-31T23:00:00.000Z", grant_id: 7 }] : [];
+    const response = await call("PATCH", `/admin/users/${targetId}/entitlement`, { plan: "premium", valid_until: "2027-01-31T23:00:00Z", reason: "nagroda w konkursie" });
+    expect(response.status).toBe(200);
+    const query = mocks.queries.find((q) => q.text.includes("admin_set_premium"))!;
+    expect(query.values).toEqual([targetId, "2027-01-31T23:00:00Z", "nagroda w konkursie", adminId]);
+    expect(mocks.queries.some((q) => /INSERT INTO app_private\.user_entitlements|UPDATE app_private\.user_entitlements/.test(q.text))).toBe(false);
+  });
+  it("revokes Premium through the audited function", async () => {
+    responder = (text) => text.includes("admin_revoke_premium") ? [{ plan: "free", valid_until: null, revoked: 1 }] : [];
+    const response = await call("PATCH", `/admin/users/${targetId}/entitlement`, { plan: "free", reason: "koniec współpracy" });
+    expect(response.status).toBe(200);
+    expect(mocks.queries.some((q) => q.text.includes("admin_revoke_premium"))).toBe(true);
+  });
+  it("keeps the legacy premium role in step through the grant functions", async () => {
     responder = (text) => text.includes("UPDATE app_private.user_profiles")
       ? [{ auth_user_id: targetId, role: "premium", status: "active" }] : [];
     expect((await call("PATCH", `/admin/users/${targetId}`, { role: "premium" })).status).toBe(200);
-    const sync = mocks.queries.find((q) => q.text.includes("INSERT INTO app_private.user_entitlements"))!;
-    expect(sync.text).toContain("source IN ('admin','manual')");
+    expect(mocks.queries.some((q) => q.text.includes("admin_set_premium"))).toBe(true);
+  });
+});
+
+describe("OwlTips phase 1", () => {
+  it("serves the tip history without sign-in, from the history view only", async () => {
+    responder = (text) => text.includes("FROM public.published_tip_history") ? [{ id: tipId, result: "lost", status: "settled", publication_odds: 1.9 }] : [];
+    const response = await userApi.fetch(new Request("https://api.example/history?limit=10", { headers: { Origin: origin } }), env());
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=60");
+    const body = await response.json() as any;
+    expect(body.tips[0].result).toBe("lost");
+    expect(mocks.queries.every((q) => !q.text.includes("public.published_tips "))).toBe(true);
+  });
+  it("summarises the history without sign-in", async () => {
+    responder = (text) => text.includes("FROM public.published_tip_history") ? [
+      { result: "won", status: "settled", publication_odds: 2 }, { result: "lost", status: "settled", publication_odds: 2 }] : [];
+    const response = await userApi.fetch(new Request("https://api.example/history/stats", { headers: { Origin: origin } }), env());
+    expect(await response.json()).toMatchObject({ counts: { won: 1, lost: 1 }, hit_rate: 0.5, profit_units: 0 });
+  });
+  it("refuses Strategic Value and (until enabled) Value tips", async () => {
+    expect((await call("POST", "/admin/tips", { tip_type: "strategic_value" })).status).toBe(422);
+    expect((await call("POST", "/admin/tips", { tip_type: "value" })).status).toBe(422);
+  });
+  it("turns an incomplete publication snapshot into 422", async () => {
+    responder = (text) => {
+      if (text.includes("SET status='published'")) throw Object.assign(new Error("snapshot"), { code: "23514" });
+      return [];
+    };
+    const response = await call("POST", `/admin/tips/${tipId}/publish`);
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({ error: "tip_snapshot_incomplete" });
+  });
+  it("requires a void reason exactly when the result is void", async () => {
+    expect((await call("POST", `/admin/tips/${tipId}/settlement`, { result: "void", source: "official" })).status).toBe(400);
+    expect((await call("POST", `/admin/tips/${tipId}/settlement`, { result: "won", source: "official", void_reason: "retirement" })).status).toBe(400);
   });
 });
