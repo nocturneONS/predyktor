@@ -4,6 +4,7 @@ import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
@@ -179,7 +180,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/strategy-picks"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -235,6 +236,36 @@ export default {
         const events = limitDroppingOdds(snapshot.events, limit);
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
           total_count: snapshot.events.length, count: events.length, events });
+        response.headers.set("cache-control", "private, no-store");
+        response.headers.set("vary", "Authorization, Origin");
+        return response;
+      }
+
+      // OT-01: Zeus strategy picks come from the private bucket, never from a
+      // public file. Free sees the earliest STRATEGY_PICKS_FREE_LIMIT, Premium all.
+      if (url.pathname === "/strategy-picks" && request.method === "GET") {
+        const entitlementRows = await sql`
+          SELECT plan, valid_until FROM app_private.user_entitlements
+          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
+        `;
+        const entitlement = resolveTipEntitlements({
+          role: profile.role,
+          plan: entitlementRows[0]?.plan ?? null,
+          validUntil: entitlementRows[0]?.valid_until
+            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
+        });
+        if (!env.PUBLIC_SNAPSHOTS) {
+          return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Strategy picks are unavailable");
+        }
+        const result = await readStrategyPicks(env.PUBLIC_SNAPSHOTS);
+        if (!result.ok) return errorResponse(request, env, 503, result.error, "Strategy picks are unavailable");
+        const limit = entitlement.isPremium ? null : STRATEGY_PICKS_FREE_LIMIT;
+        const picks = limitStrategyPicks(result.picks, limit);
+        const response = json(request, env, {
+          generated_at: result.generated_at, plan: entitlement.plan, limit,
+          total_count: result.picks.length, count: picks.length,
+          allocations: Object.fromEntries(picks.map((pick) => [pick.id, pick.allocation])),
+        });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
@@ -726,7 +757,8 @@ export default {
         const catalogueEvents = buildOddsCatalogue(catalogueRows as Array<Record<string, any>>);
         const snapshot = await publishOddsSnapshot({
           bucket: env.PUBLIC_SNAPSHOTS,
-          matchIntelligenceUrl: env.MATCH_INTELLIGENCE_URL ?? "https://nocturneons.github.io/predyktor-www/data/match-intelligence.json",
+          matchIntelligenceUrl: env.MATCH_INTELLIGENCE_URL,
+          matchIntelligenceKey: MATCH_INTELLIGENCE_KEY,
           cataloguePayload: { count: catalogueEvents.length, events: catalogueEvents },
           oddsPayload: buildLiveOddsSnapshot(catalogueEvents),
           runKey,

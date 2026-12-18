@@ -1,3 +1,4 @@
+import { MATCH_INTELLIGENCE_KEY } from "../shared/strategy-picks";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { batchFailureMessage, failedProviderNames } from "./result-contract";
 import { neon } from "@neondatabase/serverless";
@@ -24,7 +25,7 @@ interface Env {
   STS_WORKFLOW: ProviderWorkflowBinding;
   BETCLIC_WORKFLOW: ProviderWorkflowBinding;
   NEON_DATABASE_URL?: string;
-  MATCH_INTELLIGENCE_URL: string;
+  MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_SNAPSHOTS: R2Bucket;
 }
 
@@ -218,6 +219,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     }, async () => publishOddsSnapshot({
       bucket: this.env.PUBLIC_SNAPSHOTS,
       matchIntelligenceUrl: this.env.MATCH_INTELLIGENCE_URL,
+      matchIntelligenceKey: MATCH_INTELLIGENCE_KEY,
       cataloguePayload: cataloguePayload.cataloguePayload,
       oddsPayload: cataloguePayload.oddsPayload,
       runKey,
