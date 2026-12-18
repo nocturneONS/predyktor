@@ -3,6 +3,7 @@ import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shar
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
+import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
@@ -178,7 +179,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -213,6 +214,31 @@ export default {
         return errorResponse(request, env, 503, "admin_database_not_configured", "Administrator database connection is not configured");
       }
       const sql = neon(isAdminRoute ? env.NEON_ADMIN_DATABASE_URL! : env.NEON_DATABASE_URL!);
+
+      if (url.pathname === "/dropping-odds" && request.method === "GET") {
+        const entitlementRows = await sql`
+          SELECT plan, valid_until FROM app_private.user_entitlements
+          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
+        `;
+        const entitlement = resolveTipEntitlements({
+          role: profile.role,
+          plan: entitlementRows[0]?.plan ?? null,
+          validUntil: entitlementRows[0]?.valid_until
+            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
+        });
+        if (!env.PUBLIC_SNAPSHOTS) {
+          return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Dropping Odds data is unavailable");
+        }
+        const snapshot = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS);
+        if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Dropping Odds data is unavailable");
+        const limit = entitlement.dailyLimits.dropping_odds;
+        const events = limitDroppingOdds(snapshot.events, limit);
+        const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
+          total_count: snapshot.events.length, count: events.length, events });
+        response.headers.set("cache-control", "private, no-store");
+        response.headers.set("vary", "Authorization, Origin");
+        return response;
+      }
 
       if (url.pathname === "/tips" && request.method === "GET") {
         const entitlementRows = await sql`
