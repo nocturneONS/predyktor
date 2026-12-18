@@ -15,6 +15,14 @@ Eksport: OTLP/HTTP JSON do Grafana Cloud (`https://otlp-gateway-prod-eu-west-4.g
 | `predyktor_job_records_processed` | liczba | operation | jw. | liczba wydarzeń w opublikowanym katalogu kursów |
 | `predyktor_provider_run_success` | 0/1 | operation, provider | jw. | wynik przebiegu każdego bukmachera (sts, efortuna, lvbet, superbet, betfan, betclic) |
 | `predyktor_dataset_last_update_timestamp_seconds` | s (Unix) | dataset | jw. (`odds_snapshot`) | czas publikacji snapshotu kursów w R2 |
+| `predyktor_neon_probe_success` | 0/1 | operation=`odds_batch_probe` | odds-orchestrator, krok `observability-probes` po udanym batchu | zapytanie kontrolne do Neon (tylko odczyt, login publishera) |
+| `predyktor_neon_probe_duration_seconds` | s | operation | jw. | czas zapytania kontrolnego |
+| `predyktor_dataset_last_update_timestamp_seconds` | s (Unix) | dataset=`odds_history` | jw. | ostatnia obserwacja kursu w `tennis_event_odds_history` (ostatni wiersz po kluczu głównym) |
+| `predyktor_dataset_last_update_timestamp_seconds` | s (Unix) | dataset=`dashboard_predictions`, `dashboard_settled`, `dashboard_strategies` | jw. (R2 `head`) | czas wgrania plików pipeline'u produkcyjnego do prywatnego R2 — aktualność pipeline'u |
+
+Sondy działają tylko po batchu kursów (co 4 h), kiedy Neon i tak jest wybudzony — na planie Free nie dokładają czasu compute. Weryfikacja 18.12.2026, 16:50: Neon 311 ms, 18 punktów, HTTP 200.
+
+Testy syntetyczne (Grafana Synthetic Monitoring, folder PREDYKTOR, co 5 min z 2 lokalizacji): `owltips-strona`, `user-api`, `supabase-auth`; metryki `probe_all_success_sum/count`, `probe_all_duration_seconds` itd.
 
 Pierwsza weryfikacja 18.12.2026, 15:47: ręczny batch wysłał 12 punktów (HTTP 200), wszystkie widoczne w `grafanacloud-prom`; czas batcha 193 s, 52 wydarzenia.
 
