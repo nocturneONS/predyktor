@@ -62,14 +62,14 @@ jobs:
             tests/test_archive_player_resolution.py
       - name: Run read-only registry simulation
         env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_OWNER_DATABASE_URL }}
         run: |
           set -euo pipefail
           python -m compileall -q src scripts
           python scripts/backfill_player_registry.py --dry-run --report-json reports/player-registry-dry-run.json
       - name: Preview exact-name order duplicate groups (read-only)
         env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_OWNER_DATABASE_URL }}
         run: |
           set -euo pipefail
           python scripts/reconcile_exact_name_player_duplicates.py \
