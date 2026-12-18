@@ -1,0 +1,70 @@
+# Stage 2 — market inventory and scope fix (2026-12-18)
+
+## What was checked
+
+Every row of `public.tennis_event_markets` with a non-null `approved_market_kind`
+(production branch `br-broad-poetry-bht3ehzc`) was compared with what the
+current classifier (`workers/shared/market-catalogue.ts`) would approve.
+
+## Findings
+
+Markets stored as a standard full-match kind although they are a different
+contract (set scope, player scope, or a different settlement rule):
+
+| Provider | Market | Stored as | Rows | Problem |
+|---|---|---|---:|---|
+| Betclic | Zwycięzca seta | match_winner | 67 | set scope |
+| eFortuna | Zwycięzca meczu (zwrot jeżeli przegra 1:2 w setach) | match_winner | 315 | settlement variant (refund) |
+| Betfan | 1. set - liczba gemów | total_games | 152 | set scope |
+| LVBet | 1 Set - Suma gemów, 1 set Gracz N … | total_games | 24 | set scope |
+| Betclic | `<player> Suma Gemów` | total_games | 118 | player scope |
+| Betfan | `<player> - liczba gemów` | total_games | 289 | player scope |
+| LVBet | Gracz 1/2 - Suma gemów | total_games | 182 | player scope |
+| **Total** | | | **1147** | |
+
+Most rows were written before the provider-role cutover (classifier on `main`).
+Two patterns still passed the release-line classifier and were live:
+eFortuna's 1:2 refund variant and Betfan's `1. set` spelling.
+
+Kept as correct (verified, not changed): `Zwycięzca meczu (krecz=zwrot)`
+(retirement rule = standard match winner), `Liczba gemów`, `Łączna liczba gemów`,
+`Mecz - Suma Gemów`.
+
+## Impact
+
+`approved_market_kind` feeds Dropping Odds grouping and every consumer that
+filters `approved_market_kind = 'match_winner'`: `src/neon_events.py`,
+`src/prediction_v2/inference.py`, `src/prediction_v2/odds.py`,
+`src/strategy_ledger.py`, `scripts/archive_atp_results_tdi.py`, User API.
+Set-winner and refund-variant prices were mixed into match-winner odds, and
+set/player totals into match totals. Removing them makes ML odds features,
+archived closing odds and Dropping Odds signals cleaner; historical model
+evaluations built on the old data may shift slightly.
+
+## Changes made
+
+1. PR #264: classifier rejects these scopes/variants; tests for each case.
+2. Deployed eFortuna (`4bc0d958`) and Betfan (`ac48a50b`) from `architecture-v2`;
+   manual syncs completed 4/4 and 6/6 batches; refreshed rows confirmed
+   (`1. set - liczba gemów` and player totals now null; `krecz=zwrot` still match_winner).
+3. Migration `20261218_market_kind_scope_reclassification.sql` applied to production
+   in one transaction with a count guard (1147 audited = 1147 cleared).
+   Audit: `public.market_kind_reclassification_audit`.
+
+## Rollback
+
+```sql
+UPDATE public.tennis_event_markets m SET approved_market_kind = a.old_kind
+FROM public.market_kind_reclassification_audit a
+WHERE a.market_id = m.id AND a.migration = '20261218_market_kind_scope_reclassification';
+```
+Worker rollback: eFortuna `658762f6`, Betfan `618e1d47`.
+
+## Not yet done (rest of Stage 2)
+
+- `betfan_catalog_markets` (legacy, last written 2026-12-08, no code reads it) still has
+  175 `1. set` and player rows as total_games; left untouched, candidate for removal
+  with the Stage 8 cleanup.
+- Canonical dictionary (kind + scope + line + selection + settlement, PR #256):
+  schema and resolver, staging first.
+- Re-run Dropping Odds / Value backtests on the cleaned data.
