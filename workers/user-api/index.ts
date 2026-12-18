@@ -541,6 +541,84 @@ export default {
         return json(request, env, { tip: rows[0] });
       }
 
+      // Stage 4: a published tip is immutable; it can be withdrawn (before
+      // settlement) or corrected through an audited, versioned revision.
+      const withdrawTip = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/withdraw$/i);
+      if (withdrawTip && request.method === "POST") {
+        const tipId = withdrawTip[1];
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => key !== "reason") || !validString(body.reason, 500)) {
+          return errorResponse(request, env, 400, "invalid_tip_withdrawal", "A withdrawal needs a reason");
+        }
+        const rows = await sql`
+          WITH updated AS (
+            UPDATE public.published_tips
+            SET status='withdrawn',updated_at=now()
+            WHERE id=${tipId}::uuid AND status IN ('draft','published')
+            RETURNING id::text,status,tip_type
+          ), audited AS (
+            INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state,reason)
+            SELECT id::uuid,${user.id}::uuid,'withdrawn',jsonb_build_object('status',status),${body.reason}
+            FROM updated RETURNING tip_id
+          )
+          SELECT updated.* FROM updated JOIN audited ON audited.tip_id=updated.id::uuid
+        `;
+        if (!rows.length) return errorResponse(request, env, 409, "tip_not_withdrawable", "Tip does not exist, is already settled or withdrawn");
+        return json(request, env, { tip: rows[0] });
+      }
+
+      const correctTip = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/correction$/i);
+      if (correctTip && request.method === "POST") {
+        const tipId = correctTip[1];
+        const body = await readJson(request);
+        const correctable = ["market_key","selection_key","line_value","publication_snapshot","analysis_text","analysis_metadata"];
+        const changes = body?.changes as Record<string, unknown> | undefined;
+        if (!body || Object.keys(body).some((key) => !["changes","reason"].includes(key))
+          || !validString(body.reason, 500)
+          || !changes || typeof changes !== "object" || Array.isArray(changes) || !Object.keys(changes).length
+          || Object.keys(changes).some((key) => !correctable.includes(key))
+          || (changes.market_key !== undefined && !validString(changes.market_key, 100))
+          || (changes.selection_key !== undefined && !validString(changes.selection_key, 160))
+          || (changes.line_value !== undefined && changes.line_value !== null
+              && (typeof changes.line_value !== "number" || !Number.isFinite(changes.line_value)))
+          || (changes.publication_snapshot !== undefined
+              && (!changes.publication_snapshot || typeof changes.publication_snapshot !== "object" || Array.isArray(changes.publication_snapshot)))
+          || (changes.analysis_metadata !== undefined
+              && (!changes.analysis_metadata || typeof changes.analysis_metadata !== "object" || Array.isArray(changes.analysis_metadata)))
+          || (changes.analysis_text !== undefined && changes.analysis_text !== null
+              && (typeof changes.analysis_text !== "string" || changes.analysis_text.length > 4000))) {
+          return errorResponse(request, env, 400, "invalid_tip_correction", "Invalid correction payload");
+        }
+        try {
+          const rows = await sql`
+            SELECT tip_id::text, revision, changed_fields
+            FROM app_private.correct_published_tip(${tipId}::uuid, ${JSON.stringify(changes)}::jsonb, ${body.reason}, ${user.id}::uuid)
+          `;
+          return json(request, env, { correction: rows[0] }, 201);
+        } catch (error) {
+          const code = (error as { code?: string })?.code;
+          if (code === "P0002") return errorResponse(request, env, 404, "tip_not_found", "Tip not found");
+          if (code === "23514" || code === "22023") {
+            return errorResponse(request, env, 409, "tip_not_correctable", "Tip is not published or the correction changes nothing");
+          }
+          throw error;
+        }
+      }
+
+      const tipHistory = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/history$/i);
+      if (tipHistory && request.method === "GET") {
+        const tipId = tipHistory[1];
+        const [revisions, audit, settlements] = await Promise.all([
+          sql`SELECT revision,changed_fields,before_state,after_state,reason,actor_user_id::text,created_at
+              FROM public.published_tip_revisions WHERE tip_id=${tipId}::uuid ORDER BY revision`,
+          sql`SELECT action,before_state,after_state,reason,actor_user_id::text,created_at
+              FROM public.published_tip_audit WHERE tip_id=${tipId}::uuid ORDER BY created_at,id`,
+          sql`SELECT revision,result,official_result,source,reason,settled_at
+              FROM public.published_tip_settlements WHERE tip_id=${tipId}::uuid ORDER BY revision`,
+        ]);
+        return json(request, env, { tip_id: tipId, revisions, audit, settlements });
+      }
+
       const settleTip = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/settlement$/i);
       if (settleTip && request.method === "POST") {
         const tipId = settleTip[1];
@@ -1971,6 +2049,43 @@ export default {
         return json(request, env, { users: rows });
       }
 
+      // Stage 4: plans live in app_private.user_entitlements (single source of truth).
+      const userEntitlement = url.pathname.match(/^\/admin\/users\/([0-9a-f-]{36})\/entitlement$/i);
+      if (userEntitlement) {
+        if (profile.role !== "admin") return errorResponse(request, env, 403, "admin_required", "Administrator access required");
+        const targetId = userEntitlement[1];
+        if (request.method === "GET") {
+          const rows = await sql`
+            SELECT plan, valid_until, source, updated_at FROM app_private.user_entitlements
+            WHERE auth_user_id=${targetId}::uuid LIMIT 1
+          `;
+          return json(request, env, { entitlement: rows[0] ?? { plan: "free", valid_until: null, source: null } });
+        }
+        if (request.method !== "PATCH") return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
+        const body = await readJson(request);
+        const validUntil = body?.valid_until;
+        if (!body || Object.keys(body).some((key) => !["plan","valid_until"].includes(key))
+          || !["free","premium"].includes(String(body.plan))
+          || (validUntil !== undefined && validUntil !== null
+              && (typeof validUntil !== "string" || !Number.isFinite(Date.parse(validUntil))))
+          || (body.plan === "free" && validUntil !== undefined && validUntil !== null)) {
+          return errorResponse(request, env, 400, "invalid_entitlement", "plan must be free or premium; valid_until only for premium");
+        }
+        const rows = await sql`
+          WITH target AS (
+            SELECT auth_user_id FROM app_private.user_profiles WHERE auth_user_id=${targetId}::uuid
+          )
+          INSERT INTO app_private.user_entitlements (auth_user_id, plan, valid_until, source, updated_at)
+          SELECT auth_user_id, ${String(body.plan)}, ${body.plan === "premium" ? (validUntil ?? null) : null}::timestamptz, 'admin', now()
+          FROM target
+          ON CONFLICT (auth_user_id) DO UPDATE
+            SET plan=EXCLUDED.plan, valid_until=EXCLUDED.valid_until, source='admin', updated_at=now()
+          RETURNING auth_user_id::text, plan, valid_until, source, updated_at
+        `;
+        if (!rows.length) return errorResponse(request, env, 404, "user_not_found", "User not found");
+        return json(request, env, { entitlement: rows[0] });
+      }
+
       if (url.pathname.startsWith("/admin/users/")) {
         if (profile.role !== "admin") return errorResponse(request, env, 403, "admin_required", "Administrator access required");
         if (request.method !== "PATCH") return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
@@ -1996,6 +2111,23 @@ export default {
           RETURNING auth_user_id::text, email, display_name, role, status, created_at, updated_at
         `;
         if (!rows.length) return errorResponse(request, env, 404, "user_not_found", "User not found");
+        // Keep the legacy "premium" role in step with the entitlement row, which
+        // is what access decisions read. Paid/promotional rows are not touched.
+        if (body.role === "premium") {
+          await sql`
+            INSERT INTO app_private.user_entitlements (auth_user_id, plan, valid_until, source, updated_at)
+            VALUES (${targetId}::uuid, 'premium', NULL, 'admin', now())
+            ON CONFLICT (auth_user_id) DO UPDATE
+              SET plan='premium', valid_until=NULL, source='admin', updated_at=now()
+              WHERE app_private.user_entitlements.source IN ('admin','manual')
+          `;
+        } else if (body.role === "user") {
+          await sql`
+            UPDATE app_private.user_entitlements
+            SET plan='free', valid_until=NULL, source='admin', updated_at=now()
+            WHERE auth_user_id=${targetId}::uuid AND source IN ('admin','manual')
+          `;
+        }
         return json(request, env, { user: rows[0] });
       }
 

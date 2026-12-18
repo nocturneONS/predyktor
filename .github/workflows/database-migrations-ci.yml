@@ -12,6 +12,9 @@ on:
       - "tests/test_canonical_market_resolution_migration.py"
       - "migrations/20261218_canonical_alias_efortuna_nbsp.sql"
       - "migrations/20261218_canonical_winner_selections.sql"
+      - "migrations/20261218_published_tips_immutability_and_entitlements.sql"
+      - "db/migrations/20261215_published_tips_foundation.sql"
+      - "tests/test_published_tips_immutability_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
   push:
     branches: [architecture-v2]
@@ -25,6 +28,9 @@ on:
       - "tests/test_canonical_market_resolution_migration.py"
       - "migrations/20261218_canonical_alias_efortuna_nbsp.sql"
       - "migrations/20261218_canonical_winner_selections.sql"
+      - "migrations/20261218_published_tips_immutability_and_entitlements.sql"
+      - "db/migrations/20261215_published_tips_foundation.sql"
+      - "tests/test_published_tips_immutability_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
 
 permissions:
@@ -67,3 +73,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
         run: python tests/test_canonical_market_resolution_migration.py
+      - name: Test published tips immutability, corrections and entitlements
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_published_tips_immutability_migration.py
