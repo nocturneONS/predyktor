@@ -57,6 +57,24 @@ function selectionKey(outcomeName: unknown, event: Record<string, any>): string 
   return stableSelection(outcomeName).replace(/\s*[:–-]\s*/g, ":");
 }
 
+// Stage 2: when the catalogue carries the canonical dictionary, group only by
+// canonical market + line + selection. Untagged markets/selections are skipped
+// (fail-closed). Catalogues published before the dictionary have no
+// canonical_market_id key at all and use the legacy label-based grouping.
+function canonicalSelectionKey(outcome: Record<string, any>): string | null {
+  switch (outcome.canonical_selection) {
+    case "PARTICIPANT_A": return "player_a";
+    case "PARTICIPANT_B": return "player_b";
+    case "OVER": return "over";
+    case "UNDER": return "under";
+    case "EXACT_SCORE": {
+      const value = String(outcome.canonical_selection_value ?? "");
+      return /^[0-3]-[0-3]$/.test(value) ? value.replace("-", ":") : null;
+    }
+    default: return null;
+  }
+}
+
 export interface DroppingOddsEvent {
   event_id: string;
   event_start: unknown;
@@ -81,19 +99,29 @@ export function buildDroppingOddsSnapshot(
     const groups = new Map<string, { market: any; selection: string; providers: any[] }>();
     for (const [provider, bookmaker] of Object.entries(event.bookmakers ?? {}) as Array<[string, any]>) {
       for (const market of Array.isArray(bookmaker?.markets) ? bookmaker.markets : []) {
+        const canonicalMode = Object.prototype.hasOwnProperty.call(market, "canonical_market_id");
+        const canonicalId = canonicalMode && market.canonical_market_id ? String(market.canonical_market_id) : null;
+        if (canonicalMode && !canonicalId) continue;
         const kind = String(market.kind ?? market.source_market_kind ?? "").trim().toLowerCase();
         if (!kind) continue;
-        const line = stableLine(market.specifiers ?? {});
+        const canonicalLine = Number(market.canonical_line);
+        const line = canonicalId
+          ? (market.canonical_line == null ? "" : Number.isFinite(canonicalLine) ? String(canonicalLine) : null)
+          : stableLine(market.specifiers ?? {});
+        if (line === null) continue;
+        const marketKey = canonicalId ?? kind;
         for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
           const opening = Number(outcome.first_update_odds), current = Number(outcome.odds);
           if (!Number.isFinite(opening) || !Number.isFinite(current) || opening <= 1 || current <= 1 || current >= opening) continue;
           const drop = (opening - current) / opening * 100;
           if (drop < MIN_DROP_PCT) continue;
-          const selection = selectionKey(outcome.quote_name ?? outcome.name, event);
+          const selection = canonicalId ? canonicalSelectionKey(outcome) : selectionKey(outcome.quote_name ?? outcome.name, event);
           if (!selection) continue;
-          const key = [kind, line, selection].join("|");
+          const key = [marketKey, line, selection].join("|");
           const group = groups.get(key)
-            ?? { market: { kind, name: market.label || market.name || kind, specifiers: market.specifiers ?? {} }, selection, providers: [] };
+            ?? { market: { kind, name: market.label || market.name || kind, specifiers: market.specifiers ?? {},
+              ...(canonicalId ? { canonical_market_id: canonicalId, canonical_line: market.canonical_line ?? null } : {}) },
+              selection, providers: [] };
           if (group.providers.some((item) => item.provider === provider)) continue;
           group.providers.push({ provider, opening_odds: opening, current_odds: current,
             drop_pct: Number(drop.toFixed(2)), updated_at: outcome.updated_at ?? null });

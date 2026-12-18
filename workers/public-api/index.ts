@@ -228,6 +228,9 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
         kind: row.market_kind == null ? null : String(row.market_kind),
         source_market_kind: row.source_market_kind == null ? null : String(row.source_market_kind),
         specifiers: row.specifiers && typeof row.specifiers === 'object' ? row.specifiers : {},
+        // Stage 2 canonical dictionary (null = not tagged; consumers must not guess).
+        canonical_market_id: row.canonical_market_id == null ? null : String(row.canonical_market_id),
+        canonical_line: row.canonical_line == null ? null : Number(row.canonical_line),
         outcomes: [],
       };
       bookmaker.markets.push(market);
@@ -242,6 +245,8 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
         status: row.display_status == null ? null : String(row.display_status),
         updated_at: row.updated_at ?? null,
         quote_name: row.outcome_long_name == null ? null : String(row.outcome_long_name),
+        canonical_selection: row.canonical_selection_id == null ? null : String(row.canonical_selection_id),
+        canonical_selection_value: row.canonical_selection_value == null ? null : String(row.canonical_selection_value),
         history: Array.isArray(row.history) ? row.history : [],
       });
     }
