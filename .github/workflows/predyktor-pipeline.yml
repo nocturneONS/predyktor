@@ -97,31 +97,23 @@ jobs:
               raise SystemExit(f"Dashboard export timestamp is outside allowed window: age_seconds={age:.0f}")
           print(f"Dashboard export validated: {len(required)} files, generated_at={next(iter(stamps.values()))}")
           PY
-      - name: Publish dashboard data to public repository
+      # OwlTips OT-01: predictions, edges, strategy picks, statistics and H2H are
+      # Premium data. They go to the private snapshot bucket and are served by the
+      # User API with the plan scope; nothing from this export is published to the
+      # public predyktor-www repository any more.
+      - name: Publish dashboard data to the private snapshot bucket
         env:
-          PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
         run: |
           set -euo pipefail
-          if [ -z "$PREDYKTOR_WWW_TOKEN" ]; then
-            echo "::error::Missing PREDYKTOR_WWW_TOKEN secret"
-            exit 1
-          fi
-          SITE_DIR="$RUNNER_TEMP/predyktor-www"
-          AUTH="$(printf 'x-access-token:%s' "$PREDYKTOR_WWW_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone --depth 1 https://github.com/nocturneONS/predyktor-www.git "$SITE_DIR"
-          test -f "$SITE_DIR/index.html"
-          mkdir -p "$SITE_DIR/data"
-          cp "$RUNNER_TEMP"/predyktor-export/data/*.json "$SITE_DIR/data/"
-          cd "$SITE_DIR"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/*.json
-          if git diff --cached --quiet; then
-            echo "Dashboard data unchanged; no public commit needed."
-          else
-            git commit -m "Update PREDYKTOR dashboard data"
-            git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:main
-          fi
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          EXPORT_DIR="$RUNNER_TEMP/predyktor-export/data"
+          for name in predictions stats unsettled settled match-intelligence strategies; do
+            npx --yes wrangler@4.50.0 r2 object put "predyktor-public-snapshots/dashboard/latest/${name}.json" \
+              --file "$EXPORT_DIR/${name}.json" --content-type "application/json; charset=utf-8" --remote
+          done
+          echo "Dashboard data published privately (dashboard/latest/*.json)."
 
   weekly-rankings:
     if: github.event_name == 'workflow_dispatch' && inputs.run_rankings
