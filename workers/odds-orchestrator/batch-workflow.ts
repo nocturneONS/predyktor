@@ -4,6 +4,7 @@ import { batchFailureMessage, failedProviderNames } from "./result-contract";
 import { neon } from "@neondatabase/serverless";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { publishOddsSnapshot } from "./snapshot-publisher";
+import { archiveKey, archiveOddsHistoryDay, isArchiveDay, previousUtcDay, type ArchiveResult } from "./odds-archive";
 import { runObservabilityProbes, probeGauges, type ProbeResult } from "./observability-probes";
 import { exportGauges, jobGauges, type JobReport, type TelemetryEnv } from "../shared/telemetry";
 
@@ -73,7 +74,7 @@ async function createOrReuse(
   }
 }
 
-export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?: string; runKey: string }> {
+export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?: string; runKey: string; archiveDays?: string[] }> {
   // Telemetry never changes the batch outcome: errors are swallowed inside exportGauges.
   private async reportTelemetry(step: WorkflowStep, name: string, report: Omit<JobReport, "finishedAtMs">) {
     await step.do(name, { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () =>
@@ -81,7 +82,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     );
   }
 
-  async run(event: WorkflowEvent<{ source?: string; runKey: string }>, step: WorkflowStep) {
+  async run(event: WorkflowEvent<{ source?: string; runKey: string; archiveDays?: string[] }>, step: WorkflowStep) {
     const startedAtMs = event.timestamp instanceof Date ? event.timestamp.getTime() : Date.now();
     const source = event.payload?.source ?? "manual";
     const runKey = String(event.payload?.runKey ?? event.instanceId);
@@ -251,6 +252,30 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         this.env.PUBLIC_SNAPSHOTS,
       ),
     ) as ProbeResult;
+    // Daily odds-history archive in private R2 (Etap 7/5). Manual runs may pass archiveDays for a backfill;
+    // scheduled runs archive the previous UTC day once (skipped when the file already exists).
+    const requestedDays = Array.isArray(event.payload?.archiveDays) ? event.payload.archiveDays.filter(isArchiveDay).slice(0, 31) : [];
+    const archiveDays = requestedDays.length ? requestedDays : source === "cron" ? [previousUtcDay(Date.now())] : [];
+    const archiveResults: ArchiveResult[] = [];
+    for (const day of archiveDays) {
+      const result = await step.do(`archive-odds-history-${day}`, { retries: { limit: 1, delay: "10 seconds" }, timeout: "2 minutes" }, async () => {
+        if (!requestedDays.length) {
+          const existing = await this.env.PUBLIC_SNAPSHOTS.head(archiveKey(day));
+          if (existing) return { day, key: archiveKey(day), ok: true, skipped: true, uploadedAtMs: existing.uploaded.getTime() } as ArchiveResult & { skipped: boolean; uploadedAtMs: number };
+        }
+        if (!this.env.NEON_DATABASE_URL) return { day, key: archiveKey(day), ok: false, error: "missing_database_url" } as ArchiveResult;
+        return archiveOddsHistoryDay(neon(this.env.NEON_DATABASE_URL) as any, this.env.PUBLIC_SNAPSHOTS, day);
+      });
+      archiveResults.push(result as ArchiveResult);
+    }
+    const archiveGauges = archiveResults.length
+      ? [
+          { name: "predyktor_job_success", value: archiveResults.every((r) => r.ok) ? 1 : 0, labels: { operation: "odds_archive" } },
+          ...archiveResults.filter((r) => r.ok).slice(-1).map(() => ({
+            name: "predyktor_job_last_success_timestamp_seconds", unit: "s", value: Date.now() / 1000, labels: { operation: "odds_archive" },
+          })),
+        ]
+      : [];
     await this.reportTelemetry(step, "telemetry-batch-completed", {
       operation: "odds_batch",
       startedAtMs,
@@ -258,7 +283,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       recordsProcessed: cataloguePayload.cataloguePayload.count,
       providers: providerOutcomes,
       datasets: [{ dataset: "odds_snapshot", updatedAtMs: Date.now() }],
-      extra: probeGauges(probes),
+      extra: [...probeGauges(probes), ...archiveGauges],
     });
     return completedSummary;
   }
