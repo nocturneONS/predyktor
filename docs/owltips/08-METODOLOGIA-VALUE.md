@@ -68,6 +68,18 @@ Symulacja sygnału „zagraj stronę z większym edge, gdy edge > próg”, staw
 
 **Wniosek:** model jest gorszy od rynku we wszystkich miarach i przeszacowuje swoje prawdopodobieństwa w przedziale 0,5–0,7. Im większa deklarowana przewaga, tym gorszy wynik — edge modelu wskazuje głównie miejsca, gdzie model się myli. Warunki G2–G4 nie są spełnione, próba (278) jest za mała dla G1. Value pozostaje wyłączone; obecnych wartości `edge_a`/`edge_b` nie należy pokazywać użytkownikom jako przewagi.
 
+### 4.1 Czy model wnosi cokolwiek ponad rynek
+
+Mieszanka w skali logitów `(1−w)·rynek + w·model` na tych samych 278 meczach:
+
+| Waga modelu w | 0 (sam rynek) | 0,1 | 0,2 | 0,3 | 0,5 | 1 (sam model) |
+|---|---|---|---|---|---|---|
+| Log-loss | **0,582** | 0,583 | 0,586 | 0,590 | 0,604 | 0,670 |
+
+Każdy dodatek modelu pogarsza wynik — obecny model nie niesie informacji, której nie ma w kursach. Sprawdzono też błąd zamiany stron: wszystkie wiersze mają stronę A = mniejsze ID zawodnika, korelacja modelu z rynkiem 0,575 (dodatnia), więc to nie jest błąd odwrócenia stron.
+
+Skład próby: 254 mecze Challenger (model 55,5% vs rynek 72,0%), 13 WTA, 11 ATP. Model v2 (`ml_v2_predictions`, tydzień od 14.12) ma od 1 do 37 rozliczonych meczów na wersję — za mało, żeby go ocenić; monitoring dzienny trwa.
+
 ## 5. Co dalej
 
 1. Pomiar co miesiąc (razem z backtestem Dropping Odds), ten sam skrypt SQL, wynik dopisywany do tego dokumentu.
