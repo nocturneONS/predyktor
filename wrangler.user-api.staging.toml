@@ -11,3 +11,13 @@ DEPLOYMENT_ENV = "staging"
 STAGING_DATABASE_ISOLATED = "true"
 STAGING_NEON_EXPECTED_BRANCH_ID = "br-green-river-bhcbm40k"
 STAGING_NEON_EXPECTED_ENDPOINT_ID = "ep-small-scene-bhlepvzc"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true

@@ -18,3 +18,13 @@ bucket_name = "predyktor-public-snapshots"
 [[services]]
 binding = "PUBLIC_API"
 service = "predyktor-public-api"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
