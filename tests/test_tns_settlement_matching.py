@@ -29,9 +29,11 @@ class TNSArchiveSettlementMatchingTests(unittest.TestCase):
         self.assertEqual(len(candidates), 1)
         self.assertEqual(candidates[0]["source_match_id"], "TNS:m_test")
 
-    def test_tns_rejects_dates_more_than_one_day_apart(self):
-        result = {**self.tns_result, "match_date": date(2026, 12, 13)}
-        self.assertEqual(find_match_candidates(self.prediction, [result]), [])
+    def test_tns_allows_three_day_postponement_but_rejects_four_days(self):
+        within_window = {**self.tns_result, "match_date": date(2026, 12, 14)}
+        outside_window = {**self.tns_result, "match_date": date(2026, 12, 15)}
+        self.assertEqual(len(find_match_candidates(self.prediction, [within_window])), 1)
+        self.assertEqual(find_match_candidates(self.prediction, [outside_window]), [])
 
     def test_tns_keeps_ambiguity_instead_of_choosing(self):
         duplicate = {**self.tns_result, "source_match_id": "TNS:m_duplicate"}
