@@ -177,13 +177,18 @@ $fn$;
 REVOKE ALL ON FUNCTION app_private.correct_published_tip(uuid, jsonb, text, uuid) FROM PUBLIC;
 
 DO $grants$
+DECLARE
+  v_role text;
 BEGIN
-  IF to_regrole('predyktor_admin_api') IS NOT NULL THEN
-    GRANT EXECUTE ON FUNCTION app_private.correct_published_tip(uuid, jsonb, text, uuid) TO predyktor_admin_api;
-    GRANT SELECT ON public.published_tip_revisions TO predyktor_admin_api;
-    GRANT SELECT ON public.published_tip_audit TO predyktor_admin_api;
-    GRANT SELECT, INSERT, UPDATE ON app_private.user_entitlements TO predyktor_admin_api;
-  END IF;
+  -- predyktor_admin_api in production, predyktor_admin_test on staging.
+  FOREACH v_role IN ARRAY ARRAY['predyktor_admin_api', 'predyktor_admin_test'] LOOP
+    IF to_regrole(v_role) IS NOT NULL THEN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION app_private.correct_published_tip(uuid, jsonb, text, uuid) TO %I', v_role);
+      EXECUTE format('GRANT SELECT ON public.published_tip_revisions TO %I', v_role);
+      EXECUTE format('GRANT SELECT ON public.published_tip_audit TO %I', v_role);
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE ON app_private.user_entitlements TO %I', v_role);
+    END IF;
+  END LOOP;
 END
 $grants$;
 
