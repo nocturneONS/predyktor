@@ -58,6 +58,8 @@ class CanonicalResolutionMigrationTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        if not DATABASE_URL:
+            raise unittest.SkipTest("Dedicated migration-test database is not configured in this workflow")
         require_isolated_test_database()
         cls.conn = psycopg.connect(DATABASE_URL, autocommit=True)
         cls.conn.execute(FIXTURE)
