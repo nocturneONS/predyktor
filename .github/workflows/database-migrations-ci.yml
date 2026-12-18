@@ -8,6 +8,8 @@ on:
       - "migrations/20261216_canonical_market_dictionary.sql"
       - "migrations/20261217_canonical_market_dictionary_reconcile.sql"
       - "tests/test_canonical_market_dictionary_migrations.py"
+      - "migrations/20261218_canonical_market_aliases_and_resolution.sql"
+      - "tests/test_canonical_market_resolution_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
   push:
     branches: [architecture-v2]
@@ -17,6 +19,8 @@ on:
       - "migrations/20261216_canonical_market_dictionary.sql"
       - "migrations/20261217_canonical_market_dictionary_reconcile.sql"
       - "tests/test_canonical_market_dictionary_migrations.py"
+      - "migrations/20261218_canonical_market_aliases_and_resolution.sql"
+      - "tests/test_canonical_market_resolution_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
 
 permissions:
@@ -55,3 +59,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
         run: python tests/test_canonical_market_dictionary_migrations.py
+      - name: Test canonical market aliases and automatic resolution
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_canonical_market_resolution_migration.py
