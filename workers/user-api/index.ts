@@ -4,6 +4,7 @@ import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { parseHistoryRange, summariseTipHistory } from "./tip-history";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
@@ -20,6 +21,7 @@ interface Env {
   STAGING_NEON_EXPECTED_ENDPOINT_ID?: string;
   MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_SNAPSHOTS?: R2Bucket;
+  ENABLE_VALUE_TIPS?: string;
 }
 
 interface AuthUser {
@@ -180,7 +182,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/strategy-picks"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/strategy-picks", "/history", "/history/stats"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -199,6 +201,38 @@ export default {
       return errorResponse(request, env, 503, "staging_database_identity_unverified", "Database environment or connection identity could not be verified");
     }
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
+
+    // OwlTips OT-13: the history of settled and withdrawn tips is public (no
+    // sign-in), complete (both access tiers, losses included) and read only
+    // through the published_tip_history view.
+    if ((url.pathname === "/history" || url.pathname === "/history/stats") && request.method === "GET") {
+      const range = parseHistoryRange(url);
+      if (!range) return errorResponse(request, env, 400, "invalid_history_range", "Invalid date range");
+      const historySql = neon(env.NEON_DATABASE_URL!);
+      if (url.pathname === "/history") {
+        const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 50) || 50));
+        const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
+        const rows = await historySql`
+          SELECT id::text, tip_type, access_tier, status, published_at, event_id::text, scheduled_at,
+                 tournament_name, competition_label, surface, player_a, player_b, market, selection_key,
+                 selection_label, line_value, publication_odds, odds_source, analysis_text, author, version,
+                 result, void_reason, settlement_revision, settled_at, withdrawal_reason, withdrawn_at
+          FROM public.published_tip_history
+          WHERE published_at >= ${range.from}::timestamptz AND published_at < ${range.to}::timestamptz
+          ORDER BY published_at DESC, id LIMIT ${limit} OFFSET ${offset}
+        `;
+        const response = json(request, env, { from: range.from, to: range.to, limit, offset, tips: rows });
+        response.headers.set("cache-control", "public, max-age=60");
+        return response;
+      }
+      const rows = await historySql`
+        SELECT result, status, publication_odds FROM public.published_tip_history
+        WHERE published_at >= ${range.from}::timestamptz AND published_at < ${range.to}::timestamptz
+      `;
+      const response = json(request, env, { from: range.from, to: range.to, ...summariseTipHistory(rows as any[]) });
+      response.headers.set("cache-control", "public, max-age=60");
+      return response;
+    }
 
     let failureStage = "authenticate";
     try {
@@ -309,7 +343,7 @@ export default {
           )
           SELECT p.id::text,p.event_id::text,p.source_model_family,p.source_prediction_ref,
                  p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
-                 p.publication_snapshot,p.published_at,p.created_at,
+                 p.publication_snapshot,p.analysis_text,p.published_at,p.created_at,
                  e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
                  pa.display_name AS player_a,pa.country_code AS player_a_country,
                  pb.display_name AS player_b,pb.country_code AS player_b_country,
@@ -327,7 +361,10 @@ export default {
             ? { ...row.publication_snapshot } : {};
           if (!entitlement.canViewStatistics) delete snapshot.statistics;
           delete snapshot.ai_analysis;
-          return { ...row, publication_snapshot: snapshot, analysis: null,
+          // OT-14: the author's analysis belongs to the tip and is shown with it;
+          // AI analysis stays hidden until validated.
+          const { analysis_text: analysisText, ...rest } = row;
+          return { ...rest, publication_snapshot: snapshot, analysis: analysisText ?? null,
             statistics_available: entitlement.canViewStatistics };
         });
         return json(request, env, { tips, entitlements: {
@@ -483,6 +520,13 @@ export default {
 
       if (url.pathname === "/admin/tips" && request.method === "POST") {
         const body = await readJson(request);
+        // OwlTips: Strategic Value is not offered and Value tips wait for an
+        // approved methodology (docs/owltips/02). ENABLE_VALUE_TIPS lifts the
+        // Value block once the owner approves it.
+        if (body?.tip_type === "strategic_value"
+          || (body?.tip_type === "value" && env.ENABLE_VALUE_TIPS !== "true")) {
+          return errorResponse(request, env, 422, "tip_type_not_offered", "This tip category is not offered yet");
+        }
         const allowed = ["event_id","source_model_family","source_prediction_ref","tip_type",
           "market_key","selection_key","line_value","access_tier","publication_snapshot",
           "analysis_text","analysis_metadata","idempotency_key"];
@@ -555,19 +599,31 @@ export default {
       const publishTip = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/publish$/i);
       if (publishTip && request.method === "POST") {
         const tipId = publishTip[1];
-        const rows = await sql`
-          WITH updated AS (
-            UPDATE public.published_tips
-            SET status='published',published_at=COALESCE(published_at,now()),updated_at=now()
-            WHERE id=${tipId}::uuid AND status='draft' AND tip_type <> 'strategic_value'
-            RETURNING id::text,status,published_at,tip_type,access_tier
-          ), audited AS (
-            INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
-            SELECT id::uuid,${user.id}::uuid,'published',to_jsonb(updated)
-            FROM updated RETURNING tip_id
-          )
-          SELECT updated.* FROM updated JOIN audited ON audited.tip_id=updated.id::uuid
-        `;
+        let rows: Record<string, any>[];
+        try {
+          rows = await sql`
+            WITH updated AS (
+              UPDATE public.published_tips
+              SET status='published',published_at=COALESCE(published_at,now()),updated_at=now()
+              WHERE id=${tipId}::uuid AND status='draft' AND tip_type <> 'strategic_value'
+                AND (tip_type <> 'value' OR ${env.ENABLE_VALUE_TIPS === "true"})
+              RETURNING id::text,status,published_at,tip_type,access_tier
+            ), audited AS (
+              INSERT INTO public.published_tip_audit(tip_id,actor_user_id,action,after_state)
+              SELECT id::uuid,${user.id}::uuid,'published',to_jsonb(updated)
+              FROM updated RETURNING tip_id
+            )
+            SELECT updated.* FROM updated JOIN audited ON audited.tip_id=updated.id::uuid
+          `;
+        } catch (error) {
+          // OT-11: the database refuses a tip without odds, odds source,
+          // canonical market or selection label in its publication snapshot.
+          if ((error as { code?: string })?.code === "23514") {
+            return errorResponse(request, env, 422, "tip_snapshot_incomplete",
+              "Publication snapshot needs odds (> 1), odds_source, canonical_market_id and selection_label");
+          }
+          throw error;
+        }
         if (!rows.length) return errorResponse(request, env, 409, "tip_not_publishable", "Tip does not exist or is not a draft");
         return json(request, env, { tip: rows[0] });
       }
@@ -644,7 +700,7 @@ export default {
               FROM public.published_tip_revisions WHERE tip_id=${tipId}::uuid ORDER BY revision`,
           sql`SELECT action,before_state,after_state,reason,actor_user_id::text,created_at
               FROM public.published_tip_audit WHERE tip_id=${tipId}::uuid ORDER BY created_at,id`,
-          sql`SELECT revision,result,official_result,source,reason,settled_at
+          sql`SELECT revision,result,void_reason,official_result,source,reason,settled_at
               FROM public.published_tip_settlements WHERE tip_id=${tipId}::uuid ORDER BY revision`,
         ]);
         return json(request, env, { tip_id: tipId, revisions, audit, settlements });
@@ -654,8 +710,9 @@ export default {
       if (settleTip && request.method === "POST") {
         const tipId = settleTip[1];
         const body = await readJson(request);
-        if (!body || Object.keys(body).some((key) => !["result","source","reason","official_result"].includes(key))
+        if (!body || Object.keys(body).some((key) => !["result","source","reason","official_result","void_reason"].includes(key))
           || !["won","lost","void","unresolved"].includes(String(body.result))
+          || (body.result === "void") !== ["retirement","cancelled","walkover","other"].includes(String(body.void_reason))
           || !validString(body.source,80)
           || (body.reason !== undefined && body.reason !== null && typeof body.reason !== "string")
           || (body.official_result !== undefined
@@ -669,11 +726,12 @@ export default {
             FOR UPDATE
           ), inserted AS (
             INSERT INTO public.published_tip_settlements
-              (tip_id,revision,result,official_result,source,reason)
+              (tip_id,revision,result,official_result,source,reason,void_reason)
             SELECT target.id,
               COALESCE((SELECT max(revision) FROM public.published_tip_settlements s WHERE s.tip_id=target.id),0)+1,
               ${String(body.result)},${JSON.stringify(body.official_result ?? {})}::jsonb,
-              ${body.source},${typeof body.reason === "string" ? body.reason.slice(0,500) : null}
+              ${body.source},${typeof body.reason === "string" ? body.reason.slice(0,500) : null},
+              ${body.result === "void" ? String(body.void_reason) : null}
             FROM target
             RETURNING id::text,tip_id::text,revision,result,settled_at
           ), updated AS (
@@ -2081,41 +2139,52 @@ export default {
         return json(request, env, { users: rows });
       }
 
-      // Stage 4: plans live in app_private.user_entitlements (single source of truth).
+      // OwlTips OT-15: plans live in app_private.user_entitlements, derived from
+      // audited grants. Admins change them only through the grant functions.
       const userEntitlement = url.pathname.match(/^\/admin\/users\/([0-9a-f-]{36})\/entitlement$/i);
       if (userEntitlement) {
         if (profile.role !== "admin") return errorResponse(request, env, 403, "admin_required", "Administrator access required");
         const targetId = userEntitlement[1];
         if (request.method === "GET") {
-          const rows = await sql`
-            SELECT plan, valid_until, source, updated_at FROM app_private.user_entitlements
-            WHERE auth_user_id=${targetId}::uuid LIMIT 1
-          `;
-          return json(request, env, { entitlement: rows[0] ?? { plan: "free", valid_until: null, source: null } });
+          const [current, grants, audit] = await Promise.all([
+            sql`SELECT plan, valid_until, source, updated_at FROM app_private.user_entitlements
+                WHERE auth_user_id=${targetId}::uuid LIMIT 1`,
+            sql`SELECT id, source, source_ref, starts_at, ends_at, reason, created_by::text, created_at,
+                       revoked_at, revoked_by::text, revoke_reason
+                FROM app_private.entitlement_grants WHERE auth_user_id=${targetId}::uuid ORDER BY created_at DESC, id DESC`,
+            sql`SELECT action, grant_id, before_state, after_state, reason, actor_user_id::text, created_at
+                FROM app_private.entitlement_audit WHERE auth_user_id=${targetId}::uuid
+                  AND action <> 'recomputed' ORDER BY created_at DESC, id DESC LIMIT 100`,
+          ]);
+          return json(request, env, {
+            entitlement: current[0] ?? { plan: "free", valid_until: null, source: null }, grants, audit,
+          });
         }
         if (request.method !== "PATCH") return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
         const body = await readJson(request);
         const validUntil = body?.valid_until;
-        if (!body || Object.keys(body).some((key) => !["plan","valid_until"].includes(key))
+        if (!body || Object.keys(body).some((key) => !["plan","valid_until","reason"].includes(key))
           || !["free","premium"].includes(String(body.plan))
+          || !validString(body.reason, 500)
           || (validUntil !== undefined && validUntil !== null
               && (typeof validUntil !== "string" || !Number.isFinite(Date.parse(validUntil))))
           || (body.plan === "free" && validUntil !== undefined && validUntil !== null)) {
-          return errorResponse(request, env, 400, "invalid_entitlement", "plan must be free or premium; valid_until only for premium");
+          return errorResponse(request, env, 400, "invalid_entitlement",
+            "plan must be free or premium, a reason is required, valid_until only for premium");
         }
-        const rows = await sql`
-          WITH target AS (
-            SELECT auth_user_id FROM app_private.user_profiles WHERE auth_user_id=${targetId}::uuid
-          )
-          INSERT INTO app_private.user_entitlements (auth_user_id, plan, valid_until, source, updated_at)
-          SELECT auth_user_id, ${String(body.plan)}, ${body.plan === "premium" ? (validUntil ?? null) : null}::timestamptz, 'admin', now()
-          FROM target
-          ON CONFLICT (auth_user_id) DO UPDATE
-            SET plan=EXCLUDED.plan, valid_until=EXCLUDED.valid_until, source='admin', updated_at=now()
-          RETURNING auth_user_id::text, plan, valid_until, source, updated_at
-        `;
-        if (!rows.length) return errorResponse(request, env, 404, "user_not_found", "User not found");
-        return json(request, env, { entitlement: rows[0] });
+        try {
+          const rows = body.plan === "premium"
+            ? await sql`SELECT plan, valid_until, grant_id FROM app_private.admin_set_premium(
+                ${targetId}::uuid, ${validUntil ?? null}::timestamptz, ${body.reason}, ${user.id}::uuid)`
+            : await sql`SELECT plan, valid_until, revoked FROM app_private.admin_revoke_premium(
+                ${targetId}::uuid, ${body.reason}, ${user.id}::uuid)`;
+          return json(request, env, { entitlement: rows[0] });
+        } catch (error) {
+          const code = (error as { code?: string })?.code;
+          if (code === "P0002") return errorResponse(request, env, 404, "user_not_found", "User not found");
+          if (code === "22023") return errorResponse(request, env, 400, "invalid_entitlement", "End date must be in the future");
+          throw error;
+        }
       }
 
       if (url.pathname.startsWith("/admin/users/")) {
@@ -2146,19 +2215,11 @@ export default {
         // Keep the legacy "premium" role in step with the entitlement row, which
         // is what access decisions read. Paid/promotional rows are not touched.
         if (body.role === "premium") {
-          await sql`
-            INSERT INTO app_private.user_entitlements (auth_user_id, plan, valid_until, source, updated_at)
-            VALUES (${targetId}::uuid, 'premium', NULL, 'admin', now())
-            ON CONFLICT (auth_user_id) DO UPDATE
-              SET plan='premium', valid_until=NULL, source='admin', updated_at=now()
-              WHERE app_private.user_entitlements.source IN ('admin','manual')
-          `;
+          await sql`SELECT 1 FROM app_private.admin_set_premium(${targetId}::uuid, NULL,
+            'role set to premium in the admin panel', ${user.id}::uuid)`;
         } else if (body.role === "user") {
-          await sql`
-            UPDATE app_private.user_entitlements
-            SET plan='free', valid_until=NULL, source='admin', updated_at=now()
-            WHERE auth_user_id=${targetId}::uuid AND source IN ('admin','manual')
-          `;
+          await sql`SELECT 1 FROM app_private.admin_revoke_premium(${targetId}::uuid,
+            'role set to user in the admin panel', ${user.id}::uuid)`;
         }
         return json(request, env, { user: rows[0] });
       }

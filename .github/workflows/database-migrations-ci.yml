@@ -15,6 +15,8 @@ on:
       - "migrations/20261218_published_tips_immutability_and_entitlements.sql"
       - "db/migrations/20261215_published_tips_foundation.sql"
       - "tests/test_published_tips_immutability_migration.py"
+      - "migrations/20261218_owltips_phase1_history_contract_grants.sql"
+      - "tests/test_owltips_phase1_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
   push:
     branches: [architecture-v2]
@@ -31,6 +33,8 @@ on:
       - "migrations/20261218_published_tips_immutability_and_entitlements.sql"
       - "db/migrations/20261215_published_tips_foundation.sql"
       - "tests/test_published_tips_immutability_migration.py"
+      - "migrations/20261218_owltips_phase1_history_contract_grants.sql"
+      - "tests/test_owltips_phase1_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
 
 permissions:
@@ -77,3 +81,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
         run: python tests/test_published_tips_immutability_migration.py
+      - name: Test OwlTips phase 1 (snapshot contract, void reasons, history, grants)
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_owltips_phase1_migration.py
