@@ -65,6 +65,12 @@ Worker rollback: eFortuna `658762f6`, Betfan `618e1d47`.
 - `betfan_catalog_markets` (legacy, last written 2026-12-08, no code reads it) still has
   175 `1. set` and player rows as total_games; left untouched, candidate for removal
   with the Stage 8 cleanup.
-- Canonical dictionary (kind + scope + line + selection + settlement, PR #256):
-  schema and resolver, staging first.
+- Canonical dictionary: schema and fail-closed resolver merged in #266 (replaces
+  draft #256). Applied on staging `user-api-staging-isolated-2026-12-16` and on
+  production (2026-12-18 ~08:20 UTC, one transaction, `lock_timeout 5s`): 5 tables,
+  canonical columns on markets/outcomes (all NULL), 7 generic selections, SELECT
+  for the 6 provider roles. After it: manual syncs of all 6 providers succeeded and
+  the batch published a snapshot at 08:26 UTC. Still to do: define canonical
+  markets, review and approve provider aliases (none approved), wire the resolver
+  into the Workers.
 - Re-run Dropping Odds / Value backtests on the cleaned data.
