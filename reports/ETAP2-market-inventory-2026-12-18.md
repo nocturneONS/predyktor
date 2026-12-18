@@ -95,5 +95,27 @@ Worker rollback: eFortuna `658762f6`, Betfan `618e1d47`.
   orchestrator DB credential to the User API login (no access to provider tables
   since P0-D), so one manual batch failed with "permission denied". Credential
   restored in Cloudflare within minutes; #272 stops the workflow overwriting it.
-- Still to do: verify retirement/void rules per provider (one settlement profile
-  for now), re-run Dropping Odds / Value backtests on canonical data.
+- Retirement rules checked (#274): all six providers void a match-winner bet on
+  retirement and settle only selections already decided (Betfan § 3.8.10/3.8.19,
+  LV BET § 15 ust. 1a from published terms; STS, Fortuna, Betclic, Superbet from
+  2026 summaries of their terms, to re-check against the official text). One
+  settlement profile is therefore correct; its rules and evidence are recorded.
+- Review queue (`public.canonical_market_review_queue`): untagged provider markets
+  of the last 14 days. Now: 1665 identities, 0 of them approved by the classifier,
+  i.e. the dictionary covers everything the product shows. Candidate for a later
+  entry: Betfan `Dokładny wynik` (match set score, 279 events) is rejected by the
+  classifier today.
+
+## Impact of the clean-up (Value / ML market comparison)
+
+`src/prediction_v2` does not use odds as model features; it builds per-provider
+pre-match market snapshots to compare model and market probability (the basis
+for Value). Before the clean-up 340 of 424 events with a match-winner market also
+had an eFortuna 1:2-refund or a Betclic set-winner market labelled
+`match_winner`, which produced extra, wrongly priced provider snapshots. Model
+vs market comparisons and any Value numbers computed before 2026-12-18 should be
+recomputed (Stage 4/5); the model itself is unaffected.
+
+Dropping Odds: see above (22 signals kept, 13 added on the 10:02 catalogue).
+A historical backtest of the Dropping Odds rule is Stage 5 work (no archive of
+past catalogues exists yet to replay).
