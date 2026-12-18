@@ -1668,7 +1668,25 @@ export default {
               END,
               updated_at=now()
           WHERE r.id=${reviewId} AND r.status='pending'
-            AND ((r.tour='WTA' AND ${String(body.source)}='WTA') OR (r.tour IN ('ATP','CHALLENGER') AND ${String(body.source)} IN ('ATP','Challanger','Qualify')))
+            AND (
+            (r.tour='WTA' AND ${String(body.source)}='WTA')
+            OR (r.tour IN ('ATP','CHALLENGER') AND ${String(body.source)} IN ('ATP','Challanger','Qualify'))
+            OR (
+              r.tour='CHALLENGER'
+              AND ${String(body.source)}='WTA'
+              AND (
+                COALESCE(r.source_context->>'tournament','') ILIKE '%WTA%'
+                OR EXISTS (
+                  SELECT 1 FROM tennis_events e
+                  WHERE e.id=r.event_id
+                    AND (
+                      e.competition_label='WTA'
+                      OR e.tournament_name ILIKE '%WTA%'
+                    )
+                )
+              )
+            )
+          )
           RETURNING r.id,r.candidate_archive_ids
         `;
         if (!updated.length) return errorResponse(request, env, 409, "review_not_pending_or_tour_mismatch", "Review is no longer pending or archive tour does not match");
