@@ -10,6 +10,8 @@ on:
       - "tests/test_canonical_market_dictionary_migrations.py"
       - "migrations/20261218_canonical_market_aliases_and_resolution.sql"
       - "tests/test_canonical_market_resolution_migration.py"
+      - "migrations/20261218_canonical_alias_efortuna_nbsp.sql"
+      - "migrations/20261218_canonical_winner_selections.sql"
       - ".github/workflows/database-migrations-ci.yml"
   push:
     branches: [architecture-v2]
@@ -21,6 +23,8 @@ on:
       - "tests/test_canonical_market_dictionary_migrations.py"
       - "migrations/20261218_canonical_market_aliases_and_resolution.sql"
       - "tests/test_canonical_market_resolution_migration.py"
+      - "migrations/20261218_canonical_alias_efortuna_nbsp.sql"
+      - "migrations/20261218_canonical_winner_selections.sql"
       - ".github/workflows/database-migrations-ci.yml"
 
 permissions:

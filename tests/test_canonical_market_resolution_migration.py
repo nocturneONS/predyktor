@@ -18,6 +18,8 @@ MIGRATIONS = [
     ROOT / "migrations" / "20261216_canonical_market_dictionary.sql",
     ROOT / "migrations" / "20261217_canonical_market_dictionary_reconcile.sql",
     ROOT / "migrations" / "20261218_canonical_market_aliases_and_resolution.sql",
+    ROOT / "migrations" / "20261218_canonical_alias_efortuna_nbsp.sql",
+    ROOT / "migrations" / "20261218_canonical_winner_selections.sql",
 ]
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
 
@@ -34,9 +36,11 @@ DROP TABLE IF EXISTS public.tennis_event_outcomes, public.tennis_event_markets,
   public.provider_selection_aliases, public.provider_market_aliases,
   public.canonical_selections, public.canonical_markets,
   public.canonical_settlement_profiles, public.tennis_event_provider_ids,
-  public.tennis_players CASCADE;
-CREATE TABLE public.tennis_players (id uuid PRIMARY KEY);
-CREATE TABLE public.tennis_event_provider_ids (id bigserial PRIMARY KEY, provider text NOT NULL);
+  public.tennis_events, public.tennis_player_aliases, public.tennis_players CASCADE;
+CREATE TABLE public.tennis_players (id uuid PRIMARY KEY, display_name text, merged_into_player_id uuid);
+CREATE TABLE public.tennis_player_aliases (id bigserial PRIMARY KEY, player_id uuid, normalized_alias text, status text);
+CREATE TABLE public.tennis_events (id uuid PRIMARY KEY, player_a_id uuid, player_b_id uuid);
+CREATE TABLE public.tennis_event_provider_ids (id bigserial PRIMARY KEY, provider text NOT NULL, event_id uuid);
 CREATE TABLE public.tennis_event_markets (
   id bigserial PRIMARY KEY, event_provider_id bigint NOT NULL, provider_market_id text NOT NULL,
   market_type_id text, market_name text, market_type_name text, market_kind text,
@@ -49,7 +53,24 @@ CREATE TABLE public.tennis_event_outcomes (
   approved_selection boolean NOT NULL DEFAULT false);
 CREATE TABLE public.betfan_catalog_markets (game_id bigint PRIMARY KEY, approved_market_kind text);
 CREATE TABLE public.betfan_catalog_outcomes (outcome_id bigint PRIMARY KEY, game_id bigint);
-INSERT INTO public.tennis_event_provider_ids (id, provider) VALUES (1, 'sts'), (2, 'lvbet'), (3, 'betfan'), (4, 'betclic');
+INSERT INTO public.tennis_players (id, display_name) VALUES
+  ('00000000-0000-0000-0000-00000000000a', 'Kicker Nicolas'),
+  ('00000000-0000-0000-0000-00000000000b', 'Boscardin Dias Pedro'),
+  ('00000000-0000-0000-0000-0000000000c1', 'Pliskova Karolina'),
+  ('00000000-0000-0000-0000-0000000000c2', 'Pliskova Kristyna');
+INSERT INTO public.tennis_player_aliases (player_id, normalized_alias, status) VALUES
+  ('00000000-0000-0000-0000-00000000000b', 'pedrinho boscardin', 'confirmed'),
+  ('00000000-0000-0000-0000-00000000000a', 'shared alias', 'confirmed'),
+  ('00000000-0000-0000-0000-00000000000b', 'shared alias', 'confirmed'),
+  ('00000000-0000-0000-0000-00000000000a', 'pending alias', 'pending');
+INSERT INTO public.tennis_events (id, player_a_id, player_b_id) VALUES
+  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b'),
+  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000c2');
+INSERT INTO public.tennis_event_provider_ids (id, provider, event_id) VALUES
+  (1, 'sts', '00000000-0000-0000-0000-0000000000e1'), (2, 'lvbet', '00000000-0000-0000-0000-0000000000e1'),
+  (3, 'betfan', '00000000-0000-0000-0000-0000000000e1'), (4, 'betclic', '00000000-0000-0000-0000-0000000000e1'),
+  (5, 'efortuna', '00000000-0000-0000-0000-0000000000e1'), (6, 'superbet', '00000000-0000-0000-0000-0000000000e1'),
+  (7, 'sts', '00000000-0000-0000-0000-0000000000e2');
 """
 
 
@@ -88,12 +109,42 @@ class CanonicalResolutionMigrationTest(unittest.TestCase):
             "SELECT canonical_market_id, canonical_line FROM public.tennis_event_markets WHERE id = %s", (market_id,)
         ).fetchone()
 
-    def outcome(self, market_id: int, name: str) -> tuple:
+    def outcome(self, market_id: int, name: str, raw: str = "{}") -> tuple:
         return self.conn.execute(
-            "INSERT INTO public.tennis_event_outcomes (market_id, provider_outcome_id, outcome_name) VALUES (%s, %s, %s) "
+            "INSERT INTO public.tennis_event_outcomes (market_id, provider_outcome_id, outcome_name, raw_payload) VALUES (%s, %s, %s, %s::jsonb) "
             "RETURNING canonical_selection_id, canonical_selection_value",
-            (market_id, name, name),
+            (market_id, name, name, raw),
         ).fetchone()
+
+    def test_winner_selections_by_name(self) -> None:
+        self.market(20, 1, "259", "Zwycięzca meczu", None, "match_winner")
+        self.assertEqual(self.outcome(20, "Kicker Nicolas"), ("PARTICIPANT_A", None))
+        self.assertEqual(self.outcome(20, "Boscardin Dias P."), ("PARTICIPANT_B", None))
+        self.market(21, 6, "521", "Zwycięzca", "preselected", "match_winner")
+        self.assertEqual(self.outcome(21, "Nicolas Kicker wygra"), ("PARTICIPANT_A", None))
+        self.market(22, 5, "ufo:mtyp:0x-01", "Zwycięzca meczu\u00a0(krecz=zwrot)", "PREMATCH", "match_winner")
+        # eFortuna "1" is the provider's home side, here our player B.
+        self.assertEqual(self.outcome(22, "1", '{"longName": "Boscardin Dias P."}'), ("PARTICIPANT_B", None))
+        self.assertEqual(self.outcome(22, "2"), (None, None))
+        subject = self.conn.execute(
+            "SELECT canonical_subject_player_id::text FROM public.tennis_event_outcomes WHERE market_id = 20 AND outcome_name = 'Kicker Nicolas'"
+        ).fetchone()[0]
+        self.assertEqual(subject, "00000000-0000-0000-0000-00000000000a")
+
+    def test_winner_ambiguous_or_unknown_stays_untagged(self) -> None:
+        self.market(23, 7, "259", "Zwycięzca meczu", None, "match_winner")
+        self.assertEqual(self.outcome(23, "Pliskova K."), (None, None))
+        self.assertEqual(self.outcome(23, "Pliskova Karolina"), ("PARTICIPANT_A", None))
+        self.market(24, 1, "259", "Zwycięzca meczu", None, "match_winner")
+        self.assertEqual(self.outcome(24, "Someone Else"), (None, None))
+        # An initial cannot reuse a token already matched in full.
+        self.assertEqual(self.outcome(24, "Kicker K."), (None, None))
+
+    def test_winner_confirmed_unique_alias(self) -> None:
+        self.market(25, 4, "match_winner", "Zwycięzca meczu", "winner", "match_winner")
+        self.assertEqual(self.outcome(25, "Pedrinho Boscardin"), ("PARTICIPANT_B", None))
+        self.assertEqual(self.outcome(25, "Shared Alias"), (None, None))
+        self.assertEqual(self.outcome(25, "Pending Alias"), (None, None))
 
     def test_backfill_tags_existing_rows(self) -> None:
         row = self.conn.execute("SELECT canonical_market_id, canonical_line FROM public.tennis_event_markets WHERE id = 100").fetchone()
@@ -142,10 +193,11 @@ class CanonicalResolutionMigrationTest(unittest.TestCase):
 
     def test_rerun_adds_no_aliases(self) -> None:
         before = self.conn.execute("SELECT count(*) FROM public.provider_market_aliases").fetchone()[0]
-        self.conn.execute(MIGRATIONS[-1].read_text(encoding="utf-8"))
+        for path in MIGRATIONS[2:]:
+            self.conn.execute(path.read_text(encoding="utf-8"))
         after = self.conn.execute("SELECT count(*) FROM public.provider_market_aliases").fetchone()[0]
         self.assertEqual(before, after)
-        self.assertEqual(after, 16)
+        self.assertEqual(after, 17)  # 16 reviewed + 1 deprecated eFortuna spelling
 
 
 if __name__ == "__main__":

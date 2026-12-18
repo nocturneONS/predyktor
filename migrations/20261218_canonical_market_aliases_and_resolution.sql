@@ -80,7 +80,8 @@ FROM (VALUES
   ('superbet', '2392',           'Liczba setów',                  NULL,              'TENNIS_MATCH_TOTAL_SETS')
 ) AS v(provider, type_id, name, kind, canonical)
 -- Earlier pending suggestions for the same identity stay as history; the new
--- approved row is the latest version. Re-running adds nothing.
+-- approved row is the latest version. Re-running adds nothing, also after a
+-- reviewed alias was later deprecated or corrected.
 WHERE NOT EXISTS (
   SELECT 1 FROM public.provider_market_aliases x
   WHERE x.provider = v.provider
@@ -88,8 +89,7 @@ WHERE NOT EXISTS (
     AND x.source_market_name = v.name
     AND COALESCE(x.source_market_kind, '') = COALESCE(v.kind, '')
     AND x.source_specifier_signature = '{}'::jsonb
-    AND x.mapping_status = 'approved'
-    AND x.canonical_market_id = v.canonical
+    AND x.source_evidence->>'review' = 'stage2-2026-12-18'
 );
 
 CREATE OR REPLACE FUNCTION public.tennis_event_markets_set_canonical()
