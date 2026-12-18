@@ -31,7 +31,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Apply schema and idempotent migrations
         env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_OWNER_DATABASE_URL }}
           APPLY_ML_V2_MONITORING: ${{ inputs.apply_ml_v2_monitoring }}
         run: |
           python - <<'PY'
