@@ -1,0 +1,6 @@
+match_date,tour,tournament,city,source_match_id,source_provider,player_a,player_b,winner,score,result_type,source_url
+2026-12-13,CHALLENGER,Bangkok Open 4,Nonthaburi,ATP-DRAW:2026:2939:qual:uchiyama-withdrawal,ATP_DRAW,Jesse Delaney,Yasutaka Uchiyama,,,cancelled,https://www.protennislive.com/posting/2026/2939/qs.pdf
+2026-12-14,CHALLENGER,A-RETE PARK CHALLENGER,Guanzate,ATP-DRAW:2026:3193:mds:cazaux-withdrawal,ATP_DRAW,Arthur Cazaux,Juan Cruz Martin Manzano,,,cancelled,https://www.protennislive.com/posting/2026/3193/mds.pdf
+2026-12-14,CHALLENGER,A-RETE PARK CHALLENGER,Guanzate,ATP-DRAW:2026:3193:mds:ursu-withdrawal,ATP_DRAW,Antoine Ghibaudo,Vadym Ursu,,,cancelled,https://www.protennislive.com/posting/2026/3193/mds.pdf
+2026-12-14,CHALLENGER,Blumenau Open de Tenis,Blumenau,ATP-DRAW:2026:3203:mds:marcondes-withdrawal,ATP_DRAW,Thiago Cigarran,Igor Marcondes,,,cancelled,https://www.protennislive.com/posting/2026/3203/mds.pdf
+2026-12-15,CHALLENGER,Bangkok Open 4,Nonthaburi,ATP-DRAW:2026:2939:mds:dellavedova-withdrawal,ATP_DRAW,Matthew Dellavedova,Yaroslav Demin,,,cancelled,https://www.protennislive.com/posting/2026/2939/mds.pdf

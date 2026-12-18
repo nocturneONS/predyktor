@@ -278,6 +278,30 @@ class ResultsArchiveTests(unittest.TestCase):
         }
         self.assertEqual(len(find_match_candidates(prediction, [official])), 1)
 
+    def test_exact_player_pair_matches_within_three_day_postponement_window(self):
+        from datetime import datetime, timezone
+        from src.settlement import find_match_candidates
+
+        prediction = {
+            "kickoff_utc": datetime(2026, 12, 6, 16, 30, tzinfo=timezone.utc),
+            "player_a": "Fermin Tenti",
+            "player_b": "Tsz Fu Wong",
+            "tourney_name": "Rio de Janeiro Challenger",
+        }
+        postponed = {
+            "tour": "CHALLENGER", "match_date": date(2026, 12, 9),
+            "player_a": "Fermin Tenti", "player_b": "Wong Tsz Fu",
+            "winner_side": "A", "result_type": "regular", "source": "TNS",
+            "source_match_id": "TNS:fermin-wong-postponed",
+        }
+        wrong_pair = {**postponed, "match_date": date(2026, 12, 6),
+                      "player_b": "Another Player"}
+        outside_window = {**postponed, "match_date": date(2026, 12, 10)}
+
+        self.assertEqual(find_match_candidates(prediction, [postponed]), [postponed])
+        self.assertEqual(find_match_candidates(prediction, [wrong_pair]), [])
+        self.assertEqual(find_match_candidates(prediction, [outside_window]), [])
+
     def test_adjacent_day_tns_candidates_remain_ambiguous_and_fail_closed(self):
         from datetime import datetime, timezone
         from src.settlement import find_match_candidates
@@ -481,6 +505,55 @@ class ResultsArchiveTests(unittest.TestCase):
         self.assertIn("metadata=jsonb_set", update_sql)
         self.assertIn("result_review", update_sql)
         self.assertIn("official-1", conn.params[1][0])
+        self.assertEqual(conn.commits, 1)
+
+    def test_mark_finished_does_not_attach_one_set_regular_result_to_best_of_three(self):
+        from datetime import datetime, timezone
+        from src.results_archive import mark_finished_events_from_archive
+
+        event = {
+            "id": "event-incomplete",
+            "kickoff_utc": datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc),
+            "tournament_name": "Blumenau Challenger",
+            "tourney_name": "Blumenau Challenger",
+            "competition_label": "ATP Challenger",
+            "status": "scheduled",
+            "player_a": "Lorenzo Rodriguez",
+            "player_b": "Alvaro Guillen Meza",
+            "best_of": 3,
+        }
+        class Cursor:
+            rowcount = 1
+            def __init__(self, connection):
+                self.connection = connection
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params=None):
+                self.connection.queries.append(query)
+                self.connection.params.append(params)
+            def fetchall(self): return [event]
+        class Connection:
+            def __init__(self):
+                self.queries = []
+                self.params = []
+                self.commits = 0
+            def cursor(self): return Cursor(self)
+            def commit(self): self.commits += 1
+
+        conn = Connection()
+        results = [{
+            "tour": "CHALLENGER", "match_date": date(2026, 12, 9),
+            "player_a": "L.Rodriguez", "player_b": "A.Guillen Meza",
+            "winner_side": "B", "winner_name": "A.Guillen Meza",
+            "score_raw": "4-6", "set_score_a": 0, "set_score_b": 1,
+            "result_type": "regular", "source_status": "final", "source": "TDI",
+            "source_match_id": "incomplete-one-set",
+            "tournament": "Blumenau Open de Tenis",
+        }]
+        result = mark_finished_events_from_archive(conn, results)
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["results_attached"], 0)
+        self.assertEqual(len(conn.queries), 1)  # SELECT only; no UPDATE
         self.assertEqual(conn.commits, 1)
 
     def test_mark_finished_skips_database_when_archive_is_empty(self):

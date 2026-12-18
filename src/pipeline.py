@@ -1103,8 +1103,10 @@ def compact_tdi_archive_dates(match_days: list[date]) -> list[date]:
     return sorted(selected)
 
 
-def archive_recent_results(conn, lookback_days: int = 14) -> dict:
-    """Refresh fresh results and backfill dates still needed by open predictions."""
+def archive_recent_results(
+    conn, lookback_days: int = 14, *, include_tns_fallback: bool = True
+) -> dict:
+    """Refresh results; TNS is an optional fallback after the primary TDI source."""
     import subprocess
     from zoneinfo import ZoneInfo
 
@@ -1146,9 +1148,9 @@ def archive_recent_results(conn, lookback_days: int = 14) -> dict:
 
     tdi_targets = compact_tdi_archive_dates(targets["atp"])
     LOG.info(
-        "TDI adjacent-date batches=%s; TNS fallback exact dates=%s",
+        "TDI adjacent-date batches=%s; TNS fallback=%s",
         [day.isoformat() for day in tdi_targets],
-        [day.isoformat() for day in targets["atp"]],
+        "enabled" if include_tns_fallback else "skipped",
     )
     for match_day in tdi_targets:
         run_command(
@@ -1159,16 +1161,19 @@ def archive_recent_results(conn, lookback_days: int = 14) -> dict:
             6 * 60,
         )
 
-    # TNS is the only ATP/Challenger fallback. It runs after every TDI batch,
-    # reads the updated annual CSV, and adds only matches not uniquely resolved by TDI.
-    for match_day in targets["atp"]:
-        run_command(
-            "ATP TNS fallback",
-            match_day,
-            [sys.executable, str(ROOT / "scripts" / "archive_atp_results_tns.py"),
-             "--date", match_day.isoformat(), "--output-dir", str(output_dir)],
-            3 * 60,
-        )
+    # TNS is an optional fallback. Keep it enabled for the normal pipeline,
+    # while staging-only refresh callers may rely on TDI and skip TNS outages.
+    if include_tns_fallback:
+        for match_day in targets["atp"]:
+            run_command(
+                "ATP TNS fallback",
+                match_day,
+                [sys.executable, str(ROOT / "scripts" / "archive_atp_results_tns.py"),
+                 "--date", match_day.isoformat(), "--output-dir", str(output_dir)],
+                3 * 60,
+            )
+    else:
+        LOG.info("Skipping optional TNS fallback; primary TDI and WTA sources remain enabled.")
 
     for match_day in targets["wta"]:
         run_command(
@@ -1189,6 +1194,7 @@ def archive_recent_results(conn, lookback_days: int = 14) -> dict:
         "lookback_days": lookback_days,
         "dates": {tour: [day.isoformat() for day in days] for tour, days in targets.items()},
         "tdi_dates": [day.isoformat() for day in tdi_targets],
+        "tns_fallback_enabled": include_tns_fallback,
         "annual_files": annual_files,
         "runs": runs,
         "errors": errors,
