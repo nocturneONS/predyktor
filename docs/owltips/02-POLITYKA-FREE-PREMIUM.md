@@ -1,6 +1,7 @@
 # OwlTips — polityka Free / Premium, Strategic Value, analiza AI i historia typów
 
-Wersja robocza 1.0, 18.12.2026. Oznaczenia:
+Wersja 1.1, 18.12.2026. D-1…D-4 przyjęte przez właściciela 18.12 (13:35) zgodnie z rekomendacjami poniżej; D-5…D-9
+dotyczą płatności i wracają razem z Etapem 10 (płatności odłożone na koniec planu). Oznaczenia:
 **[ZATWIERDZONE]** — z briefu właściciela; **[REKOMENDACJA]** — propozycja do zatwierdzenia, nie wdrażać przed akceptacją;
 **[STAN]** — tak działa dziś.
 
