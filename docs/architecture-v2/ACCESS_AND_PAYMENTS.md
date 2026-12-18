@@ -49,35 +49,10 @@ Admin API: `GET|PATCH /admin/users/:id/entitlement` (`{ plan, valid_until }`).
 - Settlement is append-only (`published_tip_settlements`, revisions);
   `GET /admin/tips/:id/history` returns revisions, audit and settlements.
 
-## 4. Payments — not implemented
+## 4. Payments, OwlTips pricing and policy
 
-There is no checkout, payment webhook, invoice or automatic renewal in the
-code or database. Premium is granted only by an administrator. Before taking
-money, the following has to exist:
-
-1. Provider chosen (decision §5) and its checkout linked from the account page.
-2. Webhook endpoint that verifies the provider signature and rejects anything
-   unsigned or replayed (timestamp tolerance).
-3. `payment_events` table with the provider event id as a unique key, so a
-   duplicated webhook is a no-op; processing in one transaction with the
-   entitlement change.
-4. Out-of-order events resolved by the provider's event time / subscription
-   state, not by arrival order (a late "renewed" must not undo a "cancelled").
-5. Entitlement rows with `source = 'subscription'` and `valid_until` = paid
-   period end (+ optional grace period); cancellation keeps access until the
-   period ends; refund/chargeback ends it at once.
-6. Invoices / receipts as required for the chosen provider and the company's
-   tax setup; customer data kept out of the analytics database.
-7. Tests: signature failure, duplicate event, out-of-order events, expiry,
-   refund; staging with the provider's test mode first.
-
-## 5. Open product decisions
-
-| Decision | Options / note |
-|---|---|
-| Payment provider | e.g. Stripe (cards, Apple/Google Pay, subscriptions built in) or a Polish operator (Przelewy24, Tpay, PayU: BLIK and bank transfers, recurring support varies) |
-| Price and billing periods | monthly / quarterly / yearly; trial or not |
-| Strategic Value access | Premium only, or not offered yet |
-| AI analysis access | Premium only, Free teaser, or hidden until reviewed |
-| Free history | whether Free sees settled tips from earlier days (track record) |
-| Value semantics | Value numbers before 2026-12-18 used contaminated market data (see `reports/ETAP2-market-inventory-2026-12-18.md`); the qualification rule needs to be fixed before Value tips are published |
+Superseded by the OwlTips documentation set in `docs/owltips/` (2026-12-18):
+pricing (approved), Free/Premium permission table, payment architecture
+(Stripe + CoinGate behind one entitlement model), operator verification,
+implementation plan, tests and decision register. Payments are still not
+implemented; see `docs/owltips/05-PLAN-WDROZENIA-I-TESTY.md`.
