@@ -260,3 +260,25 @@ describe("match Total Games excludes named player totals", () => {
     expect(classifyApprovedMarket(markets[2])).toBe("total_games");
   });
 });
+
+describe("market scope and settlement must not merge (Stage 2, inventory 2026-12-18)", () => {
+  const pair = (a: string, b: string, oa = 1.8, ob = 2.0) => [{ name: a, odds: oa }, { name: b, odds: ob }];
+  it("rejects settlement variants of match winner (eFortuna refund if loses 1:2)", () => {
+    expect(classifyApprovedMarket({ name: "Zwycięzca meczu (zwrot jeżeli przegra 1:2 w setach)", outcomes: pair("Player A", "Player B") })).toBeNull();
+  });
+  it("keeps the standard match winner variants", () => {
+    expect(classifyApprovedMarket({ name: "Zwycięzca meczu (krecz=zwrot)", outcomes: pair("Player A", "Player B") })).toBe("match_winner");
+    expect(classifyApprovedMarket({ name: "Zwycięzca meczu", outcomes: pair("Player A", "Player B") })).toBe("match_winner");
+  });
+  it("rejects set winner and set-scoped totals written as '1. set' or '1 Set'", () => {
+    expect(classifyApprovedMarket({ name: "Zwycięzca seta", outcomes: pair("Player A", "Player B") })).toBeNull();
+    expect(classifyApprovedMarket({ name: "1. set - liczba gemów", specifiers: { line: "9.5" }, outcomes: pair("Powyżej 9.5", "Poniżej 9.5", 1.9, 1.9) })).toBeNull();
+    expect(classifyApprovedMarket({ name: "1 Set - Suma gemów", specifiers: { line: "9.5" }, outcomes: pair("Powyżej 9.5", "Poniżej 9.5", 1.9, 1.9) })).toBeNull();
+  });
+  it("rejects player-scoped game totals and keeps match totals", () => {
+    expect(classifyApprovedMarket({ name: "Robert Strombachs Suma Gemów", specifiers: { line: "10.5", player: "Robert Strombachs" }, outcomes: pair("Powyżej 10.5", "Poniżej 10.5", 1.9, 1.9) })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Valerio Aboian - liczba gemów", specifiers: { line: "11.5" }, outcomes: pair("Powyżej 11.5", "Poniżej 11.5", 1.9, 1.9) })).toBeNull();
+    expect(classifyApprovedMarket({ name: "Łączna liczba gemów", specifiers: { line: "22.5" }, outcomes: pair("Powyżej 22.5", "Poniżej 22.5", 1.9, 1.9) })).toBe("total_games");
+    expect(classifyApprovedMarket({ name: "Mecz - Suma Gemów", specifiers: { line: "22.5" }, outcomes: pair("Powyżej 22.5", "Poniżej 22.5", 1.9, 1.9) })).toBe("total_games");
+  });
+});

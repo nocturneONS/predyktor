@@ -125,7 +125,11 @@ function classify(market: MarketLike): ApprovedMarketKind | null {
     || ["gracz 1", "gracz 2", "player 1", "player 2", "zawodnik 1", "zawodnik 2"].some(part => normalizedLabel.includes(part) || rawLabel.includes(part))
     || specifiers.player != null;
   if (playerSpecific) return null;
-  if (/(?:set\s*[1-5]|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|set winner|winner of set|zwyciezca seta|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
+  if (/(?:set\s*[1-5]|(?:^| )[1-5]\.? ?set(?: |$)|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|set winner|winner of set|zwyciezca seta|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
+  // Settlement variants are different contracts, not the standard market
+  // (e.g. eFortuna "Zwycięzca meczu (zwrot jeżeli przegra 1:2 w setach)").
+  // They stay unapproved until the canonical dictionary models settlement rules.
+  if (/(?:zwrot (?:jezeli|jesli|gdy|w przypadku) (?:przegra|porazki)|refund if|money back if|void if .*los|stake back)/.test(label)) return null;
   if (!label && !normalizedKind) return null;
   // Betclic normalizes the source market taxonomy to this explicit kind even when its Polish label is "Wynik w setach".
   if (normalizedKind === "correct score") return "correct_score";
