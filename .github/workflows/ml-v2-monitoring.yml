@@ -1,13 +1,9 @@
 name: PREDYKTOR ML v1 vs v2 prospective monitoring
 
 on:
-  workflow_run:
-    workflows:
-      - PREDYKTOR production pipeline
-    types:
-      - completed
   schedule:
-    # Daily safety-net run; the preferred run is immediately after each production pipeline.
+    # Etap 11 (zgoda właściciela 18.12.2026): jedno uruchomienie dziennie zamiast
+    # po każdym przebiegu pipeline'u (ok. 36 razy w tygodniu) — oszczędność minut Actions.
     - cron: "45 2 * * *"
   workflow_dispatch:
     inputs:
@@ -26,7 +22,7 @@ concurrency:
 
 jobs:
   monitor:
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_writes == true) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_writes == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
