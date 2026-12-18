@@ -70,7 +70,18 @@ Worker rollback: eFortuna `658762f6`, Betfan `618e1d47`.
   production (2026-12-18 ~08:20 UTC, one transaction, `lock_timeout 5s`): 5 tables,
   canonical columns on markets/outcomes (all NULL), 7 generic selections, SELECT
   for the 6 provider roles. After it: manual syncs of all 6 providers succeeded and
-  the batch published a snapshot at 08:26 UTC. Still to do: define canonical
-  markets, review and approve provider aliases (none approved), wire the resolver
-  into the Workers.
+  the batch published a snapshot at 08:26 UTC.
+- First dictionary entries and automatic tagging (#268, applied staging then
+  production ~09:00 UTC): 4 approved canonical markets (match winner, total games,
+  total sets, set score), 16 reviewed provider aliases, and BEFORE triggers that
+  tag markets (id + line) and Over/Under / exact-score selections on every write.
+  A tag needs both an approved exact alias and agreement with the classifier; totals
+  need a numeric line. Result on production: 100% of approved markets tagged
+  (8 873), every total market has exactly one OVER and one UNDER.
+- Found while doing it: eFortuna sends a non-breaking space in
+  `Zwycięzca meczu\u00a0(krecz=zwrot)`; the exact match refused it until the alias
+  was corrected (`20261218_canonical_alias_efortuna_nbsp.sql`). Fail-closed worked.
+- Still to do: tag match-winner selections (player A/B), verify retirement rules per
+  provider (one settlement profile for now), use canonical ids in Dropping Odds /
+  Value instead of `approved_market_kind`, re-run backtests.
 - Re-run Dropping Odds / Value backtests on the cleaned data.
