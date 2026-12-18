@@ -1,20 +1,6 @@
 name: Deploy PREDYKTOR user API
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "workers/user-api/index.ts"
-      - "wrangler.user-api.toml"
-      - "package.json"
-      - "package-lock.json"
-  pull_request:
-    paths:
-      - "workers/user-api/index.ts"
-      - "wrangler.user-api.toml"
-      - "package.json"
-      - "package-lock.json"
-
   workflow_dispatch:
     inputs:
       confirm_production:

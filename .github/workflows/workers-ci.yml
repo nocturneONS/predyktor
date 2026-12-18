@@ -23,6 +23,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: workers-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -39,7 +43,7 @@ jobs:
       - name: Worker unit tests
         run: npm test
 
-      - name: Validate isolated provider staging Wrangler configs
+      - name: Validate Wrangler configs (staging and production dry runs)
         run: |
           set -euo pipefail
           for config in \
@@ -48,7 +52,14 @@ jobs:
             wrangler.betfan.toml \
             wrangler.efortuna.staging.toml \
             wrangler.lvbet.staging.toml \
-            wrangler.superbet.staging.toml; do
+            wrangler.superbet.staging.toml \
+            wrangler.sts.production.toml \
+            wrangler.superbet.production.toml \
+            wrangler.lvbet.production.toml \
+            wrangler.odds-orchestrator.toml \
+            wrangler.public-api.toml \
+            wrangler.user-api.toml \
+            wrangler.user-api.staging.toml; do
             npx wrangler deploy --dry-run --config "$config"
           done
 
