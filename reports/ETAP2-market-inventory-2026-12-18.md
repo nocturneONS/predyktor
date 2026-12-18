@@ -81,7 +81,19 @@ Worker rollback: eFortuna `658762f6`, Betfan `618e1d47`.
 - Found while doing it: eFortuna sends a non-breaking space in
   `Zwycięzca meczu\u00a0(krecz=zwrot)`; the exact match refused it until the alias
   was corrected (`20261218_canonical_alias_efortuna_nbsp.sql`). Fail-closed worked.
-- Still to do: tag match-winner selections (player A/B), verify retirement rules per
-  provider (one settlement profile for now), use canonical ids in Dropping Odds /
-  Value instead of `approved_market_kind`, re-run backtests.
-- Re-run Dropping Odds / Value backtests on the cleaned data.
+- Match-winner selections (#270, ~10:15 UTC+1): side found by name (never provider
+  position), same rule as `src/prediction_v2/odds.py` incl. confirmed unique
+  aliases. Production: 2228 of 2262 winner markets (98.5%) have exactly one A and
+  one B; no market has two outcomes on the same side.
+- Dropping Odds on the dictionary (#271, deployed orchestrator, public-api,
+  user-api ~10:00–10:05): grouping by canonical market + line + selection,
+  untagged skipped. On the 10:02 catalogue: every one of the 22 legacy signals is
+  kept (often with more bookmakers), plus 13 new ones. The legacy grouping never
+  merged Superbet (its specifiers carry extra keys and winner labels end in
+  "wygra") and missed most LVBet winner prices.
+- Incident during rollout: the orchestrator deploy workflow re-set the
+  orchestrator DB credential to the User API login (no access to provider tables
+  since P0-D), so one manual batch failed with "permission denied". Credential
+  restored in Cloudflare within minutes; #272 stops the workflow overwriting it.
+- Still to do: verify retirement/void rules per provider (one settlement profile
+  for now), re-run Dropping Odds / Value backtests on canonical data.
