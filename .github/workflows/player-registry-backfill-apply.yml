@@ -47,7 +47,7 @@ jobs:
             tests/test_archive_player_resolution.py
       - name: Preflight read-only archive scan
         env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_OWNER_DATABASE_URL }}
         run: |
           set -euo pipefail
           python scripts/backfill_player_registry.py --dry-run --report-json "$RUNNER_TEMP/player-registry-preflight.json"
@@ -60,13 +60,13 @@ jobs:
           retention-days: 30
       - name: Apply exact archive player identities
         env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_OWNER_DATABASE_URL }}
         run: |
           set -euo pipefail
           python scripts/backfill_player_registry.py --apply
       - name: Verify post-backfill coverage (read-only)
         env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_OWNER_DATABASE_URL }}
         run: |
           set -euo pipefail
           python scripts/backfill_player_registry.py --dry-run --report-json "$RUNNER_TEMP/player-registry-postflight.json"
