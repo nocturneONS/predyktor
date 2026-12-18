@@ -1,50 +1,57 @@
 # OwlTips — plan wdrożenia, testy i Definition of Done
 
-Wersja 1.0, 18.12.2026. Statusy: `ZROBIONE`, `DO ZROBIENIA`, `CZEKA NA DECYZJĘ`, `CZEKA NA OPERATORA`.
-Kolejność wynika z ryzyka: najpierw zamknięcie publicznego dostępu do danych Premium, potem historia i ręczne Premium,
-potem płatności w trybie testowym, na końcu uruchomienie produkcyjne po akceptacji operatorów.
+Wersja 1.1, 18.12.2026 (popołudnie). Statusy: `ZROBIONE`, `DO ZROBIENIA`, `CZEKA NA DECYZJĘ`, `CZEKA NA OPERATORA`, `ODŁOŻONE`.
+Decyzja właściciela z 18.12, 13:35: Fazy 0 i 1 realizujemy teraz; **płatności (dawne Fazy 2 i 3) przeniesione na sam
+koniec planu jako Etap 10 i nie są wdrażane na tym etapie.**
 
 ## Faza 0 — warunek sprzedaży: dane Premium nie mogą być publiczne
 
 | ID | Zadanie | Prio | Status | Zależy od | Testy / dowód |
 |---|---|---|---|---|---|
-| OT-01 | Przenieść dane dashboardu z publicznych plików `predyktor-www/data/*.json` (predykcje, edge, statystyki, strategie, H2H) za User API z zakresem wg planu; pipeline przestaje commitować te pliki do publicznego repo | P0 | DO ZROBIENIA | D-1 (zakres Free) | anonim/Free/Premium/admin na każdym nowym endpoincie; `curl` publicznego `data/predictions.json` → 404 po wdrożeniu |
-| OT-02 | Decyzja o widoczności repozytoriów (`predyktor-www` z historią danych; `predyktor`) — prywatne repo lub nowe repo strony bez historii | P0 | CZEKA NA DECYZJĘ | — | stan repo w GitHub API |
-| OT-03 | Usunąć z nawigacji „Stats Bets” i każdy element Strategic Value/AI; API odrzuca publikację `strategic_value` dla użytkowników | P1 | DO ZROBIENIA | — | test frontu (brak elementu), test API (422) |
+| OT-01 | Przenieść dane dashboardu z publicznych plików `predyktor-www/data/*.json` (predykcje, edge, statystyki, strategie, H2H) za User API z zakresem wg planu; pipeline przestaje commitować te pliki do publicznego repo | P0 | ZROBIONE 18.12 (predyktor #278, #279; www #153): pipeline zapisuje do prywatnego R2 `dashboard/latest/`, `GET /strategy-picks` (Free 3, Premium wszystkie), publiczne pliki usunięte (404), snapshot publisher czyta H2H z R2 | D-1 (zakres Free) | anonim/Free/Premium/admin na każdym nowym endpoincie; `curl` publicznego `data/predictions.json` → 404 po wdrożeniu |
+| OT-02 | Decyzja o widoczności repozytoriów (`predyktor-www` z historią danych; `predyktor`) — prywatne repo lub nowe repo strony bez historii. Uwaga: GitHub Pages z prywatnego repo wymaga płatnego planu GitHub | P0 | CZEKA NA DECYZJĘ (historia commitów nadal zawiera stare pliki) | — | stan repo w GitHub API |
+| OT-03 | Usunąć z nawigacji „Stats Bets” i każdy element Strategic Value/AI; API odrzuca publikację `strategic_value` dla użytkowników | P1 | ZROBIONE 18.12 (www #153, #155; predyktor #280): bez „Stats Bets”, ukryte puste sekcje Wiadomości/Czat/Bukmacherzy, API zwraca 422 dla `strategic_value` (i dla `value` do czasu `ENABLE_VALUE_TIPS`) | — | test frontu (brak elementu), test API (422) |
 
 ## Faza 1 — historia, kontrakt typu, ręczne Premium (bez płatności)
 
 | ID | Zadanie | Prio | Status | Zależy od | Testy / dowód |
 |---|---|---|---|---|---|
 | OT-10 | Niezmienność typu po publikacji, korekty jako rewizje, wycofanie, audyt | P1 | ZROBIONE (PR #276, 18.12) | — | 6 testów bazy, 9 testów API, sprawdzenie na stagingu |
-| OT-11 | Kontrakt snapshotu publikacji (M-5): kurs, źródło kursu, rynek kanoniczny, linia, wersja; walidacja w `POST /admin/tips` | P1 | DO ZROBIENIA | — | test odrzucenia niepełnego snapshotu; próba zmiany kursu historycznego → odmowa |
-| OT-12 | Powód zwrotu w rozliczeniu (M-6): krecz, odwołany, walkower | P1 | DO ZROBIENIA | — | testy rozliczeń: wygrany, przegrany, zwrot, odwołany, krecz |
-| OT-13 | Historia rozliczonych typów i podstawowe statystyki (M-7) dla Free (i anonimów po D-2), bez limitu czasu | P1 | CZEKA NA DECYZJĘ (D-2, D-3, D-4) | OT-11, OT-12 | zgodność sum z rekordami źródłowymi; przegrane widoczne; typ wycofany widoczny ze statusem |
-| OT-14 | Analiza przy typie zwracana dla widocznych typów | P2 | CZEKA NA DECYZJĘ (D-1) | — | test anonim/Free/Premium |
-| OT-15 | Granty i przeliczanie uprawnień (M-3, M-4): ręczne nadanie/odebranie Premium z powodem i audytem; obecne `PATCH …/entitlement` przechodzi na granty | P1 | DO ZROBIENIA | — | testy: nadanie, odebranie, lifetime, wygaśnięcie, brak podwójnego przedłużenia |
-| OT-16 | Zakres Free dla H2H/Form/kursów/predykcji wg tabeli uprawnień | P1 | CZEKA NA DECYZJĘ (D-1) | OT-01 | testy uprawnień dla każdego pola |
+| OT-11 | Kontrakt snapshotu publikacji (M-5): kurs, źródło kursu, rynek kanoniczny, selekcja; kurs zamrożony także dla korekt | P1 | ZROBIONE 18.12 (predyktor #280): baza odrzuca publikację bez `odds`>1, `odds_source`, `canonical_market_id`, `selection_label` (API 422) | — | test odrzucenia niepełnego snapshotu; próba zmiany kursu historycznego → odmowa |
+| OT-12 | Powód zwrotu w rozliczeniu (M-6): krecz, odwołany, walkower | P1 | ZROBIONE 18.12 (#280, www #154) | — | testy rozliczeń: wygrany, przegrany, zwrot, odwołany, krecz |
+| OT-13 | Historia rozliczonych typów i podstawowe statystyki (M-7) dla wszystkich, bez limitu czasu | P1 | ZROBIONE 18.12 (#280, www #155): widok `published_tip_history`, publiczne `GET /history` i `/history/stats`; w platformie „Historia typów” zastąpiła **zahardkodowane demonstracyjne statystyki** (64 typy, 65,6%, ROI +18,4%) | OT-11, OT-12 | zgodność sum z rekordami źródłowymi; przegrane widoczne; typ wycofany widoczny ze statusem |
+| OT-14 | Analiza przy typie zwracana dla widocznych typów | P2 | ZROBIONE 18.12 (#280) | — | test anonim/Free/Premium |
+| OT-15 | Granty i przeliczanie uprawnień: ręczne nadanie/odebranie Premium z powodem i audytem | P1 | ZROBIONE 18.12 (#280): `entitlement_grants`, `recompute_entitlement()`, `admin_set_premium/admin_revoke_premium`; API admina nie ma już bezpośredniego zapisu do `user_entitlements` | — | testy: nadanie, odebranie, lifetime, wygaśnięcie, brak podwójnego przedłużenia |
+| OT-16 | Zakres Free dla H2H/Form/kursów/predykcji wg tabeli uprawnień | P1 | DO ZROBIENIA przy budowie widoku meczu (Etap 6, redesign OwlTips); dziś dashboard nie pokazuje tych danych poza typami | OT-01 | testy uprawnień dla każdego pola |
 
-## Faza 2 — płatności w trybie testowym
+Strategic Value i analiza AI nie mają zadań wdrożeniowych dla użytkowników do czasu przedstawienia metodologii (dok. 02, pkt 4–5).
+
+## Etap 10 (koniec planu) — płatności i subskrypcje — ODŁOŻONE
+
+Decyzja właściciela z 18.12.2026: nie wdrażamy płatności na tym etapie. Projekt (dok. 03), weryfikacja operatorów (dok. 04)
+i lista zadań zostają, żeby można było wrócić bez ponownej analizy. Do tego czasu Premium nadaje wyłącznie administrator
+(granty z powodem i audytem, OT-15).
+
+### 10.1 Płatności w trybie testowym (dawna Faza 2)
 
 | ID | Zadanie | Prio | Status | Zależy od | Testy / dowód |
 |---|---|---|---|---|---|
-| OT-20 | Schemat `billing` i produkty (M-1, M-2) | P1 | DO ZROBIENIA | — | testy migracji; ceny 999/1999/11999/19900 USD |
-| OT-21 | Billing Worker + abstrakcja `PaymentProvider` + osobny login DB | P1 | DO ZROBIENIA | OT-20, OT-15 | testy jednostkowe mapowania zdarzeń |
-| OT-22 | Stripe w trybie testowym (Checkout, subskrypcje, portal, webhooki) | P1 | DO ZROBIENIA (potrzebne konto Stripe i klucze testowe) | OT-21 | scenariusze płatności poniżej (Stripe CLI) |
-| OT-23 | CoinGate sandbox (zamówienia, callbacki, ponowny odczyt) | P1 | DO ZROBIENIA (potrzebne konto sandbox) | OT-21 | scenariusze płatności poniżej |
-| OT-24 | Panel konta: plan, okres, źródło, odnowienie, transakcje, anulowanie, przejście na Premium (wygląd wg wybranej koncepcji OwlTips) | P2 | DO ZROBIENIA | OT-22 | testy UI + czytelność komunikatów o odnowieniu |
-| OT-25 | Panel admina: wyszukiwanie, granty, zamówienia, transakcje, zdarzenia, obsługa problemów | P2 | DO ZROBIENIA | OT-21 | testy autoryzacji i audytu |
+| OT-20 | Schemat `billing` i produkty (M-1, M-2) | P1 | ODŁOŻONE | — | testy migracji; ceny 999/1999/11999/19900 USD |
+| OT-21 | Billing Worker + abstrakcja `PaymentProvider` + osobny login DB | P1 | ODŁOŻONE | OT-20, OT-15 | testy jednostkowe mapowania zdarzeń |
+| OT-22 | Stripe w trybie testowym (Checkout, subskrypcje, portal, webhooki) | P1 | ODŁOŻONE | OT-21 | scenariusze płatności poniżej (Stripe CLI) |
+| OT-23 | CoinGate sandbox (zamówienia, callbacki, ponowny odczyt) | P1 | ODŁOŻONE | OT-21 | scenariusze płatności poniżej |
+| OT-24 | Panel konta: plan, okres, źródło, odnowienie, transakcje, anulowanie, przejście na Premium (wygląd wg wybranej koncepcji OwlTips) | P2 | ODŁOŻONE | OT-22 | testy UI + czytelność komunikatów o odnowieniu |
+| OT-25 | Panel admina: wyszukiwanie, granty, zamówienia, transakcje, zdarzenia, obsługa problemów | P2 | ODŁOŻONE | OT-21 | testy autoryzacji i audytu |
 
-## Faza 3 — uruchomienie produkcyjne
+### 10.2 Uruchomienie produkcyjne (dawna Faza 3)
 
 | ID | Zadanie | Prio | Status | Zależy od |
 |---|---|---|---|---|
 | OT-30 | Pisemna akceptacja modelu OwlTips przez Stripe | P0 dla startu | CZEKA NA OPERATORA (kontakt właściciela) | — |
 | OT-31 | Pisemna akceptacja w KYB CoinGate | P0 dla startu | CZEKA NA OPERATORA | — |
 | OT-32 | Regulamin, polityka prywatności i zwrotów, zgoda na natychmiastowe dostarczenie, VAT/ceny brutto | P0 dla startu | CZEKA NA DECYZJĘ (D-8, D-9, prawnik) | — |
-| OT-33 | Klucze produkcyjne, webhooki produkcyjne, smoke test jedną realną płatnością i zwrotem | P0 dla startu | DO ZROBIENIA | OT-01, OT-30…32, Faza 2 |
+| OT-33 | Klucze produkcyjne, webhooki produkcyjne, smoke test jedną realną płatnością i zwrotem | P0 dla startu | ODŁOŻONE | OT-01, OT-30…32, Faza 2 |
 
-Strategic Value i analiza AI nie mają zadań wdrożeniowych dla użytkowników do czasu przedstawienia metodologii (dok. 02, pkt 4–5).
 
 ## Plan testów
 
