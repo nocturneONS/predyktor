@@ -193,10 +193,12 @@ it("does not expose historical player-specific totals as match Total Games", () 
 
 
 describe("public API data boundary", () => {
-  it("retires direct database-backed odds endpoints and points to JSON snapshots", async () => {
+  it("does not serve full odds data publicly (Stage 3)", async () => {
     for (const [path, replacement] of [
-      ["/odds", "/snapshot/odds"],
-      ["/odds/catalogue", "/snapshot/odds/catalogue"],
+      ["/odds", null],
+      ["/odds/catalogue", null],
+      ["/snapshot/odds", null],
+      ["/snapshot/odds/catalogue", null],
     ]) {
       const response = await publicApi.fetch(
         new Request("https://worker.test" + path),

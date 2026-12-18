@@ -330,12 +330,20 @@ export default {
       });
     }
 
-    if (request.method === "GET" && [
-      "/snapshot/manifest",
-      "/snapshot/odds",
-      "/snapshot/odds/catalogue",
-    ].includes(url.pathname)) {
+    if (request.method === "GET" && url.pathname === "/snapshot/manifest") {
       return servePublicSnapshot(request, env, url.pathname);
+    }
+
+    // The full odds catalogue carries opening and current prices for every
+    // bookmaker, from which the Premium Dropping Odds list can be derived.
+    // It is no longer public (Stage 3); plan-scoped data is served by the
+    // authenticated User API.
+    if (request.method === "GET" && ["/snapshot/odds", "/snapshot/odds/catalogue"].includes(url.pathname)) {
+      return json({
+        error: "endpoint_retired",
+        message: "Full odds snapshots are not public. Use the authenticated User API.",
+        replacement: null,
+      }, 410);
     }
 
     // Anonymous and public: Free scope only. The full list is Premium and is
@@ -355,11 +363,10 @@ export default {
     }
 
     if (request.method === "GET" && ["/odds", "/odds/catalogue"].includes(url.pathname)) {
-      const replacement = url.pathname === "/odds" ? "/snapshot/odds" : "/snapshot/odds/catalogue";
       return json({
         error: "endpoint_retired",
-        message: "Public API serves prepared JSON snapshots only.",
-        replacement,
+        message: "Full odds data is not public. Use the authenticated User API.",
+        replacement: null,
       }, 410);
     }
 

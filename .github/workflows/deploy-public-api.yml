@@ -83,22 +83,19 @@ jobs:
         run: |
           set -euo pipefail
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-public-api.psz3ola4.workers.dev/health" | jq -e '.service == "predyktor-public-api" and .status == "ok" and .database_access == false and .data_source == "r2_json_snapshots"'
-      - name: Verify retired Neon-backed endpoints
+      - name: Verify full odds data is not public
         run: |
           set -euo pipefail
-          for spec in "/odds:/snapshot/odds" "/odds/catalogue:/snapshot/odds/catalogue"; do
-            path="${spec%%:*}"
-            replacement="${spec#*:}"
+          for path in "/odds" "/odds/catalogue" "/snapshot/odds" "/snapshot/odds/catalogue"; do
             code="$(curl --retry 5 --retry-delay 3 --retry-all-errors -sS -o /tmp/retired.json -w '%{http_code}' "https://predyktor-public-api.psz3ola4.workers.dev$path")"
             test "$code" = "410"
-            jq -e --arg replacement "$replacement" '.error == "endpoint_retired" and .replacement == $replacement' /tmp/retired.json >/dev/null
+            jq -e '.error == "endpoint_retired"' /tmp/retired.json >/dev/null
           done
-      - name: Verify published JSON snapshots
+      - name: Verify published snapshot metadata and Free-scope Dropping Odds
         run: |
           set -euo pipefail
           BASE="https://predyktor-public-api.psz3ola4.workers.dev"
-          for path in "/snapshot/manifest" "/snapshot/odds" "/snapshot/odds/catalogue"; do
-            curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE$path" -o /tmp/snapshot.json
-            jq -e 'type == "object"' /tmp/snapshot.json >/dev/null
-          done
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE/snapshot/manifest" | jq -e 'type == "object"' >/dev/null
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$BASE/snapshot/dropping-odds" -o /tmp/do.json
+          jq -e '.plan == "free" and (.events | length) <= .limit' /tmp/do.json >/dev/null
 
