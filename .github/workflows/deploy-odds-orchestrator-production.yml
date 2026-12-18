@@ -45,16 +45,19 @@ jobs:
           npx tsc --noEmit
           npm test
           npx wrangler deploy --dry-run --config wrangler.odds-orchestrator.toml
-      - name: Configure Neon database credential
+      # NEON_DATABASE_URL on the orchestrator is the read-only snapshot publisher
+      # login (predyktor_snapshot_publisher_login_prod), managed in Cloudflare.
+      # Do not overwrite it from NEON_USER_DATABASE_URL: the User API login has no
+      # access to provider tables since P0-D, and the batch then fails to publish.
+      - name: Check Neon database credential is present
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
-          NEON_USER_DATABASE_URL: ${{ secrets.NEON_USER_DATABASE_URL }}
         run: |
           set -euo pipefail
-          test -n "$NEON_USER_DATABASE_URL" || { echo "::error::Missing NEON_USER_DATABASE_URL"; exit 1; }
-          printf '%s' "$NEON_USER_DATABASE_URL" | npx wrangler secret put NEON_DATABASE_URL --config wrangler.odds-orchestrator.toml
+          npx wrangler secret list --config wrangler.odds-orchestrator.toml | grep -q '"NEON_DATABASE_URL"' \
+            || { echo "::error::NEON_DATABASE_URL is not set on the orchestrator; set it to the snapshot publisher login in Cloudflare"; exit 1; }
       - name: Deploy central odds orchestrator
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
         env:
