@@ -57,6 +57,37 @@ class UserCouponSettlementTests(unittest.TestCase):
         ], 5)
         self.assertEqual(result, {"status": "void", "payout": 5.0, "profit": 0.0})
 
+    def test_scoped_coupon_settlement_filters_legs_and_rollup_to_selected_events(self):
+        from src.user_coupons import settle_user_coupons
+
+        event_id = "9016c0ac-4aef-4bee-ba20-094febd69cf7"
+
+        class Cursor:
+            rowcount = 0
+            def __init__(self, calls): self.calls = calls
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params=()):
+                self.calls.append((query, params))
+            def fetchall(self): return []
+
+        class Connection:
+            def __init__(self): self.calls = []
+            def cursor(self): return Cursor(self.calls)
+
+        conn = Connection()
+        report = settle_user_coupons(conn, official_results=[], event_ids=[event_id])
+
+        self.assertEqual(report["checked"], 0)
+        self.assertEqual(len(conn.calls), 2)
+        leg_query, leg_params = conn.calls[0]
+        coupon_query, coupon_params = conn.calls[1]
+        self.assertIn("e.id = ANY(%s::uuid[])", leg_query)
+        self.assertIn("l2.event_id=ANY(%s::uuid[])", coupon_query)
+        self.assertNotIn("{", coupon_query)
+        self.assertEqual(leg_params, ([event_id],))
+        self.assertEqual(coupon_params, ([event_id],))
+
     def test_pending_coupon_has_no_final_payout(self):
         result = calculate_coupon_outcome([
             {"result_status": "won", "odds": 2.0},
