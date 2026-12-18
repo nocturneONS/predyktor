@@ -40,3 +40,34 @@ describe("odds history archive", () => {
     expect(toJsonl([])).toBe("");
   });
 });
+
+import { pruneArchivedDay, pruneCandidateDays } from "./odds-archive";
+
+describe("odds history retention", () => {
+  it("only proposes days older than 30 full days", () => {
+    const days = pruneCandidateDays(Date.parse("2027-01-10T01:00:00Z"), 3);
+    expect(days).toEqual(["2026-12-10", "2026-12-09", "2026-12-08"]);
+  });
+
+  it("skips days without an archive and never calls SQL then", async () => {
+    let called = false;
+    const sql = (async () => { called = true; return []; }) as any;
+    const result = await pruneArchivedDay(sql, { head: async () => null }, "2026-12-06");
+    expect(result).toEqual({ day: "2026-12-06", ok: true, skipped: "no_archive" });
+    expect(called).toBe(false);
+  });
+
+  it("passes the archived row count to the guarded DB function", async () => {
+    const seen: unknown[][] = [];
+    const sql = (async (_q: TemplateStringsArray, ...values: unknown[]) => { seen.push(values); return [{ deleted: "42" }]; }) as any;
+    const result = await pruneArchivedDay(sql, { head: async () => ({ customMetadata: { rows: "3721" } }) }, "2026-12-06");
+    expect(result).toEqual({ day: "2026-12-06", ok: true, deleted: 42 });
+    expect(seen[0]).toEqual(["2026-12-06", 3721]);
+  });
+
+  it("reports DB guard errors without throwing", async () => {
+    const sql = (async () => { throw new Error("retention_archive_incomplete"); }) as any;
+    const result = await pruneArchivedDay(sql, { head: async () => ({ customMetadata: { rows: "1" } }) }, "2026-12-06");
+    expect(result.ok).toBe(false);
+  });
+});
