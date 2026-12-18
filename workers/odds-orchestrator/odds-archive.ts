@@ -72,3 +72,44 @@ export async function archiveOddsHistoryDay(sql: SqlRunner, bucket: R2Writer, da
     return { day, key, ok: false, error: message };
   }
 }
+
+export interface PruneResult {
+  day: string;
+  ok: boolean;
+  deleted?: number;
+  skipped?: string;
+  error?: string;
+}
+
+/** Days eligible for pruning: archive day older than 30 full days, newest first, with a short catch-up window. */
+export function pruneCandidateDays(nowMs: number, catchUpDays = 7): string[] {
+  const days: string[] = [];
+  for (let offset = 31; offset < 31 + catchUpDays; offset += 1) {
+    days.push(new Date(nowMs - offset * 86_400_000).toISOString().slice(0, 10));
+  }
+  return days;
+}
+
+interface R2Header {
+  head(key: string): Promise<{ customMetadata?: Record<string, string> } | null>;
+}
+
+/**
+ * Prunes intermediate odds changes for one archived day through the guarded DB function
+ * app_private.prune_odds_history_day (keeps opening and closing price of every selection,
+ * refuses days younger than 30 days or with fewer archived rows than Neon holds).
+ */
+export async function pruneArchivedDay(sql: SqlRunner, bucket: R2Header, day: string): Promise<PruneResult> {
+  if (!isArchiveDay(day)) return { day, ok: false, error: "invalid_day" };
+  try {
+    const head = await bucket.head(archiveKey(day));
+    const archivedRows = Number(head?.customMetadata?.rows);
+    if (!head || !Number.isInteger(archivedRows) || archivedRows < 0) return { day, ok: true, skipped: "no_archive" };
+    const rows = await sql`SELECT app_private.prune_odds_history_day(${day}::date, ${archivedRows}::bigint) AS deleted`;
+    return { day, ok: true, deleted: Number(rows[0]?.deleted ?? 0) };
+  } catch (error) {
+    const message = error instanceof Error ? error.message.slice(0, 200) : "unknown";
+    console.log(JSON.stringify({ event: "odds_retention_failed", day, message }));
+    return { day, ok: false, error: message };
+  }
+}

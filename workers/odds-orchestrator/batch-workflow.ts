@@ -4,7 +4,7 @@ import { batchFailureMessage, failedProviderNames } from "./result-contract";
 import { neon } from "@neondatabase/serverless";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { publishOddsSnapshot } from "./snapshot-publisher";
-import { archiveKey, archiveOddsHistoryDay, isArchiveDay, previousUtcDay, type ArchiveResult } from "./odds-archive";
+import { archiveKey, archiveOddsHistoryDay, isArchiveDay, previousUtcDay, pruneArchivedDay, pruneCandidateDays, type ArchiveResult, type PruneResult } from "./odds-archive";
 import { runObservabilityProbes, probeGauges, type ProbeResult } from "./observability-probes";
 import { exportGauges, jobGauges, type JobReport, type TelemetryEnv } from "../shared/telemetry";
 
@@ -268,6 +268,25 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       });
       archiveResults.push(result as ArchiveResult);
     }
+    // Retention (Etap 7, owner consent 18.12.2026): once a day, after a fresh scheduled archive write,
+    // prune intermediate odds changes for archived days older than 30 days via the guarded DB function.
+    const freshScheduledArchive = !requestedDays.length && archiveResults.some((r) => r.ok && !(r as { skipped?: boolean }).skipped);
+    const pruneResults: PruneResult[] = [];
+    const databaseUrl = this.env.NEON_DATABASE_URL;
+    if (freshScheduledArchive && databaseUrl) {
+      for (const day of pruneCandidateDays(Date.now())) {
+        const result = await step.do(`prune-odds-history-${day}`, { retries: { limit: 0, delay: "1 second" }, timeout: "2 minutes" }, async () =>
+          pruneArchivedDay(neon(databaseUrl) as any, this.env.PUBLIC_SNAPSHOTS, day),
+        );
+        pruneResults.push(result as PruneResult);
+      }
+    }
+    const pruneGauges = pruneResults.length
+      ? [
+          { name: "predyktor_job_success", value: pruneResults.every((r) => r.ok) ? 1 : 0, labels: { operation: "odds_retention" } },
+          { name: "predyktor_job_records_processed", value: pruneResults.reduce((sum, r) => sum + (r.deleted ?? 0), 0), labels: { operation: "odds_retention" } },
+        ]
+      : [];
     const archiveGauges = archiveResults.length
       ? [
           { name: "predyktor_job_success", value: archiveResults.every((r) => r.ok) ? 1 : 0, labels: { operation: "odds_archive" } },
@@ -283,7 +302,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       recordsProcessed: cataloguePayload.cataloguePayload.count,
       providers: providerOutcomes,
       datasets: [{ dataset: "odds_snapshot", updatedAtMs: Date.now() }],
-      extra: [...probeGauges(probes), ...archiveGauges],
+      extra: [...probeGauges(probes), ...archiveGauges, ...pruneGauges],
     });
     return completedSummary;
   }
