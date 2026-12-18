@@ -6,7 +6,7 @@ workers_dev = true
 [vars]
 SUPABASE_URL = "https://aruivojpzsotaenoppti.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Zhx_fahmjbsnlyHbQsCcrg_9BMeEDpq"
-ALLOWED_ORIGINS = "https://nocturneons.github.io"
+ALLOWED_ORIGINS = "https://nocturneons.github.io,https://owltips.app,https://www.owltips.app,https://owltips.pages.dev"
 DEPLOYMENT_ENV = "production"
 PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
 
