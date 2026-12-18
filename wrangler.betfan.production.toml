@@ -16,3 +16,13 @@ DEPLOYMENT_ENV = "production"
 PROVIDER_DB_ROLE = "predyktor_betfan_ingest"
 PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
