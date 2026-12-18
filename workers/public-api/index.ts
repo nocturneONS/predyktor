@@ -1,3 +1,4 @@
+import { DROPPING_ODDS_FREE_LIMIT, limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { filterApprovedMarkets, marketCatalogueOptionsFromEnv, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 interface Env {
@@ -335,6 +336,22 @@ export default {
       "/snapshot/odds/catalogue",
     ].includes(url.pathname)) {
       return servePublicSnapshot(request, env, url.pathname);
+    }
+
+    // Anonymous and public: Free scope only. The full list is Premium and is
+    // served by the authenticated User API route GET /dropping-odds.
+    if (request.method === "GET" && url.pathname === "/snapshot/dropping-odds") {
+      if (!env.PUBLIC_SNAPSHOTS) return json({ error: "snapshot_storage_not_configured" }, 503);
+      try {
+        const snapshot = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS);
+        if (!snapshot.ok) return json({ error: snapshot.error }, 503);
+        const events = limitDroppingOdds(snapshot.events, DROPPING_ODDS_FREE_LIMIT);
+        return json({ generated_at: snapshot.generated_at, plan: "free", limit: DROPPING_ODDS_FREE_LIMIT,
+          total_count: snapshot.events.length, count: events.length, events });
+      } catch (error) {
+        console.error("PREDYKTOR dropping odds snapshot failed", error);
+        return json({ error: "dropping_odds_snapshot_failed" }, 503);
+      }
     }
 
     if (request.method === "GET" && ["/odds", "/odds/catalogue"].includes(url.pathname)) {
