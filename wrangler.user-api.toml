@@ -18,6 +18,12 @@ bucket_name = "predyktor-public-snapshots"
 binding = "PUBLIC_API"
 service = "predyktor-public-api"
 
+# Alerty Telegram: RPC do bota (bez publicznego adresu dla tych operacji).
+[[services]]
+binding = "ALERTS"
+service = "predyktor-telegram-bot"
+entrypoint = "AlertsRpc"
+
 [observability]
 enabled = true
 head_sampling_rate = 1

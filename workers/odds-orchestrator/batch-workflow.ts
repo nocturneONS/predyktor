@@ -30,6 +30,8 @@ interface Env extends TelemetryEnv {
   NEON_DATABASE_URL?: string;
   MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_SNAPSHOTS: R2Bucket;
+  // Alerty Telegram (RPC do predyktor-telegram-bot). Opcjonalne: brak wiązania = brak wysyłki.
+  ALERTS?: { dispatch(): Promise<Record<string, unknown>> };
 }
 
 const BASE_PROVIDERS: ProviderName[] = ["sts", "efortuna", "lvbet", "superbet", "betfan"];
@@ -246,6 +248,14 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     }));
     const completedSummary = { ...summary, snapshot };
     console.log(JSON.stringify({ event: "odds_public_snapshot_published", ...snapshot }));
+    // Alerty po nowej partii kursów. Błąd wysyłki nigdy nie zatrzymuje przebiegu ani nie jest ponawiany.
+    if (this.env.ALERTS) {
+      const alerts = await step.do("dispatch-telegram-alerts", { retries: { limit: 0, delay: "1 second" }, timeout: "2 minutes" }, async () => {
+        try { return await this.env.ALERTS!.dispatch() as any; }
+        catch (error) { return { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) }; }
+      });
+      console.log(JSON.stringify({ event: "telegram_alerts_step", ...(alerts as Record<string, unknown>) }));
+    }
     const probes = await step.do("observability-probes", { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () =>
       runObservabilityProbes(
         this.env.NEON_DATABASE_URL ? (neon(this.env.NEON_DATABASE_URL) as any) : null,

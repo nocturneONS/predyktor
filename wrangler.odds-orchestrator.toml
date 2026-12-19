@@ -7,6 +7,12 @@ workers_dev = true
 binding = "PUBLIC_SNAPSHOTS"
 bucket_name = "predyktor-public-snapshots"
 
+# Alerty Telegram po każdej opublikowanej partii kursów (RPC do bota).
+[[services]]
+binding = "ALERTS"
+service = "predyktor-telegram-bot"
+entrypoint = "AlertsRpc"
+
 [triggers]
 crons = ["7,12,23,34,41,52 * * * *"]
 
