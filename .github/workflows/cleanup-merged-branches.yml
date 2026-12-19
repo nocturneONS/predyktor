@@ -1,0 +1,56 @@
+name: Cleanup merged branches
+
+# Ręczne usuwanie gałęzi, których PR został scalony i których końcówka
+# to wciąż commit z tego PR. Gałąź z nowszymi commitami zostaje.
+# Każdą usuniętą gałąź można przywrócić przyciskiem "Restore branch" w PR.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Tylko pokaż, co zostałoby usunięte"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: cleanup-merged-branches
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Delete merged branches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          keep_re='^(main|master|architecture-v2|gh-pages|staging|production)$'
+          gh api --paginate "repos/$REPO/branches?per_page=100" -q '.[] | [.name, .commit.sha, (.protected|tostring)] | @tsv' > branches.tsv
+          gh api --paginate "repos/$REPO/pulls?state=closed&per_page=100" \
+            -q '.[] | select(.merged_at != null and .head.repo.full_name == env.REPO) | [.head.ref, .head.sha, (.number|tostring)] | @tsv' > merged.tsv
+          deleted=0; kept_newer=0; skipped=0
+          while IFS=$'\t' read -r name sha protected; do
+            if [ "$name" = "$DEFAULT" ] || [[ "$name" =~ $keep_re ]] || [ "$protected" = "true" ]; then
+              skipped=$((skipped+1)); continue
+            fi
+            pr=$(awk -F'\t' -v n="$name" -v s="$sha" '$1==n && $2==s {print $3; exit}' merged.tsv)
+            if [ -z "$pr" ]; then
+              if awk -F'\t' -v n="$name" '$1==n {f=1} END {exit !f}' merged.tsv; then kept_newer=$((kept_newer+1)); echo "zostaje (nowsze commity): $name"; fi
+              continue
+            fi
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "do usunięcia: $name (PR #$pr)"
+            else
+              gh api -X DELETE "repos/$REPO/git/refs/heads/$name" >/dev/null && echo "usunięto: $name (PR #$pr)"
+            fi
+            deleted=$((deleted+1))
+          done < branches.tsv
+          echo "::notice::gałęzie $( [ "$DRY_RUN" = "true" ] && echo 'do usunięcia' || echo 'usunięte' ): $deleted; ze świeższymi commitami: $kept_newer; chronione/stałe: $skipped"
