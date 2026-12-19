@@ -80,7 +80,7 @@ async function pollPolymarket(st: State, now: number): Promise<PmTrade[]> {
   st.pm_offset = next;
   const out: PmTrade[] = [];
   for (const m of picked) {
-    const rows = arr(await getJson(`${DATA}/trades?market=${encodeURIComponent(m.id)}&limit=500&takerOnly=false`));
+    const rows = arr(await getJson(`${DATA}/v2/trades?market=${encodeURIComponent(m.id)}&limit=500`));
     const last = st.pm_last_ts[m.id] ?? 0;
     let maxTs = last;
     for (const r of rows) {

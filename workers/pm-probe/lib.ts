@@ -44,23 +44,27 @@ export function tennisTagIds(sports: Array<{ sport?: string; tags?: string }>): 
 
 /** Biała lista pól transakcji Polymarket — adres portfela, nazwa i profil nigdy nie przechodzą dalej. */
 export function polymarketTrade(raw: Record<string, unknown>, receivedAt: number): PmTrade | null {
-  const tx = String(raw.transactionHash ?? "");
-  const asset = String(raw.asset ?? "");
-  const market = String(raw.conditionId ?? "");
+  const g = (...k: string[]) => { for (const x of k) if (raw[x] !== undefined && raw[x] !== null) return raw[x]; return undefined; };
+  const tx = String(g("transactionHash", "transaction_hash", "tx_hash") ?? "");
+  const asset = String(g("asset", "asset_id", "token_id") ?? "");
+  const market = String(g("conditionId", "condition_id", "market") ?? "");
   if (!tx || !market) return null;
-  const price = num(raw.price), size = num(raw.size);
-  const ts = num(raw.timestamp);
+  const price = num(g("price")), size = num(g("size", "amount"));
+  const ts = num(g("timestamp", "match_time", "ts"));
+  const tsAlt = ts === null ? Date.parse(String(g("created_at", "createdAt") ?? "")) : NaN;
+  const side = g("side");
+  const outcome = g("outcome");
   return {
     provider: "polymarket",
-    trade_id: `${tx}:${asset}:${String(raw.side ?? "")}:${String(raw.size ?? "")}:${String(raw.price ?? "")}`,
+    trade_id: `${tx}:${asset}:${String(side ?? "")}:${String(g("size", "amount") ?? "")}:${String(g("price") ?? "")}`,
     market_id: market,
-    selection: raw.outcome === undefined ? null : String(raw.outcome),
+    selection: outcome === undefined ? null : String(outcome),
     price, size,
     notional: price !== null && size !== null ? +(price * size).toFixed(6) : null,
-    side: raw.side === undefined ? null : String(raw.side),
+    side: side === undefined ? null : String(side),
     side_quality: "approximate",
     is_block: null,
-    event_ts_ms: ts === null ? null : (ts < 1e12 ? ts * 1000 : ts),
+    event_ts_ms: ts !== null ? (ts < 1e12 ? ts * 1000 : ts) : (Number.isFinite(tsAlt) ? tsAlt : null),
     received_at_ms: receivedAt,
   };
 }

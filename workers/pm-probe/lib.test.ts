@@ -12,6 +12,13 @@ describe("pm-probe lib", () => {
     expect(t.side_quality).toBe("approximate");
   });
 
+  it("accepts snake_case v2 trades and drops proxy_wallet", () => {
+    const t = polymarketTrade({ proxy_wallet: "0xdef", condition_id: "0xc", asset_id: "9", side: "SELL", size: "20", price: "0.4", timestamp: 1766100000, transaction_hash: "0xh" }, 1766100002000)!;
+    expect(JSON.stringify(t)).not.toContain("0xdef");
+    expect(t.market_id).toBe("0xc");
+    expect(t.notional).toBe(8);
+  });
+
   it("maps Kalshi trades with exact aggressor side", () => {
     const t = kalshiTrade({ trade_id: "a", ticker: "KXATPMATCH-X", yes_price_dollars: "0.62", no_price_dollars: "0.38", count_fp: "250.00", taker_outcome_side: "yes", is_block_trade: false, created_time: "2026-12-19T10:00:00Z" }, Date.parse("2026-12-19T10:00:03Z"))!;
     expect(t.price).toBe(0.62);
