@@ -10,7 +10,7 @@ const GAMMA = "https://gamma-api.polymarket.com";
 const DATA = "https://data-api.polymarket.com";
 const KALSHI = "https://external-api.kalshi.com/trade-api/v2";
 const DISCOVER_EVERY_MS = 30 * 60e3;
-const PM_MARKETS_PER_RUN = 30;
+const PM_MARKETS_PER_RUN = 40;
 
 type PmMarket = { id: string; question: string; event: string; start_ms: number | null; tokens: string[]; outcomes: string[]; type: string | null };
 type State = {
@@ -76,20 +76,29 @@ async function discoverKalshi(): Promise<{ tickers: string[]; events: number; ra
 }
 
 async function pollPolymarket(st: State, now: number): Promise<PmTrade[]> {
+  // v2: parametr `condition` (do 20 rynków w jednym zapytaniu), paginacja kursorem
   const { picked, next } = pickRound(st.pm_markets, st.pm_offset, PM_MARKETS_PER_RUN, now);
   st.pm_offset = next;
   const out: PmTrade[] = [];
-  for (const m of picked) {
-    const rows = arr(await getJson(`${DATA}/v2/trades?market=${encodeURIComponent(m.id)}&limit=500`));
-    const last = st.pm_last_ts[m.id] ?? 0;
-    let maxTs = last;
-    for (const r of rows) {
-      const t = polymarketTrade(r, now);
-      if (!t || (t.event_ts_ms ?? 0) < last) continue;
-      maxTs = Math.max(maxTs, t.event_ts_ms ?? 0);
-      out.push(t);
-    }
-    st.pm_last_ts[m.id] = maxTs;
+  for (let i = 0; i < picked.length; i += 20) {
+    const batch = picked.slice(i, i + 20);
+    const ids = new Set(batch.map((m) => m.id));
+    const minLast = Math.min(...batch.map((m) => st.pm_last_ts[m.id] ?? 0));
+    let cursor = ""; let pages = 0; let older = false;
+    do {
+      const r = await getJson(`${DATA}/v2/trades?condition=${batch.map((m) => m.id).join(",")}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      const rows = arr(r);
+      for (const row of rows) {
+        const t = polymarketTrade(row, now);
+        if (!t || !ids.has(t.market_id)) continue;
+        if ((t.event_ts_ms ?? 0) <= minLast) older = true;
+        if ((t.event_ts_ms ?? 0) < (st.pm_last_ts[t.market_id] ?? 0)) continue;
+        out.push(t);
+      }
+      cursor = r?.pagination?.next_cursor ?? "";
+      pages += 1;
+    } while (cursor && !older && pages < 5);
+    for (const t of out) if (ids.has(t.market_id)) st.pm_last_ts[t.market_id] = Math.max(st.pm_last_ts[t.market_id] ?? 0, t.event_ts_ms ?? 0);
   }
   return out;
 }
