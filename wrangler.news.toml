@@ -1,0 +1,25 @@
+# Informacje prasowe OwlTips (6.B.5). Brak publicznego adresu: RPC NewsRpc dla user-api i bota.
+# Pobieranie kanałów wyzwala bot po każdej partii kursów (bez własnego crona) albo admin.
+name = "predyktor-news"
+main = "workers/news/index.ts"
+compatibility_date = "2026-12-04"
+workers_dev = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "predyktor-news"
+database_id = "42660948-79f3-4f12-8ce6-527cbcb92505"
+
+[[r2_buckets]]
+binding = "PUBLIC_SNAPSHOTS"
+bucket_name = "predyktor-public-snapshots"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true

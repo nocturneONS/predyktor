@@ -1,0 +1,119 @@
+// Informacje prasowe (6.B.5): pobieranie nagłówków z kanałów RSS, wstępna
+// klasyfikacja i dopasowanie do meczów z naszej oferty. Publikuje wyłącznie
+// administrator: własne streszczenie + link do źródła + godzina. Nie kopiujemy
+// treści artykułów; opis z RSS służy tylko adminowi w kolejce i nie jest publikowany.
+
+export interface Feed { id: string; name: string; url: string }
+
+export const FEEDS: Feed[] = [
+  { id: "bbc", name: "BBC Sport", url: "https://feeds.bbci.co.uk/sport/tennis/rss.xml" },
+  { id: "espn", name: "ESPN", url: "https://www.espn.com/espn/rss/tennis/news" },
+  { id: "guardian", name: "The Guardian", url: "https://www.theguardian.com/sport/tennis/rss" },
+  { id: "tennis-com", name: "Tennis.com", url: "https://www.tennis.com/roots/rss-feeds/news" },
+  { id: "tennismajors", name: "Tennis Majors", url: "https://www.tennismajors.com/feed" },
+  { id: "tennis365", name: "Tennis365", url: "https://www.tennis365.com/feed" },
+];
+
+export const NEWS_TYPES = ["injury", "withdrawal", "walkover", "schedule", "coach", "organizer", "other"] as const;
+export type NewsType = (typeof NEWS_TYPES)[number];
+export const NEWS_TYPE_LABEL: Record<NewsType, string> = {
+  injury: "Kontuzja", withdrawal: "Wycofanie", walkover: "Walkower", schedule: "Zmiana godziny lub kortu",
+  coach: "Zmiana trenera", organizer: "Komunikat organizatora", other: "Inne",
+};
+
+export interface RssItem { title: string; link: string; published_at: string | null; description: string }
+
+const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+export function decode(s: string): string {
+  return s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&([a-z]+);/gi, (m, n) => ENT[n.toLowerCase()] ?? m)
+    .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function tag(block: string, name: string): string {
+  const m = block.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i"));
+  return m ? m[1] : "";
+}
+
+/** Minimalny parser RSS 2.0 / Atom wystarczający dla kanałów z FEEDS. */
+export function parseFeed(xml: string): RssItem[] {
+  const items: RssItem[] = [];
+  const blocks = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) ?? xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) ?? [];
+  for (const b of blocks.slice(0, 60)) {
+    const title = decode(tag(b, "title"));
+    let link = decode(tag(b, "link"));
+    if (!link) { const m = b.match(/<link[^>]*href="([^"]+)"/i); link = m ? m[1] : ""; }
+    if (!link) link = decode(tag(b, "guid"));
+    const when = decode(tag(b, "pubDate") || tag(b, "published") || tag(b, "updated") || tag(b, "dc:date"));
+    const t = Date.parse(when);
+    if (!title || !/^https:\/\//i.test(link)) continue;
+    items.push({ title: title.slice(0, 300), link: link.slice(0, 600), published_at: Number.isFinite(t) ? new Date(t).toISOString() : null, description: decode(tag(b, "description") || tag(b, "summary")).slice(0, 400) });
+  }
+  return items;
+}
+
+const RULES: Array<[NewsType, RegExp]> = [
+  ["walkover", /\bwalkover\b|\bw\/o\b/i],
+  ["withdrawal", /\bwithdr[ae]w|\bwithdrawal|\bpulls? out\b|\bpulled out\b|\bout of\b.*\b(open|cup|slam|tournament)\b|\bskip(s|ping)?\b/i],
+  ["injury", /\binjur|\bstrain|\bsprain|\btear\b|\bsurgery|\bretire[ds]?\b(?! from tennis)|\bfitness (doubt|concern)|\bknee\b|\bankle\b|\bwrist\b|\bshoulder\b|\bback problem|\bhamstring|\billness\b/i],
+  ["schedule", /\brain\b|\bdelay|\bpostpon|\bresched|\border of play\b|\bmoved to\b|\bsuspended\b|\bcourt change/i],
+  ["coach", /\bcoach\b|\bsplits? (with|from)\b|\bnew coach\b|\bparts? ways\b/i],
+  ["organizer", /\bdraw\b|\bwild ?card\b|\bentry list\b|\btournament director\b|\bannounce[sd]?\b/i],
+];
+export function classify(title: string, description = ""): NewsType {
+  const text = `${title} ${description}`;
+  for (const [type, re] of RULES) if (re.test(text)) return type;
+  return "other";
+}
+
+export interface UpcomingEvent { event_id: string; event_start: string | null; home_player: string; away_player: string; tournament_name?: string | null }
+export interface MatchCandidate { event_id: string; player: string; label: string; event_start: string | null }
+
+const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function surnames(name: string): string[] {
+  // „Sanchez Quilez Alejo” / „Alejo Sanchez Quilez” / „A.Hernandez” — sprawdzamy każdy człon ≥ 4 litery.
+  return norm(name).replace(/[^a-z\s-]/g, " ").split(/[\s-]+/).filter((p) => p.length >= 4);
+}
+
+/** Mecze z oferty, których zawodnik występuje w tytule lub opisie (pełny człon nazwiska). */
+export function matchEvents(item: { title: string; description: string }, events: UpcomingEvent[]): MatchCandidate[] {
+  const text = ` ${norm(`${item.title} ${item.description}`).replace(/[^a-z\s]/g, " ")} `;
+  const out: MatchCandidate[] = [];
+  for (const e of events) {
+    for (const player of [e.home_player, e.away_player]) {
+      const parts = surnames(player);
+      // Wymagamy dwóch członów, jeśli nazwisko jest krótkie lub pospolite w tekście sportowym.
+      const hits = parts.filter((p) => text.includes(` ${p} `));
+      if (hits.length && (hits.length >= 2 || hits[0].length >= 6)) {
+        out.push({ event_id: e.event_id, player, label: `${e.home_player} – ${e.away_player}`, event_start: e.event_start });
+        break;
+      }
+    }
+  }
+  return out.slice(0, 5);
+}
+
+export function upcomingFromCatalogue(events: Array<Record<string, any>>, now: number, days = 7): UpcomingEvent[] {
+  return events.filter((e) => {
+    const t = Date.parse(String(e.event_start ?? ""));
+    return Number.isFinite(t) && t > now - 6 * 3600e3 && t < now + days * 86400e3 && e.home_player && e.away_player;
+  }).map((e) => ({ event_id: String(e.event_id), event_start: e.event_start ?? null, home_player: String(e.home_player), away_player: String(e.away_player), tournament_name: e.tournament_name ?? null }));
+}
+
+export async function itemId(link: string): Promise<string> {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(link)));
+  return Array.from(h.slice(0, 12)).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** Walidacja decyzji admina: publikacja wymaga własnego streszczenia i typu. */
+export function validateReview(input: Record<string, any>): { ok: true; decision: "publish" | "reject"; type: NewsType; summary: string; event_id: string | null } | { ok: false; error: string } {
+  const decision = input?.decision;
+  if (decision !== "publish" && decision !== "reject") return { ok: false, error: "invalid_decision" };
+  const type = NEWS_TYPES.includes(input?.type) ? input.type as NewsType : "other";
+  const summary = String(input?.summary ?? "").replace(/\s+/g, " ").trim();
+  if (decision === "publish" && (summary.length < 10 || summary.length > 400)) return { ok: false, error: "summary_length" };
+  const event_id = typeof input?.event_id === "string" && /^[0-9a-f-]{36}$/i.test(input.event_id) ? input.event_id : null;
+  return { ok: true, decision, type, summary, event_id };
+}

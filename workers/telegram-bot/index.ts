@@ -10,7 +10,7 @@ import { readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { readMarketMovesFromSnapshots } from "../shared/market-move";
 import {
   allowance, DEFAULT_PREFS, dropCandidates, dropDigest, moveCandidates, moveDigest, inQuietHours, newLinkCode, normalizePrefs,
-  prefsSummary, valueCandidates, valueDigest, webhookSecret, type AlertPrefs, type Plan,
+  newsMessage, prefsSummary, valueCandidates, valueDigest, webhookSecret, type AlertPrefs, type Plan,
 } from "./lib";
 
 export interface Env {
@@ -19,6 +19,8 @@ export interface Env {
   TELEGRAM_BOT_TOKEN?: string;
   BOT_USERNAME: string;
   WEBHOOK_URL: string;
+  // Informacje prasowe: pobieranie kanałów po każdej partii kursów (RPC do predyktor-news).
+  NEWS?: { collect(): Promise<Record<string, unknown>> };
 }
 
 const LINK_TTL_MS = 15 * 60e3;
@@ -158,10 +160,35 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     return { ok: r.ok, error: r.ok ? undefined : `telegram_${r.status}` };
   }
 
+  /** Alert po publikacji informacji prasowej przez admina (user-api). */
+  async notifyNews(item: { id: string; type_label: string; summary: string; source: string; url: string; match_label: string | null; event_start: string | null }) {
+    const env = this.env;
+    if (!env.TELEGRAM_BOT_TOKEN || !item?.id) return { ok: false, error: "not_configured" };
+    const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
+    const now = new Date();
+    const key = `n|${item.id}`;
+    let sent = 0, skipped = 0;
+    for (const sub of subs) {
+      const prefs = prefsOf(sub);
+      if (!prefs.news?.enabled || inQuietHours(prefs, now)) { skipped += 1; continue; }
+      const dup = await env.DB.prepare("SELECT 1 FROM sent WHERE auth_user_id = ? AND dedupe_key = ?").bind(sub.auth_user_id, key).first();
+      if (dup) continue;
+      const n24 = (await env.DB.prepare("SELECT COUNT(*) AS n FROM sent WHERE auth_user_id = ? AND kind = 'news' AND sent_at > ?").bind(sub.auth_user_id, Date.now() - DAY_MS).first<{ n: number }>())?.n ?? 0;
+      if (allowance(planOf(sub.plan), Boolean(sub.is_owner), "news", Number(n24)) <= 0) { skipped += 1; continue; }
+      const r = await send(env, sub.chat_id!, newsMessage(item));
+      if (!r.ok) { if (r.status === 403) await env.DB.prepare("UPDATE subscriptions SET active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), sub.auth_user_id).run(); continue; }
+      await env.DB.prepare("INSERT OR IGNORE INTO sent (auth_user_id, dedupe_key, kind, sent_at) VALUES (?, ?, 'news', ?)").bind(sub.auth_user_id, key, Date.now()).run();
+      sent += 1;
+    }
+    console.log(JSON.stringify({ event: "telegram_news_sent", id: item.id, sent, skipped }));
+    return { ok: true, sent, skipped };
+  }
+
   /** Wywoływane przez odds-orchestrator po opublikowaniu nowej partii kursów. */
   async dispatch() {
     const env = this.env;
-    if (!env.TELEGRAM_BOT_TOKEN) return { ok: true, skipped: "token_missing" };
+    const news = env.NEWS ? await env.NEWS.collect().catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) })) : null;
+    if (!env.TELEGRAM_BOT_TOKEN) return { ok: true, skipped: "token_missing", news };
     await ensureWebhook(env).catch(() => null);
     const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
     if (!subs.length) return { ok: true, subscribers: 0 };
@@ -206,6 +233,6 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     }
     await env.DB.prepare("DELETE FROM sent WHERE sent_at < ?").bind(Date.now() - 14 * DAY_MS).run();
     console.log(JSON.stringify({ event: "telegram_alerts_dispatched", ...summary }));
-    return summary;
+    return { ...summary, news };
   }
 }
