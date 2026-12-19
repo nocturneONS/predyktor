@@ -19,6 +19,12 @@ database_id = "bbcd2dba-7812-48c6-8c48-8b1f4004d90f"
 binding = "PUBLIC_SNAPSHOTS"
 bucket_name = "predyktor-public-snapshots"
 
+# Informacje prasowe: pobieranie kanałów po każdej partii kursów.
+[[services]]
+binding = "NEWS"
+service = "predyktor-news"
+entrypoint = "NewsRpc"
+
 [observability]
 enabled = true
 head_sampling_rate = 1

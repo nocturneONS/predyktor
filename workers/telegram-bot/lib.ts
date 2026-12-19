@@ -10,6 +10,7 @@ export interface AlertPrefs {
   value: { enabled: boolean; stale_only: boolean; min_ev: number };
   dropping: { enabled: boolean; min_drop: number };
   move: { enabled: boolean; min_shift: number };
+  news: { enabled: boolean };
   quiet: { enabled: boolean; from: string; to: string };
 }
 
@@ -17,11 +18,12 @@ export const DEFAULT_PREFS: AlertPrefs = {
   value: { enabled: true, stale_only: true, min_ev: 3 },
   dropping: { enabled: true, min_drop: 5 },
   move: { enabled: true, min_shift: 6 },
+  news: { enabled: true },
   quiet: { enabled: true, from: "23:00", to: "08:00" },
 };
 
 // Limity alertów na dobę dla planu Free; Premium bez limitu (jak listy na stronie).
-export const FREE_DAILY = { value: 3, dropping: 3, move: 3 } as const;
+export const FREE_DAILY = { value: 3, dropping: 3, move: 3, news: 3 } as const;
 // Bezpiecznik dla każdego planu: tyle sygnałów jednego rodzaju w jednej wiadomości.
 export const MAX_PER_DIGEST = 10;
 
@@ -31,12 +33,13 @@ const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 
 export function normalizePrefs(input: unknown, base: AlertPrefs = DEFAULT_PREFS): AlertPrefs {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, any>;
-  const v = i.value ?? {}, d = i.dropping ?? {}, mv = i.move ?? {}, q = i.quiet ?? {};
+  const v = i.value ?? {}, d = i.dropping ?? {}, mv = i.move ?? {}, nw = i.news ?? {}, q = i.quiet ?? {};
   const bm = base.move ?? DEFAULT_PREFS.move;
   return {
     value: { enabled: bool(v.enabled, base.value.enabled), stale_only: bool(v.stale_only, base.value.stale_only), min_ev: clamp(v.min_ev, 3, 50, base.value.min_ev) },
     dropping: { enabled: bool(d.enabled, base.dropping.enabled), min_drop: clamp(d.min_drop, 5, 80, base.dropping.min_drop) },
     move: { enabled: bool(mv.enabled, bm.enabled), min_shift: clamp(mv.min_shift, 3, 30, bm.min_shift) },
+    news: { enabled: bool(nw.enabled, (base.news ?? DEFAULT_PREFS.news).enabled) },
     quiet: { enabled: bool(q.enabled, base.quiet.enabled), from: hhmm(q.from, base.quiet.from), to: hhmm(q.to, base.quiet.to) },
   };
 }
@@ -102,7 +105,7 @@ export function moveCandidates(events: MarketMoveEvent[], prefs: AlertPrefs): Mo
 }
 
 /** Ile jeszcze można wysłać: Free — limit dobowy minus już wysłane; Premium/właściciel — bezpiecznik na wiadomość. */
-export function allowance(plan: Plan, isOwner: boolean, kind: "value" | "dropping" | "move", sentLast24h: number): number {
+export function allowance(plan: Plan, isOwner: boolean, kind: "value" | "dropping" | "move" | "news", sentLast24h: number): number {
   if (plan === "premium" || isOwner) return MAX_PER_DIGEST;
   return Math.max(0, Math.min(MAX_PER_DIGEST, FREE_DAILY[kind] - sentLast24h));
 }
@@ -165,12 +168,23 @@ export function moveDigest(items: MoveCandidate[], more: number): string {
   return `<b>Ruch rynku (${items.length})</b>\n<i>Szacunek z ruchu kursów, nie kwoty postawione.</i>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie OwlTips.` : ""}${FOOTER}`;
 }
 
+export interface NewsItem { id: string; type_label: string; summary: string; source: string; url: string; match_label: string | null; event_start: string | null }
+export function newsMessage(n: NewsItem): string {
+  const safeUrl = /^https:\/\//i.test(n.url) ? n.url : "";
+  return `<b>Informacja: ${esc(n.type_label)}</b>\n`
+    + (n.match_label ? `<b>${esc(n.match_label)}</b>${n.event_start ? ` · ${when(n.event_start)}` : ""}\n` : "")
+    + `${esc(n.summary)}\n`
+    + (safeUrl ? `Źródło: <a href="${esc(safeUrl)}">${esc(n.source)}</a>` : `Źródło: ${esc(n.source)}`)
+    + FOOTER;
+}
+
 export function prefsSummary(p: AlertPrefs): string {
   const v = p.value.enabled ? `włączone, od +${p.value.min_ev}%${p.value.stale_only ? ", tylko spóźniony bukmacher" : ""}` : "wyłączone";
   const d = p.dropping.enabled ? `włączone, spadek od ${p.dropping.min_drop}%` : "wyłączone";
   const mv = p.move?.enabled ? `włączony, od ${p.move.min_shift} pp` : "wyłączony";
   const q = p.quiet.enabled ? `${p.quiet.from}–${p.quiet.to}` : "brak";
-  return `Valuebety: ${v}\nDropping Odds: ${d}\nRuch rynku: ${mv}\nCiche godziny: ${q}`;
+  const nw = p.news?.enabled ? "włączone" : "wyłączone";
+  return `Valuebety: ${v}\nDropping Odds: ${d}\nRuch rynku: ${mv}\nInformacje prasowe: ${nw}\nCiche godziny: ${q}`;
 }
 
 /** Kod parametru /start: 32 znaki base64url (Telegram dopuszcza A–Z a–z 0–9 _ -). */

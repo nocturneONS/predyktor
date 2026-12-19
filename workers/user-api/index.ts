@@ -25,6 +25,7 @@ interface Env {
   PUBLIC_SNAPSHOTS?: R2Bucket;
   ENABLE_VALUE_TIPS?: string;
   ALERTS?: AlertsBinding;
+  NEWS?: NewsBinding;
   ALERTS_BETA_USER_IDS?: string;
 }
 
@@ -35,6 +36,15 @@ interface AlertsBinding {
   updatePrefs(authUserId: string, prefs: unknown, plan: string, isOwner: boolean, active?: boolean): Promise<Record<string, unknown>>;
   unlink(authUserId: string): Promise<{ ok: boolean }>;
   sendTest(authUserId: string): Promise<{ ok: boolean; error?: string }>;
+  notifyNews(item: Record<string, unknown>): Promise<Record<string, unknown>>;
+}
+
+// RPC do predyktor-news (entrypoint NewsRpc).
+interface NewsBinding {
+  collect(): Promise<Record<string, unknown>>;
+  listQueue(status: string, limit: number): Promise<Record<string, unknown>>;
+  review(id: string, input: Record<string, unknown>, reviewer: string): Promise<{ ok: boolean; error?: string; item?: Record<string, unknown> | null; published?: boolean }>;
+  published(limit: number, eventId: string | null): Promise<Record<string, unknown>>;
 }
 
 interface AuthUser {
@@ -195,7 +205,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -218,6 +228,17 @@ export default {
     // OwlTips OT-13: the history of settled and withdrawn tips is public (no
     // sign-in), complete (both access tiers, losses included) and read only
     // through the published_tip_history view.
+    // Informacje prasowe: publiczna lista opublikowanych wpisów (streszczenie admina + link do źródła).
+    if (url.pathname === "/news" && request.method === "GET") {
+      if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
+      const eventId = url.searchParams.get("event_id");
+      const result = await env.NEWS.published(Number(url.searchParams.get("limit") ?? 30),
+        eventId && /^[0-9a-f-]{36}$/i.test(eventId) ? eventId : null);
+      const response = json(request, env, result);
+      response.headers.set("cache-control", "public, max-age=60");
+      return response;
+    }
+
     if ((url.pathname === "/history" || url.pathname === "/history/stats") && request.method === "GET") {
       const range = parseHistoryRange(url);
       if (!range) return errorResponse(request, env, 400, "invalid_history_range", "Invalid date range");
@@ -928,6 +949,30 @@ export default {
           runKey,
         });
         return json(request, env, { published: true, snapshot });
+      }
+
+      // Informacje prasowe — kolejka admina: pobranie kanałów, przegląd, publikacja z własnym streszczeniem.
+      if (url.pathname === "/admin/news" || url.pathname === "/admin/news/collect" || /^\/admin\/news\/[0-9a-f]{24}\/review$/.test(url.pathname)) {
+        if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
+        if (url.pathname === "/admin/news" && request.method === "GET") {
+          return json(request, env, await env.NEWS.listQueue(url.searchParams.get("status") ?? "pending", Number(url.searchParams.get("limit") ?? 50)));
+        }
+        if (url.pathname === "/admin/news/collect" && request.method === "POST") {
+          return json(request, env, await env.NEWS.collect());
+        }
+        if (url.pathname.endsWith("/review") && request.method === "POST") {
+          const input = await readJson(request);
+          if (!input) return errorResponse(request, env, 400, "invalid_json", "Invalid JSON body");
+          const id = url.pathname.split("/")[3];
+          const result = await env.NEWS.review(id, input, user.id);
+          if (!result.ok) return errorResponse(request, env, result.error === "not_found" ? 404 : 400, result.error ?? "news_review_failed", "News review failed");
+          let alert: unknown = null;
+          if (result.published && result.item && env.ALERTS) {
+            alert = await env.ALERTS.notifyNews(result.item).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) }));
+          }
+          return json(request, env, { ...result, alert });
+        }
+        return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
       }
 
       if (url.pathname === "/admin/overview" && request.method === "GET") {

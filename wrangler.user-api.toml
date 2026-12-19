@@ -18,6 +18,12 @@ bucket_name = "predyktor-public-snapshots"
 binding = "PUBLIC_API"
 service = "predyktor-public-api"
 
+# Informacje prasowe: publiczna lista i kolejka admina.
+[[services]]
+binding = "NEWS"
+service = "predyktor-news"
+entrypoint = "NewsRpc"
+
 # Alerty Telegram: RPC do bota (bez publicznego adresu dla tych operacji).
 [[services]]
 binding = "ALERTS"
