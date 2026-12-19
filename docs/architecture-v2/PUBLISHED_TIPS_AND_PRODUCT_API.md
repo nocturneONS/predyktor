@@ -123,3 +123,27 @@ Migrate in parallel: add new API/data contract and new UI route/view, test again
 - Like/Unlike is idempotent and unique per user/tip.
 - Tip settlement is independent of model settlement and handles void/correction states.
 - Existing provider ingestion, canonical identity resolution, model generation and model settlement continue unchanged.
+
+## Stan API 19.12.2026 (OwlTips)
+
+Wdrożone na produkcji. Reakcje Like/Unlike z sekcji E zastąpiło głosowanie (migracja `migrations/20261219_tip_votes_and_ranking.sql`, wycofanie: `….rollback.sql`).
+
+User API (`predyktor-user-api`):
+
+| Metoda i ścieżka | Dostęp | Opis |
+|---|---|---|
+| `GET /tips?limit=&type=` | zalogowany | typy widoczne w planie; `market_odds` (kursy wszystkich bukmacherów, historia, Dropping alert), `votes_up`, `votes_down`, `my_vote`, `voting_open`, `trending`, `users_choice` |
+| `PUT /tips/:id/vote` `{"vote":"up"\|"down"}` | zalogowany, typ widoczny w planie | oddaje lub zmienia głos; `409 voting_closed` od startu meczu |
+| `DELETE /tips/:id/vote` | jw. | wycofuje głos (do startu meczu) |
+| `POST`/`DELETE /tips/:id/reaction` | jw. | zgodność z wersją klasyczną: Like = kciuk w górę |
+| `GET /community/ranking?period=30d\|all` | publiczny (z tokenem: `is_me`) | do 100 pozycji: `position`, `display_name`, `hits`, `votes`, `accuracy`; bez e-maili i identyfikatorów kont |
+| `GET /history`, `GET /history/stats` | publiczny | historia typów (także przegrane); `votes_up`, `votes_down` |
+| `GET /value` | zalogowany, limit planu | Value rynkowe; Value modelowe: `status: disabled` do walidacji |
+| `GET /dropping-odds`, `GET /market-moves` | zalogowany, limit planu | Dropping Odds, Ruch rynku (wariant A) |
+| `GET /news` | publiczny | opublikowane informacje prasowe |
+| `GET/PATCH/DELETE /alerts/telegram`, `POST /alerts/telegram/link`, `POST /alerts/telegram/test` | admin + beta do startu płatnych planów | łączenie konta z @owltipsbot i wybór sygnałów |
+
+Public API (`predyktor-public-api`): `/snapshot/value`, `/snapshot/market-moves` (Free: 3 pozycje).
+
+Baza: blokadę głosu po starcie meczu wymusza trigger `published_tip_reactions_vote_window` (kaskady usunięcia konta lub typu nie są blokowane). Ranking liczy funkcja `app_private.tip_vote_ranking(days, limit)` (SECURITY DEFINER, tylko aktywne konta, tylko nazwy wyświetlane). Rola `predyktor_user_api` ma `INSERT (tip_id, auth_user_id, reaction)`, `UPDATE (reaction)`, `DELETE` i `EXECUTE` na funkcji rankingu.
+

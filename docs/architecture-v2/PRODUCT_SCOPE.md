@@ -1,5 +1,19 @@
 # PREDYKTOR 2.0 — Product Scope & Architecture Decisions
 
+> **Aktualizacja 19.12.2026 (OwlTips, decyzje właściciela) — ma pierwszeństwo przed tekstem poniżej tam, gdzie się różnią.**
+>
+> - **Pozycjonowanie:** OwlTips to serwis sygnałów i agregacji informacji o kursach oraz zachowaniu rynku i graczy; typy są dodatkiem. Rdzeń: Valuebety, Dropping Odds, Ruch rynku (moneyflow z kursów; wolumeny rynków predykcyjnych — Etap 13, tylko dla właściciela), Informacje prasowe, Alerty Telegram (@owltipsbot, użytkownik sam wybiera sygnały).
+> - **Valuebety w dwóch sekcjach:** Value rynkowe (kurs bukmachera vs mediana bez marży z ≥ 3 innych; „spóźniony bukmacher” / „własny ruch”) i Value modelowe (średni kurs rynku vs szansa z modelu — po walidacji modelu). Bez CLV.
+> - **Bez** bankrolla, ROI, dziennika i statystyk stawek użytkownika.
+> - **Interakcja z typem:** zamiast Like/Unlike — jeden kciuk w górę lub w dół przy każdym typie, zmiana i wycofanie do startu meczu (blokada w bazie). Głosy nie wpływają na modele, kwalifikację typów ani kursy.
+> - **Ranking głosujących** (zastępuje „No user leaderboard”): trafione / oddane, 30 dni i cały czas, bez progu wejścia, bez rankingu autorów. Trafiony głos: kciuk w górę przy wygranym typie albo w dół przy przegranym; zwroty i wycofane typy się nie liczą. Sygnały pochodne: Trending (> 10 kciuków w górę), Users choice (≥ 5 kciuków w górę od top 20 rankingu z 30 dni).
+> - **Typy VIP:** VIP może dodawać własne typy (odwieszone, do wdrożenia).
+> - **Community:** ranking, czat społeczności (w planie, z moderacją), linki do kanałów Telegram / Discord / X.
+> - **UI:** platforma v3 — jasny motyw domyślnie z przełącznikiem na ciemny; menu Home, Value Bets, Community, PRO, Typy (zatwierdzony projekt 19.12.2026). Zastępuje kierunek „dark fintech dashboard” poniżej.
+> - **Kolejność końcowa:** Etap 14 (dokończenie UI) → testy całej witryny → zmiana haseł → płatne plany (Etap 10).
+>
+> Szczegóły: plan główny v1.15 (Etapy 13–14), `docs/architecture-v2/PUBLISHED_TIPS_AND_PRODUCT_API.md` (sekcja „Stan API 19.12.2026”).
+
 Status: agreed requirements baseline; implementation and destructive migrations are not authorized by this document alone.
 
 ## Product positioning
@@ -110,7 +124,7 @@ Use a dark, information-dense dashboard layout inspired by the supplied fintech 
 
 - Exact access policy for Strategic Value.
 - Exact access policy for AI analysis.
-- Whether Like and Unlike are a mutually exclusive two-state reaction or Like plus removal (current baseline: one optional current reaction per user/tip; product owner to confirm semantics).
+- ~~Like/Unlike semantics~~ — rozstrzygnięte 19.12.2026: głos w górę / w dół, jeden na typ, zmiana do startu meczu.
 - Exact definition of the odds reference/closing price retained for tip analytics.
 - Whether any compact Dropping Odds event record requires retention beyond the 72-hour raw-observation window.
 - Final dashboard widget inventory and navigation labels.
