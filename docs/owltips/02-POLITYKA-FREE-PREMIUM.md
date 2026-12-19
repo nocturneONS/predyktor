@@ -46,7 +46,7 @@ Legenda: ✅ pełny dostęp · ◐ zakres ograniczony (opis) · — brak · ⏸ 
 | Analiza AI | ⏸ | ⏸ | ⏸ → docelowo ✅ po walidacji | ✅ podgląd | pkt 5 |
 | Historia rozliczonych typów | ✅ podstawowa [REKOMENDACJA: publiczna dla wiarygodności] | ✅ podstawowa, bez limitu czasu | ✅ + filtry i zestawienia (jeśli wdrożone) | ✅ + audyt | zasada transparentności (pkt 7) |
 | Statystyki skuteczności | ✅ podstawowe | ✅ podstawowe | ✅ + przekroje (rynek, typ, tour, nawierzchnia, okresy) | ✅ | jw. |
-| Polubienia (Like/Unlike) | — | ✅ na widocznych typach [STAN] | ✅ | ✅ | jedyna interakcja z typem |
+| Głosowanie kciukiem (w górę / w dół) [ZATWIERDZONE 19.12.2026] | — (ranking publiczny) | ✅ na widocznych typach, do startu meczu | ✅ | ✅ | zastępuje Like/Unlike; ranking głosujących bez progu; Trending i Users choice |
 | Konto: profil, ustawienia, plan, transakcje, anulowanie odnowienia | — | ✅ | ✅ | ✅ | pkt 9 briefu |
 | Panel administracyjny | — | — | — | ✅ każda operacja autoryzowana i w audycie | |
 
