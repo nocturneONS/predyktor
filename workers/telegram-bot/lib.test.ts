@@ -69,3 +69,22 @@ describe("telegram alerts", () => {
     expect(await webhookSecret("123:abd")).not.toBe(a);
   });
 });
+
+import { moveCandidates, moveDigest } from "./lib";
+describe("market move alerts", () => {
+  const mev = (shift: number, side: "player_a" | "player_b" = "player_a") => ({ event_id: "e1", event_start: "2026-12-20T15:00:00Z", event_name: null, home_player: "Iga", away_player: "Coco", tournament_name: "WTA", tour: null, category_name: null,
+    move: { market: "TENNIS_MATCH_WINNER", side, open_prob: 0.5, current_prob: 0.5 + shift / 100, shift_pp: shift, shift_24h_pp: 2, agreeing: 4, providers_total: 5, strength: "strong", first_mover: { provider: "betclic", at: "2026-12-19T00:00:00Z" }, providers: [] } });
+  it("filters by threshold and re-alerts every 3 pp", () => {
+    expect(moveCandidates([mev(5)] as any, normalizePrefs({}))).toEqual([]);
+    expect(moveCandidates([mev(7)] as any, normalizePrefs({})).length).toBe(1);
+    expect(moveCandidates([mev(7)] as any, normalizePrefs({}))[0].key).toBe(moveCandidates([mev(8.5)] as any, normalizePrefs({}))[0].key);
+    expect(moveCandidates([mev(7)] as any, normalizePrefs({}))[0].key).not.toBe(moveCandidates([mev(9.1)] as any, normalizePrefs({}))[0].key);
+    expect(moveCandidates([mev(7)] as any, normalizePrefs({ move: { enabled: false } }))).toEqual([]);
+  });
+  it("says it is an estimate, not money", () => {
+    const t = moveDigest(moveCandidates([mev(7)] as any, normalizePrefs({})), 0);
+    expect(t).toContain("nie kwoty postawione");
+    expect(t).toContain("50% → <b>57%</b>");
+    expect(t).toContain("pierwszy ruszył Betclic");
+  });
+});

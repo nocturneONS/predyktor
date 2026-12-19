@@ -1,5 +1,6 @@
 import { DROPPING_ODDS_FREE_LIMIT, limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { MARKET_VALUE_FREE_LIMIT, MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
+import { MARKET_MOVE_FREE_LIMIT, limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { filterApprovedMarkets, marketCatalogueOptionsFromEnv, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 interface Env {
@@ -365,6 +366,21 @@ export default {
       } catch (error) {
         console.error("PREDYKTOR dropping odds snapshot failed", error);
         return json({ error: "dropping_odds_snapshot_failed" }, 503);
+      }
+    }
+
+    // Ruch rynku (szacunek z kursów, nie wolumeny): zakres Free; pełna lista w User API GET /market-moves.
+    if (request.method === "GET" && url.pathname === "/snapshot/market-moves") {
+      if (!env.PUBLIC_SNAPSHOTS) return json({ error: "snapshot_storage_not_configured" }, 503);
+      try {
+        const snapshot = await readMarketMovesFromSnapshots(env.PUBLIC_SNAPSHOTS);
+        if (!snapshot.ok) return json({ error: snapshot.error }, 503);
+        const events = limitMarketMoves(snapshot.events, MARKET_MOVE_FREE_LIMIT);
+        return json({ generated_at: snapshot.generated_at, plan: "free", limit: MARKET_MOVE_FREE_LIMIT, method: "odds_estimate",
+          total_count: snapshot.events.length, count: events.length, events });
+      } catch (error) {
+        console.error("PREDYKTOR market moves snapshot failed", error);
+        return json({ error: "market_moves_snapshot_failed" }, 503);
       }
     }
 
