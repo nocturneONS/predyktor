@@ -23,6 +23,17 @@ interface Env {
   MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_SNAPSHOTS?: R2Bucket;
   ENABLE_VALUE_TIPS?: string;
+  ALERTS?: AlertsBinding;
+  ALERTS_BETA_USER_IDS?: string;
+}
+
+// RPC do predyktor-telegram-bot (entrypoint AlertsRpc).
+interface AlertsBinding {
+  createLinkCode(authUserId: string, plan: string, isOwner: boolean): Promise<{ ok: boolean; url?: string; expires_at?: string; error?: string }>;
+  getStatus(authUserId: string): Promise<Record<string, unknown>>;
+  updatePrefs(authUserId: string, prefs: unknown, plan: string, isOwner: boolean, active?: boolean): Promise<Record<string, unknown>>;
+  unlink(authUserId: string): Promise<{ ok: boolean }>;
+  sendTest(authUserId: string): Promise<{ ok: boolean; error?: string }>;
 }
 
 interface AuthUser {
@@ -183,7 +194,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/strategy-picks", "/history", "/history/stats"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -273,6 +284,47 @@ export default {
           total_count: snapshot.events.length, count: events.length, events });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
+        return response;
+      }
+
+      // Alerty Telegram (@owltipsbot). Do startu płatnych planów: tylko administrator
+      // (właściciel) i konta z ALERTS_BETA_USER_IDS. Plan i rola idą do bota z serwera.
+      if (url.pathname.startsWith("/alerts/telegram")) {
+        if (!env.ALERTS) return errorResponse(request, env, 503, "alerts_not_configured", "Telegram alerts are unavailable");
+        const beta = String(env.ALERTS_BETA_USER_IDS ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+        const isOwner = profile.role === "admin";
+        if (!isOwner && !beta.includes(user.id)) {
+          return errorResponse(request, env, 403, "alerts_not_available", "Telegram alerts are not available for this account yet");
+        }
+        const entitlementRows = await sql`
+          SELECT plan, valid_until FROM app_private.user_entitlements
+          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
+        `;
+        const plan = resolveTipEntitlements({
+          role: profile.role,
+          plan: entitlementRows[0]?.plan ?? null,
+          validUntil: entitlementRows[0]?.valid_until
+            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
+        }).plan;
+        let body: unknown;
+        if (url.pathname === "/alerts/telegram" && request.method === "GET") body = await env.ALERTS.getStatus(user.id);
+        else if (url.pathname === "/alerts/telegram/link" && request.method === "POST") {
+          const result = await env.ALERTS.createLinkCode(user.id, plan, isOwner);
+          if (!result.ok) return errorResponse(request, env, 503, result.error ?? "alerts_link_failed", "Telegram bot is not ready");
+          body = result;
+        } else if (url.pathname === "/alerts/telegram" && request.method === "PATCH") {
+          const input = await readJson(request);
+          if (!input) return errorResponse(request, env, 400, "invalid_json", "Invalid JSON body");
+          body = await env.ALERTS.updatePrefs(user.id, input.prefs ?? {}, plan, isOwner,
+            typeof input.active === "boolean" ? input.active : undefined);
+        } else if (url.pathname === "/alerts/telegram" && request.method === "DELETE") body = await env.ALERTS.unlink(user.id);
+        else if (url.pathname === "/alerts/telegram/test" && request.method === "POST") {
+          const result = await env.ALERTS.sendTest(user.id);
+          if (!result.ok) return errorResponse(request, env, 409, result.error ?? "alerts_test_failed", "Telegram is not linked");
+          body = result;
+        } else return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
+        const response = json(request, env, body);
+        response.headers.set("cache-control", "private, no-store");
         return response;
       }
 
