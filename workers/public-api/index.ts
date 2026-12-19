@@ -1,4 +1,5 @@
 import { DROPPING_ODDS_FREE_LIMIT, limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { MARKET_VALUE_FREE_LIMIT, MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { filterApprovedMarkets, marketCatalogueOptionsFromEnv, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 interface Env {
@@ -364,6 +365,21 @@ export default {
       } catch (error) {
         console.error("PREDYKTOR dropping odds snapshot failed", error);
         return json({ error: "dropping_odds_snapshot_failed" }, 503);
+      }
+    }
+
+    // Valuebety: sekcja rynkowa w zakresie Free; pełna lista w User API GET /value.
+    if (request.method === "GET" && url.pathname === "/snapshot/value") {
+      if (!env.PUBLIC_SNAPSHOTS) return json({ error: "snapshot_storage_not_configured" }, 503);
+      try {
+        const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
+        if (!snapshot.ok) return json({ error: snapshot.error }, 503);
+        const events = limitMarketValue(snapshot.events, MARKET_VALUE_FREE_LIMIT);
+        return json({ generated_at: snapshot.generated_at, plan: "free", limit: MARKET_VALUE_FREE_LIMIT,
+          market: { total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS });
+      } catch (error) {
+        console.error("PREDYKTOR market value snapshot failed", error);
+        return json({ error: "market_value_snapshot_failed" }, 503);
       }
     }
 

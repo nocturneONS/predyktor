@@ -4,6 +4,7 @@ import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { parseHistoryRange, summariseTipHistory } from "./tip-history";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
@@ -182,7 +183,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/strategy-picks", "/history", "/history/stats"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/strategy-picks", "/history", "/history/stats"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -270,6 +271,32 @@ export default {
         const events = limitDroppingOdds(snapshot.events, limit);
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
           total_count: snapshot.events.length, count: events.length, events });
+        response.headers.set("cache-control", "private, no-store");
+        response.headers.set("vary", "Authorization, Origin");
+        return response;
+      }
+
+      // Valuebety rynkowe (pełna lista = Premium) + status sekcji modelowej.
+      if (url.pathname === "/value" && request.method === "GET") {
+        const entitlementRows = await sql`
+          SELECT plan, valid_until FROM app_private.user_entitlements
+          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
+        `;
+        const entitlement = resolveTipEntitlements({
+          role: profile.role,
+          plan: entitlementRows[0]?.plan ?? null,
+          validUntil: entitlementRows[0]?.valid_until
+            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
+        });
+        if (!env.PUBLIC_SNAPSHOTS) {
+          return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Value data is unavailable");
+        }
+        const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
+        if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
+        const limit = entitlement.dailyLimits.value;
+        const events = limitMarketValue(snapshot.events, limit);
+        const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
+          market: { total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
