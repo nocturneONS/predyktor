@@ -8,6 +8,7 @@ import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } fr
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents } from "../shared/tip-odds";
 import { parseHistoryRange, summariseTipHistory } from "./tip-history";
+import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
@@ -103,7 +104,7 @@ function allowedOrigins(env: Env): Set<string> {
 
 function corsHeaders(request: Request, env: Env): Headers {
   const headers = new Headers({
-    "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+    "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "access-control-allow-headers": "Authorization, Content-Type",
     "access-control-max-age": "86400",
     "vary": "Origin",
@@ -206,7 +207,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/community/ranking"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -240,6 +241,23 @@ export default {
       return response;
     }
 
+    // Etap 14: ranking trafności głosujących (publiczny; bez e-maili i identyfikatorów kont).
+    if (url.pathname === "/community/ranking" && request.method === "GET") {
+      const period = url.searchParams.get("period") === "all" ? "all" : "30d";
+      let me: string | null = null;
+      if (request.headers.get("authorization")) {
+        try { me = (await authenticate(request, env))?.id ?? null; } catch { me = null; }
+      }
+      const rankingSql = neon(env.NEON_DATABASE_URL!);
+      const rows = await rankingSql`
+        SELECT auth_user_id::text, display_name, hits, votes, accuracy
+        FROM app_private.tip_vote_ranking(${period === "all" ? null : 30}::int, 100)
+      `;
+      const response = json(request, env, { period, ranking: buildVoteRanking(rows as any[], me) });
+      response.headers.set("cache-control", me ? "private, no-store" : "public, max-age=60");
+      return response;
+    }
+
     if ((url.pathname === "/history" || url.pathname === "/history/stats") && request.method === "GET") {
       const range = parseHistoryRange(url);
       if (!range) return errorResponse(request, env, 400, "invalid_history_range", "Invalid date range");
@@ -251,7 +269,9 @@ export default {
           SELECT id::text, tip_type, access_tier, status, published_at, event_id::text, scheduled_at,
                  tournament_name, competition_label, surface, player_a, player_b, market, selection_key,
                  selection_label, line_value, publication_odds, odds_source, analysis_text, author, version,
-                 result, void_reason, settlement_revision, settled_at, withdrawal_reason, withdrawn_at
+                 result, void_reason, settlement_revision, settled_at, withdrawal_reason, withdrawn_at,
+                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=published_tip_history.id AND r.reaction='up') AS votes_up,
+                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=published_tip_history.id AND r.reaction='down') AS votes_down
           FROM public.published_tip_history
           WHERE published_at >= ${range.from}::timestamptz AND published_at < ${range.to}::timestamptz
           ORDER BY published_at DESC, id LIMIT ${limit} OFFSET ${offset}
@@ -457,6 +477,8 @@ export default {
             WHERE p.status IN ('published','settled') AND p.access_tier='free'
               AND p.published_at >= date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw'
               AND p.published_at < (date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') + interval '1 day') AT TIME ZONE 'Europe/Warsaw'
+          ), top_voters AS (
+            SELECT auth_user_id FROM app_private.tip_vote_ranking(30, ${USERS_CHOICE_TOP})
           ), visible AS (
             SELECT p.* FROM public.published_tips p
             LEFT JOIN daily d ON d.id=p.id
@@ -475,9 +497,14 @@ export default {
                  e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
                  pa.display_name AS player_a,pa.country_code AS player_a_country,
                  pb.display_name AS player_b,pb.country_code AS player_b_country,
-                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id) AS like_count,
-                 EXISTS (SELECT 1 FROM app_private.published_tip_reactions r
-                         WHERE r.tip_id=p.id AND r.auth_user_id=${user.id}::uuid) AS liked_by_me
+                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='up') AS votes_up,
+                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='down') AS votes_down,
+                 (SELECT r.reaction FROM app_private.published_tip_reactions r
+                   WHERE r.tip_id=p.id AND r.auth_user_id=${user.id}::uuid) AS my_vote,
+                 (SELECT count(*)::int FROM app_private.published_tip_reactions r
+                   JOIN top_voters t ON t.auth_user_id=r.auth_user_id
+                   WHERE r.tip_id=p.id AND r.reaction='up') AS top_voters_up,
+                 (e.scheduled_at > now()) AS voting_open
           FROM visible p
           JOIN public.tennis_events e ON e.id=p.event_id
           JOIN public.tennis_players pa ON pa.id=e.player_a_id
@@ -499,7 +526,8 @@ export default {
           const { analysis_text: analysisText, ...rest } = row;
           return { ...rest, publication_snapshot: snapshot, analysis: analysisText ?? null,
             statistics_available: entitlement.canViewStatistics,
-            market_odds: buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value) };
+            market_odds: buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value),
+            ...tipVoteFields(row) };
         });
         return json(request, env, { tips, entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
@@ -507,9 +535,12 @@ export default {
         }});
       }
 
-      const tipReaction = url.pathname.match(/^\/tips\/([0-9a-f-]{36})\/reaction$/i);
-      if (tipReaction && (request.method === "POST" || request.method === "DELETE")) {
-        const tipId = tipReaction[1];
+      // Etap 14: PUT /tips/:id/vote {"vote":"up"|"down"}, DELETE /tips/:id/vote.
+      // Dawne /reaction (Like) = kciuk w górę — zgodność z wersją klasyczną.
+      const tipVote = url.pathname.match(/^\/tips\/([0-9a-f-]{36})\/(reaction|vote)$/i);
+      const legacyReaction = tipVote?.[2].toLowerCase() === "reaction";
+      if (tipVote && (legacyReaction ? ["POST","DELETE"] : ["PUT","DELETE"]).includes(request.method)) {
+        const tipId = tipVote[1];
         const entitlementRows = await sql`
           SELECT plan, valid_until FROM app_private.user_entitlements
           WHERE auth_user_id = ${user.id}::uuid LIMIT 1
@@ -520,13 +551,10 @@ export default {
           validUntil: entitlementRows[0]?.valid_until
             ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
         });
-        if (request.method === "DELETE") {
-          const removed = await sql`
-            DELETE FROM app_private.published_tip_reactions
-            WHERE tip_id=${tipId}::uuid AND auth_user_id=${user.id}::uuid
-            RETURNING tip_id
-          `;
-          return json(request, env, { tip_id: tipId, liked: false, changed: removed.length > 0 });
+        let vote: Vote | null = null;
+        if (request.method !== "DELETE") {
+          vote = legacyReaction ? "up" : parseVote(await readJson(request));
+          if (!vote) return errorResponse(request, env, 400, "invalid_vote", "Vote must be up or down");
         }
         const eligible = await sql`
           WITH daily AS (
@@ -549,12 +577,32 @@ export default {
           LIMIT 1
         `;
         if (!eligible.length) return errorResponse(request, env, 404, "tip_not_found", "Tip is not available");
-        await sql`
-          INSERT INTO app_private.published_tip_reactions (tip_id,auth_user_id,reaction)
-          VALUES (${tipId}::uuid,${user.id}::uuid,'like')
-          ON CONFLICT (tip_id,auth_user_id) DO NOTHING
+        try {
+          if (vote === null) {
+            await sql`
+              DELETE FROM app_private.published_tip_reactions
+              WHERE tip_id=${tipId}::uuid AND auth_user_id=${user.id}::uuid
+            `;
+          } else {
+            await sql`
+              INSERT INTO app_private.published_tip_reactions (tip_id,auth_user_id,reaction)
+              VALUES (${tipId}::uuid,${user.id}::uuid,${vote})
+              ON CONFLICT (tip_id,auth_user_id) DO UPDATE SET reaction=EXCLUDED.reaction
+              WHERE app_private.published_tip_reactions.reaction IS DISTINCT FROM EXCLUDED.reaction
+            `;
+          }
+        } catch (error) {
+          if (isVotingClosedError(error)) return errorResponse(request, env, 409, "voting_closed", "Voting closes when the match starts");
+          throw error;
+        }
+        const counts = await sql`
+          SELECT count(*) FILTER (WHERE reaction='up')::int AS votes_up,
+                 count(*) FILTER (WHERE reaction='down')::int AS votes_down
+          FROM app_private.published_tip_reactions WHERE tip_id=${tipId}::uuid
         `;
-        return json(request, env, { tip_id: tipId, liked: true });
+        const up = Number(counts[0]?.votes_up ?? 0), down = Number(counts[0]?.votes_down ?? 0);
+        return json(request, env, { tip_id: tipId, my_vote: vote, votes_up: up, votes_down: down,
+          liked: vote === "up", like_count: up });
       }
 
       if (url.pathname === "/admin/tips/predictions" && request.method === "GET") {
