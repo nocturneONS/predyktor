@@ -5,6 +5,7 @@ import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
+import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { parseHistoryRange, summariseTipHistory } from "./tip-history";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
@@ -194,7 +195,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/reaction$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -325,6 +326,32 @@ export default {
         } else return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
         const response = json(request, env, body);
         response.headers.set("cache-control", "private, no-store");
+        return response;
+      }
+
+      // Ruch rynku (szacunek z kursów). Zakres jak Dropping Odds: Free 3, Premium pełna lista.
+      if (url.pathname === "/market-moves" && request.method === "GET") {
+        const entitlementRows = await sql`
+          SELECT plan, valid_until FROM app_private.user_entitlements
+          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
+        `;
+        const entitlement = resolveTipEntitlements({
+          role: profile.role,
+          plan: entitlementRows[0]?.plan ?? null,
+          validUntil: entitlementRows[0]?.valid_until
+            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
+        });
+        if (!env.PUBLIC_SNAPSHOTS) {
+          return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Market move data is unavailable");
+        }
+        const snapshot = await readMarketMovesFromSnapshots(env.PUBLIC_SNAPSHOTS);
+        if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Market move data is unavailable");
+        const limit = entitlement.dailyLimits.dropping_odds;
+        const events = limitMarketMoves(snapshot.events, limit);
+        const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit, method: "odds_estimate",
+          total_count: snapshot.events.length, count: events.length, events });
+        response.headers.set("cache-control", "private, no-store");
+        response.headers.set("vary", "Authorization, Origin");
         return response;
       }
 

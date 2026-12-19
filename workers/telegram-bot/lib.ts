@@ -2,23 +2,26 @@
 // sygnałów dla użytkownika, klucze deduplikacji, treść wiadomości.
 import type { MarketValueEvent, MarketValueSignal } from "../shared/market-value";
 import type { DroppingOddsEvent } from "../shared/dropping-odds";
+import type { MarketMoveEvent } from "../shared/market-move";
 
 export type Plan = "free" | "premium";
 
 export interface AlertPrefs {
   value: { enabled: boolean; stale_only: boolean; min_ev: number };
   dropping: { enabled: boolean; min_drop: number };
+  move: { enabled: boolean; min_shift: number };
   quiet: { enabled: boolean; from: string; to: string };
 }
 
 export const DEFAULT_PREFS: AlertPrefs = {
   value: { enabled: true, stale_only: true, min_ev: 3 },
   dropping: { enabled: true, min_drop: 5 },
+  move: { enabled: true, min_shift: 6 },
   quiet: { enabled: true, from: "23:00", to: "08:00" },
 };
 
 // Limity alertów na dobę dla planu Free; Premium bez limitu (jak listy na stronie).
-export const FREE_DAILY = { value: 3, dropping: 3 } as const;
+export const FREE_DAILY = { value: 3, dropping: 3, move: 3 } as const;
 // Bezpiecznik dla każdego planu: tyle sygnałów jednego rodzaju w jednej wiadomości.
 export const MAX_PER_DIGEST = 10;
 
@@ -28,10 +31,12 @@ const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 
 export function normalizePrefs(input: unknown, base: AlertPrefs = DEFAULT_PREFS): AlertPrefs {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, any>;
-  const v = i.value ?? {}, d = i.dropping ?? {}, q = i.quiet ?? {};
+  const v = i.value ?? {}, d = i.dropping ?? {}, mv = i.move ?? {}, q = i.quiet ?? {};
+  const bm = base.move ?? DEFAULT_PREFS.move;
   return {
     value: { enabled: bool(v.enabled, base.value.enabled), stale_only: bool(v.stale_only, base.value.stale_only), min_ev: clamp(v.min_ev, 3, 50, base.value.min_ev) },
     dropping: { enabled: bool(d.enabled, base.dropping.enabled), min_drop: clamp(d.min_drop, 5, 80, base.dropping.min_drop) },
+    move: { enabled: bool(mv.enabled, bm.enabled), min_shift: clamp(mv.min_shift, 3, 30, bm.min_shift) },
     quiet: { enabled: bool(q.enabled, base.quiet.enabled), from: hhmm(q.from, base.quiet.from), to: hhmm(q.to, base.quiet.to) },
   };
 }
@@ -52,6 +57,7 @@ export function inQuietHours(prefs: AlertPrefs, now: Date): boolean {
 
 export type ValueCandidate = { key: string; event: MarketValueEvent; signal: MarketValueSignal };
 export type DropCandidate = { key: string; event: DroppingOddsEvent; drop: Record<string, any> };
+export type MoveCandidate = { key: string; event: MarketMoveEvent };
 
 export function valueKey(e: MarketValueEvent, s: MarketValueSignal) {
   return `v|${e.event_id}|${s.market.canonical_market_id}|${s.market.canonical_line ?? ""}|${s.selection}|${s.provider}`;
@@ -83,8 +89,20 @@ export function dropCandidates(events: DroppingOddsEvent[], prefs: AlertPrefs): 
   return out.sort((a, b) => Number(b.drop.best_drop?.drop_pct ?? 0) - Number(a.drop.best_drop?.drop_pct ?? 0));
 }
 
+export function moveKey(e: MarketMoveEvent) {
+  // Ponowny alert, gdy ruch urośnie o kolejne 3 pp albo zmieni stronę.
+  return `m|${e.event_id}|${e.move.side}|${Math.floor(e.move.shift_pp / 3)}`;
+}
+
+export function moveCandidates(events: MarketMoveEvent[], prefs: AlertPrefs): MoveCandidate[] {
+  if (!prefs.move?.enabled) return [];
+  return events.filter((e) => e.move.shift_pp >= prefs.move.min_shift)
+    .map((e) => ({ key: moveKey(e), event: e }))
+    .sort((a, b) => b.event.move.shift_pp - a.event.move.shift_pp);
+}
+
 /** Ile jeszcze można wysłać: Free — limit dobowy minus już wysłane; Premium/właściciel — bezpiecznik na wiadomość. */
-export function allowance(plan: Plan, isOwner: boolean, kind: "value" | "dropping", sentLast24h: number): number {
+export function allowance(plan: Plan, isOwner: boolean, kind: "value" | "dropping" | "move", sentLast24h: number): number {
   if (plan === "premium" || isOwner) return MAX_PER_DIGEST;
   return Math.max(0, Math.min(MAX_PER_DIGEST, FREE_DAILY[kind] - sentLast24h));
 }
@@ -132,11 +150,27 @@ export function dropDigest(items: DropCandidate[], more: number): string {
   return `<b>Dropping Odds (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie OwlTips.` : ""}${FOOTER}`;
 }
 
+const STRENGTH: Record<string, string> = { moderate: "umiarkowany", strong: "silny", very_strong: "bardzo silny" };
+const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
+
+export function moveDigest(items: MoveCandidate[], more: number): string {
+  const blocks = items.map(({ event: e }) => {
+    const m = e.move;
+    const who = m.side === "player_a" ? esc(e.home_player) : esc(e.away_player);
+    const first = m.first_mover ? ` · pierwszy ruszył ${book(m.first_mover.provider)}` : "";
+    return `${header(e)}\nRynek przesuwa się na: <b>${who}</b>\n`
+      + `Szansa wg kursów ${pct(m.open_prob)} → <b>${pct(m.current_prob)}</b> (+${m.shift_pp.toFixed(1)} pp; ostatnie 24 h ${m.shift_24h_pp >= 0 ? "+" : ""}${m.shift_24h_pp.toFixed(1)} pp)\n`
+      + `<i>Ruch ${STRENGTH[m.strength] ?? m.strength}: ${m.agreeing} z ${m.providers_total} bukmacherów${first}</i>`;
+  });
+  return `<b>Ruch rynku (${items.length})</b>\n<i>Szacunek z ruchu kursów, nie kwoty postawione.</i>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie OwlTips.` : ""}${FOOTER}`;
+}
+
 export function prefsSummary(p: AlertPrefs): string {
   const v = p.value.enabled ? `włączone, od +${p.value.min_ev}%${p.value.stale_only ? ", tylko spóźniony bukmacher" : ""}` : "wyłączone";
   const d = p.dropping.enabled ? `włączone, spadek od ${p.dropping.min_drop}%` : "wyłączone";
+  const mv = p.move?.enabled ? `włączony, od ${p.move.min_shift} pp` : "wyłączony";
   const q = p.quiet.enabled ? `${p.quiet.from}–${p.quiet.to}` : "brak";
-  return `Valuebety: ${v}\nDropping Odds: ${d}\nCiche godziny: ${q}`;
+  return `Valuebety: ${v}\nDropping Odds: ${d}\nRuch rynku: ${mv}\nCiche godziny: ${q}`;
 }
 
 /** Kod parametru /start: 32 znaki base64url (Telegram dopuszcza A–Z a–z 0–9 _ -). */

@@ -7,8 +7,9 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { readMarketValueFromSnapshots } from "../shared/market-value";
 import { readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { readMarketMovesFromSnapshots } from "../shared/market-move";
 import {
-  allowance, DEFAULT_PREFS, dropCandidates, dropDigest, inQuietHours, newLinkCode, normalizePrefs,
+  allowance, DEFAULT_PREFS, dropCandidates, dropDigest, moveCandidates, moveDigest, inQuietHours, newLinkCode, normalizePrefs,
   prefsSummary, valueCandidates, valueDigest, webhookSecret, type AlertPrefs, type Plan,
 } from "./lib";
 
@@ -165,16 +166,17 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
     if (!subs.length) return { ok: true, subscribers: 0 };
     const now = new Date();
-    const [valueSnap, dropSnap] = await Promise.all([readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS, now), readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now)]);
+    const [valueSnap, dropSnap, moveSnap] = await Promise.all([readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS, now), readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now), readMarketMovesFromSnapshots(env.PUBLIC_SNAPSHOTS, now)]);
     const valueEvents = valueSnap.ok ? valueSnap.events : [];
     const dropEvents = dropSnap.ok ? dropSnap.events : [];
-    const summary = { ok: true, subscribers: subs.length, quiet: 0, value_sent: 0, dropping_sent: 0, deactivated: 0, errors: 0 };
+    const moveEvents = moveSnap.ok ? moveSnap.events : [];
+    const summary = { ok: true, subscribers: subs.length, quiet: 0, value_sent: 0, dropping_sent: 0, move_sent: 0, deactivated: 0, errors: 0 };
     for (const sub of subs) {
       const prefs = prefsOf(sub);
       if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
       const plan = planOf(sub.plan), owner = Boolean(sub.is_owner);
-      for (const kind of ["value", "dropping"] as const) {
-        const candidates = kind === "value" ? valueCandidates(valueEvents, prefs) : dropCandidates(dropEvents, prefs);
+      for (const kind of ["value", "dropping", "move"] as const) {
+        const candidates: Array<{ key: string }> = kind === "value" ? valueCandidates(valueEvents, prefs) : kind === "dropping" ? dropCandidates(dropEvents, prefs) : moveCandidates(moveEvents, prefs);
         if (!candidates.length) continue;
         const keys = candidates.map((c) => c.key);
         const already = new Set<string>();
@@ -192,14 +194,14 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
         if (room <= 0) continue;
         const batch = fresh.slice(0, room);
         const more = fresh.length - batch.length;
-        const text = kind === "value" ? valueDigest(batch as any, more) : dropDigest(batch as any, more);
+        const text = kind === "value" ? valueDigest(batch as any, more) : kind === "dropping" ? dropDigest(batch as any, more) : moveDigest(batch as any, more);
         const r = await send(env, sub.chat_id!, text);
         if (!r.ok) {
           if (r.status === 403) { await env.DB.prepare("UPDATE subscriptions SET active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), sub.auth_user_id).run(); summary.deactivated += 1; break; }
           summary.errors += 1; continue;
         }
         await env.DB.batch(batch.map((c) => env.DB.prepare("INSERT OR IGNORE INTO sent (auth_user_id, dedupe_key, kind, sent_at) VALUES (?, ?, ?, ?)").bind(sub.auth_user_id, c.key, kind, Date.now())));
-        if (kind === "value") summary.value_sent += batch.length; else summary.dropping_sent += batch.length;
+        if (kind === "value") summary.value_sent += batch.length; else if (kind === "dropping") summary.dropping_sent += batch.length; else summary.move_sent += batch.length;
       }
     }
     await env.DB.prepare("DELETE FROM sent WHERE sent_at < ?").bind(Date.now() - 14 * DAY_MS).run();
