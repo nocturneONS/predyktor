@@ -1,0 +1,26 @@
+# Etap 13 — sonda rynków predykcyjnych (Polymarket, Kalshi). Tylko staging, tylko odczyt.
+# Brak publicznego endpointu z danymi; wyniki w prywatnym R2.
+name = "predyktor-pm-probe-staging"
+main = "workers/pm-probe/index.ts"
+compatibility_date = "2026-12-04"
+workers_dev = false
+
+[vars]
+ENVIRONMENT = "staging"
+
+[triggers]
+crons = ["*/2 * * * *"]
+
+[[r2_buckets]]
+binding = "PROBE"
+bucket_name = "predyktor-pm-probe-staging"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
