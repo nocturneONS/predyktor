@@ -6,6 +6,7 @@ import { resolveTipEntitlements } from "./tip-entitlements";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
+import { buildTipOdds, readCatalogueEvents } from "../shared/tip-odds";
 import { parseHistoryRange, summariseTipHistory } from "./tip-history";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
@@ -483,6 +484,11 @@ export default {
           JOIN public.tennis_players pb ON pb.id=e.player_b_id
           ORDER BY p.published_at DESC,p.id LIMIT ${requestedLimit}
         `;
+        // UI v3: kursy wszystkich bukmacherów dla rynku i selekcji typu (z katalogu R2).
+        let catalogue = new Map<string, Record<string, any>>();
+        if (rows.length && env.PUBLIC_SNAPSHOTS) {
+          try { catalogue = await readCatalogueEvents(env.PUBLIC_SNAPSHOTS); } catch (error) { console.error("PREDYKTOR tip odds catalogue failed", error); }
+        }
         const tips = rows.map((row: Record<string, any>) => {
           const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
             ? { ...row.publication_snapshot } : {};
@@ -492,7 +498,8 @@ export default {
           // AI analysis stays hidden until validated.
           const { analysis_text: analysisText, ...rest } = row;
           return { ...rest, publication_snapshot: snapshot, analysis: analysisText ?? null,
-            statistics_available: entitlement.canViewStatistics };
+            statistics_available: entitlement.canViewStatistics,
+            market_odds: buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value) };
         });
         return json(request, env, { tips, entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
