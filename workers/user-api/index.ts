@@ -528,7 +528,11 @@ export default {
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r
                    JOIN top_voters t ON t.auth_user_id=r.auth_user_id
                    WHERE r.tip_id=p.id AND r.reaction='up') AS top_voters_up,
-                 (e.scheduled_at > now()) AS voting_open
+                 (e.scheduled_at > now()) AS voting_open,
+                 -- Predykcja modelu dla meczu typu (także typów dodanych ręcznie): najnowsza ML v2, inaczej ML v1.
+                 (SELECT json_build_object('family',mp.model_family,'version',mp.model_version,'a',mp.probability_a,'b',mp.probability_b,'predicted_at',mp.predicted_at)
+                    FROM public.ml_v2_predictions mp WHERE mp.event_id=p.event_id
+                    ORDER BY (mp.model_family='ml_v2') DESC, mp.predicted_at DESC LIMIT 1) AS model_prediction
           FROM visible p
           JOIN public.tennis_events e ON e.id=p.event_id
           JOIN public.tennis_players pa ON pa.id=e.player_a_id
@@ -1184,6 +1188,8 @@ export default {
                  sp.player_a,sp.player_b,sp.tour,sp.tourney_name,sp.kickoff_utc,
                  sp.decision_reason,sp.underdog_drop_count,sp.available_bookmakers
           FROM public.zeus_strategy_picks sp
+          -- Widok admina: ostatnie 30 dni (decyzja właściciela 20.12.2026). Nic nie jest usuwane z bazy.
+          WHERE COALESCE(sp.kickoff_utc, sp.created_at) >= now() - interval '30 days'
           ORDER BY sp.kickoff_utc DESC NULLS LAST,sp.created_at DESC,sp.pick_type
           LIMIT 1000
         `;
