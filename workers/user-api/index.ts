@@ -283,7 +283,8 @@ export default {
                  selection_label, line_value, publication_odds, odds_source, analysis_text, author, version,
                  result, void_reason, settlement_revision, settled_at, withdrawal_reason, withdrawn_at,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=published_tip_history.id AND r.reaction='up') AS votes_up,
-                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=published_tip_history.id AND r.reaction='down') AS votes_down
+                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=published_tip_history.id AND r.reaction='down') AS votes_down,
+                 (SELECT to_jsonb(tt) FROM app_private.event_tournament(published_tip_history.event_id) tt) AS tournament
           FROM public.published_tip_history
           WHERE published_at >= ${range.from}::timestamptz AND published_at < ${range.to}::timestamptz
           ORDER BY published_at DESC, id LIMIT ${limit} OFFSET ${offset}
@@ -532,7 +533,8 @@ export default {
                  -- Predykcja modelu dla meczu typu (także typów dodanych ręcznie): najnowsza ML v2, inaczej ML v1.
                  (SELECT json_build_object('family',mp.model_family,'version',mp.model_version,'a',mp.probability_a,'b',mp.probability_b,'predicted_at',mp.predicted_at)
                     FROM public.ml_v2_predictions mp WHERE mp.event_id=p.event_id
-                    ORDER BY (mp.model_family='ml_v2') DESC, mp.predicted_at DESC LIMIT 1) AS model_prediction
+                    ORDER BY (mp.model_family='ml_v2') DESC, mp.predicted_at DESC LIMIT 1) AS model_prediction,
+                 (SELECT to_jsonb(tt) FROM app_private.event_tournament(p.event_id) tt) AS tournament
           FROM visible p
           JOIN public.tennis_events e ON e.id=p.event_id
           JOIN public.tennis_players pa ON pa.id=e.player_a_id
