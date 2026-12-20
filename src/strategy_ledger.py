@@ -380,8 +380,20 @@ def process_zeus_strategy(conn) -> dict:
     return counts
 
 
+# Zeus usunięty z produktu (decyzja właściciela 20.12.2026): pipeline nie liczy już nowych typów
+# Zeusa i eksportuje pusty strategies.json (plik zostaje, bo sprawdza go workflow publikacji).
+ZEUS_ENABLED = False
+
+
 def export_strategy_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     """Export only persistent, published Zeus picks; never calculate settlement stats."""
+    if not ZEUS_ENABLED:
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "strategies": [],
+            "allocations": {},
+            "processing": {"disabled": "zeus_removed_2026-12-20"},
+        }
     processing = process_zeus_strategy(conn)
     with conn.cursor() as cur:
         cur.execute(
