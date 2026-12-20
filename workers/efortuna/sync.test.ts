@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeName, numericOdds, startDate, syncFixture } from "./sync";
-import { isFuturePrematchFixture, isSinglesFixture, paginateTournamentPage } from "./index";
+import { isEmptyCatalogueError, isFuturePrematchFixture, isSinglesFixture, paginateTournamentPage } from "./index";
 
 describe("eFortuna sync normalization", () => {
   it("normalizes accented player names consistently", () => {
@@ -135,5 +135,16 @@ describe("eFortuna player identity synchronization", () => {
     expect(writes).toHaveLength(1);
     expect(writes[0].values[0]).toBe("canonical-carballes");
     expect(calls.some(({sql})=>sql.includes("INSERT INTO tennis_players"))).toBe(false);
+  });
+});
+
+describe("isEmptyCatalogueError", () => {
+  it("treats eFortuna 404 'structure not found' on a catalogue as an empty offer", () => {
+    expect(isEmptyCatalogueError(new Error("eFortuna HTTP 404 at stage=catalogue:tomorrow path=/offer/structure/api/v1_0/sport/ufo:sprt:0x/tournaments?categories=true&timeFilter=tomorrow cf_ray=x body=Structure with id ufo:sprt:0x not found"))).toBe(true);
+  });
+  it("keeps other failures fatal", () => {
+    expect(isEmptyCatalogueError(new Error("eFortuna HTTP 404 at stage=markets:ufo:mtch:1 path=/x body=Structure with id ufo:sprt:0x not found"))).toBe(false);
+    expect(isEmptyCatalogueError(new Error("eFortuna HTTP 503 at stage=catalogue:today path=/x body=busy"))).toBe(false);
+    expect(isEmptyCatalogueError(new Error("eFortuna HTTP 404 at stage=catalogue:today path=/x body=Not Found"))).toBe(false);
   });
 });

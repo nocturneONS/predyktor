@@ -93,6 +93,22 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
   }
 }
 
+// eFortuna zwraca 404 "Structure with id <sport> not found", gdy w danym oknie (np. jutro) nie ma
+// w ofercie żadnego turnieju tej dyscypliny (np. przerwa między sezonami). To pusty katalog, nie awaria.
+export function isEmptyCatalogueError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /eFortuna HTTP 404 at stage=catalogue:/.test(message) && /Structure with id \S+ not found/.test(message);
+}
+
+async function catalogueOrEmpty(env: Env, path: string, stage: string): Promise<{ tournaments: any[]; empty?: boolean }> {
+  try { return await providerJson(env, path, stage); }
+  catch (error) {
+    if (!isEmptyCatalogueError(error)) throw error;
+    console.warn(JSON.stringify({ event: "efortuna_empty_catalogue", stage }));
+    return { tournaments: [], empty: true };
+  }
+}
+
 export function isFuturePrematchFixture(fixture: Record<string, any>, now = Date.now()): boolean {
   try {
     const start = startDate(fixture.startDatetime).getTime();
@@ -150,7 +166,7 @@ async function discover(env: Env, timeFilters: string[], offset = 0, limit = 10)
       tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0,
       total_tournaments: 0, offset: safeOffset, limit: safeLimit, has_more: false,
     };
-    const catalogue = await providerJson(env,
+    const catalogue = await catalogueOrEmpty(env,
       `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
       `catalogue:${filter}`,
     );
@@ -389,7 +405,7 @@ export default {
         const catalogues = [];
         for (const filter of filters) {
           const path = `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`;
-          const payload = await providerJson(env,path, `catalogue:${filter}`);
+          const payload = await catalogueOrEmpty(env,path, `catalogue:${filter}`);
           catalogues.push({ time_filter: filter, tournaments: payload.tournaments ?? [] });
         }
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true", catalogues });
