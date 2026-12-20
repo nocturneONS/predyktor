@@ -13,6 +13,11 @@ binding = "ALERTS"
 service = "predyktor-telegram-bot"
 entrypoint = "AlertsRpc"
 
+[[services]]
+binding = "PICKS"
+service = "predyktor-user-api"
+entrypoint = "PickEngineRpc"
+
 [triggers]
 crons = ["7,12,23,34,41,52 * * * *"]
 

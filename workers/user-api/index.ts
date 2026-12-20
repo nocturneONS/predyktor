@@ -8,6 +8,9 @@ import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } fr
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents } from "../shared/tip-odds";
 import { parseHistoryRange, summariseTipHistory } from "./tip-history";
+import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
+import { runPickEngine } from "./pick-runner";
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
@@ -192,6 +195,15 @@ function isStatus(value: unknown): value is UserStatus {
   return value === "active" || value === "suspended" || value === "deleted";
 }
 
+// RPC dla orkiestratora kursów: silnik Market-First po każdej opublikowanej partii kursów.
+// Działa na roli panelu admina (tabele silnika są tylko dla niej). Niczego nie publikuje.
+export class PickEngineRpc extends WorkerEntrypoint<Env> {
+  async run(source: "batch" | "manual" = "batch") {
+    if (!this.env.NEON_ADMIN_DATABASE_URL || !this.env.PUBLIC_SNAPSHOTS) return { ok: false, error: "not_configured" };
+    return runPickEngine(neon(this.env.NEON_ADMIN_DATABASE_URL) as any, this.env.PUBLIC_SNAPSHOTS, source === "manual" ? "manual" : "batch");
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -304,6 +316,18 @@ export default {
         return errorResponse(request, env, 503, "admin_database_not_configured", "Administrator database connection is not configured");
       }
       const sql = neon(isAdminRoute ? env.NEON_ADMIN_DATABASE_URL! : env.NEON_DATABASE_URL!);
+
+      // Silnik typów Market-First i ręczne dodawanie typów (panel admina).
+      if (isAdminRoute && isPickAdminRoute(url.pathname)) {
+        const handled = await handlePickAdmin(request, url, sql as any, {
+          json: (body, status = 200) => json(request, env, body, status),
+          error: (status, code, message) => errorResponse(request, env, status, code, message),
+          readJson: () => readJson(request),
+          bucket: env.PUBLIC_SNAPSHOTS,
+          userId: user.id,
+        });
+        if (handled) return handled;
+      }
 
       if (url.pathname === "/dropping-odds" && request.method === "GET") {
         const entitlementRows = await sql`

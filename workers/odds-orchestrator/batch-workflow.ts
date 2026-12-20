@@ -32,6 +32,8 @@ interface Env extends TelemetryEnv {
   PUBLIC_SNAPSHOTS: R2Bucket;
   // Alerty Telegram (RPC do predyktor-telegram-bot). Opcjonalne: brak wiązania = brak wysyłki.
   ALERTS?: { dispatch(): Promise<Record<string, unknown>> };
+  // Silnik typów Market-First (predyktor-user-api#PickEngineRpc): decyzje i propozycje dla admina, bez publikacji.
+  PICKS?: { run(source?: "batch" | "manual"): Promise<Record<string, unknown>> };
 }
 
 const BASE_PROVIDERS: ProviderName[] = ["sts", "efortuna", "lvbet", "superbet", "betfan"];
@@ -255,6 +257,14 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         catch (error) { return { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) }; }
       });
       console.log(JSON.stringify({ event: "telegram_alerts_step", ...(alerts as Record<string, unknown>) }));
+    }
+    // Silnik typów po świeżym katalogu. Błąd nigdy nie zatrzymuje przebiegu ani nie jest ponawiany.
+    if (this.env.PICKS) {
+      const picks = await step.do("pick-engine", { retries: { limit: 0, delay: "1 second" }, timeout: "2 minutes" }, async () => {
+        try { return await this.env.PICKS!.run("batch") as any; }
+        catch (error) { return { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) }; }
+      });
+      console.log(JSON.stringify({ event: "pick_engine_step", ...(picks as Record<string, unknown>) }));
     }
     const probes = await step.do("observability-probes", { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () =>
       runObservabilityProbes(
