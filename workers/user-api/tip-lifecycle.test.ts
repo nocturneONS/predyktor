@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ neon: vi.fn(), queries: [] as Array<{ text: string; values: unknown[] }> }));
 vi.mock("@neondatabase/serverless", () => ({ neon: mocks.neon }));
@@ -9,7 +9,7 @@ const adminId = "00000000-0000-4000-8000-000000000001";
 const targetId = "00000000-0000-4000-8000-000000000002";
 const tipId = "00000000-0000-4000-8000-0000000000aa";
 const origin = "https://nocturneons.github.io";
-const profile = { auth_user_id: adminId, email: "a@example.invalid", display_name: "A", role: "admin", status: "active" };
+const profile: { auth_user_id: string; email: string; display_name: string | null; role: string; status: string } = { auth_user_id: adminId, email: "a@example.invalid", display_name: "A", role: "admin", status: "active" };
 
 let responder: (text: string, values: unknown[]) => unknown[] = () => [];
 
@@ -155,18 +155,30 @@ describe("OwlTips phase 1", () => {
 });
 
 describe("nicknames (21.12.2026)", () => {
-  it("rejects nicknames that are too short or contain spaces", async () => {
+  // Pseudonim ustawiany raz: testy zmiany działają na profilu bez pseudonimu.
+  const withoutNick = () => { profile.display_name = null as any; };
+  afterEach(() => { profile.display_name = "A"; });
+  it("accepts only letters A–Z and digits, 3–24 characters", async () => {
+    withoutNick();
     expect((await call("PATCH", "/me", { display_name: "ab" })).status).toBe(400);
     expect((await call("PATCH", "/me", { display_name: "sowa z lasu" })).status).toBe(400);
+    for (const bad of ["Sówka", "sowa_1", "sowa.1", "sowa-1", "sowa,1", "x".repeat(25)]) expect((await call("PATCH", "/me", { display_name: bad })).status).toBe(400);
   });
   it("maps a taken nickname to 409", async () => {
+    withoutNick();
     responder = (text) => {
       if (text.includes("update_user_display_name")) throw Object.assign(new Error("dup"), { code: "23505" });
       return [];
     };
-    const response = await call("PATCH", "/me", { display_name: "Sówka_1" });
+    const response = await call("PATCH", "/me", { display_name: "Sowka1" });
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({ error: "nickname_taken" });
+  });
+  it("never lets a nickname be changed once set", async () => {
+    const response = await call("PATCH", "/me", { display_name: "InnaSowa" });
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ error: "nickname_locked" });
+    expect(mocks.queries.some((q) => q.text.includes("update_user_display_name"))).toBe(false);
   });
   it("answers nickname availability without sign-in, as yes or no only", async () => {
     responder = (text) => text.includes("nickname_available") ? [{ available: false }] : [];
