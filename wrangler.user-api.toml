@@ -26,6 +26,11 @@ entrypoint = "NewsRpc"
 
 # Alerty Telegram: RPC do bota (bez publicznego adresu dla tych operacji).
 [[services]]
+binding = "AI_WRITER"
+service = "predyktor-ai"
+entrypoint = "AiRpc"
+
+[[services]]
 binding = "ALERTS"
 service = "predyktor-telegram-bot"
 entrypoint = "AlertsRpc"
