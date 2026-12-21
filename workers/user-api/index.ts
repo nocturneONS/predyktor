@@ -2538,7 +2538,11 @@ export default {
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
         `;
-        return json(request, env, { user: { id: user.id, email: profile.email }, profile, settings: settings[0] ?? null });
+        const entRows = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${user.id}::uuid LIMIT 1`;
+        const plan = resolveTipEntitlements({ role: profile.role, plan: entRows[0]?.plan ?? null,
+          validUntil: entRows[0]?.valid_until ? new Date(entRows[0].valid_until as string).toISOString() : null }).plan;
+        // plan "premium" = VIP (nazwa w interfejsie od 21.12.2026).
+        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium" }, settings: settings[0] ?? null });
       }
 
       if (url.pathname === "/me" && request.method === "PATCH") {
