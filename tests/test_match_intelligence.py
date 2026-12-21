@@ -51,6 +51,19 @@ class MatchIntelligenceTests(unittest.TestCase):
         self.assertEqual(stats["games_sample_matches_last5"], 5)
         self.assertEqual(stats["minutes_last5"], 300.0)
 
+    def test_same_metrics_split_by_surface(self):
+        def m(day, surface, faced_w, minutes):
+            return {"_day": day, "_winner_id": "p1", "_loser_id": "p2", "surface": surface,
+                    "w_SvGms": "10", "w_bpFaced": str(faced_w), "w_bpSaved": "0",
+                    "l_SvGms": "10", "l_bpFaced": "3", "l_bpSaved": "0", "minutes": str(minutes)}
+        matches = [m(date(2026, 11, 1), "Hard", 1, 80), m(date(2026, 11, 2), "Clay", 4, 120), m(date(2026, 11, 3), "Hard", 3, 90)]
+        stats = _player_stats(matches, "p1", date(2026, 12, 10))
+        self.assertEqual(stats["by_surface"]["Hard"]["service_games_won_pct_lifetime"], 80.0)
+        self.assertEqual(stats["by_surface"]["Clay"]["service_games_won_pct_lifetime"], 60.0)
+        self.assertEqual(stats["by_surface"]["Clay"]["minutes_last5"], 120.0)
+        self.assertIsNone(stats["by_surface"]["Grass"]["service_games_won_pct_lifetime"])
+        self.assertEqual(stats["service_games_won_pct_lifetime"], 73.3)
+
     def test_games_skip_rows_without_statistics(self):
         matches = [{"_day": date(2026, 12, 1), "_winner_id": "p1", "_loser_id": "p2", "minutes": ""}]
         stats = _player_stats(matches, "p1", date(2026, 12, 10))
