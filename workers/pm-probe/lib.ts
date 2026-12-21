@@ -138,3 +138,31 @@ export function pickRound<T extends { id: string; start_ms: number | null }>(mar
   for (let i = 0; i < Math.min(max, list.length); i++) picked.push(list[(offset + i) % list.length]);
   return { picked, next: (offset + picked.length) % list.length };
 }
+
+// ---- 21.12.2026: tylko najbliższe mecze w aktywnych turniejach (bez rynków długoterminowych) ----
+
+/** Seria Kalshi z rynkami na pojedyncze mecze tenisa (np. KXATPMATCH, KXATPCHALLENGERMATCH, KXITFWMATCH). */
+export function isKalshiTennisMatchSeries(s: { ticker?: string; title?: string; tags?: unknown }): boolean {
+  const ticker = String(s.ticker ?? "");
+  const text = `${ticker} ${s.title ?? ""} ${Array.isArray(s.tags) ? s.tags.join(" ") : ""}`;
+  if (/table tennis|ITTF|padel|pickleball/i.test(text)) return false;
+  return isKalshiTennis(s) && /MATCH$/i.test(ticker);
+}
+
+/** Okno „najbliższych spotkań”: od 6 h przed (mecz trwa) do `aheadH` godzin naprzód. */
+export function inUpcomingWindow(ms: number | null, now: number, aheadH = 48): boolean {
+  return ms !== null && Number.isFinite(ms) && ms > now - 6 * 3600e3 && ms < now + aheadH * 3600e3;
+}
+
+/** Rynek Polymarket na pojedynczy mecz (ma godzinę meczu, nie jest zakładem na zwycięzcę turnieju). */
+export function isPolymarketMatchMarket(m: { gameStartTime?: unknown; question?: unknown; sportsMarketType?: unknown }): boolean {
+  if (!m.gameStartTime) return false;
+  const q = String(m.question ?? "");
+  if (/\bwin the\b|\bwinner\b|champion|tournament|ranked|#1/i.test(q)) return false;
+  return true;
+}
+
+/** Kolejność odpytywania przy ograniczonym budżecie zapytań: najdawniej odpytane najpierw, potem najbliższe mecze. */
+export function pollOrder<T extends { id: string; start_ms: number | null }>(markets: T[], lastPolled: Record<string, number>): T[] {
+  return [...markets].sort((a, b) => (lastPolled[a.id] ?? 0) - (lastPolled[b.id] ?? 0) || (a.start_ms ?? Infinity) - (b.start_ms ?? Infinity));
+}
