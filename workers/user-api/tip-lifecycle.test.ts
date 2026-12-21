@@ -114,11 +114,12 @@ describe("entitlements", () => {
 });
 
 describe("OwlTips phase 1", () => {
-  it("refuses the tip history without sign-in (platform is for signed-in users only)", async () => {
+  it("serves the tip history without sign-in (22.12.2026: platform public again)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("{}", { status: 401 })));
+    responder = (text) => text.includes("FROM public.published_tip_history") ? [] : [];
     const response = await userApi.fetch(new Request("https://api.example/history?limit=10", { headers: { Origin: origin } }), env());
-    expect(response.status).toBe(401);
-    expect(mocks.queries.some((q) => q.text.includes("published_tip_history"))).toBe(false);
+    expect(response.status).toBe(200);
+    expect(mocks.queries.some((q) => q.text.includes("published_tip_history"))).toBe(true);
   });
   it("serves the tip history to signed-in users, from the history view only", async () => {
     responder = (text) => text.includes("FROM public.published_tip_history") ? [{ id: tipId, result: "lost", status: "settled", publication_odds: 1.9 }] : [];

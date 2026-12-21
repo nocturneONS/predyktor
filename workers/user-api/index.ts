@@ -144,6 +144,10 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
   }
 }
 
+const GUEST_READ_ROUTES = new Set(["/tips", "/dropping-odds", "/value", "/market-moves", "/strategy-picks"]);
+const GUEST_USER = { id: "00000000-0000-0000-0000-000000000000" } as AuthUser;
+const GUEST_PROFILE = { role: "user", status: "active" } as unknown as UserProfile;
+
 async function authenticate(request: Request, env: Env): Promise<AuthUser | null> {
   const authorization = request.headers.get("Authorization") ?? "";
   if (!/^Bearer\s+\S+$/i.test(authorization)) return null;
@@ -308,12 +312,7 @@ export default {
       return response;
     }
 
-    // 21.12.2026: platforma tylko dla zalogowanych — także historia, newsy i ranking.
-    if (["/news", "/community/ranking", "/history", "/history/stats"].includes(url.pathname)) {
-      let signedIn = null;
-      try { signedIn = await authenticate(request, env); } catch { signedIn = null; }
-      if (!signedIn) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
-    }
+    // 22.12.2026: platforma znów widoczna bez logowania (decyzja właściciela) — historia, newsy i ranking publiczne.
 
     // OwlTips OT-13: the history of settled and withdrawn tips is public (no
     // sign-in), complete (both access tiers, losses included) and read only
@@ -380,10 +379,13 @@ export default {
 
     let failureStage = "authenticate";
     try {
-      const user = await authenticate(request, env);
+      // 22.12.2026: gość (bez nagłówka Authorization) widzi tylko odczyty w zakresie konta free.
+      // Gość nie ma wiersza w user_entitlements, więc resolveTipEntitlements zwraca free; nic nie jest zapisywane.
+      const guest = request.method === "GET" && GUEST_READ_ROUTES.has(url.pathname) && !request.headers.get("Authorization");
+      const user = guest ? GUEST_USER : await authenticate(request, env);
       if (!user) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
       failureStage = "load_profile";
-      const profile = await loadProfile(user, env);
+      const profile = guest ? GUEST_PROFILE : await loadProfile(user, env);
       failureStage = "route";
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
       if (isAdminRoute && profile.role !== "admin") {
