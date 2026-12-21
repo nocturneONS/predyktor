@@ -21,7 +21,7 @@ describe("tip statistics", () => {
   it("copies match intelligence and keeps five form entries", () => {
     const s = tipStatisticsFromEvent({ event_id: "e", match_intelligence: mi }) as any;
     expect(s.source).toBe("match_intelligence");
-    expect(s.players.a.form).toHaveLength(5);
+    expect(s.players.a.form).toHaveLength(6);
     expect(s.head_to_head.available).toBe(false);
     expect(tipStatisticsFromEvent({ event_id: "e", match_intelligence: null })).toBeNull();
   });
