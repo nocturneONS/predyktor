@@ -174,7 +174,45 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
     def pct(numerator: float, denominator: float):
         return round(numerator / denominator * 100, 1) if denominator > 0 else None
 
+    # Gemy serwisowe i returnowe (21.12.2026): wygrane gemy serwisowe = SvGms - (bpFaced - bpSaved);
+    # wygrane gemy returnowe = przełamania rywala / gemy serwisowe rywala. „Lifetime” = całe archiwum
+    # (od 2020); „last 5” = 5 ostatnich meczów przed tym meczem, które mają statystyki.
+    def games(items):
+        sv_won = sv_total = rt_won = rt_total = 0.0
+        rows = 0
+        for match, side in items:
+            other = "l" if side == "w" else "w"
+            own_gms, own_faced, own_saved = (number(match.get(f"{side}_{k}")) for k in ("SvGms", "bpFaced", "bpSaved"))
+            opp_gms, opp_faced, opp_saved = (number(match.get(f"{other}_{k}")) for k in ("SvGms", "bpFaced", "bpSaved"))
+            if None in (own_gms, own_faced, own_saved, opp_gms, opp_faced, opp_saved) or not own_gms or not opp_gms:
+                continue
+            own_broken, opp_broken = own_faced - own_saved, opp_faced - opp_saved
+            if own_broken < 0 or opp_broken < 0 or own_broken > own_gms or opp_broken > opp_gms:
+                continue
+            sv_won += own_gms - own_broken
+            sv_total += own_gms
+            rt_won += opp_broken
+            rt_total += opp_gms
+            rows += 1
+        return pct(sv_won, sv_total), pct(rt_won, rt_total), rows
+
+    newest_first = sorted(own, key=lambda item: item[0]["_day"], reverse=True)
+    with_games = [item for item in newest_first if number(item[0].get("w_SvGms")) and number(item[0].get("l_SvGms"))]
+    sgw_all, rgw_all, games_all = games(own)
+    sgw_5, rgw_5, games_5 = games(with_games[:5])
+    last5 = newest_first[:5]
+    minutes5 = [number(match.get("minutes")) for match, _ in last5]
+    minutes5 = [value for value in minutes5 if value is not None]
+
     return {
+        "service_games_won_pct_lifetime": sgw_all,
+        "service_games_won_pct_last5": sgw_5,
+        "return_games_won_pct_lifetime": rgw_all,
+        "return_games_won_pct_last5": rgw_5,
+        "games_sample_matches_lifetime": games_all,
+        "games_sample_matches_last5": games_5,
+        "minutes_last5": round(sum(minutes5), 1) if minutes5 else None,
+        "minutes_sample_last5": len(minutes5),
         "court_minutes_7d": court_minutes(within(7)),
         "court_minutes_30d": court_minutes(month),
         "matches_7d": len(within(7)),
