@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canJoin, cleanText, rateCheck, retained, badgeFor, MAX_MESSAGES, RETENTION_MS } from "./lib";
+import { canJoin, cleanText, rateCheck, retained, badgeFor, parseBanHours, MAX_MESSAGES, RETENTION_MS } from "./lib";
 
 const free = { uid: "u", nick: "sowa", role: "user", vip: false };
 const vip = { ...free, vip: true };
@@ -38,5 +38,11 @@ describe("chat rules", () => {
     expect(badgeFor(admin)).toBe("admin");
     expect(badgeFor(vip)).toBe("vip");
     expect(badgeFor(free)).toBeNull();
+  });
+  it("accepts ban lengths of 1 to 8760 whole hours", () => {
+    expect(parseBanHours(1)).toBe(1);
+    expect(parseBanHours("24")).toBe(24);
+    expect(parseBanHours(8760)).toBe(8760);
+    for (const bad of [0, -1, 1.5, 8761, "x", null]) expect(parseBanHours(bad)).toBeNull();
   });
 });

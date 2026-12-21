@@ -1,15 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
-import { MAX_MESSAGES, RETENTION_MS, badgeFor, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
+import { CHANNELS, MAX_MESSAGES, RETENTION_MS, badgeFor, parseBanHours, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
 
 // Czat live OwlTips (Etap 14). Jeden Durable Object na kanał; WebSocket z hibernacją.
 // Sesję sprawdza User API (ChatAuthRpc) — czat nie zna e-maili ani haseł.
-interface AuthRpc { profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; error?: string }> }
+interface AuthRpc {
+  profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; banned_until?: string | null; error?: string }>;
+  ban(input: { targetId: string; adminId: string; hours: number; channel?: string; text?: string }): Promise<{ ok: boolean; banned_until?: string; error?: string }>;
+}
 interface Env {
   ROOMS: DurableObjectNamespace<ChatRoom>;
   AUTH: AuthRpc;
   ALLOWED_ORIGINS?: string;
 }
-interface Attachment { channel: Channel; user?: ChatUser }
+interface Attachment { channel: Channel; user?: ChatUser; bannedUntil?: number }
 
 const send = (ws: WebSocket, data: unknown) => { try { ws.send(JSON.stringify(data)); } catch { /* zamknięty */ } };
 
@@ -24,7 +27,14 @@ export class ChatRoom extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    const channel = new URL(request.url).searchParams.get("channel");
+    const url = new URL(request.url);
+    // Wewnętrzne (tylko z innego obiektu czatu): ban nałożony na innym kanale.
+    if (url.pathname === "/internal/ban" && request.method === "POST") {
+      const { uid, until } = await request.json() as { uid: string; until: number };
+      this.applyBan(uid, Number(until));
+      return new Response("ok");
+    }
+    const channel = url.searchParams.get("channel");
     if (!isChannel(channel)) return new Response("bad channel", { status: 400 });
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
@@ -50,6 +60,16 @@ export class ChatRoom extends DurableObject<Env> {
   }
 
   private broadcast(data: unknown) { for (const ws of this.authed()) send(ws, data); }
+
+  /** Ban działa od razu na otwarte połączenia tej osoby (czytanie zostaje, pisanie zablokowane). */
+  private applyBan(uid: string, until: number) {
+    for (const ws of this.authed()) {
+      const a = ws.deserializeAttachment() as Attachment;
+      if (a.user?.uid !== uid) continue;
+      ws.serializeAttachment({ ...a, bannedUntil: until } satisfies Attachment);
+      send(ws, { type: "banned", until: new Date(until).toISOString() });
+    }
+  }
   private presence() { this.broadcast({ type: "presence", online: this.authed().length }); }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
@@ -62,8 +82,10 @@ export class ChatRoom extends DurableObject<Env> {
       if (!res.ok || !res.id) { send(ws, { type: "error", error: "unauthorized" }); ws.close(4001, "unauthorized"); return; }
       const user: ChatUser = { uid: res.id, nick: res.nickname ?? null, role: String(res.role ?? "user"), vip: Boolean(res.vip) };
       if (!canJoin(user, att.channel)) { send(ws, { type: "error", error: "vip_only" }); ws.close(4003, "vip_only"); return; }
-      ws.serializeAttachment({ channel: att.channel, user } satisfies Attachment);
-      send(ws, { type: "ready", channel: att.channel, nick: user.nick, admin: user.role === "admin", need_nickname: !user.nick, messages: this.history() });
+      const bannedUntil = res.banned_until ? Date.parse(res.banned_until) : 0;
+      ws.serializeAttachment({ channel: att.channel, user, bannedUntil } satisfies Attachment);
+      send(ws, { type: "ready", channel: att.channel, nick: user.nick, admin: user.role === "admin", need_nickname: !user.nick,
+        banned_until: bannedUntil > Date.now() ? new Date(bannedUntil).toISOString() : null, messages: this.history() });
       this.presence();
       return;
     }
@@ -72,6 +94,7 @@ export class ChatRoom extends DurableObject<Env> {
 
     if (msg?.type === "msg") {
       if (!user.nick) { send(ws, { type: "error", error: "need_nickname" }); return; }
+      if ((att.bannedUntil ?? 0) > Date.now()) { send(ws, { type: "error", error: "banned", until: new Date(att.bannedUntil!).toISOString() }); return; }
       const clean = cleanText(msg.text);
       if (!clean.ok) { send(ws, { type: "error", error: clean.error }); return; }
       const now = Date.now();
@@ -93,6 +116,25 @@ export class ChatRoom extends DurableObject<Env> {
       if (!Number.isInteger(id)) return;
       this.ctx.storage.sql.exec("DELETE FROM messages WHERE id = ?", id);
       this.broadcast({ type: "deleted", id });
+      return;
+    }
+    if (msg?.type === "ban") {
+      if (user.role !== "admin") { send(ws, { type: "error", error: "admin_only" }); return; }
+      const id = Number(msg.id), hours = parseBanHours(msg.hours);
+      if (!Number.isInteger(id) || hours === null) { send(ws, { type: "error", error: "invalid_hours" }); return; }
+      const row = this.ctx.storage.sql.exec("SELECT uid, nick, text FROM messages WHERE id = ?", id).toArray()[0] as any;
+      if (!row) { send(ws, { type: "error", error: "message_gone" }); return; }
+      const res = await this.env.AUTH.ban({ targetId: String(row.uid), adminId: user.uid, hours, channel: att.channel, text: String(row.text) });
+      if (!res.ok || !res.banned_until) { send(ws, { type: "error", error: res.error || "ban_failed" }); return; }
+      const until = Date.parse(res.banned_until);
+      this.applyBan(String(row.uid), until);
+      for (const other of CHANNELS.filter((c) => c !== att.channel)) {
+        try {
+          await this.env.ROOMS.get(this.env.ROOMS.idFromName(other)).fetch("https://chat.internal/internal/ban", {
+            method: "POST", body: JSON.stringify({ uid: String(row.uid), until }) });
+        } catch (error) { console.error("PREDYKTOR chat ban relay failed", other, error); }
+      }
+      send(ws, { type: "ban_ok", nick: String(row.nick), hours, until: res.banned_until });
       return;
     }
     send(ws, { type: "error", error: "unknown_type" });

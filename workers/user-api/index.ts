@@ -207,7 +207,7 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
 // RPC dla czatu live (predyktor-chat): weryfikacja sesji Supabase i uprawnień VIP.
 // Zwraca tylko pseudonim, rolę i flagę VIP — nigdy e-mail.
 export class ChatAuthRpc extends WorkerEntrypoint<Env> {
-  async profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; error?: string }> {
+  async profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; banned_until?: string | null; error?: string }> {
     if (typeof token !== "string" || !/^[A-Za-z0-9._-]{20,4096}$/.test(token)) return { ok: false, error: "invalid_token" };
     try {
       const user = await authenticate(new Request("https://chat.internal/", { headers: { Authorization: "Bearer " + token } }), this.env);
@@ -218,10 +218,44 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
       const ent = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${user.id}::uuid LIMIT 1`;
       const vip = resolveTipEntitlements({ role: profile.role, plan: ent[0]?.plan ?? null,
         validUntil: ent[0]?.valid_until ? new Date(ent[0].valid_until as string).toISOString() : null }).isPremium;
-      return { ok: true, id: user.id, nickname: profile.display_name, role: profile.role, vip };
+      const ban = await sql`SELECT banned_until FROM app_private.chat_bans WHERE auth_user_id = ${user.id}::uuid AND banned_until > now() LIMIT 1`;
+      return { ok: true, id: user.id, nickname: profile.display_name, role: profile.role, vip,
+        banned_until: ban[0]?.banned_until ? new Date(ban[0].banned_until as string).toISOString() : null };
     } catch (error) {
       console.error("PREDYKTOR chat auth failed", error);
       return { ok: false, error: "auth_failed" };
+    }
+  }
+
+  /**
+   * Ban na pisanie na czacie. Wywołuje wyłącznie worker czatu (service binding), który sam
+   * sprawdził, że zlecający jest adminem; tu sprawdzamy to drugi raz w bazie.
+   */
+  async ban(input: { targetId: string; adminId: string; hours: number; channel?: string; text?: string }): Promise<{ ok: boolean; banned_until?: string; error?: string }> {
+    const uuid = /^[0-9a-f-]{36}$/i;
+    const hours = Math.trunc(Number(input?.hours));
+    if (!uuid.test(String(input?.targetId)) || !uuid.test(String(input?.adminId))) return { ok: false, error: "invalid_user" };
+    if (!Number.isFinite(hours) || hours < 1 || hours > 8760) return { ok: false, error: "invalid_hours" };
+    try {
+      const sql = neon(this.env.NEON_DATABASE_URL!);
+      const roles = await sql`SELECT auth_user_id::text AS id, role FROM app_private.user_profiles WHERE auth_user_id IN (${input.targetId}::uuid, ${input.adminId}::uuid)`;
+      const admin = roles.find((r: any) => r.id === input.adminId), target = roles.find((r: any) => r.id === input.targetId);
+      if (admin?.role !== "admin") return { ok: false, error: "admin_only" };
+      if (!target) return { ok: false, error: "invalid_user" };
+      if (target.role === "admin") return { ok: false, error: "cannot_ban_admin" };
+      const rows = await sql`
+        INSERT INTO app_private.chat_bans (auth_user_id, banned_until, banned_by, hours)
+        VALUES (${input.targetId}::uuid, now() + make_interval(hours => ${hours}), ${input.adminId}::uuid, ${hours})
+        ON CONFLICT (auth_user_id) DO UPDATE SET banned_until = EXCLUDED.banned_until, banned_by = EXCLUDED.banned_by,
+          hours = EXCLUDED.hours, created_at = now()
+        RETURNING banned_until`;
+      await sql`INSERT INTO app_private.chat_ban_log (auth_user_id, banned_until, banned_by, hours, channel, message_text)
+        VALUES (${input.targetId}::uuid, ${rows[0].banned_until}, ${input.adminId}::uuid, ${hours},
+          ${String(input.channel ?? "").slice(0, 16) || null}, ${String(input.text ?? "").slice(0, 200) || null})`;
+      return { ok: true, banned_until: new Date(rows[0].banned_until as string).toISOString() };
+    } catch (error) {
+      console.error("PREDYKTOR chat ban failed", error);
+      return { ok: false, error: "ban_failed" };
     }
   }
 }
