@@ -1,11 +1,11 @@
 // Czat live OwlTips — czyste funkcje (testowane bez Workers).
-// Decyzja właściciela 21.12.2026: kanały Ogólny i VIP, historia 24 h, maks. 50 wiadomości
-// na kanał, maks. 50 znaków na wiadomość.
+// Decyzja właściciela 21.12.2026 (21:09): kanały Ogólny i VIP; w każdym kanale istnieje tylko
+// 20 ostatnich wiadomości — 21. usuwa najstarszą od razu (bez limitu czasu, nic nie archiwizujemy);
+// maks. 100 znaków na wiadomość.
 export const CHANNELS = ["general", "vip"] as const;
 export type Channel = typeof CHANNELS[number];
-export const MAX_CHARS = 50;
-export const MAX_MESSAGES = 50;
-export const RETENTION_MS = 24 * 3600_000;
+export const MAX_CHARS = 100;
+export const MAX_MESSAGES = 20;
 export const MIN_INTERVAL_MS = 3_000;      // jedna wiadomość na 3 s na osobę
 export const DUPLICATE_WINDOW_MS = 60_000; // ta sama treść tej samej osoby: nie częściej niż co minutę
 
@@ -45,9 +45,9 @@ export function rateCheck(prev: { ts: number; text: string } | undefined, now: n
   return null;
 }
 
-/** Które wiadomości zostają: najnowsze 50 z ostatnich 24 h (rosnąco po id). */
-export function retained<T extends { id: number; ts: number }>(rows: T[], now: number): T[] {
-  return rows.filter((r) => now - r.ts <= RETENTION_MS).sort((a, b) => a.id - b.id).slice(-MAX_MESSAGES);
+/** Które wiadomości zostają: tylko 20 najnowszych (rosnąco po id). */
+export function retained<T extends { id: number }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => a.id - b.id).slice(-MAX_MESSAGES);
 }
 
 /** Ban na pisanie: 1–8760 godzin (maks. rok), liczba całkowita. */
