@@ -196,23 +196,33 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
             rows += 1
         return pct(sv_won, sv_total), pct(rt_won, rt_total), rows
 
-    newest_first = sorted(own, key=lambda item: item[0]["_day"], reverse=True)
-    with_games = [item for item in newest_first if number(item[0].get("w_SvGms")) and number(item[0].get("l_SvGms"))]
-    sgw_all, rgw_all, games_all = games(own)
-    sgw_5, rgw_5, games_5 = games(with_games[:5])
-    last5 = newest_first[:5]
-    minutes5 = [number(match.get("minutes")) for match, _ in last5]
-    minutes5 = [value for value in minutes5 if value is not None]
+    def game_block(items):
+        newest_first = sorted(items, key=lambda item: item[0]["_day"], reverse=True)
+        with_games = [item for item in newest_first if number(item[0].get("w_SvGms")) and number(item[0].get("l_SvGms"))]
+        sgw_all, rgw_all, games_all = games(items)
+        sgw_5, rgw_5, games_5 = games(with_games[:5])
+        minutes5 = [number(match.get("minutes")) for match, _ in newest_first[:5]]
+        minutes5 = [value for value in minutes5 if value is not None]
+        return {
+            "service_games_won_pct_lifetime": sgw_all,
+            "service_games_won_pct_last5": sgw_5,
+            "return_games_won_pct_lifetime": rgw_all,
+            "return_games_won_pct_last5": rgw_5,
+            "games_sample_matches_lifetime": games_all,
+            "games_sample_matches_last5": games_5,
+            "minutes_last5": round(sum(minutes5), 1) if minutes5 else None,
+            "minutes_sample_last5": len(minutes5),
+        }
+
+    # Te same wskaźniki osobno dla nawierzchni (21.12.2026) — przełącznik w kafelku H2H.
+    by_surface = {
+        surface: game_block([item for item in own if str(item[0].get("surface") or "").strip().lower() == surface.lower()])
+        for surface in ("Hard", "Clay", "Grass")
+    }
 
     return {
-        "service_games_won_pct_lifetime": sgw_all,
-        "service_games_won_pct_last5": sgw_5,
-        "return_games_won_pct_lifetime": rgw_all,
-        "return_games_won_pct_last5": rgw_5,
-        "games_sample_matches_lifetime": games_all,
-        "games_sample_matches_last5": games_5,
-        "minutes_last5": round(sum(minutes5), 1) if minutes5 else None,
-        "minutes_sample_last5": len(minutes5),
+        **game_block(own),
+        "by_surface": by_surface,
         "court_minutes_7d": court_minutes(within(7)),
         "court_minutes_30d": court_minutes(month),
         "matches_7d": len(within(7)),
