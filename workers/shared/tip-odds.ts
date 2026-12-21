@@ -110,7 +110,7 @@ export function tipStatisticsFromEvent(event: Record<string, any> | undefined | 
     name: p.name ?? null,
     ranking: p.ranking ?? null,
     stats: p.stats ?? null,
-    form: Array.isArray(p.form) ? p.form.slice(0, 5) : [],
+    form: Array.isArray(p.form) ? p.form.slice(0, 10) : [],
   } : null;
   return {
     source: "match_intelligence",
