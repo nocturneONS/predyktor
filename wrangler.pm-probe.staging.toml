@@ -9,7 +9,7 @@ workers_dev = false
 ENVIRONMENT = "staging"
 
 [triggers]
-crons = ["*/2 * * * *"]
+crons = ["*/15 * * * *"]
 
 [[r2_buckets]]
 binding = "PROBE"

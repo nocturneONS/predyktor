@@ -50,3 +50,33 @@ describe("pm-probe lib", () => {
     expect(s.trades).toBe(1);
   });
 });
+
+describe("tylko najbliższe mecze (21.12)", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  it("Kalshi: tylko serie meczowe tenisa", async () => {
+    const { isKalshiTennisMatchSeries } = await import("./lib");
+    expect(isKalshiTennisMatchSeries({ ticker: "KXATPCHALLENGERMATCH", title: "Challenger ATP", tags: ["Tennis"] })).toBe(true);
+    expect(isKalshiTennisMatchSeries({ ticker: "KXITFWMATCH", title: "ITF Women", tags: ["Tennis"] })).toBe(true);
+    expect(isKalshiTennisMatchSeries({ ticker: "KXWTAGRANDSLAM", title: "WTA Grand Slam", tags: ["Tennis"] })).toBe(false);
+    expect(isKalshiTennisMatchSeries({ ticker: "KXPLAYERDEAL", title: "Next Brand Deal", tags: ["Tennis"] })).toBe(false);
+    expect(isKalshiTennisMatchSeries({ ticker: "KXITTFMATCH", title: "ITTF Match", tags: ["Table Tennis"] })).toBe(false);
+  });
+  it("okno najbliższych spotkań", async () => {
+    const { inUpcomingWindow } = await import("./lib");
+    expect(inUpcomingWindow(now + 3600e3, now)).toBe(true);
+    expect(inUpcomingWindow(now - 2 * 3600e3, now)).toBe(true);
+    expect(inUpcomingWindow(now + 30 * 86400e3, now)).toBe(false);
+    expect(inUpcomingWindow(null, now)).toBe(false);
+  });
+  it("Polymarket: bez rynków długoterminowych", async () => {
+    const { isPolymarketMatchMarket } = await import("./lib");
+    expect(isPolymarketMatchMarket({ gameStartTime: "2027-01-20 08:00:00+00", question: "Sinner vs. Alcaraz" })).toBe(true);
+    expect(isPolymarketMatchMarket({ question: "Will Elena Rybakina win the 2027 Women's Australian Open?" })).toBe(false);
+    expect(isPolymarketMatchMarket({ gameStartTime: "2027-01-20", question: "Will Sinner win the Australian Open?" })).toBe(false);
+  });
+  it("kolejność odpytywania: najdawniej odpytane najpierw", async () => {
+    const { pollOrder } = await import("./lib");
+    const o = pollOrder([{ id: "a", start_ms: 2 }, { id: "b", start_ms: 1 }, { id: "c", start_ms: 3 }], { a: 10, b: 20 });
+    expect(o.map((x) => x.id)).toEqual(["c", "a", "b"]);
+  });
+});
