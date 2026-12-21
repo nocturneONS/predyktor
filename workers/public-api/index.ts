@@ -353,50 +353,14 @@ export default {
       }, 410);
     }
 
-    // Anonymous and public: Free scope only. The full list is Premium and is
-    // served by the authenticated User API route GET /dropping-odds.
-    if (request.method === "GET" && url.pathname === "/snapshot/dropping-odds") {
-      if (!env.PUBLIC_SNAPSHOTS) return json({ error: "snapshot_storage_not_configured" }, 503);
-      try {
-        const snapshot = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS);
-        if (!snapshot.ok) return json({ error: snapshot.error }, 503);
-        const events = limitDroppingOdds(snapshot.events, DROPPING_ODDS_FREE_LIMIT);
-        return json({ generated_at: snapshot.generated_at, plan: "free", limit: DROPPING_ODDS_FREE_LIMIT,
-          total_count: snapshot.events.length, count: events.length, events });
-      } catch (error) {
-        console.error("PREDYKTOR dropping odds snapshot failed", error);
-        return json({ error: "dropping_odds_snapshot_failed" }, 503);
-      }
-    }
-
-    // Ruch rynku (szacunek z kursów, nie wolumeny): zakres Free; pełna lista w User API GET /market-moves.
-    if (request.method === "GET" && url.pathname === "/snapshot/market-moves") {
-      if (!env.PUBLIC_SNAPSHOTS) return json({ error: "snapshot_storage_not_configured" }, 503);
-      try {
-        const snapshot = await readMarketMovesFromSnapshots(env.PUBLIC_SNAPSHOTS);
-        if (!snapshot.ok) return json({ error: snapshot.error }, 503);
-        const events = limitMarketMoves(snapshot.events, MARKET_MOVE_FREE_LIMIT);
-        return json({ generated_at: snapshot.generated_at, plan: "free", limit: MARKET_MOVE_FREE_LIMIT, method: "odds_estimate",
-          total_count: snapshot.events.length, count: events.length, events });
-      } catch (error) {
-        console.error("PREDYKTOR market moves snapshot failed", error);
-        return json({ error: "market_moves_snapshot_failed" }, 503);
-      }
-    }
-
-    // Valuebety: sekcja rynkowa w zakresie Free; pełna lista w User API GET /value.
-    if (request.method === "GET" && url.pathname === "/snapshot/value") {
-      if (!env.PUBLIC_SNAPSHOTS) return json({ error: "snapshot_storage_not_configured" }, 503);
-      try {
-        const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
-        if (!snapshot.ok) return json({ error: snapshot.error }, 503);
-        const events = limitMarketValue(snapshot.events, MARKET_VALUE_FREE_LIMIT);
-        return json({ generated_at: snapshot.generated_at, plan: "free", limit: MARKET_VALUE_FREE_LIMIT,
-          market: { total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS });
-      } catch (error) {
-        console.error("PREDYKTOR market value snapshot failed", error);
-        return json({ error: "market_value_snapshot_failed" }, 503);
-      }
+    // 21.12.2026 (decyzja właściciela): żadne dane bez logowania. Spadki kursów, ruch rynku
+    // i valuebety są dostępne tylko w User API (GET /dropping-odds, /market-moves, /value).
+    if (request.method === "GET" && ["/snapshot/dropping-odds", "/snapshot/market-moves", "/snapshot/value"].includes(url.pathname)) {
+      return json({
+        error: "endpoint_retired",
+        message: "Data is available to signed-in users only. Use the authenticated User API.",
+        replacement: null,
+      }, 410);
     }
 
     if (request.method === "GET" && ["/odds", "/odds/catalogue"].includes(url.pathname)) {

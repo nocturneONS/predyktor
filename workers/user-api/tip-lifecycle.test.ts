@@ -114,19 +114,25 @@ describe("entitlements", () => {
 });
 
 describe("OwlTips phase 1", () => {
-  it("serves the tip history without sign-in, from the history view only", async () => {
-    responder = (text) => text.includes("FROM public.published_tip_history") ? [{ id: tipId, result: "lost", status: "settled", publication_odds: 1.9 }] : [];
+  it("refuses the tip history without sign-in (platform is for signed-in users only)", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("{}", { status: 401 })));
     const response = await userApi.fetch(new Request("https://api.example/history?limit=10", { headers: { Origin: origin } }), env());
+    expect(response.status).toBe(401);
+    expect(mocks.queries.some((q) => q.text.includes("published_tip_history"))).toBe(false);
+  });
+  it("serves the tip history to signed-in users, from the history view only", async () => {
+    responder = (text) => text.includes("FROM public.published_tip_history") ? [{ id: tipId, result: "lost", status: "settled", publication_odds: 1.9 }] : [];
+    const response = await call("GET", "/history?limit=10");
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(response.headers.get("cache-control")).toBe("private, max-age=60");
     const body = await response.json() as any;
     expect(body.tips[0].result).toBe("lost");
     expect(mocks.queries.every((q) => !q.text.includes("public.published_tips "))).toBe(true);
   });
-  it("summarises the history without sign-in", async () => {
+  it("summarises the history for signed-in users", async () => {
     responder = (text) => text.includes("FROM public.published_tip_history") ? [
       { result: "won", status: "settled", publication_odds: 2 }, { result: "lost", status: "settled", publication_odds: 2 }] : [];
-    const response = await userApi.fetch(new Request("https://api.example/history/stats", { headers: { Origin: origin } }), env());
+    const response = await call("GET", "/history/stats");
     expect(await response.json()).toMatchObject({ counts: { won: 1, lost: 1 }, hit_rate: 0.5, profit_units: 0 });
   });
   it("refuses Strategic Value and (until enabled) Value tips", async () => {
@@ -145,5 +151,28 @@ describe("OwlTips phase 1", () => {
   it("requires a void reason exactly when the result is void", async () => {
     expect((await call("POST", `/admin/tips/${tipId}/settlement`, { result: "void", source: "official" })).status).toBe(400);
     expect((await call("POST", `/admin/tips/${tipId}/settlement`, { result: "won", source: "official", void_reason: "retirement" })).status).toBe(400);
+  });
+});
+
+describe("nicknames (21.12.2026)", () => {
+  it("rejects nicknames that are too short or contain spaces", async () => {
+    expect((await call("PATCH", "/me", { display_name: "ab" })).status).toBe(400);
+    expect((await call("PATCH", "/me", { display_name: "sowa z lasu" })).status).toBe(400);
+  });
+  it("maps a taken nickname to 409", async () => {
+    responder = (text) => {
+      if (text.includes("update_user_display_name")) throw Object.assign(new Error("dup"), { code: "23505" });
+      return [];
+    };
+    const response = await call("PATCH", "/me", { display_name: "Sówka_1" });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: "nickname_taken" });
+  });
+  it("answers nickname availability without sign-in, as yes or no only", async () => {
+    responder = (text) => text.includes("nickname_available") ? [{ available: false }] : [];
+    const response = await userApi.fetch(new Request("https://api.example/nickname-available?name=sowa", { headers: { Origin: origin } }), env());
+    expect(await response.json()).toEqual({ available: false });
+    const invalid = await userApi.fetch(new Request("https://api.example/nickname-available?name=a b", { headers: { Origin: origin } }), env());
+    expect(await invalid.json()).toMatchObject({ available: false, reason: "invalid" });
   });
 });

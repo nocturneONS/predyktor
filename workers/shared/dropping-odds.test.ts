@@ -111,18 +111,11 @@ describe("plan scoping", () => {
 });
 
 describe("public endpoint /snapshot/dropping-odds", () => {
-  it("serves at most the Free scope to anonymous callers", async () => {
-    const events = Array.from({ length: 6 }, (_, index) => ({ ...overEvent("e" + index), event_start: "2099-01-01T10:00:00Z" }));
-    const objects: Record<string, string> = {
-      "current/manifest.json": JSON.stringify({ published_at: "2026-12-18T04:30:00Z", files: { catalogue: "snapshots/1/catalogue.json" } }),
-      "snapshots/1/catalogue.json": JSON.stringify({ events }),
-    };
-    const bucket = { get: async (key: string) => (key in objects ? { text: async () => objects[key] } : null) };
-    const response = await publicApi.fetch(new Request("https://api.example/snapshot/dropping-odds"), { PUBLIC_SNAPSHOTS: bucket } as any);
-    const body = await response.json() as any;
-    expect(response.status).toBe(200);
-    expect(body.plan).toBe("free");
-    expect(body.total_count).toBe(6);
-    expect(body.events).toHaveLength(DROPPING_ODDS_FREE_LIMIT);
+  it("is retired: no data without sign-in (21.12.2026)", async () => {
+    const bucket = { get: async () => { throw new Error("must not read snapshots"); } };
+    for (const path of ["/snapshot/dropping-odds", "/snapshot/market-moves", "/snapshot/value"]) {
+      const response = await publicApi.fetch(new Request("https://api.example" + path), { PUBLIC_SNAPSHOTS: bucket } as any);
+      expect(response.status).toBe(410);
+    }
   });
 });

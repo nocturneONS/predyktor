@@ -204,6 +204,31 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
   }
 }
 
+// RPC dla czatu live (predyktor-chat): weryfikacja sesji Supabase i uprawnień VIP.
+// Zwraca tylko pseudonim, rolę i flagę VIP — nigdy e-mail.
+export class ChatAuthRpc extends WorkerEntrypoint<Env> {
+  async profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; error?: string }> {
+    if (typeof token !== "string" || !/^[A-Za-z0-9._-]{20,4096}$/.test(token)) return { ok: false, error: "invalid_token" };
+    try {
+      const user = await authenticate(new Request("https://chat.internal/", { headers: { Authorization: "Bearer " + token } }), this.env);
+      if (!user) return { ok: false, error: "unauthorized" };
+      const profile = await loadProfile(user, this.env);
+      if (profile.status !== "active") return { ok: false, error: "account_unavailable" };
+      const sql = neon(this.env.NEON_DATABASE_URL!);
+      const ent = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${user.id}::uuid LIMIT 1`;
+      const vip = resolveTipEntitlements({ role: profile.role, plan: ent[0]?.plan ?? null,
+        validUntil: ent[0]?.valid_until ? new Date(ent[0].valid_until as string).toISOString() : null }).isPremium;
+      return { ok: true, id: user.id, nickname: profile.display_name, role: profile.role, vip };
+    } catch (error) {
+      console.error("PREDYKTOR chat auth failed", error);
+      return { ok: false, error: "auth_failed" };
+    }
+  }
+}
+
+// Pseudonim: 3–24 znaki, litery (także polskie), cyfry, _ . -
+export const NICKNAME_PATTERN = /^[A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż_.-]{3,24}$/;
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -219,7 +244,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/community/ranking"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/community/ranking", "/nickname-available"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -239,6 +264,23 @@ export default {
     }
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
 
+    // Rejestracja: sprawdzenie, czy pseudonim jest wolny (tylko tak/nie; bez danych kont).
+    if (url.pathname === "/nickname-available" && request.method === "GET") {
+      const name = String(url.searchParams.get("name") ?? "").trim();
+      if (!NICKNAME_PATTERN.test(name)) return json(request, env, { available: false, reason: "invalid" });
+      const rows = await neon(env.NEON_DATABASE_URL!)`SELECT app_private.nickname_available(${name}) AS available`;
+      const response = json(request, env, { available: Boolean(rows[0]?.available) });
+      response.headers.set("cache-control", "no-store");
+      return response;
+    }
+
+    // 21.12.2026: platforma tylko dla zalogowanych — także historia, newsy i ranking.
+    if (["/news", "/community/ranking", "/history", "/history/stats"].includes(url.pathname)) {
+      let signedIn = null;
+      try { signedIn = await authenticate(request, env); } catch { signedIn = null; }
+      if (!signedIn) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
+    }
+
     // OwlTips OT-13: the history of settled and withdrawn tips is public (no
     // sign-in), complete (both access tiers, losses included) and read only
     // through the published_tip_history view.
@@ -249,7 +291,7 @@ export default {
       const result = await env.NEWS.published(Number(url.searchParams.get("limit") ?? 30),
         eventId && /^[0-9a-f-]{36}$/i.test(eventId) ? eventId : null);
       const response = json(request, env, result);
-      response.headers.set("cache-control", "public, max-age=60");
+      response.headers.set("cache-control", "private, max-age=60");
       return response;
     }
 
@@ -266,7 +308,7 @@ export default {
         FROM app_private.tip_vote_ranking(${period === "all" ? null : 30}::int, 100)
       `;
       const response = json(request, env, { period, ranking: buildVoteRanking(rows as any[], me) });
-      response.headers.set("cache-control", me ? "private, no-store" : "public, max-age=60");
+      response.headers.set("cache-control", "private, no-store");
       return response;
     }
 
@@ -290,7 +332,7 @@ export default {
           ORDER BY published_at DESC, id LIMIT ${limit} OFFSET ${offset}
         `;
         const response = json(request, env, { from: range.from, to: range.to, limit, offset, tips: rows });
-        response.headers.set("cache-control", "public, max-age=60");
+        response.headers.set("cache-control", "private, max-age=60");
         return response;
       }
       const rows = await historySql`
@@ -298,7 +340,7 @@ export default {
         WHERE published_at >= ${range.from}::timestamptz AND published_at < ${range.to}::timestamptz
       `;
       const response = json(request, env, { from: range.from, to: range.to, ...summariseTipHistory(rows as any[]) });
-      response.headers.set("cache-control", "public, max-age=60");
+      response.headers.set("cache-control", "private, max-age=60");
       return response;
     }
 
@@ -361,9 +403,6 @@ export default {
         if (!env.ALERTS) return errorResponse(request, env, 503, "alerts_not_configured", "Telegram alerts are unavailable");
         const beta = String(env.ALERTS_BETA_USER_IDS ?? "").split(",").map((v) => v.trim()).filter(Boolean);
         const isOwner = profile.role === "admin";
-        if (!isOwner && !beta.includes(user.id)) {
-          return errorResponse(request, env, 403, "alerts_not_available", "Telegram alerts are not available for this account yet");
-        }
         const entitlementRows = await sql`
           SELECT plan, valid_until FROM app_private.user_entitlements
           WHERE auth_user_id = ${user.id}::uuid LIMIT 1
@@ -374,6 +413,10 @@ export default {
           validUntil: entitlementRows[0]?.valid_until
             ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
         }).plan;
+        // 21.12.2026: alerty Telegram są funkcją VIP (admin zawsze; lista beta zostaje).
+        if (!isOwner && plan !== "premium" && !beta.includes(user.id)) {
+          return errorResponse(request, env, 403, "alerts_vip_only", "Telegram alerts are available in the VIP plan");
+        }
         let body: unknown;
         if (url.pathname === "/alerts/telegram" && request.method === "GET") body = await env.ALERTS.getStatus(user.id);
         else if (url.pathname === "/alerts/telegram/link" && request.method === "POST") {
@@ -2495,7 +2538,11 @@ export default {
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
         `;
-        return json(request, env, { user: { id: user.id, email: profile.email }, profile, settings: settings[0] ?? null });
+        const entRows = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${user.id}::uuid LIMIT 1`;
+        const plan = resolveTipEntitlements({ role: profile.role, plan: entRows[0]?.plan ?? null,
+          validUntil: entRows[0]?.valid_until ? new Date(entRows[0].valid_until as string).toISOString() : null }).plan;
+        // plan "premium" = VIP (nazwa w interfejsie od 21.12.2026).
+        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium" }, settings: settings[0] ?? null });
       }
 
       if (url.pathname === "/me" && request.method === "PATCH") {
@@ -2506,13 +2553,21 @@ export default {
         }
         const displayName = body.display_name === undefined
           ? profile.display_name
-          : String(body.display_name ?? "").trim().slice(0, 80) || null;
-        const rows = await sql`
-          SELECT * FROM app_private.update_user_display_name(
-            ${user.id}::uuid, ${displayName}
-          )
-        ` as UserProfile[];
-        return json(request, env, { profile: rows[0] });
+          : String(body.display_name ?? "").trim();
+        if (!displayName || !NICKNAME_PATTERN.test(displayName)) {
+          return errorResponse(request, env, 400, "invalid_nickname", "Nickname must have 3–24 letters, digits or _ . -");
+        }
+        try {
+          const rows = await sql`
+            SELECT * FROM app_private.update_user_display_name(
+              ${user.id}::uuid, ${displayName}
+            )
+          ` as UserProfile[];
+          return json(request, env, { profile: rows[0] });
+        } catch (error) {
+          if ((error as { code?: string })?.code === "23505") return errorResponse(request, env, 409, "nickname_taken", "This nickname is already taken");
+          throw error;
+        }
       }
 
       if (url.pathname === "/settings" && request.method === "PATCH") {
