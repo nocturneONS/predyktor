@@ -226,8 +226,8 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
   }
 }
 
-// Pseudonim: 3–24 znaki, litery (także polskie), cyfry, _ . -
-export const NICKNAME_PATTERN = /^[A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż_.-]{3,24}$/;
+// Pseudonim (21.12.2026, 20:25): 3–24 znaki, tylko litery A–Z/a–z i cyfry; ustawiany raz, bez zmiany.
+export const NICKNAME_PATTERN = /^[A-Za-z0-9]{3,24}$/;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -2554,8 +2554,11 @@ export default {
         const displayName = body.display_name === undefined
           ? profile.display_name
           : String(body.display_name ?? "").trim();
+        if (body.display_name !== undefined && profile.display_name) {
+          return errorResponse(request, env, 403, "nickname_locked", "Nickname cannot be changed");
+        }
         if (!displayName || !NICKNAME_PATTERN.test(displayName)) {
-          return errorResponse(request, env, 400, "invalid_nickname", "Nickname must have 3–24 letters, digits or _ . -");
+          return errorResponse(request, env, 400, "invalid_nickname", "Nickname must have 3–24 letters (A–Z) or digits");
         }
         try {
           const rows = await sql`
