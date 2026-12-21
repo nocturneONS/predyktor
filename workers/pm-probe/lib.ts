@@ -146,7 +146,16 @@ export function isKalshiTennisMatchSeries(s: { ticker?: string; title?: string; 
   const ticker = String(s.ticker ?? "");
   const text = `${ticker} ${s.title ?? ""} ${Array.isArray(s.tags) ? s.tags.join(" ") : ""}`;
   if (/table tennis|ITTF|padel|pickleball/i.test(text)) return false;
+  // Pokazówki, debel i rynki na dokładny wynik nie są meczami z naszej oferty.
+  if (/EXACT|DOUBLES|LAVERCUP|SIXKINGS|WTTTEAM/i.test(ticker)) return false;
   return isKalshiTennis(s) && /MATCH$/i.test(ticker);
+}
+
+// Kolejność: najpierw główne cykle, potem Challengery/ITF, na końcu turnieje drużynowe.
+const SERIES_PRIORITY = [/^KXATPMATCH$/i, /^KXWTAMATCH$/i, /ATPCHALLENGER/i, /WTACHALLENGER/i, /CHALLENGER/i, /^KXITF/i, /UNITEDCUP/i, /DAVISCUP|BJK/i];
+export function seriesRank(ticker: string): number {
+  const i = SERIES_PRIORITY.findIndex((re) => re.test(ticker));
+  return i < 0 ? SERIES_PRIORITY.length : i;
 }
 
 /** Okno „najbliższych spotkań”: od 6 h przed (mecz trwa) do `aheadH` godzin naprzód. */

@@ -7,7 +7,7 @@
 // Limit zapytań na przebieg (Workers Free: 50 podzapytań) pilnowany budżetem; rynki, na które
 // nie starczy budżetu, są odpytywane w następnym przebiegu od swojego ostatniego punktu.
 // Dopasowanie zawodników do aliasów w naszej bazie — w kolejnym kroku (obserwacja styczniowa).
-import { addStats, dedupe, inUpcomingWindow, isKalshiTennisMatchSeries, isPolymarketMatchMarket, kalshiTrade, polymarketTrade, pollOrder, tennisTagIds, type HourStats, type PmTrade } from "./lib";
+import { addStats, dedupe, inUpcomingWindow, isKalshiTennisMatchSeries, isPolymarketMatchMarket, kalshiTrade, seriesRank, polymarketTrade, pollOrder, tennisTagIds, type HourStats, type PmTrade } from "./lib";
 
 type Env = { PROBE: R2Bucket; ENVIRONMENT?: string };
 
@@ -82,7 +82,7 @@ async function discoverPolymarket(b: Budget, now: number): Promise<{ markets: Ma
 }
 
 async function discoverKalshi(b: Budget, now: number): Promise<{ markets: Market[]; raw: unknown }> {
-  const series = arr(await b.get(`${KALSHI}/series?category=Sports`)).filter(isKalshiTennisMatchSeries);
+  const series = arr(await b.get(`${KALSHI}/series?category=Sports`)).filter(isKalshiTennisMatchSeries).sort((a: any, b: any) => seriesRank(String(a.ticker)) - seriesRank(String(b.ticker)));
   const markets: Market[] = []; const rawEvents: unknown[] = [];
   for (const s of series.slice(0, 10)) {
     const r = await b.get(`${KALSHI}/events?series_ticker=${encodeURIComponent(s.ticker)}&status=open&with_nested_markets=true&limit=200`);
