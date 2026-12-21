@@ -34,6 +34,30 @@ class MatchIntelligenceTests(unittest.TestCase):
         self.assertEqual(stats["matches_7d"], 1)
         self.assertEqual(stats["matches_30d"], 2)
 
+    def test_service_and_return_games_lifetime_and_last_five(self):
+        def m(day, win, svg_w, faced_w, saved_w, svg_l, faced_l, saved_l, minutes):
+            return {"_day": day, "_winner_id": "p1" if win else "p2", "_loser_id": "p2" if win else "p1",
+                    "w_SvGms": str(svg_w), "w_bpFaced": str(faced_w), "w_bpSaved": str(saved_w),
+                    "l_SvGms": str(svg_l), "l_bpFaced": str(faced_l), "l_bpSaved": str(saved_l), "minutes": str(minutes)}
+        # 6 meczów: najstarszy (2020) wypada z „last 5”, ale liczy się w „lifetime”.
+        matches = [m(date(2020, 1, 6), True, 10, 0, 0, 10, 10, 0, 100)]
+        matches += [m(date(2026, 11, d), True, 10, 2, 1, 10, 4, 2, 60) for d in (1, 2, 3, 4, 5)]
+        stats = _player_stats(matches, "p1", date(2026, 12, 10))
+        # last 5: serwis 45/50 = 90%, return 10/50 = 20%; lifetime: 55/60, 20/60
+        self.assertEqual(stats["service_games_won_pct_last5"], 90.0)
+        self.assertEqual(stats["return_games_won_pct_last5"], 20.0)
+        self.assertEqual(stats["service_games_won_pct_lifetime"], 91.7)
+        self.assertEqual(stats["return_games_won_pct_lifetime"], 33.3)
+        self.assertEqual(stats["games_sample_matches_last5"], 5)
+        self.assertEqual(stats["minutes_last5"], 300.0)
+
+    def test_games_skip_rows_without_statistics(self):
+        matches = [{"_day": date(2026, 12, 1), "_winner_id": "p1", "_loser_id": "p2", "minutes": ""}]
+        stats = _player_stats(matches, "p1", date(2026, 12, 10))
+        self.assertIsNone(stats["service_games_won_pct_lifetime"])
+        self.assertIsNone(stats["minutes_last5"])
+        self.assertEqual(stats["games_sample_matches_lifetime"], 0)
+
     def test_match_summary_identifies_result_and_opponent(self):
         match = {
             "_day": date(2026, 12, 8), "_winner_id": "p1", "_loser_id": "p2",
