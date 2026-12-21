@@ -341,7 +341,7 @@ def build_match_intelligence(
                 and archive_id in (match["_winner_id"], match["_loser_id"])
             ]
             history.sort(key=lambda row: row["_day"], reverse=True)
-            form = [_match_summary(match, archive_id) for match in history[:5]]
+            form = [_match_summary(match, archive_id) for match in history[:10]]  # do 10 ostatnich meczów (21.12.2026)
             # Use canonical display names and confirmed aliases for the ranking lookup.
             ranking = _ranking_for_player(rank_index, name)
             if ranking.get("rank") is None:
