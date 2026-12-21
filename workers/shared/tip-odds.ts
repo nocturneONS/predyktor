@@ -96,3 +96,39 @@ export async function readCatalogueEvents(bucket: SnapshotBucket): Promise<Map<s
   for (const e of Array.isArray(cat.events) ? cat.events : []) if (e?.event_id) out.set(String(e.event_id), e);
   return out;
 }
+
+
+/**
+ * H2H i statystyki do typu: kopia match_intelligence z katalogu kursów (pipeline liczy ją
+ * dla każdego nadchodzącego meczu, niezależnie od tego, czy typ dodał silnik czy admin).
+ * Zwraca null, gdy pipeline nie ma danych dla meczu.
+ */
+export function tipStatisticsFromEvent(event: Record<string, any> | undefined | null): Record<string, unknown> | null {
+  const mi = event?.match_intelligence;
+  if (!mi || typeof mi !== "object") return null;
+  const player = (p: any) => p && typeof p === "object" ? {
+    name: p.name ?? null,
+    ranking: p.ranking ?? null,
+    stats: p.stats ?? null,
+    form: Array.isArray(p.form) ? p.form.slice(0, 5) : [],
+  } : null;
+  return {
+    source: "match_intelligence",
+    tour: mi.tour ?? null,
+    ranking_date: mi.ranking_date ?? null,
+    head_to_head: mi.head_to_head ?? null,
+    players: { a: player(mi.players?.a), b: player(mi.players?.b) },
+  };
+}
+
+/** Dokłada statistics do snapshotu, jeśli ich nie ma; nie nadpisuje danych podanych przy publikacji. */
+export async function withTipStatistics(bucket: SnapshotBucket | undefined, eventId: string, snapshot: Record<string, any>): Promise<Record<string, any>> {
+  if (!bucket || snapshot.statistics) return snapshot;
+  try {
+    const stats = tipStatisticsFromEvent((await readCatalogueEvents(bucket)).get(eventId));
+    return stats ? { ...snapshot, statistics: stats } : snapshot;
+  } catch (error) {
+    console.error("PREDYKTOR tip statistics lookup failed", error);
+    return snapshot;
+  }
+}
