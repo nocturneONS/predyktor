@@ -1964,7 +1964,7 @@ export default {
             JOIN tennis_players p ON p.id=i.player_id AND p.merged_into_player_id IS NULL
             WHERE i.provider IN (${legacyArchiveProvider},${atpArchiveProvider},${wtaArchiveProvider})
               AND i.provider_player_id=${selectedArchiveId}
-            ORDER BY i.player_id
+            ORDER BY 1  -- SELECT DISTINCT: ORDER BY must use the selected expression (42P10)
           `;
           if (!archiveOwners.length) return errorResponse(request, env, 409, "archive_id_not_assigned", "Selected archive ID is not assigned to an active canonical player");
           if (archiveOwners.length > 1) return errorResponse(request, env, 409, "archive_id_ambiguous_across_tours", "Archive ID maps to multiple canonical players; manual review is required");
