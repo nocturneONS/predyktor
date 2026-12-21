@@ -30,7 +30,42 @@ export function cleanText(raw: unknown): { ok: true; text: string } | { ok: fals
     .trim();
   if (!text) return { ok: false, error: "empty" };
   if (Array.from(text).length > MAX_CHARS) return { ok: false, error: "too_long" };
+  const blocked = blockedReason(text);
+  if (blocked) return { ok: false, error: blocked };
   return { ok: true, text };
+}
+
+// Linki zablokowane na stałe (22.12.2026): adresy z protokołem, www, domeny z popularnymi końcówkami
+// (także zapisane jako „kropka”/(dot)), adresy e-mail, zaproszenia t.me / discord.gg.
+const TLD = "com|pl|net|org|io|app|me|gg|ly|co|info|bet|xyz|ru|ua|eu|uk|de|fr|es|it|nl|cz|sk|tv|link|site|online|club|top|vip|win|biz|us|cc|to|ws|su|live|shop|store|pro|casino|games|news|ai|dev|page|tk|ml|ga|cf|gq|cn|in|br|ca|au|se|no|fi|dk|at|ch|be|lt|lv|ee|ro|hu|bg|gr|tr|il|jp|kr|ir|ph|vn|id|my|sg|hk|tw|mx|ar|cl|za";
+const LINK_PATTERNS = [
+  /[a-z][a-z0-9+.-]{1,15}:\/\//i,                    // http://, https://, ftp://, hxxp:// …
+  /\b(?:javascript|data|vbscript|file|mailto|tel|sms):/i,
+  /\bwww\s*\./i,
+  /[\p{L}\p{N}-]+\s*\.\s*[\p{L}]{2,}\s*\/\s*\S/iu,            // domena ze ścieżką: t.me/kanal, bit.ly/x
+  new RegExp("[\\p{L}\\p{N}-]{2,}\\s*(?:\\.|\\(\\s*(?:dot|kropka)\\s*\\)|\\[\\s*(?:dot|kropka)\\s*\\]|\\s(?:dot|kropka)\\s)\\s*(?:" + TLD + ")(?![\\p{L}\\p{N}])", "iu"),
+  /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+\.[\p{L}]{2,}/iu,
+];
+// Formuły, kod i składnia znaczników: bez < > { } ` \, linków w stylu [tekst](adres), formuł arkusza
+// (=…, @…, +SUMA( …) i typowych wzorców SQL. Zapytania w czacie i tak są parametryzowane, a treść
+// wyświetlana jako tekst — to dodatkowa warstwa.
+const CODE_PATTERNS = [
+  /[<>{}`\\]/,
+  /\]\s*\(/,
+  /^[=@]/,
+  /^[+-]\s*[\p{L}(]/u,
+  /\p{L}[\p{L}\p{N}_.]*\s*\([^)]*[;,][^)]*\)/u, // wywołania typu SUM(A1;B2), concat(a,b)
+  /--|\/\*|\*\//,
+  /\b(?:union\s+(?:all\s+)?select|select\s+.+\s+from|insert\s+into|delete\s+from|drop\s+(?:table|database)|update\s+\w+\s+set|alter\s+table|exec(?:ute)?\s*\(|or\s+['"]?\d+['"]?\s*=\s*['"]?\d+|sleep\s*\(|benchmark\s*\()/i,
+  /\$\{|\{\{|<%|%>/,
+];
+
+/** Powód odrzucenia: link_blocked albo code_blocked; null = treść dozwolona. */
+export function blockedReason(text: string): "link_blocked" | "code_blocked" | null {
+  const t = text.normalize("NFKC");
+  if (LINK_PATTERNS.some((r) => r.test(t))) return "link_blocked";
+  if (CODE_PATTERNS.some((r) => r.test(t))) return "code_blocked";
+  return null;
 }
 
 export function badgeFor(user: ChatUser): ChatMessage["badge"] {

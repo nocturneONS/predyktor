@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canJoin, cleanText, rateCheck, retained, badgeFor, parseBanHours, MAX_MESSAGES } from "./lib";
+import { blockedReason, canJoin, cleanText, rateCheck, retained, badgeFor, parseBanHours, MAX_MESSAGES } from "./lib";
 
 const free = { uid: "u", nick: "sowa", role: "user", vip: false };
 const vip = { ...free, vip: true };
@@ -44,5 +44,24 @@ describe("chat rules", () => {
     expect(parseBanHours("24")).toBe(24);
     expect(parseBanHours(8760)).toBe(8760);
     for (const bad of [0, -1, 1.5, 8761, "x", null]) expect(parseBanHours(bad)).toBeNull();
+  });
+});
+
+describe("blokada linków i kodu", () => {
+  it("blokuje linki", () => {
+    for (const x of ["https://x.com", "hxxp://evil", "wejdź na www.bet.pl", "bonus365.com", "typy . pl", "sklep(dot)com", "kanał t.me/abc", "discord.gg/xyz", "pisz: jan@mail.pl", "ｗｗｗ．evil．com", "javascript:alert(1)"]) {
+      expect([x, blockedReason(x)]).toEqual([x, "link_blocked"]);
+    }
+  });
+  it("blokuje formuły, kod i SQL", () => {
+    for (const x of ["=HYPERLINK(1)", "@SUM(A1)", "+SUMA(A1)", "<script>", "{{7*7}}", "a`b", "' OR 1=1 --", "1; DROP TABLE messages", "UNION SELECT nick FROM messages", "[klik](abc)", "concat(a,b)"]) {
+      expect([x, blockedReason(x)]).toEqual([x, "code_blocked"]);
+    }
+  });
+  it("przepuszcza zwykłe wiadomości", () => {
+    for (const x of ["E.Alexandrova dziś pewniak?", "kurs 1.85 na Garland", "+2.5 gema dla niej", "-1.5 seta?", "6-4 6-3 w Rzymie", "np. Hard to jej nawierzchnia", "🔥🎾 lecimy", "Wynik 2:1, gratki!", "ok, a co z Clay (Roland Garros)?"]) {
+      expect([x, blockedReason(x)]).toEqual([x, null]);
+    }
+    expect(cleanText("https://x.com")).toEqual({ ok: false, error: "link_blocked" });
   });
 });
