@@ -9,7 +9,7 @@
 //   GET  /admin/tips/event-markets?event_id=                          rynki i kursy meczu do „Dodaj typ”
 
 import { normalizeConfig, DEFAULT_PICK_ENGINE_CONFIG, type PickDecision } from "../shared/pick-engine";
-import { buildTipOdds } from "../shared/tip-odds";
+import { buildTipOdds, withTipStatistics } from "../shared/tip-odds";
 import { loadPickConfig, runPickEngine, PICK_MARKET_KEY } from "./pick-runner";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
@@ -148,7 +148,7 @@ export async function handlePickAdmin(request: Request, url: URL, sql: Sql, d: P
     const decision = prop.decision as PickDecision;
     if (!decision?.chosen?.best_odds || !decision.chosen.best_provider) return d.error(409, "proposal_without_odds", "Proposal has no current odds");
     if (prop.min_odds && decision.chosen.best_odds < prop.min_odds) return d.error(409, "odds_below_break_even", "Current odds are below the profitability threshold");
-    const snapshot = snapshotFromDecision(decision, { a: prop.player_a, b: prop.player_b }, prop.id, prop.latest_decision_id ? Number(prop.latest_decision_id) : null);
+    const snapshot = await withTipStatistics(d.bucket as any, String(prop.event_id), snapshotFromDecision(decision, { a: prop.player_a, b: prop.player_b }, prop.id, prop.latest_decision_id ? Number(prop.latest_decision_id) : null));
     const metadata = { source: "pick_engine", category: decision.category, mode: decision.mode, validated: false, label: SHADOW_LABEL };
     let created: Record<string, any>[];
     try {

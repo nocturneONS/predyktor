@@ -6,7 +6,7 @@ import { resolveTipEntitlements } from "./tip-entitlements";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
-import { buildTipOdds, readCatalogueEvents } from "../shared/tip-odds";
+import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
 import { parseHistoryRange, summariseTipHistory } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
 import { runPickEngine } from "./pick-runner";
@@ -549,6 +549,11 @@ export default {
         const tips = rows.map((row: Record<string, any>) => {
           const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
             ? { ...row.publication_snapshot } : {};
+          // Starsze typy bez zamrożonych statystyk: dane meczu z bieżącego katalogu (pipeline).
+          if (!snapshot.statistics) {
+            const live = tipStatisticsFromEvent(catalogue.get(String(row.event_id)));
+            if (live) snapshot.statistics = live;
+          }
           if (!entitlement.canViewStatistics) delete snapshot.statistics;
           delete snapshot.ai_analysis;
           // OT-14: the author's analysis belongs to the tip and is shown with it;
@@ -772,6 +777,9 @@ export default {
           }
         }
 
+        // H2H i statystyki zamrażane przy publikacji — tak samo dla typów ręcznych i z silnika.
+        const publicationSnapshot = await withTipStatistics(env.PUBLIC_SNAPSHOTS, body.event_id,
+          { ...((body.publication_snapshot as Record<string, any>) ?? {}) });
         const rows = await sql`
           WITH inserted AS (
             INSERT INTO public.published_tips (
@@ -783,7 +791,7 @@ export default {
               ${body.event_id}::uuid,${String(body.source_model_family)},${body.source_prediction_ref ?? null},
               ${String(body.tip_type)},${body.market_key},${body.selection_key},
               ${body.line_value ?? null},${String(body.access_tier)},
-              ${JSON.stringify(body.publication_snapshot ?? {})}::jsonb,
+              ${JSON.stringify(publicationSnapshot)}::jsonb,
               ${typeof body.analysis_text === "string" ? body.analysis_text.slice(0,4000) : null},
               ${JSON.stringify(body.analysis_metadata ?? {})}::jsonb,
               ${body.idempotency_key},${user.id}::uuid
