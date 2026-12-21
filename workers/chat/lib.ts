@@ -49,3 +49,9 @@ export function rateCheck(prev: { ts: number; text: string } | undefined, now: n
 export function retained<T extends { id: number; ts: number }>(rows: T[], now: number): T[] {
   return rows.filter((r) => now - r.ts <= RETENTION_MS).sort((a, b) => a.id - b.id).slice(-MAX_MESSAGES);
 }
+
+/** Ban na pisanie: 1–8760 godzin (maks. rok), liczba całkowita. */
+export function parseBanHours(v: unknown): number | null {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 8760 ? n : null;
+}
