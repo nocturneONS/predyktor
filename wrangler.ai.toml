@@ -1,0 +1,21 @@
+# Silnik AI OwlTips (22.12.2026): analizy typów i wpisy z newsów. Brak publicznego adresu — RPC AiRpc dla User API.
+# Workers AI w darmowej puli (10 000 neuronów/dzień); limit dzienny pilnuje DAILY_NEURON_CAP. Licznik i ustawienia w D1 predyktor-news.
+name = "predyktor-ai"
+main = "workers/ai/index.ts"
+compatibility_date = "2026-12-04"
+workers_dev = false
+
+[ai]
+binding = "AI"
+
+[vars]
+DAILY_NEURON_CAP = "9000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "predyktor-news"
+database_id = "42660948-79f3-4f12-8ce6-527cbcb92505"
+
+[observability]
+enabled = true
+head_sampling_rate = 1

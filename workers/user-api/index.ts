@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import { handleAiAdmin, isAiAdminRoute, type AiBinding } from "./ai-admin";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
@@ -31,6 +32,7 @@ interface Env {
   ENABLE_VALUE_TIPS?: string;
   ALERTS?: AlertsBinding;
   NEWS?: NewsBinding;
+  AI_WRITER?: AiBinding;
   ALERTS_BETA_USER_IDS?: string;
 }
 
@@ -395,6 +397,19 @@ export default {
         return errorResponse(request, env, 503, "admin_database_not_configured", "Administrator database connection is not configured");
       }
       const sql = neon(isAdminRoute ? env.NEON_ADMIN_DATABASE_URL! : env.NEON_DATABASE_URL!);
+
+      // Silnik AI (22.12.2026): szkice analiz typów, ustawienia modelu.
+      if (isAdminRoute && isAiAdminRoute(url.pathname)) {
+        const handled = await handleAiAdmin(request, url, sql as any, {
+          json: (body, status = 200) => json(request, env, body, status),
+          error: (status, code, message) => errorResponse(request, env, status, code, message),
+          readJson: () => readJson(request),
+          bucket: env.PUBLIC_SNAPSHOTS,
+          ai: env.AI_WRITER,
+          news: env.NEWS,
+        });
+        if (handled) return handled;
+      }
 
       // Silnik typów Market-First i ręczne dodawanie typów (panel admina).
       if (isAdminRoute && isPickAdminRoute(url.pathname)) {
