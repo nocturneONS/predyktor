@@ -12,7 +12,7 @@ interface Env {
   AUTH: AuthRpc;
   ALLOWED_ORIGINS?: string;
 }
-interface Attachment { channel: Channel; user?: ChatUser; bannedUntil?: number }
+interface Attachment { channel: Channel; user?: ChatUser; guest?: boolean; bannedUntil?: number }
 
 const send = (ws: WebSocket, data: unknown) => { try { ws.send(JSON.stringify(data)); } catch { /* zamknięty */ } };
 
@@ -58,7 +58,11 @@ export class ChatRoom extends DurableObject<Env> {
     return this.ctx.getWebSockets().filter((ws) => (ws.deserializeAttachment() as Attachment | null)?.user);
   }
 
-  private broadcast(data: unknown) { for (const ws of this.authed()) send(ws, data); }
+  /** Zalogowani i goście (goście tylko czytają kanał Ogólny). */
+  private listeners(): WebSocket[] {
+    return this.ctx.getWebSockets().filter((ws) => { const a = ws.deserializeAttachment() as Attachment | null; return a?.user || a?.guest; });
+  }
+  private broadcast(data: unknown) { for (const ws of this.listeners()) send(ws, data); }
 
   /** Ban działa od razu na otwarte połączenia tej osoby (czytanie zostaje, pisanie zablokowane). */
   private applyBan(uid: string, until: number) {
@@ -76,6 +80,14 @@ export class ChatRoom extends DurableObject<Env> {
     let msg: any; try { msg = JSON.parse(raw); } catch { send(ws, { type: "error", error: "bad_json" }); return; }
     const att = ws.deserializeAttachment() as Attachment;
 
+    // 22.12.2026: gość czyta kanał Ogólny bez logowania; pisać nie może.
+    if (msg?.type === "guest") {
+      if (att.channel !== "general") { send(ws, { type: "error", error: "vip_only" }); ws.close(4003, "vip_only"); return; }
+      ws.serializeAttachment({ channel: att.channel, guest: true } satisfies Attachment);
+      send(ws, { type: "ready", channel: att.channel, nick: null, admin: false, guest: true, need_nickname: false, banned_until: null, messages: this.history() });
+      send(ws, { type: "presence", online: this.authed().length });
+      return;
+    }
     if (msg?.type === "auth") {
       const res = await this.env.AUTH.profile(String(msg.token ?? ""));
       if (!res.ok || !res.id) { send(ws, { type: "error", error: "unauthorized" }); ws.close(4001, "unauthorized"); return; }
@@ -89,6 +101,7 @@ export class ChatRoom extends DurableObject<Env> {
       return;
     }
     const user = att.user;
+    if (!user && att.guest) { send(ws, { type: "error", error: "need_login" }); return; }
     if (!user) { send(ws, { type: "error", error: "unauthorized" }); ws.close(4001, "unauthorized"); return; }
 
     if (msg?.type === "msg") {
