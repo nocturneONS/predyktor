@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canJoin, cleanText, rateCheck, retained, badgeFor, parseBanHours, MAX_MESSAGES, RETENTION_MS } from "./lib";
+import { canJoin, cleanText, rateCheck, retained, badgeFor, parseBanHours, MAX_MESSAGES } from "./lib";
 
 const free = { uid: "u", nick: "sowa", role: "user", vip: false };
 const vip = { ...free, vip: true };
@@ -12,11 +12,11 @@ describe("chat rules", () => {
     expect(canJoin(vip, "vip")).toBe(true);
     expect(canJoin(admin, "vip")).toBe(true);
   });
-  it("limits messages to 50 characters and strips control characters", () => {
+  it("limits messages to 100 characters and strips control characters", () => {
     expect(cleanText("  hej\n\n  sowy\u200b ")).toEqual({ ok: true, text: "hej sowy" });
-    expect(cleanText("x".repeat(50)).ok).toBe(true);
-    expect(cleanText("x".repeat(51))).toEqual({ ok: false, error: "too_long" });
-    expect(cleanText("🦉".repeat(50)).ok).toBe(true);
+    expect(cleanText("x".repeat(100)).ok).toBe(true);
+    expect(cleanText("x".repeat(101))).toEqual({ ok: false, error: "too_long" });
+    expect(cleanText("🦉".repeat(100)).ok).toBe(true);
     expect(cleanText("   ")).toEqual({ ok: false, error: "empty" });
     expect(cleanText(42)).toEqual({ ok: false, error: "empty" });
   });
@@ -26,13 +26,13 @@ describe("chat rules", () => {
     expect(rateCheck({ ts: 0, text: "Spam" }, 10_000, "spam")).toBe("duplicate");
     expect(rateCheck({ ts: 0, text: "spam" }, 61_000, "spam")).toBeNull();
   });
-  it("keeps only the latest 50 messages from the last 24 hours", () => {
-    const now = 10 * RETENTION_MS;
-    const rows = Array.from({ length: 80 }, (_, i) => ({ id: i + 1, ts: now - (i < 10 ? RETENTION_MS + 1 : 1000) }));
-    const kept = retained(rows, now);
+  it("keeps only the latest 20 messages, with no time limit", () => {
+    const rows = Array.from({ length: 21 }, (_, i) => ({ id: i + 1 }));
+    const kept = retained(rows);
     expect(kept).toHaveLength(MAX_MESSAGES);
-    expect(kept[0].id).toBe(31);
-    expect(retained([{ id: 1, ts: 0 }], now)).toHaveLength(0);
+    expect(MAX_MESSAGES).toBe(20);
+    expect(kept[0].id).toBe(2);
+    expect(retained([{ id: 1 }])).toHaveLength(1);
   });
   it("shows badges for admin and VIP only", () => {
     expect(badgeFor(admin)).toBe("admin");

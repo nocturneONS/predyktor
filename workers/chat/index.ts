@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { CHANNELS, MAX_MESSAGES, RETENTION_MS, badgeFor, parseBanHours, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
+import { CHANNELS, MAX_MESSAGES, badgeFor, parseBanHours, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
 
 // Czat live OwlTips (Etap 14). Jeden Durable Object na kanał; WebSocket z hibernacją.
 // Sesję sprawdza User API (ChatAuthRpc) — czat nie zna e-maili ani haseł.
@@ -43,10 +43,9 @@ export class ChatRoom extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  private prune(now = Date.now()) {
-    const sql = this.ctx.storage.sql;
-    sql.exec("DELETE FROM messages WHERE ts < ?", now - RETENTION_MS);
-    sql.exec("DELETE FROM messages WHERE id NOT IN (SELECT id FROM messages ORDER BY id DESC LIMIT ?)", MAX_MESSAGES);
+  // Zostaje tylko 20 najnowszych wiadomości; starsze są usuwane od razu (nie archiwizujemy czatu).
+  private prune() {
+    this.ctx.storage.sql.exec("DELETE FROM messages WHERE id NOT IN (SELECT id FROM messages ORDER BY id DESC LIMIT ?)", MAX_MESSAGES);
   }
 
   private history(): ChatMessage[] {
@@ -104,8 +103,7 @@ export class ChatRoom extends DurableObject<Env> {
       const badge = badgeFor(user);
       const row = this.ctx.storage.sql.exec("INSERT INTO messages(ts, uid, nick, badge, text) VALUES (?, ?, ?, ?, ?) RETURNING id",
         now, user.uid, user.nick, badge, clean.text).one() as any;
-      this.prune(now);
-      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + 3600_000);
+      this.prune();
       this.broadcast({ type: "msg", message: { id: Number(row.id), ts: now, nick: user.nick, badge, text: clean.text } satisfies ChatMessage });
       return;
     }
@@ -124,7 +122,7 @@ export class ChatRoom extends DurableObject<Env> {
       if (!Number.isInteger(id) || hours === null) { send(ws, { type: "error", error: "invalid_hours" }); return; }
       const row = this.ctx.storage.sql.exec("SELECT uid, nick, text FROM messages WHERE id = ?", id).toArray()[0] as any;
       if (!row) { send(ws, { type: "error", error: "message_gone" }); return; }
-      const res = await this.env.AUTH.ban({ targetId: String(row.uid), adminId: user.uid, hours, channel: att.channel, text: String(row.text) });
+      const res = await this.env.AUTH.ban({ targetId: String(row.uid), adminId: user.uid, hours, channel: att.channel });
       if (!res.ok || !res.banned_until) { send(ws, { type: "error", error: res.error || "ban_failed" }); return; }
       const until = Date.parse(res.banned_until);
       this.applyBan(String(row.uid), until);
@@ -143,12 +141,8 @@ export class ChatRoom extends DurableObject<Env> {
   async webSocketClose(ws: WebSocket) { try { ws.close(); } catch { /* już zamknięty */ } this.presence(); }
   async webSocketError() { this.presence(); }
 
-  // Co godzinę: usunięcie wiadomości starszych niż 24 h nawet bez ruchu na kanale.
-  async alarm() {
-    this.prune();
-    const left = Number((this.ctx.storage.sql.exec("SELECT count(*) AS n FROM messages").one() as any).n);
-    if (left > 0) await this.ctx.storage.setAlarm(Date.now() + 3600_000);
-  }
+  // Alarm z wcześniejszej wersji (czyszczenie co godzinę) — już niepotrzebny; usuwamy go przy okazji.
+  async alarm() { this.prune(); await this.ctx.storage.deleteAlarm(); }
 }
 
 export default {
