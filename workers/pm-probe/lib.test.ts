@@ -80,3 +80,15 @@ describe("tylko najbliższe mecze (21.12)", () => {
     expect(o.map((x) => x.id)).toEqual(["c", "a", "b"]);
   });
 });
+
+describe("kalshi series selection", () => {
+  it("drops exhibitions, doubles and exact-score series and ranks tours first", async () => {
+    const { isKalshiTennisMatchSeries: f, seriesRank } = await import("./lib");
+    const all = ["KXDAVISCUPMATCH","KXLAVERCUPDOUBLESMATCH","KXWTACHALLENGERMATCH","KXMIXEDDOUBLESMATCH","KXATPMATCH","KXWTAEXACTMATCH","KXLAVERCUPMATCH","KXWTTTEAMMATCH","KXSIXKINGSSLAMMATCH","KXATPCHALLENGERMATCH","KXITFWMATCH","KXUNITEDCUPMATCH","KXWTAMATCH","KXITFMATCH","KXCHALLENGERMATCH","KXATPEXACTMATCH","KXSIXKINGSMATCH"];
+    const kept = all.filter((t) => f({ ticker: t, title: "Tennis" })).sort((a, b) => seriesRank(a) - seriesRank(b));
+    expect(kept.slice(0, 2)).toEqual(["KXATPMATCH", "KXWTAMATCH"]);
+    expect(kept.length).toBeLessThanOrEqual(10);
+    expect(kept).not.toContain("KXWTAEXACTMATCH");
+    expect(kept).not.toContain("KXLAVERCUPMATCH");
+  });
+});
