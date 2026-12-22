@@ -357,7 +357,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/nickname-available"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -1229,6 +1229,27 @@ export default {
       }
 
       // Informacje prasowe — kolejka admina: pobranie kanałów, przegląd, publikacja z własnym streszczeniem.
+      // Program poleceń — widok admina i cofnięcie (nadużycie / zwrot zakupu).
+      if (url.pathname === "/admin/referrals" && request.method === "GET") {
+        const rows = await sql`
+          SELECT r.referred_id::text AS referred_id, pd.display_name AS referred, pr.display_name AS referrer, r.status, r.created_at, r.qualified_at,
+                 r.purchase_ref, r.revoked_at, r.revoke_reason, g.ends_at AS reward_ends_at
+          FROM app_private.referrals r
+          JOIN app_private.user_profiles pd ON pd.auth_user_id = r.referred_id
+          JOIN app_private.user_profiles pr ON pr.auth_user_id = r.referrer_id
+          LEFT JOIN app_private.entitlement_grants g ON g.id = r.reward_grant_id
+          ORDER BY r.created_at DESC LIMIT 500`;
+        return json(request, env, { items: rows });
+      }
+      const refRevoke = url.pathname.match(/^\/admin\/referrals\/([0-9a-f-]{36})\/revoke$/i);
+      if (refRevoke && request.method === "POST") {
+        const body = await readJson(request);
+        const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+        if (!reason) return errorResponse(request, env, 400, "reason_required", "Podaj powód");
+        const r = await sql`SELECT * FROM app_private.admin_revoke_referral(${refRevoke[1]}::uuid, ${reason}, ${user.id}::uuid)`;
+        return json(request, env, { ok: true, ...r[0] });
+      }
+
       // Wpisy blogowe (22.12.2026): szkic → (zaplanowany) → opublikowany; zdjęcie wyróżniające jako WebP do R2.
       if (url.pathname === "/admin/news/posts" || url.pathname.startsWith("/admin/news/posts/")) {
         if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
@@ -2750,6 +2771,41 @@ export default {
           if ((error as { code?: string })?.code === "23505") return errorResponse(request, env, 409, "nickname_taken", "This nickname is already taken");
           throw error;
         }
+      }
+
+      // Program poleceń (22.12.2026): kod = pseudonim polecającego. Zgłoszenie tylko dla nowego konta (do 7 dni),
+      // raz na konto, bez samopolecenia. Nagrodę (+1 miesiąc VIP) przyznaje rozliczenie płatnego VIP poleconego.
+      if (url.pathname === "/referrals/claim" && request.method === "POST") {
+        const body = await readJson(request);
+        const code = typeof body?.code === "string" ? body.code.trim() : "";
+        if (!NICKNAME_PATTERN.test(code)) return errorResponse(request, env, 400, "invalid_code", "Nieprawidłowy kod polecający");
+        const me = await sql`SELECT created_at, display_name FROM app_private.user_profiles WHERE auth_user_id = ${user.id}::uuid`;
+        if (!me[0]) return errorResponse(request, env, 404, "profile_missing", "Profile not found");
+        if (Date.now() - new Date(me[0].created_at as string).getTime() > 7 * 86400e3) return errorResponse(request, env, 409, "too_late", "Kod polecający można podać tylko przy nowym koncie");
+        const existing = await sql`SELECT 1 FROM app_private.referrals WHERE referred_id = ${user.id}::uuid`;
+        if (existing.length) return errorResponse(request, env, 409, "already_referred", "To konto ma już polecającego");
+        const ref = await sql`SELECT auth_user_id::text AS id, display_name FROM app_private.user_profiles WHERE lower(display_name) = lower(${code}) AND status = 'active' LIMIT 1`;
+        if (!ref[0]) return errorResponse(request, env, 404, "unknown_code", "Nie ma użytkownika z takim kodem");
+        if (ref[0].id === user.id) return errorResponse(request, env, 400, "self_referral", "Nie możesz polecić samego siebie");
+        await sql`INSERT INTO app_private.referrals (referred_id, referrer_id, code) VALUES (${user.id}::uuid, ${ref[0].id}::uuid, ${ref[0].display_name}) ON CONFLICT (referred_id) DO NOTHING`;
+        return json(request, env, { ok: true, referrer: ref[0].display_name }, 201);
+      }
+      if (url.pathname === "/referrals" && request.method === "GET") {
+        const rows = await sql`
+          SELECT p.display_name AS nick, r.status, r.created_at, r.qualified_at
+          FROM app_private.referrals r JOIN app_private.user_profiles p ON p.auth_user_id = r.referred_id
+          WHERE r.referrer_id = ${user.id}::uuid ORDER BY r.created_at DESC LIMIT 200`;
+        const mine = await sql`SELECT p.display_name AS nick FROM app_private.referrals r JOIN app_private.user_profiles p ON p.auth_user_id = r.referrer_id WHERE r.referred_id = ${user.id}::uuid`;
+        const response = json(request, env, {
+          code: profile.display_name ?? null,
+          link: profile.display_name ? "https://owltips.app/home/?ref=" + encodeURIComponent(String(profile.display_name)) : null,
+          registered: rows.length, rewarded: rows.filter((r) => r.status === "rewarded").length,
+          // Bez statusu zakupu przy nicku — polecający nie widzi, kto kupił VIP (tylko łączną liczbę nagród).
+          items: rows.filter((r) => r.status !== "revoked").map((r) => ({ nick: r.nick ?? "—", created_at: r.created_at })),
+          referred_by: mine[0]?.nick ?? null,
+        });
+        response.headers.set("cache-control", "private, no-store");
+        return response;
       }
 
       if (url.pathname === "/settings" && request.method === "PATCH") {
