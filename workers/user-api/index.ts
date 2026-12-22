@@ -15,6 +15,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
+import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
 interface Env {
@@ -51,6 +52,7 @@ interface AlertsBinding {
   sendTest(authUserId: string): Promise<{ ok: boolean; error?: string }>;
   notifyNews(item: Record<string, unknown>): Promise<Record<string, unknown>>;
   forgetUser?(authUserId: string): Promise<{ ok: boolean }>;
+  valueTrackRows?(sinceMs: number, limit: number): Promise<{ ok: boolean; rows: TrackRow[] }>;
 }
 
 // RPC do predyktor-news (entrypoint NewsRpc).
@@ -1233,6 +1235,28 @@ export default {
           runKey,
         });
         return json(request, env, { published: true, snapshot });
+      }
+
+      // Śledzenie skuteczności Value Bets (22.12.2026): sygnały z D1 bota, wyniki meczów z Neon. Tylko admin.
+      if (url.pathname === "/admin/value-tracking" && request.method === "GET") {
+        if (!env.ALERTS?.valueTrackRows) return errorResponse(request, env, 503, "tracking_not_configured", "Value tracking is unavailable");
+        const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 30, 1), 365);
+        const { rows } = await env.ALERTS.valueTrackRows(Date.now() - days * 86400e3, 2000);
+        const ids = [...new Set(rows.map((r) => r.event_id).filter((id) => UUID_PATTERN.test(id)))];
+        const results = ids.length ? await sql`SELECT id::text AS id, status, metadata->'result' AS result FROM public.tennis_events WHERE id = ANY(${ids}::uuid[])` as Array<{ id: string; status: string; result: MatchResult | null }> : [];
+        const byId = new Map(results.map((r) => [r.id, r.status === "cancelled" ? { result_type: "cancelled" } : r.result]));
+        const now = Date.now();
+        const items = rows.map((r) => ({ ...r, outcome: r.event_start > now ? null : settle(r, byId.get(r.event_id)), clv_pct: clvPct(r) }));
+        const group = (pick: (r: typeof items[number]) => string) => {
+          const m = new Map<string, typeof items>();
+          for (const r of items) { const k = pick(r); m.set(k, [...(m.get(k) ?? []), r]); }
+          return [...m.entries()].map(([key, list]) => ({ key, ...summarize(list) })).sort((a, b) => b.signals - a.signals);
+        };
+        return json(request, env, {
+          days, total: summarize(items),
+          by_type: group((r) => r.signal_type), by_market: group((r) => r.market), by_provider: group((r) => r.provider),
+          items: items.slice(0, 300),
+        });
       }
 
       // Informacje prasowe — kolejka admina: pobranie kanałów, przegląd, publikacja z własnym streszczeniem.

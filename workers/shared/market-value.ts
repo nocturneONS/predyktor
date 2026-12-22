@@ -86,34 +86,54 @@ function quoteOf(outcome: Record<string, any>): Quote | null {
 
 const devigA = (p: ProviderPair) => { const a = 1 / p.A!.odds, b = 1 / p.B!.odds; return a / (a + b); };
 
+/** Rynki dwudrogowe zdarzenia: dla każdej pary (rynek, linia) bukmacherzy ze świeżymi kursami obu stron. */
+export type MarketGroup = { id: string; line: number | null; name: string; providers: ProviderPair[] };
+export function marketGroups(event: Record<string, any>, nowMs: number): Map<string, MarketGroup> {
+  const groups = new Map<string, MarketGroup>();
+  for (const [provider, bookmaker] of Object.entries(event.bookmakers ?? {}) as Array<[string, any]>) {
+    for (const market of Array.isArray(bookmaker?.markets) ? bookmaker.markets : []) {
+      const id = String(market.canonical_market_id ?? "");
+      const sides = TWO_WAY[id];
+      if (!sides) continue;
+      const line = market.canonical_line == null ? null : Number(market.canonical_line);
+      if (line !== null && !Number.isFinite(line)) continue;
+      const key = `${id}|${line ?? ""}`;
+      const group = groups.get(key) ?? { id, line, name: String(market.label || market.name || id), providers: [] };
+      if (group.providers.some((p) => p.provider === provider)) continue;
+      const pair: ProviderPair = { provider, ids: { A: "", B: "" } };
+      for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
+        const side = sides[String(outcome.canonical_selection ?? "")];
+        if (!side || pair[side]) continue;
+        const q = quoteOf(outcome);
+        if (!q || nowMs - q.updated > MAX_QUOTE_AGE_MS) continue;
+        pair[side] = q; pair.ids[side] = String(outcome.canonical_selection);
+      }
+      if (pair.A && pair.B) { group.providers.push(pair); groups.set(key, group); }
+    }
+  }
+  return groups;
+}
+
+/** Kurs bukmachera i „uczciwe” prawdopodobieństwo rynku (mediana pozostałych bez marży) dla jednej strony. */
+export function quoteFor(event: Record<string, any>, marketId: string, line: number | null, selection: string, provider: string, nowMs: number): { odds: number; fair: number; refs: number } | null {
+  const g = marketGroups(event, nowMs).get(`${marketId}|${line ?? ""}`);
+  if (!g) return null;
+  const p = g.providers.find((x) => x.provider === provider);
+  const others = g.providers.filter((x) => x.provider !== provider);
+  if (!p || !others.length) return null;
+  const side: Side | null = selection === "player_a" || selection === "over" ? "A" : selection === "player_b" || selection === "under" ? "B" : null;
+  if (!side) return null;
+  const fairA = median(others.map(devigA));
+  return { odds: p[side]!.odds, fair: round(side === "A" ? fairA : 1 - fairA, 4), refs: others.length };
+}
+
 export function buildMarketValueSnapshot(catalogueEvents: Array<Record<string, any>>, now = new Date()): { count: number; events: MarketValueEvent[] } {
   const nowMs = now.getTime();
   const events: MarketValueEvent[] = [];
   for (const event of catalogueEvents) {
     const start = ts(event.event_start);
     if (!Number.isFinite(start) || start <= nowMs || String(event.status ?? "scheduled").toLowerCase() !== "scheduled") continue;
-    const groups = new Map<string, { id: string; line: number | null; name: string; providers: ProviderPair[] }>();
-    for (const [provider, bookmaker] of Object.entries(event.bookmakers ?? {}) as Array<[string, any]>) {
-      for (const market of Array.isArray(bookmaker?.markets) ? bookmaker.markets : []) {
-        const id = String(market.canonical_market_id ?? "");
-        const sides = TWO_WAY[id];
-        if (!sides) continue;
-        const line = market.canonical_line == null ? null : Number(market.canonical_line);
-        if (line !== null && !Number.isFinite(line)) continue;
-        const key = `${id}|${line ?? ""}`;
-        const group = groups.get(key) ?? { id, line, name: String(market.label || market.name || id), providers: [] };
-        if (group.providers.some((p) => p.provider === provider)) continue;
-        const pair: ProviderPair = { provider, ids: { A: "", B: "" } };
-        for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
-          const side = sides[String(outcome.canonical_selection ?? "")];
-          if (!side || pair[side]) continue;
-          const q = quoteOf(outcome);
-          if (!q || nowMs - q.updated > MAX_QUOTE_AGE_MS) continue;
-          pair[side] = q; pair.ids[side] = String(outcome.canonical_selection);
-        }
-        if (pair.A && pair.B) { group.providers.push(pair); groups.set(key, group); }
-      }
-    }
+    const groups = marketGroups(event, nowMs);
     const signals: MarketValueSignal[] = [];
     for (const g of groups.values()) {
       if (g.providers.length < MIN_REFERENCE + 1) continue;
@@ -170,6 +190,19 @@ export function limitMarketValue<T>(events: T[], limit: number | null): T[] {
 }
 
 interface SnapshotBucket { get(key: string): Promise<{ text(): Promise<string> } | null> }
+
+/** Bieżący katalog kursów z R2 (ten sam, z którego liczone są sygnały). */
+export async function readCatalogueEvents(bucket: SnapshotBucket): Promise<{ ok: true; generated_at: string | null; events: Array<Record<string, any>> } | { ok: false; error: string }> {
+  const manifestObject = await bucket.get("current/manifest.json");
+  if (!manifestObject) return { ok: false, error: "snapshot_not_published" };
+  const manifest = JSON.parse(await manifestObject.text()) as { files?: { catalogue?: string }; published_at?: string };
+  const key = manifest.files?.catalogue;
+  if (!key || !key.startsWith("snapshots/") || key.includes("..")) return { ok: false, error: "snapshot_manifest_invalid" };
+  const object = await bucket.get(key);
+  if (!object) return { ok: false, error: "snapshot_object_missing" };
+  const catalogue = JSON.parse(await object.text()) as { events?: Array<Record<string, any>> };
+  return { ok: true, generated_at: manifest.published_at ?? null, events: Array.isArray(catalogue.events) ? catalogue.events : [] };
+}
 
 export async function readMarketValueFromSnapshots(bucket: SnapshotBucket, now = new Date()): Promise<
   { ok: true; generated_at: string | null; events: MarketValueEvent[] } | { ok: false; error: string }
