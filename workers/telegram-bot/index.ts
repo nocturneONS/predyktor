@@ -8,6 +8,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { readMarketValueFromSnapshots } from "../shared/market-value";
 import { readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { readMarketMovesFromSnapshots } from "../shared/market-move";
+import { trackRows, trackValue } from "./value-track";
 import {
   allowance, DEFAULT_PREFS, dropCandidates, dropDigest, moveCandidates, moveDigest, inQuietHours, newLinkCode, normalizePrefs,
   newsMessage, prefsSummary, valueCandidates, valueDigest, webhookSecret, type AlertPrefs, type Plan,
@@ -153,6 +154,13 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     return { ok: true };
   }
 
+  /** Wiersze śledzenia Value Bets (od daty startu meczu), dla panelu admina w User API. */
+  async valueTrackRows(sinceMs: number, limit: number) {
+    const since = Number.isFinite(Number(sinceMs)) ? Number(sinceMs) : 0;
+    const n = Math.min(Math.max(Math.trunc(Number(limit) || 0), 1), 2000);
+    return { ok: true, rows: await trackRows(this.env.DB, since, n) };
+  }
+
   // 22.12.2026: usunięcie konta OwlTips — kasuje powiązanie, kody i historię wysłanych alertów tego użytkownika.
   async forgetUser(authUserId: string) {
     if (typeof authUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(authUserId)) return { ok: false };
@@ -201,7 +209,10 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
   async dispatch() {
     const env = this.env;
     const news = env.NEWS ? await env.NEWS.collect().catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) })) : null;
-    if (!env.TELEGRAM_BOT_TOKEN) return { ok: true, skipped: "token_missing", news };
+    // 22.12.2026: śledzenie skuteczności Value Bets (niezależne od subskrybentów i tokenu bota).
+    const tracking = await trackValue(env.DB, env.PUBLIC_SNAPSHOTS).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) }));
+    console.log(JSON.stringify({ event: "value_tracking", ...tracking }));
+    if (!env.TELEGRAM_BOT_TOKEN) return { ok: true, skipped: "token_missing", news, tracking };
     await ensureWebhook(env).catch(() => null);
     const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
     if (!subs.length) return { ok: true, subscribers: 0 };
