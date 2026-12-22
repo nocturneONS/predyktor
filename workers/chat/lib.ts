@@ -2,24 +2,30 @@
 // Decyzja właściciela 21.12.2026 (21:09): kanały Ogólny i VIP; w każdym kanale istnieje tylko
 // 20 ostatnich wiadomości — 21. usuwa najstarszą od razu (bez limitu czasu, nic nie archiwizujemy);
 // maks. 100 znaków na wiadomość.
-export const CHANNELS = ["general", "vip"] as const;
+// 22.12.2026: trzeci kanał „Mod” — tylko Moderatorzy i admin.
+export const CHANNELS = ["general", "vip", "mod"] as const;
 export type Channel = typeof CHANNELS[number];
 export const MAX_CHARS = 100;
 export const MAX_MESSAGES = 20;
 export const MIN_INTERVAL_MS = 3_000;      // jedna wiadomość na 3 s na osobę
 export const DUPLICATE_WINDOW_MS = 60_000; // ta sama treść tej samej osoby: nie częściej niż co minutę
 
-export interface ChatUser { uid: string; nick: string | null; role: string; vip: boolean }
-export interface ChatMessage { id: number; ts: number; nick: string; badge: "admin" | "vip" | null; text: string }
+export interface ChatUser { uid: string; nick: string | null; role: string; vip: boolean; mod?: boolean }
+export interface ChatMessage { id: number; ts: number; nick: string; badge: "admin" | "mod" | "vip" | null; text: string }
 
 export function isChannel(v: unknown): v is Channel {
   return typeof v === "string" && (CHANNELS as readonly string[]).includes(v);
 }
 
-/** Kanał VIP: tylko VIP i admin. Kanał ogólny: każdy zalogowany. */
+/** Kanał ogólny: każdy; VIP: VIP i admin (rola Moderator nie daje dostępu do treści VIP); Mod: Moderator i admin. */
 export function canJoin(user: ChatUser, channel: Channel): boolean {
-  return channel === "general" || user.vip || user.role === "admin";
+  if (channel === "general") return true;
+  if (channel === "mod") return !!user.mod || user.role === "admin";
+  return user.vip || user.role === "admin";
 }
+
+/** Moderacja (usuwanie, ban): admin i Moderator. Nadawanie roli Moderator: tylko admin. */
+export const canModerate = (user: ChatUser) => user.role === "admin" || !!user.mod;
 
 /** Czyści treść: bez znaków sterujących i niewidocznych, białe znaki zwinięte, limit 50 znaków (znaki Unicode). */
 export function cleanText(raw: unknown): { ok: true; text: string } | { ok: false; error: string } {
@@ -69,7 +75,7 @@ export function blockedReason(text: string): "link_blocked" | "code_blocked" | n
 }
 
 export function badgeFor(user: ChatUser): ChatMessage["badge"] {
-  return user.role === "admin" ? "admin" : user.vip ? "vip" : null;
+  return user.role === "admin" ? "admin" : user.mod ? "mod" : user.vip ? "vip" : null;
 }
 
 /** Limit częstotliwości i powtórzeń dla jednej osoby. */

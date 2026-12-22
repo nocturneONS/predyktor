@@ -1,10 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
-import { CHANNELS, MAX_MESSAGES, badgeFor, parseBanHours, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
+import { CHANNELS, MAX_MESSAGES, badgeFor, canModerate, parseBanHours, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
 
 // Czat live OwlTips (Etap 14). Jeden Durable Object na kanał; WebSocket z hibernacją.
 // Sesję sprawdza User API (ChatAuthRpc) — czat nie zna e-maili ani haseł.
 interface AuthRpc {
-  profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; banned_until?: string | null; error?: string }>;
+  profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; mod?: boolean; banned_until?: string | null; error?: string }>;
+  setModerator(input: { targetId: string; adminId: string; on: boolean }): Promise<{ ok: boolean; mod?: boolean; badge?: ChatMessage["badge"]; error?: string }>;
   ban(input: { targetId: string; adminId: string; hours: number; channel?: string; text?: string }): Promise<{ ok: boolean; banned_until?: string; error?: string }>;
 }
 interface Env {
@@ -34,11 +35,18 @@ export class ChatRoom extends DurableObject<Env> {
       this.applyBan(uid, Number(until));
       return new Response("ok");
     }
+    if (url.pathname === "/internal/role" && request.method === "POST") {
+      const { uid, mod, badge, nick } = await request.json() as { uid: string; mod: boolean; badge: ChatMessage["badge"]; nick: string };
+      this.applyRole(uid, mod, badge, nick);
+      return new Response("ok");
+    }
     const channel = url.searchParams.get("channel");
     if (!isChannel(channel)) return new Response("bad channel", { status: 400 });
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ channel } satisfies Attachment);
+    // 22.12.2026: kanał Ogólny jest publiczny do czytania — historia od razu, bez czekania na sprawdzenie sesji.
+    if (channel === "general") send(pair[1], { type: "history", channel, messages: this.history() });
     // Bez uwierzytelnienia w 10 s połączenie jest zamykane (sprawdza alarm/kolejna wiadomość).
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -73,6 +81,19 @@ export class ChatRoom extends DurableObject<Env> {
       send(ws, { type: "banned", until: new Date(until).toISOString() });
     }
   }
+  /** Rola Moderator zmieniona: od razu na otwartych połączeniach tej osoby i na plakietkach jej wiadomości. */
+  private applyRole(uid: string, mod: boolean, badge: ChatMessage["badge"], nick: string) {
+    this.ctx.storage.sql.exec("UPDATE messages SET badge = ? WHERE uid = ? AND (badge IS NULL OR badge != 'admin')", badge, uid);
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as Attachment | null;
+      if (a?.user?.uid !== uid) continue;
+      const user = { ...a.user, mod };
+      if (!canJoin(user, a.channel)) { send(ws, { type: "error", error: "mod_only" }); ws.close(4003, "mod_only"); continue; }
+      ws.serializeAttachment({ ...a, user } satisfies Attachment);
+      send(ws, { type: "role", mod });
+    }
+    this.broadcast({ type: "badge", nick, badge });
+  }
   private presence() { this.broadcast({ type: "presence", online: this.authed().length }); }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
@@ -91,11 +112,11 @@ export class ChatRoom extends DurableObject<Env> {
     if (msg?.type === "auth") {
       const res = await this.env.AUTH.profile(String(msg.token ?? ""));
       if (!res.ok || !res.id) { send(ws, { type: "error", error: "unauthorized" }); ws.close(4001, "unauthorized"); return; }
-      const user: ChatUser = { uid: res.id, nick: res.nickname ?? null, role: String(res.role ?? "user"), vip: Boolean(res.vip) };
-      if (!canJoin(user, att.channel)) { send(ws, { type: "error", error: "vip_only" }); ws.close(4003, "vip_only"); return; }
+      const user: ChatUser = { uid: res.id, nick: res.nickname ?? null, role: String(res.role ?? "user"), vip: Boolean(res.vip), mod: Boolean(res.mod) };
+      if (!canJoin(user, att.channel)) { const e = att.channel === "mod" ? "mod_only" : "vip_only"; send(ws, { type: "error", error: e }); ws.close(4003, e); return; }
       const bannedUntil = res.banned_until ? Date.parse(res.banned_until) : 0;
       ws.serializeAttachment({ channel: att.channel, user, bannedUntil } satisfies Attachment);
-      send(ws, { type: "ready", channel: att.channel, nick: user.nick, admin: user.role === "admin", need_nickname: !user.nick,
+      send(ws, { type: "ready", channel: att.channel, nick: user.nick, admin: user.role === "admin", mod: !!user.mod, need_nickname: !user.nick,
         banned_until: bannedUntil > Date.now() ? new Date(bannedUntil).toISOString() : null, messages: this.history() });
       this.presence();
       return;
@@ -122,15 +143,33 @@ export class ChatRoom extends DurableObject<Env> {
     }
 
     if (msg?.type === "delete") {
-      if (user.role !== "admin") { send(ws, { type: "error", error: "admin_only" }); return; }
+      if (!canModerate(user)) { send(ws, { type: "error", error: "admin_only" }); return; }
       const id = Number(msg.id);
       if (!Number.isInteger(id)) return;
       this.ctx.storage.sql.exec("DELETE FROM messages WHERE id = ?", id);
       this.broadcast({ type: "deleted", id });
       return;
     }
-    if (msg?.type === "ban") {
+    if (msg?.type === "set_mod") {
       if (user.role !== "admin") { send(ws, { type: "error", error: "admin_only" }); return; }
+      const id = Number(msg.id), on = msg.on === true;
+      if (!Number.isInteger(id) || typeof msg.on !== "boolean") return;
+      const row = this.ctx.storage.sql.exec("SELECT uid, nick FROM messages WHERE id = ?", id).toArray()[0] as any;
+      if (!row) { send(ws, { type: "error", error: "message_gone" }); return; }
+      const res = await this.env.AUTH.setModerator({ targetId: String(row.uid), adminId: user.uid, on });
+      if (!res.ok) { send(ws, { type: "error", error: res.error || "mod_failed" }); return; }
+      const payload = { uid: String(row.uid), mod: on, badge: res.badge ?? null, nick: String(row.nick) };
+      this.applyRole(payload.uid, payload.mod, payload.badge, payload.nick);
+      for (const other of CHANNELS.filter((c) => c !== att.channel)) {
+        try {
+          await this.env.ROOMS.get(this.env.ROOMS.idFromName(other)).fetch("https://chat.internal/internal/role", { method: "POST", body: JSON.stringify(payload) });
+        } catch (error) { console.error("PREDYKTOR chat role relay failed", other, error); }
+      }
+      send(ws, { type: "mod_ok", nick: payload.nick, on });
+      return;
+    }
+    if (msg?.type === "ban") {
+      if (!canModerate(user)) { send(ws, { type: "error", error: "admin_only" }); return; }
       const id = Number(msg.id), hours = parseBanHours(msg.hours);
       if (!Number.isInteger(id) || hours === null) { send(ws, { type: "error", error: "invalid_hours" }); return; }
       const row = this.ctx.storage.sql.exec("SELECT uid, nick, text FROM messages WHERE id = ?", id).toArray()[0] as any;

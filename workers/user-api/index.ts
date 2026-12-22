@@ -213,21 +213,51 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
 
 // RPC dla czatu live (predyktor-chat): weryfikacja sesji Supabase i uprawnień VIP.
 // Zwraca tylko pseudonim, rolę i flagę VIP — nigdy e-mail.
+// Krótka pamięć sesji czatu (22.12.2026): ten sam token nie odpytuje Supabase przy każdym wejściu do pokoju.
+// Trzymamy tylko id użytkownika, do 2 min i nie dłużej niż ważność tokenu (exp z JWT).
+const chatTokenCache = new Map<string, { id: string; until: number }>();
+function jwtExp(token: string): number | null {
+  try { const p = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); return typeof p.exp === "number" ? p.exp * 1000 : null; } catch { return null; }
+}
+async function tokenKey(token: string) {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+  return Array.from(d.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export class ChatAuthRpc extends WorkerEntrypoint<Env> {
-  async profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; banned_until?: string | null; error?: string }> {
+  async profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; mod?: boolean; banned_until?: string | null; error?: string }> {
     if (typeof token !== "string" || !/^[A-Za-z0-9._-]{20,4096}$/.test(token)) return { ok: false, error: "invalid_token" };
     try {
-      const user = await authenticate(new Request("https://chat.internal/", { headers: { Authorization: "Bearer " + token } }), this.env);
-      if (!user) return { ok: false, error: "unauthorized" };
-      const profile = await loadProfile(user, this.env);
-      if (profile.status !== "active") return { ok: false, error: "account_unavailable" };
+      const key = await tokenKey(token), now = Date.now();
+      let id = chatTokenCache.get(key)?.until! > now ? chatTokenCache.get(key)!.id : null;
+      if (!id) {
+        const user = await authenticate(new Request("https://chat.internal/", { headers: { Authorization: "Bearer " + token } }), this.env);
+        if (!user) return { ok: false, error: "unauthorized" };
+        id = user.id;
+        const exp = jwtExp(token) ?? now + 60_000;
+        if (chatTokenCache.size > 500) chatTokenCache.clear();
+        chatTokenCache.set(key, { id, until: Math.min(now + 120_000, exp) });
+        // Konto bez profilu (pierwsze logowanie) — utworzenie jak w User API.
+        const sql0 = neon(this.env.NEON_DATABASE_URL!);
+        const exists = await sql0`SELECT 1 FROM app_private.user_profiles WHERE auth_user_id = ${id}::uuid`;
+        if (!exists.length) await loadProfile(user, this.env);
+      }
+      // Jedno zapytanie zamiast pięciu: profil, plan, ban i rola Moderator.
       const sql = neon(this.env.NEON_DATABASE_URL!);
-      const ent = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${user.id}::uuid LIMIT 1`;
-      const vip = resolveTipEntitlements({ role: profile.role, plan: ent[0]?.plan ?? null,
-        validUntil: ent[0]?.valid_until ? new Date(ent[0].valid_until as string).toISOString() : null }).isPremium;
-      const ban = await sql`SELECT banned_until FROM app_private.chat_bans WHERE auth_user_id = ${user.id}::uuid AND banned_until > now() LIMIT 1`;
-      return { ok: true, id: user.id, nickname: profile.display_name, role: profile.role, vip,
-        banned_until: ban[0]?.banned_until ? new Date(ban[0].banned_until as string).toISOString() : null };
+      const rows = await sql`
+        SELECT p.display_name, p.role, p.status, e.plan, e.valid_until, b.banned_until, (m.auth_user_id IS NOT NULL) AS mod
+        FROM app_private.user_profiles p
+        LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
+        LEFT JOIN app_private.chat_bans b ON b.auth_user_id = p.auth_user_id AND b.banned_until > now()
+        LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
+        WHERE p.auth_user_id = ${id}::uuid LIMIT 1`;
+      const r = rows[0];
+      if (!r) return { ok: false, error: "auth_failed" };
+      if (r.status !== "active") return { ok: false, error: "account_unavailable" };
+      const vip = resolveTipEntitlements({ role: r.role, plan: r.plan ?? null,
+        validUntil: r.valid_until ? new Date(r.valid_until as string).toISOString() : null }).isPremium;
+      return { ok: true, id, nickname: r.display_name ?? null, role: r.role, vip, mod: Boolean(r.mod),
+        banned_until: r.banned_until ? new Date(r.banned_until as string).toISOString() : null };
     } catch (error) {
       console.error("PREDYKTOR chat auth failed", error);
       return { ok: false, error: "auth_failed" };
@@ -236,7 +266,8 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
 
   /**
    * Ban na pisanie na czacie. Wywołuje wyłącznie worker czatu (service binding), który sam
-   * sprawdził, że zlecający jest adminem; tu sprawdzamy to drugi raz w bazie.
+   * sprawdził uprawnienia; tu sprawdzamy je drugi raz w bazie. Banuje admin albo Moderator;
+   * admina zbanować nie można, a Moderator nie banuje innego Moderatora.
    */
   async ban(input: { targetId: string; adminId: string; hours: number; channel?: string; text?: string }): Promise<{ ok: boolean; banned_until?: string; error?: string }> {
     const uuid = /^[0-9a-f-]{36}$/i;
@@ -245,11 +276,15 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
     if (!Number.isFinite(hours) || hours < 1 || hours > 8760) return { ok: false, error: "invalid_hours" };
     try {
       const sql = neon(this.env.NEON_DATABASE_URL!);
-      const roles = await sql`SELECT auth_user_id::text AS id, role FROM app_private.user_profiles WHERE auth_user_id IN (${input.targetId}::uuid, ${input.adminId}::uuid)`;
-      const admin = roles.find((r: any) => r.id === input.adminId), target = roles.find((r: any) => r.id === input.targetId);
-      if (admin?.role !== "admin") return { ok: false, error: "admin_only" };
+      const roles = await sql`SELECT p.auth_user_id::text AS id, p.role, (m.auth_user_id IS NOT NULL) AS mod
+        FROM app_private.user_profiles p LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
+        WHERE p.auth_user_id IN (${input.targetId}::uuid, ${input.adminId}::uuid)`;
+      const actor = roles.find((r: any) => r.id === input.adminId), target = roles.find((r: any) => r.id === input.targetId);
+      const actorAdmin = actor?.role === "admin";
+      if (!actorAdmin && !actor?.mod) return { ok: false, error: "admin_only" };
       if (!target) return { ok: false, error: "invalid_user" };
       if (target.role === "admin") return { ok: false, error: "cannot_ban_admin" };
+      if (!actorAdmin && target.mod) return { ok: false, error: "cannot_ban_mod" };
       const rows = await sql`
         INSERT INTO app_private.chat_bans (auth_user_id, banned_until, banned_by, hours)
         VALUES (${input.targetId}::uuid, now() + make_interval(hours => ${hours}), ${input.adminId}::uuid, ${hours})
@@ -263,6 +298,31 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
     } catch (error) {
       console.error("PREDYKTOR chat ban failed", error);
       return { ok: false, error: "ban_failed" };
+    }
+  }
+
+  /** Rola Moderator: nadaje i odbiera tylko admin (sprawdzane w bazie). Zwraca nową plakietkę osoby na czacie. */
+  async setModerator(input: { targetId: string; adminId: string; on: boolean }): Promise<{ ok: boolean; mod?: boolean; badge?: "admin" | "mod" | "vip" | null; error?: string }> {
+    const uuid = /^[0-9a-f-]{36}$/i;
+    if (!uuid.test(String(input?.targetId)) || !uuid.test(String(input?.adminId)) || typeof input?.on !== "boolean") return { ok: false, error: "invalid_user" };
+    try {
+      const sql = neon(this.env.NEON_DATABASE_URL!);
+      const roles = await sql`SELECT p.auth_user_id::text AS id, p.role, e.plan, e.valid_until FROM app_private.user_profiles p
+        LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
+        WHERE p.auth_user_id IN (${input.targetId}::uuid, ${input.adminId}::uuid)`;
+      const admin = roles.find((r: any) => r.id === input.adminId), target = roles.find((r: any) => r.id === input.targetId);
+      if (admin?.role !== "admin") return { ok: false, error: "admin_only" };
+      if (!target) return { ok: false, error: "invalid_user" };
+      if (target.role === "admin") return { ok: false, error: "cannot_mod_admin" };
+      if (input.on) await sql`INSERT INTO app_private.chat_moderators (auth_user_id, granted_by) VALUES (${input.targetId}::uuid, ${input.adminId}::uuid) ON CONFLICT (auth_user_id) DO NOTHING`;
+      else await sql`DELETE FROM app_private.chat_moderators WHERE auth_user_id = ${input.targetId}::uuid`;
+      await sql`INSERT INTO app_private.chat_moderator_log (auth_user_id, action, actor_id) VALUES (${input.targetId}::uuid, ${input.on ? "grant" : "revoke"}, ${input.adminId}::uuid)`;
+      const vip = resolveTipEntitlements({ role: target.role, plan: target.plan ?? null,
+        validUntil: target.valid_until ? new Date(target.valid_until as string).toISOString() : null }).isPremium;
+      return { ok: true, mod: input.on, badge: input.on ? "mod" : vip ? "vip" : null };
+    } catch (error) {
+      console.error("PREDYKTOR chat moderator change failed", error);
+      return { ok: false, error: "mod_failed" };
     }
   }
 }
@@ -2594,7 +2654,8 @@ export default {
         const plan = resolveTipEntitlements({ role: profile.role, plan: entRows[0]?.plan ?? null,
           validUntil: entRows[0]?.valid_until ? new Date(entRows[0].valid_until as string).toISOString() : null }).plan;
         // plan "premium" = VIP (nazwa w interfejsie od 21.12.2026).
-        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium" }, settings: settings[0] ?? null });
+        const chatMod = await sql`SELECT 1 FROM app_private.chat_moderators WHERE auth_user_id = ${user.id}::uuid`;
+        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", chat_mod: chatMod.length > 0 }, settings: settings[0] ?? null });
       }
 
       if (url.pathname === "/me" && request.method === "PATCH") {
