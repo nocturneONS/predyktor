@@ -38,7 +38,10 @@ jobs:
           set -euo pipefail
           mkdir site
           rsync -a --exclude '.git' --exclude '.github' --exclude 'tests' --exclude 'staging' \
-            --exclude '_temporary-test-backup' --exclude 'README.md' --exclude '.nojekyll' www/ site/
+            --exclude '_temporary-test-backup' --exclude 'README.md' --exclude '.nojekyll' --exclude 'functions' www/ site/
+          # Pages Functions (22.12.2026: /news/<slug>, /news/rss.xml, /sitemap.xml) — z katalogu roboczego, nie jako pliki strony.
+          rm -rf functions
+          if [ -d www/functions ]; then cp -r www/functions ./functions; fi
           # Premium data must never be part of the public site (OwlTips OT-01).
           for name in predictions settled unsettled stats strategies match-intelligence; do
             test ! -e "site/data/${name}.json" || { echo "::error::site/data/${name}.json must not be published"; exit 1; }
