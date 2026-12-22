@@ -30,6 +30,12 @@ binding = "AI_WRITER"
 service = "predyktor-ai"
 entrypoint = "AiRpc"
 
+# Czat: usuwanie wiadomości przy usunięciu konta (22.12.2026).
+[[services]]
+binding = "CHAT_ADMIN"
+service = "predyktor-chat"
+entrypoint = "ChatAdminRpc"
+
 [[services]]
 binding = "ALERTS"
 service = "predyktor-telegram-bot"

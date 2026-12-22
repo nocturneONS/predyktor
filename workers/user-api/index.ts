@@ -34,6 +34,12 @@ interface Env {
   NEWS?: NewsBinding;
   AI_WRITER?: AiBinding;
   ALERTS_BETA_USER_IDS?: string;
+  CHAT_ADMIN?: ChatAdminBinding;
+}
+
+// RPC do predyktor-chat (entrypoint ChatAdminRpc): usuwanie wiadomości użytkownika przy usunięciu konta.
+interface ChatAdminBinding {
+  purgeUser(uid: string): Promise<{ ok: boolean; removed?: number }>;
 }
 
 // RPC do predyktor-telegram-bot (entrypoint AlertsRpc).
@@ -44,6 +50,7 @@ interface AlertsBinding {
   unlink(authUserId: string): Promise<{ ok: boolean }>;
   sendTest(authUserId: string): Promise<{ ok: boolean; error?: string }>;
   notifyNews(item: Record<string, unknown>): Promise<Record<string, unknown>>;
+  forgetUser?(authUserId: string): Promise<{ ok: boolean }>;
 }
 
 // RPC do predyktor-news (entrypoint NewsRpc).
@@ -2743,6 +2750,32 @@ export default {
         // plan "premium" = VIP (nazwa w interfejsie od 21.12.2026).
         const chatMod = await sql`SELECT 1 FROM app_private.chat_moderators WHERE auth_user_id = ${user.id}::uuid`;
         return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", chat_mod: chatMod.length > 0 }, settings: settings[0] ?? null });
+      }
+
+      // 22.12.2026: usunięcie konta (RODO art. 17). Potwierdzenie: pseudonim (albo e-mail, gdy pseudonimu brak).
+      // Kolejność: dane w Neon → powiązania Telegram i wiadomości czatu → konto logowania w Supabase (ostatnie,
+      // żeby przy błędzie dało się ponowić z tym samym tokenem; funkcja w Neon jest powtarzalna).
+      if (url.pathname === "/me" && request.method === "DELETE") {
+        const body = await readJson(request);
+        const expected = String(profile.display_name || profile.email || "").trim().toLowerCase();
+        const given = typeof body?.confirm === "string" ? body.confirm.trim().toLowerCase() : "";
+        if (!expected || given !== expected) return errorResponse(request, env, 400, "confirm_mismatch", "Type your nickname to confirm");
+        const rows = await sql`SELECT deleted, reason FROM app_private.delete_own_account(${user.id}::uuid)` as { deleted: boolean; reason: string }[];
+        if (!rows[0]?.deleted) return errorResponse(request, env, 403, rows[0]?.reason || "delete_refused", "This account cannot be deleted here");
+        for (const [key, value] of chatTokenCache) if (value.id === user.id) chatTokenCache.delete(key);
+        try { await env.ALERTS?.forgetUser?.(user.id); } catch (error) { console.warn("account_delete_alerts_failed", String(error)); }
+        try { await env.CHAT_ADMIN?.purgeUser(user.id); } catch (error) { console.warn("account_delete_chat_failed", String(error)); }
+        const auth = await fetch(new URL("/rest/v1/rpc/delete_own_account", env.SUPABASE_URL), {
+          method: "POST",
+          headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY ?? "", authorization: request.headers.get("Authorization") ?? "", "content-type": "application/json" },
+          body: "{}",
+        });
+        if (!auth.ok) {
+          console.error("account_delete_auth_failed", auth.status);
+          return errorResponse(request, env, 502, "auth_delete_failed", "Account data removed, but the login could not be deleted. Try again.");
+        }
+        console.log("account_deleted", JSON.stringify({ reason: rows[0].reason }));
+        return json(request, env, { ok: true, deleted: true });
       }
 
       if (url.pathname === "/me" && request.method === "PATCH") {

@@ -1,4 +1,4 @@
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { CHANNELS, MAX_MESSAGES, badgeFor, canModerate, parseBanHours, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
 
 // Czat live OwlTips (Etap 14). Jeden Durable Object na kanał; WebSocket z hibernacją.
@@ -34,6 +34,10 @@ export class ChatRoom extends DurableObject<Env> {
       const { uid, until } = await request.json() as { uid: string; until: number };
       this.applyBan(uid, Number(until));
       return new Response("ok");
+    }
+    if (url.pathname === "/internal/purge" && request.method === "POST") {
+      const { uid } = await request.json() as { uid: string };
+      return Response.json({ removed: this.purge(String(uid)) });
     }
     if (url.pathname === "/internal/role" && request.method === "POST") {
       const { uid, mod, badge, nick } = await request.json() as { uid: string; mod: boolean; badge: ChatMessage["badge"]; nick: string };
@@ -73,6 +77,17 @@ export class ChatRoom extends DurableObject<Env> {
   private broadcast(data: unknown) { for (const ws of this.listeners()) send(ws, data); }
 
   /** Ban działa od razu na otwarte połączenia tej osoby (czytanie zostaje, pisanie zablokowane). */
+  // Usunięcie konta: znikają wiadomości użytkownika, a jego otwarte połączenia są zamykane; pozostali dostają nową historię.
+  private purge(uid: string): number {
+    const removed = this.ctx.storage.sql.exec("DELETE FROM messages WHERE uid = ?", uid).rowsWritten;
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as Attachment | null;
+      if (a?.user?.uid === uid) { try { ws.close(4001, "account_deleted"); } catch { /* zamknięty */ } }
+    }
+    if (removed) { const messages = this.history(); for (const ws of this.listeners()) { const a = ws.deserializeAttachment() as Attachment | null; if (a) send(ws, { type: "history", channel: a.channel, messages }); } }
+    return removed;
+  }
+
   private applyBan(uid: string, until: number) {
     for (const ws of this.authed()) {
       const a = ws.deserializeAttachment() as Attachment;
@@ -195,6 +210,19 @@ export class ChatRoom extends DurableObject<Env> {
 
   // Alarm z wcześniejszej wersji (czyszczenie co godzinę) — już niepotrzebny; usuwamy go przy okazji.
   async alarm() { this.prune(); await this.ctx.storage.deleteAlarm(); }
+}
+
+// RPC dla User API (usunięcie konta). Bez publicznego adresu: dostępne tylko przez service binding.
+export class ChatAdminRpc extends WorkerEntrypoint<Env> {
+  async purgeUser(uid: string): Promise<{ ok: boolean; removed?: number }> {
+    if (typeof uid !== "string" || !/^[0-9a-f-]{36}$/i.test(uid)) return { ok: false };
+    let removed = 0;
+    for (const channel of CHANNELS) {
+      const res = await this.env.ROOMS.get(this.env.ROOMS.idFromName(channel)).fetch("https://chat.internal/internal/purge", { method: "POST", body: JSON.stringify({ uid }) });
+      removed += Number(((await res.json()) as { removed?: number }).removed ?? 0);
+    }
+    return { ok: true, removed };
+  }
 }
 
 export default {
