@@ -153,6 +153,19 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     return { ok: true };
   }
 
+  // 22.12.2026: usunięcie konta OwlTips — kasuje powiązanie, kody i historię wysłanych alertów tego użytkownika.
+  async forgetUser(authUserId: string) {
+    if (typeof authUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(authUserId)) return { ok: false };
+    const row = await this.env.DB.prepare("SELECT chat_id FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<{ chat_id: string | null }>();
+    await this.env.DB.batch([
+      this.env.DB.prepare("DELETE FROM subscriptions WHERE auth_user_id = ?").bind(authUserId),
+      this.env.DB.prepare("DELETE FROM link_codes WHERE auth_user_id = ?").bind(authUserId),
+      this.env.DB.prepare("DELETE FROM sent WHERE auth_user_id = ?").bind(authUserId),
+    ]);
+    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, "Konto OwlTips zostało usunięte. Alerty nie będą już wysyłane.");
+    return { ok: true };
+  }
+
   async sendTest(authUserId: string) {
     const row = await this.env.DB.prepare("SELECT * FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<SubRow>();
     if (!row?.chat_id || !this.env.TELEGRAM_BOT_TOKEN) return { ok: false, error: "not_linked" };
