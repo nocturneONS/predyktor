@@ -146,6 +146,7 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
   }
 }
 
+const SETTINGS_TIMEZONES = new Set(["Europe/Warsaw", "Europe/Paris", "UTC"]);
 const GUEST_READ_ROUTES = new Set(["/tips", "/dropping-odds", "/value", "/market-moves", "/strategy-picks"]);
 const GUEST_USER = { id: "00000000-0000-0000-0000-000000000000" } as AuthUser;
 const GUEST_PROFILE = { role: "user", status: "active" } as unknown as UserProfile;
@@ -2584,7 +2585,7 @@ export default {
 
       if (url.pathname === "/me" && request.method === "GET") {
         const settings = await sql`
-          SELECT locale, timezone, email_notifications
+          SELECT locale, timezone, email_notifications, odds_format, theme
           FROM app_private.user_settings
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
@@ -2625,12 +2626,13 @@ export default {
       }
 
       if (url.pathname === "/settings" && request.method === "PATCH") {
+        // 22.12.2026: preferencje interfejsu (format kursów, motyw, strefa czasowa) zapisywane na koncie.
         const body = await readJson(request);
-        if (!body || Object.keys(body).some((key) => !["locale", "timezone", "email_notifications"].includes(key))) {
+        if (!body || Object.keys(body).some((key) => !["locale", "timezone", "email_notifications", "odds_format", "theme"].includes(key))) {
           return errorResponse(request, env, 400, "invalid_body", "Invalid settings data");
         }
         const existing = await sql`
-          SELECT locale, timezone, email_notifications
+          SELECT locale, timezone, email_notifications, odds_format, theme
           FROM app_private.user_settings
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
@@ -2638,15 +2640,19 @@ export default {
         const locale = body.locale === undefined ? existing[0]?.locale : body.locale;
         const timezone = body.timezone === undefined ? existing[0]?.timezone : body.timezone;
         const notifications = body.email_notifications === undefined ? existing[0]?.email_notifications : body.email_notifications;
-        if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean") {
+        const oddsFormat = body.odds_format === undefined ? (existing[0]?.odds_format ?? "dec") : body.odds_format;
+        const theme = body.theme === undefined ? (existing[0]?.theme ?? null) : body.theme;
+        if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean"
+          || !["dec", "frac", "american"].includes(String(oddsFormat)) || !(theme === null || theme === "light" || theme === "dark")
+          || (body.timezone !== undefined && !SETTINGS_TIMEZONES.has(String(timezone)))) {
           return errorResponse(request, env, 400, "invalid_settings", "Invalid settings data");
         }
         const rows = await sql`
           UPDATE app_private.user_settings
           SET locale = ${locale}, timezone = ${timezone},
-              email_notifications = ${notifications}, updated_at = now()
+              email_notifications = ${notifications}, odds_format = ${oddsFormat}, theme = ${theme}, updated_at = now()
           WHERE auth_user_id = ${user.id}::uuid
-          RETURNING locale, timezone, email_notifications
+          RETURNING locale, timezone, email_notifications, odds_format, theme
         `;
         return json(request, env, { settings: rows[0] });
       }
