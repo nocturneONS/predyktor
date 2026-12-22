@@ -1,0 +1,65 @@
+// Wpisy blogowe OwlTips (22.12.2026): newsy przepisane własnymi słowami (szkic z AI, redakcja admina),
+// z polami SEO, zdjęciem wyróżniającym (tylko własne, R2) i harmonogramem publikacji. Czyste funkcje.
+
+export type PostStatus = "draft" | "scheduled" | "published";
+export interface PostInput {
+  title?: unknown; slug?: unknown; lead?: unknown; body_md?: unknown; seo_title?: unknown; meta_description?: unknown;
+  tags?: unknown; cover_alt?: unknown; event_id?: unknown; match_label?: unknown; source_items?: unknown; ai_model?: unknown;
+}
+export interface PostClean {
+  title: string; slug: string; lead: string; body_md: string; seo_title: string; meta_description: string; tags: string[];
+  cover_alt: string | null; event_id: string | null; match_label: string | null;
+  source_items: { id: string; source: string; url: string; title: string }[]; ai_model: string | null;
+}
+
+const PL: Record<string, string> = { ą: "a", ć: "c", ę: "e", ł: "l", ń: "n", ó: "o", ś: "s", ź: "z", ż: "z" };
+export function slugify(s: string): string {
+  return String(s ?? "").toLowerCase().replace(/[ąćęłńóśźż]/g, (c) => PL[c]).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/g, "");
+}
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim() : "").slice(0, max);
+const one = (v: unknown, max: number) => str(v, max).replace(/\s+/g, " ");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Walidacja szkicu. Szkic może być niepełny; publikacja wymaga pól z checkPublishable(). */
+export function cleanPost(input: PostInput): { ok: true; post: PostClean } | { ok: false; error: string } {
+  if (!input || typeof input !== "object") return { ok: false, error: "invalid_body" };
+  const title = one(input.title, 140);
+  if (title.length < 5) return { ok: false, error: "title_length" };
+  const slug = slugify(typeof input.slug === "string" && input.slug.trim() ? input.slug : title);
+  if (slug.length < 3) return { ok: false, error: "invalid_slug" };
+  const tags = Array.isArray(input.tags) ? [...new Set(input.tags.map((t) => one(t, 40)).filter((t) => t.length >= 2))].slice(0, 8) : [];
+  const sources = Array.isArray(input.source_items) ? input.source_items.slice(0, 5).map((s: any) => ({
+    id: one(s?.id, 40), source: one(s?.source, 80), url: /^https:\/\/[^\s"<>]+$/.test(String(s?.url ?? "")) ? String(s.url).slice(0, 500) : "", title: one(s?.title, 300),
+  })).filter((s) => s.source && s.url) : [];
+  const eventId = typeof input.event_id === "string" && UUID.test(input.event_id) ? input.event_id : null;
+  return { ok: true, post: {
+    title, slug, lead: one(input.lead, 400), body_md: str(input.body_md, 20000), seo_title: one(input.seo_title, 70) || title.slice(0, 70),
+    meta_description: one(input.meta_description, 170), tags, cover_alt: one(input.cover_alt, 200) || null,
+    event_id: eventId, match_label: eventId ? one(input.match_label, 160) || null : null, source_items: sources, ai_model: one(input.ai_model, 60) || null,
+  } };
+}
+
+/** Warunki publikacji: lead, treść, opis meta, zdjęcie z tekstem alternatywnym, źródło. */
+export function checkPublishable(p: { lead?: string | null; body_md?: string | null; meta_description?: string | null; cover_key?: string | null; cover_alt?: string | null; source_items?: unknown }): string[] {
+  const missing: string[] = [];
+  if (!p.lead || p.lead.length < 20) missing.push("lead");
+  if (!p.body_md || p.body_md.replace(/\s+/g, " ").length < 200) missing.push("treść (min. 200 znaków)");
+  if (!p.meta_description || p.meta_description.length < 50) missing.push("opis meta (min. 50 znaków)");
+  if (!p.cover_key) missing.push("zdjęcie wyróżniające");
+  if (p.cover_key && !p.cover_alt) missing.push("tekst alternatywny zdjęcia");
+  const src = typeof p.source_items === "string" ? JSON.parse(p.source_items || "[]") : p.source_items;
+  if (!Array.isArray(src) || !src.length) missing.push("źródło");
+  return missing;
+}
+
+/** Status po publikacji z datą: przyszła data = zaplanowany, teraz/przeszła = opublikowany. */
+export function publishState(publishAt: unknown, now = Date.now()): { status: PostStatus; at: number } | null {
+  if (publishAt === null || publishAt === undefined || publishAt === "") return { status: "published", at: now };
+  const t = Date.parse(String(publishAt));
+  if (!Number.isFinite(t) || t > now + 60 * 86400e3) return null;
+  return t > now + 60_000 ? { status: "scheduled", at: t } : { status: "published", at: now };
+}
+
+export const COVER_KEY = /^news\/covers\/[a-z0-9-]{3,90}-[0-9]{10,14}\.webp$/;

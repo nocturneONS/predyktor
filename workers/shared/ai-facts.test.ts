@@ -44,3 +44,18 @@ describe("checkDraft", () => {
     expect(w.join(" | ")).toContain("Nazwy spoza danych: Conchita, Martinez");
   });
 });
+
+import { parseNewsDraft, nameCandidates, newsPrompt } from "./ai-facts";
+describe("wpis z newsa", () => {
+  it("czyta JSON z bloku ```json i pomija złe odpowiedzi", () => {
+    const d = parseNewsDraft('```json\n{"title":"Berrettini wycofuje się","alt_titles":["a","b","c","d"],"lead":"L","body_markdown":"Treść","seo_title":"S","meta_description":"M","slug":"s","tags":["x"]}\n```');
+    expect(d?.title).toBe("Berrettini wycofuje się");
+    expect(d?.alt_titles).toHaveLength(3);
+    expect(parseNewsDraft("nie wiem")).toBeNull();
+  });
+  it("nazwiska do sprawdzenia w bazie i lista zawodników w promptcie", () => {
+    const src = [{ source: "Tennis Majors", title: "Berrettini withdraws from the 2027 Australian Open", description: "The Italian needs more rest" }];
+    expect(nameCandidates(src)).toEqual(["Berrettini", "Open"].filter((w) => w !== "Open"));
+    expect(newsPrompt(src, ["Matteo Berrettini"]).user).toContain("ZAWODNICY (pisownia z bazy OwlTips): Matteo Berrettini");
+  });
+});

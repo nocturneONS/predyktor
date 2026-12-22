@@ -2,6 +2,7 @@
 // Brak publicznego adresu: wszystko przez RPC (NewsRpc) z user-api i bota.
 // Kolejka: pending → published (admin, własne streszczenie) | rejected.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { cleanPost, checkPublishable, publishState, COVER_KEY, type PostInput } from "./posts";
 import { classify, FEEDS, itemId, matchEvents, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType } from "./lib";
 
 export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket }
@@ -30,7 +31,117 @@ const publicView = (r: Row) => ({
 
 export default { async fetch(): Promise<Response> { return new Response("not found", { status: 404 }); } };
 
+const POSTS_DDL = [
+  `CREATE TABLE IF NOT EXISTS news_posts (
+    id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, lead TEXT NOT NULL DEFAULT '', body_md TEXT NOT NULL DEFAULT '',
+    seo_title TEXT NOT NULL DEFAULT '', meta_description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',
+    cover_key TEXT, cover_alt TEXT, event_id TEXT, match_label TEXT, source_items TEXT NOT NULL DEFAULT '[]', ai_model TEXT,
+    status TEXT NOT NULL DEFAULT 'draft', publish_at INTEGER, published_at INTEGER, created_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  "CREATE INDEX IF NOT EXISTS news_posts_status ON news_posts(status, publish_at)",
+];
+const postView = (r: Row, full = true) => ({
+  id: r.id, slug: r.slug, title: r.title, lead: r.lead, seo_title: r.seo_title, meta_description: r.meta_description,
+  tags: JSON.parse(r.tags || "[]"), cover_key: r.cover_key, cover_alt: r.cover_alt, event_id: r.event_id, match_label: r.match_label,
+  source_items: JSON.parse(r.source_items || "[]"), status: r.status,
+  publish_at: r.publish_at ? new Date(r.publish_at).toISOString() : null, published_at: r.published_at ? new Date(r.published_at).toISOString() : null,
+  updated_at: new Date(r.updated_at).toISOString(), ...(full ? { body_md: r.body_md, ai_model: r.ai_model } : {}),
+});
+// Zaplanowane wpisy, których czas minął, są opublikowane (sprawdzane przy każdym odczycie — bez osobnego crona).
+const VISIBLE = "(status = 'published' OR (status = 'scheduled' AND publish_at <= ?))";
+
 export class NewsRpc extends WorkerEntrypoint<Env> {
+  private postsReady = false;
+  private async posts() { if (!this.postsReady) { await this.env.DB.batch(POSTS_DDL.map((q) => this.env.DB.prepare(q))); this.postsReady = true; } }
+
+  async itemsByIds(ids: string[]) {
+    const list = (Array.isArray(ids) ? ids : []).filter((x) => /^[0-9a-f]{24}$/.test(String(x))).slice(0, 5);
+    if (!list.length) return { ok: true, items: [] };
+    const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE id IN (${list.map(() => "?").join(",")})`).bind(...list).all<Row>()).results ?? [];
+    return { ok: true, items: rows.map((r) => ({ id: r.id, source: r.source_name, url: r.url, title: r.title, description: r.description, published_at: r.published_at, candidates: JSON.parse(r.candidates || "[]") })) };
+  }
+
+  async listPosts(status = "all", limit = 50) {
+    await this.posts();
+    const st = ["draft", "scheduled", "published"].includes(status) ? status : null;
+    const q = st ? this.env.DB.prepare("SELECT * FROM news_posts WHERE status = ? ORDER BY updated_at DESC LIMIT ?").bind(st, Math.min(200, limit))
+      : this.env.DB.prepare("SELECT * FROM news_posts ORDER BY updated_at DESC LIMIT ?").bind(Math.min(200, limit));
+    return { ok: true, posts: ((await q.all<Row>()).results ?? []).map((r) => postView(r, false)) };
+  }
+
+  async getPost(id: string) {
+    await this.posts();
+    const r = await this.env.DB.prepare("SELECT * FROM news_posts WHERE id = ?").bind(String(id)).first<Row>();
+    return r ? { ok: true, post: postView(r) } : { ok: false, error: "not_found" };
+  }
+
+  /** Zapis szkicu (nowy albo istniejący). Opublikowany wpis po edycji zostaje opublikowany (data aktualizacji rośnie). */
+  async savePost(id: string | null, input: PostInput, actor: string) {
+    await this.posts();
+    const v = cleanPost(input);
+    if (!v.ok) return v;
+    const p = v.post, now = Date.now();
+    const taken = await this.env.DB.prepare("SELECT id FROM news_posts WHERE slug = ? AND id <> ?").bind(p.slug, id ?? "").first<Row>();
+    if (taken) return { ok: false, error: "slug_taken" };
+    if (id) {
+      const ex = await this.env.DB.prepare("SELECT id FROM news_posts WHERE id = ?").bind(id).first<Row>();
+      if (!ex) return { ok: false, error: "not_found" };
+      await this.env.DB.prepare(`UPDATE news_posts SET slug=?, title=?, lead=?, body_md=?, seo_title=?, meta_description=?, tags=?, cover_alt=?, event_id=?, match_label=?, source_items=?, ai_model=COALESCE(?, ai_model), updated_at=? WHERE id=?`)
+        .bind(p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, now, id).run();
+    } else {
+      id = crypto.randomUUID();
+      await this.env.DB.prepare(`INSERT INTO news_posts (id, slug, title, lead, body_md, seo_title, meta_description, tags, cover_alt, event_id, match_label, source_items, ai_model, status, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`)
+        .bind(id, p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, actor, now, now).run();
+      // Źródła wykorzystane we wpisie znikają z kolejki („used”).
+      const ids = p.source_items.map((s) => s.id).filter((x) => /^[0-9a-f]{24}$/.test(x));
+      if (ids.length) await this.env.DB.prepare(`UPDATE news_items SET status = 'used', reviewed_by = ?, reviewed_at = ? WHERE status = 'pending' AND id IN (${ids.map(() => "?").join(",")})`).bind(actor, now, ...ids).run();
+    }
+    return this.getPost(id!);
+  }
+
+  async setCover(id: string, key: string) {
+    await this.posts();
+    if (!COVER_KEY.test(String(key))) return { ok: false, error: "invalid_cover" };
+    const r = await this.env.DB.prepare("UPDATE news_posts SET cover_key = ?, updated_at = ? WHERE id = ?").bind(key, Date.now(), String(id)).run();
+    return r.meta?.changes ? this.getPost(id) : { ok: false, error: "not_found" };
+  }
+
+  async publishPost(id: string, publishAt: string | null) {
+    await this.posts();
+    const r = await this.env.DB.prepare("SELECT * FROM news_posts WHERE id = ?").bind(String(id)).first<Row>();
+    if (!r) return { ok: false, error: "not_found" };
+    const missing = checkPublishable(r);
+    if (missing.length) return { ok: false, error: "incomplete", missing };
+    const st = publishState(publishAt);
+    if (!st) return { ok: false, error: "invalid_date" };
+    await this.env.DB.prepare("UPDATE news_posts SET status = ?, publish_at = ?, published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ?")
+      .bind(st.status, st.at, st.at, Date.now(), id).run();
+    const out = await this.getPost(id);
+    return { ...out, published_now: st.status === "published" && !r.published_at };
+  }
+
+  async unpublishPost(id: string) {
+    await this.posts();
+    const r = await this.env.DB.prepare("UPDATE news_posts SET status = 'draft', publish_at = NULL, updated_at = ? WHERE id = ?").bind(Date.now(), String(id)).run();
+    return r.meta?.changes ? this.getPost(id) : { ok: false, error: "not_found" };
+  }
+
+  /** Publiczny odczyt wpisu po adresie (slug). */
+  async publicPost(slug: string) {
+    await this.posts();
+    const r = await this.env.DB.prepare(`SELECT * FROM news_posts WHERE slug = ? AND ${VISIBLE}`).bind(String(slug).slice(0, 90), Date.now()).first<Row>();
+    return r ? { ok: true, post: { ...postView(r), ai_model: undefined } } : { ok: false, error: "not_found" };
+  }
+
+  async publicPosts(limit = 30, eventId: string | null = null) {
+    await this.posts();
+    const lim = Math.min(100, Math.max(1, Number(limit) || 30));
+    const q = eventId
+      ? this.env.DB.prepare(`SELECT * FROM news_posts WHERE ${VISIBLE} AND event_id = ? ORDER BY COALESCE(publish_at, published_at) DESC LIMIT ?`).bind(Date.now(), eventId, lim)
+      : this.env.DB.prepare(`SELECT * FROM news_posts WHERE ${VISIBLE} ORDER BY COALESCE(publish_at, published_at) DESC LIMIT ?`).bind(Date.now(), lim);
+    return ((await q.all<Row>()).results ?? []).map((r) => postView(r, false));
+  }
+
   /** Pobiera kanały i dodaje nowe wpisy do kolejki. Wywoływane przez bota po każdej partii kursów i przez admina. */
   async collect() {
     const env = this.env;
@@ -92,6 +203,13 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
       ? this.env.DB.prepare("SELECT * FROM news_items WHERE status = 'published' AND event_id = ? ORDER BY reviewed_at DESC LIMIT ?").bind(eventId, lim)
       : this.env.DB.prepare("SELECT * FROM news_items WHERE status = 'published' ORDER BY reviewed_at DESC LIMIT ?").bind(lim);
     const rows = (await q.all<Row>()).results ?? [];
-    return { ok: true, items: rows.map(publicView) };
+    // Wpisy blogowe (22.12.2026) razem z dawnymi streszczeniami, od najnowszych.
+    const posts = (await this.publicPosts(lim, eventId)).map((p) => ({
+      id: p.id, kind: "post", slug: p.slug, type: "post", type_label: "News", title: p.title, summary: p.lead, lead: p.lead,
+      cover_key: p.cover_key, cover_alt: p.cover_alt, tags: p.tags, source: p.source_items[0]?.source ?? "OwlTips", url: p.source_items[0]?.url ?? null,
+      published_at: p.publish_at ?? p.published_at, reviewed_at: p.publish_at ?? p.published_at, event_id: p.event_id, match_label: p.match_label, event_start: null,
+    }));
+    const items = [...posts, ...rows.map(publicView)].sort((a: any, b: any) => Date.parse(b.reviewed_at || b.published_at || 0) - Date.parse(a.reviewed_at || a.published_at || 0)).slice(0, lim);
+    return { ok: true, items };
   }
 }
