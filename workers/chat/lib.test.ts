@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockedReason, canJoin, cleanText, rateCheck, retained, badgeFor, parseBanHours, MAX_MESSAGES } from "./lib";
+import { blockedReason, canJoin, canModerate, cleanText, rateCheck, retained, badgeFor, parseBanHours, MAX_MESSAGES } from "./lib";
 
 const free = { uid: "u", nick: "sowa", role: "user", vip: false };
 const vip = { ...free, vip: true };
@@ -63,5 +63,22 @@ describe("blokada linków i kodu", () => {
       expect([x, blockedReason(x)]).toEqual([x, null]);
     }
     expect(cleanText("https://x.com")).toEqual({ ok: false, error: "link_blocked" });
+  });
+});
+
+describe("rola Moderator (22.12.2026)", () => {
+  const mod = { uid: "m", nick: "Mod1", role: "user", vip: false, mod: true };
+  const plain = { uid: "u", nick: "U1", role: "user", vip: true };
+  it("kanał Mod tylko dla Moderatora i admina; VIP nadal tylko z planem", () => {
+    expect(canJoin(mod, "mod")).toBe(true);
+    expect(canJoin({ ...plain }, "mod")).toBe(false);
+    expect(canJoin({ uid: "a", nick: "A", role: "admin", vip: false }, "mod")).toBe(true);
+    expect(canJoin(mod, "vip")).toBe(false);
+  });
+  it("moderuje admin i Moderator, plakietka mod przed VIP", () => {
+    expect(canModerate(mod)).toBe(true);
+    expect(canModerate(plain)).toBe(false);
+    expect(badgeFor({ ...mod, vip: true })).toBe("mod");
+    expect(badgeFor({ uid: "a", nick: "A", role: "admin", vip: false, mod: true })).toBe("admin");
   });
 });
