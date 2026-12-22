@@ -158,7 +158,8 @@ const NEWS_COVER_PATH = /^\/news\/cover\/[a-z0-9-]{3,90}-[0-9]{10,14}\.webp$/;
 const POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SETTINGS_TIMEZONES = new Set(["Europe/Warsaw", "Europe/Paris", "UTC"]);
 // 22.12.2026 (01:23): /tips tylko po zalogowaniu.
-const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/value", "/market-moves", "/strategy-picks"]);
+// 22.12.2026 (08:30): Value Bets tylko dla zalogowanych (Free i VIP widzą całą listę).
+const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/market-moves", "/strategy-picks"]);
 const GUEST_USER = { id: "00000000-0000-0000-0000-000000000000" } as AuthUser;
 const GUEST_PROFILE = { role: "user", status: "active" } as unknown as UserProfile;
 

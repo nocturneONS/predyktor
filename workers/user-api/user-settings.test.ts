@@ -68,3 +68,10 @@ describe("GET /tips bez logowania (22.12.2026, 01:23)", () => {
     expect(mocks.queries.some((q) => q.text.includes("published_tips"))).toBe(false);
   });
 });
+
+describe("GET /value bez logowania (22.12.2026, 08:30)", () => {
+  it("zwraca 401", async () => {
+    const r = await userApi.fetch(new Request("https://api.example/value", { headers: { Origin: origin } }), env());
+    expect(r.status).toBe(401);
+  });
+});
