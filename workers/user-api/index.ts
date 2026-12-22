@@ -147,7 +147,8 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
 }
 
 const SETTINGS_TIMEZONES = new Set(["Europe/Warsaw", "Europe/Paris", "UTC"]);
-const GUEST_READ_ROUTES = new Set(["/tips", "/dropping-odds", "/value", "/market-moves", "/strategy-picks"]);
+// 22.12.2026 (01:23): /tips tylko po zalogowaniu.
+const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/value", "/market-moves", "/strategy-picks"]);
 const GUEST_USER = { id: "00000000-0000-0000-0000-000000000000" } as AuthUser;
 const GUEST_PROFILE = { role: "user", status: "active" } as unknown as UserProfile;
 

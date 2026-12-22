@@ -60,3 +60,11 @@ describe("PATCH /settings — preferencje na koncie (22.12.2026)", () => {
     expect((await call("PATCH", "/settings", { role: "admin" })).status).toBe(400);
   });
 });
+
+describe("GET /tips bez logowania (22.12.2026, 01:23)", () => {
+  it("zwraca 401 i nie odpytuje bazy o typy", async () => {
+    const r = await userApi.fetch(new Request("https://api.example/tips?limit=5", { headers: { Origin: origin } }), env());
+    expect(r.status).toBe(401);
+    expect(mocks.queries.some((q) => q.text.includes("published_tips"))).toBe(false);
+  });
+});
