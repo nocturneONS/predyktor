@@ -170,3 +170,47 @@ export function checkDraft(text: string, source: string, opts: { minWords?: numb
   if (opts.maxWords && n > opts.maxWords) warnings.push(`Za długo: ${n} słów`);
   return warnings;
 }
+
+// ---------------- Wpisy z newsów (22.12.2026) ----------------
+export interface NewsSource { source: string; title: string; description?: string | null; published_at?: string | null }
+export const NEWS_SYSTEM_PROMPT = [
+  "Jesteś redaktorem serwisu OwlTips (tenis, analizy i prognozy). Na podstawie krótkich informacji z mediów piszesz WŁASNY, oryginalny artykuł po polsku.",
+  "Zasady bezwzględne:",
+  "- Tylko fakty z danych. Nie dodawaj dat, wyników, nazwisk, cytatów ani okoliczności, których nie ma w danych.",
+  "- Imiona i nazwiska zawodników pisz DOKŁADNIE tak, jak na liście ZAWODNICY (jeśli jest). Nie dopisuj imion, których nie znasz.",
+  "- Nie dopisuj celów, ocen, opinii ani zapowiedzi, których nie ma w danych. Gdy fakty się kończą — zakończ tekst.",
+  "- Nie tłumacz zdań źródła jeden do jednego — napisz tekst własnymi słowami. Najwyżej jeden krótki cytat, przetłumaczony na polski, w cudzysłowie „…”.",
+  "- Długość dopasuj do ilości faktów: 120–250 słów. Lepiej krótko niż z wypełniaczem. Liczby zapisuj cyframi.",
+  "- Ton rzeczowy, bez clickbaitu i bez zachęt do gry.",
+  "Zwróć WYŁĄCZNIE poprawny JSON (bez ```), z polami:",
+  '{"title": "tytuł do 70 znaków", "alt_titles": ["3 inne tytuły"], "lead": "1–2 zdania", "body_markdown": "2–4 akapity, opcjonalnie jeden nagłówek ##", "seo_title": "do 60 znaków", "meta_description": "do 155 znaków", "slug": "male-litery-bez-polskich-znakow", "tags": ["3–6 tagów"]}',
+].join("\n");
+
+export function newsPrompt(sources: NewsSource[], players: string[]): { system: string; user: string; source: string } {
+  const data = { zrodla: sources.slice(0, 5).map((s) => ({ zrodlo: s.source, tytul: s.title, opis: s.description ?? "" })) };
+  const user = (players.length ? "ZAWODNICY (pisownia z bazy OwlTips): " + players.join(", ") + "\n" : "") + "Informacje (JSON):\n" + JSON.stringify(data);
+  return { system: NEWS_SYSTEM_PROMPT, user, source: user };
+}
+
+export interface NewsDraft { title: string; alt_titles: string[]; lead: string; body_md: string; seo_title: string; meta_description: string; slug: string; tags: string[] }
+/** Odczyt JSON z odpowiedzi modelu (także w bloku ```json). */
+export function parseNewsDraft(text: string): NewsDraft | null {
+  const raw = String(text ?? "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
+  const start = raw.indexOf("{"), end = raw.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    const d = JSON.parse(raw.slice(start, end + 1));
+    const s = (v: unknown, n: number) => typeof v === "string" ? v.trim().slice(0, n) : "";
+    const arr = (v: unknown, n: number, m: number) => Array.isArray(v) ? v.map((x) => s(x, m)).filter(Boolean).slice(0, n) : [];
+    const out = { title: s(d.title, 140), alt_titles: arr(d.alt_titles, 3, 140), lead: s(d.lead, 400), body_md: s(d.body_markdown ?? d.body_md, 20000),
+      seo_title: s(d.seo_title, 70), meta_description: s(d.meta_description, 170), slug: s(d.slug, 90), tags: arr(d.tags, 8, 40) };
+    return out.title && out.body_md ? out : null;
+  } catch { return null; }
+}
+
+/** Kandydaci na nazwiska z tytułów i opisów (słowa z wielkiej litery, min. 4 znaki) — do wyszukania w bazie zawodników. */
+export function nameCandidates(sources: NewsSource[]): string[] {
+  const stop = new Set(["The", "This", "That", "With", "From", "After", "Open", "Australian", "French", "Masters", "Cup", "Finals", "Tennis", "Majors", "January", "February", "March", "April", "June", "July", "August", "September", "October", "November", "December", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Italian", "Russian", "American", "British", "French", "Spanish", "German", "Melbourne", "Paris", "London", "World", "Grand", "Slam", "King", "Billie", "Jean", "Davis", "United", "States"]);
+  const words = sources.flatMap((s) => (String(s.title) + " " + String(s.description ?? "")).match(/\b\p{Lu}[\p{L}'’-]{3,}/gu) ?? []);
+  return [...new Set(words.filter((w) => !stop.has(w)))].slice(0, 12);
+}

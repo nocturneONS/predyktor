@@ -22,3 +22,11 @@ CREATE TABLE IF NOT EXISTS news_items (
 );
 CREATE INDEX IF NOT EXISTS news_status ON news_items(status, fetched_at);
 CREATE INDEX IF NOT EXISTS news_event ON news_items(event_id, status);
+
+-- 22.12.2026: wpisy blogowe (tworzone też automatycznie przez NewsRpc przy pierwszym użyciu).
+CREATE TABLE IF NOT EXISTS news_posts (
+  id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, lead TEXT NOT NULL DEFAULT '', body_md TEXT NOT NULL DEFAULT '',
+  seo_title TEXT NOT NULL DEFAULT '', meta_description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',
+  cover_key TEXT, cover_alt TEXT, event_id TEXT, match_label TEXT, source_items TEXT NOT NULL DEFAULT '[]', ai_model TEXT,
+  status TEXT NOT NULL DEFAULT 'draft', publish_at INTEGER, published_at INTEGER, created_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS news_posts_status ON news_posts(status, publish_at);

@@ -52,6 +52,14 @@ interface NewsBinding {
   listQueue(status: string, limit: number): Promise<Record<string, unknown>>;
   review(id: string, input: Record<string, unknown>, reviewer: string): Promise<{ ok: boolean; error?: string; item?: Record<string, unknown> | null; published?: boolean }>;
   published(limit: number, eventId: string | null): Promise<Record<string, unknown>>;
+  itemsByIds(ids: string[]): Promise<{ ok: boolean; items: any[] }>;
+  listPosts(status: string, limit: number): Promise<Record<string, unknown>>;
+  getPost(id: string): Promise<Record<string, any>>;
+  savePost(id: string | null, input: Record<string, unknown>, actor: string): Promise<Record<string, any>>;
+  setCover(id: string, key: string): Promise<Record<string, any>>;
+  publishPost(id: string, publishAt: string | null): Promise<Record<string, any>>;
+  unpublishPost(id: string): Promise<Record<string, any>>;
+  publicPost(slug: string): Promise<Record<string, any>>;
 }
 
 interface AuthUser {
@@ -146,6 +154,8 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
   }
 }
 
+const NEWS_COVER_PATH = /^\/news\/cover\/[a-z0-9-]{3,90}-[0-9]{10,14}\.webp$/;
+const POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SETTINGS_TIMEZONES = new Set(["Europe/Warsaw", "Europe/Paris", "UTC"]);
 // 22.12.2026 (01:23): /tips tylko po zalogowaniu.
 const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/value", "/market-moves", "/strategy-picks"]);
@@ -346,7 +356,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/community/ranking", "/nickname-available"].includes(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/nickname-available"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -381,6 +391,23 @@ export default {
     // OwlTips OT-13: the history of settled and withdrawn tips is public (no
     // sign-in), complete (both access tiers, losses included) and read only
     // through the published_tip_history view.
+    // Wpis blogowy po adresie (22.12.2026) i jego zdjęcie wyróżniające (tylko własne zdjęcia admina, R2).
+    if (url.pathname === "/news/post" && request.method === "GET") {
+      if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
+      const slug = String(url.searchParams.get("slug") ?? "");
+      if (!/^[a-z0-9-]{3,90}$/.test(slug)) return errorResponse(request, env, 400, "invalid_slug", "Invalid slug");
+      const r = await env.NEWS.publicPost(slug);
+      if (!r.ok) return errorResponse(request, env, 404, "not_found", "Post not found");
+      const response = json(request, env, { post: r.post });
+      response.headers.set("cache-control", "public, max-age=60");
+      return response;
+    }
+    if (NEWS_COVER_PATH.test(url.pathname) && request.method === "GET") {
+      const obj = await env.PUBLIC_SNAPSHOTS?.get("news/covers/" + url.pathname.split("/").pop());
+      if (!obj) return new Response("not found", { status: 404 });
+      return new Response(obj.body, { headers: { "content-type": "image/webp", "cache-control": "public, max-age=31536000, immutable", "access-control-allow-origin": "*" } });
+    }
+
     // Informacje prasowe: publiczna lista opublikowanych wpisów (streszczenie admina + link do źródła).
     if (url.pathname === "/news" && request.method === "GET") {
       if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
@@ -1201,6 +1228,43 @@ export default {
       }
 
       // Informacje prasowe — kolejka admina: pobranie kanałów, przegląd, publikacja z własnym streszczeniem.
+      // Wpisy blogowe (22.12.2026): szkic → (zaplanowany) → opublikowany; zdjęcie wyróżniające jako WebP do R2.
+      if (url.pathname === "/admin/news/posts" || url.pathname.startsWith("/admin/news/posts/")) {
+        if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
+        const parts = url.pathname.split("/").slice(4); // [id?, action?]
+        const id = parts[0] ?? null, action = parts[1] ?? null;
+        if (id !== null && !POST_ID.test(id)) return errorResponse(request, env, 404, "not_found", "Not found");
+        const fail = (r: Record<string, any>) => errorResponse(request, env, r.error === "not_found" ? 404 : r.error === "slug_taken" ? 409 : 400, r.error ?? "invalid", r.missing ? "Brakuje: " + r.missing.join(", ") : "Invalid post");
+        if (!id && request.method === "GET") return json(request, env, await env.NEWS.listPosts(url.searchParams.get("status") ?? "all", 100));
+        if (!id && request.method === "POST") { const b = await readJson(request); if (!b) return errorResponse(request, env, 400, "invalid_json", "Invalid JSON body"); const r = await env.NEWS.savePost(null, b, user.id); return r.ok ? json(request, env, r, 201) : fail(r); }
+        if (id && !action && request.method === "GET") { const r = await env.NEWS.getPost(id); return r.ok ? json(request, env, r) : fail(r); }
+        if (id && !action && request.method === "PUT") { const b = await readJson(request); if (!b) return errorResponse(request, env, 400, "invalid_json", "Invalid JSON body"); const r = await env.NEWS.savePost(id, b, user.id); return r.ok ? json(request, env, r) : fail(r); }
+        if (id && action === "cover" && request.method === "POST") {
+          const type = request.headers.get("content-type") ?? "";
+          const bytes = new Uint8Array(await request.arrayBuffer());
+          // Tylko WebP (kadrowany w przeglądarce do 1200×630), maks. 1,5 MB; sprawdzamy nagłówek pliku RIFF/WEBP.
+          const isWebp = bytes.length > 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
+          if (!type.startsWith("image/webp") || !isWebp || bytes.length > 1_500_000) return errorResponse(request, env, 400, "invalid_image", "Cover must be a WebP image up to 1.5 MB");
+          const cur = await env.NEWS.getPost(id); if (!cur.ok) return fail(cur);
+          const key = "news/covers/" + cur.post.slug.slice(0, 80) + "-" + Date.now() + ".webp";
+          await env.PUBLIC_SNAPSHOTS!.put(key, bytes, { httpMetadata: { contentType: "image/webp", cacheControl: "public, max-age=31536000, immutable" } });
+          const r = await env.NEWS.setCover(id, key); return r.ok ? json(request, env, r) : fail(r);
+        }
+        if (id && action === "publish" && request.method === "POST") {
+          const b = (await readJson(request)) ?? {};
+          const r = await env.NEWS.publishPost(id, typeof b.publish_at === "string" && b.publish_at ? b.publish_at : null);
+          if (!r.ok) return fail(r);
+          let alert: unknown = null;
+          if (r.published_now && env.ALERTS) {
+            alert = await env.ALERTS.notifyNews({ id: "post-" + r.post.id, type_label: "News", summary: r.post.lead, source: "OwlTips",
+              url: "https://owltips.app/news/" + r.post.slug, match_label: r.post.match_label ?? null, event_start: null } as any).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) }));
+          }
+          return json(request, env, { ...r, alert });
+        }
+        if (id && action === "unpublish" && request.method === "POST") { const r = await env.NEWS.unpublishPost(id); return r.ok ? json(request, env, r) : fail(r); }
+        return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
+      }
+
       if (url.pathname === "/admin/news" || url.pathname === "/admin/news/collect" || /^\/admin\/news\/[0-9a-f]{24}\/review$/.test(url.pathname)) {
         if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
         if (url.pathname === "/admin/news" && request.method === "GET") {
