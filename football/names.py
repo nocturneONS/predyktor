@@ -9,7 +9,7 @@ ALIASES = {
     "B1": {"Club Brugge": "club brugge kv|bruggia", "Genk": "krc genk", "Gent": "kaa gent", "Mechelen": "kv mechelen|yellow red mechelen", "Kortrijk": "kv kortrijk",
            "Oud-Heverlee Leuven": "oh leuven|leuven", "RAAL La Louviere": "la louviere|raal la louviere", "St Truiden": "sint truiden|sint truidense|st truidense|sint truidense vv",
            "St. Gilloise": "union saint gilloise|union st gilloise|royale union sg|union sg|royale union saint gilloise", "Standard": "standard liege|standard de liege", "Waregem": "zulte waregem|sv zulte waregem",
-           "Lommel SK": "lommel", "Westerlo": "kvc westerlo", "Beveren": "sk beveren|waasland beveren", "Antwerp": "royal antwerp", "Anderlecht": "rsc anderlecht", "Charleroi": "sporting charleroi|royal charleroi"},
+           "Lommel SK": "lommel", "Westerlo": "kvc westerlo", "Beveren": "sk beveren|waasland beveren", "Antwerp": "royal antwerp", "Anderlecht": "rsc anderlecht", "Charleroi": "sporting charleroi|sporting de charleroi|royal charleroi"},
     "D1": {"Bayern Munich": "bayern|bayern monachium|bayern munchen", "Dortmund": "borussia dortmund|bvb", "Ein Frankfurt": "eintracht frankfurt|eintracht", "FC Koln": "1 fc koln|koln|kolonia",
            "Hamburg": "hamburger sv|hsv", "Hoffenheim": "tsg hoffenheim|1899 hoffenheim|tsg 1899 hoffenheim", "Leverkusen": "bayer leverkusen|bayer 04 leverkusen", "M'gladbach": "borussia monchengladbach|monchengladbach|borussia m gladbach|b monchengladbach",
            "Mainz": "mainz 05|1 fsv mainz 05|fsv mainz 05", "Schalke 04": "schalke", "Stuttgart": "vfb stuttgart", "Union Berlin": "1 fc union berlin", "Werder Bremen": "werder|sv werder bremen", "RB Leipzig": "rasenballsport leipzig|lipsk",
