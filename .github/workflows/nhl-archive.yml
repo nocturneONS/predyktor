@@ -1,7 +1,6 @@
 name: NHL archive
 on:
   workflow_dispatch:
-  push: { branches: [data/nhl], paths: [hockey/archive.py, .github/workflows/nhl-archive.yml] }
 permissions: { contents: write }
 concurrency: nhl-archive
 jobs:
@@ -15,12 +14,11 @@ jobs:
       - run: pip install -q pandas==2.2.3
       - name: Download
         run: |
-          mkdir -p /tmp/k/goalies /tmp/k/kaggle && cd /tmp/k; g(){ curl -fsSL --retry 3 -o "$1" "$2"; }
+          mkdir -p /tmp/k/goalies && cd /tmp/k; g(){ curl -fsSL --retry 3 -o "$1" "$2"; }
           g all_teams.csv https://moneypuck.com/moneypuck/playerData/careers/gameByGame/all_teams.csv
           for s in 2008_to_2024 2025 2026; do g g.zip https://peter-tanner.com/moneypuck/downloads/seasonPlayersSummary/goalies/$s.zip; unzip -q -o g.zip -d goalies/$s; done
           g nhl_2025_26_closing_odds.csv https://huggingface.co/datasets/minmaxxxer/nhl-closing-odds-2025-26/resolve/main/nhl_2025_26_closing_odds.csv
           g nhl_2026_27_odds.csv https://huggingface.co/datasets/minmaxxxer/nhl-odds-2026-27/resolve/main/nhl_2026_27_odds.csv
-          g k.zip https://www.kaggle.com/api/v1/datasets/download/jonathanncoletti/nhl-historical-game-data; unzip -q k.zip -d kaggle; ls -laR . | head -60
       - run: python -m hockey.archive /tmp/k archiwum/NHL/mecze
       - name: Commit
         run: |

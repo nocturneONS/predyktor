@@ -1,4 +1,5 @@
-"""Archiwum NHL: mecze i bramkarze z MoneyPuck.com (za zgodą MoneyPuck udzieloną właścicielowi), kursy z Kaggle (CC0) i Hugging Face (CC BY 4.0, minmaxxxer).
+"""Archiwum NHL: mecze i bramkarze z MoneyPuck.com (za zgodą MoneyPuck udzieloną właścicielowi), kursy z Hugging Face (CC BY 4.0, minmaxxxer).
+winners-2013-2025.csv.gz: zwycięzcy, także po karnych, z Kaggle jonathanncoletti/nhl-historical-game-data (CC0); zapisane raz.
 
 python -m hockey.archive <folder z pobranymi plikami> <folder wyjściowy>
 """
@@ -38,9 +39,6 @@ def main(src: Path, out: Path) -> None:
     write(g.drop_duplicates(["gameId", "playerId"]), out, "goalie-games")
     for name in ("nhl_2025_26_closing_odds", "nhl_2026_27_odds"):
         d = pd.read_csv(src / f"{name}.csv"); d.to_csv(out / f"{name}.csv.gz", index=False, compression=GZ); print(name, len(d), d["date_et"].min(), d["date_et"].max())
-    for f in sorted((src / "kaggle").rglob("*.csv")):
-        d = pd.read_csv(f, low_memory=False); print("==", f.name, d.shape, list(d.columns)[:150]); print(d.head(2).T.head(150).to_string()[:6000]); print(d.tail(1).T.head(12).to_string())
-        d.to_csv(out / f"kaggle-{f.stem}.csv.gz", index=False, compression=GZ); print((out / f"kaggle-{f.stem}.csv.gz").stat().st_size)
 
 
 if __name__ == "__main__":

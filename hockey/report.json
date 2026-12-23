@@ -1,0 +1,198 @@
+{
+ "tuned_on": "2017/18-2024/25",
+ "last_game": "2026-12-22",
+ "tuning": {
+  "model": {
+   "n": 10476,
+   "accuracy": 0.594,
+   "logloss": 0.6639
+  },
+  "home_wins": 0.54,
+  "total_error": 1.846,
+  "over55": {
+   "n": 10476,
+   "accuracy": 0.547,
+   "logloss": 0.6861
+  }
+ },
+ "exam_2025_26": {
+  "model": {
+   "n": 1394,
+   "accuracy": 0.542,
+   "logloss": 0.684
+  },
+  "home_wins": 0.519,
+  "total_error": 1.818,
+  "over55": {
+   "n": 1394,
+   "accuracy": 0.555,
+   "logloss": 0.6798
+  },
+  "with_odds": {
+   "model": {
+    "n": 1394,
+    "accuracy": 0.542,
+    "logloss": 0.684
+   },
+   "bookmakers": {
+    "n": 1394,
+    "accuracy": 0.558,
+    "logloss": 0.6808
+   },
+   "total_error": [
+    1.818,
+    1.831
+   ]
+  },
+  "differences": [
+   {
+    "pp": "+5",
+    "n": 187,
+    "model": 0.607,
+    "bookmakers": 0.541,
+    "happened": 0.556
+   },
+   {
+    "pp": "-5",
+    "n": 99,
+    "model": 0.455,
+    "bookmakers": 0.522,
+    "happened": 0.485
+   },
+   {
+    "pp": "+10",
+    "n": 12,
+    "model": 0.587,
+    "bookmakers": 0.464,
+    "happened": 0.75
+   },
+   {
+    "pp": "-10",
+    "n": 14,
+    "model": 0.434,
+    "bookmakers": 0.57,
+    "happened": 0.714
+   }
+  ]
+ },
+ "exam_2026_27": {
+  "model": {
+   "n": 598,
+   "accuracy": 0.615,
+   "logloss": 0.6577
+  },
+  "home_wins": 0.522,
+  "total_error": 1.861,
+  "over55": {
+   "n": 598,
+   "accuracy": 0.575,
+   "logloss": 0.6751
+  },
+  "with_odds": {
+   "model": {
+    "n": 584,
+    "accuracy": 0.623,
+    "logloss": 0.6546
+   },
+   "bookmakers": {
+    "n": 584,
+    "accuracy": 0.616,
+    "logloss": 0.6518
+   },
+   "total_error": [
+    1.855,
+    1.857
+   ]
+  },
+  "differences": [
+   {
+    "pp": "+5",
+    "n": 69,
+    "model": 0.618,
+    "bookmakers": 0.552,
+    "happened": 0.551
+   },
+   {
+    "pp": "-5",
+    "n": 41,
+    "model": 0.438,
+    "bookmakers": 0.502,
+    "happened": 0.585
+   },
+   {
+    "pp": "+10",
+    "n": 8,
+    "model": 0.669,
+    "bookmakers": 0.557,
+    "happened": 0.625
+   },
+   {
+    "pp": "-10",
+    "n": 6,
+    "model": 0.41,
+    "bookmakers": 0.535,
+    "happened": 0.333
+   }
+  ]
+ },
+ "exam_all": {
+  "model": {
+   "n": 1992,
+   "accuracy": 0.564,
+   "logloss": 0.6761
+  },
+  "home_wins": 0.52,
+  "total_error": 1.831,
+  "over55": {
+   "n": 1992,
+   "accuracy": 0.561,
+   "logloss": 0.6784
+  },
+  "with_odds": {
+   "model": {
+    "n": 1978,
+    "accuracy": 0.566,
+    "logloss": 0.6753
+   },
+   "bookmakers": {
+    "n": 1978,
+    "accuracy": 0.575,
+    "logloss": 0.6722
+   },
+   "total_error": [
+    1.829,
+    1.839
+   ]
+  },
+  "differences": [
+   {
+    "pp": "+5",
+    "n": 256,
+    "model": 0.61,
+    "bookmakers": 0.544,
+    "happened": 0.555
+   },
+   {
+    "pp": "-5",
+    "n": 140,
+    "model": 0.45,
+    "bookmakers": 0.516,
+    "happened": 0.514
+   },
+   {
+    "pp": "+10",
+    "n": 20,
+    "model": 0.62,
+    "bookmakers": 0.502,
+    "happened": 0.7
+   },
+   {
+    "pp": "-10",
+    "n": 20,
+    "model": 0.427,
+    "bookmakers": 0.559,
+    "happened": 0.6
+   }
+  ]
+ }
+}
