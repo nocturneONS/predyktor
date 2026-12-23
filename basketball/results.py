@@ -83,6 +83,12 @@ SAVE = """INSERT INTO public.us_results AS o (league, source_match_id, start_at,
 VALUES (%(league)s, %(id)s, %(start)s, %(home)s, %(away)s, %(hs)s, %(as)s, %(h60)s, %(a60)s, %(finish)s)
 ON CONFLICT (league, source_match_id) DO UPDATE SET start_at = excluded.start_at, hs = excluded.hs, "as" = excluded."as",
   h60 = COALESCE(excluded.h60, o.h60), a60 = COALESCE(excluded.a60, o.a60), finish = excluded.finish, fetched_at = now()"""
+# Mecze z opublikowanymi typami: aktualna godzina startu, potem wynik (typy rozlicza wyzwalacz w bazie).
+MOVE = """UPDATE public.sport_matches s SET start_at = m.start_at, updated_at = now() FROM public.{0}_matches m
+WHERE s.sport = '{0}' AND s.result IS NULL AND s.start_at > now() AND m.provider = s.refs->0->>'provider' AND m.provider_match_id = s.refs->0->>'id' AND m.last_seen > now() - interval '1 day' AND m.start_at <> s.start_at"""
+SETTLE = """UPDATE public.sport_matches s SET result = x.res, result_at = now(), updated_at = now()
+FROM (SELECT league, home, away, start_at, jsonb_strip_nulls(jsonb_build_object('status', 'final', 'home', hs, 'away', "as", 'home60', h60, 'away60', a60, 'source', 'api-sports')) AS res FROM public.us_results) x
+WHERE s.sport = '{0}' AND x.league = s.sport AND x.home = s.home_key AND x.away = s.away_key AND abs(extract(epoch FROM x.start_at - s.start_at)) < 43200 AND s.result IS DISTINCT FROM x.res"""
 MISSING = """SELECT DISTINCT m.home, m.away FROM public.{0}_matches m WHERE m.start_at BETWEEN now() - interval '60 hours' AND now() - interval '30 hours'
 AND NOT EXISTS (SELECT 1 FROM public.us_results r WHERE r.league = '{0}' AND r.home = m.home AND r.away = m.away AND abs(extract(epoch FROM r.start_at - m.start_at)) < 43200)"""
 
@@ -100,8 +106,10 @@ def main():
         with psycopg.connect(os.environ["NEON_DATABASE_URL"]) as c, c.cursor() as cur:
             if rows:
                 cur.executemany(SAVE, rows)
+            cur.execute(MOVE.format(league))
+            settled = cur.execute(SETTLE.format(league)).rowcount
             missing = cur.execute(MISSING.format(league)).fetchall()
-        print(f"{league.upper()}: zapisane {len(rows)}, zapytania {api.used}, zostało {api.left}")
+        print(f"{league.upper()}: zapisane {len(rows)}, mecze z typami rozliczone {settled}, zapytania {api.used}, zostało {api.left}")
         if unknown:
             print(f"::warning::{league.upper()}: nieznane drużyny {sorted(unknown)}")
         if missing:

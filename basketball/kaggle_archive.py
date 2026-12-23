@@ -32,13 +32,28 @@ def keep(d: pd.DataFrame) -> pd.DataFrame:
     return d[d["season"] >= FIRST_SEASON]
 
 
-def write(d: pd.DataFrame, out: Path, name: str) -> None:
-    for s, g in d.groupby("season"):
-        g = g.sort_values(["gameDate", "gameId"], kind="stable").drop(columns="season")
+def write(d: pd.DataFrame, out: Path, name: str, monthly: bool = False) -> None:
+    """monthly: bieżący sezon w plikach miesięcznych, żeby codzienna aktualizacja zmieniała tylko jeden mały plik."""
+    if monthly:
+        d = d.assign(part=d["gameDate"].dt.strftime("-%Y%m"))
+    for (s, part), g in d.assign(part=d["part"] if monthly else "").groupby(["season", "part"]):
+        if monthly:
+            (out / f"{int(s) - 1}-{int(s) % 100:02d}-{name}.csv.gz").unlink(missing_ok=True)
+        g = g.sort_values(["gameDate", "gameId"], kind="stable").drop(columns=["season", "part"])
         g = g.assign(gameDate=g["gameDate"].dt.strftime("%Y-%m-%d %H:%M"))
-        path = out / f"{int(s) - 1}-{int(s) % 100:02d}-{name}.csv.gz"
+        path = out / f"{int(s) - 1}-{int(s) % 100:02d}{part}-{name}.csv.gz"
         g.to_csv(path, index=False, compression={"method": "gzip", "mtime": 0})
         print(path.name, len(g), "mecze", g["gameId"].nunique(), g["gameType"].value_counts().to_dict(), path.stat().st_size)
+
+
+def current(source: Path, out: Path) -> None:
+    """Tylko trwający sezon (codzienne uzupełnianie)."""
+    team = keep(pd.read_csv(source / "TeamStatistics.csv", usecols=TEAM, low_memory=False))
+    now = team["season"].max()
+    write(team[team["season"] == now], out, "team-games", True)
+    parts = [keep(c) for c in pd.read_csv(source / "PlayerStatistics.csv", usecols=PLAYER, low_memory=False, chunksize=200_000)]
+    players = pd.concat(parts)
+    write(players[players["season"] == now], out, "player-games", True)
 
 
 def main(source: Path, out: Path) -> None:
@@ -53,4 +68,4 @@ def main(source: Path, out: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    (current if sys.argv[3:] == ["current"] else main)(Path(sys.argv[1]), Path(sys.argv[2]))

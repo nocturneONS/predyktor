@@ -142,6 +142,12 @@ jobs:
           API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python -m basketball.results
+      - name: Save CS2 matches and results
+        continue-on-error: true
+        env:
+          PANDASCORE_KEY: ${{ secrets.PANDASCORE_KEY }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python -m cs2.results
       - name: Predict upcoming matches, record signals, settle finished ones
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}

@@ -1,0 +1,50 @@
+name: NBA and NHL stats refresh
+
+# Codziennie dopisuje mecze i statystyki trwającego sezonu, z których modele liczą formę. Zapis tylko przy zmianach.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "35 11 * * *"
+permissions: { contents: write }
+concurrency: { group: us-stats-refresh, cancel-in-progress: false }
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        league: [NBA, NHL]
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas==2.2.3
+      - name: NBA (Kaggle, CC0)
+        if: matrix.league == 'NBA'
+        run: |
+          mkdir -p /tmp/k
+          curl -fsSL --retry 3 -o /tmp/k/b.zip https://www.kaggle.com/api/v1/datasets/download/eoinamoore/historical-nba-data-and-player-box-scores
+          unzip -q /tmp/k/b.zip PlayerStatistics.csv TeamStatistics.csv -d /tmp/k
+          python -m basketball.kaggle_archive /tmp/k archiwum/NBA/kaggle current
+      - name: NHL (MoneyPuck za zgodą; kursy CC BY 4.0, minmaxxxer)
+        if: matrix.league == 'NHL'
+        run: |
+          mkdir -p /tmp/k/goalies; season=$(date -u -d '-8 months' +%Y)
+          g(){ curl -fsSL --retry 3 -o "$1" "$2"; }
+          g /tmp/k/all_teams.csv https://moneypuck.com/moneypuck/playerData/careers/gameByGame/all_teams.csv
+          g /tmp/k/g.zip "https://peter-tanner.com/moneypuck/downloads/seasonPlayersSummary/goalies/$season.zip"; unzip -q -o /tmp/k/g.zip -d "/tmp/k/goalies/$season"
+          g /tmp/k/nhl_2026_27_odds.csv https://huggingface.co/datasets/minmaxxxer/nhl-odds-2026-27/resolve/main/nhl_2026_27_odds.csv
+          python -m hockey.archive /tmp/k archiwum/NHL/mecze "$season"
+      - name: Commit changed files
+        run: |
+          set -euo pipefail
+          git add -A "archiwum/${{ matrix.league }}"
+          if git diff --cached --quiet; then echo "Bez zmian."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "${{ matrix.league }}: statystyki bieżącego sezonu"
+          for attempt in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep $((attempt * 3)); done
+          exit 1
