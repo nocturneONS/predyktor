@@ -189,3 +189,26 @@ describe("nicknames (21.12.2026)", () => {
     expect(await invalid.json()).toMatchObject({ available: false, reason: "invalid" });
   });
 });
+
+describe("manual tips only before the match starts (23.12.2026)", () => {
+  const eventId = "00000000-0000-4000-8000-0000000000e1";
+  const body = { event_id: eventId, source_model_family: "manual", tip_type: "standard", market_key: "match_winner",
+    selection_key: "player_a", access_tier: "free", idempotency_key: "k-1" };
+  it("rejects a tip on a started match", async () => {
+    responder = (text) => text.includes("scheduled_at > now()) AS upcoming") ? [{ upcoming: false }] : [];
+    const r = await call("POST", "/admin/tips", body);
+    expect(r.status).toBe(409);
+    expect(((await r.json()) as any).error).toBe("match_started");
+    expect(mocks.queries.some((q) => q.text.includes("INSERT INTO public.published_tips"))).toBe(false);
+  });
+  it("rejects an unknown match", async () => {
+    responder = () => [];
+    expect((await call("POST", "/admin/tips", body)).status).toBe(404);
+  });
+  it("event list for manual tips contains only upcoming matches", async () => {
+    responder = () => [];
+    await call("GET", "/admin/tips/events?q=ab");
+    const q = mocks.queries.find((x) => x.text.includes("AS event_id,e.scheduled_at"))!;
+    expect(q.text).toContain("e.scheduled_at > now()");
+  });
+});

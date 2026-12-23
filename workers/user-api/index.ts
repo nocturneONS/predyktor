@@ -884,7 +884,7 @@ export default {
           FROM public.tennis_events e
           JOIN public.tennis_players pa ON pa.id=e.player_a_id
           JOIN public.tennis_players pb ON pb.id=e.player_b_id
-          WHERE e.scheduled_at >= now() - interval '30 days'
+          WHERE e.scheduled_at > now()  -- 23.12.2026: tylko mecze, które się jeszcze nie zaczęły
             AND e.scheduled_at < now() + interval '90 days'
             AND (
               ${pattern}::text IS NULL
@@ -892,7 +892,7 @@ export default {
               OR pb.display_name ILIKE ${pattern}
               OR COALESCE(e.tournament_name,e.competition_label,'') ILIKE ${pattern}
             )
-          ORDER BY e.scheduled_at DESC,e.id
+          ORDER BY e.scheduled_at ASC,e.id
           LIMIT 100
         `;
         return json(request, env, { events: rows });
@@ -959,6 +959,10 @@ export default {
           || (body.analysis_text !== undefined && body.analysis_text !== null && typeof body.analysis_text !== "string")) {
           return errorResponse(request, env, 400, "invalid_tip", "Invalid published tip payload");
         }
+        // 23.12.2026: nie publikujemy typów na mecze, które już się zaczęły (lub których nie ma w bazie).
+        const eventRows = await sql`SELECT (scheduled_at > now()) AS upcoming FROM public.tennis_events WHERE id = ${body.event_id}::uuid` as Array<{ upcoming: boolean }>;
+        if (!eventRows.length) return errorResponse(request, env, 404, "event_not_found", "The match does not exist");
+        if (!eventRows[0].upcoming) return errorResponse(request, env, 409, "match_started", "The match has already started");
         if (body.source_model_family === "ml_v1" || body.source_model_family === "ml_v2") {
           // Compare as text to support bigint (ML v1) and UUID (ML v2) identifiers.
           const sourceRows = body.source_model_family === "ml_v1"
