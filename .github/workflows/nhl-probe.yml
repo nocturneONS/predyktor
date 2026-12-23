@@ -1,0 +1,19 @@
+name: NHL probe
+on: { push: { branches: [data/nhl] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          set -u
+          g(){ echo "=== $1"; curl -sSL -m 200 -o "$1" -w '%{http_code} %{size_download} %{content_type}\n' "$2"; }
+          g teams.csv https://moneypuck.com/moneypuck/playerData/careers/gameByGame/all_teams.csv; head -3 teams.csv | cut -c1-1500; tail -2 teams.csv | cut -c1-300
+          curl -sSL https://moneypuck.com/data.htm | grep -oE 'href="[^"]+\.(csv|zip)"' | sort -u | head -80
+          g o26.csv https://huggingface.co/datasets/minmaxxxer/nhl-closing-odds-2025-26/resolve/main/nhl_2025_26_closing_odds.csv; head -2 o26.csv; wc -l o26.csv
+          curl -sSL https://huggingface.co/api/datasets/minmaxxxer/nhl-odds-2026-27 | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('lastModified'),d.get('tags'),[x['rfilename'] for x in d['siblings']])"
+          curl -sSL https://huggingface.co/api/datasets/minmaxxxer/nhl-closing-odds-2025-26 | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('lastModified'),d.get('tags'),[x['rfilename'] for x in d['siblings']])"
+          curl -sSL "https://huggingface.co/api/datasets?author=minmaxxxer&limit=60" | python3 -c "import sys,json;print([x['id'] for x in json.load(sys.stdin)])"
+          curl -sSL "https://www.kaggle.com/api/v1/datasets/list?search=nhl+odds" | python3 -c "import sys,json;[print(d.get('ref'),d.get('title'),d.get('licenseName'),d.get('totalBytes'),d.get('lastUpdated')) for d in json.load(sys.stdin)]" || true
+          g sbr.html https://www.sportsbookreviewsonline.com/scoresoddsarchives/nhl/nhloddsarchives.htm; grep -oE 'href="[^"]*(xlsx|nhl-odds)[^"]*"' sbr.html | head -30
