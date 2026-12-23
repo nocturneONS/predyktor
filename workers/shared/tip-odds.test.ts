@@ -12,7 +12,7 @@ describe("tip odds", () => {
     expect(normalizeMarketKey("TENNIS_MATCH_TOTAL_GAMES")).toBe("TENNIS_MATCH_TOTAL_GAMES");
   });
 
-  it("builds per-bookmaker odds, best odds and the dropping alert", () => {
+  it("builds per-bookmaker odds, best odds and the massive alert", () => {
     const ev = { bookmakers: { sts: book(1.8, 1.66, 2.0, 2.2), betclic: book(1.8, 1.6, 2.0, 2.3), lvbet: book(1.75, 1.62, 2.05, 2.25), superbet: book(1.7, 1.72, 2.1, 2.05) } };
     const r = buildTipOdds(ev, "TENNIS_MATCH_WINNER", "player_a", null)!;
     expect(r.side).toBe("A");
@@ -20,8 +20,17 @@ describe("tip odds", () => {
     expect(r.books.map((b) => b.provider)).toEqual(["superbet", "sts", "lvbet", "betclic"]);
     expect(r.books[1].change_pct).toBeCloseTo(-7.78, 1);
     expect(r.books[0].history.length).toBe(2);
-    expect(r.dropping_alert.active).toBe(true);
-    expect(r.dropping_alert.books).toBe(3);
+    // 3 z 4 bukmacherów obniżyło kurs: to za mało na „Massive”.
+    expect(r.massive_alert).toMatchObject({ active: false, dropped: 3, books: 4 });
+  });
+
+  it("massive: wszyscy bukmacherzy z tym zakładem, co najmniej trzech, każdy od 5%", () => {
+    const down = book(1.8, 1.66, 2.0, 2.2), small = book(1.8, 1.72, 2.0, 2.1);
+    const active = (bookmakers: Record<string, unknown>) => buildTipOdds({ bookmakers }, "TENNIS_MATCH_WINNER", "player_a", null)!.massive_alert.active;
+    expect(active({ sts: down, betclic: down, lvbet: down, superbet: down, betfan: down, efortuna: down })).toBe(true);
+    expect(active({ sts: down, betclic: down, lvbet: down, superbet: down, betfan: down, efortuna: small })).toBe(false);
+    expect(active({ sts: down, betclic: down, lvbet: down, betfan: { markets: [] } })).toBe(true);
+    expect(active({ sts: down, betclic: down })).toBe(false);
   });
 
   it("returns the other side for player_b and nothing for unknown markets", () => {

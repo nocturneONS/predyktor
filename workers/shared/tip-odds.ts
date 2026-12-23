@@ -1,10 +1,11 @@
 // Kursy dla opublikowanego typu (ekran Typy i szczegóły typu, UI v3):
 // dla rynku i selekcji typu — kurs na otwarciu, aktualny i historia u każdego
-// bukmachera, najwyższy aktualny kurs oraz reguła „Dropping alert”
-// (co najmniej 3 bukmacherów obniżyło kurs na tę selekcję o co najmniej 5%).
+// bukmachera, najwyższy aktualny kurs oraz alert „Massive” (decyzja właściciela 23.12.2026):
+// WSZYSCY bukmacherzy, którzy mają ten zakład, obniżyli kurs o co najmniej 5%. Zakład musi mieć
+// co najmniej 3 bukmacherów. Kafelek Dropping odds na Home ma osobną regułę (dropping-odds.ts).
 
-export const DROP_ALERT_MIN_BOOKS = 3;
-export const DROP_ALERT_MIN_PCT = 5;
+export const MASSIVE_MIN_BOOKS = 3;
+export const MASSIVE_MIN_PCT = 5;
 
 const SIDES: Record<string, Record<string, "A" | "B">> = {
   TENNIS_MATCH_WINNER: { PARTICIPANT_A: "A", PARTICIPANT_B: "B" },
@@ -18,7 +19,7 @@ export interface TipOdds {
   market: string; line: number | null; side: "A" | "B";
   books: TipOddsBook[];
   best: { provider: string; odds: number } | null;
-  dropping_alert: { active: boolean; books: number; min_books: number; min_pct: number };
+  massive_alert: { active: boolean; dropped: number; books: number; min_books: number; min_pct: number };
 }
 
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 1 ? n : null; };
@@ -74,11 +75,11 @@ export function buildTipOdds(event: Record<string, any> | undefined, marketKey: 
   }
   if (!books.length) return null;
   books.sort((x, y) => y.current - x.current);
-  const dropped = books.filter((b) => -b.change_pct >= DROP_ALERT_MIN_PCT).length;
+  const dropped = books.filter((b) => -b.change_pct >= MASSIVE_MIN_PCT).length;
   return {
     market, line, side, books,
     best: { provider: books[0].provider, odds: books[0].current },
-    dropping_alert: { active: dropped >= DROP_ALERT_MIN_BOOKS, books: dropped, min_books: DROP_ALERT_MIN_BOOKS, min_pct: DROP_ALERT_MIN_PCT },
+    massive_alert: { active: books.length >= MASSIVE_MIN_BOOKS && dropped === books.length, dropped, books: books.length, min_books: MASSIVE_MIN_BOOKS, min_pct: MASSIVE_MIN_PCT },
   };
 }
 
