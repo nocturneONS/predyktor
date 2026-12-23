@@ -2,7 +2,8 @@
 // Różnica dotyczy typu modelu: +pp = model daje mu więcej niż bukmacherzy, −pp = bukmacherzy dają mu więcej.
 // Liczone po każdej partii kursów i zapisywane w prywatnym R2; ruch kursu nie ma tu znaczenia. Remis nigdy nie jest typem.
 export const DIFFERENCES_KEY = "value/differences.json";
-export const MIN_DIFF_PP = 3;
+/** Mniejsza różnica może być błędem statystycznym, więc nie trafia do Value Bets (decyzja właściciela 23.12.2026, 16:57). */
+export const MIN_DIFF_PP = 5;
 const MAX_AGE_MS = 12 * 3600e3;
 
 export type Difference = {
@@ -111,5 +112,5 @@ export async function readDifferences(bucket: Pick<Bucket, "get">, now = Date.no
   if (!object) return empty;
   const d = JSON.parse(await object.text()) as { generated_at: string; min_diff_pp: number; items: Difference[] };
   if (!Array.isArray(d.items) || now - Date.parse(d.generated_at) > MAX_AGE_MS) return empty;
-  return { ...d, items: d.items.filter((i) => Date.parse(i.event_start) > now).sort((a, b) => Math.abs(b.diff_pp) - Math.abs(a.diff_pp)) };
+  return { ...d, min_diff_pp: MIN_DIFF_PP, items: d.items.filter((i) => Date.parse(i.event_start) > now && Math.abs(i.diff_pp) >= MIN_DIFF_PP).sort((a, b) => Math.abs(b.diff_pp) - Math.abs(a.diff_pp)) };
 }
