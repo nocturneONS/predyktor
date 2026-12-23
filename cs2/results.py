@@ -1,6 +1,7 @@
 """Mecze i wyniki CS2 z PandaScore (za zgodą PandaScore udzieloną właścicielowi) do tabeli cs2_matches i do rozliczania typów.
 
-Każde uruchomienie: nadchodzące, trwające i ostatnio zakończone mecze. Gdy tabela jest prawie pusta, najpierw dociąga historię od premiery CS2.
+Każde uruchomienie: nadchodzące, trwające i ostatnio zakończone mecze. Potem dociąga historię wstecz do premiery CS2,
+od najstarszego zapisanego meczu; przerwane pobieranie (limit tempa) dokończy następne uruchomienie.
 Repozytorium jest publiczne: w logach tylko liczby.
 """
 from __future__ import annotations
@@ -14,13 +15,15 @@ import requests
 
 URL = "https://api.pandascore.co/csgo/matches"
 SINCE = "2023-09-27T00:00:00Z"  # premiera CS2; wcześniejsze mecze to inna gra
-PAGES = 400                     # zapas: 100 meczów na stronę, limit planu to 1000 zapytań na godzinę
+PAGES = 450                     # stron historii na uruchomienie (100 meczów każda); limit planu to 1000 zapytań na godzinę
+WAIT = (30, 60, 120)            # sekund przerwy po odpowiedzi 429
+HISTORY_DONE = "2023-10-15T00:00:00Z"  # najstarszy mecz sprzed tej daty = historia kompletna
 RECENT = timedelta(days=4)
 
 
 class Api:
-    def __init__(self, key: str, session=None, pause: float = 0.3):
-        self.s, self.pause, self.used = session or requests.Session(), pause, 0
+    def __init__(self, key: str, session=None, pause: float = 1.0, wait: tuple = WAIT):
+        self.s, self.pause, self.used, self.wait = session or requests.Session(), pause, 0, wait
         self.headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
 
     def pages(self, kind: str, limit: int, **params):
@@ -28,7 +31,11 @@ class Api:
             if self.used:
                 time.sleep(self.pause)
             self.used += 1
-            r = self.s.get(f"{URL}/{kind}", params={"page[size]": 100, "page[number]": n, **params}, headers=self.headers, timeout=30)
+            for rest in (*self.wait, None):
+                r = self.s.get(f"{URL}/{kind}", params={"page[size]": 100, "page[number]": n, **params}, headers=self.headers, timeout=30)
+                if r.status_code != 429 or rest is None:
+                    break
+                time.sleep(rest)
             r.raise_for_status()
             rows = r.json()
             yield rows
@@ -109,13 +116,16 @@ def main():
     import psycopg
     dsn = os.environ["NEON_DATABASE_URL"]
     with psycopg.connect(dsn) as c:
-        known = c.execute("SELECT count(*) FROM public.cs2_matches WHERE status = 'finished'").fetchone()[0]
+        oldest = c.execute("SELECT min(start_at) FROM public.cs2_matches WHERE status = 'finished'").fetchone()[0]
         tipped = c.execute(TIPPED).fetchall()
     api, now = Api(key), datetime.now(timezone.utc)
-    since = SINCE if known < 1000 else (now - RECENT).strftime("%Y-%m-%dT%H:%M:%SZ")
-    raw, until = {}, (now + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    iso = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    raw, soon = {}, iso(now + timedelta(days=1))
+    jobs = [("upcoming", 5, {"sort": "begin_at"}), ("running", 2, {}), ("past", 10, {"sort": "-begin_at", "range[begin_at]": f"{iso(now - RECENT)},{soon}"})]
+    if oldest is None or iso(oldest) > HISTORY_DONE:
+        jobs.append(("past", PAGES, {"sort": "-begin_at", "range[begin_at]": f"{SINCE},{iso(oldest) if oldest else soon}"}))
     try:
-        for kind, limit, params in (("past", PAGES, {"sort": "-begin_at", "range[begin_at]": f"{since},{until}"}), ("running", 2, {}), ("upcoming", 5, {"sort": "begin_at"})):
+        for kind, limit, params in jobs:
             for page in api.pages(kind, limit, **params):
                 raw |= {m["id"]: m for m in page}
     except requests.RequestException as e:  # bez adresu i nagłówków w logu

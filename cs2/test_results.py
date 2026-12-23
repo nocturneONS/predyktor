@@ -36,8 +36,12 @@ class Session:
     def get(self, url, params, headers, timeout):
         assert url.endswith("/csgo/matches/past") and headers["Authorization"] == "Bearer k"
         Session.n += 1
-        return type("R", (), {"raise_for_status": lambda s: None, "json": lambda s: [0] * (100 if Session.n < 3 else 40)})()
+        if Session.n == 2:  # limit tempa: ta sama strona jeszcze raz
+            Session.page = params["page[number]"]
+            return type("R", (), {"status_code": 429})()
+        assert Session.n != 3 or params["page[number]"] == Session.page
+        return type("R", (), {"status_code": 200, "raise_for_status": lambda s: None, "json": lambda s: [0] * (100 if Session.n < 4 else 40)})()
 
 
-assert sum(len(p) for p in Api("k", Session(), 0).pages("past", 10)) == 240 and Session.n == 3
+assert sum(len(p) for p in Api("k", Session(), 0, (0,)).pages("past", 10)) == 240 and Session.n == 4
 print("cs2 results: OK")
