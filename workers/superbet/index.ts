@@ -1,5 +1,7 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { superbetFootball } from "./football";
 import {
   normalizeFixture,
   isValidSyncEventRef,
@@ -14,8 +16,6 @@ import {
   type TournamentRef,
 } from "./normalization";
 import { syncFixtures } from "./sync";
-import { parseMatch, pickLeagues, readPrices, type League } from "./football";
-import { saveFootballOdds, validFootballRefs, type FootballMatch, type FootballRead } from "../shared/football";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
@@ -295,56 +295,14 @@ async function syncBatch(env: Env, refs: Row[]) {
   }
 }
 
-const FOOTBALL_SPORT_ID = "5";
-
-/** Piłka: ten sam interfejs i kolejka zapytań co tenis, inne ligi i rynki. */
-async function discoverFootball(env: Env, hours: number) {
-  const now = Date.now(); const horizonMs = hours * 60 * 60 * 1000;
-  const { leagues, ambiguous, seen } = pickLeagues(await providerJson(env, "/v2/pl-PL/sport/" + FOOTBALL_SPORT_ID + "/tournaments", "football_catalog"));
-  let events: Row[] = [];
-  if (leagues.length) {
-    const query = new URLSearchParams({
-      startDate: wholeHourIso(now, "floor"), endDate: wholeHourIso(now + horizonMs, "ceil"), index: "active-prematch",
-      sports: FOOTBALL_SPORT_ID, tournaments: sortTournamentIds(leagues.map((l) => l.tournamentId)).join(","),
-    });
-    events = parseEventList(await providerJson(env, "/v3/pl-PL/events?" + query.toString(), "football_list"));
-  }
-  const byId = new Map<string, League>(leagues.map((l) => [l.tournamentId, l]));
-  const matches = events.map((e) => parseMatch(e, byId, now, horizonMs)).filter((m): m is FootballMatch => m !== null);
-  const stats = { leagues: leagues.map((l) => l.code + ": " + l.name), ambiguous, raw_events: events.length, matches: matches.length };
-  console.log(JSON.stringify({ event: "superbet_football_discovery", ...stats, seen }));
-  return { stats, seen, matches };
-}
-
-async function syncFootball(env: Env, refs: FootballMatch[]) {
-  const reads: FootballRead[] = []; const errors: string[] = []; const ambiguous: string[] = []; const empty: string[] = [];
-  for (const match of refs) {
-    try {
-      const r = readPrices(await fetchEventDetail(env, match.id), match);
-      reads.push({ match, prices: r.prices });
-      ambiguous.push(...r.ambiguous.map((p) => match.id + ":" + p));
-      // Brak któregoś rynku: zapisujemy nazwy z oferty, żeby poprawić rozpoznawanie.
-      if (r.prices.length < 7) empty.push(match.id + " (" + r.prices.length + "/7): " + [...new Set(r.names)].slice(0, 60).join(" | "));
-    } catch (error) { errors.push(match.id + ": " + (error instanceof Error ? error.message : String(error)).slice(0, 200)); }
-  }
-  if (empty.length) console.warn(JSON.stringify({ event: "superbet_football_markets_missing", empty }));
-  let saved = { matches: 0, prices: 0, changed: 0 };
-  if (reads.length) {
-    const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-    try {
-      await connectProviderDatabase(client, env, "predyktor_superbet_ingest");
-      saved = await saveFootballOdds(client, "superbet", reads);
-    } finally { await closeDatabaseClient(client, "football_sync"); }
-  }
-  return { requested: refs.length, read: reads.length, ...saved, incomplete: empty.length, missing_markets: empty.slice(0, 2), ambiguous, errors };
-}
-
 export default {
   async scheduled(): Promise<void> {
     // The central odds orchestrator is the only scheduler for provider ingestion.
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, superbetFootball((path, stage) => providerJson(env, path, stage)));
+    if (football) return football;
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
       if (url.pathname === "/health") {
@@ -422,18 +380,6 @@ export default {
         const refs = validateRefs(body?.events);
         const result = await syncBatch(env, refs);
         return json({ service: "predyktor-superbet-ingest", mode: "write", ...result }, "skipped" in result && result.skipped ? 409 : 200);
-      }
-      if (url.pathname === "/football/discover") {
-        if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-        const r = await discoverFootball(env, horizonHours(url.searchParams.get("horizon_hours")));
-        return json({ service: "predyktor-superbet-ingest", sport: "football", ...r.stats, seen: r.seen, events: r.matches });
-      }
-      if (url.pathname === "/football/sync") {
-        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-        if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
-        if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true") return json({ error: "writes_disabled" }, 503);
-        const body = await request.json() as { matches?: unknown };
-        return json({ service: "predyktor-superbet-ingest", sport: "football", ...await syncFootball(env, validFootballRefs(body?.matches)) });
       }
       return json({ service: "predyktor-superbet-ingest", error: "not_found",
         endpoints: ["/health", "/discover", "/preview", "POST /sync", "/football/discover", "POST /football/sync"] }, 404);

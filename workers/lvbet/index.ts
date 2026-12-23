@@ -1,5 +1,7 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { lvbetFootball } from "./football";
 import {
   collectGroupIds,
   isUpcomingFixture,
@@ -324,6 +326,8 @@ function authorized(request: Request, env: Env): boolean {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, lvbetFootball(providerJson));
+    if (football) return football;
     try {
       if (url.pathname === "/health") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);

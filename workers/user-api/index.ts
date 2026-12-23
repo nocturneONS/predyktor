@@ -1251,7 +1251,7 @@ export default {
       // Piłka (tryb próbny): prognozy modelu, sygnały kursowe i skuteczność z ostatnich 90 dni.
       if (url.pathname === "/admin/football" && request.method === "GET") {
         const rows = await sql`
-          SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.model, p.predicted_at,
+          SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team, p.model, p.predicted_at,
             p.p_home, p.p_away, p.p_over25, p.p_under25, p.p_btts_yes, p.p_btts_no, p.hg, p.ag,
             (SELECT json_object_agg(o.pick, json_build_object('price', o.price::float8, 'open', o.open_price::float8, 'active', o.active)) FROM public.football_odds o
               WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.pick <> 'draw') AS odds,
