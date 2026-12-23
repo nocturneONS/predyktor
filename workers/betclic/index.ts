@@ -6,7 +6,7 @@ import { cs2Routes } from "../shared/cs2-routes";
 import { betclicCs2 } from "./cs2";
 import { betclicNba } from "./nba";
 import { betclicFootball } from "./football";
-import { esportPage, leaguePage, FOOTBALL_PAGE, footballDetail, footballPage } from "./client";
+import { siteCodes, esportPage, leaguePage, FOOTBALL_PAGE, footballDetail, footballPage } from "./client";
 import {
   discoverMatches, fetchMatchMarkets, type BetclicEnv,
 } from "./client";
@@ -140,7 +140,7 @@ export default {
     if (football) return football;
     const nba = await nbaRoutes(request, url, env, (league) => betclicNba((offset) => leaguePage(env, offset, league), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code, true), league));
     if (nba) return nba;
-    const cs2 = await cs2Routes(request, url, env, betclicCs2((offset, sport, market) => esportPage(env, offset, sport, market), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code, true)));
+    const cs2 = await cs2Routes(request, url, env, betclicCs2((offset, sport, market) => esportPage(env, offset, sport, market), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code, true), () => siteCodes(env)));
     if (cs2) return cs2;
 
     if (url.pathname === "/health" && request.method === "GET") {

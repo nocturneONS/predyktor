@@ -282,6 +282,14 @@ export async function leaguePage(env: BetclicEnv, offset: number, league: "nba" 
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }
+/** Diagnoza: kody dyscyplin i rynków z publicznej strony (odnośniki "/nazwa-skod"). */
+export async function siteCodes(env: BetclicEnv): Promise<Record<string, unknown>> {
+  const load = async (path: string) => { const r = await env.EGRESS.fetch("https://www.betclic.pl" + path, { headers: { "User-Agent": "Mozilla/5.0", Accept: "text/html", "Accept-Language": "pl" }, signal: AbortSignal.timeout(25_000) }); return { status: r.status, html: await r.text() }; };
+  const links = (h: string) => [...new Set([...h.matchAll(/\/[a-z0-9-]+-s[a-z0-9_]{3,40}(?=["\/?])/g)].map((m) => m[0]))];
+  const home = await load("/"), all = links(home.html), games = all.filter((l) => /esport|e-sport|counter|cs2|cs-go/.test(l)); const out: Record<string, unknown> = { status: home.status, links: all.slice(0, 80) };
+  for (const g of games.slice(0, 3)) { const p = await load(g); out[g] = { status: p.status, codes: [...new Set([...p.html.matchAll(/\b[a-z]{2,4}_[a-z0-9]{2,5}\b/g)].map((m) => m[0]))].slice(0, 60), links: links(p.html).filter((l) => !all.includes(l)).slice(0, 30) }; }
+  return out;
+}
 /** E-sport: wszystkie gry w jednej dyscyplinie. */
 export async function esportPage(env: BetclicEnv, offset: number, sport = "esport", market = "esp_mwi") {
   const payload = new Uint8Array([...encodeFieldString(1, sport), ...(market ? [...encodeFieldString(2, market)] : []), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"),

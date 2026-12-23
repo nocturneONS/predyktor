@@ -8,7 +8,7 @@ import type { BetclicMarket, BetclicMatch } from "./normalization";
 
 type Page = { matches: BetclicMatch[]; rawCount: number };
 const MAX_PAGES = 15;
-export function betclicCs2(page: (offset: number, sport?: string, market?: string) => Promise<Page>, pageSize: number, detail: (id: string, code: string | null) => Promise<BetclicMarket[]>): Cs2Adapter {
+export function betclicCs2(page: (offset: number, sport?: string, market?: string) => Promise<Page>, pageSize: number, detail: (id: string, code: string | null) => Promise<BetclicMarket[]>, codes: () => Promise<unknown>): Cs2Adapter {
   return {
     provider: "betclic", role: "predyktor_betclic_ingest",
     async discover() {
@@ -20,8 +20,8 @@ export function betclicCs2(page: (offset: number, sport?: string, market?: strin
       }
       return { matches: [...matches.values()].filter((m) => isCs2(m.tournament)), seen: [...seen] };
     },
-    probe: () => tryEach(([["esport", "esp_mwi"], ["esports", "esp_mwi"], ["e_sport", "esp_mwi"], ["esport", ""], ["esports", ""], ["e_sports", ""], ["counter_strike", ""], ["cs_go", ""], ["esport", "esp_mr2"], ["esport", "esp_mrs"]] as const)
-      .map(([sport, market]): [string, () => Promise<unknown>] => [sport + "/" + market, async () => { const p = await page(0, sport, market); return `${p.rawCount}: ` + [...new Set(p.matches.map((m) => m.competitionName))].slice(0, 12).join(" | "); }])),
+    probe: () => tryEach([["strona", codes] as [string, () => Promise<unknown>], ...([["esport", "esp_mwi"], ["counter_strike_2", ""], ["counterstrike", ""], ["counter_strike_go", ""], ["csgo", ""], ["cs2", ""], ["league_of_legends", ""]] as const)
+      .map(([sport, market]): [string, () => Promise<unknown>] => [sport + "/" + market, async () => { const p = await page(0, sport, market); return `${p.rawCount}: ` + [...new Set(p.matches.map((m) => m.competitionName))].slice(0, 12).join(" | "); }])]),
     markets: (list) => oneByOne(list, async (m) => rawMarkets(await detail(m.id, null))),
   };
 }

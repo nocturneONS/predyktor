@@ -2,7 +2,7 @@
 import type { WorkflowStep } from "cloudflare:workers";
 import { FOOTBALL_BATCH } from "../shared/football";
 
-export type Sport = "football" | "nba" | "nhl";
+export type Sport = "football" | "nba" | "nhl" | "cs2";
 
 export type FootballSummary = { discovered: number; read: number; prices: number; changed: number; incomplete: number; errors: string[] };
 type Http = { read: (url: string) => Promise<any>; write: (url: string, token: string, body: unknown) => Promise<any> };

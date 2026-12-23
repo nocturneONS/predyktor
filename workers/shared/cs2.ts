@@ -15,7 +15,8 @@ export function cs2Match(raw: RawMatch, now: number): Cs2Match | null {
   const text = String(raw.start ?? "").trim();
   const start = raw.start instanceof Date ? raw.start.getTime() : /^\d{10,13}$/.test(text) ? Number(text) * (text.length === 10 ? 1000 : 1) : Date.parse(/(Z|[+-]\d\d:?\d\d)$/i.test(text) ? text : text.replace(" ", "T") + "Z");
   const home = clean(raw.home), away = clean(raw.away);
-  if (!isCs2(raw.country + " " + raw.tournament) || !/^[\w:.-]+$/.test(raw.id) || !(start > now && start <= now + CS2_HORIZON) || !home || !away || norm(home) === norm(away) || home.length > 80 || away.length > 80) return null;
+  // Pojedynki jeden na jednego (1x1, H2H) to nie mecze drużyn.
+  if (!isCs2(raw.country + " " + raw.tournament) || /(^| )(1 ?x ?1|1 ?v ?1|h2h)( |$)/.test(norm(raw.tournament)) || !/^[\w:.-]+$/.test(raw.id) || !(start > now && start <= now + CS2_HORIZON) || !home || !away || norm(home) === norm(away) || home.length > 80 || away.length > 80) return null;
   return { id: raw.id, start: new Date(start).toISOString(), home, away, tournament: String(raw.tournament).trim().slice(0, 160) };
 }
 export function validCs2Refs(value: unknown): Cs2Match[] {

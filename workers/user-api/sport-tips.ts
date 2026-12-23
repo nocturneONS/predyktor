@@ -1,5 +1,6 @@
 // Typy z piłki, NBA, NHL i CS2 (23.12.2026): wybór meczu w panelu, zapis typu z zamrożonymi kursami. Wyniki i rozliczenie: baza (sport_matches).
-// Remis nigdy nie jest typem. Kursy bierze serwer z bazy; w CS2 nie zbieramy kursów, więc wpisuje je admin.
+// Remis nigdy nie jest typem. Kursy bierze serwer z bazy; w CS2 admin wpisuje kurs tylko wtedy, gdy żaden bukmacher go u nas nie ma.
+import { sameMatch } from "../shared/cs2";
 export const SPORTS = ["football", "nba", "nhl", "cs2"] as const;
 export type Sport = (typeof SPORTS)[number];
 export const BOOKS = ["sts", "efortuna", "betclic", "superbet", "lvbet", "betfan"];
@@ -10,6 +11,7 @@ export type Offer = { sport: Sport; match_key: string; league: string; home: str
 type Price = { provider: string; pick: string; line: number | null; price: number; open_line: number | null; open_price: number };
 export type OddsRow = { provider: string; id: string; league?: string; home_key: string; away_key: string; home?: string; away?: string; start_at: string; prices: Price[] | null };
 export type Cs2Row = { id: string; league: string; tournament: string; home: string; away: string; home_id: string; away_id: string; start_at: string; best_of: number | null };
+export type Cs2BookRow = { provider: string; home: string; away: string; start_at: string; prices: Price[] | null };
 
 export const FOOTBALL_LEAGUES: Record<string, string> = { E0: "Premier League", E1: "Championship", SC0: "Scottish Premiership", D1: "Bundesliga", I1: "Serie A", SP1: "La Liga", F1: "Ligue 1", N1: "Eredivisie", B1: "Jupiler Pro League", P1: "Liga Portugal", T1: "Süper Lig", G1: "Super League (Grecja)" };
 export const TEAM_NAMES: Record<"nba" | "nhl", Record<string, string>> = {
@@ -89,13 +91,27 @@ export function buildOffers(sport: "football" | "nba" | "nhl", rows: OddsRow[]):
   }).filter((o) => o.markets.length).sort((a, b) => a.start_at.localeCompare(b.start_at));
 }
 
-export function buildCs2Offers(rows: Cs2Row[]): Offer[] {
+/** Terminarz jest z PandaScore (z niego przyjdzie wynik); kursy dokładamy z meczów bukmacherów rozpoznanych jako ten sam mecz. */
+export function buildCs2Offers(rows: Cs2Row[], books: Cs2BookRow[] = []): Offer[] {
+  const found = new Map<string, Map<string, Cs2BookRow>>(), named = (x: { home: string; away: string; start_at: string }) => ({ home: x.home, away: x.away, start: new Date(x.start_at).toISOString() });
+  for (const b of books) {
+    const hits = rows.flatMap((r) => { const s = sameMatch(named(r), named(b)); return s ? [{ r, swap: s.swap, gap: Math.abs(Date.parse(r.start_at) - Date.parse(b.start_at)) }] : []; }).sort((x, y) => x.gap - y.gap);
+    if (!hits.length || (hits[1] && hits[1].gap === hits[0]!.gap)) continue;  // dwa mecze o tej samej porze: nie zgadujemy
+    const { r, swap } = hits[0]!, turn = (p: string) => (!swap ? p : ({ home: "away", away: "home", hcp_home: "hcp_away", hcp_away: "hcp_home" } as Record<string, string>)[p] ?? p);
+    const mine = found.get(r.id) ?? found.set(r.id, new Map()).get(r.id)!;
+    if (!mine.has(b.provider)) mine.set(b.provider, { ...b, prices: (b.prices ?? []).map((p) => ({ ...p, pick: turn(p.pick) })) });
+  }
   return rows.map((r) => {
     const s = (selection_key: string, line: number | null, text: string): Selection => ({ selection_key, line, label: text, best: null, books: [] });
     const markets: Market[] = [{ market_key: "CS2_WINNER", line: null, name: "Zwycięzca meczu", selections: [s("home", null, r.home + " wygra"), s("away", null, r.away + " wygra")] }];
     const lines = r.best_of === 3 ? [2.5] : r.best_of === 5 ? [3.5, 4.5] : [];
     for (const l of lines) markets.push({ market_key: "CS2_TOTAL_MAPS", line: l, name: "Liczba map", selections: [s("over", l, `Powyżej ${num(l)} mapy`), s("under", l, `Poniżej ${num(l)} mapy`)] });
     for (const l of lines.length ? [-1.5, 1.5] : []) markets.push({ market_key: "CS2_HANDICAP_MAPS", line: l, name: "Handicap map", selections: [s("home", l, `${r.home} ${signed(l)} mapy`), s("away", -l, `${r.away} ${signed(-l)} mapy`)] });
+    const PICK: Record<string, Record<string, string>> = { CS2_WINNER: { home: "home", away: "away" }, CS2_TOTAL_MAPS: { over: "over", under: "under" }, CS2_HANDICAP_MAPS: { home: "hcp_home", away: "hcp_away" } };
+    for (const m of markets) for (const x of m.selections) {
+      for (const b of found.get(r.id)?.values() ?? []) for (const p of b.prices ?? []) if (p.pick === PICK[m.market_key]![x.selection_key] && (p.line || null) === x.line && p.price > 1) x.books.push({ provider: b.provider, open: p.open_price, current: p.price, change_pct: pct(p.open_price, p.price), history: [] });
+      x.books.sort((p, q) => q.current - p.current); if (x.books[0]) x.best = { provider: x.books[0].provider, odds: x.books[0].current };
+    }
     return { sport: "cs2" as const, match_key: String(r.id), league: [r.league, r.tournament].filter(Boolean).join(" · ").slice(0, 160), home: r.home, away: r.away, home_key: String(r.home_id), away_key: String(r.away_id), start_at: new Date(r.start_at).toISOString(),
       refs: [{ provider: "pandascore", id: String(r.id) }], markets };
   });
@@ -103,9 +119,15 @@ export function buildCs2Offers(rows: Cs2Row[]): Offer[] {
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
 export async function loadOffers(sql: Sql, sport: Sport): Promise<Offer[]> {
-  if (sport === "cs2") return buildCs2Offers(await sql`
+  if (sport === "cs2") {
+    const books = await sql`SELECT m.provider, m.home, m.away, m.start_at,
+        (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.line::float8, 'open_price', o.open_price::float8)) FROM public.cs2_odds o
+          WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
+      FROM public.cs2_book_matches m WHERE m.start_at > now() AND m.last_seen > now() - interval '6 hours'`;
+    return buildCs2Offers(await sql`
     SELECT id::text, league, tournament, home, away, home_id::text, away_id::text, start_at, best_of FROM public.cs2_matches
-    WHERE start_at > now() AND start_at < now() + interval '14 days' AND status = 'not_started' ORDER BY start_at LIMIT 300`);
+    WHERE start_at > now() AND start_at < now() + interval '14 days' AND status = 'not_started' ORDER BY start_at LIMIT 300`, books as Cs2BookRow[]);
+  }
   const rows = sport === "football" ? await sql`
       SELECT DISTINCT ON (m.provider, m.provider_match_id) m.provider, m.provider_match_id AS id, m.league, p.home_team AS home_key, p.away_team AS away_key, m.home, m.away, m.start_at,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', null, 'price', o.price::float8, 'open_line', null, 'open_price', o.open_price::float8)) FROM public.football_odds o
@@ -153,10 +175,10 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
   const pick = offer.markets.filter((m) => m.market_key === b.market_key).flatMap((m) => m.selections).find((s) => s.selection_key === b.selection_key && s.line === line);
   if (!pick) return d.error(409, "selection_not_available", "This selection is no longer in the offer");
   let odds = pick.best?.odds ?? null, source = pick.best?.provider ?? null;
-  if (sport === "cs2") {
+  if (sport === "cs2" && !pick.best) {
     if (typeof b.odds !== "number" || !(b.odds > 1 && b.odds <= 1000) || !BOOKS.includes(String(b.odds_source))) return d.error(400, "odds_required", "Enter the odds and the bookmaker");
     odds = Math.round(b.odds * 1000) / 1000; source = String(b.odds_source);
-  } else if (b.odds !== undefined || b.odds_source !== undefined) return d.error(400, "invalid_tip", "Odds come from the database for this sport");
+  } else if (b.odds !== undefined || b.odds_source !== undefined) return d.error(400, "invalid_tip", "Odds for this selection come from the database");
   const books = pick.books.length ? pick.books : [{ provider: source!, open: odds!, current: odds!, change_pct: 0, history: [] }];
   const snapshot = { odds, odds_source: source, odds_observed_at: new Date().toISOString(), canonical_market_id: b.market_key, selection_label: pick.label, source: "admin_manual", sport, books };
   const key = ["sport", sport, offer.match_key, b.market_key, line ?? "", b.selection_key].join(":").slice(0, 180), status = b.publish ? "published" : "draft";
