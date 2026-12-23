@@ -10,6 +10,7 @@ interface Env {
   LVBET_WORKER_URL: string;
   SUPERBET_WORKER_URL: string;
   SUPERBET_ENABLED?: string;
+  FOOTBALL_PROVIDERS?: string;
   BETFAN_SYNC_TOKEN: string;
   EFORTUNA_SYNC_TOKEN: string;
   LVBET_SYNC_TOKEN: string;
@@ -538,7 +539,6 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       superbet.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
     }
     results.push(superbet);
-    football = await collectFootball(step, "superbet", this.env.SUPERBET_WORKER_URL, this.env.SUPERBET_SYNC_TOKEN, { read: readJson, write: writeJson });
     } else {
       results.push({ provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
     }
@@ -597,6 +597,13 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
 
 
 
+
+    // Piłka u tego samego bukmachera, zaraz po tenisie. Lista FOOTBALL_PROVIDERS włącza ją osobno dla każdego.
+    const source = {
+      sts: [this.env.STS_WORKER_URL, this.env.STS_SYNC_TOKEN], efortuna: [this.env.EFORTUNA_WORKER_URL, this.env.EFORTUNA_SYNC_TOKEN], lvbet: [this.env.LVBET_WORKER_URL, this.env.LVBET_SYNC_TOKEN],
+      superbet: [this.env.SUPERBET_WORKER_URL, this.env.SUPERBET_SYNC_TOKEN], betfan: [this.env.BETFAN_WORKER_URL, this.env.BETFAN_SYNC_TOKEN], betclic: [this.env.BETCLIC_WORKER_URL, this.env.BETCLIC_SYNC_TOKEN],
+    }[provider];
+    if ((this.env.FOOTBALL_PROVIDERS ?? "").split(",").includes(provider) && source[1]) football = await collectFootball(step, provider, source[0]!, source[1], { read: readJson, write: writeJson });
 
     for (const item of results) {
       const diagnostics = item.diagnostics ?? {};

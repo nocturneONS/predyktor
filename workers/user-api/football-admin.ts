@@ -1,10 +1,11 @@
 // Panel admina „Piłka”: nadchodzące prognozy, sygnały i skuteczność. Remis nigdy nie jest typem.
 export type FootballRow = {
-  id: string; provider: string; league: string; start_at: string; home: string; away: string; model: string; predicted_at: string;
+  id: string; provider: string; league: string; start_at: string; home: string; away: string; home_team: string; away_team: string; model: string; predicted_at: string;
   p_home: number; p_away: number; p_over25: number; p_under25: number; p_btts_yes: number; p_btts_no: number;
   hg: number | null; ag: number | null;
-  odds: Record<string, { price: number; open: number; active: boolean }> | null;
-  signals: Array<{ type: string; pick: string; price: number; detail: Record<string, unknown>; first_seen: string }> | null;
+  odds: Record<string, { price: number; open: number; active: boolean; provider?: string }> | null;
+  providers?: string[];
+  signals: Array<{ provider?: string; type: string; pick: string; price: number; detail: Record<string, unknown>; first_seen: string }> | null;
 };
 const PAIRS = { "1x2": ["home", "away"], goals: ["over25", "under25"], btts: ["btts_yes", "btts_no"] } as const;
 export const STEPS = [0, 0.55, 0.6, 0.65, 0.7];
@@ -23,7 +24,27 @@ export function won(pick: string, hg: number, ag: number): boolean {
   }
 }
 
-export function footballSummary(rows: FootballRow[], now: number) {
+/** Ten sam mecz u kilku bukmacherów -> jeden wiersz z najlepszym aktywnym kursem na każdy typ. */
+export function mergeBooks(rows: FootballRow[]): FootballRow[] {
+  const groups = new Map<string, FootballRow[]>();
+  for (const r of rows) {
+    const near = [...groups.values()].find((g) => g[0].league === r.league && g[0].model === r.model && g[0].home_team === r.home_team && g[0].away_team === r.away_team && Math.abs(Date.parse(g[0].start_at) - Date.parse(r.start_at)) < 36 * 3600e3);
+    if (near) near.push(r); else groups.set(r.provider + r.id + r.model, [r]);
+  }
+  return [...groups.values()].map((g) => {
+    const main = g.find((r) => r.provider === "superbet") ?? g[0]; const odds: NonNullable<FootballRow["odds"]> = {};
+    for (const r of g) for (const [pick, o] of Object.entries(r.odds ?? {})) {
+      const best = odds[pick];
+      if (!best || (o.active && !best.active) || (o.active === best.active && o.price > best.price)) odds[pick] = { ...o, provider: r.provider };
+    }
+    const signals = g.flatMap((r) => (r.signals ?? []).map((s) => ({ ...s, provider: r.provider })));
+    const done = g.find((r) => r.hg !== null);
+    return { ...main, odds, providers: g.filter((r) => Object.values(r.odds ?? {}).some((o) => o.active)).map((r) => r.provider), signals: signals.length ? signals : null, hg: done?.hg ?? null, ag: done?.ag ?? null };
+  });
+}
+
+export function footballSummary(input: FootballRow[], now: number) {
+  const rows = mergeBooks(input);
   const settled = rows.filter((r) => r.hg !== null && r.ag !== null);
   const accuracy = Object.entries(PAIRS).flatMap(([market, picks]) => {
     const best = settled.map((r) => { const pick = p(r, picks[0]) >= p(r, picks[1]) ? picks[0] : picks[1]; return { prob: p(r, pick), hit: won(pick, r.hg!, r.ag!) }; });

@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ neon: vi.fn() }));
 vi.mock("@neondatabase/serverless", () => ({ neon: mocks.neon }));
 import userApi from "./index";
-import { footballSummary, won, type FootballRow } from "./football-admin";
+import { footballSummary, mergeBooks, won, type FootballRow } from "./football-admin";
 
 const NOW = Date.parse("2026-12-26T12:00:00Z");
-const row = (id: string, start: string, over: Partial<FootballRow> = {}): FootballRow => ({ id, provider: "superbet", league: "E0", start_at: start, home: "A", away: "B", model: "v1", predicted_at: "2026-12-25T00:00:00Z",
+const row = (id: string, start: string, over: Partial<FootballRow> = {}): FootballRow => ({ id, provider: "superbet", league: "E0", start_at: start, home: "A", away: "B", home_team: "A" + id, away_team: "B" + id, model: "v1", predicted_at: "2026-12-25T00:00:00Z",
   p_home: 0.6, p_away: 0.2, p_over25: 0.4, p_under25: 0.6, p_btts_yes: 0.52, p_btts_no: 0.48, hg: null, ag: null, odds: { home: { price: 1.8, open: 1.9, active: true } }, signals: null, ...over });
 
 describe("piłka w panelu admina", () => {
@@ -21,6 +21,13 @@ describe("piłka w panelu admina", () => {
     expect(d.accuracy.find((a) => a.market === "1x2" && a.min_pct === 60)).toMatchObject({ n: 2, hit_pct: 50, expected_pct: 60 });
     expect(d.accuracy.find((a) => a.market === "btts" && a.min_pct === 55)).toMatchObject({ n: 0, hit_pct: null });
     expect(d.signals).toEqual([{ type: "market_against_model", n: 2, settled: 1, won: 1, profit_units: 2, roi_pct: 200 }]);
+  });
+  it("łączy ten sam mecz u bukmacherów i wybiera najlepszy aktywny kurs", () => {
+    const same = { home_team: "Bolton", away_team: "Burnley" }; const at = "2026-12-26T15:00:00Z";
+    const o = (price: number, active = true) => ({ home: { price, open: price, active } });
+    const r = mergeBooks([row("1", at, { ...same, odds: o(2.2) }), row("2", at, { ...same, provider: "sts", odds: o(2.25), signals: [{ type: "odds_drop", pick: "over25", price: 1.8, detail: {}, first_seen: at }] }), row("3", at, { ...same, provider: "lvbet", odds: o(2.4, false) }), row("4", "2027-02-26T15:00:00Z", same)]);
+    expect(r).toHaveLength(2); expect(r[0]).toMatchObject({ provider: "superbet", providers: ["superbet", "sts"], odds: { home: { price: 2.25, provider: "sts" } }, signals: [{ provider: "sts" }] });
+    expect(footballSummary([row("1", "2026-12-25T15:00:00Z", { ...same, hg: 1, ag: 0 }), row("2", "2026-12-25T15:00:00Z", { ...same, provider: "sts", hg: 1, ag: 0 })], NOW).accuracy[0].n).toBe(1);
   });
   let role = "admin";
   beforeEach(() => {
