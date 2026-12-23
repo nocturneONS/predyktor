@@ -129,12 +129,19 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install dependencies
-        run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3"
+        run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "numpy>=2,<3" "pandas>=2.2,<4" "scipy>=1.13,<2" "scikit-learn>=1.5,<2"
       - name: Save yesterday's finished matches
+        continue-on-error: true
         env:
           API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python -m football.results
+      - name: Predict upcoming matches, record signals, settle finished ones
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          python -m football.test_daily
+          python -m football.daily
 
   weekly-rankings:
     if: github.event_name == 'workflow_dispatch' && inputs.run_rankings
