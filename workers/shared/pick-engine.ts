@@ -29,7 +29,7 @@ export interface PickEngineConfig {
   max_prediction_age_hours: number;
   max_feature_missing_share: number;
   outlier_pct: number;          // kurs > mediana × (1 + outlier) = odstający, nie służy do EV
-  adverse_move_pp: number;      // rynek przesunął się przeciw stronie o ≥ pp w 24 h → nie VALUE
+  adverse_move_pp: number;      // tylko informacja przy decyzji; od 23.12.2026 ruch kursu nie wpływa na wybór typu (decyzja właściciela)
   observation_pp: number;       // ciekawa rozbieżność (OBSERVATION)
   require_conservative_ev: boolean; // VALUE wymaga także EV ostrożnego ≥ 0
   premium: { min_ev: number; min_ev_low: number; min_deviation_pp: number; min_books: number; require_stable: boolean };
@@ -322,7 +322,7 @@ export function evaluateEvent(
   const adverse = chosen.move_24h_pp !== null && chosen.move_24h_pp <= -config.adverse_move_pp;
   add("market_move", !adverse, false, chosen.move_24h_pp === null ? "brak historii ruchu" : `rynek ${chosen.move_24h_pp >= 0 ? "+" : ""}${chosen.move_24h_pp} pp w 24 h dla tej strony`);
   const valueOk = chosen.best_odds !== null && ev >= config.min_ev && dev >= config.min_deviation_pp
-    && (!config.require_conservative_ev || evLow >= 0) && !adverse;
+    && (!config.require_conservative_ev || evLow >= 0);
 
   if (valueOk) {
     const p = config.premium;
@@ -336,7 +336,6 @@ export function evaluateEvent(
     }
     return out("VALUE_CONFIRMED", why);
   }
-  if (adverse && ev >= config.min_ev && dev >= config.min_deviation_pp) reasons.push(`rynek przesuwa się przeciw tej stronie (${chosen.move_24h_pp} pp w 24 h)`);
   if (chosen.best_odds === null) reasons.push(`brak kursu w zakresie ${config.min_odds}–${config.max_odds}`);
   else {
     if (ev < config.min_ev) reasons.push(`EV ${(ev * 100).toFixed(1)}% < ${(config.min_ev * 100).toFixed(0)}%`);

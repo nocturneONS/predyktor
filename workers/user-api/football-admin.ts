@@ -1,3 +1,4 @@
+import { footballDifferences, type FootballOffer } from "../shared/value-differences";
 // Panel admina „Piłka”: nadchodzące prognozy, sygnały i skuteczność. Remis nigdy nie jest typem.
 export type FootballRow = {
   id: string; provider: string; league: string; start_at: string; home: string; away: string; home_team: string; away_team: string; model: string; predicted_at: string;
@@ -43,6 +44,18 @@ export function mergeBooks(rows: FootballRow[]): FootballRow[] {
   });
 }
 
+/** Kto miał rację, gdy model i bukmacherzy się rozeszli: ostatnia prognoza i ostatnie kursy przed meczem. */
+export function differenceReport(input: FootballRow[]) {
+  const done = input.filter((r) => r.hg !== null && r.ag !== null);
+  const offers = done.map((r) => ({ ...r, odds: Object.fromEntries(Object.entries(r.odds ?? {}).map(([k, o]) => [k, o.price])) })) as unknown as FootballOffer[];
+  const all = footballDifferences(offers, 0).map((d) => { const r = done.find((x) => x.id === d.event_id)!; return { ...d, hit: won(d.selection, r.hg!, r.ag!) }; });
+  return ([["plus", 3, 10], ["plus", 10, 100], ["minus", 3, 10], ["minus", 10, 100]] as const).map(([sign, from, to]) => {
+    const g = all.filter((d) => (sign === "plus") === (d.diff_pp > 0) && Math.abs(d.diff_pp) >= from && Math.abs(d.diff_pp) < to);
+    const avg = (f: (d: typeof g[number]) => number) => g.length ? round(g.reduce((s, d) => s + f(d), 0) / g.length) : null;
+    return { sign, from, to: to === 100 ? null : to, n: g.length, model_pct: avg((d) => d.model_pct), market_pct: avg((d) => d.market_pct), hit_pct: avg((d) => d.hit ? 100 : 0) };
+  });
+}
+
 export function footballSummary(input: FootballRow[], now: number) {
   const rows = mergeBooks(input);
   const settled = rows.filter((r) => r.hg !== null && r.ag !== null);
@@ -64,6 +77,7 @@ export function footballSummary(input: FootballRow[], now: number) {
     return { type, n: g.length, settled: d.length, won: d.filter((s) => s.outcome === "won").length, profit_units: round(profit, 2), roi_pct: d.length ? round(100 * profit / d.length) : null };
   });
   return {
+    differences: differenceReport(input),
     upcoming: rows.filter((r) => Date.parse(r.start_at) > now).sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at)),
     settled: settled.sort((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at)).slice(0, 100),
     waiting: rows.filter((r) => Date.parse(r.start_at) <= now && r.hg === null).length, accuracy, signals, signal_items: all.sort((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at)).slice(0, 200),

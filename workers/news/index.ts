@@ -7,7 +7,19 @@ import { classify, FEEDS, itemId, matchEvents, NEWS_TYPE_LABEL, parseFeed, upcom
 
 export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket }
 
-const KEEP_PENDING_DAYS = 10;
+// Sugestie starsze niż 2 dni znikają (decyzja właściciela 23.12.2026). Odrzucone i wykorzystane zostają 10 dni,
+// żeby ten sam wpis z kanału nie wrócił do kolejki. Opublikowane zostają.
+export const SUGGESTION_DAYS = 2;
+const KEEP_REVIEWED_DAYS = 10;
+export async function expireSuggestions(db: D1Database, now = Date.now()) {
+  const cut = now - SUGGESTION_DAYS * 86400e3;
+  await db.batch([
+    db.prepare("DELETE FROM news_items WHERE status = 'pending' AND julianday(published_at) < julianday(?)").bind(new Date(cut).toISOString()),
+    // Bez daty w kanale liczy się dzień pobrania; ślad zostaje, bo inaczej wpis wróciłby jako nowy.
+    db.prepare("UPDATE news_items SET status = 'expired' WHERE status = 'pending' AND julianday(published_at) IS NULL AND fetched_at < ?").bind(cut),
+    db.prepare("DELETE FROM news_items WHERE status NOT IN ('published', 'pending') AND fetched_at < ?").bind(now - KEEP_REVIEWED_DAYS * 86400e3),
+  ]);
+}
 
 async function upcoming(env: Env) {
   try {
@@ -156,7 +168,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
         summary.items = Number(summary.items) + items.length;
         const stmts: D1PreparedStatement[] = [];
         for (const it of items) {
-          if (it.published_at && Date.parse(it.published_at) < Date.now() - 3 * 86400e3) continue;
+          if (it.published_at && Date.parse(it.published_at) < Date.now() - SUGGESTION_DAYS * 86400e3) continue;
           const candidates = matchEvents(it, events);
           // Do kolejki trafia tylko to, co dotyczy meczów z naszej oferty albo ma typ istotny dla meczu.
           const type = classify(it.title, it.description);
@@ -172,13 +184,14 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
         }
       } catch (e) { (summary.errors as string[]).push(`${feed.id}:${String((e as Error)?.message ?? e).slice(0, 60)}`); }
     }
-    await env.DB.prepare("DELETE FROM news_items WHERE status <> 'published' AND fetched_at < ?").bind(Date.now() - KEEP_PENDING_DAYS * 86400e3).run();
+    await expireSuggestions(env.DB);
     console.log(JSON.stringify({ event: "news_collected", ...summary }));
     return summary;
   }
 
   async listQueue(status = "pending", limit = 50) {
     const st = ["pending", "published", "rejected"].includes(status) ? status : "pending";
+    if (st === "pending") await expireSuggestions(this.env.DB);
     const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = ? ORDER BY COALESCE(published_at, '') DESC, fetched_at DESC LIMIT ?`).bind(st, Math.min(200, Math.max(1, limit))).all<Row>()).results ?? [];
     return { ok: true, items: rows.map((r) => ({ ...publicView(r), status: r.status, description: r.description, suggested_type: r.suggested_type, candidates: JSON.parse(r.candidates || "[]") })) };
   }

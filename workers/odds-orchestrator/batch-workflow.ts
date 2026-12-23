@@ -7,6 +7,7 @@ import { publishOddsSnapshot } from "./snapshot-publisher";
 import { archiveKey, archiveOddsHistoryDay, isArchiveDay, previousUtcDay, pruneArchivedDay, pruneCandidateDays, type ArchiveResult, type PruneResult } from "./odds-archive";
 import { moveDay, pruneLogs, retentionDays, type Dataset, type RetentionResult } from "./retention";
 import { runObservabilityProbes, probeGauges, type ProbeResult } from "./observability-probes";
+import { appendJournal, newsPart, picksPart, providerPart, telegramPart, type BatchEntry, type ProviderPart } from "../shared/batch-journal";
 import { exportGauges, jobGauges, type JobReport, type TelemetryEnv } from "../shared/telemetry";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
@@ -87,11 +88,21 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     );
   }
 
+  // Dziennik dla panelu „Stan systemu”. Błąd zapisu nie zmienia wyniku partii.
+  private async journal(step: WorkflowStep, entry: Omit<BatchEntry, "finished_at">) {
+    await step.do(entry.ok ? "journal" : "journal-failed", { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () =>
+      appendJournal(this.env.PUBLIC_SNAPSHOTS, { ...entry, finished_at: new Date().toISOString() }));
+  }
+
   async run(event: WorkflowEvent<{ source?: string; runKey: string; archiveDays?: string[] }>, step: WorkflowStep) {
     const startedAtMs = event.timestamp instanceof Date ? event.timestamp.getTime() : Date.now();
     const source = event.payload?.source ?? "manual";
     const runKey = String(event.payload?.runKey ?? event.instanceId);
     const completed: Array<{ provider: ProviderName; instance_id: string; status: string }> = [];
+    // Czasy i liczby per bukmacher do dziennika; początek pierwszego = start partii, kolejnych = koniec poprzedniego.
+    const parts: Record<string, ProviderPart> = {}; let mark = startedAtMs;
+    const note = (r: unknown) => { const x = r as { provider: string; finished_ms?: number; part?: ProviderPart }; if (!x.part || !x.finished_ms) return; parts[x.provider] = { ...x.part, seconds: Math.max(0, Math.round((x.finished_ms - mark) / 1000)) }; mark = x.finished_ms; };
+    const failedEntry = (error: string): Omit<BatchEntry, "finished_at"> => ({ run_key: runKey, source, started_at: new Date(startedAtMs).toISOString(), ok: false, error, providers: parts, catalogue_events: null, database: null, pipeline_at: null, archive_ok: null, retention_ok: null, telegram: null, news: null, picks: null, value: null, models: null });
     // Run providers sequentially. STS must finish seeding canonical player/event
     // rows before any other bookmaker is allowed to resolve or persist its fixtures.
     for (const provider of BASE_PROVIDERS) {
@@ -112,17 +123,19 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
           const rawStatus = await instance.status();
           const status = statusName(rawStatus);
           if (TERMINAL_STATUSES.has(status)) {
-            return { provider, instance_id: started.instance_id, status };
+            return { provider, instance_id: started.instance_id, status, finished_ms: Date.now(), part: providerPart(rawStatus, status === "complete", null) };
           }
           await new Promise((resolve) => setTimeout(resolve, 10_000));
         }
       });
-      completed.push(result as { provider: ProviderName; instance_id: string; status: string });
+      note(result);
+      completed.push({ provider, instance_id: result.instance_id, status: result.status });
       if (provider === "sts" && result.status !== "complete") {
         await this.reportTelemetry(step, "telemetry-sts-seed-failed", {
           operation: "odds_batch", startedAtMs, success: false,
           providers: completed.map((item) => ({ provider: item.provider, success: item.status === "complete" })),
         });
+        await this.journal(step, failedEntry("STS nie zakończył przebiegu, pozostali bukmacherzy zostali zatrzymani."));
         throw new Error("STS canonical seed failed; downstream bookmaker ingestion was stopped to prevent non-STS event/player creation");
       }
     }
@@ -135,18 +148,20 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         "betclic",
       ),
     );
-    const betclicResult = await step.do("wait-for-betclic", {
+    const betclicRaw = await step.do("wait-for-betclic", {
       timeout: "6 hours",
       retries: { limit: 0, delay: "1 second" },
     }, async () => {
       while (true) {
         const instance = await bindingFor(this.env, "betclic").get(betclic.instance_id);
-        const status = statusName(await instance.status());
-        if (TERMINAL_STATUSES.has(status)) return { provider: "betclic" as const, instance_id: betclic.instance_id, status };
+        const rawStatus = await instance.status(), status = statusName(rawStatus);
+        if (TERMINAL_STATUSES.has(status)) return { provider: "betclic" as const, instance_id: betclic.instance_id, status, finished_ms: Date.now(), part: providerPart(rawStatus, status === "complete", null) };
         await new Promise((resolve) => setTimeout(resolve, 10_000));
       }
     });
 
+    note(betclicRaw);
+    const betclicResult = { provider: "betclic" as const, instance_id: betclicRaw.instance_id, status: betclicRaw.status };
     const failedProviders = failedProviderNames([
       ...completed,
       betclicResult as { provider: ProviderName; instance_id: string; status: string },
@@ -168,8 +183,10 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     // Never replace a known-good public snapshot with data from a partial provider cycle.
     if (failure) {
       await this.reportTelemetry(step, "telemetry-batch-failed", { operation: "odds_batch", startedAtMs, success: false, providers: providerOutcomes });
+      await this.journal(step, failedEntry(failure));
       throw new Error(failure);
     }
+    let telegram: unknown = null, picksResult: unknown = null;
 
     // Read the canonical catalogue from Neon after all provider workers finish; the same payload feeds every scheduled snapshot.
     // The public API is intentionally an R2-only reader and must never be used as
@@ -259,6 +276,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         try { return await this.env.ALERTS!.dispatch() as any; }
         catch (error) { return { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) }; }
       });
+      telegram = alerts;
       console.log(JSON.stringify({ event: "telegram_alerts_step", ...(alerts as Record<string, unknown>) }));
     }
     // Silnik typów po świeżym katalogu. Błąd nigdy nie zatrzymuje przebiegu ani nie jest ponawiany.
@@ -267,6 +285,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         try { return await this.env.PICKS!.run("batch") as any; }
         catch (error) { return { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) }; }
       });
+      picksResult = picks;
       console.log(JSON.stringify({ event: "pick_engine_step", ...(picks as Record<string, unknown>) }));
     }
     const probes = await step.do("observability-probes", { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () =>
@@ -340,6 +359,11 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       datasets: [{ dataset: "odds_snapshot", updatedAtMs: Date.now() }],
       extra: [...probeGauges(probes), ...archiveGauges, ...pruneGauges],
     });
+    const pipelineMs = Math.max(0, ...Object.values(probes.dashboardUploadedAtMs));
+    await this.journal(step, { run_key: runKey, source, started_at: new Date(startedAtMs).toISOString(), ok: true, error: null, providers: parts, catalogue_events: cataloguePayload.cataloguePayload.count,
+      database: { ok: probes.neonOk, ms: probes.neonLatencyMs ?? null }, pipeline_at: pipelineMs ? new Date(pipelineMs).toISOString() : null,
+      archive_ok: archiveResults.length ? archiveResults.every((r) => r.ok) : null, retention_ok: pruneResults.length || retention.length ? [...pruneResults, ...retention].every((r) => r.ok) : null,
+      telegram: telegramPart(telegram), news: newsPart((telegram as { news?: unknown } | null)?.news), ...picksPart(picksResult) });
     return completedSummary;
   }
 }

@@ -63,12 +63,12 @@ describe("pick engine", () => {
     const d = evaluateEvent(event(withOutlier), model(0.45), C, null, NOW);
     expect(d.chosen!.best_odds).not.toBe(3.5);
   });
-  it("market moving against the side blocks VALUE", () => {
+  it("ruch kursu jest tylko informacją i nie zmienia wyboru typu", () => {
     const hist: Array<[number, number, number]> = [[-30, 1.95, 1.85], [-1, 1.66, 2.12]];
     const moving = { sts: book(1.66, 2.12, hist), betclic: book(1.65, 2.15, hist), lvbet: book(1.67, 2.10, hist), superbet: book(1.64, 2.18, hist) };
     const d = evaluateEvent(event(moving), model(0.45), C, null, NOW);
-    expect(d.category).not.toBe("VALUE_CONFIRMED");
-    expect(d.checks.find((c) => c.id === "market_move")!.ok).toBe(false);
+    expect(d.category).toBe("VALUE_CONFIRMED");
+    expect(d.checks.find((c) => c.id === "market_move")).toMatchObject({ ok: false, blocking: false });
   });
   it("data quality: too many missing features → NO_BET", () => {
     expect(featureMissingShare({ a: 1, b: null, c: null })).toBeCloseTo(2 / 3);

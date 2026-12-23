@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { DIFFERENCES_KEY, fairProbs, footballDifferences, readDifferences, refreshDifferences, tennisDifferences } from "./value-differences";
+
+const NOW = Date.parse("2026-12-23T12:00:00Z"), at = "2026-12-26T12:30:00Z";
+const game = (provider: string, odds: Record<string, number>, over = {}) => ({ id: provider + "1", provider, league: "E1", start_at: at, home: "Bolton", away: "Burnley", home_team: "Bolton", away_team: "Burnley",
+  p_home: 0.65, p_away: 0.15, p_over25: 0.52, p_under25: 0.48, p_btts_yes: 0.4, p_btts_no: 0.6, odds, ...over });
+
+describe("rozbieżności model–bukmacher", () => {
+  it("usuwa marżę i odrzuca niepełne kursy", () => {
+    expect(fairProbs([2, 2])!.map((v) => v.toFixed(3))).toEqual(["0.500", "0.500"]);
+    expect(fairProbs([1.9, 1.9])!.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+    expect(fairProbs([2, undefined, 3])).toBeNull(); expect(fairProbs([1.2, 1.2])).toBeNull();
+  });
+  it("plus: model wyżej, minus: bukmacher wyżej, zgodne rynki pominięte, jeden wpis z kilku bukmacherów", () => {
+    const d = footballDifferences([game("superbet", { home: 2.1, draw: 3.6, away: 3.5, over25: 1.9, under25: 1.9, btts_yes: 3.6, btts_no: 1.28 }), game("sts", { home: 2.2, draw: 3.5, away: 3.4 })], NOW);
+    expect(d.map((x) => [x.market, x.selection, x.diff_pp > 0, x.books])).toEqual([["winner", "home", true, 2], ["btts", "btts_no", false, 1]]);
+    expect(d[0]).toMatchObject({ odds: 2.2, provider: "sts", model_pct: 65, event_id: "superbet1" });
+    expect(d[0].diff_pp).toBeCloseTo(d[0].model_pct - d[0].market_pct, 1);
+  });
+  it("bez kursu na remis nie zawyża szans; mecze rozpoczęte i remis nie są typem", () => {
+    expect(footballDifferences([game("sts", { home: 2.1, away: 3.5 })], NOW)).toEqual([]);
+    expect(footballDifferences([game("sts", { home: 2.1, draw: 3.6, away: 3.5 }, { start_at: "2026-12-23T11:00:00Z" })], NOW)).toEqual([]);
+    expect(footballDifferences([game("sts", { home: 1.5, draw: 9, away: 6 }, { p_home: 0.6, p_away: 0.15 })], NOW).every((x) => x.selection !== "draw")).toBe(true);
+  });
+  const t = { event_id: "e", start_at: at, home: "A", away: "B", tournament: "T", model: { p_a: 0.35 }, market: { p_a: 0.55, quotes: [{ provider: "sts", odds_a: 1.7, odds_b: 2.1 }, { provider: "lvbet", odds_a: 1.72, odds_b: 2.05 }] }, checks: [{ id: "segment_enabled", ok: false }] };
+  it("tenis: typ modelu i najlepszy kurs; nieświeża prognoza pominięta", () => {
+    expect(tennisDifferences([t], NOW)[0]).toMatchObject({ selection: "player_b", model_pct: 65, market_pct: 45, diff_pp: 20, odds: 2.1, provider: "sts", books: 2 });
+    expect(tennisDifferences([{ ...t, checks: [{ id: "prediction_fresh", ok: false }] }], NOW)).toEqual([]);
+  });
+  it("zapis i odczyt; stary plik nie jest pokazywany", async () => {
+    const files = new Map<string, string>(); const bucket = { get: async (k: string) => files.has(k) ? { text: async () => files.get(k)! } : null, put: async (k: string, v: string) => { files.set(k, v); } };
+    const sql = async (s: TemplateStringsArray) => s.join("").includes("max(predicted_at)") ? [{ football: at, tennis: null }] : s.join("").includes("football_predictions") ? [game("sts", { home: 2.2, draw: 3.5, away: 3.4 })] : [t];
+    expect((await readDifferences(bucket, NOW)).items).toEqual([]);
+    expect(await refreshDifferences(sql, bucket, new Date(NOW))).toMatchObject({ football: 1, tennis: 1 });
+    expect([...files.keys()]).toEqual([DIFFERENCES_KEY]);
+    expect((await readDifferences(bucket, NOW)).items).toHaveLength(2);
+    expect((await readDifferences(bucket, NOW + 13 * 3600e3)).items).toEqual([]);
+  });
+});

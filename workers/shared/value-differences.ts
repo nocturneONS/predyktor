@@ -1,0 +1,112 @@
+// Value Bets: wszystkie rozbieżności model–bukmacher, dla każdej dyscypliny tak samo (decyzja właściciela 23.12.2026).
+// Różnica dotyczy typu modelu: +pp = model daje mu więcej niż bukmacherzy, −pp = bukmacherzy dają mu więcej.
+// Liczone po każdej partii kursów i zapisywane w prywatnym R2; ruch kursu nie ma tu znaczenia. Remis nigdy nie jest typem.
+export const DIFFERENCES_KEY = "value/differences.json";
+export const MIN_DIFF_PP = 3;
+const MAX_AGE_MS = 12 * 3600e3;
+
+export type Difference = {
+  sport: "football" | "tennis"; event_id: string; event_start: string; home: string; away: string; competition: string;
+  market: "winner" | "goals" | "btts"; selection: string; line: number | null;
+  model_pct: number; market_pct: number; diff_pp: number; books: number; odds: number; provider: string;
+};
+type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
+interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> }
+
+const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const r1 = (v: number) => Math.round(v * 10) / 10;
+
+/** Szanse z kursów bez marży (metoda potęgowa, jak w modelu). Niepełny lub niemożliwy zestaw kursów = null. */
+export function fairProbs(odds: Array<number | undefined>): number[] | null {
+  if (odds.some((o) => !Number.isFinite(o) || o! <= 1)) return null;
+  const q = odds.map((o) => 1 / o!), sum = q.reduce((a, b) => a + b, 0);
+  if (sum < 0.95 || sum > 1.3) return null;
+  let lo = 0.3, hi = 3;
+  for (let i = 0; i < 50; i++) { const k = (lo + hi) / 2; if (q.reduce((a, b) => a + b ** k, 0) > 1) lo = k; else hi = k; }
+  return q.map((v) => v ** lo);
+}
+
+type Side = { selection: string; model: number; market: number; odds: number; provider: string };
+/** Jeden wpis na rynek: typ modelu, a gdy tam jest zgodność — druga strona, jeśli to ona się nie pokrywa. */
+function pickSide(sides: Side[]): Side | null {
+  const big = (s: Side) => Math.abs(s.model - s.market) * 100 >= MIN_DIFF_PP;
+  const [first, ...rest] = [...sides].sort((a, b) => b.model - a.model);
+  return first && big(first) ? first : rest.find(big) ?? null;
+}
+
+export type FootballOffer = { id: string; provider: string; league: string; start_at: string; home: string; away: string; home_team: string; away_team: string;
+  p_home: number; p_away: number; p_over25: number; p_under25: number; p_btts_yes: number; p_btts_no: number; odds: Record<string, number> | null };
+const FOOTBALL = [["winner", null, ["home", "draw", "away"]], ["goals", 2.5, ["over25", "under25"]], ["btts", null, ["btts_yes", "btts_no"]]] as const;
+
+export function footballDifferences(rows: FootballOffer[], now: number): Difference[] {
+  const games = new Map<string, FootballOffer[]>();
+  for (const r of rows) {
+    if (Date.parse(r.start_at) <= now) continue;
+    const key = [r.league, r.home_team, r.away_team, new Date(r.start_at).toISOString().slice(0, 10)].join("|");
+    games.set(key, [...(games.get(key) ?? []), r]);
+  }
+  return [...games.values()].flatMap((g) => {
+    const main = g.find((r) => r.provider === "superbet") ?? g[0];
+    return FOOTBALL.flatMap(([market, line, picks]) => {
+      const books = g.flatMap((r) => { const p = fairProbs(picks.map((k) => r.odds?.[k])); return p ? [{ r, p }] : []; });
+      if (!books.length) return [];
+      const side = pickSide(picks.flatMap((k, i) => {
+        if (k === "draw") return [];
+        const best = books.reduce((a, b) => (b.r.odds![k] > a.r.odds![k] ? b : a)).r;
+        return [{ selection: k, model: Number((main as any)["p_" + k]), market: median(books.map((b) => b.p[i])), odds: best.odds![k], provider: best.provider }];
+      }));
+      return side ? [entry("football", main.id, main.start_at, main.home, main.away, main.league, market, line, side, books.length)] : [];
+    });
+  });
+}
+
+export type TennisDecision = { event_id: string; start_at: string; home: string; away: string; tournament: string | null; model: { p_a: number | null } | null;
+  market: { p_a: number | null; quotes?: Array<{ provider: string; odds_a: number; odds_b: number }> } | null; checks: Array<{ id: string; ok: boolean }> | null };
+
+export function tennisDifferences(rows: TennisDecision[], now: number): Difference[] {
+  return rows.flatMap((r) => {
+    const pm = r.model?.p_a, pk = r.market?.p_a, quotes = r.market?.quotes ?? [];
+    const usable = !(r.checks ?? []).some((c) => !c.ok && ["event_scheduled", "identity", "prediction_fresh"].includes(c.id));
+    if (Date.parse(r.start_at) <= now || !usable || pm == null || pk == null || !quotes.length) return [];
+    const best = (k: "odds_a" | "odds_b") => quotes.reduce((a, b) => (b[k] > a[k] ? b : a));
+    const a = best("odds_a"), b = best("odds_b");
+    const side = pickSide([{ selection: "player_a", model: pm, market: pk, odds: a.odds_a, provider: a.provider }, { selection: "player_b", model: 1 - pm, market: 1 - pk, odds: b.odds_b, provider: b.provider }]);
+    return side ? [entry("tennis", r.event_id, r.start_at, r.home, r.away, r.tournament ?? "", "winner", null, side, quotes.length)] : [];
+  });
+}
+
+function entry(sport: Difference["sport"], id: string, start: string, home: string, away: string, competition: string, market: Difference["market"], line: number | null, s: Side, books: number): Difference {
+  return { sport, event_id: id, event_start: new Date(start).toISOString(), home, away, competition, market, selection: s.selection, line,
+    model_pct: r1(s.model * 100), market_pct: r1(s.market * 100), diff_pp: r1((s.model - s.market) * 100), books, odds: s.odds, provider: s.provider };
+}
+
+/** Po partii kursów: policz i zapisz. Tylko tryb admina (uprawnienia do prognoz), użytkownik czyta gotowy plik. */
+export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ football: number; tennis: number; football_model_at: string | null; tennis_model_at: string | null }> {
+  const [football, tennis, models] = await Promise.all([
+    sql`SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team,
+        p.p_home::float8, p.p_away::float8, p.p_over25::float8, p.p_under25::float8, p.p_btts_yes::float8, p.p_btts_no::float8,
+        (SELECT json_object_agg(o.pick, o.price::float8) FROM public.football_odds o WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS odds
+      FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
+      WHERE m.start_at > now() ORDER BY m.start_at`,
+    sql`SELECT DISTINCT ON (d.event_id) d.event_id::text, e.scheduled_at AS start_at, e.tournament_name AS tournament, pa.display_name AS home, pb.display_name AS away,
+        d.decision->'model' AS model, d.decision->'market' AS market, d.decision->'checks' AS checks
+      FROM app_private.pick_engine_decisions d JOIN public.tennis_events e ON e.id = d.event_id
+      JOIN public.tennis_players pa ON pa.id = e.player_a_id JOIN public.tennis_players pb ON pb.id = e.player_b_id
+      WHERE e.scheduled_at > now() AND d.decided_at > now() - interval '6 hours' ORDER BY d.event_id, d.decided_at DESC, d.id DESC`,
+    // Świeżość modeli dla panelu „Stan systemu”.
+    sql`SELECT (SELECT max(predicted_at) FROM public.football_predictions) AS football, (SELECT max(predicted_at) FROM public.ml_v2_predictions) AS tennis`,
+  ]);
+  const stamp = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+  const f = footballDifferences(football as unknown as FootballOffer[], now.getTime()), t = tennisDifferences(tennis as unknown as TennisDecision[], now.getTime());
+  await bucket.put(DIFFERENCES_KEY, JSON.stringify({ generated_at: now.toISOString(), min_diff_pp: MIN_DIFF_PP, items: [...f, ...t] }), { httpMetadata: { contentType: "application/json" } });
+  return { football: f.length, tennis: t.length, football_model_at: stamp(models[0]?.football), tennis_model_at: stamp(models[0]?.tennis) };
+}
+
+export async function readDifferences(bucket: Pick<Bucket, "get">, now = Date.now()): Promise<{ generated_at: string | null; min_diff_pp: number; items: Difference[] }> {
+  const empty = { generated_at: null, min_diff_pp: MIN_DIFF_PP, items: [] };
+  const object = await bucket.get(DIFFERENCES_KEY);
+  if (!object) return empty;
+  const d = JSON.parse(await object.text()) as { generated_at: string; min_diff_pp: number; items: Difference[] };
+  if (!Array.isArray(d.items) || now - Date.parse(d.generated_at) > MAX_AGE_MS) return empty;
+  return { ...d, items: d.items.filter((i) => Date.parse(i.event_start) > now).sort((a, b) => Math.abs(b.diff_pp) - Math.abs(a.diff_pp)) };
+}
