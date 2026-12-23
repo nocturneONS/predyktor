@@ -12,6 +12,7 @@ on:
       - "src/**"
       - "scripts/**"
       - "tests/**"
+      - "football/**"
       - "db/**"
       - "migrations/**"
       - "*.py"
@@ -23,6 +24,7 @@ on:
       - "src/**"
       - "scripts/**"
       - "tests/**"
+      - "football/**"
       - "db/**"
       - "migrations/**"
       - "*.py"
@@ -53,9 +55,12 @@ jobs:
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Compile Python modules
-        run: python -m compileall -q src scripts tests
+        run: python -m compileall -q src scripts tests football
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+      - name: Run football model tests
+        run: |
+          for t in daily predict leakage results refresh_csv; do python -m football.test_$t; done
       - name: Smoke test official result source access
         continue-on-error: true
         run: python -m scripts.settlement_source_smoke
