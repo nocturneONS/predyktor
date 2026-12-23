@@ -38,11 +38,14 @@ export type FootballOffer = { id: string; provider: string; league: string; star
   p_home: number; p_away: number; p_over25: number; p_under25: number; p_btts_yes: number; p_btts_no: number; odds: Record<string, number> | null };
 const FOOTBALL = [["winner", null, ["home", "draw", "away"]], ["goals", 2.5, ["over25", "under25"]], ["btts", null, ["btts_yes", "btts_no"]]] as const;
 
+/** Ten sam mecz u kilku bukmacherów: liga, nazwy z modelu i dzień. */
+export const footballGame = (r: Pick<FootballOffer, "league" | "home_team" | "away_team" | "start_at">) => [r.league, r.home_team, r.away_team, new Date(r.start_at).toISOString().slice(0, 10)].join("|");
+
 export function footballDifferences(rows: FootballOffer[], now: number): Difference[] {
   const games = new Map<string, FootballOffer[]>();
   for (const r of rows) {
     if (Date.parse(r.start_at) <= now) continue;
-    const key = [r.league, r.home_team, r.away_team, new Date(r.start_at).toISOString().slice(0, 10)].join("|");
+    const key = footballGame(r);
     games.set(key, [...(games.get(key) ?? []), r]);
   }
   return [...games.values()].flatMap((g) => {

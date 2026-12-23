@@ -16,6 +16,7 @@ import { readJournal } from "../shared/batch-journal";
 import { readGrafana } from "./grafana";
 import { buildStatus, readLocalDatabase } from "./system-status";
 import { readDifferences, refreshDifferences } from "../shared/value-differences";
+import { readFootballDrops, refreshFootballDrops } from "../shared/football-drops";
 import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
@@ -243,6 +244,9 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     let differences: Record<string, unknown>;
     try { differences = await refreshDifferences(sql, this.env.PUBLIC_SNAPSHOTS); console.log(JSON.stringify({ event: "value_differences", ...differences })); }
     catch (e) { differences = { error: e instanceof Error ? e.message : String(e) }; console.error(JSON.stringify({ event: "value_differences_failed", ...differences })); }
+    // Dropping odds: spadki w piłce. Osobno, żeby błąd nie zabrał Value Bets.
+    try { console.log(JSON.stringify({ event: "football_drops", ...await refreshFootballDrops(sql, this.env.PUBLIC_SNAPSHOTS) })); }
+    catch (e) { console.error(JSON.stringify({ event: "football_drops_failed", message: e instanceof Error ? e.message : String(e) })); }
     return { ...result, differences };
   }
 }
@@ -558,10 +562,13 @@ export default {
         }
         const snapshot = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Dropping Odds data is unavailable");
+        const football = await readFootballDrops(env.PUBLIC_SNAPSHOTS).catch(() => []);
+        const top = (e: { drops: Array<Record<string, any>> }) => Number(e.drops[0]?.best_drop?.drop_pct ?? 0);
+        const all = [...snapshot.events.map((e) => ({ ...e, sport: "tennis" })), ...football].sort((a, b) => top(b) - top(a));
         const limit = entitlement.dailyLimits.dropping_odds;
-        const events = limitDroppingOdds(snapshot.events, limit);
+        const events = limitDroppingOdds(all, limit);
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
-          total_count: snapshot.events.length, count: events.length, events });
+          total_count: all.length, count: events.length, events });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
