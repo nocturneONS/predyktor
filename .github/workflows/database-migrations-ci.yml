@@ -19,6 +19,8 @@ on:
       - "migrations/20261223_auto_settle_tips*.sql"
       - "migrations/20261223_football_odds*.sql"
       - "tests/test_football_odds_migration.py"
+      - "migrations/20261223_data_retention*.sql"
+      - "tests/test_data_retention_migration.py"
       - "tests/test_auto_settle_tips_migration.py"
       - "tests/test_owltips_phase1_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
@@ -41,6 +43,8 @@ on:
       - "migrations/20261223_auto_settle_tips*.sql"
       - "migrations/20261223_football_odds*.sql"
       - "tests/test_football_odds_migration.py"
+      - "migrations/20261223_data_retention*.sql"
+      - "tests/test_data_retention_migration.py"
       - "tests/test_auto_settle_tips_migration.py"
       - "tests/test_owltips_phase1_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
@@ -105,3 +109,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
         run: python tests/test_football_odds_migration.py
+      - name: Test data retention
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_data_retention_migration.py
