@@ -33,6 +33,13 @@ SIGNAL = """INSERT INTO public.football_signals (provider, provider_match_id, mo
 OPEN = """SELECT p.provider, p.provider_match_id, p.model, m.league, m.start_at, p.home_team, p.away_team
   FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id) WHERE p.hg IS NULL AND m.start_at < now() - interval '2 hours'"""
 
+# Mecze z opublikowanymi typami (sport_matches): nazwy ujednolicone jak w prognozach.
+TIPPED = """SELECT 'tip', id::text, 'tip', split_part(match_key, '|', 1), start_at, home_key, away_key FROM public.sport_matches WHERE sport = 'football' AND result IS NULL AND start_at < now() - interval '2 hours'"""
+MOVE_TIPPED = """UPDATE public.sport_matches s SET start_at = m.start_at, updated_at = now() FROM public.football_matches m
+  WHERE s.sport = 'football' AND s.result IS NULL AND s.start_at > now() AND m.provider = s.refs->0->>'provider' AND m.provider_match_id = s.refs->0->>'id' AND m.start_at <> s.start_at"""
+SETTLE_TIPPED = """UPDATE public.sport_matches SET result = jsonb_build_object('status', 'final', 'home', %(hg)s::int, 'away', %(ag)s::int, 'source', 'football'), result_at = now(), updated_at = now()
+  WHERE id = %(match_id)s::uuid AND result IS NULL"""
+
 
 def settle(archive: pd.DataFrame, waiting: list[tuple]) -> list[dict]:
     """Wynik z archiwum po lidze, drużynach i dacie (±1 dzień: strefa czasowa). Brak lub dwa pasujące mecze = czeka."""
@@ -79,14 +86,18 @@ def main():
     with psycopg.connect(dsn) as c:
         fixtures = c.execute(FIXTURES).fetchall()
         waiting = c.execute(OPEN).fetchall()
+        tipped = c.execute(TIPPED).fetchall()
         api = [dict(zip(("league", "date", "home", "away", "hg", "ag", "hs", "as", "hst", "ast"), r)) for r in c.execute(
             """SELECT league, match_date::text, home, away, hg, ag, hs, "as", hst, ast FROM public.football_results""").fetchall()]
     archive, unknown = merge(load(), api)   # bez otwartego połączenia: baza może w tym czasie spać
     games, members, strangers = group(fixtures, team_names(archive))
     result = predict(games, archive)
     saves, signals = rows_to_save(members, result)
-    done = settle(archive, waiting)
+    done, tips = settle(archive, waiting), settle(archive, tipped)
     with psycopg.connect(dsn) as c, c.cursor() as cur:
+        cur.execute(MOVE_TIPPED)
+        if tips:
+            cur.executemany(SETTLE_TIPPED, tips)
         if saves:
             cur.executemany(SAVE, saves)
         if signals:
@@ -94,7 +105,7 @@ def main():
         if done:
             cur.executemany("UPDATE public.football_predictions SET hg = %(hg)s, ag = %(ag)s, settled_at = now() WHERE provider = %(provider)s AND provider_match_id = %(match_id)s AND model = %(model)s AND hg IS NULL", done)
     # Repozytorium jest publiczne: w logach liczby i nazwy do słownika, bez prognoz.
-    print(f"model {VERSION}: oferty {len(fixtures)}, mecze {len(games)}, prognozy {len(result['predictions'])}, sygnały {len(signals)}, rozliczone {len(done)} z {len(waiting)}")
+    print(f"model {VERSION}: oferty {len(fixtures)}, mecze {len(games)}, prognozy {len(result['predictions'])}, sygnały {len(signals)}, rozliczone {len(done)} z {len(waiting)}, mecze z typami {len(tips)} z {len(tipped)}")
     for s in result["skipped"]:
         print(f"::warning::pominięty {s['league']} {s['home']} - {s['away']}: {s['reason']} {', '.join(s['missing'])}")
     for provider, lg, h, a, who in strangers:

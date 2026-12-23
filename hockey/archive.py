@@ -1,7 +1,7 @@
 """Archiwum NHL: mecze i bramkarze z MoneyPuck.com (za zgodą MoneyPuck udzieloną właścicielowi), kursy z Hugging Face (CC BY 4.0, minmaxxxer).
 winners-2013-2025.csv.gz: zwycięzcy, także po karnych, z Kaggle jonathanncoletti/nhl-historical-game-data (CC0); zapisane raz.
 
-python -m hockey.archive <folder z pobranymi plikami> <folder wyjściowy>
+python -m hockey.archive <folder z pobranymi plikami> <folder wyjściowy> [rok rozpoczęcia pierwszego sezonu]
 """
 from __future__ import annotations
 
@@ -24,22 +24,24 @@ def write(d: pd.DataFrame, out: Path, name: str) -> None:
         print(path.name, len(g), "mecze", g["gameId"].nunique(), g["gameDate"].min(), g["gameDate"].max(), path.stat().st_size)
 
 
-def main(src: Path, out: Path) -> None:
+def main(src: Path, out: Path, first: int = FIRST) -> None:
     out.mkdir(parents=True, exist_ok=True)
     head = pd.read_csv(src / "all_teams.csv", nrows=1).columns
     cols = [c for c in KEYS + [s + side for s in STATS for side in ("For", "Against")] if c in head]
     print("brak kolumn", sorted(set(KEYS + [s + side for s in STATS for side in ("For", "Against")]) - set(cols)))
-    t = pd.concat([c[(c["season"] >= FIRST) & c["situation"].isin(["all", "5on5", "5on4", "4on5"])] for c in pd.read_csv(src / "all_teams.csv", usecols=cols, chunksize=200_000)])
+    t = pd.concat([c[(c["season"] >= first) & c["situation"].isin(["all", "5on5", "5on4", "4on5"])] for c in pd.read_csv(src / "all_teams.csv", usecols=cols, chunksize=200_000)])
     write(t.drop_duplicates(["gameId", "team", "situation"]), out, "team-games")
     frames = []
     for f in sorted((src / "goalies").rglob("*.csv")):
-        d = pd.read_csv(f, low_memory=False); d = d[(d["season"] >= FIRST) & (d["situation"] == "all")]
+        d = pd.read_csv(f, low_memory=False); d = d[(d["season"] >= first) & (d["situation"] == "all")]
         frames.append(d[[c for c in GOALIE if c in d]])
     g = pd.concat(frames)
     write(g.drop_duplicates(["gameId", "playerId"]), out, "goalie-games")
     for name in ("nhl_2025_26_closing_odds", "nhl_2026_27_odds"):
+        if not (src / f"{name}.csv").exists():
+            continue
         d = pd.read_csv(src / f"{name}.csv"); d.to_csv(out / f"{name}.csv.gz", index=False, compression=GZ); print(name, len(d), d["date_et"].min(), d["date_et"].max())
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    main(Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else FIRST)
