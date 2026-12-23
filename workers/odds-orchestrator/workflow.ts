@@ -11,6 +11,7 @@ interface Env {
   SUPERBET_WORKER_URL: string;
   SUPERBET_ENABLED?: string;
   FOOTBALL_PROVIDERS?: string;
+  NBA_PROVIDERS?: string;
   BETFAN_SYNC_TOKEN: string;
   EFORTUNA_SYNC_TOKEN: string;
   LVBET_SYNC_TOKEN: string;
@@ -215,6 +216,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     }
     const results: ProviderSummary[] = [];
     let football: FootballSummary | null = null;
+    let nba: FootballSummary | null = null;
 
     if (event.payload?.provider === "betclic") {
       // Read the source catalogue in resumable 50-page windows, then sync bounded event batches.
@@ -604,6 +606,9 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       superbet: [this.env.SUPERBET_WORKER_URL, this.env.SUPERBET_SYNC_TOKEN], betfan: [this.env.BETFAN_WORKER_URL, this.env.BETFAN_SYNC_TOKEN], betclic: [this.env.BETCLIC_WORKER_URL, this.env.BETCLIC_SYNC_TOKEN],
     }[provider];
     if ((this.env.FOOTBALL_PROVIDERS ?? "").split(",").includes(provider) && source[1]) football = await collectFootball(step, provider, source[0]!, source[1], { read: readJson, write: writeJson });
+    // Gdy serwis odmówił już przy piłce, nie dokładamy mu zapytań o NBA.
+    const refused = football?.errors.some((e) => /\b(403|429)\b/.test(e));
+    if ((this.env.NBA_PROVIDERS ?? "").split(",").includes(provider) && source[1] && !refused) nba = await collectFootball(step, provider, source[0]!, source[1], { read: readJson, write: writeJson }, "nba");
 
     for (const item of results) {
       const diagnostics = item.diagnostics ?? {};
@@ -620,6 +625,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       started_at: event.timestamp.toISOString(),
       providers: results,
       football,
+      nba,
       providers_succeeded: results.filter((item) => item.errors.length === 0 && !item.skipped).length,
       providers_failed: results.filter((item) => item.errors.length > 0).length,
       providers_skipped: results.filter((item) => Boolean(item.skipped)).length,

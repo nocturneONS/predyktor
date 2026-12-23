@@ -1,29 +1,35 @@
+// STS: NBA z tej samej ramki indeksu (sport 2) i tych samych gniazd co piłka.
 import type { RawMatch } from "../shared/football";
+import { isNba } from "../shared/nba";
 import type { NbaAdapter } from "../shared/nba-routes";
-import { norm } from "../shared/football";
 import { detailMarkets } from "./football";
+
 type Row = Record<string, any>;
+const SPORT = "2";
 const obj = (v: unknown): Row => v && typeof v === "object" && !Array.isArray(v) ? v as Row : {};
 const text = (v: any): string => typeof v === "string" ? v.trim() : String(v?.n ?? v?.name ?? v?.t ?? "").trim();
-export function stsNba(capture: (subscription: unknown, idleMs?: number) => Promise<{ frames: Row[] }>): NbaAdapter {
-  return { provider: "sts", role: "predyktor_sts_ingest",
-    async discover() {
-      const matches: RawMatch[] = []; const seen: string[] = [];
-      for (const frame of (await capture({ t: 1, u: [{ s: "i_pl", n: 0 }] }, 1200)).frames) for (const [sid, s] of Object.entries(obj(obj(frame.B).S))) {
-        seen.push("S" + sid + "=" + text(s) + " " + Object.keys(obj(s)).join(","));
-        for (const c of Object.values(obj(obj(s).C))) for (const t of Object.values(obj(obj(c).T))) {
-          if (!/nba/.test(norm(text(t)))) continue;
-          seen.push(sid + " / " + text(c) + " / " + text(t));
-          for (const [id, e] of Object.entries(obj((t as Row).FX)) as Array<[string, Row]>) matches.push({ id, country: text(c), tournament: text(t), start: obj(e.pr).t ?? e.t, home: text(e.H ?? e.home), away: text(e.A ?? e.away) });
-        }
-      }
-      return { matches, seen };
-    },
-    async markets(list) { const { frames } = await capture({ t: 1, u: list.map((m) => ({ s: "f_" + m.id + "_pl", n: 0 })) }, 1500); 
-      const sample = frames.flatMap((f) => Object.values(obj(obj(f.B).S)).flatMap((s: any) => Object.entries(obj(s.m)).slice(0, 80).map(([k, v]) => k + "=" + text(v))));
-      return new Map(list.map((m) => { const r = detailMarketsAny(frames, m.id); return [m.id, [...r, { name: "DEFS " + sample.join(" ; ").slice(0, 5000), outcomes: [] }]] as const; })); } };
+const sport = (frame: Row): Row => obj(obj(obj(frame.B).S)[SPORT]);
+
+export function indexNba(frames: Row[]) {
+  const matches: RawMatch[] = []; const seen: string[] = [];
+  for (const frame of frames) for (const c of Object.values(obj(sport(frame).C))) for (const t of Object.values(obj(obj(c).T))) {
+    if (/nba/i.test(text(t))) seen.push(text(c) + ": " + text(t));
+    if (!isNba(text(t))) continue;
+    for (const [id, e] of Object.entries(obj((t as Row).FX)) as Array<[string, Row]>) if (/^f\d{5,}$/.test(id)) matches.push({ id, country: text(c), tournament: text(t), start: obj(e.pr).t ?? e.t, home: text(e.H ?? e.home), away: text(e.A ?? e.away) });
+  }
+  return { matches, seen };
 }
-function detailMarketsAny(frames: Row[], id: string) {
-  // detailMarkets czyta definicje sportu 1; dla innych sportów podstawiamy właściwe.
-  return detailMarkets(frames.map((f) => ({ ...f, B: { S: { "1": { m: Object.assign({}, ...Object.values(obj(obj(f.B).S)).map((s: any) => obj(s?.m))) } } } })), id);
+/** Nazwy rynków koszykówki leżą pod sportem 2; "Zwycięzca meczu" ma numery 4 = gospodarz, 5 = gość. */
+export const nbaMarkets = (frames: Row[], id: string) => detailMarkets(frames.map((f) => ({ ...f, B: { S: { "1": { m: sport(f).m } } } })), id)
+  .map((m) => m.name !== "Zwycięzca meczu" ? m : { ...m, outcomes: m.outcomes.map((o) => ({ ...o, labels: [({ "4": "1", "5": "2" } as Row)[String(o.labels[0])] ?? "?"] })) });
+
+export function stsNba(capture: (subscription: unknown, idleMs?: number) => Promise<{ frames: Row[] }>): NbaAdapter {
+  return {
+    provider: "sts", role: "predyktor_sts_ingest",
+    discover: async () => indexNba((await capture({ t: 1, u: [{ s: "i_pl", n: 0 }] }, 1200)).frames),
+    async markets(matches) {
+      const { frames } = await capture({ t: 1, u: matches.map((m) => ({ s: "f_" + m.id + "_pl", n: 0 })) }, 1500);
+      return new Map(matches.map((m) => { const list = nbaMarkets(frames, m.id); return [m.id, list.length ? list : new Error("no_market_frame")] as const; }));
+    },
+  };
 }

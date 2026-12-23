@@ -330,7 +330,7 @@ export default {
     const url = new URL(request.url);
     const football = await footballRoutes(request, url, env, lvbetFootball(providerJson));
     if (football) return football;
-    const nba = await nbaRoutes(request, url, lvbetNba(providerJson));
+    const nba = await nbaRoutes(request, url, env, lvbetNba(providerJson));
     if (nba) return nba;
     try {
       if (url.pathname === "/health") {

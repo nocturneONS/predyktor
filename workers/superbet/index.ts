@@ -305,7 +305,7 @@ export default {
     const url = new URL(request.url);
     const football = await footballRoutes(request, url, env, superbetFootball((path, stage) => providerJson(env, path, stage)));
     if (football) return football;
-    const nba = await nbaRoutes(request, url, superbetNba((path, stage) => providerJson(env, path, stage)));
+    const nba = await nbaRoutes(request, url, env, superbetNba((path, stage) => providerJson(env, path, stage)));
     if (nba) return nba;
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {

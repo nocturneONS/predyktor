@@ -376,7 +376,7 @@ export default {
     const url = new URL(request.url);
     const football = await footballRoutes(request, url, env, efortunaFootball((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
     if (football) return football;
-    const nba = await nbaRoutes(request, url, efortunaNba((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
+    const nba = await nbaRoutes(request, url, env, efortunaNba((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
     if (nba) return nba;
     try {
       if (url.pathname === "/health") {

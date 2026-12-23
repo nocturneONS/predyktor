@@ -59,13 +59,13 @@ export function buildStatus(journal: BatchEntry[], local: Local, grafana: Grafan
   const fromBatch = (state: State, headline: string): { state: State; headline: string } => !b ? { state: "unknown", headline: "Pierwszy zapis po najbliższej partii" } : late ? { state: "error", headline: lateText } : { state, headline };
 
   for (const [id, label] of PROVIDERS) {
-    const p = b?.providers[id], f = p?.football, plays = footballProviders.includes(id);
-    const base = !p ? fromBatch("error", "Nie ruszył w ostatniej partii") : !p.ok ? fromBatch("error", "Błąd w ostatniej partii") : f?.errors ? fromBatch("warn", "Piłka niepełna") : fromBatch("ok", "Kursy pobrane");
-    const technical = p?.error ?? f?.error ?? null;
+    const p = b?.providers[id], f = p?.football, n = p?.nba, plays = footballProviders.includes(id);
+    const base = !p ? fromBatch("error", "Nie ruszył w ostatniej partii") : !p.ok ? fromBatch("error", "Błąd w ostatniej partii") : f?.errors ? fromBatch("warn", "Piłka niepełna") : n?.errors ? fromBatch("warn", "NBA niepełna") : fromBatch("ok", "Kursy pobrane");
+    const technical = p?.error ?? f?.error ?? n?.error ?? null;
     add({ id, row: "sources", label, ...base, last_at: b?.finished_at ?? null, next_at: iso(next), seconds: p?.seconds ?? null, error: base.state === "ok" ? null : plainError(technical), technical,
-      effect: base.state === "error" ? "Nowe kursy nie trafiają na stronę. Widać ostatnie poprawne." : base.state === "warn" ? "Część kursów piłkarskich tego bukmachera może być nieaktualna." : null,
-      details: [["Tenis, mecze", p?.matches == null ? "—" : String(p.matches)], ["Piłka", !plays ? "wyłączona" : f ? `${f.discovered} meczów, ${f.prices} kursów, błędy: ${f.errors}` : "—"]],
-      history: fill(daily(journal, now, (x) => (!x.providers[id] ? null : x.providers[id].ok && x.providers[id].football?.errors ? "warn" : x.providers[id].ok)), grafana.providers[id]?.map(share)), source: "dziennik partii i Grafana", grafana: dash });
+      effect: base.state === "error" ? "Nowe kursy nie trafiają na stronę. Widać ostatnie poprawne." : base.state === "warn" ? "Część kursów piłkarskich lub NBA tego bukmachera może być nieaktualna." : null,
+      details: [["Tenis, mecze", p?.matches == null ? "—" : String(p.matches)], ["Piłka", !plays ? "wyłączona" : f ? `${f.discovered} meczów, ${f.prices} kursów, błędy: ${f.errors}` : "—"], ["NBA", n ? `${n.discovered} meczów, ${n.prices} kursów, błędy: ${n.errors}` : "—"]],
+      history: fill(daily(journal, now, (x) => (!x.providers[id] ? null : x.providers[id].ok && (x.providers[id].football?.errors || x.providers[id].nba?.errors) ? "warn" : x.providers[id].ok)), grafana.providers[id]?.map(share)), source: "dziennik partii i Grafana", grafana: dash });
   }
   const news = b?.news;
   add({ id: "news", row: "sources", label: "Newsy", ...(news ? fromBatch(news.ok ? "ok" : news.feeds ? "warn" : "error", news.ok ? "Źródła pobrane" : news.feeds ? "Część źródeł nie odpowiada" : "Żadne źródło nie odpowiada") : { state: "unknown" as State, headline: "Brak danych z ostatniej partii" }),
