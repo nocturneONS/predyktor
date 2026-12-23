@@ -15,6 +15,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
+import { footballSummary, type FootballRow } from "./football-admin";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
@@ -1247,6 +1248,19 @@ export default {
       }
 
       // Śledzenie skuteczności Value Bets (22.12.2026): sygnały z D1 bota, wyniki meczów z Neon. Tylko admin.
+      // Piłka (tryb próbny): prognozy modelu, sygnały kursowe i skuteczność z ostatnich 90 dni.
+      if (url.pathname === "/admin/football" && request.method === "GET") {
+        const rows = await sql`
+          SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.model, p.predicted_at,
+            p.p_home, p.p_away, p.p_over25, p.p_under25, p.p_btts_yes, p.p_btts_no, p.hg, p.ag,
+            (SELECT json_object_agg(o.pick, json_build_object('price', o.price::float8, 'open', o.open_price::float8, 'active', o.active)) FROM public.football_odds o
+              WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.pick <> 'draw') AS odds,
+            (SELECT json_agg(json_build_object('type', s.type, 'pick', s.pick, 'price', s.price::float8, 'detail', s.detail, 'first_seen', s.first_seen)) FROM public.football_signals s
+              WHERE s.provider = p.provider AND s.provider_match_id = p.provider_match_id AND s.model = p.model) AS signals
+          FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
+          WHERE m.start_at > now() - interval '90 days' ORDER BY m.start_at`;
+        return json(request, env, footballSummary(rows as unknown as FootballRow[], Date.now()));
+      }
       if (url.pathname === "/admin/value-tracking" && request.method === "GET") {
         if (!env.ALERTS?.valueTrackRows) return errorResponse(request, env, 503, "tracking_not_configured", "Value tracking is unavailable");
         const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 30, 1), 365);
