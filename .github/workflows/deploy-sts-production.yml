@@ -87,5 +87,5 @@ jobs:
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
         continue-on-error: true
         run: |
-          curl -sS -m 120 "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev/football/probe" -o /tmp/probe.json
+          for i in $(seq 1 15); do curl -sS -m 120 "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev/football/probe" -o /tmp/probe.json; grep -q '"not_found"' /tmp/probe.json || break; sleep 6; done
           jq . /tmp/probe.json || head -c 2000 /tmp/probe.json
