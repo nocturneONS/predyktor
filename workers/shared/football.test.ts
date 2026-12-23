@@ -94,7 +94,7 @@ describe("adaptery", () => {
   });
   it("Betclic: kraj z numeru rozgrywek tylko dla znanych lig", () => {
     const code = (competitionId: string, competitionName: string) => leagueCode("", competition({ competitionId, competitionName }));
-    expect([code("3", "Premier League"), code("7", "LaLiga"), code("28", "Anglia Championship"), code("5", "Niemcy Bundesliga"), code("99", "Premier League"), code("21237", "Uganda Premier League")]).toEqual(["E0", "SP1", "E1", "D1", null, null]);
+    expect([code("3", "Premier League"), code("7", "LaLiga"), code("28", "Anglia Championship"), code("5", "Niemcy Bundesliga"), code("99", "Premier League"), code("21237", "Uganda Premier League"), code("32", "Liga Betclic"), code("99", "Liga Betclic")]).toEqual(["E0", "SP1", "E1", "D1", null, null, "P1", null]);
   });
   it("odmowa źródła przerywa, inny błąd dotyczy jednego meczu", async () => {
     const list = ["1", "2", "3"].map((id) => ({ id, league: "E0", tournament: "x", start: "", home: "a", away: "b" })); let n = 0;
