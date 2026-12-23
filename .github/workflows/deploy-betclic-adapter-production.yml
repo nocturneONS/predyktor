@@ -71,10 +71,12 @@ jobs:
           curl -sS -m 200 "https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev/football/preview" -o /tmp/football-preview.json
           jq . /tmp/football-preview.json || head -c 2000 /tmp/football-preview.json
           jq -e '.sport == "football" and .matches > 0 and (.sample | length) > 0' /tmp/football-preview.json
-      - name: NBA offer preview (read-only)
+      - name: NBA NHL offer preview (read-only)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
         continue-on-error: true
         run: |
           sleep 5
           curl -sS -m 200 "https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev/nba/preview" -o /tmp/nba-preview.json
           jq . /tmp/nba-preview.json || head -c 2000 /tmp/nba-preview.json
+          curl -sS -m 200 "https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev/nhl/preview" -o /tmp/nhl-preview.json
+          jq . /tmp/nhl-preview.json || head -c 2000 /tmp/nhl-preview.json

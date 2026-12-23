@@ -2,29 +2,34 @@
 // Czego nie rozpoznamy jednoznacznie, tego nie zapisujemy. Wszystkie rynki liczą się razem z dogrywką.
 import { norm, type RawMarket, type RawMatch } from "./football";
 
-const TEAMS: Record<string, string> = {
+export type League = "nba" | "nhl";
+const TEAMS: Record<League, Record<string, string>> = { nba: {
   ATL: "hawks", BOS: "celtics", BKN: "nets", CHA: "hornets", CHI: "bulls", CLE: "cavaliers|cavs", DAL: "mavericks|mavs", DEN: "nuggets", DET: "pistons", GSW: "warriors",
   HOU: "rockets", IND: "pacers", LAC: "clippers", LAL: "lakers", MEM: "grizzlies", MIA: "heat", MIL: "bucks", MIN: "timberwolves|wolves", NOP: "pelicans", NYK: "knicks",
-  OKC: "thunder", ORL: "magic", PHI: "76ers|sixers", PHX: "suns", POR: "blazers", SAC: "kings", SAS: "spurs", TOR: "raptors", UTA: "jazz", WAS: "wizards" };
-export const NBA_CODES = new Set(Object.keys(TEAMS));
+  OKC: "thunder", ORL: "magic", PHI: "76ers|sixers", PHX: "suns", POR: "blazers", SAC: "kings", SAS: "spurs", TOR: "raptors", UTA: "jazz", WAS: "wizards" }, nhl: {
+  ANA: "ducks", BOS: "bruins", BUF: "sabres", CAR: "hurricanes", CBJ: "blue jackets", CGY: "flames", CHI: "blackhawks", COL: "avalanche", DAL: "stars", DET: "red wings", EDM: "oilers",
+  FLA: "panthers", LAK: "kings", MIN: "wild", MTL: "canadiens", NJD: "devils", NSH: "predators", NYI: "islanders", NYR: "rangers", OTT: "senators", PHI: "flyers", PIT: "penguins",
+  SEA: "kraken", SJS: "sharks", STL: "blues", TBL: "lightning", TOR: "maple leafs", UTA: "mammoth|hockey club", VAN: "canucks", VGK: "golden knights|knights", WPG: "jets", WSH: "capitals" } };
+export const CODES = { nba: new Set(Object.keys(TEAMS.nba)), nhl: new Set(Object.keys(TEAMS.nhl)) };
 export const NBA_BATCH = 5;
-export const NBA_HORIZON_MS = 3 * 86400e3;
+/** NBA co dzień, NHL z zapasem na dni bez meczów. */
+export const HORIZON: Record<League, number> = { nba: 3 * 86400e3, nhl: 5 * 86400e3 };
 export type NbaPick = "home" | "away" | "hcp_home" | "hcp_away" | "over" | "under";
 export type NbaPrice = { pick: NbaPick; line: number | null; price: number };
 export type NbaMatch = { id: string; start: string; home: string; away: string; home_code: string; away_code: string };
 
-export function teamCode(name: unknown): string | null {
-  const n = norm(name); const hits = Object.entries(TEAMS).filter(([, r]) => new RegExp("(^| )(" + r + ")$").test(n));
+export function teamCode(name: unknown, league: League = "nba"): string | null {
+  const n = norm(name); const hits = Object.entries(TEAMS[league]).filter(([, r]) => new RegExp("(^| )(" + r + ")$").test(n));
   return hits.length === 1 ? hits[0]![0] : null;
 }
 /** Dokładnie liga NBA: bez e-sportu (eNBA, Esports Battle NBA), Meczu Gwiazd i zakładów długoterminowych. */
-export const isNba = (name: unknown) => /^(usa |koszykowka )?nba( usa| cup)?$/.test(norm(String(name ?? "").replace(/\(ogl[^)]*\)/i, "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, "")));
+export const isLeague = (name: unknown, league: League) => (league === "nba" ? /^(usa |koszykowka )?nba( usa| cup)?$/ : /^(usa |hokej )?nhl( usa)?$/).test(norm(String(name ?? "").replace(/\(ogl[^)]*\)/i, "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, "")));
 
-export function nbaMatch(raw: RawMatch, now: number, horizonMs = NBA_HORIZON_MS): NbaMatch | null {
+export function nbaMatch(raw: RawMatch, now: number, league: League = "nba", horizonMs = HORIZON[league]): NbaMatch | null {
   const text = String(raw.start ?? "").trim();
   const start = raw.start instanceof Date ? raw.start.getTime() : /^\d{10,13}$/.test(text) ? Number(text) * (text.length === 10 ? 1000 : 1) : Date.parse(/(Z|[+-]\d\d:?\d\d)$/i.test(text) ? text : text.replace(" ", "T") + "Z");
-  const h = teamCode(raw.home), a = teamCode(raw.away);
-  if (!isNba(raw.tournament) || !raw.id || !h || !a || h === a || !(start > now && start <= now + horizonMs)) return null;
+  const h = teamCode(raw.home, league), a = teamCode(raw.away, league);
+  if (!isLeague(raw.tournament, league) || !raw.id || !h || !a || h === a || !(start > now && start <= now + horizonMs)) return null;
   return { id: String(raw.id), start: new Date(start).toISOString(), home: String(raw.home).trim(), away: String(raw.away).trim(), home_code: h, away_code: a };
 }
 
@@ -37,8 +42,8 @@ const KINDS: Array<["winner" | "handicap" | "total", RegExp]> = [
 export const nbaKind = (name: string) => KINDS.find((k) => k[1].test(norm(name.replace(/\s[+-]?\d+(?:[.,]\d+)?(?=\s|$)/, ""))))?.[0] ?? null;
 const SIGNED = /[+-]?\d+(?:[.,]\d+)?/;
 /** Liczba na końcu nazwy wyniku: "Miami Heat (6.5)", "1 (-2.5)", "Atlanta Hawks -13,5", "+214.5". */
-const tail = (s: string): number | null => { const m = new RegExp("(?:^|[\\s(])(" + SIGNED.source + ")\\s*\\)?\\s*$").exec(s); return m ? Number(m[1]!.replace(",", ".")) : null; };
-const head = (s: string) => s.replace(new RegExp("[\\s(]*" + SIGNED.source + "\\s*\\)?\\s*$"), "").trim();
+export const tail = (s: string): number | null => { const m = new RegExp("(?:^|[\\s(])(" + SIGNED.source + ")\\s*\\)?\\s*$").exec(s); return m ? Number(m[1]!.replace(",", ".")) : null; };
+export const head = (s: string) => s.replace(new RegExp("[\\s(]*" + SIGNED.source + "\\s*\\)?\\s*$"), "").trim();
 
 /** Zwycięzca oraz jedna główna linia handicapu i sumy: ta, przy której oba kursy są najbliżej siebie. */
 export function readNba(markets: RawMarket[], match: Pick<NbaMatch, "home_code" | "away_code">): { prices: NbaPrice[]; hints: string[] } {
@@ -78,11 +83,11 @@ export function readNba(markets: RawMarket[], match: Pick<NbaMatch, "home_code" 
   return { prices, hints };
 }
 
-export function validNbaRefs(value: unknown): NbaMatch[] {
+export function validNbaRefs(value: unknown, league: League = "nba"): NbaMatch[] {
   if (!Array.isArray(value) || !value.length || value.length > NBA_BATCH) throw new Error("matches must contain 1 to " + NBA_BATCH + " references");
   return value.map((m, i) => {
     const text = (k: string) => typeof m?.[k] === "string" && m[k].trim().length > 0 && m[k].length <= 120;
-    if (!["id", "home", "away"].every(text) || !/^[\w:.-]+$/.test(m.id) || !NBA_CODES.has(m.home_code) || !NBA_CODES.has(m.away_code) || m.home_code === m.away_code || !(Date.parse(m.start) > 0)) throw new Error("invalid_match_reference at index " + i);
+    if (!["id", "home", "away"].every(text) || !/^[\w:.-]+$/.test(m.id) || !CODES[league].has(m.home_code) || !CODES[league].has(m.away_code) || m.home_code === m.away_code || !(Date.parse(m.start) > 0)) throw new Error("invalid_match_reference at index " + i);
     return { id: m.id, start: m.start, home: m.home, away: m.away, home_code: m.home_code, away_code: m.away_code };
   });
 }
