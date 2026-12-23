@@ -18,6 +18,7 @@ describe("CS2: rozpoznanie", () => {
     const now = Date.now(), raw = { id: "7", country: "E-sport", tournament: "Counter-Strike: BLAST", start: new Date(now + 3600e3).toISOString(), home: "Vitality (CS2)", away: "Spirit" };
     expect(cs2Match(raw, now)).toMatchObject({ home: "Vitality", away: "Spirit" });
     expect(cs2Match({ ...raw, tournament: "Dota 2: BLAST" }, now)).toBeNull();
+    expect(cs2Match({ ...raw, tournament: "Counter-Strike / Winners series 1x1" }, now)).toBeNull();
     expect(cs2Match({ ...raw, start: new Date(now - 1).toISOString() }, now)).toBeNull();
     expect(() => validCs2Refs([{ id: "a b", home: "x", away: "y", tournament: "t", start: raw.start }])).toThrow();
   });
@@ -49,5 +50,6 @@ describe("CS2: ten sam mecz u bukmachera i w PandaScore", () => {
 });
 it("BETFAN i LVBet: najwyższa gałąź z nazwą gry", () => {
   expect(csNodes({ data: { categories: [{ categoryName: "E-sport", categoryId: 1, children: [{ categoryName: "Counter-Strike 2", categoryId: 2, children: [{ categoryName: "CS2 BLAST", categoryId: 3 }] }, { categoryName: "Dota 2", categoryId: 4 }] }] } })).toEqual([{ id: 2, name: "Counter-Strike 2" }]);
+  expect(csNodes({ data: { categories: [{ categoryName: "Counter-Strike", categoryId: 70, level: 1, children: [{ categoryName: "BLAST", categoryId: 71, level: 2 }, { categoryName: "PGL", categoryId: 72, level: 2 }] }] } }).map((n) => n.id)).toEqual([71, 72]);
   expect(csGroups([{ sports_group_id: 1, name: "E-sport" }, { sports_group_id: 2, parent_id: 1, name: "CS2" }, { sports_group_id: 3, parent_id: 2, name: "CS2 PGL" }]).ids).toEqual(["2"]);
 });

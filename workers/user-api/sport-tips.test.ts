@@ -46,10 +46,25 @@ describe("oferta do typów", () => {
   });
 });
 
+describe("CS2: kursy bukmacherów przy meczu z PandaScore", () => {
+  const row = { id: "5", league: "BLAST", tournament: "Playoffs", home: "Vitality", away: "Spirit", home_id: "1", away_id: "2", start_at: at, best_of: 3 };
+  const book = (provider: string, home: string, away: string, prices: ReturnType<typeof p>[]) => ({ provider, home, away, start_at: at, prices });
+  it("łączy po nazwach, odwraca zamienione strony i pomija obce mecze", () => {
+    const [o] = buildCs2Offers([row], [book("sts", "Team Vitality", "Team Spirit", [p("sts", "home", 1.6, 0), p("sts", "away", 2.3, 0), p("sts", "over", 1.9, 2.5)]),
+      book("lvbet", "Spirit", "Vitality", [p("lvbet", "home", 2.4, 0), p("lvbet", "away", 1.55, 0), p("lvbet", "hcp_away", 2.7, -1.5)]), book("betfan", "FaZe", "MOUZ", [p("betfan", "home", 9, 0)])]);
+    const best = (k: string, l: number | null, s: string) => o!.markets.find((m) => m.market_key === k && m.line === l)!.selections.find((x) => x.selection_key === s)!;
+    expect(best("CS2_WINNER", null, "home").best).toEqual({ provider: "sts", odds: 1.6 });
+    expect(best("CS2_WINNER", null, "away").best).toEqual({ provider: "lvbet", odds: 2.4 });
+    expect(best("CS2_TOTAL_MAPS", 2.5, "over").books).toHaveLength(1);
+    expect(best("CS2_HANDICAP_MAPS", -1.5, "home").best).toEqual({ provider: "lvbet", odds: 2.7 });
+    expect(best("CS2_HANDICAP_MAPS", 1.5, "home").best).toBeNull();
+  });
+});
+
 describe("dodanie typu", () => {
   const run = async (body: Record<string, unknown>, rows: unknown[]) => {
     const queries: Array<{ text: string; values: unknown[] }> = [];
-    const sql = async (s: TemplateStringsArray, ...values: unknown[]) => { const text = s.join("?"); queries.push({ text, values }); return text.includes("INSERT INTO") ? [{ id: "x", status: "published" }] : rows; };
+    const sql = async (s: TemplateStringsArray, ...values: unknown[]) => { const text = s.join("?"); queries.push({ text, values }); return text.includes("INSERT INTO") ? [{ id: "x", status: "published" }] : text.includes("cs2_book_matches") ? [] : rows; };
     const r = (await handleSportTips(new Request("https://a/admin/tips/sport", { method: "POST" }), new URL("https://a/admin/tips/sport"), sql as any, {
       json: (b, status = 200) => new Response(JSON.stringify(b), { status }), error: (status, code) => new Response(JSON.stringify({ error: code }), { status }), readJson: async () => body, userId: "u" }))!;
     return { status: r.status, body: await r.json() as any, insert: queries.find((q) => q.text.includes("INSERT INTO")) };
@@ -71,7 +86,7 @@ describe("dodanie typu", () => {
     expect((await run({ ...tip, selection_key: "draw" }, rows)).status).toBe(409);
     expect((await run({ ...tip, sport: "darts" }, rows)).status).toBe(400);
   });
-  it("CS2 wymaga kursu i bukmachera od admina", async () => {
+  it("CS2 bez kursu w bazie wymaga kursu i bukmachera od admina", async () => {
     const cs = [{ id: "5", league: "BLAST", tournament: "", home: "Vitality", away: "Spirit", home_id: "1", away_id: "2", start_at: at, best_of: 3 }];
     const t = { ...tip, sport: "cs2", match_key: "5", market_key: "CS2_WINNER" };
     expect((await run(t, cs)).status).toBe(400);
