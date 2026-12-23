@@ -32,7 +32,7 @@ describe("Stan systemu", () => {
     const s = run([e]); expect(s.by.betfan).toMatchObject({ state: "error", error: "Serwis ogranicza liczbę zapytań. Zwykle mija samo.", technical: "BETFAN HTTP 429 error-1015" }); expect(s.by.betfan.effect).toBeTruthy();
     expect(s.by.value).toMatchObject({ state: "warn", affected_by: ["BETFAN"] }); expect(s.by.site.affected_by).toEqual([]);
   });
-  it("błąd samej piłki to ostrzeżenie", () => { const e = entry(); e.providers.sts.football = { discovered: 59, prices: 0, errors: 3, error: "timeout" }; expect(run([e]).by.sts).toMatchObject({ state: "warn", error: "Brak odpowiedzi na czas." }); });
+  it("błąd samej piłki to ostrzeżenie", () => { const e = entry(); e.providers.sts.football = { discovered: 59, prices: 0, errors: 3, error: "timeout" }; const n = run([e]).by.sts; expect(n).toMatchObject({ state: "warn", error: "Brak odpowiedzi na czas." }); expect(n.history[6]).toBe("warn"); });
   it("spóźniona partia: czerwony po 40 minutach, wcześniej „w trakcie”", () => {
     const old = entry({ finished_at: "2026-12-23T10:30:00Z" }); expect(run([old]).batch).toMatchObject({ running: true, late: false }); expect(run([old]).by.sts.state).toBe("ok");
     const late = run([old], local(), g, T("2026-12-23T13:10:00Z")); expect(late.batch.late).toBe(true); expect(late.by.sts).toMatchObject({ state: "error", headline: "Partia z 13:23 nie zakończyła się na czas" });
