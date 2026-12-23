@@ -37,8 +37,8 @@ export async function nbaRoutes(request: Request, url: URL, env: Env, a: NbaAdap
   try {
     if (url.pathname === "/nba/discover" && request.method === "GET") { const r = await discover(a); return json({ sport: "nba", ...r.stats, events: r.events }); }
     if (url.pathname === "/nba/preview" && request.method === "GET") {
-      const r = await discover(a); const p = await read(a, r.events.slice(0, 3)); const raw = (await a.markets(r.events.slice(0, 1))).get(r.events[0]?.id ?? "");
-      const handicaps = Array.isArray(raw) ? raw.filter((m) => nbaKind(m.name) === "handicap").map((m) => m.name + ": " + m.outcomes.map((o) => o.labels.filter(Boolean).join("/") + "@" + o.odds).join(" | ")) : [];
+      const r = await discover(a); const p = await read(a, r.events.slice(0, 3)); const second = r.events.slice(1, 2); const raw = (await a.markets(second)).get(second[0]?.id ?? "");
+      const handicaps = Array.isArray(raw) ? raw.filter((m) => /handicap|przewaga/i.test(m.name) && !/kw|po[lł]/i.test(m.name)).map((m) => m.name + ": " + m.outcomes.map((o) => o.labels.filter(Boolean).join("/") + "@" + o.odds).join(" | ")) : [];
       return json({ sport: "nba", ...r.stats, sample: p.reads.map((x) => `${x.match.home_code}-${x.match.away_code} ${x.match.start} ` + x.prices.map((q) => `${q.pick}${q.line != null ? "[" + q.line + "]" : ""}=${q.price}`).join(" ")), errors: p.errors, missing: p.missing, handicaps, seen: r.seen.slice(0, 40) });
     }
     if (url.pathname === "/nba/sync" && request.method === "POST") {
