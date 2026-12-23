@@ -188,7 +188,9 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
           e.tournament_name,
           e.competition_label,
           e.status AS event_status,
-          e.metadata AS event_metadata,
+          -- Metadane (ok. 900 B) tylko w pierwszym wierszu meczu: katalog czyta je raz, a powtarzane w każdym
+          -- kursie dawały ok. 60% transferu z Neon (limit planu Free: 5 GB na miesiąc).
+          CASE WHEN row_number() OVER (PARTITION BY e.id ORDER BY ep.provider, m.id, o.id) = 1 THEN e.metadata END AS event_metadata,
           ep.provider,
           COALESCE(m.approved_market_kind, m.market_kind) AS market_kind,
           m.market_kind AS source_market_kind,
