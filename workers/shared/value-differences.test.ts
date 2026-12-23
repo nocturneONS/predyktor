@@ -27,6 +27,12 @@ describe("rozbieżności model–bukmacher", () => {
     expect(tennisDifferences([t], NOW)[0]).toMatchObject({ selection: "player_b", model_pct: 65, market_pct: 45, diff_pp: 20, odds: 2.1, provider: "sts", books: 2 });
     expect(tennisDifferences([{ ...t, checks: [{ id: "prediction_fresh", ok: false }] }], NOW)).toEqual([]);
   });
+  it("różnica poniżej 5 pp nie jest pokazywana, w obie strony", async () => {
+    const m = (p_a: number) => tennisDifferences([{ ...t, model: { p_a }, market: { ...t.market, p_a: 0.55 } }], NOW).length;
+    expect([0.592, 0.508, 0.61, 0.49].map(m)).toEqual([0, 0, 1, 1]);
+    const item = { event_start: at, diff_pp: 4.9 }, file = JSON.stringify({ generated_at: new Date(NOW).toISOString(), min_diff_pp: 3, items: [item, { ...item, diff_pp: -4.9 }, { ...item, diff_pp: -5 }] });
+    expect((await readDifferences({ get: async () => ({ text: async () => file }) }, NOW)).items.map((i) => i.diff_pp)).toEqual([-5]);
+  });
   it("zapis i odczyt; stary plik nie jest pokazywany", async () => {
     const files = new Map<string, string>(); const bucket = { get: async (k: string) => files.has(k) ? { text: async () => files.get(k)! } : null, put: async (k: string, v: string) => { files.set(k, v); } };
     const sql = async (s: TemplateStringsArray) => s.join("").includes("max(predicted_at)") ? [{ football: at, tennis: null }] : s.join("").includes("football_predictions") ? [game("sts", { home: 2.2, draw: 3.5, away: 3.4 })] : [t];
