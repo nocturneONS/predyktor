@@ -11,7 +11,10 @@ export function betfanNba(get: (path: string, stage: string) => Promise<any>, to
       const seen = top.map((c) => [c.sportId, c.level, c.categoryId, c.categoryName].join(" ")); const found: Row[] = [];
       const walk = (c: Row, path: string) => { if (/\bNBA\b/i.test(String(c.categoryName))) { found.push(c); seen.push("NBA: " + path + " / " + c.categoryId + " " + c.categoryName); } for (const k of c.children ?? []) walk(k, path + "/" + c.categoryName); };
       top.forEach((c) => walk(c, "")); const matches: RawMatch[] = [];
-      for (const c of found.slice(0, 2)) { await pause(); for (const e of tools.events(await get(`/api/v1/market/categories/${c.categoryId}/events`, "nba_events"))) { const n = tools.names(e); seen.push(n.join(" - ")); if (n.length === 2 && !tools.live(e)) matches.push({ id: String(e.eventId), country: "", tournament: String(c.categoryName), start: tools.start(e), home: n[0], away: n[1] }); } }
+      const kids: Row[] = top.find((c) => Number(c.sportId) === 2 && Number(c.level) === 1)?.children ?? [];
+      for (const k of kids) seen.unshift("KOSZ " + k.categoryId + " " + k.categoryName + " [" + (k.children ?? []).map((x: Row) => x.categoryId + " " + x.categoryName).join(", ") + "]");
+      const usa = kids.find((k) => /usa|stany|ameryka/i.test(String(k.categoryName))); if (usa && !found.length) found.push(usa);
+      for (const c of found.slice(0, 2)) { await pause(); for (const e of tools.events(await get(`/api/v1/market/categories/${c.categoryId}/events`, "nba_events"))) { const n = tools.names(e); seen.unshift(n.join(" - ") + " | " + [e.categoryName, e.tournamentName, e.leagueName, e.competitionName].join("/")); if (n.length === 2 && !tools.live(e)) matches.push({ id: String(e.eventId), country: "", tournament: "NBA " + String(e.categoryName ?? c.categoryName), start: tools.start(e), home: n[0], away: n[1] }); } }
       return { matches, seen };
     },
     markets: (list) => oneByOne(list as any, async (m) => { await pause(); return rawMarkets((await get("/api/v1/market/events/" + m.id, "nba_detail"))?.data?.event); }) };
