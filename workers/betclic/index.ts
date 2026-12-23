@@ -4,7 +4,7 @@ import { footballRoutes } from "../shared/football-routes";
 import { nbaRoutes } from "../shared/nba-routes";
 import { betclicNba } from "./nba";
 import { betclicFootball } from "./football";
-import { leaguePage, FOOTBALL_PAGE, footballDetail, footballPage } from "./client";
+import { leaguePage, matchCategories, FOOTBALL_PAGE, footballDetail, footballPage } from "./client";
 import {
   discoverMatches, fetchMatchMarkets, type BetclicEnv,
 } from "./client";
@@ -136,7 +136,7 @@ export default {
     const url = new URL(request.url);
     const football = await footballRoutes(request, url, env, betclicFootball((offset) => footballPage(env, offset), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code)));
     if (football) return football;
-    const nba = await nbaRoutes(request, url, env, (league) => betclicNba((offset) => leaguePage(env, offset, league), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code, true), league));
+    const nba = await nbaRoutes(request, url, env, (league) => betclicNba((offset) => leaguePage(env, offset, league), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code, true), league, (id) => matchCategories(env, id)));
     if (nba) return nba;
 
     if (url.pathname === "/health" && request.method === "GET") {
