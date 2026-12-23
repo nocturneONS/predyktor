@@ -113,3 +113,14 @@ jobs:
           jq '{provider,batch,market_fetch,persistence,elapsed_ms,error}' /tmp/superbet-sync-result.json
           test "$HTTP_STATUS" = "200"
           jq -e '.provider == "superbet" and .persistence.events_saved == 1 and .market_fetch.fixtures_succeeded == 1' /tmp/superbet-sync-result.json
+      - name: Controlled football sync
+        env:
+          SUPERBET_SYNC_TOKEN: ${{ secrets.SUPERBET_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          URL="https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
+          jq '{matches: (.events | group_by(.league) | map(.[0]) | .[0:5])}' /tmp/superbet-football.json > /tmp/football-body.json
+          if jq -e '.matches | length == 0' /tmp/football-body.json; then echo "No football matches on offer; sync check skipped"; exit 0; fi
+          curl -sS -X POST "$URL/football/sync" -H "Authorization: Bearer $SUPERBET_SYNC_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/football-body.json -o /tmp/football-sync.json
+          jq '{error,requested,read,matches,prices,changed,incomplete,ambiguous,errors,missing_markets}' /tmp/football-sync.json
+          jq -e '.read > 0 and .matches == .read and (.errors | length) == 0' /tmp/football-sync.json

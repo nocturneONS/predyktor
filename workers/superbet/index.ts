@@ -336,7 +336,7 @@ async function syncFootball(env: Env, refs: FootballMatch[]) {
       saved = await saveFootballOdds(client, "superbet", reads);
     } finally { await closeDatabaseClient(client, "football_sync"); }
   }
-  return { requested: refs.length, read: reads.length, ...saved, incomplete: empty.length, ambiguous, errors };
+  return { requested: refs.length, read: reads.length, ...saved, incomplete: empty.length, missing_markets: empty.slice(0, 2), ambiguous, errors };
 }
 
 export default {
