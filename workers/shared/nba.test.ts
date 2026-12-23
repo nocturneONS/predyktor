@@ -9,7 +9,7 @@ const show = (x: any[]) => readNba(x, M).prices.map((p) => `${p.pick}${p.line ??
 describe("NBA", () => {
   it("drużyny z zapisów wszystkich bukmacherów", () => {
     expect(["L.A.Clippers", "LA Lakers", "NY Knicks", "Philadelphia 76ers", "Portland Trail Blazers", "Golden State Warriors", "Washington"].map(teamCode)).toEqual(["LAC", "LAL", "NYK", "PHI", "POR", "GSW", null]);
-    expect(["NBA", "USA NBA", "NBA 2026/27", "eNBA League", "Esports Battle NBA (4x5 min.)", "NBA. Zwycięzca", "NBA G League", "WNBA"].map(isNba)).toEqual([true, true, true, false, false, false, false, false]);
+    expect(["NBA", "USA NBA", "NBA (Oglądaj na żywo!)", "eNBA League", "Esports Battle NBA (4x5 min.)", "NBA. Zwycięzca", "NBA G League", "WNBA"].map(isNba)).toEqual([true, true, true, false, false, false, false, false]);
   });
   it("mecz: tylko NBA, w horyzoncie i przed startem", () => {
     const now = Date.parse("2026-12-23T16:00:00Z"), r = { id: "1", country: "USA", tournament: "NBA", start: "2026-12-24T00:30:00Z", home: "Boston Celtics", away: "Miami Heat" };
@@ -22,6 +22,9 @@ describe("NBA", () => {
     expect(show([m("Zwycięzca meczu", ["Boston Celtics", 1.7], ["Miami Heat", 2.1]), m("Wynik meczu", ["Boston Celtics", 1.78], ["Remis", 15], ["Miami Heat", 2.12]), m("Wynik handicap", ["Boston Celtics -13,5", 4.3], ["Miami Heat +13.5", 1.19], ["Boston Celtics -2,5", 1.9], ["Miami Heat +2.5", 1.86]),
       m("Suma punktów", ["Powyżej 209,5", 1.34], ["Poniżej 209,5", 3.09], ["Powyżej 219,5", 1.84], ["Poniżej 219,5", 1.86]), m("Miami Heat Suma punktów", ["Powyżej 106,5", 1.85], ["Poniżej 106,5", 1.85])])).toBe("home=1.7 away=2.1 hcp_home-2.5=1.9 hcp_away2.5=1.86 over219.5=1.84 under219.5=1.86");
     expect(show([m("Handicap", [["Boston Celtics (2.0)"], 1.9], [["Miami Heat (-2.0)"], 1.9], [["Boston Celtics (2.5)"], 1.8], [["Miami Heat (-2.5)"], 2]), m("1. Połowa - Handicap", ["Boston Celtics (1.5)", 1.9], ["Miami Heat (-1.5)", 1.9])])).toBe("hcp_home2.5=1.8 hcp_away-2.5=2");
+  });
+  it("BETFAN: linia w nazwie rynku", () => {
+    expect(show([m("Handicap -6.5 (z dogrywką)", ["Boston Celtics (-6.5)", 1.85], ["Miami Heat  (+6.5)", 1.9]), m("Handicap -7 (z dogrywką)", ["Boston Celtics (-7)", 1.9], ["Miami Heat (+7)", 1.9])])).toBe("hcp_home-6.5=1.85 hcp_away6.5=1.9");
   });
   it("pomyłka stron, dwie ceny tej samej linii, wstrzymany kurs i parzyste nie wchodzą", () => {
     const w = m("Zwycięzca meczu", ["1", 1.3], ["2", 3.5]);

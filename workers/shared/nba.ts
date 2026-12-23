@@ -18,7 +18,7 @@ export function teamCode(name: unknown): string | null {
   return hits.length === 1 ? hits[0]![0] : null;
 }
 /** Dokładnie liga NBA: bez e-sportu (eNBA, Esports Battle NBA), Meczu Gwiazd i zakładów długoterminowych. */
-export const isNba = (name: unknown) => /^(usa |koszykowka )?nba( usa| cup)?$/.test(norm(String(name ?? "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, "")));
+export const isNba = (name: unknown) => /^(usa |koszykowka )?nba( usa| cup)?$/.test(norm(String(name ?? "").replace(/\(ogl[^)]*\)/i, "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, "")));
 
 export function nbaMatch(raw: RawMatch, now: number, horizonMs = NBA_HORIZON_MS): NbaMatch | null {
   const text = String(raw.start ?? "").trim();
@@ -34,7 +34,7 @@ const KINDS: Array<["winner" | "handicap" | "total", RegExp]> = [
   ["handicap", new RegExp("^(mecz )?(wynik )?handicap( punktowy| meczu)?" + OT + "$")],
   ["total", new RegExp("^(mecz )?(laczna |calkowita )?(liczba|suma) punktow( w meczu)?" + OT + "$")],
 ];
-export const nbaKind = (name: string) => KINDS.find((k) => k[1].test(norm(name)))?.[0] ?? null;
+export const nbaKind = (name: string) => KINDS.find((k) => k[1].test(norm(name.replace(/^(Handicap)\s*[+-]?\d+(?:[.,]\d+)?/i, "$1"))))?.[0] ?? null;
 const SIGNED = /[+-]?\d+(?:[.,]\d+)?/;
 /** Liczba na końcu nazwy wyniku: "Miami Heat (6.5)", "1 (-2.5)", "Atlanta Hawks -13,5", "+214.5". */
 const tail = (s: string): number | null => { const m = new RegExp("(?:^|[\\s(])(" + SIGNED.source + ")\\s*\\)?\\s*$").exec(s); return m ? Number(m[1]!.replace(",", ".")) : null; };
