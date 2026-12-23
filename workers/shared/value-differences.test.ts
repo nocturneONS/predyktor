@@ -29,9 +29,9 @@ describe("rozbieżności model–bukmacher", () => {
   });
   it("zapis i odczyt; stary plik nie jest pokazywany", async () => {
     const files = new Map<string, string>(); const bucket = { get: async (k: string) => files.has(k) ? { text: async () => files.get(k)! } : null, put: async (k: string, v: string) => { files.set(k, v); } };
-    const sql = async (s: TemplateStringsArray) => s.join("").includes("football_predictions") ? [game("sts", { home: 2.2, draw: 3.5, away: 3.4 })] : [t];
+    const sql = async (s: TemplateStringsArray) => s.join("").includes("max(predicted_at)") ? [{ football: at, tennis: null }] : s.join("").includes("football_predictions") ? [game("sts", { home: 2.2, draw: 3.5, away: 3.4 })] : [t];
     expect((await readDifferences(bucket, NOW)).items).toEqual([]);
-    expect(await refreshDifferences(sql, bucket, new Date(NOW))).toEqual({ football: 1, tennis: 1 });
+    expect(await refreshDifferences(sql, bucket, new Date(NOW))).toMatchObject({ football: 1, tennis: 1 });
     expect([...files.keys()]).toEqual([DIFFERENCES_KEY]);
     expect((await readDifferences(bucket, NOW)).items).toHaveLength(2);
     expect((await readDifferences(bucket, NOW + 13 * 3600e3)).items).toEqual([]);
