@@ -62,7 +62,7 @@ jobs:
       - name: Football offer preview (read-only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
         run: |
-          sleep 20
+          sleep 90  # rozesłanie nowej wersji
           curl -sS -m 200 "https://predyktor-betfan-ingest.psz3ola4.workers.dev/football/preview" -o /tmp/football-preview.json
           jq . /tmp/football-preview.json || head -c 2000 /tmp/football-preview.json
           jq -e '.sport == "football" and .matches > 0 and (.sample | length) > 0' /tmp/football-preview.json
