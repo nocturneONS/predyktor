@@ -12,6 +12,9 @@ import { parseHistoryRange, summariseTipHistory } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
 import { runPickEngine } from "./pick-runner";
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { readJournal } from "../shared/batch-journal";
+import { readGrafana } from "./grafana";
+import { buildStatus, readLocalDatabase } from "./system-status";
 import { readDifferences, refreshDifferences } from "../shared/value-differences";
 import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
@@ -38,6 +41,10 @@ interface Env {
   AI_WRITER?: AiBinding;
   ALERTS_BETA_USER_IDS?: string;
   CHAT_ADMIN?: ChatAdminBinding;
+  GRAFANA_URL?: string;
+  // Klucz tylko do odczytu, dodaje właściciel w Cloudflare.
+  GRAFANA_READ_TOKEN?: string;
+  FOOTBALL_PROVIDERS?: string;
 }
 
 // RPC do predyktor-chat (entrypoint ChatAdminRpc): usuwanie wiadomości użytkownika przy usunięciu konta.
@@ -233,9 +240,10 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     const sql = neon(this.env.NEON_ADMIN_DATABASE_URL) as any;
     const result = await runPickEngine(sql, this.env.PUBLIC_SNAPSHOTS, source === "manual" ? "manual" : "batch");
     // Value Bets: rozbieżności model–bukmacher. Błąd tutaj nie psuje silnika typów.
-    try { console.log(JSON.stringify({ event: "value_differences", ...await refreshDifferences(sql, this.env.PUBLIC_SNAPSHOTS) })); }
-    catch (e) { console.error(JSON.stringify({ event: "value_differences_failed", message: e instanceof Error ? e.message : String(e) })); }
-    return result;
+    let differences: Record<string, unknown>;
+    try { differences = await refreshDifferences(sql, this.env.PUBLIC_SNAPSHOTS); console.log(JSON.stringify({ event: "value_differences", ...differences })); }
+    catch (e) { differences = { error: e instanceof Error ? e.message : String(e) }; console.error(JSON.stringify({ event: "value_differences_failed", ...differences })); }
+    return { ...result, differences };
   }
 }
 
@@ -1256,6 +1264,16 @@ export default {
       }
 
       // Śledzenie skuteczności Value Bets (22.12.2026): sygnały z D1 bota, wyniki meczów z Neon. Tylko admin.
+      if (url.pathname === "/admin/system-status" && request.method === "GET") {
+        const bucket = env.PUBLIC_SNAPSHOTS, soft = <T>(p: Promise<T> | undefined): Promise<T | null> => (p ?? Promise.resolve(null)).catch(() => null) as Promise<T | null>;
+        const [journal, database, grafana, pipeline, differences, queue, ai] = await Promise.all([
+          soft(bucket && readJournal(bucket)), readLocalDatabase(sql as any), readGrafana(env), soft(bucket?.head("dashboard/latest/predictions.json")), soft(bucket && readDifferences(bucket)),
+          soft(env.NEWS?.listQueue("pending", 200)), soft((env.AI_WRITER as any)?.usage(1) as Promise<{ today: number; cap: number }> | undefined),
+        ]);
+        return json(request, env, buildStatus(journal ?? [], { ...database, pipeline_at: pipeline?.uploaded ? pipeline.uploaded.toISOString() : null,
+          differences: differences ? { generated_at: differences.generated_at, count: differences.items.length } : null, news_pending: Array.isArray((queue as any)?.items) ? (queue as any).items.length : null, ai: ai ? { today: ai.today, cap: ai.cap } : null },
+          grafana, Date.now(), (env.FOOTBALL_PROVIDERS ?? "").split(",").filter(Boolean), env.GRAFANA_URL ?? null));
+      }
       if (url.pathname === "/admin/value-differences/refresh" && request.method === "POST") {
         if (!env.PUBLIC_SNAPSHOTS) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Value data is unavailable");
         return json(request, env, await refreshDifferences(sql as any, env.PUBLIC_SNAPSHOTS));

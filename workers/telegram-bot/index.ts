@@ -215,7 +215,7 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     if (!env.TELEGRAM_BOT_TOKEN) return { ok: true, skipped: "token_missing", news, tracking };
     await ensureWebhook(env).catch(() => null);
     const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
-    if (!subs.length) return { ok: true, subscribers: 0 };
+    if (!subs.length) return { ok: true, subscribers: 0, news, tracking };
     const now = new Date();
     const [valueSnap, dropSnap, moveSnap] = await Promise.all([readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS, now), readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now), readMarketMovesFromSnapshots(env.PUBLIC_SNAPSHOTS, now)]);
     const valueEvents = valueSnap.ok ? valueSnap.events : [];

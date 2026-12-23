@@ -81,8 +81,8 @@ function entry(sport: Difference["sport"], id: string, start: string, home: stri
 }
 
 /** Po partii kursów: policz i zapisz. Tylko tryb admina (uprawnienia do prognoz), użytkownik czyta gotowy plik. */
-export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ football: number; tennis: number }> {
-  const [football, tennis] = await Promise.all([
+export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ football: number; tennis: number; football_model_at: string | null; tennis_model_at: string | null }> {
+  const [football, tennis, models] = await Promise.all([
     sql`SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team,
         p.p_home::float8, p.p_away::float8, p.p_over25::float8, p.p_under25::float8, p.p_btts_yes::float8, p.p_btts_no::float8,
         (SELECT json_object_agg(o.pick, o.price::float8) FROM public.football_odds o WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS odds
@@ -93,10 +93,13 @@ export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Dat
       FROM app_private.pick_engine_decisions d JOIN public.tennis_events e ON e.id = d.event_id
       JOIN public.tennis_players pa ON pa.id = e.player_a_id JOIN public.tennis_players pb ON pb.id = e.player_b_id
       WHERE e.scheduled_at > now() AND d.decided_at > now() - interval '6 hours' ORDER BY d.event_id, d.decided_at DESC, d.id DESC`,
+    // Świeżość modeli dla panelu „Stan systemu”.
+    sql`SELECT (SELECT max(predicted_at) FROM public.football_predictions) AS football, (SELECT max(predicted_at) FROM public.ml_v2_predictions) AS tennis`,
   ]);
+  const stamp = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
   const f = footballDifferences(football as unknown as FootballOffer[], now.getTime()), t = tennisDifferences(tennis as unknown as TennisDecision[], now.getTime());
   await bucket.put(DIFFERENCES_KEY, JSON.stringify({ generated_at: now.toISOString(), min_diff_pp: MIN_DIFF_PP, items: [...f, ...t] }), { httpMetadata: { contentType: "application/json" } });
-  return { football: f.length, tennis: t.length };
+  return { football: f.length, tennis: t.length, football_model_at: stamp(models[0]?.football), tennis_model_at: stamp(models[0]?.tennis) };
 }
 
 export async function readDifferences(bucket: Pick<Bucket, "get">, now = Date.now()): Promise<{ generated_at: string | null; min_diff_pp: number; items: Difference[] }> {
