@@ -76,6 +76,13 @@ jobs:
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" -o /tmp/superbet-discovery.json
           jq -e '.service == "predyktor-superbet-ingest" and (.events | type == "array") and (.eligible_singles == (.events | length)) and (.categories | all(. == "atp" or . == "wta" or . == "wta 125" or . == "challenger"))' /tmp/superbet-discovery.json
           jq '{categories,tournaments,eligible_singles,rejected_events,horizon_hours}' /tmp/superbet-discovery.json
+      - name: Verify football discovery
+        run: |
+          set -euo pipefail
+          URL="https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
+          curl --retry 3 --retry-delay 3 --retry-all-errors -fsS "$URL/football/discover?horizon_hours=168" -o /tmp/superbet-football.json
+          jq '{leagues,ambiguous,raw_events,matches,seen}' /tmp/superbet-football.json
+          jq -e '.sport == "football" and (.leagues | length) > 0' /tmp/superbet-football.json
       - name: Verify Worker health and NeonDB connectivity
         run: |
           set -euo pipefail
@@ -99,6 +106,7 @@ jobs:
           set -euo pipefail
           URL="https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
           jq '{events: ([.events[] | select((.category_name | ascii_downcase) == "atp" or (.category_name | ascii_downcase) == "wta" or (.category_name | ascii_downcase) == "challenger") | {event_id,category_id,category_name,tournament_id,tournament_name}] | .[0:1])}' /tmp/superbet-discovery.json > /tmp/superbet-sync-body.json
+          if jq -e '.events | length == 0' /tmp/superbet-sync-body.json; then echo "No tennis events on offer (off-season); sync check skipped"; exit 0; fi
           jq -e '.events | length == 1' /tmp/superbet-sync-body.json
           HTTP_STATUS="$(curl -sS -w '%{http_code}' -X POST "$URL/sync" -H "Authorization: Bearer $SUPERBET_SYNC_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/superbet-sync-body.json -o /tmp/superbet-sync-result.json)"
           echo "Superbet controlled sync: HTTP $HTTP_STATUS"
