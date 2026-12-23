@@ -22,6 +22,7 @@ import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tip
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
+import { frozenOdds, handleSportTips, isSportTipRoute } from "./sport-tips";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
@@ -494,7 +495,7 @@ export default {
           SELECT id::text, tip_type, access_tier, status, published_at, event_id::text, scheduled_at,
                  tournament_name, competition_label, surface, player_a, player_b, market, selection_key,
                  selection_label, line_value, publication_odds, odds_source, analysis_text, author, version,
-                 result, void_reason, settlement_revision, settled_at, withdrawal_reason, withdrawn_at,
+                 result, void_reason, settlement_revision, settled_at, withdrawal_reason, withdrawn_at, sport, match_id::text,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=published_tip_history.id AND r.reaction='up') AS votes_up,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=published_tip_history.id AND r.reaction='down') AS votes_down,
                  (SELECT to_jsonb(tt) FROM app_private.event_tournament(published_tip_history.event_id) tt) AS tournament
@@ -543,6 +544,17 @@ export default {
           bucket: env.PUBLIC_SNAPSHOTS,
           ai: env.AI_WRITER,
           news: env.NEWS,
+        });
+        if (handled) return handled;
+      }
+
+      // Typy z piłki, NBA, NHL i CS2.
+      if (isAdminRoute && isSportTipRoute(url.pathname)) {
+        const handled = await handleSportTips(request, url, sql as any, {
+          json: (body, status = 200) => json(request, env, body, status),
+          error: (status, code, message) => errorResponse(request, env, status, code, message),
+          readJson: () => readJson(request),
+          userId: user.id,
         });
         if (handled) return handled;
       }
@@ -751,12 +763,13 @@ export default {
                     WHEN 'dropping_odds' THEN 3 ELSE 0 END)
               )
           )
-          SELECT p.id::text,p.event_id::text,p.source_model_family,p.source_prediction_ref,
+          SELECT p.id::text,p.event_id::text,p.match_id::text,p.source_model_family,p.source_prediction_ref,
                  p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
                  p.publication_snapshot,p.analysis_text,p.published_at,p.created_at,
-                 e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
-                 pa.display_name AS player_a,pa.country_code AS player_a_country,
-                 pb.display_name AS player_b,pb.country_code AS player_b_country,
+                 COALESCE(sm.sport,'tennis') AS sport,COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at,
+                 COALESCE(e.tournament_name,sm.league) AS tournament_name,e.competition_label,e.surface,
+                 COALESCE(pa.display_name,sm.home) AS player_a,pa.country_code AS player_a_country,
+                 COALESCE(pb.display_name,sm.away) AS player_b,pb.country_code AS player_b_country,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='up') AS votes_up,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='down') AS votes_down,
                  (SELECT r.reaction FROM app_private.published_tip_reactions r
@@ -764,16 +777,17 @@ export default {
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r
                    JOIN top_voters t ON t.auth_user_id=r.auth_user_id
                    WHERE r.tip_id=p.id AND r.reaction='up') AS top_voters_up,
-                 (e.scheduled_at > now()) AS voting_open,
+                 (COALESCE(e.scheduled_at,sm.start_at) > now()) AS voting_open,
                  -- Predykcja modelu dla meczu typu (także typów dodanych ręcznie): najnowsza ML v2, inaczej ML v1.
                  (SELECT json_build_object('family',mp.model_family,'version',mp.model_version,'a',mp.probability_a,'b',mp.probability_b,'predicted_at',mp.predicted_at)
                     FROM public.ml_v2_predictions mp WHERE mp.event_id=p.event_id
                     ORDER BY (mp.model_family='ml_v2') DESC, mp.predicted_at DESC LIMIT 1) AS model_prediction,
                  (SELECT to_jsonb(tt) FROM app_private.event_tournament(p.event_id) tt) AS tournament
           FROM visible p
-          JOIN public.tennis_events e ON e.id=p.event_id
-          JOIN public.tennis_players pa ON pa.id=e.player_a_id
-          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          LEFT JOIN public.tennis_events e ON e.id=p.event_id
+          LEFT JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
           ORDER BY p.published_at DESC,p.id LIMIT ${requestedLimit}
         `;
         // UI v3: kursy wszystkich bukmacherów dla rynku i selekcji typu (z katalogu R2).
@@ -796,7 +810,8 @@ export default {
           const { analysis_text: analysisText, ...rest } = row;
           return { ...rest, publication_snapshot: snapshot, analysis: analysisText ?? null,
             statistics_available: entitlement.canViewStatistics,
-            market_odds: buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value),
+            market_odds: row.match_id ? frozenOdds(snapshot, row.market_key, row.line_value)
+              : buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value),
             ...tipVoteFields(row) };
         });
         return json(request, env, { tips, entitlements: {
@@ -947,18 +962,20 @@ export default {
         }
         const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 100) || 100));
         const rows = await sql`
-          SELECT p.id::text,p.event_id::text,p.source_model_family,p.source_prediction_ref,
+          SELECT p.id::text,p.event_id::text,p.match_id::text,p.source_model_family,p.source_prediction_ref,
                  p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
                  p.publication_snapshot,p.analysis_text,p.analysis_metadata,p.published_at,p.created_at,p.updated_at,
-                 e.scheduled_at,e.tournament_name,e.competition_label,e.surface,
-                 pa.display_name AS player_a,pb.display_name AS player_b,
+                 COALESCE(sm.sport,'tennis') AS sport,COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at,
+                 COALESCE(e.tournament_name,sm.league) AS tournament_name,e.competition_label,e.surface,
+                 COALESCE(pa.display_name,sm.home) AS player_a,COALESCE(pb.display_name,sm.away) AS player_b,
                  latest.result AS settlement_result,latest.revision AS settlement_revision,
                  latest.official_result AS settlement_official_result,latest.source AS settlement_source,
                  latest.settled_at
           FROM public.published_tips p
-          JOIN public.tennis_events e ON e.id=p.event_id
-          JOIN public.tennis_players pa ON pa.id=e.player_a_id
-          JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          LEFT JOIN public.tennis_events e ON e.id=p.event_id
+          LEFT JOIN public.tennis_players pa ON pa.id=e.player_a_id
+          LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id
+          LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
           LEFT JOIN LATERAL (
             SELECT s.result,s.revision,s.official_result,s.source,s.settled_at
             FROM public.published_tip_settlements s
