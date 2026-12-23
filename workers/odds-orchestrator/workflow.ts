@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { providerFailureMessage } from "./result-contract";
+import { collectFootball, type FootballSummary } from "./football";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
 
@@ -212,6 +213,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       throw new Error("A valid provider is required for an isolated ingestion workflow");
     }
     const results: ProviderSummary[] = [];
+    let football: FootballSummary | null = null;
 
     if (event.payload?.provider === "betclic") {
       // Read the source catalogue in resumable 50-page windows, then sync bounded event batches.
@@ -536,6 +538,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       superbet.errors.push("discovery: " + (error instanceof Error ? error.message : String(error)));
     }
     results.push(superbet);
+    football = await collectFootball(step, "superbet", this.env.SUPERBET_WORKER_URL, this.env.SUPERBET_SYNC_TOKEN, { read: readJson, write: writeJson });
     } else {
       results.push({ provider: "superbet", discovered: null, batches_attempted: 0, batches_succeeded: 0, errors: [], skipped: "disabled_by_feature_flag" });
     }
@@ -609,6 +612,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       source: event.payload?.source ?? (event.schedule ? "cloudflare-schedule" : "manual"),
       started_at: event.timestamp.toISOString(),
       providers: results,
+      football,
       providers_succeeded: results.filter((item) => item.errors.length === 0 && !item.skipped).length,
       providers_failed: results.filter((item) => item.errors.length > 0).length,
       providers_skipped: results.filter((item) => Boolean(item.skipped)).length,

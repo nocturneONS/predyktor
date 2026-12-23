@@ -1,13 +1,10 @@
 // Piłka nożna z Superbetu: wybór lig, meczów i trzech rynków (1X2, gole 2.5, obie strzelą).
 // Czego nie rozpoznamy jednoznacznie, tego nie zapisujemy; nazwy trafiają do diagnostyki.
-import { parseMarkets, type Row, type SuperbetMarket } from "../superbet/normalization";
+import type { FootballMatch, Pick, Price } from "../shared/football";
+import { parseMarkets, type Row, type SuperbetMarket } from "./normalization";
 
-export type Pick = "home" | "draw" | "away" | "over25" | "under25" | "btts_yes" | "btts_no";
 export type League = { tournamentId: string; categoryId: string; code: string; name: string };
-export type Match = { id: string; league: string; tournament: string; start_ms: number; home: string; away: string };
-export type Price = { pick: Pick; price: number | null };
 
-const HOUR = 3600e3;
 export const norm = (v: unknown): string => String(v ?? "").toLowerCase().replace(/ł/g, "l").normalize("NFKD")
   .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const local = (o: Row | undefined): string => String(o?.["pl-PL"] ?? o?.["en-GB"] ?? Object.values(o ?? {})[0] ?? "").trim();
@@ -52,7 +49,7 @@ export function pickLeagues(payload: unknown): { leagues: League[]; ambiguous: s
   return { leagues: all.filter(([, g]) => g.size === 1).flatMap(([, g]) => [...g.values()]), ambiguous: all.filter(([, g]) => g.size > 1).map(([k]) => k), seen };
 }
 
-export function parseMatch(event: Row, leagues: Map<string, League>, now: number, horizonMs: number): Match | null {
+export function parseMatch(event: Row, leagues: Map<string, League>, now: number, horizonMs: number): FootballMatch | null {
   const f = event?.fixture; const id = String(event?.event_id ?? "");
   if (!f || String(f.sport_id) !== "5" || !/^\d+$/.test(id)) return null;
   const league = leagues.get(String(f.tournament_id));
@@ -62,7 +59,7 @@ export function parseMatch(event: Row, leagues: Map<string, League>, now: number
   if (!(start > now && start <= now + horizonMs)) return null;
   const names = String(f.event_name ?? "").split("·").map((s) => s.trim()).filter(Boolean);
   if (names.length !== 2 || norm(names[0]) === norm(names[1])) return null;
-  return { id, league: league.code, tournament: league.name, start_ms: start, home: names[0], away: names[1] };
+  return { id, league: league.code, tournament: league.name, start: new Date(start).toISOString(), home: names[0], away: names[1] };
 }
 
 const MARKETS: Array<["1x2" | "goals" | "btts", RegExp]> = [
@@ -112,10 +109,4 @@ export function readPrices(event: Row, match: { home: string; away: string }): {
     if (set.size === 1) prices.push({ pick, price: [...set][0] }); else ambiguous.push(pick);
   }
   return { prices, ambiguous, names: rows.map((m) => String(m?.name ?? "")).filter(Boolean) };
-}
-
-/** Im bliżej meczu, tym częściej. Mecze za kilka dni nie potrzebują odczytu co godzinę. */
-export function nextCheck(start: number, now: number): number {
-  const left = start - now;
-  return now + (left < 3 * HOUR ? 0.5 : left < 24 * HOUR ? 1 : left < 72 * HOUR ? 3 : 8) * HOUR - 60e3;
 }

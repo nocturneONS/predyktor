@@ -17,6 +17,8 @@ on:
       - "tests/test_published_tips_immutability_migration.py"
       - "migrations/20261218_owltips_phase1_history_contract_grants.sql"
       - "migrations/20261223_auto_settle_tips*.sql"
+      - "migrations/20261223_football_odds*.sql"
+      - "tests/test_football_odds_migration.py"
       - "tests/test_auto_settle_tips_migration.py"
       - "tests/test_owltips_phase1_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
@@ -37,6 +39,8 @@ on:
       - "tests/test_published_tips_immutability_migration.py"
       - "migrations/20261218_owltips_phase1_history_contract_grants.sql"
       - "migrations/20261223_auto_settle_tips*.sql"
+      - "migrations/20261223_football_odds*.sql"
+      - "tests/test_football_odds_migration.py"
       - "tests/test_auto_settle_tips_migration.py"
       - "tests/test_owltips_phase1_migration.py"
       - ".github/workflows/database-migrations-ci.yml"
@@ -97,3 +101,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
         run: python tests/test_auto_settle_tips_migration.py
+      - name: Test football odds tables and roles
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_football_odds_migration.py

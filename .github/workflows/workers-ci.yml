@@ -47,7 +47,6 @@ jobs:
         run: |
           set -euo pipefail
           for config in \
-            wrangler.football.toml \
             wrangler.sts.staging.toml \
             wrangler.betclic.staging.toml \
             wrangler.betfan.toml \
