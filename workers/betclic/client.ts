@@ -282,6 +282,12 @@ export async function leaguePage(env: BetclicEnv, offset: number, league: "nba" 
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }
+/** E-sport: wszystkie gry w jednej dyscyplinie. */
+export async function esportPage(env: BetclicEnv, offset: number, sport = "esport", market = "esp_mwi") {
+  const payload = new Uint8Array([...encodeFieldString(1, sport), ...(market ? [...encodeFieldString(2, market)] : []), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"),
+    ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
+  return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
+}
 export async function footballDetail(env: BetclicEnv, matchId: string, code: string | null, signed = false) {
   if (!/^\d{6,20}$/.test(matchId)) throw new Error("Invalid Betclic match ID");
   const payload = new Uint8Array([...encodeFieldVarint(1, BigInt(matchId)), ...encodeFieldString(2, env.BETCLIC_LOCALE || "pl"), ...(code ? [...encodeFieldString(3, code)] : [])]);
