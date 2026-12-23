@@ -1,6 +1,8 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
 import { footballRoutes } from "../shared/football-routes";
+import { nbaRoutes } from "../shared/nba-routes";
+import { efortunaNba } from "./nba";
 import { efortunaFootball } from "./football";
 import { startDate, syncFixtures } from "./sync";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
@@ -374,6 +376,8 @@ export default {
     const url = new URL(request.url);
     const football = await footballRoutes(request, url, env, efortunaFootball((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
     if (football) return football;
+    const nba = await nbaRoutes(request, url, env, efortunaNba((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
+    if (nba) return nba;
     try {
       if (url.pathname === "/health") {
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, database_writes: env.WRITE_ENABLED === "true", database: await databaseHealth(env) });

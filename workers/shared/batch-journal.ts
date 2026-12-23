@@ -4,7 +4,7 @@ export const JOURNAL_KEY = "status/batches.json";
 const KEEP = 100;
 
 export type FootballPart = { discovered: number; prices: number; errors: number; error: string | null };
-export type ProviderPart = { ok: boolean; seconds: number | null; matches: number | null; error: string | null; football: FootballPart | null };
+export type ProviderPart = { ok: boolean; seconds: number | null; matches: number | null; error: string | null; football: FootballPart | null; nba?: FootballPart | null };
 export type BatchEntry = {
   run_key: string; source: string; started_at: string; finished_at: string; ok: boolean; error: string | null;
   providers: Record<string, ProviderPart>; catalogue_events: number | null;
@@ -21,9 +21,9 @@ const num = (v: unknown) => (Number.isFinite(Number(v)) && v != null ? Number(v)
 
 /** Wynik przebiegu jednego bukmachera z odpowiedzi Workflow: liczby i pierwszy błąd, bez danych meczów. */
 export function providerPart(raw: any, ok: boolean, seconds: number | null): ProviderPart {
-  const out = raw && typeof raw === "object" ? raw.output : null, row = Array.isArray(out?.providers) ? out.providers[0] : null, f = out?.football;
+  const out = raw && typeof raw === "object" ? raw.output : null, row = Array.isArray(out?.providers) ? out.providers[0] : null, part = (f: any): FootballPart | null => (f ? { discovered: num(f.discovered) ?? 0, prices: num(f.prices) ?? 0, errors: Array.isArray(f.errors) ? f.errors.length : 0, error: cut(f.errors?.[0]) } : null);
   return { ok, seconds, matches: num(row?.discovered), error: ok ? null : cut(raw?.error?.message ?? raw?.error ?? "nieznany błąd"),
-    football: f ? { discovered: num(f.discovered) ?? 0, prices: num(f.prices) ?? 0, errors: Array.isArray(f.errors) ? f.errors.length : 0, error: cut(f.errors?.[0]) } : null };
+    football: part(out?.football), nba: part(out?.nba) };
 }
 export function telegramPart(r: any): BatchEntry["telegram"] {
   if (!r) return null;

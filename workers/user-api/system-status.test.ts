@@ -57,7 +57,7 @@ describe("dziennik partii", () => {
     expect(await appendJournal({ get: async () => null, put: async () => { throw new Error("x"); } }, entry())).toEqual({ ok: false });
   });
   it("wyciąga liczby z wyników kroków", () => {
-    expect(providerPart({ status: "complete", output: { providers: [{ discovered: 7 }], football: { discovered: 59, prices: 413, errors: ["a: b"] } } }, true, 12)).toEqual({ ok: true, seconds: 12, matches: 7, error: null, football: { discovered: 59, prices: 413, errors: 1, error: "a: b" } });
+    expect(providerPart({ status: "complete", output: { providers: [{ discovered: 7 }], football: { discovered: 59, prices: 413, errors: ["a: b"] } } }, true, 12)).toEqual({ ok: true, seconds: 12, matches: 7, error: null, football: { discovered: 59, prices: 413, errors: 1, error: "a: b" }, nba: null });
     expect(telegramPart({ ok: true, subscribers: 2, value_sent: 1, move_sent: 2, errors: 0 })).toMatchObject({ ok: true, sent: 3 }); expect(newsPart({ feeds: 3, new: 1, errors: ["x:500"] })).toMatchObject({ ok: false, added: 1 }); expect(newsPart(null)).toBeNull();
     expect(picksPart({ ok: true, evaluated: 1, proposals_new: 0, differences: { football: 5, tennis: 1, football_model_at: "x", tennis_model_at: null } })).toMatchObject({ value: { ok: true, count: 6 }, models: { football_at: "x" } });
   });

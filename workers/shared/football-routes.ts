@@ -15,7 +15,7 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 250);
 
 /** Kolejno, mecz po meczu — dla bukmacherów z osobnym zapytaniem o każdy mecz. */
-export async function oneByOne(matches: FootballMatch[], get: (m: FootballMatch) => Promise<RawMarket[]>) {
+export async function oneByOne<M extends { id: string }>(matches: M[], get: (m: M) => Promise<RawMarket[]>) {
   const out = new Map<string, RawMarket[] | Error>();
   for (const m of matches) {
     try { out.set(m.id, await get(m)); } catch (e) { out.set(m.id, e instanceof Error ? e : new Error(String(e))); if (/\b(403|429)\b/.test(text(e))) break; }
