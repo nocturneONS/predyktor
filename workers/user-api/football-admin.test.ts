@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ neon: vi.fn() }));
 vi.mock("@neondatabase/serverless", () => ({ neon: mocks.neon }));
 import userApi from "./index";
-import { footballSummary, mergeBooks, won, type FootballRow } from "./football-admin";
+import { differenceReport, footballSummary, mergeBooks, won, type FootballRow } from "./football-admin";
 
 const NOW = Date.parse("2026-12-26T12:00:00Z");
 const row = (id: string, start: string, over: Partial<FootballRow> = {}): FootballRow => ({ id, provider: "superbet", league: "E0", start_at: start, home: "A", away: "B", home_team: "A" + id, away_team: "B" + id, model: "v1", predicted_at: "2026-12-25T00:00:00Z",
@@ -28,6 +28,11 @@ describe("piłka w panelu admina", () => {
     const r = mergeBooks([row("1", at, { ...same, odds: o(2.2) }), row("2", at, { ...same, provider: "sts", odds: o(2.25), signals: [{ type: "odds_drop", pick: "over25", price: 1.8, detail: {}, first_seen: at }] }), row("3", at, { ...same, provider: "lvbet", odds: o(2.4, false) }), row("4", "2027-02-26T15:00:00Z", same)]);
     expect(r).toHaveLength(2); expect(r[0]).toMatchObject({ provider: "superbet", providers: ["superbet", "sts"], odds: { home: { price: 2.25, provider: "sts" } }, signals: [{ provider: "sts" }] });
     expect(footballSummary([row("1", "2026-12-25T15:00:00Z", { ...same, hg: 1, ag: 0 }), row("2", "2026-12-25T15:00:00Z", { ...same, provider: "sts", hg: 1, ag: 0 })], NOW).accuracy[0].n).toBe(1);
+  });
+  it("rozlicza rozbieżności: model wyżej i bukmacher wyżej osobno", () => {
+    const o = (price: number) => ({ price, open: price, active: false });
+    const r = differenceReport([row("1", "2026-12-20T15:00:00Z", { p_home: 0.65, p_away: 0.15, odds: { home: o(2.2), draw: o(3.5), away: o(3.4) }, hg: 0, ag: 1 }), row("2", "2026-12-20T15:00:00Z", { p_home: 0.5, p_away: 0.2, odds: { home: o(1.3), draw: o(5.5), away: o(11) }, hg: 2, ag: 0 })]);
+    expect(r.filter((x) => x.n).map((x) => [x.sign, x.from, x.n, x.hit_pct])).toEqual([["plus", 10, 1, 0], ["minus", 10, 1, 100]]);
   });
   let role = "admin";
   beforeEach(() => {

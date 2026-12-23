@@ -12,6 +12,7 @@ import { parseHistoryRange, summariseTipHistory } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
 import { runPickEngine } from "./pick-runner";
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { readDifferences, refreshDifferences } from "../shared/value-differences";
 import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
@@ -229,7 +230,12 @@ function isStatus(value: unknown): value is UserStatus {
 export class PickEngineRpc extends WorkerEntrypoint<Env> {
   async run(source: "batch" | "manual" = "batch") {
     if (!this.env.NEON_ADMIN_DATABASE_URL || !this.env.PUBLIC_SNAPSHOTS) return { ok: false, error: "not_configured" };
-    return runPickEngine(neon(this.env.NEON_ADMIN_DATABASE_URL) as any, this.env.PUBLIC_SNAPSHOTS, source === "manual" ? "manual" : "batch");
+    const sql = neon(this.env.NEON_ADMIN_DATABASE_URL) as any;
+    const result = await runPickEngine(sql, this.env.PUBLIC_SNAPSHOTS, source === "manual" ? "manual" : "batch");
+    // Value Bets: rozbieżności model–bukmacher. Błąd tutaj nie psuje silnika typów.
+    try { console.log(JSON.stringify({ event: "value_differences", ...await refreshDifferences(sql, this.env.PUBLIC_SNAPSHOTS) })); }
+    catch (e) { console.error(JSON.stringify({ event: "value_differences_failed", message: e instanceof Error ? e.message : String(e) })); }
+    return result;
   }
 }
 
@@ -638,10 +644,12 @@ export default {
         }
         const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
+        const differences = await readDifferences(env.PUBLIC_SNAPSHOTS);
         const limit = entitlement.dailyLimits.value;
         const events = limitMarketValue(snapshot.events, limit);
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
-          market: { total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS });
+          market: { total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
+          differences: { ...differences, total_count: differences.items.length, items: limitMarketValue(differences.items, limit) } });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
@@ -1248,13 +1256,17 @@ export default {
       }
 
       // Śledzenie skuteczności Value Bets (22.12.2026): sygnały z D1 bota, wyniki meczów z Neon. Tylko admin.
+      if (url.pathname === "/admin/value-differences/refresh" && request.method === "POST") {
+        if (!env.PUBLIC_SNAPSHOTS) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Value data is unavailable");
+        return json(request, env, await refreshDifferences(sql as any, env.PUBLIC_SNAPSHOTS));
+      }
       // Piłka (tryb próbny): prognozy modelu, sygnały kursowe i skuteczność z ostatnich 90 dni.
       if (url.pathname === "/admin/football" && request.method === "GET") {
         const rows = await sql`
           SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team, p.model, p.predicted_at,
             p.p_home, p.p_away, p.p_over25, p.p_under25, p.p_btts_yes, p.p_btts_no, p.hg, p.ag,
             (SELECT json_object_agg(o.pick, json_build_object('price', o.price::float8, 'open', o.open_price::float8, 'active', o.active)) FROM public.football_odds o
-              WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.pick <> 'draw') AS odds,
+              WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id) AS odds,
             (SELECT json_agg(json_build_object('type', s.type, 'pick', s.pick, 'price', s.price::float8, 'detail', s.detail, 'first_seen', s.first_seen)) FROM public.football_signals s
               WHERE s.provider = p.provider AND s.provider_match_id = p.provider_match_id AND s.model = p.model) AS signals
           FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
