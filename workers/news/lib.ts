@@ -81,7 +81,7 @@ const TEAM_RULES: Array<[NewsType, RegExp]> = [
   ["schedule", /\bpostpon|\bresched|\babandoned\b|\bcalled off\b/i],
 ];
 // Plotki, analizy, zapowiedzi i pytania to nie informacje (decyzja właściciela 23.12.2026).
-const TEAM_NOISE = /\?|\brumou?rs?\b|\bmock\b|\b(could|should|would|might)\b|\bpotential\b|\bpredict|\bpreview\b|\bodds\b|\bfantasy\b|\brank(ing|ings|ed)\b|\bgrades?\b|\bwinners and losers\b|\blive\b|\blinked\b|\binterest(ed)?\b|\bin talks\b|\btalks? (over|with|about)\b|\breportedly\b|\bsources?:|\bclose to\b|\bset to (sign|join|move|trade)\b|\bopen to\b|\bconsider(s|ing)?\b|\bwants?\b|\b(eye|target|chase|pursue|monitor)(s|ing)?\b|\b(transfer|trade) (needs?|window|deadline|targets?|portal|candidates?|ideas?)\b|(^|[:;] )(why|how|what|which|who|when|where|inside|every|best|top|ranking|analysis|opinion)\b/i;
+const TEAM_NOISE = /\?|\brumou?rs?\b|\bmock\b|\b(could|should|would|might)\b|\bpotential\b|\bpredict|\bpreview\b|\bodds\b|\bfantasy\b|\brank(ing|ings|ed)\b|\bgrades?\b|\bwinners and losers\b|\blive\b|\blinked\b|\binterest(ed)?\b|\bin talks\b|\btalks? (over|with|about)\b|\breportedly\b|\bsources?:|\bclose to\b|\bset to (sign|join|move|trade)\b|\bopen to\b|\bconsider(s|ing)?\b|\bwants?\b|\b(eye|target|chase|pursue|monitor)(s|ing)?\b|\b(transfer|trade) (needs?|window|deadline|targets?|portal|candidates?|ideas?)\b|: ['"‘’“]|(^|[:;] )(why|how|what|which|who|when|where|inside|every|best|top|ranking|analysis|opinion)\b/i;
 /** ESPN i CBS mieszają dyscypliny w jednym kanale; w adresie jest prawdziwa. Inne serwisy nie mają jej w adresie. */
 export function rightSport(link: string, sport: Sport): boolean {
   const m = /^https:\/\/(?:www\.)?(?:espn\.com|cbssports\.com)\/([a-z-]+)\//.exec(link);
