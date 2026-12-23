@@ -1,5 +1,7 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { attempt, clip, interesting, walk } from "../shared/football-probe";
+import { probeBetclicFootball } from "./client";
 import {
   discoverMatches, fetchMatchMarkets, type BetclicEnv,
 } from "./client";
@@ -126,10 +128,15 @@ async function fetchSyncFixtures(env: Env, fixtures: BetclicMatch[]): Promise<{ 
   return { fixtures: result, market_fetch_errors: marketFetchErrors };
 }
 
+async function probeFootball(env: Env) {
+  return probeBetclicFootball(env);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === "/football/probe" && request.method === "GET") return json(await probeFootball(env));
     if (url.pathname === "/health" && request.method === "GET") {
       const writesEnabled = env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
       return json({

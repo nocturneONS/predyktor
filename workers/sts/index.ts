@@ -1,5 +1,6 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { attempt, clip, interesting, walk } from "../shared/football-probe";
 import {
   classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
   type Row, type StsFixture, type StsMarket,
@@ -145,9 +146,37 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
   return result;
 }
 
+async function probeFootball(env: Env) {
+  const index = await attempt(() => socketCapture(env, { t: 1, u: [{ s: "i_pl", n: 0 }] }, 1200));
+  if ("error" in index) return index;
+  const label = (v: any) => String(v?.n ?? v?.name ?? v?.t ?? "");
+  const sports: Record<string, string> = {}; const leagues: unknown[] = []; let pick: any = null;
+  for (const frame of index.frames) for (const [sid, sport] of Object.entries(obj(obj(obj(frame).B).S))) {
+    sports[sid] = label(sport) + " keys=" + Object.keys(obj(sport)).join(",") + " categories=" + Object.keys(obj(obj(sport).C)).length;
+    for (const [cid, cat] of Object.entries(obj(obj(sport).C))) for (const [tid, tour] of Object.entries(obj(obj(cat).T))) {
+      const fx = Object.entries(obj(obj(tour).FX)); const name = label(cat) + " / " + label(tour);
+      if (sid !== "3" && interesting(name) && leagues.length < 120) leagues.push([sid, cid, tid, name, fx.length]);
+      if (!pick && /anglia/i.test(name) && /premier league/i.test(label(tour)) && fx.length) pick = [sid, cid, tid, fx[0][0], fx[0][1], Object.keys(obj(tour))];
+    }
+  }
+  if (!pick) return { sports, leagues, frame_keys: index.frames.map((f) => Object.keys(f).join(",")).slice(0, 5) };
+  const detail = await attempt(() => socketCapture(env, { t: 1, u: [{ s: "f_" + pick[3] + "_pl", n: 0 }] }, 1300));
+  if ("error" in detail) return { sports, leagues, pick: clip(pick), detail };
+  const markets: unknown[] = [];
+  for (const frame of detail.frames) {
+    const defs = obj(obj(obj(obj(frame).B).S)[pick[0]]).m ?? {};
+    for (const price of Object.values(obj(frame.P)) as any[]) for (const [mid, m] of Object.entries(obj(price.m)) as any[]) {
+      if (markets.length >= 90) break;
+      markets.push([mid, label(obj(defs)[mid]) || label(m), clip(Object.entries(obj(m.l)).slice(0, 4).map(([l, x]: any) => [l, x.n ?? null, x.F ?? null, Object.entries(obj(x.o)).slice(0, 3).map(([o, y]: any) => [o, y.n ?? null, y.O ?? null])]), 420)]);
+    }
+  }
+  return { sports, leagues, pick: clip(pick, 1200), detail_frames: detail.frames.map((f) => clip(f, 500)).slice(0, 3), markets };
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/football/probe" && request.method === "GET") return json(await probeFootball(env));
     if (url.pathname === "/health") {
       return json({ service: SERVICE, provider: "sts", status: "ok", enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", write_enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", gateway_vpc_configured: Boolean(env.EGRESS), database_configured: Boolean(env.HYPERDRIVE?.connectionString), sync_token_configured: Boolean(env.SYNC_TOKEN), categories: { "2": "ATP", "5": "WTA", "70": "CHALLENGER", "868": "WTA_125" } });
     }

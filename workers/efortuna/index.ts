@@ -1,5 +1,6 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { attempt, clip, interesting, walk } from "../shared/football-probe";
 import { startDate, syncFixtures } from "./sync";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
@@ -364,6 +365,28 @@ async function syncBatch(env: Env, fixtures: any[]) {
   };
 }
 
+async function probeFootball(env: Env) {
+  const get = (path: string) => attempt(async () => {
+    const r = await env.EGRESS.fetch(API + path, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36", Origin: "https://www.efortuna.pl", Referer: "https://www.efortuna.pl/" }, signal: AbortSignal.timeout(15000) });
+    const t = await r.text(); if (!r.ok) throw new Error(r.status + " " + t.slice(0, 250)); return JSON.parse(t);
+  });
+  const sports = await get("/offer/structure/api/v1_0/sports");
+  const out: Record<string, unknown> = { sports: clip(sports, 1500) };
+  for (const filter of ["today", "tomorrow", "week", "all", ""]) {
+    const c = await get("/offer/structure/api/v1_0/sport/ufo:sprt:00/tournaments?categories=true" + (filter ? "&timeFilter=" + filter : ""));
+    const t = Array.isArray(c?.tournaments) ? c.tournaments : null;
+    out["filter:" + filter] = t ? { total: t.length, filters: [...new Set(t.flatMap((x: any) => x.filters ?? []))], names: t.filter((x: any) => interesting(x.categoryName ?? x.categorySeoName) || interesting(x.categorySeoName)).map((x: any) => [x.id, x.categorySeoName, x.seoName, x.name, (x.filters ?? []).join(",")]).slice(0, 60) } : clip(c, 400);
+    const pl = t?.find((x: any) => /premier league/i.test(x.name ?? "") && /angl|engl/i.test((x.categoryName ?? "") + (x.categorySeoName ?? "")));
+    if (pl && !out.matches) {
+      const m = await get("/offer/structure/api/v1_0/tournament/" + pl.id + "/matches" + (filter ? "?timeFilter=" + filter : ""));
+      const f = (m?.fixtures ?? [])[0]; out.tournament = clip(pl, 800); out.matches = [m?.fixtures?.length, clip(f ?? m, 1200)];
+      if (f) { const k = await get("/offer/markets/api/v1_0/fixture/" + f.id + "/markets"); const rows: any[] = Array.isArray(k) ? k : k?.markets ?? k?.items ?? k?.data ?? [];
+        out.markets = rows.slice(0, 80).map((x) => [x.name, x.typeId ?? x.type ?? null, x.kind, (x.outcomes ?? []).slice(0, 4).map((o: any) => (o.name ?? o.longName) + "@" + (o.odds?.decimal ?? o.odds ?? o.price)).join(" | ")]); out.raw_market = clip(rows[0], 1200); }
+    }
+  }
+  return out;
+}
+
 export default {
   async scheduled(): Promise<void> {
     // Deliberately idle: GitHub Actions is the sole NeonDB writer.
@@ -371,7 +394,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     try {
-      if (url.pathname === "/health") {
+      if (url.pathname === "/football/probe" && request.method === "GET") return json(await probeFootball(env));
+    if (url.pathname === "/health") {
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, database_writes: env.WRITE_ENABLED === "true", database: await databaseHealth(env) });
       }
       if (url.pathname === "/probe-tournament") {

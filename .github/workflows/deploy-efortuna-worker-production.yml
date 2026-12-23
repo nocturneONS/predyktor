@@ -81,3 +81,9 @@ jobs:
           done
           echo "::error::Production eFortuna Worker did not converge to writable mode with a healthy Hyperdrive connection within 60 seconds"
           exit 1
+      - name: Football probe (temporary)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
+        continue-on-error: true
+        run: |
+          curl -sS -m 120 "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev/football/probe" -o /tmp/probe.json
+          jq . /tmp/probe.json || head -c 2000 /tmp/probe.json

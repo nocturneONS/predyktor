@@ -1,5 +1,6 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { attempt, clip, interesting, walk } from "../shared/football-probe";
 import {
   collectGroupIds,
   isUpcomingFixture,
@@ -321,11 +322,28 @@ function authorized(request: Request, env: Env): boolean {
   return request.headers.get("authorization") === `Bearer ${token}`;
 }
 
+async function probeFootball(_env: Env) {
+  const groups = await attempt(async () => walk(await providerJson("/client-api/v5/sports-groups/?lang=pl", "probe_groups"), 60));
+  const to = new Date(Date.now() + 168 * 3600e3).toISOString();
+  const list = await attempt(async () => parseMatches(await providerJson("/client-api/v5/matches/?" + new URLSearchParams({ is_live: "false", date_to: to, sports_groups_ids: "1", lang: "pl" }), "probe_matches")));
+  if (!Array.isArray(list)) return { groups, list };
+  const ids = [...new Set(list.flatMap((m) => (m.sports_groups_ids ?? []).map(String)))];
+  const names = new Map<string, string>();
+  for (let i = 0; i < Math.min(ids.length, 600); i += 20) await attempt(async () => { for (const [k, v] of parseSportsGroups(await providerJson("/client-api/v5/sports-groups/?" + new URLSearchParams({ sports_groups_ids: ids.slice(i, i + 20).join(","), lang: "pl" }), "probe_names"))) names.set(k, v); });
+  const label = (m: any) => (m.sports_groups_ids ?? []).map((g: unknown) => g + "=" + (names.get(String(g)) ?? "?")).join(" > ");
+  const leagues = [...new Set(list.map(label))].filter(interesting);
+  const pick = list.find((m) => /Anglia.*Premier League/i.test(label(m))) ?? list.find((m) => interesting(label(m))) ?? list[0];
+  const markets = pick ? await attempt(async () => parseMarkets(await providerJson("/client-api/v5/markets/search/?" + new URLSearchParams({ matches_ids: String(pick.match_id), lang: "pl" }), "probe_markets"), "x")) : null;
+  return { groups, matches: list.length, group_ids: ids.length, leagues, pick: clip(pick, 1200),
+    markets: Array.isArray(markets) ? markets.slice(0, 70).map((x) => [x.name, x.label, x.kind, x.specifiers.line, x.outcomes.slice(0, 4).map((o) => o.name + "@" + o.odds + "/" + o.status).join(" | ")]) : markets, raw_market: Array.isArray(markets) ? clip(markets[0]?.raw, 1200) : null };
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     try {
-      if (url.pathname === "/health") {
+      if (url.pathname === "/football/probe" && request.method === "GET") return json(await probeFootball(env));
+    if (url.pathname === "/health") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         return json({
           service: "predyktor-lvbet-ingest",

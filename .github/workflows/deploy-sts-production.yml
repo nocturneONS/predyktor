@@ -83,4 +83,9 @@ jobs:
           else
             echo "No upcoming whitelisted tennis events in 7-day horizon; detail preview deferred."
           fi
-
+      - name: Football probe (temporary)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
+        continue-on-error: true
+        run: |
+          curl -sS -m 120 "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev/football/probe" -o /tmp/probe.json
+          jq . /tmp/probe.json || head -c 2000 /tmp/probe.json

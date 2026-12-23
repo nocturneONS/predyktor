@@ -1,5 +1,6 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { attempt, clip, interesting, walk } from "../shared/football-probe";
 import { syncFixtures, type BetfanSyncRow } from "./sync";
 import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
@@ -367,12 +368,29 @@ export async function run(env: Env, write: boolean) {
   return { ...totals, saved };
 }
 
+async function probeFootball(_env: Env) {
+  const raw = async (path: string) => {
+    const r = await fetch(API + path, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36", Referer: "https://betfan.pl/" }, signal: AbortSignal.timeout(15000) });
+    const t = await r.text(); let body: unknown = null; try { body = JSON.parse(t); } catch { /* nie JSON */ }
+    return { status: r.status, length: t.length, start: clip(t, 300), body };
+  };
+  const out: Record<string, unknown> = {}; let tree: unknown = null;
+  for (const path of ["/api/v1/market/categories", "/api/v1/market/categories/1", "/api/v1/market/categories/1/events", "/api/v1/market/sports", "/api/v1/market/categories/tree", "/api/v1/market/categories/396"]) {
+    const r = await attempt(() => raw(path));
+    if ("error" in r) { out[path] = r; continue; }
+    const found = walk(r.body, 60); if (found.length > 3 && !tree) tree = r.body;
+    out[path] = { status: r.status, length: r.length, start: r.start, found, events: collectEvents(r.body).slice(0, 3).map((e) => clip(eventPayloadWithoutMarkets(e), 500)) };
+  }
+  return out;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
-      if (url.pathname === "/health") return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, database: await databaseHealth(env) });
+      if (url.pathname === "/football/probe" && request.method === "GET") return json(await probeFootball(env));
+    if (url.pathname === "/health") return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, database: await databaseHealth(env) });
       if (url.pathname === "/discover") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         const discovered = await discoverCatalog();

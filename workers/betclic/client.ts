@@ -269,3 +269,32 @@ export async function fetchMatchMarkets(
 }
 
 export const BETCLIC_MARKET_CODES = [...MARKET_CODES];
+
+/** TYMCZASOWE: podgląd oferty piłkarskiej. */
+export async function probeBetclicFootball(env: BetclicEnv) {
+  const out: Record<string, unknown> = {}; let pick: BetclicMatch | null = null;
+  const seen = new Map<string, number>();
+  for (const code of ["ftb_mr3", "ftb_rsm", "ftb_1x2"]) {
+    try {
+      let total: number | null = null; let raw = 0;
+      for (let offset = 0; offset < (code === "ftb_mr3" ? 200 : 10); offset += PAGE_STEP) {
+        const r = parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", new Uint8Array([
+          ...encodeFieldString(1, "football"), ...encodeFieldString(2, code), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"), ...(offset ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]))).frames);
+        total = r.total; raw += r.rawCount;
+        for (const m of r.matches) { seen.set(m.competitionId + " " + m.competitionName, (seen.get(m.competitionId + " " + m.competitionName) ?? 0) + 1); if (!pick || (/premier league/i.test(m.competitionName ?? "") && !/premier league/i.test(pick.competitionName ?? ""))) pick = m; }
+        if (r.rawCount < PAGE_SIZE) break;
+      }
+      out[code] = { total, raw };
+    } catch (e) { out[code] = String(e).slice(0, 400); }
+  }
+  out.competitions = [...seen]; out.pick = pick;
+  if (pick) for (const code of [null, "ca_ftb_rslt", "ca_ftb_gls", "ca_ftb_top", "ca_ftb_gl"]) {
+    try {
+      const r = await postGrpc(env, "GetMatchWithNotification", new Uint8Array([...encodeFieldVarint(1, BigInt(pick.id)), ...encodeFieldString(2, env.BETCLIC_LOCALE || "pl"), ...(code ? [...encodeFieldString(3, code)] : [])]));
+      const text = r.frames.map((f) => new TextDecoder("latin1").decode(f.data)).join(" ");
+      const markets = parseMatchDetailResponse(r.frames, code ?? "default");
+      out["detail:" + code] = { codes: [...new Set(text.match(/ca_[a-z0-9_]+/g) ?? [])], markets: markets.slice(0, 50).map((m) => [m.name, m.marketTypeId, m.outcomes.slice(0, 6).map((o) => o.name + "@" + o.odds).join(" | ")]) };
+    } catch (e) { out["detail:" + code] = String(e).slice(0, 400); }
+  }
+  return out;
+}
