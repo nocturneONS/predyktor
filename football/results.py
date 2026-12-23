@@ -23,7 +23,8 @@ class ApiError(RuntimeError):
 
 
 class Api:
-    def __init__(self, key, session=None, pause=PAUSE):
+    def __init__(self, key, session=None, pause=PAUSE, url=URL):
+        self.url = url
         self.s, self.pause, self.used, self.left = session or requests.Session(), pause, 0, None
         self.headers = {"x-apisports-key": key}
 
@@ -31,7 +32,7 @@ class Api:
         if self.used:
             time.sleep(self.pause)
         self.used += 1
-        r = self.s.get(URL + path, params=params, headers=self.headers, timeout=30)
+        r = self.s.get(self.url + path, params=params, headers=self.headers, timeout=30)
         r.raise_for_status()
         left = r.headers.get("x-ratelimit-requests-remaining")
         self.left = int(left) if left and left.isdigit() else self.left

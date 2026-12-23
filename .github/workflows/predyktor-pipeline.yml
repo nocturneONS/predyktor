@@ -136,6 +136,12 @@ jobs:
           API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python -m football.results
+      - name: Save finished NBA and NHL games
+        continue-on-error: true
+        env:
+          API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python -m basketball.results
       - name: Predict upcoming matches, record signals, settle finished ones
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
