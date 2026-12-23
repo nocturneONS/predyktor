@@ -7,7 +7,7 @@ import { rawMarkets } from "./football";
 import type { BetclicMarket, BetclicMatch } from "./normalization";
 
 const MAX_PAGES = 15;
-export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicMatch[]; rawCount: number }>, pageSize: number, detail: (id: string, code: string | null) => Promise<BetclicMarket[]>, league: League, categories: (id: string) => Promise<string[]>): NbaAdapter {
+export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicMatch[]; rawCount: number }>, pageSize: number, detail: (id: string, code: string | null) => Promise<BetclicMarket[]>, league: League): NbaAdapter {
   return {
     provider: "betclic", role: "predyktor_betclic_ingest",
     async discover() {
@@ -21,8 +21,8 @@ export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicM
     },
     markets: (list) => oneByOne(list, async (m) => rawMarkets(await detail(m.id, null))),
     async players(m) {
-      const out: RawMarket[] = []; const codes = await categories(m.id); out.push({ name: "KODY " + codes.join(" "), outcomes: [] });
-      for (const code of codes.slice(0, 12)) try { out.push({ name: "== " + code, outcomes: [] }, ...rawMarkets(await detail(m.id, code))); } catch { /* kategoria pusta */ }
+      const out: RawMarket[] = [];
+      for (const code of ["ca_bkb_scrs", "ca_bkb_pprp"]) out.push(...rawMarkets(await detail(m.id, code)));
       return out;
     },
   };

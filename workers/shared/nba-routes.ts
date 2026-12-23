@@ -3,6 +3,7 @@ import { Client } from "pg";
 import { connectProviderDatabase, type ProviderDbRole, type ProviderDbRoleEnv } from "./provider-db-role";
 import type { RawMarket, RawMatch } from "./football";
 import { readNhl, type NhlPrice } from "./nhl";
+import { playerLines, type PlayerLines } from "./players";
 import { nbaMatch, readNba, type League, validNbaRefs, type NbaMatch, type NbaPrice } from "./nba";
 
 export type NbaAdapter = {
@@ -24,16 +25,19 @@ async function discover(a: NbaAdapter, league: League) {
   return { stats: { provider: a.provider, raw_events: matches.length, matches: events.length }, seen, events };
 }
 async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {
-  const got = await a.markets(matches); const reads: Array<{ match: NbaMatch; prices: Array<NbaPrice | NhlPrice> }> = []; const errors: string[] = []; const missing: string[] = [];
+  const got = await a.markets(matches); const reads: Array<{ match: NbaMatch; prices: Array<NbaPrice | NhlPrice> }> = []; const errors: string[] = []; const missing: string[] = []; const players = new Map<string, PlayerLines>();
   for (const match of matches) {
     const markets = got.get(match.id) ?? new Error("not_read");
     if (markets instanceof Error) { errors.push(match.id + ": " + text(markets)); continue; }
     const r = league === "nba" ? readNba(markets, match) : readNhl(markets, match); reads.push({ match, prices: r.prices });
+    // Linie zawodników są dodatkiem: ich błąd nie może zabrać kursów meczu.
+    if (league === "nba") try { const lines = playerLines([...markets, ...(a.players ? await a.players(match) : [])]); if (Object.keys(lines).length) players.set(match.id, lines); }
+    catch (e) { console.warn(JSON.stringify({ event: "nba_players_failed", provider: a.provider, match: match.id, error: text(e) })); }
     const full = league === "nba" ? 6 : 9;
     if (r.prices.length < full) missing.push(`${match.id} ${match.home} - ${match.away} (${r.prices.length}/${full}, rynki ${markets.length}): ${r.hints.join(" ;; ").slice(0, 2500)}`);
   }
   if (missing.length) console.warn(JSON.stringify({ event: league + "_markets_missing", provider: a.provider, missing: missing.map((m) => m.slice(0, 500)) }));
-  return { reads, errors, missing };
+  return { reads, errors, missing, players };
 }
 
 export async function nbaRoutes(request: Request, url: URL, env: Env, adapter: (league: League) => NbaAdapter): Promise<Response | null> {
@@ -45,26 +49,32 @@ export async function nbaRoutes(request: Request, url: URL, env: Env, adapter: (
       const r = await discover(a, league); const p = await read(a, r.events.slice(0, 3), league);
       return json({ sport: league, ...r.stats, sample: p.reads.map((x) => `${x.match.home_code}-${x.match.away_code} ${x.match.start} ` + x.prices.map((q) => `${q.pick}${q.line != null ? "[" + q.line + "]" : ""}=${q.price}`).join(" ")), errors: p.errors, missing: p.missing, seen: r.seen.slice(0, 40) });
     }
-    // Podgląd nazw rynków zawodników w najbliższym meczu; tylko odczyt, bez zapisu.
+    // Podgląd linii zawodników w najbliższym meczu; tylko odczyt, bez zapisu.
     if (action === "players" && request.method === "GET") {
       const r = await discover(a, league), m = r.events[Math.min(r.events.length - 1, Number(url.searchParams.get("n")) || 0)]; if (!m) return json({ sport: league, provider: a.provider, matches: 0 });
-      const main = (await a.markets([m])).get(m.id), extra = a.players ? await a.players(m) : [], all = [...(Array.isArray(main) ? main : []), ...extra];
-      return json({ sport: league, provider: a.provider, match: m, count: all.length, extra: extra.length, names: all.slice(0, 700).map((x) => x.name + (x.line != null ? " [" + x.line + "]" : "") + " (" + x.outcomes.length + "): " + x.outcomes.slice(0, 3).map((o) => o.labels.filter(Boolean).join("/") + "@" + o.odds).join(" | ")).map((t) => t.slice(0, 260)) });
+      const p = await read(a, [m], league), lines = p.players.get(m.id) ?? {};
+      return json({ sport: league, provider: a.provider, match: `${m.home_code}-${m.away_code}`, count: Object.keys(lines).length, errors: p.errors, lines });
     }
     if (action === "sync" && request.method === "POST") {
       if (!env.SYNC_TOKEN || request.headers.get("authorization") !== "Bearer " + env.SYNC_TOKEN) return json({ error: "unauthorized" }, 401);
       if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true" || !env.HYPERDRIVE) return json({ error: "writes_disabled" }, 503);
       const refs = validNbaRefs((await request.json() as { matches?: unknown })?.matches, league); const r = await read(a, refs, league);
-      let saved = { matches: 0, prices: 0, changed: 0 };
+      let saved = { matches: 0, prices: 0, changed: 0 }, players = 0;
       if (r.reads.length) {
         const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
         await connectProviderDatabase(client, env, a.role);
         try {
           const row = (await client.query(`SELECT * FROM public.${league}_save_odds($1, $2::jsonb)`, [a.provider, JSON.stringify(r.reads)])).rows[0] ?? {};
           saved = { matches: Number(row.matches ?? 0), prices: Number(row.prices ?? 0), changed: Number(row.changed ?? 0) };
+          if (r.players.size) try {
+            await client.query(`INSERT INTO public.nba_player_lines AS t (provider, provider_match_id, open, current)
+              SELECT $1, x.key, x.value, x.value FROM jsonb_each($2::jsonb) x
+              ON CONFLICT (provider, provider_match_id) DO UPDATE SET open = excluded.current || t.open, current = excluded.current, checked_at = now()`, [a.provider, JSON.stringify(Object.fromEntries(r.players))]);
+            players = [...r.players.values()].reduce((s, l) => s + Object.keys(l).length, 0);
+          } catch (e) { console.error(JSON.stringify({ event: "nba_players_save_failed", provider: a.provider, error: text(e) })); }
         } finally { await client.end().catch(() => {}); }
       }
-      return json({ sport: league, provider: a.provider, requested: refs.length, read: r.reads.length, ...saved, incomplete: r.missing.length, errors: r.errors });
+      return json({ sport: league, provider: a.provider, requested: refs.length, read: r.reads.length, ...saved, players, incomplete: r.missing.length, errors: r.errors });
     }
     return json({ error: "not_found" }, 404);
   } catch (e) {
