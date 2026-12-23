@@ -115,6 +115,27 @@ jobs:
           done
           echo "Dashboard data published privately (dashboard/latest/*.json)."
 
+  # Wyniki i statystyki piłkarskie do modelu (API-Football, plan Free). Osobne zadanie: błąd nie wpływa na tenis.
+  football-results:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.run_rankings)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3"
+      - name: Save yesterday's finished matches
+        env:
+          API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python -m football.results
+
   weekly-rankings:
     if: github.event_name == 'workflow_dispatch' && inputs.run_rankings
     runs-on: ubuntu-latest
