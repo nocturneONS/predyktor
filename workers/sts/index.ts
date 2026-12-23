@@ -154,7 +154,7 @@ export default {
     const url = new URL(request.url);
     const football = await footballRoutes(request, url, env, stsFootball((subscription, idleMs) => socketCapture(env, subscription, idleMs)));
     if (football) return football;
-    const nba = await nbaRoutes(request, url, env, stsNba((s, idle) => socketCapture(env, s, idle)));
+    const nba = await nbaRoutes(request, url, env, (league) => stsNba((s, idle) => socketCapture(env, s, idle), league));
     if (nba) return nba;
     if (url.pathname === "/health") {
       return json({ service: SERVICE, provider: "sts", status: "ok", enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", write_enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", gateway_vpc_configured: Boolean(env.EGRESS), database_configured: Boolean(env.HYPERDRIVE?.connectionString), sync_token_configured: Boolean(env.SYNC_TOKEN), categories: { "2": "ATP", "5": "WTA", "70": "CHALLENGER", "868": "WTA_125" } });

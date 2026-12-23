@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isNba, nbaMatch, readNba, teamCode, validNbaRefs } from "./nba";
+import { isLeague, nbaMatch, readNba, teamCode, validNbaRefs } from "./nba";
 import { indexNba, nbaMarkets } from "../sts/nba";
 import { usa } from "../betfan/nba";
 const M = { home_code: "BOS", away_code: "MIA" };
@@ -8,8 +8,8 @@ const m = (name: string, ...o: Array<[string | string[], number | null]>) => ({ 
 const show = (x: any[]) => readNba(x, M).prices.map((p) => `${p.pick}${p.line ?? ""}=${p.price}`).join(" ");
 describe("NBA", () => {
   it("drużyny z zapisów wszystkich bukmacherów", () => {
-    expect(["L.A.Clippers", "LA Lakers", "NY Knicks", "Philadelphia 76ers", "Portland Trail Blazers", "Golden State Warriors", "Washington"].map(teamCode)).toEqual(["LAC", "LAL", "NYK", "PHI", "POR", "GSW", null]);
-    expect(["NBA", "USA NBA", "NBA (Oglądaj na żywo!)", "eNBA League", "Esports Battle NBA (4x5 min.)", "NBA. Zwycięzca", "NBA G League", "WNBA"].map(isNba)).toEqual([true, true, true, false, false, false, false, false]);
+    expect(["L.A.Clippers", "LA Lakers", "NY Knicks", "Philadelphia 76ers", "Portland Trail Blazers", "Golden State Warriors", "Washington"].map((n) => teamCode(n))).toEqual(["LAC", "LAL", "NYK", "PHI", "POR", "GSW", null]);
+    expect(["NBA", "USA NBA", "NBA (Oglądaj na żywo!)", "eNBA League", "Esports Battle NBA (4x5 min.)", "NBA. Zwycięzca", "NBA G League", "WNBA"].map((n) => isLeague(n, "nba"))).toEqual([true, true, true, false, false, false, false, false]);
   });
   it("mecz: tylko NBA, w horyzoncie i przed startem", () => {
     const now = Date.parse("2026-12-23T16:00:00Z"), r = { id: "1", country: "USA", tournament: "NBA", start: "2026-12-24T00:30:00Z", home: "Boston Celtics", away: "Miami Heat" };

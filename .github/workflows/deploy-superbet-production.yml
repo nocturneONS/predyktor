@@ -124,10 +124,12 @@ jobs:
           curl -sS -X POST "$URL/football/sync" -H "Authorization: Bearer $SUPERBET_SYNC_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/football-body.json -o /tmp/football-sync.json
           jq '{error,requested,read,matches,prices,changed,incomplete,ambiguous,errors,missing_markets}' /tmp/football-sync.json
           jq -e '.read > 0 and .matches == .read and (.errors | length) == 0' /tmp/football-sync.json
-      - name: NBA offer preview (read-only)
+      - name: NBA NHL offer preview (read-only)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
         continue-on-error: true
         run: |
           sleep 90
           curl -sS -m 200 "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev/nba/preview" -o /tmp/nba-preview.json
           jq . /tmp/nba-preview.json || head -c 2000 /tmp/nba-preview.json
+          curl -sS -m 200 "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev/nhl/preview" -o /tmp/nhl-preview.json
+          jq . /tmp/nhl-preview.json || head -c 2000 /tmp/nhl-preview.json
