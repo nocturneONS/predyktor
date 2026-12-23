@@ -1,7 +1,7 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { CHANNELS, MAX_MESSAGES, badgeFor, canModerate, parseBanHours, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
 
-// Czat live OwlTips (Etap 14). Jeden Durable Object na kanał; WebSocket z hibernacją.
+// Czat live Owltips (Etap 14). Jeden Durable Object na kanał; WebSocket z hibernacją.
 // Sesję sprawdza User API (ChatAuthRpc) — czat nie zna e-maili ani haseł.
 interface AuthRpc {
   profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; mod?: boolean; banned_until?: string | null; error?: string }>;

@@ -1,4 +1,4 @@
-// OwlTips OT-01: strategy picks (Zeus) and match intelligence are no longer
+// Owltips OT-01: strategy picks (Zeus) and match intelligence are no longer
 // published as public files. The pipeline uploads them to the private snapshot
 // bucket; Workers read them from there and apply the plan scope.
 

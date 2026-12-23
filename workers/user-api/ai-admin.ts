@@ -134,5 +134,5 @@ async function newsDraft(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>
   const text = [draft.title, draft.lead, draft.body_md, draft.meta_description].join("\n");
   const sourceItems = items.map((i: any) => ({ id: i.id, source: i.source, url: i.url, title: i.title }));
   const candidates = items.flatMap((i: any) => Array.isArray(i.candidates) ? i.candidates : []);
-  return d.json({ draft, warnings: checkDraft(text, prompt.source + "\n" + "OwlTips News Polska", { minWords: 60, maxWords: 400 }), players, source_items: sourceItems, candidates, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
+  return d.json({ draft, warnings: checkDraft(text, prompt.source + "\n" + "Owltips News Polska", { minWords: 60, maxWords: 400 }), players, source_items: sourceItems, candidates, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
 }

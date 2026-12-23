@@ -113,7 +113,7 @@ describe("entitlements", () => {
   });
 });
 
-describe("OwlTips phase 1", () => {
+describe("Owltips phase 1", () => {
   it("serves the tip history without sign-in (22.12.2026: platform public again)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("{}", { status: 401 })));
     responder = (text) => text.includes("FROM public.published_tip_history") ? [] : [];

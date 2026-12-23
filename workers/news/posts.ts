@@ -1,4 +1,4 @@
-// Wpisy blogowe OwlTips (22.12.2026): newsy przepisane własnymi słowami (szkic z AI, redakcja admina),
+// Wpisy blogowe Owltips (22.12.2026): newsy przepisane własnymi słowami (szkic z AI, redakcja admina),
 // z polami SEO, zdjęciem wyróżniającym (tylko własne, R2) i harmonogramem publikacji. Czyste funkcje.
 
 export type PostStatus = "draft" | "scheduled" | "published";

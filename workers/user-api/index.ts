@@ -422,7 +422,7 @@ export default {
 
     // 22.12.2026: platforma znów widoczna bez logowania (decyzja właściciela) — historia, newsy i ranking publiczne.
 
-    // OwlTips OT-13: the history of settled and withdrawn tips is public (no
+    // Owltips OT-13: the history of settled and withdrawn tips is public (no
     // sign-in), complete (both access tiers, losses included) and read only
     // through the published_tip_history view.
     // Wpis blogowy po adresie (22.12.2026) i jego zdjęcie wyróżniające (tylko własne zdjęcia admina, R2).
@@ -959,7 +959,7 @@ export default {
 
       if (url.pathname === "/admin/tips" && request.method === "POST") {
         const body = await readJson(request);
-        // OwlTips: Strategic Value is not offered and Value tips wait for an
+        // Owltips: Strategic Value is not offered and Value tips wait for an
         // approved methodology (docs/owltips/02). ENABLE_VALUE_TIPS lifts the
         // Value block once the owner approves it.
         if (body?.tip_type === "strategic_value"
@@ -1369,7 +1369,7 @@ export default {
           if (!r.ok) return fail(r);
           let alert: unknown = null;
           if (r.published_now && env.ALERTS) {
-            alert = await env.ALERTS.notifyNews({ id: "post-" + r.post.id, type_label: "News", summary: r.post.lead, source: "OwlTips",
+            alert = await env.ALERTS.notifyNews({ id: "post-" + r.post.id, type_label: "News", summary: r.post.lead, source: "Owltips",
               url: "https://owltips.app/news/" + r.post.slug, match_label: r.post.match_label ?? null, event_start: null } as any).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) }));
           }
           return json(request, env, { ...r, alert });
@@ -2736,7 +2736,7 @@ export default {
         return json(request, env, { users: rows });
       }
 
-      // OwlTips OT-15: plans live in app_private.user_entitlements, derived from
+      // Owltips OT-15: plans live in app_private.user_entitlements, derived from
       // audited grants. Admins change them only through the grant functions.
       const userEntitlement = url.pathname.match(/^\/admin\/users\/([0-9a-f-]{36})\/entitlement$/i);
       if (userEntitlement) {

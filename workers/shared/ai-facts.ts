@@ -1,4 +1,4 @@
-// Silnik AI OwlTips (22.12.2026): fakty dla analizy typu i kontrola szkicu.
+// Silnik AI Owltips (22.12.2026): fakty dla analizy typu i kontrola szkicu.
 // Zasada: kod liczy (bilanse, wybór nawierzchni, zaokrąglenia), model tylko pisze tekst z gotowej listy faktów.
 // Po generowaniu checkDraft() oznacza liczby i nazwy spoza faktów oraz zakazane słowa — szkic zatwierdza admin.
 
@@ -111,8 +111,8 @@ export function buildTipFacts(c: TipContext): { header: string[]; facts: string[
   const pm = c.model;
   if (pm && (pm.a != null || pm.b != null)) {
     const sel = c.selection_key === "player_b" ? "b" : c.selection_key === "player_a" ? "a" : null;
-    if (sel) facts.push(`Model OwlTips: prawdopodobieństwo wygranej ${sel === "a" ? A : B} ${pct(pm[sel])}, rywala ${pct(pm[sel === "a" ? "b" : "a"])}.`);
-    else facts.push(`Model OwlTips: prawdopodobieństwo wygranej ${A} ${pct(pm.a)}, ${B} ${pct(pm.b)}.`);
+    if (sel) facts.push(`Model Owltips: prawdopodobieństwo wygranej ${sel === "a" ? A : B} ${pct(pm[sel])}, rywala ${pct(pm[sel === "a" ? "b" : "a"])}.`);
+    else facts.push(`Model Owltips: prawdopodobieństwo wygranej ${A} ${pct(pm.a)}, ${B} ${pct(pm.b)}.`);
   }
   if (c.books != null && c.books > 0) facts.push(`Kursy porównane u ${c.books} bukmacherów.`);
   for (const n of (c.news ?? []).slice(0, 3)) {
@@ -123,7 +123,7 @@ export function buildTipFacts(c: TipContext): { header: string[]; facts: string[
 }
 
 export const TIP_SYSTEM_PROMPT = [
-  "Jesteś analitykiem tenisowym serwisu OwlTips. Piszesz krótką analizę typu po polsku: 80–130 słów, 2 akapity, bez nagłówków, list i emoji.",
+  "Jesteś analitykiem tenisowym serwisu Owltips. Piszesz krótką analizę typu po polsku: 80–130 słów, 2 akapity, bez nagłówków, list i emoji.",
   "Zasady bezwzględne:",
   "- Używaj WYŁĄCZNIE faktów z listy FAKTY. Niczego nie licz sam i nie dodawaj innych liczb, imion, nazwisk, kontuzji, motywacji ani stylu gry.",
   "- Liczby przepisuj dokładnie tak, jak są zapisane w FAKTACH (przecinek dziesiętny). Liczby zapisuj cyframi.",
@@ -174,7 +174,7 @@ export function checkDraft(text: string, source: string, opts: { minWords?: numb
 // ---------------- Wpisy z newsów (22.12.2026) ----------------
 export interface NewsSource { source: string; title: string; description?: string | null; published_at?: string | null }
 export const NEWS_SYSTEM_PROMPT = [
-  "Jesteś redaktorem serwisu sportowego OwlTips (tenis, piłka nożna, NBA, NHL). Na podstawie krótkich informacji z mediów piszesz WŁASNY, oryginalny artykuł po polsku.",
+  "Jesteś redaktorem serwisu sportowego Owltips (tenis, piłka nożna, NBA, NHL). Na podstawie krótkich informacji z mediów piszesz WŁASNY, oryginalny artykuł po polsku.",
   "Zasady bezwzględne:",
   "- Tylko fakty z danych. Nie dodawaj dat, wyników, nazwisk, cytatów ani okoliczności, których nie ma w danych.",
   "- Imiona i nazwiska zawodników pisz DOKŁADNIE tak, jak na liście ZAWODNICY (jeśli jest). Nie dopisuj imion, których nie znasz.",
@@ -188,7 +188,7 @@ export const NEWS_SYSTEM_PROMPT = [
 
 export function newsPrompt(sources: NewsSource[], players: string[]): { system: string; user: string; source: string } {
   const data = { zrodla: sources.slice(0, 5).map((s) => ({ zrodlo: s.source, tytul: s.title, opis: s.description ?? "" })) };
-  const user = (players.length ? "ZAWODNICY (pisownia z bazy OwlTips): " + players.join(", ") + "\n" : "") + "Informacje (JSON):\n" + JSON.stringify(data);
+  const user = (players.length ? "ZAWODNICY (pisownia z bazy Owltips): " + players.join(", ") + "\n" : "") + "Informacje (JSON):\n" + JSON.stringify(data);
   return { system: NEWS_SYSTEM_PROMPT, user, source: user };
 }
 

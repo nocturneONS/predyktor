@@ -1,4 +1,4 @@
-// Silnik AI OwlTips (22.12.2026): Workers AI za RPC (AiRpc) dla User API. Brak publicznego adresu.
+// Silnik AI Owltips (22.12.2026): Workers AI za RPC (AiRpc) dla User API. Brak publicznego adresu.
 // Model z ustawień w D1 (domyślnie Gemma 4 26B bez „myślenia”, zapasowy Mistral Small 3.1).
 // Dzienny limit neuronów pilnowany przed wywołaniem (darmowa pula Cloudflare: 10 000 / dzień, reset 00:00 UTC).
 import { WorkerEntrypoint } from "cloudflare:workers";

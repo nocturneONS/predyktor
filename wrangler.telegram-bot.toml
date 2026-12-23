@@ -1,4 +1,4 @@
-# Bot @owltipsbot — alerty OwlTips. Publicznie tylko POST /telegram/webhook (sekret Telegrama).
+# Bot @owltipsbot — alerty Owltips. Publicznie tylko POST /telegram/webhook (sekret Telegrama).
 # Kody łączenia, preferencje i wysyłka: wyłącznie RPC (entrypoint AlertsRpc) z user-api i odds-orchestrator.
 # Sekret: TELEGRAM_BOT_TOKEN (wpisuje właściciel w Cloudflare). Brak własnego crona — wysyłkę wyzwala orkiestrator.
 name = "predyktor-telegram-bot"

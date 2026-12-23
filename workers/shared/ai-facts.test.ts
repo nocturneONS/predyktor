@@ -7,7 +7,7 @@ const ctx: TipContext = {
   players: { a: "Ekaterina Alexandrova", b: "Joanna Garland" },
   tournament: { tournament_name: "Open BLS de Limoges", tour: "WTA", category: "WTA_125", city: "Limoges", country: "France", surface: "Hard", indoor: true },
   scheduled_at: "2026-12-20T15:00:00+00:00", model: { a: 0.68, b: 0.32 }, books: 5, statistics: stats as any,
-  news: [{ source: "OwlTips", summary: "Alexandrova awansowała do półfinału w Limoges." }],
+  news: [{ source: "Owltips", summary: "Alexandrova awansowała do półfinału w Limoges." }],
 };
 
 describe("buildTipFacts", () => {
@@ -21,7 +21,7 @@ describe("buildTipFacts", () => {
     expect(all).toContain("(korty twarde): Ekaterina Alexandrova 71,2% od 2020 i 76,5% w ostatnich 5 meczach; Joanna Garland 68,6% od 2020 i 69,8% w ostatnich 5 meczach");
     expect(all).toContain("H2H: brak meczów bezpośrednich w archiwum.");
     expect(all).toContain("archiwum Joanna Garland to tylko 9 meczów (korty twarde)");
-    expect(all).toContain("Model OwlTips: prawdopodobieństwo wygranej Ekaterina Alexandrova 68%, rywala 32%.");
+    expect(all).toContain("Model Owltips: prawdopodobieństwo wygranej Ekaterina Alexandrova 68%, rywala 32%.");
     expect(all).not.toMatch(/EV|edge/i);
   });
   it("opisuje rynki gemów i setów", () => {
@@ -56,6 +56,6 @@ describe("wpis z newsa", () => {
   it("nazwiska do sprawdzenia w bazie i lista zawodników w promptcie", () => {
     const src = [{ source: "Tennis Majors", title: "Berrettini withdraws from the 2027 Australian Open", description: "The Italian needs more rest" }];
     expect(nameCandidates(src)).toEqual(["Berrettini", "Open"].filter((w) => w !== "Open"));
-    expect(newsPrompt(src, ["Matteo Berrettini"]).user).toContain("ZAWODNICY (pisownia z bazy OwlTips): Matteo Berrettini");
+    expect(newsPrompt(src, ["Matteo Berrettini"]).user).toContain("ZAWODNICY (pisownia z bazy Owltips): Matteo Berrettini");
   });
 });

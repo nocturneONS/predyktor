@@ -1,4 +1,4 @@
-// OwlTips Etap 14: głosowanie przy typach i ranking głosujących (decyzje właściciela 19.12.2026).
+// Owltips Etap 14: głosowanie przy typach i ranking głosujących (decyzje właściciela 19.12.2026).
 // - jeden głos (up/down) na typ, zmiana i wycofanie do startu meczu (blokadę wymusza baza);
 // - ranking: trafione / oddane, bez progu wejścia, okres 30 dni albo cały czas;
 // - Users choice: co najmniej 5 kciuków w górę od osób z top 20 rankingu (30 dni);
