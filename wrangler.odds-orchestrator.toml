@@ -88,8 +88,8 @@ EFORTUNA_WORKER_URL = "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.d
 LVBET_WORKER_URL = "https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev"
 SUPERBET_WORKER_URL = "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
 SUPERBET_ENABLED = "true"
-# Piłka nożna we wspólnej partii. BETFAN czeka: jego serwis ogranicza liczbę zapytań (błąd 1015).
-FOOTBALL_PROVIDERS = "sts,efortuna,lvbet,superbet,betclic"
+# Piłka nożna we wspólnej partii. BETFAN ogranicza liczbę zapytań (błąd 1015), stąd 3 s przerwy między nimi.
+FOOTBALL_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
 STS_WORKER_URL = "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
 BETCLIC_WORKER_URL = "https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev"
 PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"

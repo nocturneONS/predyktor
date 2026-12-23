@@ -12,7 +12,7 @@ PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
 # Panel „Stan systemu”: klucz tylko do odczytu w sekrecie GRAFANA_READ_TOKEN.
 GRAFANA_URL = "https://vibrantcow2449.grafana.net"
 # Ta sama lista co w wrangler.odds-orchestrator.toml (pilnuje tego test).
-FOOTBALL_PROVIDERS = "sts,efortuna,lvbet,superbet,betclic"
+FOOTBALL_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
 
 [[r2_buckets]]
 binding = "PUBLIC_SNAPSHOTS"
