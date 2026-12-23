@@ -86,6 +86,7 @@ interface AuthUser {
   id: string;
   email?: string;
   user_metadata?: { full_name?: string; name?: string };
+  app_metadata?: { provider?: string };
 }
 
 type UserRole = "user" | "premium" | "admin";
@@ -210,7 +211,11 @@ async function authenticate(request: Request, env: Env): Promise<AuthUser | null
 async function loadProfile(user: AuthUser, env: Env): Promise<UserProfile> {
   if (!env.NEON_DATABASE_URL) throw new Error("database_not_configured");
   const sql = neon(env.NEON_DATABASE_URL);
-  const displayName = String(user.user_metadata?.full_name ?? user.user_metadata?.name ?? "").trim().slice(0, 80) || null;
+  // Pseudonim z rejestracji e-mailem. Z Google, Discorda, X i Telegrama go nie bierzemy: to często imię i nazwisko,
+  // a pseudonim jest publiczny i nie można go zmienić. Takie konto wybiera pseudonim samo przy pierwszym wejściu.
+  const viaEmail = (user.app_metadata?.provider ?? "email") === "email";
+  const given = viaEmail ? String(user.user_metadata?.full_name ?? user.user_metadata?.name ?? "").trim() : "";
+  const displayName = NICKNAME_PATTERN.test(given) ? given : null;
   const profiles = await sql`
     SELECT * FROM app_private.sync_user_profile(
       ${user.id}::uuid, ${user.email ?? ""}, ${displayName}
