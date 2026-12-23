@@ -1,0 +1,182 @@
+// Typy z piłki, NBA, NHL i CS2 (23.12.2026): wybór meczu w panelu, zapis typu z zamrożonymi kursami. Wyniki i rozliczenie: baza (sport_matches).
+// Remis nigdy nie jest typem. Kursy bierze serwer z bazy; w CS2 nie zbieramy kursów, więc wpisuje je admin.
+export const SPORTS = ["football", "nba", "nhl", "cs2"] as const;
+export type Sport = (typeof SPORTS)[number];
+export const BOOKS = ["sts", "efortuna", "betclic", "superbet", "lvbet", "betfan"];
+export type Book = { provider: string; open: number; current: number; change_pct: number; history: [] };
+export type Selection = { selection_key: string; line: number | null; label: string; best: { provider: string; odds: number } | null; books: Book[] };
+export type Market = { market_key: string; line: number | null; name: string; selections: Selection[] };
+export type Offer = { sport: Sport; match_key: string; league: string; home: string; away: string; home_key: string; away_key: string; start_at: string; refs: Array<{ provider: string; id: string }>; markets: Market[] };
+type Price = { provider: string; pick: string; line: number | null; price: number; open_line: number | null; open_price: number };
+export type OddsRow = { provider: string; id: string; league?: string; home_key: string; away_key: string; home?: string; away?: string; start_at: string; prices: Price[] | null };
+export type Cs2Row = { id: string; league: string; tournament: string; home: string; away: string; home_id: string; away_id: string; start_at: string; best_of: number | null };
+
+export const FOOTBALL_LEAGUES: Record<string, string> = { E0: "Premier League", E1: "Championship", SC0: "Scottish Premiership", D1: "Bundesliga", I1: "Serie A", SP1: "La Liga", F1: "Ligue 1", N1: "Eredivisie", B1: "Jupiler Pro League", P1: "Liga Portugal", T1: "Süper Lig", G1: "Super League (Grecja)" };
+export const TEAM_NAMES: Record<"nba" | "nhl", Record<string, string>> = {
+  nba: { ATL: "Atlanta Hawks", BOS: "Boston Celtics", BKN: "Brooklyn Nets", CHA: "Charlotte Hornets", CHI: "Chicago Bulls", CLE: "Cleveland Cavaliers", DAL: "Dallas Mavericks", DEN: "Denver Nuggets", DET: "Detroit Pistons", GSW: "Golden State Warriors",
+    HOU: "Houston Rockets", IND: "Indiana Pacers", LAC: "Los Angeles Clippers", LAL: "Los Angeles Lakers", MEM: "Memphis Grizzlies", MIA: "Miami Heat", MIL: "Milwaukee Bucks", MIN: "Minnesota Timberwolves", NOP: "New Orleans Pelicans", NYK: "New York Knicks",
+    OKC: "Oklahoma City Thunder", ORL: "Orlando Magic", PHI: "Philadelphia 76ers", PHX: "Phoenix Suns", POR: "Portland Trail Blazers", SAC: "Sacramento Kings", SAS: "San Antonio Spurs", TOR: "Toronto Raptors", UTA: "Utah Jazz", WAS: "Washington Wizards" },
+  nhl: { ANA: "Anaheim Ducks", BOS: "Boston Bruins", BUF: "Buffalo Sabres", CAR: "Carolina Hurricanes", CBJ: "Columbus Blue Jackets", CGY: "Calgary Flames", CHI: "Chicago Blackhawks", COL: "Colorado Avalanche", DAL: "Dallas Stars", DET: "Detroit Red Wings", EDM: "Edmonton Oilers",
+    FLA: "Florida Panthers", LAK: "Los Angeles Kings", MIN: "Minnesota Wild", MTL: "Montreal Canadiens", NJD: "New Jersey Devils", NSH: "Nashville Predators", NYI: "New York Islanders", NYR: "New York Rangers", OTT: "Ottawa Senators", PHI: "Philadelphia Flyers", PIT: "Pittsburgh Penguins",
+    SEA: "Seattle Kraken", SJS: "San Jose Sharks", STL: "St. Louis Blues", TBL: "Tampa Bay Lightning", TOR: "Toronto Maple Leafs", UTA: "Utah Mammoth", VAN: "Vancouver Canucks", VGK: "Vegas Golden Knights", WPG: "Winnipeg Jets", WSH: "Washington Capitals" },
+};
+
+const num = (v: number) => String(v).replace(".", ",");
+const signed = (v: number) => (v > 0 ? "+" : v < 0 ? "−" : "") + num(Math.abs(v));
+const pct = (open: number, current: number) => Number(((current - open) / open * 100).toFixed(2));
+
+/** Rynki każdej dyscypliny: [klucz, nazwa, rodzaj, typy w kursach -> strona]. */
+type Def = { key: string; name: string; kind: "winner" | "handicap" | "total" | "btts"; unit?: string; suffix?: string; picks: Record<string, string>; fixed?: number };
+const DEFS: Record<"football" | "nba" | "nhl", Def[]> = {
+  football: [
+    { key: "FOOTBALL_1X2", name: "Zwycięzca meczu", kind: "winner", picks: { home: "home", away: "away" } },
+    { key: "FOOTBALL_TOTAL_GOALS", name: "Liczba goli", kind: "total", unit: "gola", fixed: 2.5, picks: { over25: "over", under25: "under" } },
+    { key: "FOOTBALL_BTTS", name: "Obie drużyny strzelą", kind: "btts", picks: { btts_yes: "yes", btts_no: "no" } },
+  ],
+  nba: [
+    { key: "NBA_WINNER", name: "Zwycięzca meczu (z dogrywką)", kind: "winner", picks: { home: "home", away: "away" } },
+    { key: "NBA_HANDICAP", name: "Handicap (z dogrywką)", kind: "handicap", picks: { hcp_home: "home", hcp_away: "away" } },
+    { key: "NBA_TOTAL_POINTS", name: "Suma punktów (z dogrywką)", kind: "total", unit: "punktu", picks: { over: "over", under: "under" } },
+  ],
+  nhl: [
+    { key: "NHL_WINNER", name: "Zwycięzca meczu (z dogrywką i karnymi)", kind: "winner", picks: { home: "home", away: "away" } },
+    { key: "NHL_WINNER_60", name: "Wygrana w 60 minutach", kind: "winner", suffix: " w 60 minutach", picks: { home60: "home", away60: "away" } },
+    { key: "NHL_HANDICAP", name: "Handicap", kind: "handicap", picks: { hcp_home: "home", hcp_away: "away" } },
+    { key: "NHL_TOTAL_GOALS", name: "Liczba goli (z dogrywką)", kind: "total", unit: "gola", picks: { over: "over", under: "under" } },
+    { key: "NHL_TOTAL_GOALS_60", name: "Liczba goli w 60 minutach", kind: "total", unit: "gola", suffix: " w 60 minutach", picks: { over60: "over", under60: "under" } },
+  ],
+};
+
+function label(d: Def, side: string, line: number | null, home: string, away: string): string {
+  const team = side === "home" ? home : away, end = d.suffix ?? "";
+  if (d.kind === "winner") return team + " wygra" + end;
+  if (d.kind === "handicap") return team + " " + signed(line!);
+  if (d.kind === "btts") return side === "yes" ? "Obie drużyny strzelą" : "Nie strzelą obie drużyny";
+  return (side === "over" ? "Powyżej " : "Poniżej ") + num(line!) + " " + d.unit + end;
+}
+
+/** Ten sam mecz u kilku bukmacherów -> jedna oferta. Mecze zaczynające się w odstępie do 12 h to ten sam mecz. */
+export function buildOffers(sport: "football" | "nba" | "nhl", rows: OddsRow[]): Offer[] {
+  const groups: OddsRow[][] = [];
+  for (const r of rows) {
+    const g = groups.find((x) => x[0]!.league === r.league && x[0]!.home_key === r.home_key && x[0]!.away_key === r.away_key && Math.abs(Date.parse(x[0]!.start_at) - Date.parse(r.start_at)) < 12 * 3600e3);
+    if (g) g.push(r); else groups.push([r]);
+  }
+  return groups.map((g) => {
+    const main = g.find((r) => r.provider === "superbet") ?? g[0]!, start = new Date(main.start_at).toISOString();
+    const home = sport === "football" ? main.home! : TEAM_NAMES[sport][main.home_key] ?? main.home_key, away = sport === "football" ? main.away! : TEAM_NAMES[sport][main.away_key] ?? main.away_key;
+    // Dzień meczu w USA: noc polskiego czasu należy do poprzedniego dnia.
+    const day = new Date(Date.parse(start) - (sport === "football" ? 0 : 10 * 3600e3)).toISOString().slice(0, 10);
+    const markets: Market[] = [];
+    for (const d of DEFS[sport]) {
+      const lines = new Map<string, Record<string, Selection>>();
+      for (const r of g) for (const p of r.prices ?? []) {
+        const side = d.picks[p.pick]; if (!side || !(p.price > 1)) continue;
+        const line = d.fixed ?? (d.kind === "handicap" || d.kind === "total" ? p.line : null);
+        if ((d.kind === "handicap" || d.kind === "total") && line === null) continue;
+        const id = String(d.kind === "handicap" && side === "away" ? -line! + 0 : line);
+        const m = lines.get(id) ?? lines.set(id, {}).get(id)!;
+        const s = m[side] ??= { selection_key: side, line, label: label(d, side, line, home, away), best: null, books: [] };
+        const open = p.open_line === p.line && p.open_price > 1 ? p.open_price : p.price;  // przy innej linii kurs otwarcia nie jest porównywalny
+        s.books.push({ provider: r.provider, open, current: p.price, change_pct: pct(open, p.price), history: [] });
+      }
+      const found = [...lines].map(([id, m]) => ({ market_key: d.key, line: id === "null" ? null : Number(id), name: d.name, selections: Object.values(d.picks).flatMap((k) => (m[k] ? [m[k]!] : [])) }));
+      for (const m of found) for (const s of m.selections) { s.books.sort((a, b) => b.current - a.current); s.best = { provider: s.books[0]!.provider, odds: s.books[0]!.current }; }
+      markets.push(...found.sort((a, b) => b.selections[0]!.books.length - a.selections[0]!.books.length || (a.line ?? 0) - (b.line ?? 0)));
+    }
+    return { sport, match_key: [main.league, main.home_key, main.away_key, day].filter(Boolean).join("|"), league: sport === "football" ? FOOTBALL_LEAGUES[main.league!] ?? main.league! : sport.toUpperCase(),
+      home, away, home_key: main.home_key, away_key: main.away_key, start_at: start, refs: g.map((r) => ({ provider: r.provider, id: r.id })), markets };
+  }).filter((o) => o.markets.length).sort((a, b) => a.start_at.localeCompare(b.start_at));
+}
+
+export function buildCs2Offers(rows: Cs2Row[]): Offer[] {
+  return rows.map((r) => {
+    const s = (selection_key: string, line: number | null, text: string): Selection => ({ selection_key, line, label: text, best: null, books: [] });
+    const markets: Market[] = [{ market_key: "CS2_WINNER", line: null, name: "Zwycięzca meczu", selections: [s("home", null, r.home + " wygra"), s("away", null, r.away + " wygra")] }];
+    const lines = r.best_of === 3 ? [2.5] : r.best_of === 5 ? [3.5, 4.5] : [];
+    for (const l of lines) markets.push({ market_key: "CS2_TOTAL_MAPS", line: l, name: "Liczba map", selections: [s("over", l, `Powyżej ${num(l)} mapy`), s("under", l, `Poniżej ${num(l)} mapy`)] });
+    for (const l of lines.length ? [-1.5, 1.5] : []) markets.push({ market_key: "CS2_HANDICAP_MAPS", line: l, name: "Handicap map", selections: [s("home", l, `${r.home} ${signed(l)} mapy`), s("away", -l, `${r.away} ${signed(-l)} mapy`)] });
+    return { sport: "cs2" as const, match_key: String(r.id), league: [r.league, r.tournament].filter(Boolean).join(" · ").slice(0, 160), home: r.home, away: r.away, home_key: String(r.home_id), away_key: String(r.away_id), start_at: new Date(r.start_at).toISOString(),
+      refs: [{ provider: "pandascore", id: String(r.id) }], markets };
+  });
+}
+
+type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
+export async function loadOffers(sql: Sql, sport: Sport): Promise<Offer[]> {
+  if (sport === "cs2") return buildCs2Offers(await sql`
+    SELECT id::text, league, tournament, home, away, home_id::text, away_id::text, start_at, best_of FROM public.cs2_matches
+    WHERE start_at > now() AND start_at < now() + interval '14 days' AND status = 'not_started' ORDER BY start_at LIMIT 300`);
+  const rows = sport === "football" ? await sql`
+      SELECT DISTINCT ON (m.provider, m.provider_match_id) m.provider, m.provider_match_id AS id, m.league, p.home_team AS home_key, p.away_team AS away_key, m.home, m.away, m.start_at,
+        (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', null, 'price', o.price::float8, 'open_line', null, 'open_price', o.open_price::float8)) FROM public.football_odds o
+          WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
+      FROM public.football_matches m JOIN public.football_predictions p USING (provider, provider_match_id) WHERE m.start_at > now() ORDER BY m.provider, m.provider_match_id, p.predicted_at DESC`
+    : sport === "nba" ? await sql`
+      SELECT m.provider, m.provider_match_id AS id, m.home AS home_key, m.away AS away_key, m.start_at,
+        (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.open_line::float8, 'open_price', o.open_price::float8)) FROM public.nba_odds o
+          WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
+      FROM public.nba_matches m WHERE m.start_at > now() ORDER BY m.provider, m.provider_match_id`
+    : await sql`
+      SELECT m.provider, m.provider_match_id AS id, m.home AS home_key, m.away AS away_key, m.start_at,
+        (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.open_line::float8, 'open_price', o.open_price::float8)) FROM public.nhl_odds o
+          WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
+      FROM public.nhl_matches m WHERE m.start_at > now() ORDER BY m.provider, m.provider_match_id`;
+  return buildOffers(sport, rows as OddsRow[]);
+}
+
+/** Kursy z chwili publikacji w tym samym kształcie co kursy tenisowe z katalogu. */
+export function frozenOdds(snapshot: Record<string, any>, marketKey: string, line: unknown) {
+  const books = Array.isArray(snapshot.books) ? snapshot.books : [];
+  const best = books[0] ? { provider: String(books[0].provider), odds: Number(books[0].current) } : Number(snapshot.odds) > 1 ? { provider: String(snapshot.odds_source ?? ""), odds: Number(snapshot.odds) } : null;
+  return best ? { market: marketKey, line: line == null ? null : Number(line), side: "A", books, best, frozen: true, massive_alert: { active: false, dropped: 0, books: books.length, min_books: 3, min_pct: 5 } } : null;
+}
+
+export const isSportTipRoute = (path: string) => path === "/admin/tips/sport-matches" || path === "/admin/tips/sport";
+type Deps = { json(body: unknown, status?: number): Response; error(status: number, code: string, message: string): Response; readJson(): Promise<Record<string, unknown> | null>; userId: string };
+
+export async function handleSportTips(request: Request, url: URL, sql: Sql, d: Deps): Promise<Response | null> {
+  if (url.pathname === "/admin/tips/sport-matches" && request.method === "GET") {
+    const sport = url.searchParams.get("sport") as Sport;
+    if (!SPORTS.includes(sport)) return d.error(400, "invalid_sport", "Unknown sport");
+    return d.json({ sport, matches: await loadOffers(sql, sport) });
+  }
+  if (url.pathname !== "/admin/tips/sport" || request.method !== "POST") return null;
+  const b = await d.readJson();
+  const allowed = ["sport", "match_key", "market_key", "selection_key", "line_value", "access_tier", "analysis_text", "publish", "odds", "odds_source"];
+  if (!b || Object.keys(b).some((k) => !allowed.includes(k)) || !SPORTS.includes(b.sport as Sport) || typeof b.match_key !== "string" || b.match_key.length > 200
+    || typeof b.market_key !== "string" || typeof b.selection_key !== "string" || !["free", "premium"].includes(String(b.access_tier)) || typeof b.publish !== "boolean"
+    || (b.line_value != null && (typeof b.line_value !== "number" || !Number.isFinite(b.line_value)))
+    || (b.analysis_text != null && (typeof b.analysis_text !== "string" || b.analysis_text.length > 4000))) return d.error(400, "invalid_tip", "Invalid tip payload");
+  const sport = b.sport as Sport, line = (b.line_value as number | null | undefined) ?? null;
+  const offer = (await loadOffers(sql, sport)).find((o) => o.match_key === b.match_key);
+  if (!offer) return d.error(409, "match_not_available", "The match has already started or is not in the offer");
+  const pick = offer.markets.filter((m) => m.market_key === b.market_key).flatMap((m) => m.selections).find((s) => s.selection_key === b.selection_key && s.line === line);
+  if (!pick) return d.error(409, "selection_not_available", "This selection is no longer in the offer");
+  let odds = pick.best?.odds ?? null, source = pick.best?.provider ?? null;
+  if (sport === "cs2") {
+    if (typeof b.odds !== "number" || !(b.odds > 1 && b.odds <= 1000) || !BOOKS.includes(String(b.odds_source))) return d.error(400, "odds_required", "Enter the odds and the bookmaker");
+    odds = Math.round(b.odds * 1000) / 1000; source = String(b.odds_source);
+  } else if (b.odds !== undefined || b.odds_source !== undefined) return d.error(400, "invalid_tip", "Odds come from the database for this sport");
+  const books = pick.books.length ? pick.books : [{ provider: source!, open: odds!, current: odds!, change_pct: 0, history: [] }];
+  const snapshot = { odds, odds_source: source, odds_observed_at: new Date().toISOString(), canonical_market_id: b.market_key, selection_label: pick.label, source: "admin_manual", sport, books };
+  const key = ["sport", sport, offer.match_key, b.market_key, line ?? "", b.selection_key].join(":").slice(0, 180), status = b.publish ? "published" : "draft";
+  const analysis = typeof b.analysis_text === "string" && b.analysis_text.trim() ? b.analysis_text.trim() : null;
+  const rows = await sql`
+    WITH m AS (
+      INSERT INTO public.sport_matches AS x (sport, match_key, league, home, away, home_key, away_key, start_at, refs)
+      VALUES (${sport}, ${offer.match_key}, ${offer.league}, ${offer.home}, ${offer.away}, ${offer.home_key}, ${offer.away_key}, ${offer.start_at}::timestamptz, ${JSON.stringify(offer.refs)}::jsonb)
+      ON CONFLICT (sport, match_key) DO UPDATE SET start_at = excluded.start_at, refs = excluded.refs, updated_at = now()
+      RETURNING id
+    ), tip AS (
+      INSERT INTO public.published_tips (match_id, source_model_family, tip_type, market_key, selection_key, line_value, access_tier, publication_snapshot, analysis_text, analysis_metadata, idempotency_key, created_by, status, published_at)
+      SELECT m.id, 'manual', 'standard', ${b.market_key}::text, ${b.selection_key}::text, ${line}::numeric, ${String(b.access_tier)}::text, ${JSON.stringify(snapshot)}::jsonb, ${analysis}::text, '{}'::jsonb, ${key}::text, ${d.userId}::uuid, ${status}::text, CASE WHEN ${status}::text = 'published' THEN now() END
+      FROM m ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, status
+    ), audit AS (
+      INSERT INTO public.published_tip_audit (tip_id, actor_user_id, action, after_state)
+      SELECT id, ${d.userId}::uuid, CASE WHEN status = 'published' THEN 'published' ELSE 'created' END, jsonb_build_object('status', status, 'sport', ${sport}::text) FROM tip RETURNING tip_id
+    )
+    SELECT tip.id::text, tip.status FROM tip JOIN audit ON audit.tip_id = tip.id`;
+  if (rows.length) return d.json({ tip: rows[0], label: pick.label, odds, duplicate: false }, 201);
+  const existing = await sql`SELECT id::text, status FROM public.published_tips WHERE idempotency_key = ${key} LIMIT 1`;
+  return d.json({ tip: existing[0] ?? null, label: pick.label, odds, duplicate: true });
+}
