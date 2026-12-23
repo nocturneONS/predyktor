@@ -2,7 +2,6 @@ name: NBA archive from Kaggle
 # Jednorazowe archiwum do treningu (zbiory CC0). Bieżący sezon dopisuje osobno codzienny pipeline.
 on:
   workflow_dispatch:
-  push: { branches: [data/nba-kaggle], paths: [basketball/kaggle_archive.py, .github/workflows/nba-archive.yml] }
 permissions: { contents: write }
 concurrency: nba-archive
 jobs:
