@@ -22,6 +22,8 @@ export async function collectFootball(step: Pick<WorkflowStep, "do">, provider: 
           return { read: Number(p.read ?? 0), prices: Number(p.prices ?? 0), changed: Number(p.changed ?? 0), incomplete: Number(p.incomplete ?? 0), errors: (p.errors ?? []) as string[] };
         }) as Omit<FootballSummary, "discovered">;
         sum.read += r.read; sum.prices += r.prices; sum.changed += r.changed; sum.incomplete += r.incomplete; sum.errors.push(...r.errors);
+        // Serwis odmawia (limit albo blokada): kończymy, zamiast pytać dalej i zaszkodzić tenisowi w następnej partii.
+        if (r.errors.some((e) => /\b(403|429)\b/.test(e))) { sum.errors.push(`przerwano po ${sum.read} z ${events.length} meczów`); break; }
       } catch (e) { sum.errors.push(`offset ${offset}: ${text(e)}`); }
     }
   } catch (e) { sum.errors.push(`discovery: ${text(e)}`); }
