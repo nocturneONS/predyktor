@@ -1,0 +1,27 @@
+name: NBA archive from Kaggle
+# Jednorazowe archiwum do treningu (zbiory CC0). Bieżący sezon dopisuje osobno codzienny pipeline.
+on:
+  workflow_dispatch:
+  push: { branches: [data/nba-kaggle], paths: [basketball/kaggle_archive.py, .github/workflows/nba-archive.yml] }
+permissions: { contents: write }
+concurrency: nba-archive
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas==2.2.3
+      - name: Download
+        run: |
+          mkdir -p /tmp/k && cd /tmp/k
+          curl -fsSL --retry 3 -o a.zip https://www.kaggle.com/api/v1/datasets/download/cviaxmiwnptr/nba-betting-data-october-2007-to-june-2024
+          curl -fsSL --retry 3 -o b.zip https://www.kaggle.com/api/v1/datasets/download/eoinamoore/historical-nba-data-and-player-box-scores
+          unzip -q a.zip && unzip -q b.zip PlayerStatistics.csv TeamStatistics.csv TeamHistories.csv
+      - run: python -m basketball.kaggle_archive /tmp/k archiwum/NBA/kaggle
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add archiwum/NBA/kaggle && (git diff --cached --quiet || (git commit -qm "Archiwum NBA: kursy 2007–2026 i statystyki od 2014/15 (Kaggle, CC0)" && git push))
