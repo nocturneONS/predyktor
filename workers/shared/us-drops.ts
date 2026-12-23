@@ -25,8 +25,8 @@ export function buildUsDrops(rows: UsDropRow[], now: number): UsDropEvent[] {
     if (!(start > now) || !MARKET[r.pick] || r.line !== r.open_line || !(r.price > 1) || !(pct >= DROP_MIN_PCT)) continue;
     // Mecze w USA zaczynają się około północy UTC, a bukmacherzy podają godzinę z różnicą kilku minut.
     const key = [r.league, r.home, r.away, new Date(start - 8 * 3600e3).toISOString().slice(0, 10)].join("|");
-    const g = games.get(key) ?? { row: r, bets: new Map() }; games.set(key, g);
-    const bet = r.pick + "|" + (r.line ?? ""), list = g.bets.get(bet) ?? []; g.bets.set(bet, list);
+    const g = games.get(key) ?? { row: r, bets: new Map<string, any[]>() }; games.set(key, g);
+    const bet = r.pick + "|" + (r.line ?? ""), list: any[] = g.bets.get(bet) ?? []; g.bets.set(bet, list);
     if (!list.some((b) => b.provider === r.provider)) list.push({ provider: r.provider, opening_odds: r.open_price, current_odds: r.price, drop_pct: Number(pct.toFixed(2)), updated_at: r.changed_at });
   }
   return [...games.values()].flatMap(({ row: m, bets }) => {
