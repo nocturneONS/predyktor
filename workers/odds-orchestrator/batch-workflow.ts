@@ -5,6 +5,7 @@ import { neon } from "@neondatabase/serverless";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { publishOddsSnapshot } from "./snapshot-publisher";
 import { archiveKey, archiveOddsHistoryDay, isArchiveDay, previousUtcDay, pruneArchivedDay, pruneCandidateDays, type ArchiveResult, type PruneResult } from "./odds-archive";
+import { moveDay, pruneLogs, retentionDays, type Dataset, type RetentionResult } from "./retention";
 import { runObservabilityProbes, probeGauges, type ProbeResult } from "./observability-probes";
 import { exportGauges, jobGauges, type JobReport, type TelemetryEnv } from "../shared/telemetry";
 
@@ -303,10 +304,23 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         pruneResults.push(result as PruneResult);
       }
     }
+    // Raz na dobę, razem z archiwum: nieużywane rynki (14 dni) i historia kursów piłkarskich (90 dni) do R2, stare logi do kosza.
+    const retention: RetentionResult[] = [];
+    if (freshScheduledArchive && databaseUrl) {
+      const once = { retries: { limit: 0, delay: "1 second" as const }, timeout: "2 minutes" as const };
+      for (const dataset of ["unused_markets", "football_history"] as Dataset[]) {
+        const days = await step.do(`retention-days-${dataset}`, once, async () => retentionDays(neon(databaseUrl) as any, dataset));
+        for (const day of days) {
+          retention.push(await step.do(`retention-${dataset}-${day}`, once, async () => moveDay(neon(databaseUrl) as any, this.env.PUBLIC_SNAPSHOTS, dataset, day)) as RetentionResult);
+        }
+      }
+      retention.push(await step.do("retention-logs", once, async () => pruneLogs(neon(databaseUrl) as any)) as RetentionResult);
+      console.log(JSON.stringify({ event: "retention_completed", retention }));
+    }
     const pruneGauges = pruneResults.length
       ? [
-          { name: "predyktor_job_success", value: pruneResults.every((r) => r.ok) ? 1 : 0, labels: { operation: "odds_retention" } },
-          { name: "predyktor_job_records_processed", value: pruneResults.reduce((sum, r) => sum + (r.deleted ?? 0), 0), labels: { operation: "odds_retention" } },
+          { name: "predyktor_job_success", value: [...pruneResults, ...retention].every((r) => r.ok) ? 1 : 0, labels: { operation: "odds_retention" } },
+          { name: "predyktor_job_records_processed", value: [...pruneResults, ...retention].reduce((sum, r) => sum + (r.deleted ?? 0), 0), labels: { operation: "odds_retention" } },
         ]
       : [];
     const archiveGauges = archiveResults.length
