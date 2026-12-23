@@ -1,4 +1,4 @@
-// Czat live OwlTips — czyste funkcje (testowane bez Workers).
+// Czat live Owltips — czyste funkcje (testowane bez Workers).
 // Decyzja właściciela 21.12.2026 (21:09): kanały Ogólny i VIP; w każdym kanale istnieje tylko
 // 20 ostatnich wiadomości — 21. usuwa najstarszą od razu (bez limitu czasu, nic nie archiwizujemy);
 // maks. 100 znaków na wiadomość.

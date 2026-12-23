@@ -1,4 +1,4 @@
-# Czat live OwlTips (Etap 14): kanały Ogólny i VIP, WebSocket + Durable Objects (SQLite).
+# Czat live Owltips (Etap 14): kanały Ogólny i VIP, WebSocket + Durable Objects (SQLite).
 # Tylko 20 ostatnich wiadomości na kanał (21. usuwa najstarszą), maks. 100 znaków; bez archiwum. Sesja: User API (ChatAuthRpc).
 name = "predyktor-chat"
 main = "workers/chat/index.ts"

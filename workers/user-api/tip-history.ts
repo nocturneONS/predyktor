@@ -1,4 +1,4 @@
-// OwlTips OT-13: public history of settled/withdrawn tips and its summary.
+// Owltips OT-13: public history of settled/withdrawn tips and its summary.
 // Methodology (docs/owltips/02, pkt 7):
 // - hit rate = won / (won + lost); voids are counted and shown, never hidden;
 // - profit at a flat 1-unit stake on the publication odds: won = odds - 1,

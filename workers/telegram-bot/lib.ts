@@ -140,7 +140,7 @@ export function valueDigest(items: ValueCandidate[], more: number): string {
       + `${book(s.provider)} <b>${odds(s.odds)}</b> · kurs rynku bez marży ${odds(s.fair_odds)} · <b>+${s.ev_pct.toFixed(1)}%</b>\n`
       + `<i>${type}, porównanie z ${s.reference_count} bukmacherami</i>`;
   });
-  return `<b>Valuebety (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie OwlTips.` : ""}${FOOTER}`;
+  return `<b>Valuebety (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}${FOOTER}`;
 }
 
 export function dropDigest(items: DropCandidate[], more: number): string {
@@ -150,7 +150,7 @@ export function dropDigest(items: DropCandidate[], more: number): string {
     return `${header(e)}\n${esc(marketName)}: ${selectionLabel(String(d.selection), d.market?.canonical_line, e)}\n`
       + `${book(b.provider)} ${odds(b.opening_odds)} → <b>${odds(b.current_odds)}</b> (−${Number(b.drop_pct).toFixed(1)}%) · spada u ${d.bookmaker_count} bukmacherów`;
   });
-  return `<b>Dropping Odds (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie OwlTips.` : ""}${FOOTER}`;
+  return `<b>Dropping Odds (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}${FOOTER}`;
 }
 
 const STRENGTH: Record<string, string> = { moderate: "umiarkowany", strong: "silny", very_strong: "bardzo silny" };
@@ -165,7 +165,7 @@ export function moveDigest(items: MoveCandidate[], more: number): string {
       + `Szansa wg kursów ${pct(m.open_prob)} → <b>${pct(m.current_prob)}</b> (+${m.shift_pp.toFixed(1)} pp; ostatnie 24 h ${m.shift_24h_pp >= 0 ? "+" : ""}${m.shift_24h_pp.toFixed(1)} pp)\n`
       + `<i>Ruch ${STRENGTH[m.strength] ?? m.strength}: ${m.agreeing} z ${m.providers_total} bukmacherów${first}</i>`;
   });
-  return `<b>Ruch rynku (${items.length})</b>\n<i>Szacunek z ruchu kursów, nie kwoty postawione.</i>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie OwlTips.` : ""}${FOOTER}`;
+  return `<b>Ruch rynku (${items.length})</b>\n<i>Szacunek z ruchu kursów, nie kwoty postawione.</i>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}${FOOTER}`;
 }
 
 export interface NewsItem { id: string; type_label: string; summary: string; source: string; url: string; match_label: string | null; event_start: string | null }

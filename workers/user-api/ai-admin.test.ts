@@ -4,7 +4,7 @@ import { handleAiAdmin } from "./ai-admin";
 const deps = (ai: any, body: any) => ({
   json: (b: unknown, status = 200) => new Response(JSON.stringify(b), { status }),
   error: (status: number, code: string) => new Response(JSON.stringify({ error: code }), { status }),
-  readJson: async () => body, bucket: undefined, ai, news: { published: async () => ({ items: [{ source: "OwlTips", summary: "Alexandrova w półfinale." }] }) },
+  readJson: async () => body, bucket: undefined, ai, news: { published: async () => ({ items: [{ source: "Owltips", summary: "Alexandrova w półfinale." }] }) },
 });
 const pid = "11111111-1111-4111-8111-111111111111";
 const sql = vi.fn(async () => [{ event_id: "d8e575dd-5938-412f-bc60-c9977d4987f6", selection_key: "player_a", scheduled_at: "2026-12-20T15:00:00Z",
@@ -21,8 +21,8 @@ describe("POST /admin/ai/tip-analysis", () => {
     const call = (ai.generate.mock.calls[0] as any)[0];
     expect(call.task).toBe("tip_analysis");
     expect(call.user).toContain("TYP: Ekaterina Alexandrova wygra mecz (kurs 1,65, STS).");
-    expect(call.user).toContain("Model OwlTips: prawdopodobieństwo wygranej Ekaterina Alexandrova 68%, rywala 32%.");
-    expect(call.user).toContain("News (OwlTips): Alexandrova w półfinale.");
+    expect(call.user).toContain("Model Owltips: prawdopodobieństwo wygranej Ekaterina Alexandrova 68%, rywala 32%.");
+    expect(call.user).toContain("News (Owltips): Alexandrova w półfinale.");
     expect(body.model).toBe("Gemma 4 26B");
     expect(body.warnings.join(" ")).toContain("Nazwy spoza danych: Kowalski");
   });

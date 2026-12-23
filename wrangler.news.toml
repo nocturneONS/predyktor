@@ -1,4 +1,4 @@
-# Informacje prasowe OwlTips (6.B.5). Brak publicznego adresu: RPC NewsRpc dla user-api i bota.
+# Informacje prasowe Owltips (6.B.5). Brak publicznego adresu: RPC NewsRpc dla user-api i bota.
 # Pobieranie kanałów wyzwala bot po każdej partii kursów (bez własnego crona) albo admin.
 name = "predyktor-news"
 main = "workers/news/index.ts"

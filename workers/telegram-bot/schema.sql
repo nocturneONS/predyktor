@@ -1,4 +1,4 @@
--- D1 predyktor-alerts: stan bota Telegram (alerty OwlTips).
+-- D1 predyktor-alerts: stan bota Telegram (alerty Owltips).
 -- Nie przechowujemy numeru telefonu, nazwy ani profilu Telegrama — tylko chat_id.
 CREATE TABLE IF NOT EXISTS link_codes (
   code TEXT PRIMARY KEY,

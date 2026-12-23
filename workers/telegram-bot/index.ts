@@ -1,4 +1,4 @@
-// predyktor-telegram-bot — bot @owltipsbot dla alertów OwlTips.
+// predyktor-telegram-bot — bot @owltipsbot dla alertów Owltips.
 //
 // Publiczne wejście: tylko POST /telegram/webhook z nagłówkiem sekretu Telegrama.
 // Wszystko inne (kody łączenia, preferencje, wysyłka) jest dostępne wyłącznie
@@ -59,7 +59,7 @@ type SubRow = { auth_user_id: string; chat_id: string | null; plan: string; is_o
 const prefsOf = (row: SubRow | null) => normalizePrefs(row ? JSON.parse(row.prefs) : DEFAULT_PREFS);
 const planOf = (p: unknown): Plan => (p === "premium" ? "premium" : "free");
 
-const HELP = "To bot alertów OwlTips.\n\nPołącz go z kontem na stronie OwlTips → <b>Alerty Telegram</b> → „Połącz”. Tam wybierzesz, jakie sygnały chcesz dostawać.\n\n/status — Twoje ustawienia\n/stop — wyłącz alerty";
+const HELP = "To bot alertów Owltips.\n\nPołącz go z kontem na stronie Owltips → <b>Alerty Telegram</b> → „Połącz”. Tam wybierzesz, jakie sygnały chcesz dostawać.\n\n/status — Twoje ustawienia\n/stop — wyłącz alerty";
 
 async function handleUpdate(env: Env, update: any): Promise<void> {
   const msg = update?.message;
@@ -73,7 +73,7 @@ async function handleUpdate(env: Env, update: any): Promise<void> {
   if (cmd === "/start" && arg) {
     const code = await env.DB.prepare("SELECT * FROM link_codes WHERE code = ?").bind(arg).first<any>();
     if (!code || code.used_at || code.expires_at < now) {
-      await send(env, chat, "Ten link wygasł albo został już użyty. Wygeneruj nowy na stronie OwlTips → Alerty Telegram.");
+      await send(env, chat, "Ten link wygasł albo został już użyty. Wygeneruj nowy na stronie Owltips → Alerty Telegram.");
       return;
     }
     const existing = await env.DB.prepare("SELECT * FROM subscriptions WHERE auth_user_id = ?").bind(code.auth_user_id).first<SubRow>();
@@ -88,13 +88,13 @@ async function handleUpdate(env: Env, update: any): Promise<void> {
           active = 1, linked_at = excluded.linked_at, updated_at = excluded.updated_at`)
         .bind(code.auth_user_id, chat, planOf(code.plan), code.is_owner ? 1 : 0, JSON.stringify(prefs), now, now),
     ]);
-    await send(env, chat, `<b>Połączono z kontem OwlTips.</b>\n\n${prefsSummary(prefs)}\n\nUstawienia zmienisz na stronie w zakładce Alerty Telegram. /stop wyłącza alerty.`);
+    await send(env, chat, `<b>Połączono z kontem Owltips.</b>\n\n${prefsSummary(prefs)}\n\nUstawienia zmienisz na stronie w zakładce Alerty Telegram. /stop wyłącza alerty.`);
     return;
   }
   const sub = await env.DB.prepare("SELECT * FROM subscriptions WHERE chat_id = ?").bind(chat).first<SubRow>();
   if (cmd === "/stop") {
     if (sub) await env.DB.prepare("UPDATE subscriptions SET active = 0, updated_at = ? WHERE chat_id = ?").bind(now, chat).run();
-    await send(env, chat, "Alerty wyłączone. Włączysz je ponownie na stronie OwlTips → Alerty Telegram.");
+    await send(env, chat, "Alerty wyłączone. Włączysz je ponownie na stronie Owltips → Alerty Telegram.");
     return;
   }
   if (cmd === "/status" && sub) {
@@ -150,7 +150,7 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
   async unlink(authUserId: string) {
     const row = await this.env.DB.prepare("SELECT chat_id FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<{ chat_id: string | null }>();
     await this.env.DB.prepare("UPDATE subscriptions SET chat_id = NULL, active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), authUserId).run();
-    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, "Konto OwlTips zostało odłączone od tego czatu. Alerty nie będą już wysyłane.");
+    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, "Konto Owltips zostało odłączone od tego czatu. Alerty nie będą już wysyłane.");
     return { ok: true };
   }
 
@@ -161,7 +161,7 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     return { ok: true, rows: await trackRows(this.env.DB, since, n) };
   }
 
-  // 22.12.2026: usunięcie konta OwlTips — kasuje powiązanie, kody i historię wysłanych alertów tego użytkownika.
+  // 22.12.2026: usunięcie konta Owltips — kasuje powiązanie, kody i historię wysłanych alertów tego użytkownika.
   async forgetUser(authUserId: string) {
     if (typeof authUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(authUserId)) return { ok: false };
     const row = await this.env.DB.prepare("SELECT chat_id FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<{ chat_id: string | null }>();
@@ -170,14 +170,14 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
       this.env.DB.prepare("DELETE FROM link_codes WHERE auth_user_id = ?").bind(authUserId),
       this.env.DB.prepare("DELETE FROM sent WHERE auth_user_id = ?").bind(authUserId),
     ]);
-    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, "Konto OwlTips zostało usunięte. Alerty nie będą już wysyłane.");
+    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, "Konto Owltips zostało usunięte. Alerty nie będą już wysyłane.");
     return { ok: true };
   }
 
   async sendTest(authUserId: string) {
     const row = await this.env.DB.prepare("SELECT * FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<SubRow>();
     if (!row?.chat_id || !this.env.TELEGRAM_BOT_TOKEN) return { ok: false, error: "not_linked" };
-    const r = await send(this.env, row.chat_id, `<b>Test alertów OwlTips</b>\n\nPołączenie działa.\n\n${prefsSummary(prefsOf(row))}`);
+    const r = await send(this.env, row.chat_id, `<b>Test alertów Owltips</b>\n\nPołączenie działa.\n\n${prefsSummary(prefsOf(row))}`);
     return { ok: r.ok, error: r.ok ? undefined : `telegram_${r.status}` };
   }
 

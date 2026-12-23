@@ -1,4 +1,4 @@
-// predyktor-news — informacje prasowe OwlTips (6.B.5).
+// predyktor-news — informacje prasowe Owltips (6.B.5).
 // Brak publicznego adresu: wszystko przez RPC (NewsRpc) z user-api i bota.
 // Kolejka: pending → published (admin, własne streszczenie) | rejected.
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -198,7 +198,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const summary: Record<string, unknown> = { feeds: 0, items: 0, new: 0, matched: 0, errors: [] as string[] };
     for (const feed of FEEDS) {
       try {
-        const r = await fetch(feed.url, { headers: { accept: "application/rss+xml, application/xml, text/xml", "user-agent": "OwlTipsNews/1 (+https://owltips.app)" }, cf: { cacheTtl: 300 } } as RequestInit);
+        const r = await fetch(feed.url, { headers: { accept: "application/rss+xml, application/xml, text/xml", "user-agent": "OwltipsNews/1 (+https://owltips.app)" }, cf: { cacheTtl: 300 } } as RequestInit);
         if (!r.ok) { (summary.errors as string[]).push(`${feed.id}:${r.status}`); continue; }
         const items = parseFeed(await r.text());
         summary.feeds = Number(summary.feeds) + 1;
@@ -264,7 +264,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     // Wpisy blogowe (22.12.2026) razem z dawnymi streszczeniami, od najnowszych.
     const posts = (await this.publicPosts(lim, eventId)).map((p) => ({
       id: p.id, kind: "post", slug: p.slug, type: "post", type_label: "News", title: p.title, summary: p.lead, lead: p.lead,
-      cover_key: p.cover_key, cover_alt: p.cover_alt, tags: p.tags, source: p.source_items[0]?.source ?? "OwlTips", url: p.source_items[0]?.url ?? null,
+      cover_key: p.cover_key, cover_alt: p.cover_alt, tags: p.tags, source: p.source_items[0]?.source ?? "Owltips", url: p.source_items[0]?.url ?? null,
       published_at: p.publish_at ?? p.published_at, reviewed_at: p.publish_at ?? p.published_at, event_id: p.event_id, match_label: p.match_label, event_start: null,
     }));
     const items = [...posts, ...rows.map(publicView)].sort((a: any, b: any) => Date.parse(b.reviewed_at || b.published_at || 0) - Date.parse(a.reviewed_at || a.published_at || 0)).slice(0, lim);

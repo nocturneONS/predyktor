@@ -1,4 +1,4 @@
-// OwlTips — Market-First Pick Selection Engine (specyfikacja właściciela 20.12.2026).
+// Owltips — Market-First Pick Selection Engine (specyfikacja właściciela 20.12.2026).
 //
 // Zasada: rynek jest punktem odniesienia. Model ML nie „wybiera faworytów” — szukamy błędów
 // w wycenie rynku, które da się wykorzystać przy dostępnym kursie. Brak wartości = NO BET.
