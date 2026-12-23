@@ -12,7 +12,8 @@ const TEAMS: Record<League, Record<string, string>> = { nba: {
   SEA: "kraken", SJS: "sharks", STL: "blues", TBL: "lightning", TOR: "maple leafs", UTA: "mammoth|hockey club", VAN: "canucks", VGK: "golden knights|knights", WPG: "jets", WSH: "capitals" } };
 export const CODES = { nba: new Set(Object.keys(TEAMS.nba)), nhl: new Set(Object.keys(TEAMS.nhl)) };
 export const NBA_BATCH = 5;
-export const NBA_HORIZON_MS = 3 * 86400e3;
+/** NBA co dzień, NHL z zapasem na dni bez meczów. */
+export const HORIZON: Record<League, number> = { nba: 3 * 86400e3, nhl: 5 * 86400e3 };
 export type NbaPick = "home" | "away" | "hcp_home" | "hcp_away" | "over" | "under";
 export type NbaPrice = { pick: NbaPick; line: number | null; price: number };
 export type NbaMatch = { id: string; start: string; home: string; away: string; home_code: string; away_code: string };
@@ -24,7 +25,7 @@ export function teamCode(name: unknown, league: League = "nba"): string | null {
 /** Dokładnie liga NBA: bez e-sportu (eNBA, Esports Battle NBA), Meczu Gwiazd i zakładów długoterminowych. */
 export const isLeague = (name: unknown, league: League) => (league === "nba" ? /^(usa |koszykowka )?nba( usa| cup)?$/ : /^(usa |hokej )?nhl( usa)?$/).test(norm(String(name ?? "").replace(/\(ogl[^)]*\)/i, "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, "")));
 
-export function nbaMatch(raw: RawMatch, now: number, league: League = "nba", horizonMs = NBA_HORIZON_MS): NbaMatch | null {
+export function nbaMatch(raw: RawMatch, now: number, league: League = "nba", horizonMs = HORIZON[league]): NbaMatch | null {
   const text = String(raw.start ?? "").trim();
   const start = raw.start instanceof Date ? raw.start.getTime() : /^\d{10,13}$/.test(text) ? Number(text) * (text.length === 10 ? 1000 : 1) : Date.parse(/(Z|[+-]\d\d:?\d\d)$/i.test(text) ? text : text.replace(" ", "T") + "Z");
   const h = teamCode(raw.home, league), a = teamCode(raw.away, league);
