@@ -153,6 +153,28 @@ export function frozenOdds(snapshot: Record<string, any>, marketKey: string, lin
   return best ? { market: marketKey, line: line == null ? null : Number(line), side: "A", books, best, frozen: true, massive_alert: { active: false, dropped: 0, books: books.length, min_books: 3, min_pct: 5 } } : null;
 }
 
+/** Bieżące kursy opublikowanych typów spoza tenisa, liczone po każdej partii. Gdy linii już nie ma w ofercie, zostają kursy z publikacji. */
+export const LIVE_TIP_ODDS_KEY = "tips/live-odds.json";
+type Bucket = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> };
+export async function refreshLiveTipOdds(sql: Sql, bucket: Bucket, now = new Date()): Promise<number> {
+  const tips = await sql`SELECT p.id::text, m.sport, m.match_key, p.market_key, p.selection_key, p.line_value::float8 AS line FROM public.published_tips p JOIN public.sport_matches m ON m.id = p.match_id WHERE p.status = 'published' AND m.start_at > now()`;
+  const live: Record<string, unknown> = {};
+  for (const sport of new Set(tips.map((t) => t.sport as Sport))) {
+    const offers = new Map((await loadOffers(sql, sport)).map((o) => [o.match_key, o]));
+    for (const t of tips.filter((x) => x.sport === sport)) {
+      const books = offers.get(t.match_key)?.markets.filter((m) => m.market_key === t.market_key).flatMap((m) => m.selections).find((s) => s.selection_key === t.selection_key && s.line === (t.line ?? null))?.books;
+      if (books?.length) live[t.id] = { ...frozenOdds({ books }, t.market_key, t.line), frozen: false };
+    }
+  }
+  await bucket.put(LIVE_TIP_ODDS_KEY, JSON.stringify({ generated_at: now.toISOString(), tips: live }), { httpMetadata: { contentType: "application/json" } });
+  return Object.keys(live).length;
+}
+export async function readLiveTipOdds(bucket: Pick<Bucket, "get">, now = Date.now()): Promise<Record<string, any>> {
+  const o = await bucket.get(LIVE_TIP_ODDS_KEY); if (!o) return {};
+  const d = JSON.parse(await o.text()) as { generated_at: string; tips: Record<string, any> };
+  return now - Date.parse(d.generated_at) < 8 * 3600e3 ? d.tips ?? {} : {};
+}
+
 export const isSportTipRoute = (path: string) => path === "/admin/tips/sport-matches" || path === "/admin/tips/sport";
 type Deps = { json(body: unknown, status?: number): Response; error(status: number, code: string, message: string): Response; readJson(): Promise<Record<string, unknown> | null>; userId: string };
 
