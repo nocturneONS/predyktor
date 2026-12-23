@@ -55,7 +55,7 @@ flowchart LR
 
 | Proces | Harmonogram | Gdzie | Oczekiwany rezultat | Sygnał „działa” |
 |---|---|---|---|---|
-| Synchronizacja kursów | 6 razy na godzinę (min. 7, 12, 23, 34, 41, 52) | odds-orchestrator + Workflows | nowe kursy w Neon, snapshot w R2 | znacznik czasu snapshotu w R2 i ostatnie `tennis_event_odds_history` |
+| Synchronizacja kursów | co 2 h (min. 23, nieparzyste godziny czasu warszawskiego) | odds-orchestrator + Workflows | nowe kursy w Neon, snapshot w R2 | znacznik czasu snapshotu w R2 i ostatnie `tennis_event_odds_history` |
 | Pipeline produkcyjny | 00:00 i 12:00 UTC | pipeline-trigger → GitHub Actions | predykcje, rozliczenia, dane dashboardu w R2 `dashboard/latest/` | `generated_at` w plikach dashboardu |
 | Rankingi ATP/WTA | pn 18:00/19:00 UTC (wykonanie o 20:00 PL) | ten sam workflow | snapshot rankingów | data rankingu |
 | Monitoring ML | 02:45 UTC | GitHub Actions | migawka porównania modeli w Neon | ostatni wpis migawki |

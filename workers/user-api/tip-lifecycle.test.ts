@@ -136,6 +136,12 @@ describe("OwlTips phase 1", () => {
     const response = await call("GET", "/history/stats");
     expect(await response.json()).toMatchObject({ counts: { won: 1, lost: 1 }, hit_rate: 0.5, profit_units: 0 });
   });
+  it("answers the uptime probe without waking the database", async () => {
+    const before = mocks.queries.length;
+    const response = await userApi.fetch(new Request("https://api.example/history/stats", { headers: { "user-agent": "synthetic-monitoring-agent/v0.73.0 (linux amd64)" } }), env());
+    expect(response.status).toBe(200);
+    expect(mocks.queries.length).toBe(before);
+  });
   it("refuses Strategic Value and (until enabled) Value tips", async () => {
     expect((await call("POST", "/admin/tips", { tip_type: "strategic_value" })).status).toBe(422);
     expect((await call("POST", "/admin/tips", { tip_type: "value" })).status).toBe(422);

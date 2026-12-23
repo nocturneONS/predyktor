@@ -20,7 +20,7 @@ Eksport: OTLP/HTTP JSON do Grafana Cloud (`https://otlp-gateway-prod-eu-west-4.g
 | `predyktor_dataset_last_update_timestamp_seconds` | s (Unix) | dataset=`odds_history` | jw. | ostatnia obserwacja kursu w `tennis_event_odds_history` (ostatni wiersz po kluczu głównym) |
 | `predyktor_dataset_last_update_timestamp_seconds` | s (Unix) | dataset=`dashboard_predictions`, `dashboard_settled`, `dashboard_strategies` | jw. (R2 `head`) | czas wgrania plików pipeline'u produkcyjnego do prywatnego R2 — aktualność pipeline'u |
 
-Sondy działają tylko po batchu kursów (co 4 h), kiedy Neon i tak jest wybudzony — na planie Free nie dokładają czasu compute. Weryfikacja 18.12.2026, 16:50: Neon 311 ms, 18 punktów, HTTP 200.
+Sondy działają tylko po batchu kursów (co 2 h), kiedy Neon i tak jest wybudzony — na planie Free nie dokładają czasu compute. Weryfikacja 18.12.2026, 16:50: Neon 311 ms, 18 punktów, HTTP 200.
 
 Testy syntetyczne (Grafana Synthetic Monitoring, folder PREDYKTOR, co 5 min z 2 lokalizacji): `owltips-strona`, `user-api`, `supabase-auth`; metryki `probe_all_success_sum/count`, `probe_all_duration_seconds` itd.
 
