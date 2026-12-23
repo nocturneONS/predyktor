@@ -176,7 +176,12 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
 
 const NEWS_COVER_PATH = /^\/news\/cover\/[a-z0-9-]{3,90}-[0-9]{10,14}\.webp$/;
 const POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SETTINGS_TIMEZONES = new Set(["Europe/Warsaw", "Europe/Paris", "UTC"]);
+// 23.12.2026: dowolna strefa IANA albo "auto" (strefa urządzenia, wybiera ją przeglądarka).
+function validTimeZone(value: unknown): boolean {
+  if (value === "auto" || value === "UTC") return true;
+  if (typeof value !== "string" || value.length > 60 || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$/.test(value)) return false;
+  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
+}
 // 22.12.2026 (01:23): /tips tylko po zalogowaniu.
 // 22.12.2026 (08:30): Value Bets tylko dla zalogowanych (Free i VIP widzą całą listę).
 const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/market-moves", "/strategy-picks"]);
@@ -2947,7 +2952,7 @@ export default {
         const theme = body.theme === undefined ? (existing[0]?.theme ?? null) : body.theme;
         if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean"
           || !["dec", "frac", "american"].includes(String(oddsFormat)) || !(theme === null || theme === "light" || theme === "dark")
-          || (body.timezone !== undefined && !SETTINGS_TIMEZONES.has(String(timezone)))) {
+          || (body.timezone !== undefined && !validTimeZone(timezone))) {
           return errorResponse(request, env, 400, "invalid_settings", "Invalid settings data");
         }
         const rows = await sql`

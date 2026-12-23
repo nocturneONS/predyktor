@@ -52,6 +52,11 @@ describe("PATCH /settings — preferencje na koncie (22.12.2026)", () => {
     const q = mocks.queries.find((x) => x.text.includes("UPDATE app_private.user_settings"))!;
     expect(q.values).toEqual(expect.arrayContaining(["frac", "dark", "UTC"]));
   });
+  it("strefa: dowolna nazwa IANA albo automatyczna", async () => {
+    responder = (text) => text.includes("app_private.user_settings") ? [{ locale: "pl-PL", timezone: "Europe/Warsaw", email_notifications: true, odds_format: "dec", theme: null }] : [];
+    for (const timezone of ["auto", "America/New_York", "America/Argentina/Buenos_Aires", "Asia/Tokyo"]) expect((await call("PATCH", "/settings", { timezone })).status, timezone).toBe(200);
+    for (const timezone of ["Europe/Atlantis", "+01:00", "", "<b>/x", 5]) expect((await call("PATCH", "/settings", { timezone })).status, String(timezone)).toBe(400);
+  });
   it("odrzuca nieznane wartości i pola", async () => {
     responder = (text) => text.includes("FROM app_private.user_settings") ? [{ locale: "pl-PL", timezone: "Europe/Warsaw", email_notifications: true, odds_format: "dec", theme: null }] : [];
     expect((await call("PATCH", "/settings", { odds_format: "hex" })).status).toBe(400);
