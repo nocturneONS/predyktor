@@ -1,5 +1,5 @@
 // Betclic: lista koszykówki posortowana po godzinie; domyślny widok meczu ma zwycięzcę, handicap i sumę punktów.
-import type { RawMatch } from "../shared/football";
+import type { RawMarket, RawMatch } from "../shared/football";
 import { oneByOne } from "../shared/football-routes";
 import { isLeague, HORIZON, type League } from "../shared/nba";
 import type { NbaAdapter } from "../shared/nba-routes";
@@ -7,7 +7,7 @@ import { rawMarkets } from "./football";
 import type { BetclicMarket, BetclicMatch } from "./normalization";
 
 const MAX_PAGES = 15;
-export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicMatch[]; rawCount: number }>, pageSize: number, detail: (id: string, code: string | null) => Promise<BetclicMarket[]>, league: League): NbaAdapter {
+export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicMatch[]; rawCount: number }>, pageSize: number, detail: (id: string, code: string | null) => Promise<BetclicMarket[]>, league: League, categories: (id: string) => Promise<string[]>): NbaAdapter {
   return {
     provider: "betclic", role: "predyktor_betclic_ingest",
     async discover() {
@@ -20,5 +20,10 @@ export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicM
       return { matches: [...matches.values()].filter((m) => m.tournament !== "inna"), seen: [...seen] };
     },
     markets: (list) => oneByOne(list, async (m) => rawMarkets(await detail(m.id, null))),
+    async players(m) {
+      const out: RawMarket[] = []; const codes = await categories(m.id); out.push({ name: "KODY " + codes.join(" "), outcomes: [] });
+      for (const code of codes.slice(0, 12)) try { out.push({ name: "== " + code, outcomes: [] }, ...rawMarkets(await detail(m.id, code))); } catch { /* kategoria pusta */ }
+      return out;
+    },
   };
 }

@@ -9,6 +9,8 @@ export type NbaAdapter = {
   provider: string; role: ProviderDbRole;
   discover(): Promise<{ matches: RawMatch[]; seen: string[] }>;
   markets(matches: NbaMatch[]): Promise<Map<string, RawMarket[] | Error>>;
+  /** Rynki zawodników, gdy bukmacher trzyma je poza widokiem meczu. */
+  players?(match: NbaMatch): Promise<RawMarket[]>;
 };
 type Env = ProviderDbRoleEnv & { HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string };
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -42,6 +44,12 @@ export async function nbaRoutes(request: Request, url: URL, env: Env, adapter: (
     if (action === "preview" && request.method === "GET") {
       const r = await discover(a, league); const p = await read(a, r.events.slice(0, 3), league);
       return json({ sport: league, ...r.stats, sample: p.reads.map((x) => `${x.match.home_code}-${x.match.away_code} ${x.match.start} ` + x.prices.map((q) => `${q.pick}${q.line != null ? "[" + q.line + "]" : ""}=${q.price}`).join(" ")), errors: p.errors, missing: p.missing, seen: r.seen.slice(0, 40) });
+    }
+    // Podgląd nazw rynków zawodników w najbliższym meczu; tylko odczyt, bez zapisu.
+    if (action === "players" && request.method === "GET") {
+      const r = await discover(a, league), m = r.events[Math.min(r.events.length - 1, Number(url.searchParams.get("n")) || 0)]; if (!m) return json({ sport: league, provider: a.provider, matches: 0 });
+      const main = (await a.markets([m])).get(m.id), extra = a.players ? await a.players(m) : [], all = [...(Array.isArray(main) ? main : []), ...extra];
+      return json({ sport: league, provider: a.provider, match: m, count: all.length, extra: extra.length, names: all.slice(0, 700).map((x) => x.name + (x.line != null ? " [" + x.line + "]" : "") + " (" + x.outcomes.length + "): " + x.outcomes.slice(0, 3).map((o) => o.labels.filter(Boolean).join("/") + "@" + o.odds).join(" | ")).map((t) => t.slice(0, 260)) });
     }
     if (action === "sync" && request.method === "POST") {
       if (!env.SYNC_TOKEN || request.headers.get("authorization") !== "Bearer " + env.SYNC_TOKEN) return json({ error: "unauthorized" }, 401);

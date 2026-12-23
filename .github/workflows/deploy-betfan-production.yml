@@ -75,3 +75,5 @@ jobs:
           jq . /tmp/nba-preview.json || head -c 2000 /tmp/nba-preview.json
           curl -sS -m 200 "https://predyktor-betfan-ingest.psz3ola4.workers.dev/nhl/preview" -o /tmp/nhl-preview.json
           jq . /tmp/nhl-preview.json || head -c 2000 /tmp/nhl-preview.json
+          curl -sS -m 200 "https://predyktor-betfan-ingest.psz3ola4.workers.dev/nba/players" -o /tmp/players.json
+          jq . /tmp/players.json || head -c 2000 /tmp/players.json

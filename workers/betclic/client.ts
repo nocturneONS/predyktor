@@ -287,3 +287,10 @@ export async function footballDetail(env: BetclicEnv, matchId: string, code: str
   const payload = new Uint8Array([...encodeFieldVarint(1, BigInt(matchId)), ...encodeFieldString(2, env.BETCLIC_LOCALE || "pl"), ...(code ? [...encodeFieldString(3, code)] : [])]);
   return parseMatchDetailResponse((await postGrpc(env, "GetMatchWithNotification", payload)).frames, code ?? "default", signed);
 }
+/** Kody kategorii rynków meczu (np. ca_bkb_pts) wpisane w odpowiedź szczegółów. */
+export async function matchCategories(env: BetclicEnv, matchId: string): Promise<string[]> {
+  if (!/^\d{6,20}$/.test(matchId)) throw new Error("Invalid Betclic match ID");
+  const payload = new Uint8Array([...encodeFieldVarint(1, BigInt(matchId)), ...encodeFieldString(2, env.BETCLIC_LOCALE || "pl")]); const found = new Set<string>();
+  for (const f of (await postGrpc(env, "GetMatchWithNotification", payload)).frames) for (const c of new TextDecoder("latin1").decode(f.data).match(/ca_[a-z]{3}_[a-z0-9]{2,12}/g) ?? []) found.add(c);
+  return [...found];
+}
