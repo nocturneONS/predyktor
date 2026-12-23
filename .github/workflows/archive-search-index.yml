@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "archiwum/**"
+      - "!archiwum/Football/**"
       - "scripts/build_archive_search_index.py"
       - ".github/workflows/archive-search-index.yml"
   workflow_dispatch:
