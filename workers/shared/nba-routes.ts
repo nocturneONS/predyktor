@@ -18,6 +18,7 @@ async function discover(a: NbaAdapter, league: League) {
   const events: NbaMatch[] = []; const pairs = new Set<string>();
   for (const raw of matches) { const m = nbaMatch(raw, now, league); if (!m) continue; const k = [m.home_code, m.away_code, m.start.slice(0, 10)].join("|"); if (!pairs.has(k)) { pairs.add(k); events.push(m); } }
   events.sort((x, y) => x.start.localeCompare(y.start));
+  if (league === "nhl" && !events.length) seen.unshift(...matches.slice(0, 40).map((x) => JSON.stringify(x)));
   return { stats: { provider: a.provider, raw_events: matches.length, matches: events.length }, seen, events };
 }
 async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {

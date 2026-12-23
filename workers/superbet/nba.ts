@@ -14,7 +14,8 @@ export function superbetNba(get: (path: string, stage: string) => Promise<any>, 
       const all = catalogue(await get(`/v2/pl-PL/sport/${SPORT[league]}/tournaments`, "nba_catalog")); const ours = all.filter((t) => /^\d+$/.test(t.id) && isLeague(t.name, league)); const now = Date.now();
       const seen = all.filter((t) => /nba|nhl/i.test(t.name)).map((t) => t.country + ": " + t.name); if (!ours.length) { for (const n of ["1", "3", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]) { try { const c = catalogue(await get(`/v2/pl-PL/sport/${n}/tournaments`, "probe")); seen.push(n + ": " + c.slice(0, 2).map((t) => t.name).join(", ") + (c.some((t) => t.name === "NHL") ? " <<< NHL" : "")); } catch { /* brak */ } } return { matches: [], seen }; }
       const q = new URLSearchParams({ startDate: wholeHourIso(now, "floor"), endDate: wholeHourIso(now + NBA_HORIZON_MS, "ceil"), index: "active-prematch", sports: SPORT[league], tournaments: sortTournamentIds(ours.map((t) => t.id)).join(",") });
-      return { seen, matches: parseEventList(await get("/v3/pl-PL/events?" + q, "nba_list")).flatMap((e: Row): RawMatch[] => {
+      const list = parseEventList(await get("/v3/pl-PL/events?" + q, "nba_list")); if (league === "nhl") seen.push(q.toString(), JSON.stringify(ours), ...list.slice(0, 6).map((e: Row) => JSON.stringify(e.fixture).slice(0, 400)));
+      return { seen, matches: list.flatMap((e: Row): RawMatch[] => {
         const f = e.fixture; const n = String(f?.event_name ?? "").split("·").map((s) => s.trim()).filter(Boolean);
         return String(f?.sport_id) === SPORT[league] && n.length === 2 && ours.some((t) => t.id === String(f.tournament_id)) ? [{ id: String(e.event_id), country: "USA", tournament: league.toUpperCase(), start: f.utc_date, home: n[0]!, away: n[1]! }] : [];
       }) };
