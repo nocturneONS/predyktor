@@ -26,6 +26,10 @@ describe("NBA", () => {
   it("BETFAN: linia w nazwie rynku", () => {
     expect(show([m("Handicap -6.5 (z dogrywką)", ["Boston Celtics (-6.5)", 1.85], ["Miami Heat  (+6.5)", 1.9]), m("Handicap -7 (z dogrywką)", ["Boston Celtics (-7)", 1.9], ["Miami Heat (+7)", 1.9])])).toBe("hcp_home-6.5=1.85 hcp_away6.5=1.9");
   });
+  it("eFortuna: linia na końcu nazwy; połowa i kwarta odpadają; brak wyrównanej linii = brak handicapu", () => {
+    expect(show([m("handicap punktowy (z dogrywką)", ["1 (+1.5)", 1.67], ["2 (-1.5)", 2.22]), m("handicap punktowy (z dogrywką) -2.5", ["1 (-2.5)", 1.96], ["2 (+2.5)", 1.86]), m("1.połowa: handicap", ["1 (-1.5)", 1.9], ["2 (+1.5)", 1.9])])).toBe("hcp_home-2.5=1.96 hcp_away2.5=1.86");
+    expect(show([m("Wynik handicap", ["Boston Celtics +7,5", 1.2], ["Miami Heat -7.5", 3.9])])).toBe("");
+  });
   it("pomyłka stron, dwie ceny tej samej linii, wstrzymany kurs i parzyste nie wchodzą", () => {
     const w = m("Zwycięzca meczu", ["1", 1.3], ["2", 3.5]);
     expect(show([w, m("Handicap", ["1 (+7.5)", 1.9], ["2 (-7.5)", 1.9])])).toBe("home=1.3 away=3.5");

@@ -136,7 +136,7 @@ export default {
     const url = new URL(request.url);
     const football = await footballRoutes(request, url, env, betclicFootball((offset) => footballPage(env, offset), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code)));
     if (football) return football;
-    const nba = await nbaRoutes(request, url, env, betclicNba((offset) => basketballPage(env, offset), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code)));
+    const nba = await nbaRoutes(request, url, env, betclicNba((offset) => basketballPage(env, offset), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code, true)));
     if (nba) return nba;
 
     if (url.pathname === "/health" && request.method === "GET") {

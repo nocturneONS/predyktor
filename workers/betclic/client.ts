@@ -282,8 +282,8 @@ export async function basketballPage(env: BetclicEnv, offset: number) {
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }
-export async function footballDetail(env: BetclicEnv, matchId: string, code: string | null) {
+export async function footballDetail(env: BetclicEnv, matchId: string, code: string | null, signed = false) {
   if (!/^\d{6,20}$/.test(matchId)) throw new Error("Invalid Betclic match ID");
   const payload = new Uint8Array([...encodeFieldVarint(1, BigInt(matchId)), ...encodeFieldString(2, env.BETCLIC_LOCALE || "pl"), ...(code ? [...encodeFieldString(3, code)] : [])]);
-  return parseMatchDetailResponse((await postGrpc(env, "GetMatchWithNotification", payload)).frames, code ?? "default");
+  return parseMatchDetailResponse((await postGrpc(env, "GetMatchWithNotification", payload)).frames, code ?? "default", signed);
 }

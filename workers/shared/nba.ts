@@ -34,7 +34,7 @@ const KINDS: Array<["winner" | "handicap" | "total", RegExp]> = [
   ["handicap", new RegExp("^(mecz )?(wynik )?handicap( punktowy| meczu)?" + OT + "$")],
   ["total", new RegExp("^(mecz )?(laczna |calkowita )?(liczba|suma) punktow( w meczu)?" + OT + "$")],
 ];
-export const nbaKind = (name: string) => KINDS.find((k) => k[1].test(norm(name.replace(/^(Handicap)\s*[+-]?\d+(?:[.,]\d+)?/i, "$1"))))?.[0] ?? null;
+export const nbaKind = (name: string) => KINDS.find((k) => k[1].test(norm(name.replace(/\s[+-]?\d+(?:[.,]\d+)?(?=\s|$)/, ""))))?.[0] ?? null;
 const SIGNED = /[+-]?\d+(?:[.,]\d+)?/;
 /** Liczba na końcu nazwy wyniku: "Miami Heat (6.5)", "1 (-2.5)", "Atlanta Hawks -13,5", "+214.5". */
 const tail = (s: string): number | null => { const m = new RegExp("(?:^|[\\s(])(" + SIGNED.source + ")\\s*\\)?\\s*$").exec(s); return m ? Number(m[1]!.replace(",", ".")) : null; };
@@ -65,6 +65,8 @@ export function readNba(markets: RawMarket[], match: Pick<NbaMatch, "home_code" 
     return sum < 0.97 || sum > 1.2 ? [] : [{ line, x, y, gap: Math.abs(1 / x - 1 / y) }];
   }).sort((p, q) => p.gap - q.gap || p.line - q.line)[0];
   const w = main("winner"), t = main("total"); let h: ReturnType<typeof main> | undefined = main("handicap");
+  // Najbardziej wyrównana linia ma podobne kursy; gdy różnią się mocno, głównej linii brakuje w ofercie.
+  if (h && h.gap > 0.15) h = undefined;
   // Kontrola sensu: wyraźny faworyt musi mieć ujemny handicap. Inaczej strony są pomylone.
   if (w && h && Math.abs(1 / w.x - 1 / w.y) > 0.25 && (w.x < w.y) !== h.line < 0) h = undefined;
   const prices: NbaPrice[] = [];
