@@ -1,7 +1,7 @@
 """Prognozy na nadchodzące mecze i sygnały z porównania z kursami.
 
 python -m football.predict fixtures.json predictions.json
-Wejście: [{id, league, start (ISO, UTC), home, away, odds: {home, draw, away, over25, under25, btts_yes, btts_no}, open: {...}}]
+Wejście: [{id, league, start (ISO, UTC), home, away, books: [{provider, odds: {home, draw, away, over25, under25, btts_yes, btts_no}, open: {...}}]}]
 
 Remis nigdy nie jest typem ani sygnałem (decyzja właściciela, 23.12.2026). Model nadal liczy jego szansę,
 bo bez niej szanse gospodarza i gościa byłyby zawyżone; kurs na remis służy tylko do zdjęcia marży.
@@ -25,25 +25,41 @@ AGAINST = 0.10      # rynek daje stronie o tyle więcej niż model
 DROP = 0.04         # spadek kursu na gole od pierwszego odczytu
 
 
-def market_signals(p: dict, odds: dict, opened: dict) -> list[dict]:
-    """Tylko kierunek. Czy typ się opłaca, zależy od kursu dostępnego jeszcze u innego bukmachera."""
+def best_price(books: list[dict], pick: str) -> tuple[float, str] | None:
+    """Najwyższy aktywny kurs i bukmacher, który go daje."""
+    return max(((b["odds"][pick], b["provider"]) for b in books if b["odds"].get(pick)), default=None)
+
+
+def market_signals(p: dict, books: list[dict]) -> list[dict]:
+    """books: [{provider, odds, open}]. Kierunek liczymy ze średniej rynku, a cenę bierzemy najlepszą z dostępnych."""
     out = []
-    if all(odds.get(k) for k in ("home", "draw", "away")):
-        m = fair(pd.DataFrame([[odds["home"], odds["draw"], odds["away"]]], columns=["h", "d", "a"]), ["h", "d", "a"])[0]
+    full = [b["odds"] for b in books if all(b["odds"].get(k) for k in ("home", "draw", "away"))]
+    if full:
+        m = np.nanmean(fair(pd.DataFrame([[o["home"], o["draw"], o["away"]] for o in full], columns=["h", "d", "a"]), ["h", "d", "a"]), axis=0)
         for pick, q in (("home", m[0]), ("away", m[2])):
             if np.isfinite(q) and q - p[pick] >= AGAINST:
-                out.append({"type": "market_against_model", "pick": pick, "model": round(p[pick], 3), "market": round(float(q), 3)})
+                price, provider = best_price(books, pick)
+                out.append({"type": "market_against_model", "pick": pick, "price": price, "provider": provider, "model": round(p[pick], 3), "market": round(float(q), 3), "books": len(full)})
     for pick in ("over25", "under25"):
-        if odds.get(pick) and opened.get(pick) and opened[pick] / odds[pick] - 1 >= DROP:
-            out.append({"type": "odds_drop", "pick": pick, "from": opened[pick], "to": odds[pick]})
+        moved = [(b["open"][pick], b["odds"][pick]) for b in books if b["odds"].get(pick) and b["open"].get(pick)]
+        if moved and np.median([a / b - 1 for a, b in moved]) >= DROP:
+            price, provider = best_price(books, pick)
+            out.append({"type": "odds_drop", "pick": pick, "price": price, "provider": provider, "from": round(float(np.median([a for a, _ in moved])), 2), "to": round(float(np.median([b for _, b in moved])), 2), "books": len(moved)})
+    return out
+
+
+def team_names(d: pd.DataFrame) -> dict[str, dict[str, str]]:
+    """Słownik nazw drużyn grających w bieżącym sezonie, osobno dla ligi."""
+    out = {}
+    for lg, g in d[d["date"] >= d["date"].max() - pd.Timedelta(days=400)].groupby("Div"):
+        now = g[g["season"] == g["season"].max()]
+        out[lg] = index(lg, set(now["Home"]) | set(now["Away"]))
     return out
 
 
 def predict(fixtures: list[dict], archive: pd.DataFrame | None = None) -> dict:
     d = load() if archive is None else archive
-    recent = d[d["date"] >= d["date"].max() - pd.Timedelta(days=400)]
-    season = {lg: g[g["season"] == g["season"].max()] for lg, g in recent.groupby("Div")}
-    names = {lg: index(lg, set(g["Home"]) | set(g["Away"])) for lg, g in season.items()}
+    names = team_names(d)
     last = d.groupby("Div")["date"].max()
     rows, skipped = [], []
     for f in sorted(fixtures, key=lambda f: f["start"]):
@@ -74,7 +90,7 @@ def predict(fixtures: list[dict], archive: pd.DataFrame | None = None) -> dict:
         p = {"home": P["1x2"][i, 0], "away": P["1x2"][i, 2], "over25": P["o25"][i, 1], "under25": P["o25"][i, 0], "btts_yes": P["btts"][i, 1], "btts_no": P["btts"][i, 0]}
         p = {k: float(v) for k, v in p.items()}
         out.append({"id": f["id"], "league": r["Div"], "start": f["start"], "home": r["Home"], "away": r["Away"],
-                    "p": {k: round(v, 4) for k, v in p.items()}, "signals": market_signals(p, f.get("odds") or {}, f.get("open") or {})})
+                    "p": {k: round(v, 4) for k, v in p.items()}, "signals": market_signals(p, f.get("books") or [])})
     return {"model": VERSION, "results_to": {k: str(v.date()) for k, v in last.items()}, "predictions": out, "skipped": skipped}
 
 

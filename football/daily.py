@@ -10,7 +10,8 @@ import os
 import pandas as pd
 
 from football.data import load
-from football.predict import VERSION, predict
+from football.names import match
+from football.predict import VERSION, predict, team_names
 from football.results import merge
 
 FIXTURES = """SELECT m.provider, m.provider_match_id, m.league, m.start_at, m.home, m.away,
@@ -22,9 +23,13 @@ SAVE = """INSERT INTO public.football_predictions AS p (provider, provider_match
   FROM public.football_matches m WHERE m.provider = %(provider)s AND m.provider_match_id = %(match_id)s AND m.start_at > now()
   ON CONFLICT (provider, provider_match_id, model) DO UPDATE SET home_team = excluded.home_team, away_team = excluded.away_team, p_home = excluded.p_home, p_away = excluded.p_away,
     p_over25 = excluded.p_over25, p_under25 = excluded.p_under25, p_btts_yes = excluded.p_btts_yes, p_btts_no = excluded.p_btts_no, predicted_at = now()"""
+# Jeden sygnał na mecz, typ i kierunek, nawet gdy później najlepszy kurs da inny bukmacher.
 SIGNAL = """INSERT INTO public.football_signals (provider, provider_match_id, model, type, pick, price, detail)
   SELECT p.provider, p.provider_match_id, p.model, %(type)s, %(pick)s, %(price)s, %(detail)s::jsonb FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
-  WHERE p.provider = %(provider)s AND p.provider_match_id = %(match_id)s AND p.model = %(model)s AND m.start_at > now() ON CONFLICT DO NOTHING"""
+  WHERE p.provider = %(provider)s AND p.provider_match_id = %(match_id)s AND p.model = %(model)s AND m.start_at > now()
+    AND NOT EXISTS (SELECT 1 FROM public.football_signals s JOIN public.football_predictions q USING (provider, provider_match_id, model) JOIN public.football_matches n USING (provider, provider_match_id)
+      WHERE s.type = %(type)s AND s.pick = %(pick)s AND s.model = p.model AND n.league = m.league AND q.home_team = p.home_team AND q.away_team = p.away_team AND abs(extract(epoch FROM n.start_at - m.start_at)) < 129600)
+  ON CONFLICT DO NOTHING"""
 OPEN = """SELECT p.provider, p.provider_match_id, p.model, m.league, m.start_at, p.home_team, p.away_team
   FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id) WHERE p.hg IS NULL AND m.start_at < now() - interval '2 hours'"""
 
@@ -41,14 +46,30 @@ def settle(archive: pd.DataFrame, waiting: list[tuple]) -> list[dict]:
     return out
 
 
-def rows_to_save(fixtures: list[tuple], result: dict) -> tuple[list[dict], list[dict]]:
-    odds = {f"{f[0]}:{f[1]}": f[6] or {} for f in fixtures}
+def group(fixtures: list[tuple], names: dict) -> tuple[list[dict], dict[str, list[tuple]], list[tuple]]:
+    """Ten sam mecz u kilku bukmacherów -> jeden mecz dla modelu. Zwraca (mecze, członkowie grup, nierozpoznane)."""
+    members, unknown = {}, []
+    for f in fixtures:
+        lg, h, a = f[2], match(names.get(f[2], {}), f[4]), match(names.get(f[2], {}), f[5])
+        if not h or not a or h == a:
+            unknown.append((f[0], lg, f[4], f[5], [n for n, t in ((f[4], h), (f[5], a)) if not t]))
+            continue
+        day = pd.Timestamp(f[3]).tz_convert("Europe/London").date().isoformat()
+        members.setdefault(f"{lg}|{h}|{a}|{day}", []).append(f)
+    out = [{"id": k, "league": g[0][2], "start": min(f[3] for f in g).isoformat(), "home": k.split("|")[1], "away": k.split("|")[2],
+            "books": [{"provider": f[0], "odds": f[6] or {}, "open": f[7] or {}} for f in g]} for k, g in members.items()]
+    return out, members, unknown
+
+
+def rows_to_save(members: dict[str, list[tuple]], result: dict) -> tuple[list[dict], list[dict]]:
     saves, signals = [], []
     for p in result["predictions"]:
-        provider, match_id = p["id"].split(":", 1)
-        key = {"provider": provider, "match_id": match_id, "model": result["model"]}
-        saves.append({**key, "home": p["home"], "away": p["away"], **{f"p_{k}": v for k, v in p["p"].items()}})
-        signals += [{**key, "type": s["type"], "pick": s["pick"], "price": odds[p["id"]][s["pick"]], "detail": json.dumps({k: v for k, v in s.items() if k not in ("type", "pick")})} for s in p["signals"]]
+        ids = {f[0]: f[1] for f in members[p["id"]]}
+        for provider, match_id in ids.items():
+            saves.append({"provider": provider, "match_id": match_id, "model": result["model"], "home": p["home"], "away": p["away"], **{f"p_{k}": v for k, v in p["p"].items()}})
+        for s in p["signals"]:
+            signals.append({"provider": s["provider"], "match_id": ids[s["provider"]], "model": result["model"], "type": s["type"], "pick": s["pick"], "price": s["price"],
+                            "detail": json.dumps({k: v for k, v in s.items() if k not in ("type", "pick", "price", "provider")})})
     return saves, signals
 
 
@@ -61,8 +82,9 @@ def main():
         api = [dict(zip(("league", "date", "home", "away", "hg", "ag", "hs", "as", "hst", "ast"), r)) for r in c.execute(
             """SELECT league, match_date::text, home, away, hg, ag, hs, "as", hst, ast FROM public.football_results""").fetchall()]
     archive, unknown = merge(load(), api)   # bez otwartego połączenia: baza może w tym czasie spać
-    result = predict([{"id": f"{p}:{i}", "league": lg, "start": s.isoformat(), "home": h, "away": a, "odds": o or {}, "open": b or {}} for p, i, lg, s, h, a, o, b in fixtures], archive)
-    saves, signals = rows_to_save(fixtures, result)
+    games, members, strangers = group(fixtures, team_names(archive))
+    result = predict(games, archive)
+    saves, signals = rows_to_save(members, result)
     done = settle(archive, waiting)
     with psycopg.connect(dsn) as c, c.cursor() as cur:
         if saves:
@@ -72,9 +94,11 @@ def main():
         if done:
             cur.executemany("UPDATE public.football_predictions SET hg = %(hg)s, ag = %(ag)s, settled_at = now() WHERE provider = %(provider)s AND provider_match_id = %(match_id)s AND model = %(model)s AND hg IS NULL", done)
     # Repozytorium jest publiczne: w logach liczby i nazwy do słownika, bez prognoz.
-    print(f"model {VERSION}: mecze {len(fixtures)}, prognozy {len(saves)}, sygnały {len(signals)}, rozliczone {len(done)} z {len(waiting)}")
+    print(f"model {VERSION}: oferty {len(fixtures)}, mecze {len(games)}, prognozy {len(result['predictions'])}, sygnały {len(signals)}, rozliczone {len(done)} z {len(waiting)}")
     for s in result["skipped"]:
         print(f"::warning::pominięty {s['league']} {s['home']} - {s['away']}: {s['reason']} {', '.join(s['missing'])}")
+    for provider, lg, h, a, who in strangers:
+        print(f"::warning::{provider} {lg} {h} - {a}: nieznana drużyna {', '.join(who)}")
     for n in unknown:
         print(f"::warning::nieznana drużyna w wynikach API: {n}")
 
