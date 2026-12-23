@@ -54,9 +54,27 @@ try:
         assert c.execute("SELECT count(*) FROM football_odds").fetchone()[0] == 3
         c.execute("INSERT INTO football_results(source, source_match_id, league, match_date, home, away, hg, ag) VALUES ('api-football','9','E0','2026-12-20','A','B',1,0)")
         assert denied(c, "UPDATE football_odds SET price = 9")
+        c.execute("RESET ROLE")
+        extra = (ROOT / "migrations/20261223_football_predictions.sql").read_text()
+        c.execute(extra); c.execute(extra)
+        c.execute("SET ROLE predyktor_pipeline")
+        c.execute("INSERT INTO football_predictions(provider, provider_match_id, model, home_team, away_team, p_home, p_away, p_over25, p_under25, p_btts_yes, p_btts_no) VALUES ('superbet','1','v1','A','B',.5,.2,.5,.5,.5,.5)")
+        c.execute("INSERT INTO football_signals(provider, provider_match_id, model, type, pick, price) VALUES ('superbet','1','v1','odds_drop','over25',1.8)")
+        c.execute("UPDATE football_predictions SET hg = 1, ag = 0, settled_at = now()")
+        assert denied(c, "UPDATE football_signals SET price = 9"), "kurs z chwili sygnału jest niezmienny"
+        try:
+            with c.transaction():
+                c.execute("INSERT INTO football_signals(provider, provider_match_id, model, type, pick, price) VALUES ('superbet','1','v1','odds_drop','draw',3)")
+            raise AssertionError("remis nie może być sygnałem")
+        except psycopg.errors.CheckViolation:
+            pass
+        c.execute("SET ROLE predyktor_superbet_ingest")
+        assert denied(c, "SELECT * FROM football_predictions"), "bukmacher nie czyta prognoz"
         c.execute("SET ROLE predyktor_admin_api")
+        assert c.execute("SELECT count(*) FROM football_signals").fetchone()[0] == 1 and denied(c, "DELETE FROM football_predictions")
         assert c.execute("SELECT count(*) FROM football_results").fetchone()[0] == 1
         c.execute("RESET ROLE")
+        c.execute((ROOT / "migrations/20261223_football_predictions.rollback.sql").read_text())
         c.execute((ROOT / "migrations/20261223_football_odds.rollback.sql").read_text())
         assert c.execute("SELECT count(*) FROM pg_tables WHERE tablename LIKE 'football%'").fetchone()[0] == 0
     print("football odds migration: OK")
