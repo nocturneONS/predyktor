@@ -145,7 +145,7 @@ jobs:
       - name: Save CS2 matches and results
         continue-on-error: true
         env:
-          PANDASCORE_KEY: ${{ secrets.PANDASCORE_KEY }}
+          PANDASCORE_API_KEY: ${{ secrets.PANDASCORE_API_KEY }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python -m cs2.results
       - name: Predict upcoming matches, record signals, settle finished ones

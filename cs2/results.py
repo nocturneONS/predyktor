@@ -102,9 +102,9 @@ def settle(tipped: list[tuple], rows: dict[str, dict]) -> tuple[list[tuple], lis
 
 
 def main():
-    key = os.environ.get("PANDASCORE_KEY")
+    key = os.environ.get("PANDASCORE_API_KEY")
     if not key:
-        print("::notice::Brak sekretu PANDASCORE_KEY — mecze CS2 nie są pobierane.")
+        print("::notice::Brak sekretu PANDASCORE_API_KEY — mecze CS2 nie są pobierane.")
         return
     import psycopg
     dsn = os.environ["NEON_DATABASE_URL"]

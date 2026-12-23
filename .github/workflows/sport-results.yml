@@ -1,0 +1,28 @@
+name: Sport results (on demand)
+
+# Wyniki piłki, NBA, NHL i CS2 na żądanie; te same kroki robi dwa razy na dobę główny pipeline.
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: sport-results, cancel-in-progress: false }
+jobs:
+  results:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
+      PANDASCORE_API_KEY: ${{ secrets.PANDASCORE_API_KEY }}
+      NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -q --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "pandas>=2.2,<4" "numpy>=2,<3"
+      - name: CS2
+        run: python -m cs2.results
+      - name: NBA, NHL
+        if: always()
+        run: python -m basketball.results
+      - name: Football
+        if: always()
+        run: python -m football.results
