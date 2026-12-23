@@ -1,0 +1,522 @@
+id,name,team,status,real_name,country,career_prize_usd,page_url
+25096,SunPayus,fut-cs2,active,Alvaro Garcia,Spain,344105,https://www.scrapetable.com/cs2/players/sunpayus
+47939,dziugss,fut-cs2,active,Dziugas Steponavicius,Lithuania,172678,https://www.scrapetable.com/cs2/players/dziugss
+29232,Anlelele,astralis,active,Anton Huynh,Vietnam,46576,https://www.scrapetable.com/cs2/players/anlelele
+28291,xfl0ud,fut-cs2,active,Yasin Koç,Turkey,207000,https://www.scrapetable.com/cs2/players/xfl0ud
+28060,siuhy,astralis,active,Kamil Szkaradek,Poland,378141,https://www.scrapetable.com/cs2/players/siuhy
+30118,phzy,astralis,active,Love Smidebrant,Sweden,131748,https://www.scrapetable.com/cs2/players/phzy
+35205,Krabeni,fut-cs2,active,Aulon Fazlija,Kosovo,171688,https://www.scrapetable.com/cs2/players/krabeni
+34940,dem0n,fut-cs2,active,Dmytro Myroshnychenko,Ukraine,174135,https://www.scrapetable.com/cs2/players/dem0n
+29072,ryu,astralis,active,Gytis Glušauskas,Lithuania,75754,https://www.scrapetable.com/cs2/players/ryu
+29391,Staehr,astralis,active,Victor Staehr,Denmark,238373,https://www.scrapetable.com/cs2/players/staehr
+28840,decenty,imperial,active,Lucas Bacelar,Brazil,86699,https://www.scrapetable.com/cs2/players/decenty
+19666,VINI,imperial,active,Vinicius Figueiredo,Brazil,366825,https://www.scrapetable.com/cs2/players/vini
+36877,xiELO,parivision,active,Vlad Lysov,Russian Federation,135941,https://www.scrapetable.com/cs2/players/xielo
+39571,noway,imperial,active,Kaiky Santos,Brazil,87922,https://www.scrapetable.com/cs2/players/noway
+17799,Jame,parivision,active,Ali Djami,Russian Federation,719416,https://www.scrapetable.com/cs2/players/jame
+49420,zweih,parivision,active,Ivan Gogin,Russian Federation,283909,https://www.scrapetable.com/cs2/players/zweih
+36217,saadzin,imperial,active,Guilherme Pacheco,Brazil,128406,https://www.scrapetable.com/cs2/players/saadzin
+17729,chelo,imperial,active,Marcelo Cespedes,Brazil,191346,https://www.scrapetable.com/cs2/players/chelo
+17535,HObbit,parivision,active,Abay Khasenov,Kazakhstan,693884,https://www.scrapetable.com/cs2/players/hobbit
+19214,FL1T,parivision,active,Evgeny Lebedev,Russian Federation,468311,https://www.scrapetable.com/cs2/players/fl1t
+19256,MisteM,eternal-fire,active,Gareth Ries,South Africa,46049,https://www.scrapetable.com/cs2/players/mistem
+29673,regali,eternal-fire,active,Iulian Harjău,Romania,62289,https://www.scrapetable.com/cs2/players/regali
+38537,EmiliaQAQ,lynn-vision,active,Tang Junjie,China,73381,https://www.scrapetable.com/cs2/players/emiliaqaq
+24435,Westmelon,lynn-vision,active,Niu Zhe,China,87766,https://www.scrapetable.com/cs2/players/westmelon
+26541,Starry,lynn-vision,active,Lizhi Ye,China,85359,https://www.scrapetable.com/cs2/players/starry
+31567,soulfly,eternal-fire,active,Caner Kesici,Turkey,69869,https://www.scrapetable.com/cs2/players/soulfly
+36188,jottAAA,eternal-fire,active,Samet Köklü,Turkey,189515,https://www.scrapetable.com/cs2/players/jottaaa
+31791,Kvem,eternal-fire,active,Vladislav Korol,Ukraine,50796,https://www.scrapetable.com/cs2/players/kvem
+38464,C4LLM3SU3,lynn-vision,active,Qihao Su,China,53480,https://www.scrapetable.com/cs2/players/c4llm3su3
+31681,z4kr,lynn-vision,active,Sike Zhang,China,87766,https://www.scrapetable.com/cs2/players/z4kr
+29674,BELCHONOKK,1win,active,Andrey Yasinskiy,Russian Federation,126848,https://www.scrapetable.com/cs2/players/belchonokk
+31575,Artfr0st,1win,active,Artem Kharitonov,Russian Federation,118343,https://www.scrapetable.com/cs2/players/artfr0st
+24880,Nertz,g2,active,Guy Iluz,Israel,309784,https://www.scrapetable.com/cs2/players/nertz
+18553,Ax1Le,1win,active,Sergey Rykhtorov,Russian Federation,543035,https://www.scrapetable.com/cs2/players/ax1le
+23238,nafany,1win,active,Vladislav Gorshkov,Russian Federation,507186,https://www.scrapetable.com/cs2/players/nafany
+17958,huNter-,g2,active,Nemanja Kovač,Bosnia and Herzegovina,961323,https://www.scrapetable.com/cs2/players/hunter
+29220,r1nkle,g2,active,Artem Moroz,Ukraine,101560,https://www.scrapetable.com/cs2/players/r1nkle
+31187,MATYS,g2,active,Matúš Šimko,Slovakia,185393,https://www.scrapetable.com/cs2/players/matys
+28376,fame,1win,active,Petr Bolyshev,Russian Federation,381018,https://www.scrapetable.com/cs2/players/fame
+29150,HeavyGod,g2,active,Nikita Martynenko,Israel,178611,https://www.scrapetable.com/cs2/players/heavygod
+17688,Aleksib,natus-vincere,active,Aleksi Virolainen,Finland,862164,https://www.scrapetable.com/cs2/players/aleksib
+37543,makazze,natus-vincere,active,Drin Shaqiri,Kosovo,209227,https://www.scrapetable.com/cs2/players/makazze
+18338,JT,liquid,active,Johnny Theodosiou,South Africa,237684,https://www.scrapetable.com/cs2/players/jt
+21433,malbsMd,liquid,active,Mario Samayoa,Guatemala,325665,https://www.scrapetable.com/cs2/players/malbsmd
+17585,NAF,liquid,active,Keith Markovic,Canada,1147040,https://www.scrapetable.com/cs2/players/naf
+25384,iM,natus-vincere,active,Ivan Mihai,Romania,593241,https://www.scrapetable.com/cs2/players/im
+50678,Jorko,liquid,active,Georgi Mitev,Bulgaria,26914,https://www.scrapetable.com/cs2/players/jorko
+24656,b1t,natus-vincere,active,Valeriy Vakhovskiy,Ukraine,1262860,https://www.scrapetable.com/cs2/players/b1t
+29734,w0nderful,natus-vincere,active,Ihor Zhdanov,Ukraine,540035,https://www.scrapetable.com/cs2/players/w0nderful
+17528,EliGE,liquid,active,Jonathan Jablonowski,United States,1140087,https://www.scrapetable.com/cs2/players/elige
+23770,nettik,flyquest,active,Corey Browne,New Zealand,31770,https://www.scrapetable.com/cs2/players/nettik
+17806,INS,flyquest,active,Joshua Potter,Australia,76896,https://www.scrapetable.com/cs2/players/ins
+23785,Vexite,flyquest,active,Declan Portelli,Australia,66494,https://www.scrapetable.com/cs2/players/vexite
+25586,nin9,the-mongolz,active,Yesuntumur Gantulga,Mongolia,36005,https://www.scrapetable.com/cs2/players/nin9
+45550,cobrazera,the-mongolz,active,Anarbileg Uuganbayar,Mongolia,62553,https://www.scrapetable.com/cs2/players/cobrazera
+29638,bLitz,the-mongolz,active,Garidmagnai Byambasuren,Mongolia,474444,https://www.scrapetable.com/cs2/players/blitz
+34130,910,the-mongolz,active,Usukhbayar Banzragch,Mongolia,420980,https://www.scrapetable.com/cs2/players/910
+29449,Techno4K,the-mongolz,active,Sodbayar Munkhbold,Mongolia,472440,https://www.scrapetable.com/cs2/players/techno4k
+17615,jks,flyquest,active,Justin Savage,Australia,621853,https://www.scrapetable.com/cs2/players/jks
+17793,aliStair,flyquest,active,Alistair Johnston,Australia,58401,https://www.scrapetable.com/cs2/players/alistair
+31758,insani,mibr,active,Felipe Yuji,Brazil,127835,https://www.scrapetable.com/cs2/players/insani
+34321,tomaszin,mibr,active,Tomas Corna,Argentina,64374,https://www.scrapetable.com/cs2/players/tomaszin
+45252,xKacpersky,nip,active,Kacper Gabara,Poland,96694,https://www.scrapetable.com/cs2/players/xkacpersky
+31537,venomzera,mibr,active,Carlos Eduardo,Brazil,68323,https://www.scrapetable.com/cs2/players/venomzera
+20483,sjuush,nip,active,Rasmus Beck,Denmark,656988,https://www.scrapetable.com/cs2/players/sjuush
+18190,stavn,nip,active,Martin Lund,Denmark,609561,https://www.scrapetable.com/cs2/players/stavn
+25664,Krimbo,nip,active,Karim Moussa,Germany,202922,https://www.scrapetable.com/cs2/players/krimbo
+30006,nqz,mibr,active,Lucas Soarez,Brazil,156450,https://www.scrapetable.com/cs2/players/nqz
+30092,LNZ,mibr,active,Linus Holtäng,Sweden,190016,https://www.scrapetable.com/cs2/players/lnz
+30957,adamb,nip,active,Adam Ångström,Sweden,66938,https://www.scrapetable.com/cs2/players/adamb
+17523,rain,100-thieves,active,Håvard Nygaard,Norway,1454654,https://www.scrapetable.com/cs2/players/rain-p
+17507,dev1ce,100-thieves,active,Nicolai Reedtz,Denmark,1850015,https://www.scrapetable.com/cs2/players/dev1ce
+35926,sirah,100-thieves,active,William Kjærsgaard,Denmark,66141,https://www.scrapetable.com/cs2/players/sirah
+45474,poiii,100-thieves,active,Alex Nyholm Sundgren,Sweden,33487,https://www.scrapetable.com/cs2/players/poiii
+38207,robo,nemiga,active,Nikita Dushin,Russian Federation,47995,https://www.scrapetable.com/cs2/players/robo
+29272,Xant3r,nemiga,active,Kirill Kononov,Russian Federation,112146,https://www.scrapetable.com/cs2/players/xant3r
+39890,SYPH0,nemiga,active,Daniel Ageyev,Kazakhstan,60459,https://www.scrapetable.com/cs2/players/syph0
+29007,Gizmy,100-thieves,active,Jack von Spreckelsen,United Kingdom,48737,https://www.scrapetable.com/cs2/players/gizmy
+26545,KaiR0N-,nemiga,active,Aleksandr Anashkin,Russian Federation,126661,https://www.scrapetable.com/cs2/players/kair0n
+34801,khaN,nemiga,active,Beksultan Ospan,Kazakhstan,121305,https://www.scrapetable.com/cs2/players/khan
+28461,s1n,m80-cs-go,active,Elias Stein,Germany,134820,https://www.scrapetable.com/cs2/players/s1n
+25137,slaxz,m80-cs-go,active,Fritz Dietrich,Germany,97983,https://www.scrapetable.com/cs2/players/slaxz
+35616,JBa,m80-cs-go,active,Josh Barutt,United States,47204,https://www.scrapetable.com/cs2/players/jba
+26372,lake,m80-cs-go,active,Mason Sanderson,United States,50912,https://www.scrapetable.com/cs2/players/lake
+30268,Swisher,m80-cs-go,active,Michael Schmid,United States,113445,https://www.scrapetable.com/cs2/players/swisher
+25202,cxzi,wildcard-gaming,active,Danny Strzelczyk,United States,72806,https://www.scrapetable.com/cs2/players/cxzi
+25059,nEMANHA,wildcard-gaming,active,Nemanja Đukić,Serbia,47781,https://www.scrapetable.com/cs2/players/nemanha
+25333,reck,wildcard-gaming,active,Ethan Serrano,United States,73664,https://www.scrapetable.com/cs2/players/reck
+25316,HexT,wildcard-gaming,active,Jadan Postma,Canada,81870,https://www.scrapetable.com/cs2/players/hext
+29895,fr3nd,wildcard-gaming,active,Sebastian Kuśmierz,Poland,36523,https://www.scrapetable.com/cs2/players/fr3nd
+32551,MartinezSa,heroic,active,Antonio Martinez Sánchez,Spain,102368,https://www.scrapetable.com/cs2/players/martinezsa
+29248,nilo,heroic,active,Linus Bergman,Sweden,77307,https://www.scrapetable.com/cs2/players/nilo
+35543,Chr1zN,heroic,active,Christoffer Storgaard,Denmark,73128,https://www.scrapetable.com/cs2/players/chr1zn
+31194,susp,heroic,active,Tim Ångström,Sweden,61945,https://www.scrapetable.com/cs2/players/susp
+17853,Brollan,heroic,active,Ludvig Brolin,Sweden,704252,https://www.scrapetable.com/cs2/players/brollan
+29490,ROUX,chinggis-warriors,active,Undrakhbayar Zolbayar,Mongolia,22765,https://www.scrapetable.com/cs2/players/roux
+26686,sk0R,chinggis-warriors,active,Tengis Batjargal,Mongolia,31180,https://www.scrapetable.com/cs2/players/sk0r
+31670,fury5k,chinggis-warriors,active,Davaasuren Ganbaatar,Mongolia,9525,https://www.scrapetable.com/cs2/players/fury5k
+76366,tikuak,chinggis-warriors,active,Zolbayar Chimedtseren,Mongolia,23801,https://www.scrapetable.com/cs2/players/tikuak
+26732,cool4st,chinggis-warriors,active,Sodbileg Batbaatar,Mongolia,29196,https://www.scrapetable.com/cs2/players/cool4st
+21431,max,9z,active,Maximiliano Gonzalez,Uruguay,168610,https://www.scrapetable.com/cs2/players/max
+29259,luchov,9z,active,Luciano Herrera,Argentina,126575,https://www.scrapetable.com/cs2/players/luchov
+32597,HUASOPEEK,9z,active,Matías Ibañez,Chile,122192,https://www.scrapetable.com/cs2/players/huasopeek
+30713,history,9z,active,Allan Lawrenz Santi Botton,Brazil,21497,https://www.scrapetable.com/cs2/players/history
+29831,dgt,9z,active,Franco Manuel Garcia Cabrera,Uruguay,188803,https://www.scrapetable.com/cs2/players/dgt
+17531,Twistzz,faze,active,Russel Van Dulken,Canada,1422205,https://www.scrapetable.com/cs2/players/twistzz
+38131,JBOEN,faze,active,Jason Boe Nielsen,Denmark,33651,https://www.scrapetable.com/cs2/players/jboen
+31227,Neityu,faze,active,Ryan Aubry,France,89648,https://www.scrapetable.com/cs2/players/neityu
+20397,frozen,faze,active,David Čerňanský,Slovakia,717790,https://www.scrapetable.com/cs2/players/frozen
+36197,jcobbb,faze,active,Jakub Pietruszewski,Poland,84721,https://www.scrapetable.com/cs2/players/jcobbb
+32321,mzinho,bc-game,active,Ayush Batbold,Mongolia,400540,https://www.scrapetable.com/cs2/players/mzinho
+17538,Magisk,bc-game,active,Emil Reif,Denmark,1758571,https://www.scrapetable.com/cs2/players/magisk
+29079,Senzu,bc-game,active,Azbayar Munkhbold,Mongolia,383288,https://www.scrapetable.com/cs2/players/senzu
+17541,s1mple,bc-game,active,Oleksandr Kostyliev,Ukraine,1362723,https://www.scrapetable.com/cs2/players/s1mple
+23805,asap,bc-game,active,Tyson Paterson,Australia,17374,https://www.scrapetable.com/cs2/players/asap
+40378,doc,dendele-cs,active,Danilo Barros,Brazil,52705,https://www.scrapetable.com/cs2/players/doc
+31510,maxxkor,dendele-cs,active,Maximo Cortina,Argentina,32168,https://www.scrapetable.com/cs2/players/maxxkor
+34369,rdnzao,dendele-cs,active,Daniel Monteiro,Brazil,58050,https://www.scrapetable.com/cs2/players/rdnzao
+28821,gafolo,dendele-cs,active,Victor Andrade,Brazil,59661,https://www.scrapetable.com/cs2/players/gafolo
+30971,koala,dendele-cs,active,Fahad Khaled Alkadyan,Brazil,52696,https://www.scrapetable.com/cs2/players/koala
+26097,afro,luminosity-cs-go,active,Aurélien Drapier,France,97420,https://www.scrapetable.com/cs2/players/afro
+29999,adamS,sangal,active,Adam Marian,Romania,40346,https://www.scrapetable.com/cs2/players/adams
+23859,Rainwaker,luminosity-cs-go,active,Alex Petrov,Bulgaria,109010,https://www.scrapetable.com/cs2/players/rainwaker
+32578,yxngstxr,luminosity-cs-go,active,Simon Boije,Sweden,118546,https://www.scrapetable.com/cs2/players/yxngstxr
+69913,R4DYX,sangal,active,Selman Ozan,Turkey,6600,https://www.scrapetable.com/cs2/players/r4dyx
+29405,bnox,sangal,active,Bartosz Niebisz,Poland,30348,https://www.scrapetable.com/cs2/players/bnox
+34882,puuha,sangal,active,Luka Eklund,Finland,7780,https://www.scrapetable.com/cs2/players/puuha
+31207,Joey,sangal,active,Yeray Perez,Spain,10857,https://www.scrapetable.com/cs2/players/joey
+28844,lux,luminosity-cs-go,active,Lucas Christofoletti Meneghini,Brazil,147894,https://www.scrapetable.com/cs2/players/lux
+33841,AZUWU,luminosity-cs-go,active,Oscar Bell,United Kingdom,51653,https://www.scrapetable.com/cs2/players/azuwu
+17683,tabseN,big,active,Johannes Wodarz,Germany,587834,https://www.scrapetable.com/cs2/players/tabsen
+25135,JDC,big,active,Jon de Castro,Germany,199076,https://www.scrapetable.com/cs2/players/jdc
+18189,faveN,big,active,Josef Baumann,Germany,211822,https://www.scrapetable.com/cs2/players/faven
+18290,blameF,big,active,Benjamin Bremer,Denmark,358609,https://www.scrapetable.com/cs2/players/blamef
+35431,gr1ks,big,active,Gleb Gazin,Belarus,68319,https://www.scrapetable.com/cs2/players/gr1ks
+31171,FL4MUS,gamerlegion,active,Timur Marev,Russian Federation,113098,https://www.scrapetable.com/cs2/players/fl4mus
+39358,hypex,gamerlegion,active,Milan Polowiec,Poland,54792,https://www.scrapetable.com/cs2/players/hypex
+17659,REZ,gamerlegion,active,Fredrik Sterner,Sweden,497641,https://www.scrapetable.com/cs2/players/rez
+29393,Tauson,gamerlegion,active,Sebastian Tauson Lindelof,Denmark,96497,https://www.scrapetable.com/cs2/players/tauson
+29986,shalfey,gamerlegion,active,Alexandr Marenov,Russian Federation,97050,https://www.scrapetable.com/cs2/players/shalfey
+40536,Dawy,inner-circle-esports,active,David Bibik,Ukraine,38441,https://www.scrapetable.com/cs2/players/dawy
+37979,zeRRoFIX,inner-circle-esports,active,Eduard Petrovskyi,Ukraine,37514,https://www.scrapetable.com/cs2/players/zerrofix
+35117,onic,inner-circle-esports,active,Viktor Babii,Ukraine,40604,https://www.scrapetable.com/cs2/players/onic
+28431,headtr1ck,inner-circle-esports,active,Daniil Valitov,Ukraine,125222,https://www.scrapetable.com/cs2/players/headtr1ck
+29943,cptkurtka023,inner-circle-esports,active,Arsenly Derevinskly,Ukraine,48547,https://www.scrapetable.com/cs2/players/cptkurtka023
+30799,M1key,unity,active,Jakub Krausko,Slovakia,54618,https://www.scrapetable.com/cs2/players/m1key
+33557,2high,unity,active,Amet Baftijari,North Macedonia,13102,https://www.scrapetable.com/cs2/players/2high
+28777,KWERTZZ,unity,active,Simon Horák,Czech Republic,22405,https://www.scrapetable.com/cs2/players/kwertzz
+36677,Sn0w,unity,active,Timmy Brun,Sweden,10135,https://www.scrapetable.com/cs2/players/sn0w
+29838,Dytor,unity,active,Martin Handl,Czech Republic,77861,https://www.scrapetable.com/cs2/players/dytor
+30387,Demho,betclic-apogee-esports,active,Patryk Tomaszewski,Poland,32689,https://www.scrapetable.com/cs2/players/demho
+34763,Qlocuu,betclic-apogee-esports,active,Konrad Klocek,Poland,29520,https://www.scrapetable.com/cs2/players/qlocuu
+33655,Ex1st,betclic-apogee-esports,active,Mateusz Witman,Poland,20389,https://www.scrapetable.com/cs2/players/ex1st
+28381,Prism,betclic-apogee-esports,active,Wojciech Zięba,Poland,28009,https://www.scrapetable.com/cs2/players/prism
+33654,ultimate,betclic-apogee-esports,active,Roland Tomkowiak,Poland,95655,https://www.scrapetable.com/cs2/players/ultimate
+53465,molodoy,furia,active,Danil Golubenko,Kazakhstan,368912,https://www.scrapetable.com/cs2/players/molodoy
+31349,donk,spirit,active,Danil Kryshkovets,Russian Federation,912259,https://www.scrapetable.com/cs2/players/donk
+18732,YEKINDAR,furia,active,Mareks Gaļinskis,Latvia,758980,https://www.scrapetable.com/cs2/players/yekindar
+29221,tN1R,spirit,active,Andrey Tatarinovich,Belarus,336125,https://www.scrapetable.com/cs2/players/tn1r
+23237,sh1ro,spirit,active,Dmitriy Sokolov,Russian Federation,1291266,https://www.scrapetable.com/cs2/players/sh1ro
+19664,yuurih,furia,active,Yuri Boian,Brazil,758856,https://www.scrapetable.com/cs2/players/yuurih
+29219,zont1x,spirit,active,Myroslav Plakhotja,Ukraine,887009,https://www.scrapetable.com/cs2/players/zont1x
+19667,KSCERATO,furia,active,Kaike Cerato,Brazil,751618,https://www.scrapetable.com/cs2/players/kscerato
+23701,magixx,spirit,active,Boris Vorobiev,Russian Federation,997987,https://www.scrapetable.com/cs2/players/magixx
+17497,FalleN,furia,active,Gabriel Toledo,Brazil,1414807,https://www.scrapetable.com/cs2/players/fallen
+17522,NiKo,falcons-esports,active,Nikola Kovač,Bosnia and Herzegovina,1652410,https://www.scrapetable.com/cs2/players/niko
+25998,m0NESY,falcons-esports,active,Ilya Osipov,Russian Federation,860334,https://www.scrapetable.com/cs2/players/m0nesy
+17524,karrigan,falcons-esports,active,Finn Andersen,Denmark,1812802,https://www.scrapetable.com/cs2/players/karrigan
+51876,kyousuke,falcons-esports,active,Maxim Lukin,Russian Federation,241331,https://www.scrapetable.com/cs2/players/kyousuke
+23037,TeSeS,falcons-esports,active,Rene Madsen,Denmark,858927,https://www.scrapetable.com/cs2/players/teses
+25519,Spinx,mouz-cs2,active,Lotan Giladi,Israel,979964,https://www.scrapetable.com/cs2/players/spinx
+34951,PR,mouz-cs2,active,Oldřich Nový,Czech Republic,187412,https://www.scrapetable.com/cs2/players/pr
+29530,xertioN,mouz-cs2,active,Dorian Berman,Israel,668631,https://www.scrapetable.com/cs2/players/xertion
+26391,torzsi,mouz-cs2,active,Ádám Torzsás,Hungary,677976,https://www.scrapetable.com/cs2/players/torzsi
+59472,xelex,mouz-cs2,active,Adrian Vincze,Hungary,141829,https://www.scrapetable.com/cs2/players/xelex
+30095,mezii,vitality,active,William Merriman,United Kingdom,1020213,https://www.scrapetable.com/cs2/players/mezii
+17515,apEX,vitality,active,Dan Madesclaire,France,2020188,https://www.scrapetable.com/cs2/players/apex
+18452,ZywOo,vitality,active,Mathieu Herbaut,France,1626747,https://www.scrapetable.com/cs2/players/zywoo
+24881,flameZ,vitality,active,Shahar Shushan,Israel,1117451,https://www.scrapetable.com/cs2/players/flamez
+17663,ropz,vitality,active,Robin Kool,Estonia,1813758,https://www.scrapetable.com/cs2/players/ropz
+26393,coolio,fut-cs2,Coach,András Fercsák,Hungary,145031,https://www.scrapetable.com/cs2/players/coolio
+25439,try,legacy-br,active,Santino Rigal,Argentina,156655,https://www.scrapetable.com/cs2/players/try
+24105,dumau,legacy-br,active,Eduardo Wolkmer,Brazil,279993,https://www.scrapetable.com/cs2/players/dumau
+34515,ksloks,legacy-br,active,Italo Meinberg,Brazil,32064,https://www.scrapetable.com/cs2/players/ksloks
+23685,latto,legacy-br,active,Bruno Rebelatto,Brazil,274995,https://www.scrapetable.com/cs2/players/latto
+19665,arT,legacy-br,active,Andrei Piovezan,Brazil,488965,https://www.scrapetable.com/cs2/players/art
+23853,zorte,betboom-team,active,Alexandr Zagodyrenko,Russian Federation,225947,https://www.scrapetable.com/cs2/players/zorte
+33349,Magnojez,betboom-team,active,Kirill Rodnov,Russian Federation,136153,https://www.scrapetable.com/cs2/players/magnojez
+29336,d1Ledez,betboom-team,active,Daniil Kustov,Russian Federation,110801,https://www.scrapetable.com/cs2/players/d1ledez
+18002,Boombl4,betboom-team,active,Kirill Mikhailov,Russian Federation,921581,https://www.scrapetable.com/cs2/players/boombl4
+29730,s1ren,betboom-team,active,Pavel Ogloblin,Russian Federation,192794,https://www.scrapetable.com/cs2/players/s1ren
+50469,esenthial,b8,active,Dmytro Tsvir,Ukraine,96770,https://www.scrapetable.com/cs2/players/esenthial
+29116,alex666,b8,active,Alexey Yarmoshchuk,Ukraine,100992,https://www.scrapetable.com/cs2/players/alex666
+32658,npl,b8,active,Andrii Kukharskyi,Ukraine,136278,https://www.scrapetable.com/cs2/players/npl
+37946,kensizor,b8,active,Artem Kapran,Ukraine,79945,https://www.scrapetable.com/cs2/players/kensizor
+76009,s1zzi,b8,active,Daniil Vinnyk,Ukraine,30893,https://www.scrapetable.com/cs2/players/s1zzi
+32185,Wicadia,aurora-gaming,active,Ali Haydar Yalçın,Turkey,348169,https://www.scrapetable.com/cs2/players/wicadia
+17720,woxic,aurora-gaming,active,Özgür Eker,Turkey,616847,https://www.scrapetable.com/cs2/players/woxic
+17674,XANTARES,aurora-gaming,active,Ismailcan Dörtkardeş,Turkey,770797,https://www.scrapetable.com/cs2/players/xantares
+27680,kyxsan,aurora-gaming,active,Damjan Stoilkovski,North Macedonia,364401,https://www.scrapetable.com/cs2/players/kyxsan
+26600,Jimpphat,aurora-gaming,active,Jimi Salo,Finland,506270,https://www.scrapetable.com/cs2/players/jimpphat
+38270,Zero,tyloo-cs-go,active,Jingshen Su,China,25475,https://www.scrapetable.com/cs2/players/zero
+32656,Mercury,tyloo-cs-go,active,Jingxiang Wang,China,111027,https://www.scrapetable.com/cs2/players/mercury
+29592,Jee,tyloo-cs-go,active,Dongkai Ji,China,102584,https://www.scrapetable.com/cs2/players/jee
+34808,Moseyuh,tyloo-cs-go,active,QianHao Chen,China,102747,https://www.scrapetable.com/cs2/players/moseyuh
+24084,JamYoung,tyloo-cs-go,active,Yang Yi,China,129200,https://www.scrapetable.com/cs2/players/jamyoung
+21430,meyern,9z,active,Ignacio Meyer,Argentina,102749,https://www.scrapetable.com/cs2/players/meyern
+26564,jL,vitality,active,Justinas Lekavicius,Lithuania,516990,https://www.scrapetable.com/cs2/players/jl
+45597,jackasmo,fnatic,active,Nikita Skyba,Ukraine,54065,https://www.scrapetable.com/cs2/players/jackasmo
+37272,jambo,fnatic,active,Dmytro Semera,Ukraine,53335,https://www.scrapetable.com/cs2/players/jambo
+25545,fEAR,fnatic,active,Rodion Smyk,Ukraine,63340,https://www.scrapetable.com/cs2/players/fear
+52465,mazay,fnatic,active,Volodymyr Iorhachov,Ukraine,14625,https://www.scrapetable.com/cs2/players/mazay
+45766,cairne,fnatic,active,Artem Mushynskyi,Ukraine,47304,https://www.scrapetable.com/cs2/players/cairne
+25249,jabbi,astralis,active,Jakob Nygaard,Denmark,424498,https://www.scrapetable.com/cs2/players/jabbi
+31325,r3salt,team-nemesis-cs,active,Evgeny Frolov,Russian Federation,119102,https://www.scrapetable.com/cs2/players/r3salt
+31779,Sdaim,team-nemesis-cs,active,Daniil Tupov,Russian Federation,57130,https://www.scrapetable.com/cs2/players/sdaim
+78082,163,team-nemesis-cs,Coach,,,1250,https://www.scrapetable.com/cs2/players/163
+51865,mag1k3Y,team-nemesis-cs,active,Alemkhan Moldakamalov,Kazakhstan,29358,https://www.scrapetable.com/cs2/players/mag1k3y
+33348,notineki,team-nemesis-cs,active,Denis Kalachev,Ukraine,23172,https://www.scrapetable.com/cs2/players/notineki
+32660,lattykk,magic-ru,active,Vlad Vydrin,Russian Federation,52447,https://www.scrapetable.com/cs2/players/lattykk
+46419,sFade8,magic-ru,active,Vitaliy Marushka,Ukraine,36805,https://www.scrapetable.com/cs2/players/sfade8
+31812,MaSvAl,magic-ru,active,Svyatoslav Masko,Belarus,49712,https://www.scrapetable.com/cs2/players/masval
+32165,AW,magic-ru,active,Andrey Anisimov,Russian Federation,56211,https://www.scrapetable.com/cs2/players/aw
+52226,tENZY,magic-ru,active,Nikita Kochenyuk,Russian Federation,40122,https://www.scrapetable.com/cs2/players/tenzy
+17809,zhokiNg,tyloo-cs-go,Coach,Weijie Zhong,China,61373,https://www.scrapetable.com/cs2/players/zhoking
+37544,cmtry,astralis,active,Nikita Samolyotov,Ukraine,166265,https://www.scrapetable.com/cs2/players/cmtry
+29163,n1ssim,legacy-br,active,Vinicius Pereira,Brazil,181048,https://www.scrapetable.com/cs2/players/n1ssim
+20561,oSee,liquid,active,Josh Ohm,United States,227392,https://www.scrapetable.com/cs2/players/osee
+29067,1eeR,private,active,Aleksandr Nahornyj,Belarus,106062,https://www.scrapetable.com/cs2/players/1eer
+35463,sowalio,private,active,Maxim Beketov,Russian Federation,38146,https://www.scrapetable.com/cs2/players/sowalio
+39388,z1k4,private,active,Timur Askhadulin,Russian Federation,23526,https://www.scrapetable.com/cs2/players/z1k4
+34941,H4SAN4TOR,private,active,Vladyslav Tuchin,Russian Federation,24950,https://www.scrapetable.com/cs2/players/h4san4tor
+35818,sh1nejezzz,private,active,Maksim Vinogradov,Russian Federation,15981,https://www.scrapetable.com/cs2/players/sh1nejezzz
+17546,twist,alliance-cs,active,Simon Eliasson,Sweden,292765,https://www.scrapetable.com/cs2/players/twist
+31147,bobeksde,alliance-cs,active,Jonatan Persson,Sweden,78249,https://www.scrapetable.com/cs2/players/bobeksde
+30143,eraa,alliance-cs,active,Sean Knutsson,Sweden,73498,https://www.scrapetable.com/cs2/players/eraa
+38205,Avid,alliance-cs,active,Arvid Åberg,Sweden,49085,https://www.scrapetable.com/cs2/players/avid
+38025,upE,alliance-cs,active,Markus Johansson,Sweden,48176,https://www.scrapetable.com/cs2/players/upe
+30074,bobz,legacy-br,active,Pedro Rocha,Brazil,4009,https://www.scrapetable.com/cs2/players/bobz
+25449,tom1jed,shinden,active,Tomas Rivero,Argentina,16854,https://www.scrapetable.com/cs2/players/tom1jed
+29105,abizz,shinden,active,Matias Muñiz Cusi,Argentina,16147,https://www.scrapetable.com/cs2/players/abizz
+30730,ivz,shinden,active,Ivan Quintana,Argentina,14238,https://www.scrapetable.com/cs2/players/ivz
+31428,naz,shinden,active,Nazareno Romero,Argentina,31630,https://www.scrapetable.com/cs2/players/naz
+45605,GuTy2k,shinden,active,,,12198,https://www.scrapetable.com/cs2/players/guty2k
+20513,HooXi,astralis,active,Rasmus Nielsen,Denmark,470820,https://www.scrapetable.com/cs2/players/hooxi
+17502,Snax,gamerlegion,active,Janusz Pogorzelski,Poland,861780,https://www.scrapetable.com/cs2/players/snax
+51081,mo0n,magic-ru,active,Abdurakhim Issa,Kazakhstan,39965,https://www.scrapetable.com/cs2/players/mo0n
+25109,SHOCK,sinners,active,Max Kvapil,Czech Republic,102291,https://www.scrapetable.com/cs2/players/shock
+40036,stressarN,sinners,active,Jordan Manevski,North Macedonia,43645,https://www.scrapetable.com/cs2/players/stressarn
+25111,beastik,sinners,active,Sebastian Dano,Czech Republic,102291,https://www.scrapetable.com/cs2/players/beastik
+31492,MoDo,sinners,active,Mădălin-Andre Mirea,Romania,67534,https://www.scrapetable.com/cs2/players/modo
+39820,kisserek,sinners,active,Kamil Banak,Poland,53746,https://www.scrapetable.com/cs2/players/kisserek
+24779,misutaaa,3dmax,active,Kévin Rabier,France,290989,https://www.scrapetable.com/cs2/players/misutaaa
+31226,Graviti,3dmax,active,Filip Brankovic,France,149641,https://www.scrapetable.com/cs2/players/graviti
+18297,Maka,3dmax,active,Bryan Canda,France,197117,https://www.scrapetable.com/cs2/players/maka
+28899,Kursy,3dmax,active,Jeremy Gast,France,37023,https://www.scrapetable.com/cs2/players/kursy
+20212,Lucky,3dmax,active,Lucas Chastang,France,271556,https://www.scrapetable.com/cs2/players/lucky
+35943,XeeDo,k27,active,Aleksey Mikulich,Belarus,28477,https://www.scrapetable.com/cs2/players/xeedo
+50733,qw1nk1,k27,active,Daniil Kabilov,Russian Federation,28477,https://www.scrapetable.com/cs2/players/qw1nk1
+49421,kashl1d,k27,active,Danila Dronov,Russian Federation,28695,https://www.scrapetable.com/cs2/players/kashl1d
+29283,X5G7V,k27,active,Daniil Maryshev,Russian Federation,62526,https://www.scrapetable.com/cs2/players/x5g7v
+24539,clax,k27,active,Timur Sabirov,Russian Federation,56033,https://www.scrapetable.com/cs2/players/clax
+17564,KRIMZ,eyeballers,active,Freddy Johansson,Sweden,875798,https://www.scrapetable.com/cs2/players/krimz
+31156,maxster,eyeballers,active,Max Jansson,Sweden,70669,https://www.scrapetable.com/cs2/players/maxster
+32517,Ro1f,eyeballers,active,Kalle Johansson,Sweden,82434,https://www.scrapetable.com/cs2/players/ro1f
+51492,dex,eyeballers,active,Sebastian Samuelsson,Sweden,32043,https://www.scrapetable.com/cs2/players/dex
+17561,JW,eyeballers,active,Jesper Wecksell,Sweden,796708,https://www.scrapetable.com/cs2/players/jw
+34931,Leakz,bbl,active,Jamie Jensen,Denmark,16225,https://www.scrapetable.com/cs2/players/leakz
+31961,salazar,bbl,active,Jason Salazar,Denmark,41914,https://www.scrapetable.com/cs2/players/salazar
+52435,NickyB,bbl,active,Nicky Bruhn,Denmark,11339,https://www.scrapetable.com/cs2/players/nickyb
+26801,IceBerg,bbl,active,Oliver Berg,Denmark,33705,https://www.scrapetable.com/cs2/players/iceberg
+34933,Boye,bbl,active,Jonas Boye Østergaard,Denmark,9515,https://www.scrapetable.com/cs2/players/boye
+29361,Jeorge,nrg,active,Jeorge Endicott,United States,61038,https://www.scrapetable.com/cs2/players/jeorge
+18347,hallzerk,nrg,active,Håkon Fjærli,Norway,148964,https://www.scrapetable.com/cs2/players/hallzerk
+18169,Grim,nrg,active,Michael Wince,United States,244680,https://www.scrapetable.com/cs2/players/grim
+17527,nitr0,nrg,active,Nick Cannella,United States,908482,https://www.scrapetable.com/cs2/players/nitr0
+18336,Sonic,nrg,active,Aran Groesbeek,South Africa,77000,https://www.scrapetable.com/cs2/players/sonic
+29667,kyuubii,infinite-gaming,active,Can Kamber,Germany,53230,https://www.scrapetable.com/cs2/players/kyuubii
+20389,kreaz,infinite-gaming,active,Rasmus Johansson,Sweden,57197,https://www.scrapetable.com/cs2/players/kreaz
+28437,volt,infinite-gaming,active,Sebastian Malos,Romania,92611,https://www.scrapetable.com/cs2/players/volt
+29584,Blytz,infinite-gaming,active,Raul Gligor,Romania,44226,https://www.scrapetable.com/cs2/players/blytz
+30997,mwlky,infinite-gaming,active,Łukasz Pachucki,Poland,6313,https://www.scrapetable.com/cs2/players/mwlky
+30848,VLDN,liquid,active,Vladan Radevic,Serbia,60720,https://www.scrapetable.com/cs2/players/vldn
+32164,eksiver,magic-ru,Coach,Danila Yurkov,Russian Federation,21123,https://www.scrapetable.com/cs2/players/eksiver
+17530,stanislaw,metizport,active,Peter Jarguz,Canada,458728,https://www.scrapetable.com/cs2/players/stanislaw
+40459,MaiL09,metizport,active,Liam Tügel,Sweden,34860,https://www.scrapetable.com/cs2/players/mail09
+23660,F1KU,metizport,active,Maciej Miklas,Poland,127099,https://www.scrapetable.com/cs2/players/f1ku
+29439,kRaSnaL,gamerlegion,active,Szymon Mrozek,Poland,106177,https://www.scrapetable.com/cs2/players/krasnal
+19019,Plopski,metizport,active,Nicolas Gonzalez Zamora,Sweden,240688,https://www.scrapetable.com/cs2/players/plopski
+29837,forsyy,metizport,active,David Bílý,Czech Republic,79393,https://www.scrapetable.com/cs2/players/forsyy
+68534,AquaRS,virtus-pro,active,Alexander Kovalev,Russian Federation,7815,https://www.scrapetable.com/cs2/players/aquars
+49050,b1st,virtus-pro,active,Vladimir Krasikov,Russian Federation,7482,https://www.scrapetable.com/cs2/players/b1st
+31632,mizu,hotu,active,Dmitry Kondratev,Russian Federation,30272,https://www.scrapetable.com/cs2/players/mizu
+74510,F0R3VER,virtus-pro,active,Dias Kutubay,Kazakhstan,5045,https://www.scrapetable.com/cs2/players/f0r3ver
+68537,tO0RO,virtus-pro,active,Vadim Arkov,Russian Federation,10814,https://www.scrapetable.com/cs2/players/to0ro
+51158,frontales,hotu,active,Kim Argunov,Russian Federation,22459,https://www.scrapetable.com/cs2/players/frontales
+17699,mir,virtus-pro,active,Nikolay Bityukov,Russian Federation,264187,https://www.scrapetable.com/cs2/players/mir
+28415,kade0,hotu,active,Aydos Khairzhan,Kazakhstan,24141,https://www.scrapetable.com/cs2/players/kade0
+35773,dwushka,hotu,active,Aleksandr Pakhnevich,Russian Federation,19842,https://www.scrapetable.com/cs2/players/dwushka
+18287,n0rb3r7,hotu,active,David Danielyan,Russian Federation,317377,https://www.scrapetable.com/cs2/players/n0rb3r7
+23118,mhL,wildcard-gaming,active,Miłosz Knasiak,Poland,54018,https://www.scrapetable.com/cs2/players/mhl
+28964,Banjo,fokus-cs,active,Matias Kivistö,Finland,38217,https://www.scrapetable.com/cs2/players/banjo
+33749,podi,fokus-cs,active,Paavo Heiskanen,Finland,62740,https://www.scrapetable.com/cs2/players/podi
+40044,Matheos,fokus-cs,active,Mateo Prišlin,Croatia,18514,https://www.scrapetable.com/cs2/players/matheos
+30144,ztr,fokus-cs,active,Erik Gustafsson,Sweden,138427,https://www.scrapetable.com/cs2/players/ztr
+38024,jocab,fokus-cs,active,Jacob Nerheden,Sweden,24406,https://www.scrapetable.com/cs2/players/jocab
+33591,n0te,nip,active,Roman Hamze,Belgium,11530,https://www.scrapetable.com/cs2/players/n0te
+38328,tex1y,team-nemesis-cs,active,Philipp Moskvitin,Russian Federation,36816,https://www.scrapetable.com/cs2/players/tex1y
+25467,SELLTER,team-nemesis-cs,active,Ivan Miroshnikov,Russian Federation,88343,https://www.scrapetable.com/cs2/players/sellter
+23117,hades,infinite-gaming,active,Aleksander Miskiewicz,Poland,166397,https://www.scrapetable.com/cs2/players/hades
+18177,SHiPZ,acend-cs2,active,Georgi Grigorov,Bulgaria,231122,https://www.scrapetable.com/cs2/players/shipz
+20371,SPELLAN,acend-cs2,active,Teodor Nikolov,Bulgaria,27742,https://www.scrapetable.com/cs2/players/spellan
+24747,REDSTAR,acend-cs2,active,Hristiyan Pironkov,Bulgaria,55224,https://www.scrapetable.com/cs2/players/redstar
+32077,Skrimo,acend-cs2,active,Dimitar Yanulov,Bulgaria,13248,https://www.scrapetable.com/cs2/players/skrimo
+30113,KalubeR,acend-cs2,active,Kalin Erenditsov,Bulgaria,25734,https://www.scrapetable.com/cs2/players/kaluber
+24513,NEUZ,5star-esports,active,Uuganbayar Nyam-Otgon,Mongolia,13257,https://www.scrapetable.com/cs2/players/neuz
+38519,hoolig4n,5star-esports,active,Dulguun Batsaikhan,Mongolia,5997,https://www.scrapetable.com/cs2/players/hoolig4n
+26684,rate,5star-esports,active,Boldbaatar Tengis,Mongolia,9688,https://www.scrapetable.com/cs2/players/rate
+29906,clouden,5star-esports,active,Gereltod Jargal,Mongolia,6680,https://www.scrapetable.com/cs2/players/clouden
+33612,ariucle,5star-esports,active,Ariunjargal Yadam,Mongolia,11963,https://www.scrapetable.com/cs2/players/ariucle
+30082,drop,bestia,active,André Abreu,Brazil,156498,https://www.scrapetable.com/cs2/players/drop
+28829,buda,bestia,active,Nicolás Kramer,Argentina,64642,https://www.scrapetable.com/cs2/players/buda
+29661,cass1n,bestia,active,Cássio Santos,Brazil,32904,https://www.scrapetable.com/cs2/players/cass1n
+72237,timo,bestia,active,Cristhian Perez,Uruguay,20190,https://www.scrapetable.com/cs2/players/timo
+28003,kauez,bestia,active,Kaue Kaschuk,Brazil,103388,https://www.scrapetable.com/cs2/players/kauez
+72712,slaxejezzz,parivision,active,Vyacheslav Vinokurov,Russian Federation,22957,https://www.scrapetable.com/cs2/players/slaxejezzz
+29404,Grashog,gamerlegion,active,Denis Hristov,Bulgaria,11405,https://www.scrapetable.com/cs2/players/grashog
+84771,DarkMeister,the-mongolz,active,Ireedui Dugarsuren,Mongolia,8578,https://www.scrapetable.com/cs2/players/darkmeister
+40008,m1QUSE,nuclear-tigeres,active,Denis Karpovich,Belarus,22398,https://www.scrapetable.com/cs2/players/m1quse
+68292,flouzer,nuclear-tigeres,active,Ilya Selifonov,Russian Federation,18364,https://www.scrapetable.com/cs2/players/flouzer
+73097,senka,nuclear-tigeres,active,Arseniy Kozlovsky,Belarus,18364,https://www.scrapetable.com/cs2/players/senka
+76716,ayuki,nuclear-tigeres,active,Egor Ershov,Russian Federation,13737,https://www.scrapetable.com/cs2/players/ayuki
+49751,cronuss,color,active,Kirill Savin,Russian Federation,20433,https://www.scrapetable.com/cs2/players/cronuss
+38203,reyoz,color,active,Nikita Rolzing,Russian Federation,13488,https://www.scrapetable.com/cs2/players/reyoz
+33884,oz1k,color,active,Alexandr Sevastyanov,Russian Federation,20433,https://www.scrapetable.com/cs2/players/oz1k
+17796,Qikert,color,Coach,Alexey Golubev,Kazakhstan,516878,https://www.scrapetable.com/cs2/players/qikert
+33759,snow,pain-gaming,active,João Vinicius,Brazil,113900,https://www.scrapetable.com/cs2/players/snow
+20370,biguzera,pain-gaming,active,Rodrigo Bittencourt,Brazil,208188,https://www.scrapetable.com/cs2/players/biguzera
+24830,piriajr,pain-gaming,active,Guilherme Barbosa,Brazil,41096,https://www.scrapetable.com/cs2/players/piriajr
+28000,saffee,pain-gaming,active,Rafael Costa,Brazil,163059,https://www.scrapetable.com/cs2/players/saffee
+21439,vsm,pain-gaming,active,Vinicius Moreira,Brazil,67073,https://www.scrapetable.com/cs2/players/vsm
+23614,Maden,gamerlegion,active,Pavle Bošković,Montenegro,334239,https://www.scrapetable.com/cs2/players/maden
+30732,brnz4n,mibr,active,Breno Poletto,Brazil,130564,https://www.scrapetable.com/cs2/players/brnz4n
+17667,Snappi,nip,Coach,Marco Pfeiffer,Denmark,455491,https://www.scrapetable.com/cs2/players/snappi
+36613,0SAMAS,jijiehao,active,Osama Orabi,State of Palestine,34668,https://www.scrapetable.com/cs2/players/0samas
+31204,m1N1,jijiehao,active,Hussein Hijazi,Lebanon,28602,https://www.scrapetable.com/cs2/players/m1n1
+23229,sinnopsyy,jijiehao,active,Dionis Budeci,Kosovo,67006,https://www.scrapetable.com/cs2/players/sinnopsyy
+24761,Bibu,jijiehao,active,Bebu Aadil,Iraq,31624,https://www.scrapetable.com/cs2/players/bibu
+29989,CacaNito,jijiehao,active,Aleksandar Kjulukoski,North Macedonia,68779,https://www.scrapetable.com/cs2/players/cacanito
+26144,Bymas,luminosity-cs-go,active,Aurimas Pipiras,Lithuania,135234,https://www.scrapetable.com/cs2/players/bymas
+30880,pr1metapz,og,active,Luca Voigt,Germany,30054,https://www.scrapetable.com/cs2/players/pr1metapz
+17982,cadiaN,og,active,Casper Møller,Denmark,627951,https://www.scrapetable.com/cs2/players/cadian
+30694,bodyy,og,active,Alexandre Pianaro,France,392229,https://www.scrapetable.com/cs2/players/bodyy
+30711,spooke,og,active,Olle Grundström,Sweden,47300,https://www.scrapetable.com/cs2/players/spooke
+18289,CRUC1AL,gentle-mates-cs,active,Joey Steusel,Netherlands,82236,https://www.scrapetable.com/cs2/players/cruc1al
+20595,mopoz,gentle-mates-cs,active,Alejandro Fernández-Quejo Cano,Spain,140333,https://www.scrapetable.com/cs2/players/mopoz
+25097,sausol,gentle-mates-cs,active,Pere Solsona Saumell,Spain,70717,https://www.scrapetable.com/cs2/players/sausol
+20596,alex,gentle-mates-cs,active,Alejandro Masanet,Spain,162537,https://www.scrapetable.com/cs2/players/alex
+24619,dav1g,gentle-mates-cs,active,David Granado Bermudo,Spain,110100,https://www.scrapetable.com/cs2/players/dav1g
+25041,Kylar,phantom-esports,active,Kacper Walukiewicz,Poland,67882,https://www.scrapetable.com/cs2/players/kylar
+74941,Kunai,phantom-esports,active,Jakub Gieremek,Poland,7516,https://www.scrapetable.com/cs2/players/kunai
+29940,nicoodoz,phantom-esports,active,Nico Tamjidi,Denmark,156891,https://www.scrapetable.com/cs2/players/nicoodoz
+23852,TMB,phantom-esports,active,Thomas Bundsbæk,Denmark,125366,https://www.scrapetable.com/cs2/players/tmb
+25040,KEi,phantom-esports,active,Kamil Pietkun,Poland,57061,https://www.scrapetable.com/cs2/players/kei
+36337,dmrr,betboom-team,active,Damir Abulkasimov,,3333,https://www.scrapetable.com/cs2/players/dmrr
+17675,MAJ3R,aurora-gaming,active,Engin Küpeli,Turkey,461037,https://www.scrapetable.com/cs2/players/maj3r
+30902,lauNX,fut-cs2,active,Laurentiu Tarlea,Romania,99764,https://www.scrapetable.com/cs2/players/launx
+38327,nota,parivision,active,Emil Moskvitin,Russian Federation,115542,https://www.scrapetable.com/cs2/players/nota
+38336,kl1m,mibr,active,Klimentiy Krivosheev,Russian Federation,29625,https://www.scrapetable.com/cs2/players/kl1m
+29539,story,flyquest,active,João Vieira,Portugal,116854,https://www.scrapetable.com/cs2/players/story
+29625,br0,nrg,active,Alexander Bro,Denmark,120100,https://www.scrapetable.com/cs2/players/br0
+17791,Liazz,thuneder-downunder,active,Jay Tregillgas,Australia,66570,https://www.scrapetable.com/cs2/players/liazz
+17736,dexter,thuneder-downunder,active,Christopher Nong,Australia,199357,https://www.scrapetable.com/cs2/players/dexter
+31070,TjP,thuneder-downunder,active,Tynan Purtell,Australia,15623,https://www.scrapetable.com/cs2/players/tjp
+20569,Luken,gaimingladiators,active,Luca Nadotti,Argentina,28170,https://www.scrapetable.com/cs2/players/luken
+17498,fer,gaimingladiators,active,Fernando Alvarenga,Brazil,890503,https://www.scrapetable.com/cs2/players/fer
+17664,HEN1,gaimingladiators,active,Henrique Teles,Brazil,296931,https://www.scrapetable.com/cs2/players/hen1
+25547,JOTA,gaimingladiators,active,Jhonatan Willian,Brazil,57562,https://www.scrapetable.com/cs2/players/jota
+17730,NEKIZ,gaimingladiators,active,Gabriel Schenato,Brazil,62722,https://www.scrapetable.com/cs2/players/nekiz
+20372,broky,faze,active,Helvijs Saukants,Latvia,961437,https://www.scrapetable.com/cs2/players/broky
+29580,Ex3rcice,3dmax,active,Pierre Bulinge,France,165753,https://www.scrapetable.com/cs2/players/ex3rcice
+35825,krazy,bc-game,active,Adones Nobry,Portugal,45270,https://www.scrapetable.com/cs2/players/krazy
+17682,electronic,bc-game,active,Denis Sharipov,Russian Federation,1323541,https://www.scrapetable.com/cs2/players/electronic
+27465,ScrunK,bc-game,active,Robin Röpke,Germany,12044,https://www.scrapetable.com/cs2/players/scrunk
+17590,daps,nrg,Coach,Damian Steele,Canada,238789,https://www.scrapetable.com/cs2/players/daps
+28505,flashie,liquid,Coach,Viktor Tamás Bea,Hungary,59361,https://www.scrapetable.com/cs2/players/flashie
+38541,expSasiKi,kaleido,active,JiaZhi Cai,China,8952,https://www.scrapetable.com/cs2/players/expsasiki
+48760,suki,kaleido,active,,United Kingdom,5630,https://www.scrapetable.com/cs2/players/suki
+35408,chuzhongT,kaleido,active,Ran Song,China,1232,https://www.scrapetable.com/cs2/players/chuzhongt
+31101,rage,kaleido,active,Hao Yu,China,9627,https://www.scrapetable.com/cs2/players/rage
+36739,SPine,kaleido,active,Qingsong Long,China,10422,https://www.scrapetable.com/cs2/players/spine
+45426,icyvlone,haunted-house,active,Daniel Lee,Uzbekistan,797,https://www.scrapetable.com/cs2/players/icyvlone
+29295,SasukeQO,haunted-house,active,Nikolay Zhukov,Russian Federation,1000,https://www.scrapetable.com/cs2/players/sasukeqo
+40052,malinov,haunted-house,active,Danil Mutav,Russian Federation,3208,https://www.scrapetable.com/cs2/players/malinov
+24601,fr0k,haunted-house,active,Ruslan Gizatov,Uzbekistan,1328,https://www.scrapetable.com/cs2/players/fr0k
+76850,Schwarzkopf,haunted-house,active,Bakhtiyer Ismatillaev,Uzbekistan,500,https://www.scrapetable.com/cs2/players/schwarzkopf
+38231,Efire,chinggis-warriors,active,Tugserdene Erdenebold,Mongolia,21452,https://www.scrapetable.com/cs2/players/efire
+27944,hasteka,chinggis-warriors,active,Chinguun Bayarmaa,Mongolia,12431,https://www.scrapetable.com/cs2/players/hasteka
+26731,yAmi,chinggis-warriors,active,Yalalt Oyunbileg,Mongolia,23831,https://www.scrapetable.com/cs2/players/yami
+30918,Sliimey,semperfi-esports,active,Kalan Lorenzo,Australia,10095,https://www.scrapetable.com/cs2/players/sliimey
+29593,SaVage,semperfi-esports,active,James Savage,Australia,14953,https://www.scrapetable.com/cs2/players/savage
+21450,hazr,semperfi-esports,active,Jared O'Bree,Australia,20143,https://www.scrapetable.com/cs2/players/hazr
+29333,keen,semperfi-esports,active,Kristers Dārznieks,Latvia,8492,https://www.scrapetable.com/cs2/players/keen
+29280,shadiy,semperfi-esports,active,Mārtiņš Gūtmanis,Latvia,10904,https://www.scrapetable.com/cs2/players/shadiy
+53124,957,change-the-game,active,Zhu Jianping,China,9078,https://www.scrapetable.com/cs2/players/957
+37857,Hack1ng,change-the-game,active,ZhiJie Chen,China,9078,https://www.scrapetable.com/cs2/players/hack1ng
+52985,LaiKeXu,change-the-game,active,Lai Kexu,China,9078,https://www.scrapetable.com/cs2/players/laikexu
+51277,ProKiller,change-the-game,active,HaoYang Lai,China,1542,https://www.scrapetable.com/cs2/players/prokiller
+70119,VanceKK,change-the-game,active,JingYu Wan,China,2905,https://www.scrapetable.com/cs2/players/vancekk
+25653,pz,ground-zero,active,Jordan White,Australia,14295,https://www.scrapetable.com/cs2/players/pz
+37002,Omichella,ground-zero,active,Jack McLoughlin,Australia,5797,https://www.scrapetable.com/cs2/players/omichella
+23764,apocdud,ground-zero,active,Tom Henry,Australia,10624,https://www.scrapetable.com/cs2/players/apocdud
+30571,tucks,ground-zero,Coach,Tyler Reilly,Australia,6708,https://www.scrapetable.com/cs2/players/tucks
+45216,vision,ground-zero,active,Ethan Holst,Australia,6677,https://www.scrapetable.com/cs2/players/vision
+19643,sdy,passion-ua,active,Viktor Orudjev,Ukraine,308370,https://www.scrapetable.com/cs2/players/sdy
+35048,nicx,passion-ua,active,Nicholas Lee,United States,37944,https://www.scrapetable.com/cs2/players/nicx
+17735,Gratisfaction,alter-ego,active,Sean Kaiwai,New Zealand,14984,https://www.scrapetable.com/cs2/players/gratisfaction
+34915,Polbandana,alter-ego,active,Zahar Siledchik,Ukraine,12782,https://www.scrapetable.com/cs2/players/polbandana
+24776,PokemoN,alter-ego,active,Saad Ahmed,Pakistan,4765,https://www.scrapetable.com/cs2/players/pokemon
+29443,tomiko,alter-ego,active,Tomasz Uroda,Poland,18665,https://www.scrapetable.com/cs2/players/tomiko
+17681,BnTeT,alter-ego,active,Hansel Ferdinand,Indonesia,151288,https://www.scrapetable.com/cs2/players/bntet
+59442,rain,last-bullet,active,Yulun Wu,China,116,https://www.scrapetable.com/cs2/players/rain-p-9442
+24089,lan,last-bullet,active,Liu Qi,China,14455,https://www.scrapetable.com/cs2/players/lan
+24693,Roninbaby,last-bullet,active,Peng Xu,China,4938,https://www.scrapetable.com/cs2/players/roninbaby
+31832,Miami,last-bullet,active,Yueyu Chen,China,3350,https://www.scrapetable.com/cs2/players/miami
+24085,B1NGO,last-bullet,active,Bingdai Xue,China,12855,https://www.scrapetable.com/cs2/players/b1ngo
+51897,3gl,rare-atom,active,Guoliang Wang,China,4074,https://www.scrapetable.com/cs2/players/3gl
+17801,Summer,rare-atom,active,Yulun Cai,China,177641,https://www.scrapetable.com/cs2/players/summer
+52991,Trash,rare-atom,active,Aojie Tian,China,6107,https://www.scrapetable.com/cs2/players/trash
+69371,chengking,rare-atom,active,Shengxuan Zu,China,4932,https://www.scrapetable.com/cs2/players/chengking
+35998,L1haNg,rare-atom,active,Li Yihang,China,26424,https://www.scrapetable.com/cs2/players/l1hang
+36614,AccuracyTG,nexvoid,active,Otgonlhagva Batjargal,Mongolia,14946,https://www.scrapetable.com/cs2/players/accuracytg
+17734,erkaSt,nexvoid,active,Erdenetsogt Gantulga,Mongolia,19635,https://www.scrapetable.com/cs2/players/erkast
+33602,MiQ,nexvoid,active,Temuulen Byambadalai,Mongolia,18155,https://www.scrapetable.com/cs2/players/miq
+53688,sergelen19k,nexvoid,active,Sergelen Baldansaruul,Mongolia,1265,https://www.scrapetable.com/cs2/players/sergelen19k
+40575,Zesta,nexvoid,active,Munkhsaikhan Erdenebaatar,Mongolia,15127,https://www.scrapetable.com/cs2/players/zesta
+26735,Bart4k,the-huns-esports,active,Baatarkhuu Batbold,Mongolia,29014,https://www.scrapetable.com/cs2/players/bart4k
+30721,controlez,the-huns-esports,active,Unudelger Baasanjargal,Mongolia,20972,https://www.scrapetable.com/cs2/players/controlez
+29200,xerolte,the-huns-esports,active,Munkhtogtokh Enkhbat,Mongolia,20427,https://www.scrapetable.com/cs2/players/xerolte
+33051,corn,fisher-college,active,Tommy Eckhart,United States,3664,https://www.scrapetable.com/cs2/players/corn
+29414,Crepow,fisher-college,active,Milan Libbrecht,Belgium,7942,https://www.scrapetable.com/cs2/players/crepow
+29583,AlekS,fisher-college,active,Alexander Andersson,Sweden,8646,https://www.scrapetable.com/cs2/players/aleks
+19644,neaLaN,fisher-college,active,Sanzhar Ishkakov,Kazakhstan,63185,https://www.scrapetable.com/cs2/players/nealan
+29192,TH0R,fisher-college,active,Þorsteinn Friðfinnsson,Iceland,3518,https://www.scrapetable.com/cs2/players/th0r
+82148,Diesen,nexvoid,Coach,Amartuvshin Ganbaatar,Mongolia,4565,https://www.scrapetable.com/cs2/players/diesen
+29093,Ag1l,100-thieves,active,André Gil,Portugal,64807,https://www.scrapetable.com/cs2/players/ag1l
+81218,Eskyy,betclic-apogee-esports,active,Bartosz Tomaszewski,Poland,2645,https://www.scrapetable.com/cs2/players/eskyy
+73168,Dr3nquu,betclic-apogee-esports,active,Adrian Wrześniewski,Poland,3033,https://www.scrapetable.com/cs2/players/dr3nquu
+33963,tAk,g2,active,Vilius Keserauskas,Lithuania,7864,https://www.scrapetable.com/cs2/players/tak
+26345,dukefissura,hotu,active,Suleımen Orazaly,Kazakhstan,15417,https://www.scrapetable.com/cs2/players/dukefissura
+39104,kAlash,hotu,active,Altair Askarov,Kazakhstan,8448,https://www.scrapetable.com/cs2/players/kalash
+31218,Chay,red-canids-cs-go,active,Richard Seidy,Brazil,41151,https://www.scrapetable.com/cs2/players/chay
+25589,dav1deuS,red-canids-cs-go,active,David Maldonado,Chile,117454,https://www.scrapetable.com/cs2/players/dav1deus
+50190,reN7U,red-canids-cs-go,active,,,1487,https://www.scrapetable.com/cs2/players/ren7u
+23742,FaNg,passion-ua,active,Justin Coakley,Canada,82727,https://www.scrapetable.com/cs2/players/fang
+35153,Peeping,wildcard-gaming,active,Jaxon Cornwell,United States,15271,https://www.scrapetable.com/cs2/players/peeping
+21908,MUTiRiS,bc-game,active,Christopher Fernandes,Portugal,133683,https://www.scrapetable.com/cs2/players/mutiris
+36775,aragornN,bc-game,active,António Barbosa,Portugal,31485,https://www.scrapetable.com/cs2/players/aragornn
+25157,nosraC,voca,active,Carson O'Reilly,United States,55243,https://www.scrapetable.com/cs2/players/nosrac
+26195,retchy,voca,active,Sebastian Tropiano,Canada,5457,https://www.scrapetable.com/cs2/players/retchy
+24106,junior,voca,active,Paytyn Johnson,United States,78053,https://www.scrapetable.com/cs2/players/junior
+27444,snav,voca,active,Wyatt Phillippi,United States,26720,https://www.scrapetable.com/cs2/players/snav
+30440,raalz,9ine,active,Rasmus Steensborg,Denmark,63171,https://www.scrapetable.com/cs2/players/raalz
+33345,Flayy,9ine,active,Alan Krupa,Poland,24167,https://www.scrapetable.com/cs2/players/flayy
+35966,cej0t,9ine,active,Jan Dyl,Poland,27722,https://www.scrapetable.com/cs2/players/cej0t
+29398,kraghen,9ine,active,Tobias Kragh Jensen,Denmark,41107,https://www.scrapetable.com/cs2/players/kraghen
+79592,Nucleonz,falcons-esports,active,Matej Trajkoski,North Macedonia,15618,https://www.scrapetable.com/cs2/players/nucleonz
+17658,felps,gaimingladiators,active,João Vasconcellos,Brazil,352346,https://www.scrapetable.com/cs2/players/felps
+28157,ADDICT,semperfi-esports,active,Christian Pendleton,New Zealand,15008,https://www.scrapetable.com/cs2/players/addict
+38329,executor,tpudcatb-tpu,active,Ilya Weber,Russian Federation,22204,https://www.scrapetable.com/cs2/players/executor
+69653,bluewh1te,tpudcatb-tpu,active,Lubsan Mulonov,Russian Federation,19387,https://www.scrapetable.com/cs2/players/bluewh1te
+28652,KIRO,tpudcatb-tpu,active,Aleksandr Sherov,Russian Federation,20371,https://www.scrapetable.com/cs2/players/kiro
+23230,kinqie,tpudcatb-tpu,Coach,Semyon Lisitsyn,Russian Federation,35586,https://www.scrapetable.com/cs2/players/kinqie
+34798,Z1Nny,tpudcatb-tpu,active,Pavel Prokopiev,Russian Federation,18531,https://www.scrapetable.com/cs2/players/z1nny
+24243,Sapec,johnny-speeds,active,Anton Palmgren,Sweden,40040,https://www.scrapetable.com/cs2/players/sapec
+30626,draken,johnny-speeds,active,William Sundin,Sweden,173126,https://www.scrapetable.com/cs2/players/draken
+30131,HEAP,johnny-speeds,active,Ludvig Alonso,Sweden,48280,https://www.scrapetable.com/cs2/players/heap
+17547,Lekr0,johnny-speeds,active,Jonas Olofsson,Sweden,420074,https://www.scrapetable.com/cs2/players/lekr0
+38774,Flierax,inner-circle-esports,active,Artem Khioara,Ukraine,24066,https://www.scrapetable.com/cs2/players/flierax
+40054,bl1x1,cybershoke,active,David Stepanyants,Russian Federation,20406,https://www.scrapetable.com/cs2/players/bl1x1
+51952,Mokuj1n,cybershoke,active,Roman Petrushenko,Russian Federation,24214,https://www.scrapetable.com/cs2/players/mokuj1n
+29210,alpha,cybershoke,active,Danill Demin,Non-representing,31438,https://www.scrapetable.com/cs2/players/alpha
+40009,FenomeN,cybershoke,active,Ilya Kolodko,Belarus,18874,https://www.scrapetable.com/cs2/players/fenomen
+26158,glowiing,cybershoke,active,Alexander Matsievich,Russian Federation,65946,https://www.scrapetable.com/cs2/players/glowiing
+49418,relaxxie,k27,active,Karim Miftakhov,Russian Federation,22071,https://www.scrapetable.com/cs2/players/relaxxie
+29088,arrozdoce,og,active,Rafael Wing,Portugal,77745,https://www.scrapetable.com/cs2/players/arrozdoce
+59580,yiksrezo,team-nemesis-cs,active,Vladimir Mitrofanov,Russian Federation,8194,https://www.scrapetable.com/cs2/players/yiksrezo
+53046,fakerealityy,basement-boys,active,Danylo Rud,Ukraine,4545,https://www.scrapetable.com/cs2/players/fakerealityy
+38720,Tr0ublE,basement-boys,active,Egor Bulavin,Ukraine,3947,https://www.scrapetable.com/cs2/players/tr0uble
+29218,OWNER,basement-boys,active,Mykhailo Lymar,Ukraine,15288,https://www.scrapetable.com/cs2/players/owner
+29216,kr1vda,basement-boys,active,Bohdan Kryvda,Ukraine,9264,https://www.scrapetable.com/cs2/players/kr1vda
+50541,Maggent,basement-boys,active,Denis Kapinus,Ukraine,3455,https://www.scrapetable.com/cs2/players/maggent
+38724,Mol011,tricked,active,Email Wurtz,Denmark,5667,https://www.scrapetable.com/cs2/players/mol011
+78990,segukawa,b8,active,Mykhailo-Nazarii Bybel,Ukraine,416,https://www.scrapetable.com/cs2/players/segukawa
+28479,shield,9ine,active,Roberts Tipsis,Latvia,17290,https://www.scrapetable.com/cs2/players/shield
+29947,torox,ursa,active,Ivan Belkin,Russian Federation,861,https://www.scrapetable.com/cs2/players/torox
+53343,deeN,ursa,active,Denis Adamovich,Latvia,1471,https://www.scrapetable.com/cs2/players/deen
+49438,Alv,ursa,active,Vladislav Vorokhobov,Russian Federation,6233,https://www.scrapetable.com/cs2/players/alv
+31696,4X1s,ursa,active,Daniils Jaciks,Latvia,10054,https://www.scrapetable.com/cs2/players/4x1s
+40530,tripex17,big-academy,active,Denys Haponov,Ukraine,7128,https://www.scrapetable.com/cs2/players/tripex17
+45802,w1doww,big-academy,active,Phillip Hemke,Germany,7834,https://www.scrapetable.com/cs2/players/w1doww
+25345,prosus,big-academy,active,David Hesse,Germany,100730,https://www.scrapetable.com/cs2/players/prosus
+50544,doni,big-academy,active,Anton Savienkov,Ukraine,9963,https://www.scrapetable.com/cs2/players/doni
+17828,innocent,kolesie,active,Paweł Mocek,Poland,26194,https://www.scrapetable.com/cs2/players/innocent
+28065,b1elany,kolesie,active,Maciej Biliński,Poland,19667,https://www.scrapetable.com/cs2/players/b1elany
+31358,Sobol,kolesie,active,Kamil Sobolewski,Poland,31205,https://www.scrapetable.com/cs2/players/sobol
+17516,NBK-,genone,Coach,Nathan Schmitt,France,724033,https://www.scrapetable.com/cs2/players/nbk
+36213,Chuckyy,genone,active,Jordan Molnar,Belgium,9945,https://www.scrapetable.com/cs2/players/chuckyy
+29776,Djoko,genone,active,Thomas Pavoni,France,99559,https://www.scrapetable.com/cs2/players/djoko
+33389,Brooxsy,genone,active,Hugo Di Bono,France,12824,https://www.scrapetable.com/cs2/players/brooxsy
+53184,h0kz,sangal,active,Hakan Sarıçam,Turkey,1581,https://www.scrapetable.com/cs2/players/h0kz
+34800,danistzz,sangal,active,Danil Roslyakov,Russian Federation,22314,https://www.scrapetable.com/cs2/players/danistzz
+25660,Patsi,sangal,active,Robert Isyanov,Russian Federation,104723,https://www.scrapetable.com/cs2/players/patsi
+32485,Buzz,ecstatic,active,Christian Andersen,Denmark,107543,https://www.scrapetable.com/cs2/players/buzz
+37655,nut nut,ecstatic,active,Martin Holm Vestergaard,Denmark,41495,https://www.scrapetable.com/cs2/players/nut-nut
+19648,Perfecto,virtus-pro,active,Ilya Zalutskiy,Non-representing,917008,https://www.scrapetable.com/cs2/players/perfecto
+29514,SaMey,friendlycampers,active,Dawid Stańczak,Poland,69679,https://www.scrapetable.com/cs2/players/samey
+36211,moonwalk,friendlycampers,active,Bartek Mikołajczyk,Poland,35196,https://www.scrapetable.com/cs2/players/moonwalk
+25658,reiko,friendlycampers,active,Kamil Cegiełko,Poland,46071,https://www.scrapetable.com/cs2/players/reiko
+29407,olimp,friendlycampers,active,Patryk Woźniak,Poland,48783,https://www.scrapetable.com/cs2/players/olimp
+33346,bajmi,friendlycampers,active,Wojciech Strzelczyk,Poland,42558,https://www.scrapetable.com/cs2/players/bajmi
