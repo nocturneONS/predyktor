@@ -35,7 +35,7 @@ interface Env {
 const PROVIDERS: ProviderName[] = ["betfan", "efortuna", "lvbet", "superbet", "sts", "betclic"];
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
-import { isWritesEnabled } from "./safety";
+import { isRunSlot, isWritesEnabled, RUN_HOURS, RUN_MINUTE } from "./safety";
 export { isWritesEnabled } from "./safety";
 
 function authorized(request: Request, env: Env): boolean {
@@ -67,14 +67,6 @@ async function startProviderBatch(env: Env, source: string, runKey: string) {
   }
 }
 
-const WARSAW_RUN_SLOTS = new Map<number, number>([
-  [1, 7],
-  [5, 23],
-  [9, 41],
-  [13, 12],
-  [17, 34],
-  [21, 52],
-]);
 function warsawParts(timestamp: number): { hour: number; minute: number } {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Warsaw",
@@ -87,9 +79,8 @@ function warsawParts(timestamp: number): { hour: number; minute: number } {
 }
 async function startScheduledWorkflows(env: Env, scheduledTime: number): Promise<void> {
   const { hour, minute } = warsawParts(scheduledTime);
-  const targetMinute = WARSAW_RUN_SLOTS.get(hour);
-  if (targetMinute === undefined || minute !== targetMinute) {
-    console.log(JSON.stringify({ event: "odds_workflow_skipped", reason: "outside_warsaw_run_slot", warsaw_hour: hour, warsaw_minute: minute, expected_minute: targetMinute ?? null }));
+  if (!isRunSlot(hour, minute)) {
+    console.log(JSON.stringify({ event: "odds_workflow_skipped", reason: "outside_warsaw_run_slot", warsaw_hour: hour, warsaw_minute: minute }));
     return;
   }
   const batch = await startProviderBatch(env, "cron", String(scheduledTime));
@@ -108,7 +99,7 @@ export default {
         writes_enabled: isWritesEnabled(env.ENABLE_WRITES),
         cron_enabled: true,
         timezone: "Europe/Warsaw",
-        run_slots: [...WARSAW_RUN_SLOTS.entries()].map(([hour, minute]) => ({ hour, minute })),
+        run_slots: RUN_HOURS.map((hour) => ({ hour, minute: RUN_MINUTE })),
         providers: PROVIDERS,
         superbet_enabled: env.SUPERBET_ENABLED === "true",
       });

@@ -19,10 +19,10 @@ service = "predyktor-user-api"
 entrypoint = "PickEngineRpc"
 
 [triggers]
-crons = ["7,12,23,34,41,52 * * * *"]
+crons = ["23 * * * *"]
 
 # The legacy bookmaker trigger is paused. This Worker now owns only bookmaker odds aggregation.
-# The handler checks the same Europe/Warsaw dispatch slots as the legacy trigger.
+# Cron co godzinę; handler uruchamia partię w nieparzyste godziny czasu warszawskiego (co 2 h).
 
 [[workflows]]
 name = "predyktor-odds-batch"

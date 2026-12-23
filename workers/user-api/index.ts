@@ -364,6 +364,11 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json(request, env, { service: "predyktor-user-api", status: "ok" });
     }
+    // Test dostępności z Grafany (co ok. 2,5 min przez całą dobę) sprawdza samo API. Z zapytaniem do Neon baza nigdy
+    // by nie zasypiała i zużyłaby miesięczny limit planu Free. Stan bazy bada sonda po każdej partii kursów.
+    if (request.method === "GET" && url.pathname === "/history/stats" && request.headers.get("user-agent")?.startsWith("synthetic-monitoring-agent/")) {
+      return json(request, env, { service: "predyktor-user-api", status: "ok", probe: true });
+    }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
     if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
