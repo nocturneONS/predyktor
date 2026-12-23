@@ -3,7 +3,7 @@
 // Kolejka: pending → published (admin, własne streszczenie) | rejected.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { cleanPost, checkPublishable, publishState, COVER_KEY, type PostInput } from "./posts";
-import { classify, FEEDS, itemId, matchEvents, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType, type Sport } from "./lib";
+import { classify, FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType, type Sport } from "./lib";
 
 export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket }
 
@@ -36,6 +36,17 @@ export async function purgeOldNews(db: D1Database, bucket: Pick<R2Bucket, "list"
   }
   const items = await db.prepare("DELETE FROM news_items WHERE status = 'published' AND COALESCE(reviewed_at, fetched_at) < ?").bind(cut).run();
   return { posts: old.length, covers, items: items.meta?.changes ?? 0 };
+}
+// Po zmianie filtra czekające sugestie sportów drużynowych przechodzą przez niego jeszcze raz.
+export async function refilterPending(db: D1Database) {
+  const rows = (await db.prepare("SELECT id, title, description, url, sport, suggested_type FROM news_items WHERE status = 'pending' AND sport <> ?").bind("tennis").all<Row>()).results ?? [];
+  let removed = 0;
+  for (const r of rows) {
+    const type = rightSport(String(r.url), r.sport as Sport) ? classify(String(r.title), String(r.description ?? ""), r.sport as Sport) : "other";
+    if (type === "other") { await db.prepare("DELETE FROM news_items WHERE id = ? AND status = 'pending'").bind(r.id).run(); removed++; }
+    else if (type !== r.suggested_type) await db.prepare("UPDATE news_items SET suggested_type = ? WHERE id = ?").bind(type, r.id).run();
+  }
+  return removed;
 }
 // Dyscyplina sugestii (23.12.2026); dawne wiersze to tenis.
 let sportReady = false;
@@ -195,6 +206,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
         const stmts: D1PreparedStatement[] = [];
         for (const it of items) {
           if (it.published_at && Date.parse(it.published_at) < Date.now() - SUGGESTION_DAYS * 86400e3) continue;
+          if (!rightSport(it.link, feed.sport)) continue;
           const candidates = feed.sport === "tennis" ? matchEvents(it, events) : [];
           // Do kolejki trafia tylko to, co dotyczy meczów z naszej oferty albo ma typ istotny dla meczu.
           const type = classify(it.title, it.description, feed.sport);
@@ -211,6 +223,8 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
       } catch (e) { (summary.errors as string[]).push(`${feed.id}:${String((e as Error)?.message ?? e).slice(0, 60)}`); }
     }
     await expireSuggestions(env.DB);
+    try { summary.refiltered = await refilterPending(env.DB); }
+    catch (e) { (summary.errors as string[]).push("filter:" + String((e as Error)?.message ?? e).slice(0, 60)); }
     try { summary.removed = await purgeOldNews(env.DB, env.PUBLIC_SNAPSHOTS); }
     catch (e) { (summary.errors as string[]).push("purge:" + String((e as Error)?.message ?? e).slice(0, 60)); }
     console.log(JSON.stringify({ event: "news_collected", ...summary }));

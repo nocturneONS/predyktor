@@ -76,12 +76,21 @@ const TEAM_RULES: Array<[NewsType, RegExp]> = [
   ["injury", /\binjur|\bstrain(ed|s)?\b|\bsprain|\b(torn|tears?)\b|\bacl\b|\bsurgery|\bconcussion|\bfractur|\bhamstring|\bbody injury|\bsidelined|\bruled out\b|\bout (indefinitely|for (the )?(season|\d|several|weeks|months))|\bday-to-day\b|\billness\b/i],
   ["suspension", /\bsuspen(ded|sion)|\bban(ned)?\b|\bred card/i],
   ["coach", /\bsack(ed|s)?\b|\b(fire[sd]?|appoint(s|ed)?|hire[sd]?|names?|replaces?) .*\b(coach|manager|boss)\b|\b(coach|manager|boss)\b.*\b(sacked|fired|resign|leaves?|steps? down|appointed|hired|parts? ways)/i],
-  ["transfer", /\btransfer|\btrade[sd]?\b|\bsign(s|ed|ing)\b|\bon loan\b|\bcontract\b|\bfree agent|\bwaive[sd]?\b/i],
+  // Tylko dokonane: podpisany, przedłużony, wymieniony, wypożyczony, zwolniony.
+  ["transfer", /\b(re-?)?sign(s|ed|ing)\b|\bextend(s|ed)? .*\b(contract|deal)\b|\bcontract extension\b|\b(complete|seal|confirm|announce|agree)(s|d|ed)?\b.*\b(move|transfer|deal|signing|loan|extension)\b|\bjoin(s|ed)? .*\b(on loan|from)\b|\bon loan\b|\bacquire[sd]?\b|\btraded to\b|\btrade[sd]? .+ to\b|\bwaive[sd]?\b/i],
   ["schedule", /\bpostpon|\bresched|\babandoned\b|\bcalled off\b/i],
 ];
+// Plotki, analizy, zapowiedzi i pytania to nie informacje (decyzja właściciela 23.12.2026).
+const TEAM_NOISE = /\?|\brumou?rs?\b|\bmock\b|\b(could|should|would|might)\b|\bpotential\b|\bpredict|\bpreview\b|\bodds\b|\bfantasy\b|\brank(ing|ings|ed)\b|\bgrades?\b|\bwinners and losers\b|\blive\b|\blinked\b|\binterest(ed)?\b|\bin talks\b|\btalks? (over|with|about)\b|\breportedly\b|\bsources?:|\bclose to\b|\bset to (sign|join|move|trade)\b|\bopen to\b|\bconsider(s|ing)?\b|\bwants?\b|\b(eye|target|chase|pursue|monitor)(s|ing)?\b|\b(transfer|trade) (needs?|window|deadline|targets?|portal|candidates?|ideas?)\b|: ['"‘’“]|(^|[:;] )(why|how|what|which|who|when|where|inside|every|best|top|ranking|analysis|opinion)\b/i;
+/** ESPN i CBS mieszają dyscypliny w jednym kanale; w adresie jest prawdziwa. Inne serwisy nie mają jej w adresie. */
+export function rightSport(link: string, sport: Sport): boolean {
+  const m = /^https:\/\/(?:www\.)?(?:espn\.com|cbssports\.com)\/([a-z-]+)\//.exec(link);
+  return sport === "tennis" || !m || m[1] === (sport === "football" ? "soccer" : sport);
+}
 export function classify(title: string, description = "", sport: Sport = "tennis"): NewsType {
   // W sportach drużynowych liczy się tytuł: opisy często wspominają kontuzje i transfery tylko przy okazji.
   const text = sport === "tennis" ? `${title} ${description}` : title;
+  if (sport !== "tennis" && TEAM_NOISE.test(title)) return "other";
   for (const [type, re] of sport === "tennis" ? RULES : TEAM_RULES) if (re.test(text)) return type;
   return "other";
 }

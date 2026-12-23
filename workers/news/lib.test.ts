@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classify, decode, FEEDS, matchEvents, parseFeed, upcomingFromCatalogue, validateReview } from "./lib";
+import { classify, decode, FEEDS, rightSport, matchEvents, parseFeed, upcomingFromCatalogue, validateReview } from "./lib";
 
 const rss = `<?xml version="1.0"?><rss><channel><title>x</title>
 <item><title><![CDATA[Alcaraz withdraws from Brisbane with hamstring injury]]></title><link>https://www.bbc.co.uk/sport/tennis/1</link><pubDate>Sat, 19 Dec 2026 10:00:00 GMT</pubDate><description>&lt;p&gt;The world No 1 &amp; ...&lt;/p&gt;</description></item>
@@ -36,6 +36,16 @@ describe("news lib", () => {
     expect(c("Bolton draw with Burnley")).toBe("other"); expect(c("Leeds out of the FA Cup after shock defeat")).toBe("other");
     expect(c("West Ham sack manager after five defeats")).toBe("coach"); expect(c("Celtic sign striker on loan")).toBe("transfer"); expect(c("Villa v Leeds postponed because of snow")).toBe("schedule");
     expect(c("Islanders lose top scorer Horvat for 4-6 weeks with lower body injury", "nhl")).toBe("injury"); expect(c("Lakers trade guard to Heat", "nba")).toBe("transfer"); expect(c("Bruins forward suspended five games", "nhl")).toBe("suspension");
+  });
+
+  it("sporty drużynowe: tylko potwierdzone informacje (prawdziwe tytuły z 23.12)", () => {
+    const c = (t: string) => classify(t, "", "football");
+    for (const t of ["Which Premier League players are close to yellow-card suspensions?", "Transfer rumors, news: Monaco open to January exit for Man United target Balogun", "January transfer needs for all 20 Premier League teams",
+      "Chelsea desperately need help in winter transfer window as loss to Aston Villa serves as a warning", "Aaron Gordon vows to 'kill Denver' after post-trade debut with Clippers", "Two lost picks, a $15M fine and the GM suspended: Why NBA was hard on Bucks",
+      "Knicks mock trade deadline: Four potential deals for reigning champions, including reunion with an old friend", "Josh Hart offers candid response to trade rumors swirling around 'underachieving' Knicks",
+      "Aaron Gordon took his Nuggets trade 'personally': 'Looking to kill Denver every time we play'", "How Patriots stunned Chiefs to regain playoff position; Michigan QB Bryce Underwood to enter transfer portal", "Sources: Heat in talks to acquire guard"]) expect([t, c(t)]).toEqual([t, "other"]);
+    expect([c("Hincapié joins Rice, Timber by signing long-term Arsenal deal"), c("Marc Bernal extends contract with Barcelona through 2031"), c("Stars forward Robertson exits win in first period with lower-body injury"), c("Defender needs surgery on torn ligament")]).toEqual(["transfer", "transfer", "injury", "injury"]);
+    expect([rightSport("https://www.cbssports.com/nfl/news/x/", "nba"), rightSport("https://www.cbssports.com/nba/news/x/", "nba"), rightSport("https://www.espn.com/soccer/story/_/id/1/x", "football"), rightSport("https://www.theguardian.com/sport/2026/dec/23/x", "nhl")]).toEqual([false, true, true, true]);
   });
 
   it("kanały: cztery dyscypliny, bez niedziałających", () => {
