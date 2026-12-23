@@ -79,6 +79,12 @@ export function readPrices(markets: RawMarket[], match: { home: string; away: st
     const open = [...set].filter((v) => v !== null); // ten sam rynek bywa podany drugi raz jako wstrzymany
     if (open.length > 1) ambiguous.push(pick); else prices.push({ pick, price: open[0] ?? null });
   }
+  // Kontrola sensu: suma szans kompletnego rynku musi wyglądać jak zakład z marżą. Inaczej pomyliliśmy wyniki lub linie.
+  for (const [set, max] of [[["home", "draw", "away"], 1.3], [["over25", "under25"], 1.25], [["btts_yes", "btts_no"], 1.25]] as Array<[Pick[], number]>) {
+    const got = set.map((k) => prices.find((p) => p.pick === k)?.price); if (!got.every((v) => v)) continue;
+    const total = got.reduce<number>((s, v) => s + 1 / v!, 0);
+    if (total < 0.95 || total > max) { ambiguous.push(...set); for (const k of set) prices.splice(prices.findIndex((p) => p.pick === k), 1); }
+  }
   const hints = markets.filter((m) => /gol|bram|wynik|rezultat|strzel|1x2|^mecz/i.test(m.name) && m.outcomes.length < 40)
     .map((m) => m.name + (m.line != null ? " [" + m.line + "]" : "") + ": " + m.outcomes.slice(0, 3).map((o) => o.labels.filter(Boolean).join("/") + "@" + o.odds).join(" | "));
   return { prices, ambiguous, hints: [...new Set(hints)] };

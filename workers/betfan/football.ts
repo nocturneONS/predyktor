@@ -3,7 +3,7 @@ import { leagueCode, type RawMarket, type RawMatch } from "../shared/football";
 import { oneByOne, type FootballAdapter } from "../shared/football-routes";
 
 type Row = Record<string, any>;
-const pause = (ms = 700) => new Promise((r) => setTimeout(r, ms));
+const pause = (ms = 1500) => new Promise((r) => setTimeout(r, ms));
 const label = (e: Row) => String(e.categoryName ?? e.tournamentName ?? e.leagueName ?? e.competitionName ?? "");
 export const countries = (tree: Row): Array<{ id: number; name: string }> => ((tree?.data?.categories ?? []).find((c: Row) => Number(c.sportId) === 1 && Number(c.level) === 1)?.children ?? [])
   .filter((c: Row) => leagueCode(c.categoryName, "1. liga")).map((c: Row) => ({ id: Number(c.categoryId), name: String(c.categoryName) }));

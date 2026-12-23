@@ -19,15 +19,23 @@ export function indexMatches(frames: Row[]) {
   }
   return { matches, seen };
 }
-export function detailMarkets(frames: Row[], id: string, match: { home: string; away: string }): RawMarket[] {
+/** STS podaje numery zamiast nazw wyników: "Mecz" 1/2/3 = gospodarz/remis/gość, "Obie drużyny - strzelą gola" 26/27 = tak/nie, gole "+2.5"/"-2.5". */
+export function outcomeLabel(market: string, outcome: string, count: number): string {
+  if (market === "Mecz") return count === 3 ? ({ "1": "1", "2": "X", "3": "2" } as Row)[outcome] ?? "?" : "?";
+  if (market === "Obie drużyny - strzelą gola") return ({ "26": "Tak", "27": "Nie" } as Row)[outcome] ?? outcome;
+  if (market === "Liczba goli") return outcome.replace(/^\+(?=\d)/, "Powyżej ").replace(/^-(?=\d)/, "Poniżej ");
+  return outcome;
+}
+export function detailMarkets(frames: Row[], id: string): RawMarket[] {
   const out = new Map<string, RawMarket>();
   for (const frame of frames) {
     const defs = obj(obj(obj(obj(frame.B).S)["1"]).m);
     for (const price of Object.values(obj(frame.P)) as Row[]) {
       if (String(price?.f) !== id) continue;
       for (const [mid, m] of Object.entries(obj(price.m)) as Array<[string, Row]>) for (const [lid, line] of Object.entries(obj(m.l)) as Array<[string, Row]>) {
-        out.set(mid + ":" + lid, { name: text(line) || text(m) || text(defs[mid]), line: null, outcomes: Object.entries(obj(line.o)).map(([oid, o]: [string, any]) => {
-          const odds = Number(o?.O); return { labels: [text(o) || oid], odds: Number.isFinite(odds) && odds > 1 ? odds : null }; }) });
+        const name = text(line) || text(m) || text(defs[mid]); const rows = Object.entries(obj(line.o));
+        out.set(mid + ":" + lid, { name, line: null, outcomes: rows.map(([oid, o]: [string, any]) => {
+          const odds = Number(o?.O); return { labels: [outcomeLabel(name, text(o) || oid, rows.length)], odds: Number.isFinite(odds) && odds > 1 ? odds : null }; }) });
       }
     }
   }
@@ -39,7 +47,7 @@ export function stsFootball(capture: (subscription: unknown, idleMs?: number) =>
     discover: async () => indexMatches((await capture({ t: 1, u: [{ s: "i_pl", n: 0 }] }, 1200)).frames),
     async markets(matches: FootballMatch[]) {
       const { frames } = await capture({ t: 1, u: matches.map((m) => ({ s: "f_" + m.id + "_pl", n: 0 })) }, 1500);
-      return new Map(matches.map((m) => { const list = detailMarkets(frames, m.id, m); return [m.id, list.length ? list : new Error("no_market_frame")] as const; }));
+      return new Map(matches.map((m) => { const list = detailMarkets(frames, m.id); return [m.id, list.length ? list : new Error("no_market_frame")] as const; }));
     },
   };
 }

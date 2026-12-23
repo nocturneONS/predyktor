@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { collectFootball } from "../odds-orchestrator/football";
-import { country } from "../efortuna/football";
+import { competition } from "../betclic/football";
+import { country, rawMarkets as efortunaMarkets, sides } from "../efortuna/football";
+import { detailMarkets } from "../sts/football";
 import { catalogue, eventToMatch, rawMarkets as superbetMarkets } from "../superbet/football";
 import { groupIndex, toRaw } from "../lvbet/football";
 import { leagueCode, readPrices, toMatch, validFootballRefs, type RawMarket } from "./football";
@@ -49,6 +51,10 @@ describe("mecze i rynki", () => {
     expect(readPrices([yes(1.7), yes(1.6)], m)).toMatchObject({ prices: [], ambiguous: ["btts_yes"] });
     expect(values([yes(null), yes(1.7)])).toEqual({ btts_yes: 1.7 }); expect(values([yes(null)])).toEqual({ btts_yes: null });
   });
+  it("kursy niepodobne do zakładu z marżą są odrzucane", () => {
+    const r = readPrices([{ name: "Mecz", outcomes: [o("1", 4), o("X", 5), o("2", 6)] }, { name: "Obie strzelą", outcomes: [o("Tak", 1.7), o("Nie", 2.1)] }], m);
+    expect(r.prices.map((p) => p.pick)).toEqual(["btts_yes", "btts_no"]); expect(r.ambiguous).toEqual(["home", "draw", "away"]);
+  });
   it("odrzuca błędne odwołania do meczów", () => {
     const ok = { id: "ufo:mtch:1-a", league: "E0", tournament: "Premier League", start: "2026-12-26T15:00:00Z", home: "A", away: "B" };
     expect(validFootballRefs([ok])).toEqual([ok]);
@@ -73,6 +79,23 @@ describe("adaptery", () => {
     expect(toRaw({ ...match, state: { is_pre: false } }, g)).toBeNull(); expect(toRaw({ ...match, teams_reversed: true }, g)).toBeNull();
   });
   it("eFortuna: kraj z nazwy", () => expect(["1.Włochy", "1.Turcja - K.", "Anglia FA Cup"].map((name) => country({ name }))).toEqual(["Włochy", "", ""]));
+  it("eFortuna: gospodarz z nazwy meczu, linia z nazwy rynku", () => {
+    const f = { name: "Santa Clara - Estrela Amadora", participants: [{ name: "Estrela Amadora" }, { name: "Santa Clara" }] };
+    expect(sides(f)).toEqual(["Santa Clara", "Estrela Amadora"]); expect(sides({ ...f, name: "Santa Clara vs Inny" })).toBeNull();
+    const raw = efortunaMarkets([{ name: "Wynik meczu", outcomes: [{ name: "0", longName: "Remis", odds: 3.3 }, { name: "2", longName: "Chelsea", odds: 3.55 }, { name: "1", longName: "Arsenal", odds: 2.01 }] },
+      { name: "Mecz: liczba goli 2.5", outcomes: [{ name: "Więcej niż 2.5", odds: 1.9 }, { name: "Mniej niż 2.5", odds: 1.8 }] }, { name: "Mecz: Arsenal - liczba goli 2.5", outcomes: [{ name: "Więcej niż 2.5", odds: 6 }] }, { name: "Mecz: obie drużyny strzelą gola", outcomes: [{ name: "Tak", odds: 1.8 }, { name: "Nie", odds: 1.9 }] }]);
+    expect(values(raw)).toEqual({ home: 2.01, draw: 3.3, away: 3.55, over25: 1.9, under25: 1.8, btts_yes: 1.8, btts_no: 1.9 });
+    expect(readPrices(raw, { home: "Chelsea", away: "Arsenal" }).ambiguous).toEqual(["home"]);
+  });
+  it("STS: numery wyników", () => {
+    const line = (n: string, o: object) => ({ l: { [n]: { n, o: Object.fromEntries(Object.entries(o).map(([k, O]) => [k, { O }])) } } });
+    const frames = [{ B: { S: { "1": { m: {} } } }, P: { a: { f: "f123456", m: { 1: line("Mecz", { 1: 2.02, 2: 3.2, 3: 3.5 }), 2: line("Liczba goli", { "+2.5": 2, "-2.5": 1.75 }), 3: line("Obie drużyny - strzelą gola", { 26: 1.8, 27: 1.9 }), 4: line("1. drużyna - liczba goli", { "+2.5": 4.5 }) } }, b: { f: "f999999", m: { 1: line("Mecz", { 1: 9, 2: 9, 3: 9 }) } } } }];
+    expect(values(detailMarkets(frames, "f123456"))).toEqual({ home: 2.02, draw: 3.2, away: 3.5, over25: 2, under25: 1.75, btts_yes: 1.8, btts_no: 1.9 });
+  });
+  it("Betclic: kraj z numeru rozgrywek tylko dla znanych lig", () => {
+    const code = (competitionId: string, competitionName: string) => leagueCode("", competition({ competitionId, competitionName }));
+    expect([code("3", "Premier League"), code("7", "LaLiga"), code("28", "Anglia Championship"), code("5", "Niemcy Bundesliga"), code("99", "Premier League"), code("21237", "Uganda Premier League")]).toEqual(["E0", "SP1", "E1", "D1", null, null]);
+  });
   it("odmowa źródła przerywa, inny błąd dotyczy jednego meczu", async () => {
     const list = ["1", "2", "3"].map((id) => ({ id, league: "E0", tournament: "x", start: "", home: "a", away: "b" })); let n = 0;
     const r = await oneByOne(list, async (x) => { n++; if (x.id === "1") throw new Error("event_missing"); if (x.id === "2") throw new Error("HTTP 429"); return []; });
