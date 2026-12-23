@@ -1,0 +1,142 @@
+{
+ "tuned_on": "2018/19-2023/24",
+ "last_game": "2026-12-22 22:30:00",
+ "tuning": {
+  "model": {
+   "n": 7588,
+   "accuracy": 0.657,
+   "logloss": 0.6223
+  },
+  "home_wins": 0.561,
+  "bookmakers": {
+   "n": 7585,
+   "accuracy": 0.67,
+   "logloss": 0.6069
+  },
+  "margin_error": [
+   10.6,
+   10.29
+  ],
+  "total_error": [
+   14.91,
+   14.37
+  ],
+  "differences": [
+   {
+    "pp": "+5",
+    "n": 1010,
+    "model": 0.486,
+    "bookmakers": 0.414,
+    "happened": 0.417
+   },
+   {
+    "pp": "-5",
+    "n": 1103,
+    "model": 0.602,
+    "bookmakers": 0.674,
+    "happened": 0.683
+   },
+   {
+    "pp": "+10",
+    "n": 608,
+    "model": 0.481,
+    "bookmakers": 0.359,
+    "happened": 0.395
+   },
+   {
+    "pp": "-10",
+    "n": 482,
+    "model": 0.581,
+    "bookmakers": 0.703,
+    "happened": 0.672
+   },
+   {
+    "pp": "+15",
+    "n": 353,
+    "model": 0.505,
+    "bookmakers": 0.311,
+    "happened": 0.272
+   },
+   {
+    "pp": "-15",
+    "n": 267,
+    "model": 0.59,
+    "bookmakers": 0.777,
+    "happened": 0.794
+   }
+  ]
+ },
+ "exam_2024_26": {
+  "model": {
+   "n": 2643,
+   "accuracy": 0.683,
+   "logloss": 0.59
+  },
+  "home_wins": 0.55,
+  "bookmakers": {
+   "n": 2643,
+   "accuracy": 0.689,
+   "logloss": 0.5811
+  },
+  "margin_error": [
+   11.0,
+   10.8
+  ],
+  "total_error": [
+   14.87,
+   14.32
+  ],
+  "differences": [
+   {
+    "pp": "+5",
+    "n": 385,
+    "model": 0.46,
+    "bookmakers": 0.39,
+    "happened": 0.392
+   },
+   {
+    "pp": "-5",
+    "n": 406,
+    "model": 0.611,
+    "bookmakers": 0.683,
+    "happened": 0.638
+   },
+   {
+    "pp": "+10",
+    "n": 159,
+    "model": 0.457,
+    "bookmakers": 0.335,
+    "happened": 0.302
+   },
+   {
+    "pp": "-10",
+    "n": 149,
+    "model": 0.587,
+    "bookmakers": 0.705,
+    "happened": 0.678
+   },
+   {
+    "pp": "+15",
+    "n": 54,
+    "model": 0.48,
+    "bookmakers": 0.294,
+    "happened": 0.389
+   },
+   {
+    "pp": "-15",
+    "n": 48,
+    "model": 0.51,
+    "bookmakers": 0.689,
+    "happened": 0.771
+   }
+  ]
+ },
+ "current": {
+  "model": {
+   "n": 438,
+   "accuracy": 0.674,
+   "logloss": 0.6194
+  },
+  "home_wins": 0.511
+ }
+}
