@@ -218,3 +218,17 @@ describe("manual tips only before the match starts (23.12.2026)", () => {
     expect(q.text).toContain("e.scheduled_at > now()");
   });
 });
+
+describe("bez limitu typów (23.12.2026)", () => {
+  it("konto free widzi wszystkie typy i może głosować na każdy", async () => {
+    profile.role = "user";
+    try {
+      responder = (text) => text.includes("published_tip_reactions") ? [{ votes_up: 1, votes_down: 0 }] : text.includes("SELECT p.id FROM public.published_tips") ? [{ id: tipId }] : [];
+      expect((await call("GET", "/tips")).status).toBe(200);
+      const list = mocks.queries.find((q) => q.text.includes("WITH top_voters"))!;
+      expect(list.text).not.toContain("daily");
+      expect(list.values).toContain(true);
+      expect((await call("PUT", `/tips/${tipId}/vote`, { vote: "up" })).status).toBe(200);
+    } finally { profile.role = "admin"; }
+  });
+});

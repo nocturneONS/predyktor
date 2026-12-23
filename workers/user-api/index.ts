@@ -186,6 +186,8 @@ function validTimeZone(value: unknown): boolean {
 }
 // 22.12.2026 (01:23): /tips tylko po zalogowaniu.
 // 22.12.2026 (08:30): Value Bets tylko dla zalogowanych (Free i VIP widzą całą listę).
+// 23.12.2026, 21:11 (decyzja właściciela): na razie bez limitu typów, wszystkie są darmowe.
+const ALL_TIPS_FREE = true;
 const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/market-moves", "/strategy-picks"]);
 const GUEST_USER = { id: "00000000-0000-0000-0000-000000000000" } as AuthUser;
 const GUEST_PROFILE = { role: "user", status: "active" } as unknown as UserProfile;
@@ -742,26 +744,13 @@ export default {
         }
         const requestedLimit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 30) || 30));
         const rows = await sql`
-          WITH daily AS (
-            SELECT p.id,
-              row_number() OVER (PARTITION BY p.tip_type ORDER BY p.published_at DESC,p.id) AS daily_position
-            FROM public.published_tips p
-            WHERE p.status IN ('published','settled') AND p.access_tier='free'
-              AND p.published_at >= date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw'
-              AND p.published_at < (date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') + interval '1 day') AT TIME ZONE 'Europe/Warsaw'
-          ), top_voters AS (
+          WITH top_voters AS (
             SELECT auth_user_id FROM app_private.tip_vote_ranking(30, ${USERS_CHOICE_TOP})
           ), visible AS (
             SELECT p.* FROM public.published_tips p
-            LEFT JOIN daily d ON d.id=p.id
             WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
               AND (${requestedType ?? null}::text IS NULL OR p.tip_type=${requestedType ?? null})
-              AND (
-                ${entitlement.isPremium}
-                OR (p.access_tier='free' AND COALESCE(d.daily_position,999999) <=
-                  CASE p.tip_type WHEN 'standard' THEN 3 WHEN 'value' THEN 3
-                    WHEN 'dropping_odds' THEN 3 ELSE 0 END)
-              )
+              AND (${entitlement.isPremium || ALL_TIPS_FREE} OR p.access_tier='free')
           )
           SELECT p.id::text,p.event_id::text,p.match_id::text,p.source_model_family,p.source_prediction_ref,
                  p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
@@ -842,23 +831,9 @@ export default {
           if (!vote) return errorResponse(request, env, 400, "invalid_vote", "Vote must be up or down");
         }
         const eligible = await sql`
-          WITH daily AS (
-            SELECT p.id,
-              row_number() OVER (PARTITION BY p.tip_type ORDER BY p.published_at DESC,p.id) AS daily_position
-            FROM public.published_tips p
-            WHERE p.status IN ('published','settled') AND p.access_tier='free'
-              AND p.published_at >= date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw'
-              AND p.published_at < (date_trunc('day',now() AT TIME ZONE 'Europe/Warsaw') + interval '1 day') AT TIME ZONE 'Europe/Warsaw'
-          )
           SELECT p.id FROM public.published_tips p
-          LEFT JOIN daily d ON d.id=p.id
           WHERE p.id=${tipId}::uuid AND p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
-            AND (
-              ${entitlement.isPremium}
-              OR (p.access_tier='free' AND COALESCE(d.daily_position,999999) <=
-                CASE p.tip_type WHEN 'standard' THEN 3 WHEN 'value' THEN 3
-                  WHEN 'dropping_odds' THEN 3 ELSE 0 END)
-            )
+            AND (${entitlement.isPremium || ALL_TIPS_FREE} OR p.access_tier='free')
           LIMIT 1
         `;
         if (!eligible.length) return errorResponse(request, env, 404, "tip_not_found", "Tip is not available");
