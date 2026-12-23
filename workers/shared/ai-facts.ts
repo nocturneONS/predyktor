@@ -174,7 +174,7 @@ export function checkDraft(text: string, source: string, opts: { minWords?: numb
 // ---------------- Wpisy z newsów (22.12.2026) ----------------
 export interface NewsSource { source: string; title: string; description?: string | null; published_at?: string | null }
 export const NEWS_SYSTEM_PROMPT = [
-  "Jesteś redaktorem serwisu OwlTips (tenis, analizy i prognozy). Na podstawie krótkich informacji z mediów piszesz WŁASNY, oryginalny artykuł po polsku.",
+  "Jesteś redaktorem serwisu sportowego OwlTips (tenis, piłka nożna, NBA, NHL). Na podstawie krótkich informacji z mediów piszesz WŁASNY, oryginalny artykuł po polsku.",
   "Zasady bezwzględne:",
   "- Tylko fakty z danych. Nie dodawaj dat, wyników, nazwisk, cytatów ani okoliczności, których nie ma w danych.",
   "- Imiona i nazwiska zawodników pisz DOKŁADNIE tak, jak na liście ZAWODNICY (jeśli jest). Nie dopisuj imion, których nie znasz.",

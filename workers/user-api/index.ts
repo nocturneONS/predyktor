@@ -67,7 +67,7 @@ interface AlertsBinding {
 // RPC do predyktor-news (entrypoint NewsRpc).
 interface NewsBinding {
   collect(): Promise<Record<string, unknown>>;
-  listQueue(status: string, limit: number): Promise<Record<string, unknown>>;
+  listQueue(status: string, limit: number, sport?: string | null): Promise<Record<string, unknown>>;
   review(id: string, input: Record<string, unknown>, reviewer: string): Promise<{ ok: boolean; error?: string; item?: Record<string, unknown> | null; published?: boolean }>;
   published(limit: number, eventId: string | null): Promise<Record<string, unknown>>;
   itemsByIds(ids: string[]): Promise<{ ok: boolean; items: any[] }>;
@@ -1374,7 +1374,7 @@ export default {
       if (url.pathname === "/admin/news" || url.pathname === "/admin/news/collect" || /^\/admin\/news\/[0-9a-f]{24}\/review$/.test(url.pathname)) {
         if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
         if (url.pathname === "/admin/news" && request.method === "GET") {
-          return json(request, env, await env.NEWS.listQueue(url.searchParams.get("status") ?? "pending", Number(url.searchParams.get("limit") ?? 50)));
+          return json(request, env, await env.NEWS.listQueue(url.searchParams.get("status") ?? "pending", Number(url.searchParams.get("limit") ?? 50), url.searchParams.get("sport")));
         }
         if (url.pathname === "/admin/news/collect" && request.method === "POST") {
           return json(request, env, await env.NEWS.collect());
