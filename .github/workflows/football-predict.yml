@@ -1,0 +1,32 @@
+name: Football predictions (manual)
+
+# Ręczne przeliczenie prognoz piłkarskich poza głównym pipeline (np. po dodaniu nazw drużyn).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: football-predict
+  cancel-in-progress: false
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "numpy>=2,<3" "pandas>=2.2,<4" "scipy>=1.13,<2" "scikit-learn>=1.5,<2"
+      - name: Test, then predict
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          python -m football.test_daily
+          python -m football.test_predict
+          python -m football.daily
