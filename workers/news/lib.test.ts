@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classify, decode, matchEvents, parseFeed, upcomingFromCatalogue, validateReview } from "./lib";
+import { classify, decode, FEEDS, matchEvents, parseFeed, upcomingFromCatalogue, validateReview } from "./lib";
 
 const rss = `<?xml version="1.0"?><rss><channel><title>x</title>
 <item><title><![CDATA[Alcaraz withdraws from Brisbane with hamstring injury]]></title><link>https://www.bbc.co.uk/sport/tennis/1</link><pubDate>Sat, 19 Dec 2026 10:00:00 GMT</pubDate><description>&lt;p&gt;The world No 1 &amp; ...&lt;/p&gt;</description></item>
@@ -29,6 +29,18 @@ describe("news lib", () => {
     expect(classify("Rune splits with coach")).toBe("coach");
     expect(classify("Walkover handed to Moriya")).toBe("walkover");
     expect(classify("Best shots of the season")).toBe("other");
+  });
+
+  it("sporty drużynowe mają własne reguły: remis i odpadnięcie z pucharu to nie news", () => {
+    const c = (t: string, sport: any = "football") => classify(t, "injury transfer", sport);
+    expect(c("Bolton draw with Burnley")).toBe("other"); expect(c("Leeds out of the FA Cup after shock defeat")).toBe("other");
+    expect(c("West Ham sack manager after five defeats")).toBe("coach"); expect(c("Celtic sign striker on loan")).toBe("transfer"); expect(c("Villa v Leeds postponed because of snow")).toBe("schedule");
+    expect(c("Islanders lose top scorer Horvat for 4-6 weeks with lower body injury", "nhl")).toBe("injury"); expect(c("Lakers trade guard to Heat", "nba")).toBe("transfer"); expect(c("Bruins forward suspended five games", "nhl")).toBe("suspension");
+  });
+
+  it("kanały: cztery dyscypliny, bez niedziałających", () => {
+    expect([...new Set(FEEDS.map((f) => f.sport))]).toEqual(["tennis", "football", "nba", "nhl"]); expect(new Set(FEEDS.map((f) => f.id)).size).toBe(FEEDS.length);
+    expect(FEEDS.some((f) => /tennis\.com|tennis365/.test(f.url))).toBe(false);
   });
 
   it("matches articles to upcoming matches by full surname", () => {

@@ -3,22 +3,31 @@
 // administrator: własne streszczenie + link do źródła + godzina. Nie kopiujemy
 // treści artykułów; opis z RSS służy tylko adminowi w kolejce i nie jest publikowany.
 
-export interface Feed { id: string; name: string; url: string }
+export type Sport = "tennis" | "football" | "nba" | "nhl";
+export interface Feed { id: string; name: string; url: string; sport: Sport }
 
+// 23.12.2026 (decyzja właściciela): cztery dyscypliny; Tennis.com (404) i Tennis365 (403) usunięte.
 export const FEEDS: Feed[] = [
-  { id: "bbc", name: "BBC Sport", url: "https://feeds.bbci.co.uk/sport/tennis/rss.xml" },
-  { id: "espn", name: "ESPN", url: "https://www.espn.com/espn/rss/tennis/news" },
-  { id: "guardian", name: "The Guardian", url: "https://www.theguardian.com/sport/tennis/rss" },
-  { id: "tennis-com", name: "Tennis.com", url: "https://www.tennis.com/roots/rss-feeds/news" },
-  { id: "tennismajors", name: "Tennis Majors", url: "https://www.tennismajors.com/feed" },
-  { id: "tennis365", name: "Tennis365", url: "https://www.tennis365.com/feed" },
+  { id: "bbc", sport: "tennis", name: "BBC Sport", url: "https://feeds.bbci.co.uk/sport/tennis/rss.xml" },
+  { id: "espn", sport: "tennis", name: "ESPN", url: "https://www.espn.com/espn/rss/tennis/news" },
+  { id: "guardian", sport: "tennis", name: "The Guardian", url: "https://www.theguardian.com/sport/tennis/rss" },
+  { id: "tennismajors", sport: "tennis", name: "Tennis Majors", url: "https://www.tennismajors.com/feed" },
+  { id: "bbc-football", sport: "football", name: "BBC Sport", url: "https://feeds.bbci.co.uk/sport/football/rss.xml" },
+  { id: "guardian-football", sport: "football", name: "The Guardian", url: "https://www.theguardian.com/football/rss" },
+  { id: "espn-football", sport: "football", name: "ESPN", url: "https://www.espn.com/espn/rss/soccer/news" },
+  { id: "espn-nba", sport: "nba", name: "ESPN", url: "https://www.espn.com/espn/rss/nba/news" },
+  { id: "guardian-nba", sport: "nba", name: "The Guardian", url: "https://www.theguardian.com/sport/nba/rss" },
+  { id: "cbs-nba", sport: "nba", name: "CBS Sports", url: "https://www.cbssports.com/rss/headlines/nba/" },
+  { id: "espn-nhl", sport: "nhl", name: "ESPN", url: "https://www.espn.com/espn/rss/nhl/news" },
+  { id: "guardian-nhl", sport: "nhl", name: "The Guardian", url: "https://www.theguardian.com/sport/nhl/rss" },
+  { id: "cbs-nhl", sport: "nhl", name: "CBS Sports", url: "https://www.cbssports.com/rss/headlines/nhl/" },
 ];
 
-export const NEWS_TYPES = ["injury", "withdrawal", "walkover", "schedule", "coach", "organizer", "other"] as const;
+export const NEWS_TYPES = ["injury", "withdrawal", "walkover", "schedule", "coach", "organizer", "suspension", "transfer", "other"] as const;
 export type NewsType = (typeof NEWS_TYPES)[number];
 export const NEWS_TYPE_LABEL: Record<NewsType, string> = {
-  injury: "Kontuzja", withdrawal: "Wycofanie", walkover: "Walkower", schedule: "Zmiana godziny lub kortu",
-  coach: "Zmiana trenera", organizer: "Komunikat organizatora", other: "Inne",
+  injury: "Kontuzja", withdrawal: "Wycofanie", walkover: "Walkower", schedule: "Zmiana terminu lub miejsca",
+  coach: "Zmiana trenera", organizer: "Komunikat organizatora", suspension: "Zawieszenie", transfer: "Transfer", other: "Inne",
 };
 
 export interface RssItem { title: string; link: string; published_at: string | null; description: string }
@@ -62,9 +71,18 @@ const RULES: Array<[NewsType, RegExp]> = [
   ["coach", /\bcoach\b|\bsplits? (with|from)\b|\bnew coach\b|\bparts? ways\b/i],
   ["organizer", /\bdraw\b|\bwild ?card\b|\bentry list\b|\btournament director\b|\bannounce[sd]?\b/i],
 ];
-export function classify(title: string, description = ""): NewsType {
-  const text = `${title} ${description}`;
-  for (const [type, re] of RULES) if (re.test(text)) return type;
+// Sporty drużynowe: w tenisie „draw” to drabinka, w piłce remis, dlatego osobne reguły.
+const TEAM_RULES: Array<[NewsType, RegExp]> = [
+  ["injury", /\binjur|\bstrain(ed|s)?\b|\bsprain|\b(torn|tears?)\b|\bacl\b|\bsurgery|\bconcussion|\bfractur|\bhamstring|\bbody injury|\bsidelined|\bruled out\b|\bout (indefinitely|for (the )?(season|\d|several|weeks|months))|\bday-to-day\b|\billness\b/i],
+  ["suspension", /\bsuspen(ded|sion)|\bban(ned)?\b|\bred card/i],
+  ["coach", /\bsack(ed|s)?\b|\b(fire[sd]?|appoint(s|ed)?|hire[sd]?|names?|replaces?) .*\b(coach|manager|boss)\b|\b(coach|manager|boss)\b.*\b(sacked|fired|resign|leaves?|steps? down|appointed|hired|parts? ways)/i],
+  ["transfer", /\btransfer|\btrade[sd]?\b|\bsign(s|ed|ing)\b|\bon loan\b|\bcontract\b|\bfree agent|\bwaive[sd]?\b/i],
+  ["schedule", /\bpostpon|\bresched|\babandoned\b|\bcalled off\b/i],
+];
+export function classify(title: string, description = "", sport: Sport = "tennis"): NewsType {
+  // W sportach drużynowych liczy się tytuł: opisy często wspominają kontuzje i transfery tylko przy okazji.
+  const text = sport === "tennis" ? `${title} ${description}` : title;
+  for (const [type, re] of sport === "tennis" ? RULES : TEAM_RULES) if (re.test(text)) return type;
   return "other";
 }
 

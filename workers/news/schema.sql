@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS news_items (
   match_label TEXT,
   event_start TEXT,
   reviewed_by TEXT,
-  reviewed_at INTEGER
+  reviewed_at INTEGER,
+  sport TEXT NOT NULL DEFAULT 'tennis'
 );
 CREATE INDEX IF NOT EXISTS news_status ON news_items(status, fetched_at);
 CREATE INDEX IF NOT EXISTS news_event ON news_items(event_id, status);

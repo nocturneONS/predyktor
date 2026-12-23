@@ -120,7 +120,8 @@ async function newsDraft(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>
   if (!items.length) return d.error(404, "news_not_found", "News items not found");
   const sources = items.map((i: any) => ({ source: String(i.source), title: String(i.title), description: i.description ?? "" }));
   const players: string[] = [];
-  for (const w of nameCandidates(sources)) {
+  // Baza ma tylko tenisistów: przy innych dyscyplinach podpowiadałaby obce nazwiska.
+  for (const w of items.every((i: any) => (i.sport ?? "tennis") === "tennis") ? nameCandidates(sources) : []) {
     const rows = await sql`SELECT display_name FROM public.tennis_players WHERE display_name ILIKE ${"% " + w} OR display_name ILIKE ${w + " %"} LIMIT 3`;
     if (rows.length === 1 && !players.includes(String(rows[0].display_name))) players.push(String(rows[0].display_name));
     if (players.length >= 6) break;
