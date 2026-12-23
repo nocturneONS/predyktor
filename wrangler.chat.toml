@@ -17,9 +17,17 @@ entrypoint = "ChatAuthRpc"
 name = "ROOMS"
 class_name = "ChatRoom"
 
+[[durable_objects.bindings]]
+name = "FEED"
+class_name = "Feed"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ChatRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Feed"]
 
 [observability]
 enabled = true

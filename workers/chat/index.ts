@@ -10,9 +10,12 @@ interface AuthRpc {
 }
 interface Env {
   ROOMS: DurableObjectNamespace<ChatRoom>;
+  FEED: DurableObjectNamespace<Feed>;
   AUTH: AuthRpc;
   ALLOWED_ORIGINS?: string;
 }
+/** Zdarzenie na stronie. key służy tylko do pominięcia powtórki i nie wychodzi do przeglądarek. */
+export type FeedEvent = { type: "vote"; nick: string; tip_id: string; key: string } | { type: "tips" } | { type: "odds" } | { type: "drops"; items: unknown[] };
 interface Attachment { channel: Channel; user?: ChatUser; guest?: boolean; bannedUntil?: number }
 
 const send = (ws: WebSocket, data: unknown) => { try { ws.send(JSON.stringify(data)); } catch { /* zamknięty */ } };
@@ -212,8 +215,40 @@ export class ChatRoom extends DurableObject<Env> {
   async alarm() { this.prune(); await this.ctx.storage.deleteAlarm(); }
 }
 
-// RPC dla User API (usunięcie konta). Bez publicznego adresu: dostępne tylko przez service binding.
+// Powiadomienia na stronie (23.12.2026): jeden obiekt, wszystkie otwarte karty słuchają. Tylko publiczne zdarzenia,
+// bez historii i bez logowania; karta niczego tu nie wysyła. Dzięki temu strona nie odpytuje bazy co chwilę.
+const FEED_MAX = 2000;
+export class Feed extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS seen(key TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+  async fetch(): Promise<Response> {
+    if (this.ctx.getWebSockets().length >= FEED_MAX) return new Response("busy", { status: 503 });
+    const pair = new WebSocketPair(); this.ctx.acceptWebSocket(pair[1]);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+  /** Ta sama sowa (klikana wiele razy) daje jedno powiadomienie na dobę. */
+  async publish(event: FeedEvent): Promise<number> {
+    let out: Record<string, unknown> = { ...event };
+    if (event.type === "vote") {
+      const now = Date.now(); this.ctx.storage.sql.exec("DELETE FROM seen WHERE ts < ?", now - 86400e3);
+      if (!this.ctx.storage.sql.exec("INSERT OR IGNORE INTO seen(key, ts) VALUES (?, ?)", event.key, now).rowsWritten) return 0;
+      out = { type: "vote", nick: event.nick, tip_id: event.tip_id };
+    }
+    const all = this.ctx.getWebSockets(); for (const ws of all) send(ws, out); return all.length;
+  }
+  async webSocketMessage(ws: WebSocket) { try { ws.close(1008, "read_only"); } catch { /* zamknięty */ } }
+  async webSocketClose(ws: WebSocket) { try { ws.close(); } catch { /* już zamknięty */ } }
+}
+
+// RPC dla User API (usunięcie konta, powiadomienia). Bez publicznego adresu: dostępne tylko przez service binding.
 export class ChatAdminRpc extends WorkerEntrypoint<Env> {
+  async notify(event: FeedEvent): Promise<{ ok: boolean; sent?: number }> {
+    if (!event || !["vote", "tips", "odds", "drops"].includes(event.type)) return { ok: false };
+    return { ok: true, sent: await this.env.FEED.get(this.env.FEED.idFromName("site")).publish(event) };
+  }
   async purgeUser(uid: string): Promise<{ ok: boolean; removed?: number }> {
     if (typeof uid !== "string" || !/^[0-9a-f-]{36}$/i.test(uid)) return { ok: false };
     let removed = 0;
@@ -229,11 +264,12 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/health") return new Response(JSON.stringify({ service: "predyktor-chat", status: "ok" }), { headers: { "content-type": "application/json" } });
-    if (url.pathname !== "/ws") return new Response("not found", { status: 404 });
+    if (url.pathname !== "/ws" && url.pathname !== "/feed") return new Response("not found", { status: 404 });
     const origins = new Set(String(env.ALLOWED_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean));
     const origin = request.headers.get("Origin") ?? "";
     if (!origins.has(origin)) return new Response("origin not allowed", { status: 403 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("expected websocket", { status: 426 });
+    if (url.pathname === "/feed") return env.FEED.get(env.FEED.idFromName("site")).fetch(request);
     const channel = url.searchParams.get("channel");
     if (!isChannel(channel)) return new Response("bad channel", { status: 400 });
     return env.ROOMS.get(env.ROOMS.idFromName(channel)).fetch(request);

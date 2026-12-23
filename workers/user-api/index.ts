@@ -22,7 +22,8 @@ import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tip
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
-import { frozenOdds, handleSportTips, isSportTipRoute } from "./sport-tips";
+import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
+import { refreshDropNews } from "../shared/drop-news";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
@@ -53,6 +54,7 @@ interface Env {
 // RPC do predyktor-chat (entrypoint ChatAdminRpc): usuwanie wiadomości użytkownika przy usunięciu konta.
 interface ChatAdminBinding {
   purgeUser(uid: string): Promise<{ ok: boolean; removed?: number }>;
+  notify?(event: Record<string, unknown>): Promise<{ ok: boolean; sent?: number }>;
 }
 
 // RPC do predyktor-telegram-bot (entrypoint AlertsRpc).
@@ -247,6 +249,11 @@ function isStatus(value: unknown): value is UserStatus {
   return value === "active" || value === "suspended" || value === "deleted";
 }
 
+/** Powiadomienie na otwartych stronach. Jest dodatkiem: błąd nigdy nie psuje zapisu typu, głosu ani partii. */
+async function notifySite(env: Env, event: Record<string, unknown>) {
+  try { await env.CHAT_ADMIN?.notify?.(event); } catch (error) { console.warn("site_notify_failed", String(error)); }
+}
+
 // RPC dla orkiestratora kursów: silnik Market-First po każdej opublikowanej partii kursów.
 // Działa na roli panelu admina (tabele silnika są tylko dla niej). Niczego nie publikuje.
 export class PickEngineRpc extends WorkerEntrypoint<Env> {
@@ -263,6 +270,16 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     catch (e) { console.error(JSON.stringify({ event: "football_drops_failed", message: e instanceof Error ? e.message : String(e) })); }
     try { console.log(JSON.stringify({ event: "us_drops", ...await refreshUsDrops(sql, this.env.PUBLIC_SNAPSHOTS) })); }
     catch (e) { console.error(JSON.stringify({ event: "us_drops_failed", message: e instanceof Error ? e.message : String(e) })); }
+    // Powiadomienia na stronie: spadki od poprzedniej partii i bieżące kursy typów.
+    try { console.log(JSON.stringify({ event: "live_tip_odds", tips: await refreshLiveTipOdds(sql, this.env.PUBLIC_SNAPSHOTS) })); }
+    catch (e) { console.error(JSON.stringify({ event: "live_tip_odds_failed", message: e instanceof Error ? e.message : String(e) })); }
+    try {
+      const b = this.env.PUBLIC_SNAPSHOTS, tennis = await readDroppingOddsFromSnapshots(b);
+      const items = await refreshDropNews(b, [...(tennis.ok ? tennis.events : []), ...await readFootballDrops(b).catch(() => []), ...await readUsDrops(b).catch(() => [])] as any);
+      console.log(JSON.stringify({ event: "drop_news", items: items.length }));
+      if (items.length) await notifySite(this.env, { type: "drops", items });
+    } catch (e) { console.error(JSON.stringify({ event: "drop_news_failed", message: e instanceof Error ? e.message : String(e) })); }
+    await notifySite(this.env, { type: "odds" });
     return { ...result, differences };
   }
 }
@@ -558,7 +575,7 @@ export default {
           readJson: () => readJson(request),
           userId: user.id,
         });
-        if (handled) return handled;
+        if (handled) { if (handled.status === 201) await notifySite(env, { type: "tips" }); return handled; }
       }
 
       // Silnik typów Market-First i ręczne dodawanie typów (panel admina).
@@ -570,7 +587,7 @@ export default {
           bucket: env.PUBLIC_SNAPSHOTS,
           userId: user.id,
         });
-        if (handled) return handled;
+        if (handled) { if (handled.status === 201) await notifySite(env, { type: "tips" }); return handled; }
       }
 
       if (url.pathname === "/dropping-odds" && request.method === "GET") {
@@ -752,7 +769,8 @@ export default {
               AND (${requestedType ?? null}::text IS NULL OR p.tip_type=${requestedType ?? null})
               AND (${entitlement.isPremium || ALL_TIPS_FREE} OR p.access_tier='free')
           )
-          SELECT p.id::text,p.event_id::text,p.match_id::text,p.source_model_family,p.source_prediction_ref,
+          SELECT p.id::text,p.event_id::text,p.match_id::text,
+                 (SELECT u.display_name FROM app_private.user_profiles u WHERE u.auth_user_id=p.created_by) AS author,p.source_model_family,p.source_prediction_ref,
                  p.tip_type,p.market_key,p.selection_key,p.line_value,p.status,p.access_tier,
                  p.publication_snapshot,p.analysis_text,p.published_at,p.created_at,
                  COALESCE(sm.sport,'tennis') AS sport,COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at,
@@ -784,6 +802,7 @@ export default {
         if (rows.length && env.PUBLIC_SNAPSHOTS) {
           try { catalogue = await readCatalogueEvents(env.PUBLIC_SNAPSHOTS); } catch (error) { console.error("PREDYKTOR tip odds catalogue failed", error); }
         }
+        const live = rows.some((r: any) => r.match_id) && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS).catch(() => ({} as Record<string, any>)) : {} as Record<string, any>;
         const tips = rows.map((row: Record<string, any>) => {
           const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
             ? { ...row.publication_snapshot } : {};
@@ -799,7 +818,7 @@ export default {
           const { analysis_text: analysisText, ...rest } = row;
           return { ...rest, publication_snapshot: snapshot, analysis: analysisText ?? null,
             statistics_available: entitlement.canViewStatistics,
-            market_odds: row.match_id ? frozenOdds(snapshot, row.market_key, row.line_value)
+            market_odds: row.match_id ? live[row.id] ?? frozenOdds(snapshot, row.market_key, row.line_value)
               : buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value),
             ...tipVoteFields(row) };
         });
@@ -861,6 +880,11 @@ export default {
           FROM app_private.published_tip_reactions WHERE tip_id=${tipId}::uuid
         `;
         const up = Number(counts[0]?.votes_up ?? 0), down = Number(counts[0]?.votes_down ?? 0);
+        // „Ktoś dał sowę”: tylko pseudonim i typ; kto wyłączył to w Ustawieniach, nie jest pokazywany.
+        if (vote === "up" && profile.display_name) {
+          const show = await sql`SELECT show_votes FROM app_private.user_settings WHERE auth_user_id=${user.id}::uuid`;
+          if (show[0]?.show_votes !== false) await notifySite(env, { type: "vote", nick: profile.display_name, tip_id: tipId, key: user.id + ":" + tipId });
+        }
         return json(request, env, { tip_id: tipId, my_vote: vote, votes_up: up, votes_down: down,
           liked: vote === "up", like_count: up });
       }
@@ -1076,6 +1100,7 @@ export default {
           throw error;
         }
         if (!rows.length) return errorResponse(request, env, 409, "tip_not_publishable", "Tip does not exist or is not a draft");
+        await notifySite(env, { type: "tips" });
         return json(request, env, { tip: rows[0] });
       }
 
@@ -2828,7 +2853,7 @@ export default {
 
       if (url.pathname === "/me" && request.method === "GET") {
         const settings = await sql`
-          SELECT locale, timezone, email_notifications, odds_format, theme
+          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes
           FROM app_private.user_settings
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
@@ -2933,21 +2958,22 @@ export default {
       if (url.pathname === "/settings" && request.method === "PATCH") {
         // 22.12.2026: preferencje interfejsu (format kursów, motyw, strefa czasowa) zapisywane na koncie.
         const body = await readJson(request);
-        if (!body || Object.keys(body).some((key) => !["locale", "timezone", "email_notifications", "odds_format", "theme"].includes(key))) {
+        if (!body || Object.keys(body).some((key) => !["locale", "timezone", "email_notifications", "odds_format", "theme", "show_votes"].includes(key))) {
           return errorResponse(request, env, 400, "invalid_body", "Invalid settings data");
         }
         const existing = await sql`
-          SELECT locale, timezone, email_notifications, odds_format, theme
+          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes
           FROM app_private.user_settings
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
         `;
+        const showVotes = body.show_votes === undefined ? (existing[0]?.show_votes ?? true) : body.show_votes;
         const locale = body.locale === undefined ? existing[0]?.locale : body.locale;
         const timezone = body.timezone === undefined ? existing[0]?.timezone : body.timezone;
         const notifications = body.email_notifications === undefined ? existing[0]?.email_notifications : body.email_notifications;
         const oddsFormat = body.odds_format === undefined ? (existing[0]?.odds_format ?? "dec") : body.odds_format;
         const theme = body.theme === undefined ? (existing[0]?.theme ?? null) : body.theme;
-        if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean"
+        if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean" || typeof showVotes !== "boolean"
           || !["dec", "frac", "american"].includes(String(oddsFormat)) || !(theme === null || theme === "light" || theme === "dark")
           || (body.timezone !== undefined && !validTimeZone(timezone))) {
           return errorResponse(request, env, 400, "invalid_settings", "Invalid settings data");
@@ -2955,9 +2981,9 @@ export default {
         const rows = await sql`
           UPDATE app_private.user_settings
           SET locale = ${locale}, timezone = ${timezone},
-              email_notifications = ${notifications}, odds_format = ${oddsFormat}, theme = ${theme}, updated_at = now()
+              email_notifications = ${notifications}, odds_format = ${oddsFormat}, theme = ${theme}, show_votes = ${showVotes}, updated_at = now()
           WHERE auth_user_id = ${user.id}::uuid
-          RETURNING locale, timezone, email_notifications, odds_format, theme
+          RETURNING locale, timezone, email_notifications, odds_format, theme, show_votes
         `;
         return json(request, env, { settings: rows[0] });
       }
