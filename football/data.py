@@ -53,10 +53,14 @@ def ratings(d: pd.DataFrame, x, y, k: float, season_keep=0.9, k_league=0.003, pr
     att, dfn, mu, home, seen, last, games = {}, {}, {}, {}, defaultdict(int), {}, defaultdict(int)
     day = d["date"].values.astype("datetime64[D]").astype(int)
     out, count, rest = np.empty((len(d), 2)), np.zeros((len(d), 2)), np.full((len(d), 2), np.nan)
+    pending, day_of = defaultdict(lambda: [0.0, 0.0]), {}
     for i, (lg, h, a) in enumerate(zip(d["Div"].values, d["Home"].values, d["Away"].values)):
         th, ta = (lg, h), (lg, a)
         if lg not in mu:
             mu[lg], home[lg] = np.log(base), 0.12
+        if day_of.get(lg) != day[i]:  # średnia ligi zmienia się dopiero następnego dnia, nie w trakcie kolejki
+            mu[lg] += pending[lg][0]; home[lg] += pending[lg][1]
+            pending[lg], day_of[lg] = [0.0, 0.0], day[i]
         for q, t in enumerate((th, ta)):
             if t not in att:
                 att[t] = dfn[t] = 0.0 if seen[lg] < 200 else -promoted
@@ -73,7 +77,7 @@ def ratings(d: pd.DataFrame, x, y, k: float, season_keep=0.9, k_league=0.003, pr
         if np.isfinite(x[i]) and np.isfinite(y[i]):
             eh, ea = scale * (x[i] - lh), scale * (y[i] - la)
             att[th] += k * eh; dfn[ta] -= k * eh; att[ta] += k * ea; dfn[th] -= k * ea
-            mu[lg] += k_league * (eh + ea) / 2; home[lg] += k_league * (eh - ea) / 2
+            pending[lg][0] += k_league * (eh + ea) / 2; pending[lg][1] += k_league * (eh - ea) / 2
         seen[lg] += 1
         for t in (th, ta):
             last[t] = day[i]; games[t] += 1
@@ -102,7 +106,8 @@ def scoring_form(d: pd.DataFrame) -> pd.DataFrame:
                     sot = u[:, 2][np.isfinite(u[:, 2])]
                     rows[i, off + o2: off + o2 + 6] = (u[:, 0].mean(), u[:, 1].mean(), (u[:, 0] > 0).mean(), (u[:, 1] > 0).mean(),
                                                       ((u[:, 0] > 0) & (u[:, 1] > 0)).mean(), sot.mean() if len(sot) else np.nan)
-        hist[(lg, h)].append((hg, ag, hs)); hist[(lg, a)].append((ag, hg, as_))
+        if np.isfinite(hg) and np.isfinite(ag):  # mecz jeszcze nierozegrany nie wchodzi do formy
+            hist[(lg, h)].append((hg, ag, hs)); hist[(lg, a)].append((ag, hg, as_))
     names = [f"{s}{n}_{m}" for s in ("h", "a") for n in (5, 15) for m in ("gf", "ga", "scored", "conceded", "btts", "sot")]
     return pd.DataFrame(rows, columns=names, index=d.index)
 

@@ -14,6 +14,8 @@ def main():
     np.testing.assert_allclose(a.iloc[:cut].values, b.iloc[:cut].values, equal_nan=True)
     first = d.loc[cut, "date"]  # pierwszy zmieniony mecz: cechy znane przed nim bez zmian
     np.testing.assert_allclose(a.iloc[cut].values, b.iloc[cut].values, equal_nan=True)
+    same = (d["date"] == first) & (d.index >= cut)  # także pozostałe mecze tego samego dnia
+    np.testing.assert_allclose(a[same].values, b[same].values, equal_nan=True)
     assert not [c for c in a if c.startswith(("Avg", "Max", "B365"))], first
     print("leakage: OK")
 
