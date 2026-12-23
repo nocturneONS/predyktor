@@ -42,19 +42,19 @@ const KINDS: Array<["winner" | "handicap" | "total", RegExp]> = [
 export const nbaKind = (name: string) => KINDS.find((k) => k[1].test(norm(name.replace(/\s[+-]?\d+(?:[.,]\d+)?(?=\s|$)/, ""))))?.[0] ?? null;
 const SIGNED = /[+-]?\d+(?:[.,]\d+)?/;
 /** Liczba na końcu nazwy wyniku: "Miami Heat (6.5)", "1 (-2.5)", "Atlanta Hawks -13,5", "+214.5". */
-const tail = (s: string): number | null => { const m = new RegExp("(?:^|[\\s(])(" + SIGNED.source + ")\\s*\\)?\\s*$").exec(s); return m ? Number(m[1]!.replace(",", ".")) : null; };
-const head = (s: string) => s.replace(new RegExp("[\\s(]*" + SIGNED.source + "\\s*\\)?\\s*$"), "").trim();
+export const tail = (s: string): number | null => { const m = new RegExp("(?:^|[\\s(])(" + SIGNED.source + ")\\s*\\)?\\s*$").exec(s); return m ? Number(m[1]!.replace(",", ".")) : null; };
+export const head = (s: string) => s.replace(new RegExp("[\\s(]*" + SIGNED.source + "\\s*\\)?\\s*$"), "").trim();
 
 /** Zwycięzca oraz jedna główna linia handicapu i sumy: ta, przy której oba kursy są najbliżej siebie. */
-export function readNba(markets: RawMarket[], match: Pick<NbaMatch, "home_code" | "away_code">, league: League = "nba"): { prices: NbaPrice[]; hints: string[] } {
-  const side = (s: string) => { const h = head(s) || s; const c = teamCode(h, league) ?? teamCode(s, league); return h === "1" || c === match.home_code ? 0 : h === "2" || c === match.away_code ? 1 : null; };
+export function readNba(markets: RawMarket[], match: Pick<NbaMatch, "home_code" | "away_code">): { prices: NbaPrice[]; hints: string[] } {
+  const side = (s: string) => { const h = head(s) || s; const c = teamCode(h) ?? teamCode(s); return h === "1" || c === match.home_code ? 0 : h === "2" || c === match.away_code ? 1 : null; };
   const books: Record<"winner" | "handicap" | "total", Map<number, [Set<number>, Set<number>]>> = { winner: new Map(), handicap: new Map(), total: new Map() };
   const put = (kind: keyof typeof books, line: number, i: number, odds: number | null) => { if (!odds || odds <= 1) return; const m = books[kind]; if (!m.has(line)) m.set(line, [new Set(), new Set()]); m.get(line)![i]!.add(odds); };
   for (const m of markets) {
     const kind = nbaKind(m.name); if (!kind || (kind === "winner" && m.outcomes.length !== 2)) continue;
     for (const o of m.outcomes) {
       const labels = o.labels.filter((v) => v != null && v !== "").map((v) => String(v).trim());
-      if (kind === "winner") { const s = labels.map((l) => (l === "1" ? 0 : l === "2" ? 1 : teamCode(l, league) === match.home_code ? 0 : teamCode(l, league) === match.away_code ? 1 : null)).find((v) => v !== null); if (s != null) put(kind, 0, s, o.odds); continue; }
+      if (kind === "winner") { const s = labels.map((l) => (l === "1" ? 0 : l === "2" ? 1 : teamCode(l) === match.home_code ? 0 : teamCode(l) === match.away_code ? 1 : null)).find((v) => v !== null); if (s != null) put(kind, 0, s, o.odds); continue; }
       if (kind === "handicap") {
         const l = labels.find((x) => x !== "1" && x !== "2" && tail(x) !== null && side(x) !== null); if (!l) continue;
         const i = side(l)!, line = tail(l)!; put(kind, i === 0 ? line : -line, i, o.odds); continue;

@@ -1,8 +1,8 @@
-// Piłka i NBA w tej samej partii i u tego samego bukmachera co tenis, zaraz po nim. Błąd piłki nigdy nie psuje partii tenisa.
+// Piłka, NBA i NHL w tej samej partii i u tego samego bukmachera co tenis, zaraz po nim. Błąd piłki nigdy nie psuje partii tenisa.
 import type { WorkflowStep } from "cloudflare:workers";
 import { FOOTBALL_BATCH } from "../shared/football";
 
-export type Sport = "football" | "nba";
+export type Sport = "football" | "nba" | "nhl";
 
 export type FootballSummary = { discovered: number; read: number; prices: number; changed: number; incomplete: number; errors: string[] };
 type Http = { read: (url: string) => Promise<any>; write: (url: string, token: string, body: unknown) => Promise<any> };

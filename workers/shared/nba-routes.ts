@@ -2,6 +2,7 @@
 import { Client } from "pg";
 import { connectProviderDatabase, type ProviderDbRole, type ProviderDbRoleEnv } from "./provider-db-role";
 import type { RawMarket, RawMatch } from "./football";
+import { readNhl, type NhlPrice } from "./nhl";
 import { nbaMatch, readNba, type League, validNbaRefs, type NbaMatch, type NbaPrice } from "./nba";
 
 export type NbaAdapter = {
@@ -18,16 +19,16 @@ async function discover(a: NbaAdapter, league: League) {
   const events: NbaMatch[] = []; const pairs = new Set<string>();
   for (const raw of matches) { const m = nbaMatch(raw, now, league); if (!m) continue; const k = [m.home_code, m.away_code, m.start.slice(0, 10)].join("|"); if (!pairs.has(k)) { pairs.add(k); events.push(m); } }
   events.sort((x, y) => x.start.localeCompare(y.start));
-  if (league === "nhl" && !events.length) seen.unshift(...matches.slice(0, 40).map((x) => JSON.stringify(x)));
   return { stats: { provider: a.provider, raw_events: matches.length, matches: events.length }, seen, events };
 }
 async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {
-  const got = await a.markets(matches); const reads: Array<{ match: NbaMatch; prices: NbaPrice[] }> = []; const errors: string[] = []; const missing: string[] = [];
+  const got = await a.markets(matches); const reads: Array<{ match: NbaMatch; prices: Array<NbaPrice | NhlPrice> }> = []; const errors: string[] = []; const missing: string[] = [];
   for (const match of matches) {
     const markets = got.get(match.id) ?? new Error("not_read");
     if (markets instanceof Error) { errors.push(match.id + ": " + text(markets)); continue; }
-    const r = readNba(markets, match, league); reads.push({ match, prices: r.prices });
-    if (r.prices.length < 6) missing.push(`${match.id} ${match.home} - ${match.away} (${r.prices.length}/6, rynki ${markets.length}): ${r.hints.join(" ;; ").slice(0, 2500)}`);
+    const r = league === "nba" ? readNba(markets, match) : readNhl(markets, match); reads.push({ match, prices: r.prices });
+    const full = league === "nba" ? 6 : 9;
+    if (r.prices.length < full) missing.push(`${match.id} ${match.home} - ${match.away} (${r.prices.length}/${full}, rynki ${markets.length}): ${r.hints.join(" ;; ").slice(0, 2500)}`);
   }
   if (missing.length) console.warn(JSON.stringify({ event: league + "_markets_missing", provider: a.provider, missing: missing.map((m) => m.slice(0, 500)) }));
   return { reads, errors, missing };

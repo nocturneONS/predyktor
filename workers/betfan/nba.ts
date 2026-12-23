@@ -17,7 +17,7 @@ export function betfanNba(get: (path: string, stage: string) => Promise<any>, to
       const matches: RawMatch[] = []; const seen = new Set<string>(); const c = usa(await get("/api/v1/market/categories", "nba_categories"), league); if (!c) return { matches, seen: [] };
       await pause();
       for (const e of tools.events(await get(`/api/v1/market/categories/${c.categoryId}/events`, "nba_events"))) {
-        const n = tools.names(e); seen.add(label(e)); if (league === "nhl" && seen.size < 14) seen.add(JSON.stringify([label(e), n, tools.live(e), tools.start(e)])); if (n.length === SPORT[league] && !tools.live(e) && isLeague(label(e), league)) matches.push({ id: String(e.eventId), country: "USA", tournament: label(e), start: tools.start(e), home: n[0]!, away: n[1]! });
+        const n = tools.names(e); seen.add(label(e)); if (n.length === 2 && !tools.live(e) && isLeague(label(e), league)) matches.push({ id: String(e.eventId), country: "USA", tournament: label(e), start: tools.start(e), home: n[0]!, away: n[1]! });
       }
       return { matches, seen: [...seen] };
     },
