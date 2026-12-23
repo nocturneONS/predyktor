@@ -1,5 +1,7 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { stsFootball } from "./football";
 import {
   classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
   type Row, type StsFixture, type StsMarket,
@@ -148,6 +150,8 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, stsFootball((subscription, idleMs) => socketCapture(env, subscription, idleMs)));
+    if (football) return football;
     if (url.pathname === "/health") {
       return json({ service: SERVICE, provider: "sts", status: "ok", enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", write_enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", gateway_vpc_configured: Boolean(env.EGRESS), database_configured: Boolean(env.HYPERDRIVE?.connectionString), sync_token_configured: Boolean(env.SYNC_TOKEN), categories: { "2": "ATP", "5": "WTA", "70": "CHALLENGER", "868": "WTA_125" } });
     }

@@ -1,5 +1,7 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { betfanFootball } from "./football";
 import { syncFixtures, type BetfanSyncRow } from "./sync";
 import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
@@ -370,6 +372,8 @@ export async function run(env: Env, write: boolean) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, betfanFootball(providerJson, { events: collectEvents, names: participants, start: eventStart, live: isLive }));
+    if (football) return football;
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
       if (url.pathname === "/health") return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, database: await databaseHealth(env) });

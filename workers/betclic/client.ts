@@ -269,3 +269,16 @@ export async function fetchMatchMarkets(
 }
 
 export const BETCLIC_MARKET_CODES = [...MARKET_CODES];
+
+// Piłka nożna: ta sama usługa, inny sport i kod głównego rynku.
+export const FOOTBALL_PAGE = PAGE_SIZE;
+export async function footballPage(env: BetclicEnv, offset: number) {
+  const payload = new Uint8Array([...encodeFieldString(1, "football"), ...encodeFieldString(2, "ftb_mr3"), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"),
+    ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
+  return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
+}
+export async function footballDetail(env: BetclicEnv, matchId: string, code: string | null) {
+  if (!/^\d{6,20}$/.test(matchId)) throw new Error("Invalid Betclic match ID");
+  const payload = new Uint8Array([...encodeFieldVarint(1, BigInt(matchId)), ...encodeFieldString(2, env.BETCLIC_LOCALE || "pl"), ...(code ? [...encodeFieldString(3, code)] : [])]);
+  return parseMatchDetailResponse((await postGrpc(env, "GetMatchWithNotification", payload)).frames, code ?? "default");
+}

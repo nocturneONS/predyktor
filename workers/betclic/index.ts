@@ -1,5 +1,8 @@
 import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { betclicFootball } from "./football";
+import { FOOTBALL_PAGE, footballDetail, footballPage } from "./client";
 import {
   discoverMatches, fetchMatchMarkets, type BetclicEnv,
 } from "./client";
@@ -129,6 +132,8 @@ async function fetchSyncFixtures(env: Env, fixtures: BetclicMatch[]): Promise<{ 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, betclicFootball((offset) => footballPage(env, offset), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code)));
+    if (football) return football;
 
     if (url.pathname === "/health" && request.method === "GET") {
       const writesEnabled = env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";

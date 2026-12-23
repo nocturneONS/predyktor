@@ -83,4 +83,10 @@ jobs:
           else
             echo "No upcoming whitelisted tennis events in 7-day horizon; detail preview deferred."
           fi
-
+      - name: Football offer preview (read-only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
+        run: |
+          sleep 20
+          curl -sS -m 200 "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev/football/preview" -o /tmp/football-preview.json
+          jq . /tmp/football-preview.json || head -c 2000 /tmp/football-preview.json
+          jq -e '.sport == "football" and .matches > 0 and (.sample | length) > 0' /tmp/football-preview.json
