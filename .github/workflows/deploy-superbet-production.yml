@@ -135,3 +135,11 @@ jobs:
           jq . /tmp/nhl-preview.json || head -c 2000 /tmp/nhl-preview.json
           curl -sS -m 200 "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev/nba/players" -o /tmp/players.json
           jq . /tmp/players.json || head -c 2000 /tmp/players.json
+      - name: CS2 offer preview (read-only)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
+        continue-on-error: true
+        run: |
+          for x in preview probe; do
+            curl -sS -m 200 "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev/cs2/$x" -o /tmp/cs2.json
+            jq . /tmp/cs2.json || head -c 2000 /tmp/cs2.json
+          done

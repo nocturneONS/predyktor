@@ -2,6 +2,8 @@ import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
 import { footballRoutes } from "../shared/football-routes";
 import { nbaRoutes } from "../shared/nba-routes";
+import { cs2Routes } from "../shared/cs2-routes";
+import { stsCs2 } from "./cs2";
 import { stsNba } from "./nba";
 import { stsFootball } from "./football";
 import {
@@ -156,6 +158,8 @@ export default {
     if (football) return football;
     const nba = await nbaRoutes(request, url, env, (league) => stsNba((s, idle) => socketCapture(env, s, idle), league));
     if (nba) return nba;
+    const cs2 = await cs2Routes(request, url, env, stsCs2((s, idle) => socketCapture(env, s, idle)));
+    if (cs2) return cs2;
     if (url.pathname === "/health") {
       return json({ service: SERVICE, provider: "sts", status: "ok", enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", write_enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", gateway_vpc_configured: Boolean(env.EGRESS), database_configured: Boolean(env.HYPERDRIVE?.connectionString), sync_token_configured: Boolean(env.SYNC_TOKEN), categories: { "2": "ATP", "5": "WTA", "70": "CHALLENGER", "868": "WTA_125" } });
     }

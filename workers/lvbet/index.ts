@@ -2,6 +2,8 @@ import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
 import { footballRoutes } from "../shared/football-routes";
 import { nbaRoutes } from "../shared/nba-routes";
+import { cs2Routes } from "../shared/cs2-routes";
+import { lvbetCs2 } from "./cs2";
 import { lvbetNba } from "./nba";
 import { lvbetFootball } from "./football";
 import {
@@ -332,6 +334,8 @@ export default {
     if (football) return football;
     const nba = await nbaRoutes(request, url, env, (league) => lvbetNba(providerJson, league));
     if (nba) return nba;
+    const cs2 = await cs2Routes(request, url, env, lvbetCs2(providerJson));
+    if (cs2) return cs2;
     try {
       if (url.pathname === "/health") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);

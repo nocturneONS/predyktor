@@ -2,6 +2,8 @@ import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
 import { footballRoutes } from "../shared/football-routes";
 import { nbaRoutes } from "../shared/nba-routes";
+import { cs2Routes } from "../shared/cs2-routes";
+import { superbetCs2 } from "./cs2";
 import { superbetNba } from "./nba";
 import { superbetFootball } from "./football";
 import {
@@ -307,6 +309,8 @@ export default {
     if (football) return football;
     const nba = await nbaRoutes(request, url, env, (league) => superbetNba((path, stage) => providerJson(env, path, stage), league));
     if (nba) return nba;
+    const cs2 = await cs2Routes(request, url, env, superbetCs2((path, stage) => providerJson(env, path, stage)));
+    if (cs2) return cs2;
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
       if (url.pathname === "/health") {
