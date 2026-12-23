@@ -6,6 +6,8 @@ import type { BetclicMarket, BetclicMatch } from "./normalization";
 /** Najsłynniejsze ligi bywają podpisane bez kraju ("Premier League"), więc kraj bierzemy z numeru rozgrywek; nazwę i tak sprawdza leagueCode. */
 const LAND: Record<string, string> = { "3": "Anglia", "4": "Francja", "5": "Niemcy", "6": "Włochy", "7": "Hiszpania" };
 export function competition(m: Pick<BetclicMatch, "competitionId" | "competitionName">): string {
+  // Liga portugalska pod nazwą sponsora („Liga Betclic”), bez kraju.
+  if (String(m.competitionId) === "32" && norm(String(m.competitionName ?? "")) === "liga betclic") return "Portugalia Liga Portugal";
   const name = String(m.competitionName ?? ""); const land = LAND[String(m.competitionId)];
   return land && !norm(name).startsWith(norm(land)) ? land + " " + name : name;
 }
@@ -23,7 +25,7 @@ export function betclicFootball(page: (offset: number) => Promise<{ matches: Bet
         for (const m of p.matches) { seen.add(m.competitionId + " " + m.competitionName); matches.set(m.id, { id: m.id, country: "", tournament: competition(m), start: m.startDatetime, home: m.home, away: m.away }); }
         if (matches.size === before || p.rawCount < pageSize || (p.matches.length && p.matches.every((m) => Date.parse(m.startDatetime) > end))) break;
       }
-      return { matches: [...matches.values()], seen: ["ostatni mecz listy: " + [...matches.values()].map((m) => String(m.start)).sort().pop(), ...[...seen].filter((s) => /^3 |anglia|szkocja|niemcy|w[lł]ochy|hiszpania|francja|holandia|belgia|portugalia|turcja|grecja/i.test(s))] };
+      return { matches: [...matches.values()], seen: ["ostatni mecz listy: " + [...matches.values()].map((m) => String(m.start)).sort().pop(), ...[...seen].filter((s) => /betclic|^3 |anglia|szkocja|niemcy|w[lł]ochy|hiszpania|francja|holandia|belgia|portugalia|turcja|grecja/i.test(s))] };
     },
     markets: (list) => oneByOne(list, async (m) => {
       const all: RawMarket[] = [];
