@@ -17,7 +17,7 @@ Samodzielne prognozy 1X2, powyżej/poniżej 2,5 gola i BTTS dla 12 lig. Kursy ni
     python -m football.test_predict
 
 - Remis nigdy nie jest typem ani sygnałem. Model liczy jego szansę tylko po to, żeby nie zawyżać szans drużyn.
-- Sygnały po prognozie: rynek daje stronie co najmniej 10 pp więcej niż model; kurs na powyżej/poniżej 2,5 spadł o co najmniej 4% od pierwszego odczytu.
+- Sygnały po prognozie: rynek daje stronie co najmniej 10 pp więcej niż model. Spadki kursów nie są sygnałem (decyzja z 23.12.2026).
 - Nazwy drużyn: `names.py`. Brak pewnego dopasowania, wyniki ligi starsze niż 28 dni lub za mało meczów = brak prognozy z podanym powodem.
 
 ## Bieżące wyniki

@@ -22,7 +22,6 @@ from football.names import index, match
 VERSION = "v1"
 MAX_AGE_DAYS = 28   # starsze wyniki ligi = model nie zna formy, więc nie prognozuje
 AGAINST = 0.10      # rynek daje stronie o tyle więcej niż model
-DROP = 0.04         # spadek kursu na gole od pierwszego odczytu
 
 
 def best_price(books: list[dict], pick: str) -> tuple[float, str] | None:
@@ -31,7 +30,7 @@ def best_price(books: list[dict], pick: str) -> tuple[float, str] | None:
 
 
 def market_signals(p: dict, books: list[dict]) -> list[dict]:
-    """books: [{provider, odds, open}]. Kierunek liczymy ze średniej rynku, a cenę bierzemy najlepszą z dostępnych."""
+    """books: [{provider, odds}]. Ruch kursu nie jest sygnałem (decyzja właściciela, 23.12.2026). Kierunek liczymy ze średniej rynku, a cenę bierzemy najlepszą z dostępnych."""
     out = []
     full = [b["odds"] for b in books if all(b["odds"].get(k) for k in ("home", "draw", "away"))]
     if full:
@@ -40,11 +39,6 @@ def market_signals(p: dict, books: list[dict]) -> list[dict]:
             if np.isfinite(q) and q - p[pick] >= AGAINST:
                 price, provider = best_price(books, pick)
                 out.append({"type": "market_against_model", "pick": pick, "price": price, "provider": provider, "model": round(p[pick], 3), "market": round(float(q), 3), "books": len(full)})
-    for pick in ("over25", "under25"):
-        moved = [(b["open"][pick], b["odds"][pick]) for b in books if b["odds"].get(pick) and b["open"].get(pick)]
-        if moved and np.median([a / b - 1 for a, b in moved]) >= DROP:
-            price, provider = best_price(books, pick)
-            out.append({"type": "odds_drop", "pick": pick, "price": price, "provider": provider, "from": round(float(np.median([a for a, _ in moved])), 2), "to": round(float(np.median([b for _, b in moved])), 2), "books": len(moved)})
     return out
 
 

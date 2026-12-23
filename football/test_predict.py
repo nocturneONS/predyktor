@@ -40,7 +40,7 @@ def main():
     book = lambda provider, h, x, a, over, first=None: {"provider": provider, "odds": {"home": h, "draw": x, "away": a, "over25": over, "under25": 2.0}, "open": {"over25": first or over, "under25": 1.95}}
     p = {"home": 0.4, "away": 0.3, "over25": 0.5, "under25": 0.5}
     s = market_signals(p, [book("superbet", 1.6, 4.0, 6.0, 1.8, 1.9), book("sts", 1.62, 4.0, 5.8, 1.78, 1.9), book("lvbet", 1.58, 4.1, 6.0, 1.86)])
-    assert [(x["type"], x["pick"], x["price"], x["provider"]) for x in s] == [("market_against_model", "home", 1.62, "sts"), ("odds_drop", "over25", 1.86, "lvbet")], s
+    assert [(x["type"], x["pick"], x["price"], x["provider"]) for x in s] == [("market_against_model", "home", 1.62, "sts")], s
     assert not market_signals({"home": 0.5, "away": 0.4, "over25": 0.5, "under25": 0.5}, [{"provider": "sts", "odds": {"home": 3.2, "draw": 1.8, "away": 4.5}, "open": {}}])
     assert not market_signals(p, [])
     print(f"predict: OK ({len(got)} meczów, największa różnica {diff.max():.5f})")
