@@ -1,0 +1,19 @@
+name: NBA Kaggle probe
+on: { push: { branches: [data/nba-kaggle] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: |
+          set -u
+          i=0
+          for d in cviaxmiwnptr/nba-betting-data-october-2007-to-june-2024 caseydurfee/mgm-grand-nba-betting-data eoinamoore/historical-nba-data-and-player-box-scores; do
+            i=$((i+1)); echo "=== $d"
+            curl -sSL -o $i.zip -w '%{http_code} %{size_download} %{content_type}\n' "https://www.kaggle.com/api/v1/datasets/download/$d"
+            unzip -l $i.zip || head -c 300 $i.zip
+            curl -sSL "https://www.kaggle.com/api/v1/datasets/view/$d" | python3 -c "import sys,json;d=json.load(sys.stdin);print({k:d.get(k) for k in('licenseName','lastUpdated','title','totalBytes')})" || true
+            mkdir -p x$i; unzip -q $i.zip -d x$i || true
+            find x$i -name '*.csv' | sort | while read -r f; do echo "--- $f $(wc -l < "$f")"; head -3 "$f" | cut -c1-1800; tail -1 "$f" | cut -c1-600; done
+          done
