@@ -195,6 +195,17 @@ const ALL_TIPS_FREE = true;
 // 24.12.2026 (decyzja właściciela): gość widzi 3 pierwsze kafelki Dropping odds i Value Bets (guest-preview.ts). Typy (także ze strategii i historia), Społeczność i czat
 // wymagają konta — odmawia serwer, więc podmiana kodu strony niczego nie odsłania.
 const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/value"]);
+// 24.12.2026: kafelki pokazują flagę ligi; w tenisie to kraj turnieju z kalendarza. Brak odpowiedzi bazy nie blokuje listy.
+const TENNIS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function withTournaments<T extends Record<string, any>>(sql: any, list: T[]): Promise<T[]> {
+  const ids = [...new Set(list.filter((e) => (e.sport ?? "tennis") === "tennis" && TENNIS_ID.test(String(e.event_id))).map((e) => String(e.event_id)))];
+  if (!ids.length) return list;
+  try {
+    const rows = await sql`SELECT x.id::text, to_jsonb(tt) AS tournament FROM unnest(${ids}::uuid[]) AS x(id) CROSS JOIN LATERAL app_private.event_tournament(x.id) tt` as { id: string; tournament: unknown }[];
+    const found = new Map(rows.map((r) => [r.id, r.tournament]));
+    return list.map((e) => found.has(String(e.event_id)) ? { ...e, tournament: found.get(String(e.event_id)) } : e);
+  } catch (error) { console.error("PREDYKTOR tournament countries failed", error); return list; }
+}
 const GUEST_USER = { id: "00000000-0000-0000-0000-000000000000" } as AuthUser;
 const GUEST_PROFILE = { role: "user", status: "active" } as unknown as UserProfile;
 
@@ -647,7 +658,7 @@ export default {
         const all = [...snapshot.events.map((e) => ({ ...e, sport: "tennis" })), ...football, ...us].sort((a, b) => top(b) - top(a));
         const limit = entitlement.dailyLimits.dropping_odds;
         const preview = guest ? guestEvents(all as Record<string, any>[], "drops", (d) => Number(d.best_drop?.drop_pct ?? 0)) : null;
-        const events = preview ? preview.events : limitDroppingOdds(all, limit);
+        const events = await withTournaments(sql, preview ? preview.events : limitDroppingOdds(all as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
           ...(preview ? { locked: preview.locked } : {}), total_count: all.length, count: events.length, events });
         response.headers.set("cache-control", "private, no-store");
@@ -744,10 +755,11 @@ export default {
         const limit = entitlement.dailyLimits.value;
         // Domyślny filtr strony to „tylko spóźniony bukmacher”, dlatego te sygnały idą pierwsze.
         const preview = guest ? { market: guestEvents(snapshot.events as unknown as Record<string, any>[], "signals", (v) => Number(v.ev_pct ?? 0) + (v.signal_type === "stale_bookmaker" ? 1000 : 0)), model: guestItems(differences.items) } : null;
-        const events = preview ? preview.market.events : limitMarketValue(snapshot.events, limit);
+        const events = await withTournaments(sql, preview ? preview.market.events : limitMarketValue(snapshot.events as unknown as Record<string, any>[], limit));
+        const items = await withTournaments(sql, preview ? preview.model.items : limitMarketValue(differences.items as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
           market: { ...(preview ? { locked: preview.market.locked } : {}), total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
-          differences: { ...differences, ...(preview ? { locked: preview.model.locked } : {}), total_count: differences.items.length, items: preview ? preview.model.items : limitMarketValue(differences.items, limit) } });
+          differences: { ...differences, ...(preview ? { locked: preview.model.locked } : {}), total_count: differences.items.length, items } });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
