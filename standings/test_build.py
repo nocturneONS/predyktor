@@ -41,6 +41,11 @@ class Form(unittest.TestCase):
         self.assertEqual([who("Gomez Federico Agustin"), who("O.Roca Batalla"), who("Iga Swiatek"), who("A.Silva"), who("Federico Lopez")], ["Federico Agustin Gomez", "Oriol Roca Batalla", "Iga Świątek", None, None])
         self.assertEqual([form.score("7-6(5) 6-4", False), form.score("7-6(5) 3-2 RET", True)], ["7:6(5) 6:4", "6:7(5) 2:3 (krecz)"])
 
+    def test_age_changes_on_the_birthday(self):
+        self.assertEqual([form.age(date(2001, 8, 16), date(2026, 8, d)) for d in (15, 16)], [24, 25])
+        row = lambda n, b: dict(n=dict(value=n), b=dict(value=b + "T00:00:00Z"))
+        self.assertEqual(form.wikidata_births(dict(results=dict(bindings=[row("A", "2004-02-01"), row("A", "2004-02-01"), row("B", "2000-01-01"), row("B", "1999-01-01")]))), {"A": date(2004, 2, 1)})
+
     def test_cs2_uses_names_from_the_ranking(self):
         at = datetime(2026, 12, 13, 18)
         self.assertEqual(form.cs2_games(["FaZe Clan", "MOUZ"], [("FaZe", "MOUZ", 1, 2, at), ("NIP ", "FaZe", 0, 2, at)]),
