@@ -3,7 +3,8 @@
 // 20 ostatnich wiadomości — 21. usuwa najstarszą od razu (bez limitu czasu, nic nie archiwizujemy);
 // maks. 100 znaków na wiadomość.
 // 22.12.2026: trzeci kanał „Mod” — tylko Moderatorzy i admin.
-export const CHANNELS = ["general", "vip", "mod"] as const;
+// 24.12.2026: kanał języka strony (czwarta karta); te same kody co LANGS w src/platform-v3.js.
+export const CHANNELS = ["general", "vip", "mod", "lang-de", "lang-en", "lang-es", "lang-fr", "lang-it", "lang-pl", "lang-pt"] as const;
 export type Channel = typeof CHANNELS[number];
 export const MAX_CHARS = 100;
 export const MAX_MESSAGES = 20;
@@ -17,9 +18,9 @@ export function isChannel(v: unknown): v is Channel {
   return typeof v === "string" && (CHANNELS as readonly string[]).includes(v);
 }
 
-/** Kanał ogólny: każdy; VIP: VIP i admin (rola Moderator nie daje dostępu do treści VIP); Mod: Moderator i admin. */
+/** Kanał ogólny i językowe: każdy zalogowany; VIP: VIP i admin (rola Moderator nie daje dostępu do treści VIP); Mod: Moderator i admin. */
 export function canJoin(user: ChatUser, channel: Channel): boolean {
-  if (channel === "general") return true;
+  if (channel === "general" || channel.startsWith("lang-")) return true;
   if (channel === "mod") return !!user.mod || user.role === "admin";
   return user.vip || user.role === "admin";
 }
