@@ -109,6 +109,36 @@ def tennis_games(tour: str, root: Path, names: list[str], today: date) -> list[t
     return out
 
 
+def births(tour: str, root: Path, names: list[str], today: date) -> dict[str, date]:
+    """Data urodzenia z wieku zawodnika w archiwach meczów (dokładność do ok. 1 dnia; mediana odsiewa pomyłki źródła)."""
+    who, found = resolver(names), defaultdict(list)
+    for folder in (("ATP", "Challanger", "Qualify") if tour == "ATP" else ("WTA",)):
+        for y in range(2020, today.year + 1):
+            path = root / "archiwum" / folder / f"{y}.csv"
+            for r in csv.DictReader(path.open(encoding="utf-8-sig", newline="")) if path.exists() else ():
+                d = r["tourney_date"]
+                for k in ("winner", "loser"):
+                    if r[k + "_age"] and (n := who(r[k + "_name"])): found[n].append(date(int(d[:4]), int(d[4:6]), int(d[6:8])).toordinal() - float(r[k + "_age"]) * 365.25)
+    return {n: date.fromordinal(round(sorted(v)[len(v) // 2])) for n, v in found.items()}
+
+
+def age(born: date, today: date) -> int:
+    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
+def wikidata_query(names: list[str], tour: str) -> str:
+    labels = " ".join('"' + re.sub(r'["\\\\]', "", n) + '"@en' for n in names)
+    return ("SELECT ?n ?b WHERE { VALUES ?n { " + labels + " } ?p rdfs:label|skos:altLabel ?n ; wdt:P106 wd:Q10833314 ; wdt:P21 " + ("wd:Q6581097" if tour == "ATP" else "wd:Q6581072")
+            + " ; p:P569/psv:P569 [ wikibase:timeValue ?b ; wikibase:timePrecision 11 ] . FILTER(YEAR(?b) > 1975) }")
+
+
+def wikidata_births(data: dict) -> dict[str, date]:
+    """Tylko zawodnicy z jedną datą: dwie różne oznaczają imienników albo spór w źródle."""
+    found = defaultdict(set)
+    for r in data["results"]["bindings"]: found[r["n"]["value"]].add(r["b"]["value"][:10])
+    return {n: date.fromisoformat(next(iter(v))) for n, v in found.items() if len(v) == 1}
+
+
 # ---------- CS2 (PandaScore, za zgodą udzieloną właścicielowi; tylko z bazy) ----------
 CS2_NAMES = {"G2 Esports": ["G2"], "BB Team": ["BB Team", "BetBoom Team"], "The MongolZ": ["TheMongolz"], "Ninjas in Pyjamas": ["NIP"], "Nemiga Gaming": ["Nemiga"], "Team Liquid": ["Liquid"], "Team Vitality": ["Vitality"], "Team Spirit": ["Spirit"],
              "PVISION": ["PVISION", "PARIVISION"], "Luminosity Gaming": ["Luminosity"], "SINNERS Esports": ["Sinners"], "FaZe Clan": ["FaZe"], "Imperial Esports": ["Imperial"], "Sangal Esports": ["Sangal"], "Lynn Vision Gaming": ["Lynn Vision"], "BBL Esports": ["BBL"],

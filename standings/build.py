@@ -343,6 +343,13 @@ def tennis(tour: str, today: date) -> dict:
     rows = [dict(pos=p["rank"], prev=p.get("previous_ranking"), name=p["name"], cc=p.get("country_code"), pts=p["points"]) for p in d["players"][:500]]
     if len(rows) < 100 or [r["pos"] for r in rows[:50]] != sorted(r["pos"] for r in rows[:50]): raise ValueError("niepełny ranking")
     form.attach(rows, form.tennis_games(tour, ROOT, [p["name"] for p in d["players"]], today), "name"); print(f"{tour.lower()}: forma dla {sum('m' in r for r in rows)}/{len(rows)} zawodników")
+    born = form.births(tour, ROOT, [p["name"] for p in d["players"]], today); missing = [r["name"] for r in rows if r["name"] not in born]
+    try:
+        if missing: born |= form.wikidata_births(get("https://query.wikidata.org/sparql", params=dict(query=form.wikidata_query(missing, tour), format="json")).json())
+    except Exception as e: print(f"::warning::{tour.lower()}: Wikidata niedostępna, wiek tylko z archiwów ({type(e).__name__})")
+    for r in rows:
+        if r["name"] in born and 12 < (n := form.age(born[r["name"]], today)) < 55: r["age"] = n
+    print(f"{tour.lower()}: wiek dla {sum('age' in r for r in rows)}/{len(rows)}, z Wikidata {sum(n in born for n in missing)}")
     return dict(id=tour.lower(), sport="tennis", kind="tennis", name=f"Ranking {tour}", season=None, as_of=d["ranking_date"], source=f"{tour}, oficjalny ranking", source_url=d["source_url"], tables=[dict(title=None, rows=rows)])
 
 
