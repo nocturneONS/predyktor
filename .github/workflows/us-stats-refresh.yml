@@ -48,3 +48,9 @@ jobs:
           git commit -qm "${{ matrix.league }}: statystyki bieżącego sezonu"
           for attempt in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep $((attempt * 3)); done
           exit 1
+      # Średnie punktów i forma zawodników do propozycji typów; liczone z tego, co jest w archiwum, także gdy źródło nie odpowiedziało.
+      - name: NBA form for tip proposals
+        if: ${{ !cancelled() && matrix.league == 'NBA' }}
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: pip install -q "psycopg[binary]" && python -m basketball.form

@@ -21,6 +21,11 @@ assert code("Vegas Golden Knights", "nhl") == "VGK" and code("St. Louis Blues", 
 
 r = parse(nba(1, "Boston Celtics", "Miami Heat", 118, 112, "AOT"), "nba")
 assert (r["home"], r["away"], r["hs"], r["as"], r["h60"]) == ("BOS", "MIA", 118, 112, None)
+assert (r["q1h"], r["q1a"]) == (None, None)
+g = nba(8, "Boston Celtics", "Miami Heat", 118, 112)
+g["scores"]["home"]["quarter_1"], g["scores"]["away"]["quarter_1"] = 31, 0
+r = parse(g, "nba")
+assert (r["q1h"], r["q1a"]) == (31, 0)
 assert parse(nba(2, "Boston Celtics", "Miami Heat", 60, 50, "Q3"), "nba") is None              # trwa
 assert parse(nba(3, "Boston Celtics", "Miami Heat", 100, 90, league="NBA - G League"), "nba") is None
 unknown = set()
