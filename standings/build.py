@@ -67,7 +67,7 @@ FOOTBALL = {
     "premiership": ("SC0", "SCOTLAND", "Premiership", "gb-sct", "{y} Scottish Premiership", "gd"),
 }
 # Skróty z archiwum -> nazwa na stronie (reszta nazw jest czytelna).
-CLUBS = {"Man City": "Manchester City", "Man United": "Manchester United", "Nott'm Forest": "Nottingham Forest", "Leeds": "Leeds United", "Newcastle": "Newcastle United", "Hull": "Hull City", "Coventry": "Coventry City",
+CLUBS = {"Legia Warsaw": "Legia Warszawa", "Man City": "Manchester City", "Man United": "Manchester United", "Nott'm Forest": "Nottingham Forest", "Leeds": "Leeds United", "Newcastle": "Newcastle United", "Hull": "Hull City", "Coventry": "Coventry City",
          "Ipswich": "Ipswich Town", "West Brom": "West Bromwich Albion", "Wolves": "Wolverhampton", "Stoke": "Stoke City", "Birmingham": "Birmingham City", "Swansea": "Swansea City", "West Ham": "West Ham United", "Norwich": "Norwich City",
          "Bolton": "Bolton Wanderers", "Blackburn": "Blackburn Rovers", "Cardiff": "Cardiff City", "Charlton": "Charlton Athletic", "Lincoln": "Lincoln City", "Derby": "Derby County", "Preston": "Preston North End", "QPR": "Queens Park Rangers",
          "Bayern Munich": "Bayern Monachium", "Dortmund": "Borussia Dortmund", "Leverkusen": "Bayer Leverkusen", "Ein Frankfurt": "Eintracht Frankfurt", "FC Koln": "FC Köln", "M'gladbach": "Borussia M'gladbach", "Hamburg": "Hamburger SV",
@@ -188,6 +188,7 @@ def football(key: str, today: date) -> dict:
         day, ref, penalties = None, [], {}; print(f"::warning::{key}: Wikipedia niedostępna, kary punktowe niesprawdzone ({str(e)[:120]})")
     if not code:
         if not ref or not day: raise ValueError("brak tabeli w Wikipedii")
+        for r in ref: r["team"] = CLUBS.get(r["team"], r["team"])
         return base | dict(as_of=day.isoformat(), source="Wikipedia (CC BY-SA 4.0)", source_url="https://en.wikipedia.org/wiki/" + article.replace(" ", "_"), tables=[dict(title=None, rows=ref)])
     games = []
     for r in rows_of(ARCH / "Football" / folder / f"{y}_{y + 1}.csv"):
