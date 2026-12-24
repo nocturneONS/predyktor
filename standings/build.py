@@ -281,7 +281,7 @@ def nba(today: date) -> dict:
     for r in played: last[(NBA["E"] | NBA["W"]).get(names[r["teamId"]])] = r["gameDate"][:10]
     rows = with_moves(nba_rows(played, names), last, lambda d: nba_rows([r for r in played if r["gameDate"][:10] < d], names, False))
     full = NBA["E"] | NBA["W"]; score = lambda v: int(float(v))
-    form.attach(rows, form.team_games([(date.fromisoformat(r["gameDate"][:10]), full[names[r["teamId"]]], full[names[r["opponentTeamId"]]], score(r["teamScore"]), score(r["opponentScore"]), "") for r in played if float(r["home"])]))
+    form.attach(rows, form.team_games([(date.fromisoformat(r["gameDate"][:10]), full[names[r["teamId"]]], full[names[r["opponentTeamId"]]], score(r["teamScore"]), score(r["opponentScore"]), "po dogrywce" if float(r["numMinutes"] or 240) > 240 or float(r["otAllPoints"] or 0) > 0 else "") for r in played if float(r["home"])]))
     tables = [dict(title=CONF[c], rows=[{k: v for k, v in r.items() if k != "conf"} for r in rows if r["conf"] == c]) for c in CONF]
     return dict(id="nba", sport="nba", kind="nba", name="NBA", season=f"{y}/{str(y + 1)[2:]}", as_of=max(r["gameDate"] for r in games.values())[:10], source="Kaggle, Eoin A Moore (CC0)", source_url="https://www.kaggle.com/datasets/eoinamoore/historical-nba-data-and-player-box-scores", tables=tables)
 
