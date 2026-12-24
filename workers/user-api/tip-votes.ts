@@ -2,11 +2,10 @@
 // - jeden głos (up/down) na typ, zmiana i wycofanie do startu meczu (blokadę wymusza baza);
 // - ranking: trafione / oddane, bez progu wejścia, okres 30 dni albo cały czas;
 // - Users choice: co najmniej 5 kciuków w górę od osób z top 20 rankingu (30 dni);
-// - Trending (UI): więcej niż 10 kciuków w górę.
+// - Trending (24.12.2026): kciuki w górę minus kciuki w dół, od największej różnicy; wchodzą typy z różnicą powyżej 0.
 
 export const USERS_CHOICE_TOP = 20;
 export const USERS_CHOICE_MIN_UP = 5;
-export const TRENDING_MIN_UP = 10;
 
 export type Vote = "up" | "down";
 
@@ -41,7 +40,7 @@ export function tipVoteFields(row: VoteRow) {
     votes_down: down,
     my_vote: myVote,
     voting_open: row.voting_open === true,
-    trending: up > TRENDING_MIN_UP,
+    trending: up > down,
     users_choice: { active: topUp >= USERS_CHOICE_MIN_UP, top_voters_up: topUp, top: USERS_CHOICE_TOP, min_up: USERS_CHOICE_MIN_UP },
     // Zgodność z wersją klasyczną (dawne Like): like = kciuk w górę.
     like_count: up,

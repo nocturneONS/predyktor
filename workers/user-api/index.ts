@@ -962,7 +962,7 @@ export default {
           FROM app_private.published_tip_reactions WHERE tip_id=${tipId}::uuid
         `;
         const up = Number(counts[0]?.votes_up ?? 0), down = Number(counts[0]?.votes_down ?? 0);
-        // „Ktoś dał sowę”: tylko pseudonim i typ; kto wyłączył to w Ustawieniach, nie jest pokazywany.
+        // „Ktoś dał kciuk w górę”: tylko pseudonim i typ; kto wyłączył to w Ustawieniach, nie jest pokazywany.
         if (vote === "up" && profile.display_name) {
           const show = await sql`SELECT show_votes FROM app_private.user_settings WHERE auth_user_id=${user.id}::uuid`;
           if (show[0]?.show_votes !== false) await notifySite(env, { type: "vote", nick: profile.display_name, tip_id: tipId, key: user.id + ":" + tipId });

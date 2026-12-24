@@ -19,8 +19,9 @@ describe("tipVoteFields", () => {
       like_count: 11, liked_by_me: false });
     expect(f.users_choice.active).toBe(true);
   });
-  it("thresholds: trending needs more than 10 up, users choice needs 5 top voters", () => {
-    const f = tipVoteFields({ votes_up: 10, top_voters_up: 4 });
+  it("thresholds: trending needs more up than down, users choice needs 5 top voters", () => {
+    const f = tipVoteFields({ votes_up: 10, votes_down: 10, top_voters_up: 4 });
+    expect(tipVoteFields({ votes_up: 3, votes_down: 2 }).trending).toBe(true);
     expect(f.trending).toBe(false);
     expect(f.users_choice.active).toBe(false);
     expect(f.my_vote).toBeNull();
