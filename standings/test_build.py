@@ -1,0 +1,43 @@
+import unittest
+from datetime import date
+
+from standings.build import parse_valve, parse_wiki, streak, table
+
+D = date(2026, 9, 1)
+
+
+class Tables(unittest.TestCase):
+    def test_points_order_and_form(self):
+        t = table([(D, "A", "B", 2, 0), (D, "C", "D", 1, 1), (date(2026, 9, 8), "B", "C", 3, 0)])
+        self.assertEqual([(r["pos"], r["team"], r["pts"], r["form"]) for r in t], [(1, "B", 3, "lw"), (2, "A", 3, "w"), (3, "D", 1, "d"), (4, "C", 1, "dl")])
+
+    def test_head_to_head_only_after_both_matches(self):
+        one = [(D, "A", "B", 1, 0), (D, "A", "C", 0, 5), (D, "B", "C", 5, 0)]
+        self.assertEqual([r["team"] for r in table(one, "h2h")][0], "B")  # po jednym meczu decyduje różnica bramek
+        both = one + [(D, "B", "A", 0, 0), (D, "C", "A", 1, 0), (D, "C", "B", 0, 4), (D, "A", "E", 1, 0), (D, "A", "F", 1, 0), (D, "E", "B", 5, 0)]
+        t = {r["team"]: r for r in table(both, "h2h")}
+        self.assertEqual(t["A"]["pts"], 10); self.assertEqual(t["B"]["pts"], 7)
+
+    def test_deduction_moves_team_down(self):
+        t = table([(D, "A", "B", 2, 0), (D, "C", "D", 1, 1)], adjust={"A": -3})
+        self.assertEqual((t[-2]["team"], t[-2]["pts"], t[-2]["adj"]) if t[-1]["team"] == "B" else (t[-1]["team"], t[-1]["pts"], t[-1]["adj"]), ("A", 0, -3))
+
+
+class Sources(unittest.TestCase):
+    def test_wikipedia_table(self):
+        teams = "".join(f"|win_T{i}={9 - i}|draw_T{i}=1|loss_T{i}={i}|gf_T{i}=20|ga_T{i}=10\n|name_T{i}=[[Klub {i} (piłka)|Klub {i}]]<ref>x|y</ref>\n" for i in range(10))
+        day, rows = parse_wiki("tekst {{#invoke:Sports table|main|style=WDL\n|update=17 December 2026<!-- data --> |team_order=" + ", ".join(f"T{i}" for i in range(10)) + "\n" + teams + "|adjust_points_T0=-6\n|res_col_header=QR}} dalej")
+        self.assertEqual(day, date(2026, 12, 17)); self.assertEqual(len(rows), 10)
+        self.assertEqual((rows[0]["team"], rows[0]["pts"]), ("Klub 1", 25))
+        self.assertEqual(next(r for r in rows if r["team"] == "Klub 0")["adj"], -6)
+
+    def test_valve_table(self):
+        md = "| Standing | Points | Team Name | Roster | |\n| :- | -: | :- | :- | :- |\n| 1        |   1959 | MOUZ                 | PR, Spinx | [details](x.md) |\n"
+        self.assertEqual(parse_valve(md), [dict(pos=1, team="MOUZ", pts=1959, roster="PR, Spinx")])
+
+    def test_streak(self):
+        self.assertEqual((streak("wlll"), streak("w"), streak("")), ("l3", "w1", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
