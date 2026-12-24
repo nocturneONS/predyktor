@@ -26,6 +26,7 @@ import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
 import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
+import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
 import { refreshDropNews } from "../shared/drop-news";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
@@ -286,6 +287,9 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     catch (e) { console.error(JSON.stringify({ event: "football_drops_failed", message: e instanceof Error ? e.message : String(e) })); }
     try { console.log(JSON.stringify({ event: "us_drops", ...await refreshUsDrops(sql, this.env.PUBLIC_SNAPSHOTS) })); }
     catch (e) { console.error(JSON.stringify({ event: "us_drops_failed", message: e instanceof Error ? e.message : String(e) })); }
+    // Reguły spadków: propozycje do poczekalni w panelu (nic się samo nie publikuje).
+    try { console.log(JSON.stringify({ event: "drop_rules", ...await runDropRules(sql) })); }
+    catch (e) { console.error(JSON.stringify({ event: "drop_rules_failed", message: e instanceof Error ? e.message : String(e) })); }
     // Powiadomienia na stronie: spadki od poprzedniej partii i bieżące kursy typów.
     try { console.log(JSON.stringify({ event: "live_tip_odds", tips: await refreshLiveTipOdds(sql, this.env.PUBLIC_SNAPSHOTS) })); }
     catch (e) { console.error(JSON.stringify({ event: "live_tip_odds_failed", message: e instanceof Error ? e.message : String(e) })); }
@@ -626,6 +630,18 @@ export default {
         if (handled) { if (handled.status === 201) await notifySite(env, { type: "tips" }); return handled; }
       }
 
+      // Reguły spadków: poczekalnia w panelu (zatwierdź albo odrzuć).
+      if (isAdminRoute && isRuleRoute(url.pathname)) {
+        const handled = await handleRules(request, url, sql as any, {
+          json: (body, status = 200) => json(request, env, body, status),
+          error: (status, code, message) => errorResponse(request, env, status, code, message),
+          readJson: () => readJson(request),
+          bucket: env.PUBLIC_SNAPSHOTS,
+          userId: user.id,
+        });
+        if (handled) { if (handled.status === 201) await notifySite(env, { type: "tips" }); return handled; }
+      }
+
       // Silnik typów Market-First i ręczne dodawanie typów (panel admina).
       if (isAdminRoute && isPickAdminRoute(url.pathname)) {
         const handled = await handlePickAdmin(request, url, sql as any, {
@@ -820,6 +836,9 @@ export default {
             WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
               AND (${requestedType ?? null}::text IS NULL OR p.tip_type=${requestedType ?? null})
               AND (${entitlement.isPremium || ALL_TIPS_FREE} OR p.access_tier='free')
+              -- Typ z reguły jest na liście, dopóki spełnia warunki; po meczu i tak trafia rozliczony do Historii.
+              AND NOT (p.status='published' AND p.publication_snapshot->>'source'='drop_rules'
+                AND EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL))
           )
           SELECT p.id::text,p.event_id::text,p.match_id::text,
                  (SELECT u.display_name FROM app_private.user_profiles u WHERE u.auth_user_id=p.created_by) AS author,p.source_model_family,p.source_prediction_ref,
@@ -871,7 +890,8 @@ export default {
           return { ...rest, publication_snapshot: snapshot, analysis: analysisText ?? null,
             statistics_available: entitlement.canViewStatistics,
             market_odds: row.match_id ? live[row.id] ?? frozenOdds(snapshot, row.market_key, row.line_value)
-              : buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value),
+              : buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value)
+                ?? (Array.isArray(snapshot.books) && snapshot.books.length ? frozenOdds(snapshot, row.market_key, row.line_value) : null),
             ...tipVoteFields(row) };
         });
         return json(request, env, { tips, entitlements: {
