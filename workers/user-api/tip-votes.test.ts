@@ -36,7 +36,7 @@ describe("buildVoteRanking", () => {
       { auth_user_id: "a", display_name: "A", hits: 3, votes: 4, accuracy: "0.75" },
       { auth_user_id: "b", display_name: "B", hits: 1, votes: 1, accuracy: 1 },
     ], "b");
-    expect(r[0]).toEqual({ position: 1, display_name: "A", hits: 3, votes: 4, accuracy: 0.75, is_me: false });
+    expect(r[0]).toEqual({ position: 1, display_name: "A", hits: 3, votes: 4, accuracy: 0.75, is_me: false, avatar: null });
     expect(r[1].is_me).toBe(true);
     expect(JSON.stringify(r)).not.toContain("auth_user_id");
   });

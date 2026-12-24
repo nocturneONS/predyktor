@@ -1,3 +1,4 @@
+import { AVATAR_MAX_BYTES, AVATAR_PATH, avatarOf, removeAvatar, saveAvatar } from "./avatars";
 import { neon } from "@neondatabase/serverless";
 import { handleAiAdmin, isAiAdminRoute, type AiBinding } from "./ai-admin";
 import { handleSocial, isSocialRoute } from "./social";
@@ -62,6 +63,7 @@ interface Env {
 interface ChatAdminBinding {
   purgeUser(uid: string): Promise<{ ok: boolean; removed?: number }>;
   notify?(event: Record<string, unknown>): Promise<{ ok: boolean; sent?: number }>;
+  setAvatar?(uid: string, avatar: string | null): Promise<{ ok: boolean }>;
 }
 
 // RPC do predyktor-telegram-bot (entrypoint AlertsRpc).
@@ -325,7 +327,7 @@ async function tokenKey(token: string) {
 }
 
 export class ChatAuthRpc extends WorkerEntrypoint<Env> {
-  async profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; mod?: boolean; banned_until?: string | null; error?: string }> {
+  async profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; mod?: boolean; avatar?: string | null; banned_until?: string | null; error?: string }> {
     if (typeof token !== "string" || !/^[A-Za-z0-9._-]{20,4096}$/.test(token)) return { ok: false, error: "invalid_token" };
     try {
       const key = await tokenKey(token), now = Date.now();
@@ -345,18 +347,19 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
       // Jedno zapytanie zamiast pięciu: profil, plan, ban i rola Moderator.
       const sql = neon(this.env.NEON_DATABASE_URL!);
       const rows = await sql`
-        SELECT p.display_name, p.role, p.status, e.plan, e.valid_until, b.banned_until, (m.auth_user_id IS NOT NULL) AS mod
+        SELECT p.display_name, p.role, p.status, e.plan, e.valid_until, b.banned_until, (m.auth_user_id IS NOT NULL) AS mod, a.file AS avatar
         FROM app_private.user_profiles p
         LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
         LEFT JOIN app_private.chat_bans b ON b.auth_user_id = p.auth_user_id AND b.banned_until > now()
         LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
+        LEFT JOIN app_private.user_avatars a ON a.auth_user_id = p.auth_user_id
         WHERE p.auth_user_id = ${id}::uuid LIMIT 1`;
       const r = rows[0];
       if (!r) return { ok: false, error: "auth_failed" };
       if (r.status !== "active") return { ok: false, error: "account_unavailable" };
       const vip = resolveTipEntitlements({ role: r.role, plan: r.plan ?? null,
         validUntil: r.valid_until ? new Date(r.valid_until as string).toISOString() : null }).isPremium;
-      return { ok: true, id, nickname: r.display_name ?? null, role: r.role, vip, mod: Boolean(r.mod),
+      return { ok: true, id, nickname: r.display_name ?? null, role: r.role, vip, mod: Boolean(r.mod), avatar: r.avatar ?? null,
         banned_until: r.banned_until ? new Date(r.banned_until as string).toISOString() : null };
     } catch (error) {
       console.error("PREDYKTOR chat auth failed", error);
@@ -398,6 +401,29 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
     } catch (error) {
       console.error("PREDYKTOR chat ban failed", error);
       return { ok: false, error: "ban_failed" };
+    }
+  }
+
+  /** Usunięcie cudzego awatara z czatu: admin albo Moderator, na tych samych zasadach co ban. */
+  async removeAvatar(input: { targetId: string; adminId: string }): Promise<{ ok: boolean; error?: string }> {
+    const uuid = /^[0-9a-f-]{36}$/i;
+    if (!uuid.test(String(input?.targetId)) || !uuid.test(String(input?.adminId)) || !this.env.PUBLIC_SNAPSHOTS) return { ok: false, error: "invalid_user" };
+    try {
+      const sql = neon(this.env.NEON_DATABASE_URL!) as any;
+      const roles = await sql`SELECT p.auth_user_id::text AS id, p.role, (m.auth_user_id IS NOT NULL) AS mod
+        FROM app_private.user_profiles p LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
+        WHERE p.auth_user_id IN (${input.targetId}::uuid, ${input.adminId}::uuid)`;
+      const actor = roles.find((r: any) => r.id === input.adminId), target = roles.find((r: any) => r.id === input.targetId), admin = actor?.role === "admin";
+      if (!admin && !actor?.mod) return { ok: false, error: "admin_only" };
+      if (!target) return { ok: false, error: "invalid_user" };
+      if (!admin && (target.role === "admin" || target.mod)) return { ok: false, error: "admin_only" };
+      // Czat rozsyła zmianę sam (stąd wywołanie), dlatego bez powiadomienia zwrotnego.
+      await removeAvatar(sql, this.env.PUBLIC_SNAPSHOTS as any, undefined, input.targetId);
+      console.log(JSON.stringify({ event: "avatar_removed_by_moderation", target: input.targetId, actor: input.adminId }));
+      return { ok: true };
+    } catch (error) {
+      console.error("PREDYKTOR avatar removal failed", error);
+      return { ok: false, error: "avatar_failed" };
     }
   }
 
@@ -462,7 +488,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -514,6 +540,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return new Response(obj.body, { headers: { "content-type": "image/webp", "cache-control": "public, max-age=31536000, immutable", "access-control-allow-origin": "*" } });
     }
 
+    // Awatar: losowa nazwa pliku, znana tylko tam, gdzie widać pseudonim (czat, ranking).
+    const avatarFile = request.method === "GET" ? AVATAR_PATH.exec(url.pathname)?.[1] : null;
+    if (avatarFile) {
+      const obj = await env.PUBLIC_SNAPSHOTS?.get("avatars/" + avatarFile);
+      if (!obj) return new Response("not found", { status: 404, headers: { "cache-control": "no-store" } });
+      return new Response(obj.body, { headers: { "content-type": avatarFile.endsWith(".webp") ? "image/webp" : "image/jpeg", "x-content-type-options": "nosniff", "cache-control": "public, max-age=604800, immutable", "access-control-allow-origin": "*" } });
+    }
+
     // Informacje prasowe: publiczna lista opublikowanych wpisów (streszczenie admina + link do źródła).
     if (url.pathname === "/news" && request.method === "GET") {
       if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
@@ -543,12 +577,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!me) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
       const rankingSql = neon(env.NEON_DATABASE_URL!);
       const rows = await rankingSql`
-        SELECT auth_user_id::text, display_name, hits, votes, accuracy
-        FROM app_private.tip_vote_ranking(${period === "all" ? null : 30}::int, 100)
+        SELECT r.auth_user_id::text, r.display_name, r.hits, r.votes, r.accuracy, a.file AS avatar
+        FROM app_private.tip_vote_ranking(${period === "all" ? null : 30}::int, 100) WITH ORDINALITY r
+        LEFT JOIN app_private.user_avatars a ON a.auth_user_id = r.auth_user_id ORDER BY r.ordinality
       `;
       // Użytkownik miesiąca: prowadzący w tym miesiącu (do 3 osób) i zwycięzcy poprzednich. Błąd tej części nie zabiera rankingu.
       const months = await rankingSql`
-        SELECT month::text, auth_user_id::text, display_name, hits, votes, accuracy FROM app_private.tip_vote_months(12)
+        SELECT r.month::text, r.auth_user_id::text, r.display_name, r.hits, r.votes, r.accuracy, a.file AS avatar
+        FROM app_private.tip_vote_months(12) WITH ORDINALITY r
+        LEFT JOIN app_private.user_avatars a ON a.auth_user_id = r.auth_user_id ORDER BY r.ordinality
       `.then((r) => buildVoteMonths(r as any[], me, new Date()), () => null);
       const response = json(request, env, { period, ranking: buildVoteRanking(rows as any[], me), months });
       response.headers.set("cache-control", "private, no-store");
@@ -2985,7 +3022,18 @@ async function handle(request: Request, env: Env): Promise<Response> {
           validUntil: entRows[0]?.valid_until ? new Date(entRows[0].valid_until as string).toISOString() : null }).plan;
         // plan "premium" = VIP (nazwa w interfejsie od 21.12.2026).
         const chatMod = await sql`SELECT 1 FROM app_private.chat_moderators WHERE auth_user_id = ${user.id}::uuid`;
-        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", chat_mod: chatMod.length > 0 }, settings: settings[0] ?? null });
+        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", chat_mod: chatMod.length > 0, avatar: await avatarOf(sql as any, user.id) }, settings: settings[0] ?? null });
+      }
+
+      // Awatar: PUT z plikiem zapisuje (i zastępuje poprzedni), DELETE usuwa.
+      if (url.pathname === "/me/avatar") {
+        if (!env.PUBLIC_SNAPSHOTS) return errorResponse(request, env, 503, "avatars_not_configured", "Avatars are unavailable");
+        if (request.method === "DELETE") { await removeAvatar(sql as any, env.PUBLIC_SNAPSHOTS as any, env.CHAT_ADMIN, user.id); return json(request, env, { avatar: null }); }
+        if (request.method !== "PUT") return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
+        if (Number(request.headers.get("content-length") ?? 0) > AVATAR_MAX_BYTES) return errorResponse(request, env, 413, "invalid_image", "Avatar is too large");
+        const r = await saveAvatar(sql as any, env.PUBLIC_SNAPSHOTS as any, env.CHAT_ADMIN, user.id, new Uint8Array(await request.arrayBuffer()));
+        if (r.error) return errorResponse(request, env, r.error === "too_fast" ? 429 : 400, r.error, r.error === "too_fast" ? "Wait a moment before changing the avatar again" : "Avatar must be a square WebP or JPEG up to 150×150 px");
+        return json(request, env, { avatar: r.avatar });
       }
 
       // 22.12.2026: usunięcie konta (RODO art. 17). Potwierdzenie: pseudonim (albo e-mail, gdy pseudonimu brak).
@@ -2996,9 +3044,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const expected = String(profile.display_name || profile.email || "").trim().toLowerCase();
         const given = typeof body?.confirm === "string" ? body.confirm.trim().toLowerCase() : "";
         if (!expected || given !== expected) return errorResponse(request, env, 400, "confirm_mismatch", "Type your nickname to confirm");
+        const avatar = await avatarOf(sql as any, user.id).catch(() => null);
         const rows = await sql`SELECT deleted, reason FROM app_private.delete_own_account(${user.id}::uuid)` as { deleted: boolean; reason: string }[];
         if (!rows[0]?.deleted) return errorResponse(request, env, 403, rows[0]?.reason || "delete_refused", "This account cannot be deleted here");
         for (const [key, value] of chatTokenCache) if (value.id === user.id) chatTokenCache.delete(key);
+        if (avatar) try { await env.PUBLIC_SNAPSHOTS?.delete("avatars/" + avatar); } catch (error) { console.warn("account_delete_avatar_failed", String(error)); }
         try { await env.ALERTS?.forgetUser?.(user.id); } catch (error) { console.warn("account_delete_alerts_failed", String(error)); }
         try { await env.CHAT_ADMIN?.purgeUser(user.id); } catch (error) { console.warn("account_delete_chat_failed", String(error)); }
         const auth = await fetch(new URL("/rest/v1/rpc/delete_own_account", env.SUPABASE_URL), {

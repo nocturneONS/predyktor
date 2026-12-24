@@ -11,8 +11,8 @@ export const MAX_MESSAGES = 20;
 export const MIN_INTERVAL_MS = 3_000;      // jedna wiadomość na 3 s na osobę
 export const DUPLICATE_WINDOW_MS = 60_000; // ta sama treść tej samej osoby: nie częściej niż co minutę
 
-export interface ChatUser { uid: string; nick: string | null; role: string; vip: boolean; mod?: boolean }
-export interface ChatMessage { id: number; ts: number; nick: string; badge: "admin" | "mod" | "vip" | null; text: string }
+export interface ChatUser { uid: string; nick: string | null; role: string; vip: boolean; mod?: boolean; avatar?: string | null }
+export interface ChatMessage { id: number; ts: number; nick: string; badge: "admin" | "mod" | "vip" | null; text: string; avatar?: string | null }
 
 export function isChannel(v: unknown): v is Channel {
   return typeof v === "string" && (CHANNELS as readonly string[]).includes(v);

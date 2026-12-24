@@ -29,4 +29,14 @@ describe("dostęp bez logowania (24.12.2026)", () => {
     expect(guest.sent.map((m) => m.type)).toEqual(["drops"]); expect(member.sent.map((m) => m.type)).toEqual(["vote", "tips", "drops"]);
     await feed.webSocketMessage(guest as any, JSON.stringify({ type: "auth", token: "zly" })); expect(guest.closed).toBe(4001);
   });
+  it("awatar: zmiana trafia do otwartych połączeń, cudzy usuwa tylko moderacja", async () => {
+    const room = new ChatRoom({ ...ctx(), storage: { sql: { exec: (q: string) => ({ toArray: () => q.startsWith("SELECT nick") ? [{ nick: "Ala" }] : q.startsWith("SELECT uid") ? [{ uid: "u2" }] : [], one: () => ({ id: 2 }), rowsWritten: 1 }) } } } as any, { ...env,
+      AUTH: { removeAvatar: vi.fn(async () => ({ ok: true })) }, ROOMS: { idFromName: (c: string) => c, get: () => ({ fetch: async () => new Response("ok") }) } } as any), [user, admin] = sockets as [Socket, Socket];
+    user.serializeAttachment({ channel: "general", user: { uid: "u1", nick: "Ala", role: "user", vip: false } }); admin.serializeAttachment({ channel: "general", user: { uid: "a", nick: "Szef", role: "admin", vip: true } });
+    await room.fetch(new Request("https://chat.internal/internal/avatar", { method: "POST", body: JSON.stringify({ uid: "u1", avatar: "x.webp" }) }));
+    expect(admin.sent.at(-1)).toEqual({ type: "avatar", nick: "Ala", avatar: "x.webp" });
+    await room.webSocketMessage(user as any, JSON.stringify({ type: "msg", text: "dzien dobry" })); expect(admin.sent.at(-1).message.avatar).toBe("x.webp");
+    await room.webSocketMessage(user as any, JSON.stringify({ type: "avatar_remove", id: 1 })); expect(user.sent.at(-1)).toEqual({ type: "error", error: "admin_only" });
+    await room.webSocketMessage(admin as any, JSON.stringify({ type: "avatar_remove", id: 1 })); expect(user.sent.at(-1)).toEqual({ type: "avatar", nick: "Ala", avatar: null });
+  });
 });
