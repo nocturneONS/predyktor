@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from standings.colors import COLORS
+from standings import form
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCH = ROOT / "archiwum"
@@ -225,7 +226,9 @@ def football(key: str, today: date) -> dict:
     with_moves(rows, {t: max(g[0] for g in games if t in g[1:3]) for t in {r["team"] for r in rows}}, lambda d: table([g for g in games if g[0] < d], order, adjust))
     agree = f", {sum(any(line(r) == line(w) for r in rows) for w in ref)}/{len(rows)} drużyn jak w Wikipedii z {day}" if ref else ""
     print(f"{key}: {len(games)} meczów do {max(g[0] for g in games)}{agree}, kary: {adjust or 'brak'}")
-    for r in rows: r["team"] = CLUBS.get(r["team"], r["team"])
+    club = lambda n: CLUBS.get(n, n)
+    for r in rows: r["team"] = club(r["team"])
+    form.attach(rows, form.team_games([(d, club(h), club(a), x, z, "") for d, h, a, x, z in sorted(games, key=lambda g: g[0])], today))
     return base | dict(as_of=max(g[0] for g in games).isoformat(), source="football-data.co.uk", source_url="https://www.football-data.co.uk/", tables=[dict(title=None, rows=rows)])
 
 
@@ -277,6 +280,8 @@ def nba(today: date) -> dict:
     played = sorted(games.values(), key=lambda r: r["gameDate"]); last = {}
     for r in played: last[(NBA["E"] | NBA["W"]).get(names[r["teamId"]])] = r["gameDate"][:10]
     rows = with_moves(nba_rows(played, names), last, lambda d: nba_rows([r for r in played if r["gameDate"][:10] < d], names, False))
+    full = NBA["E"] | NBA["W"]; score = lambda v: int(float(v))
+    form.attach(rows, form.team_games([(date.fromisoformat(r["gameDate"][:10]), full[names[r["teamId"]]], full[names[r["opponentTeamId"]]], score(r["teamScore"]), score(r["opponentScore"]), "") for r in played if float(r["home"])], today))
     tables = [dict(title=CONF[c], rows=[{k: v for k, v in r.items() if k != "conf"} for r in rows if r["conf"] == c]) for c in CONF]
     return dict(id="nba", sport="nba", kind="nba", name="NBA", season=f"{y}/{str(y + 1)[2:]}", as_of=max(r["gameDate"] for r in games.values())[:10], source="Kaggle, Eoin A Moore (CC0)", source_url="https://www.kaggle.com/datasets/eoinamoore/historical-nba-data-and-player-box-scores", tables=tables)
 
@@ -317,16 +322,27 @@ def nhl(today: date) -> dict:
     if unknown: raw = [r for r in raw if r["gameDate"] < min(unknown)]; print(f"nhl: nieznany zwycięzca karnych z {min(unknown)}, tabela do dnia wcześniej")
     last = {known[r["team"]]: r["gameDate"] for r in raw}
     rows = with_moves(nhl_rows(raw, shootout), last, lambda d: nhl_rows([r for r in raw if r["gameDate"] < d], shootout, False))
+    games = []
+    for r in raw:
+        if r["home_or_away"] != "HOME": continue
+        x, z, note = int(float(r["goalsFor"])), int(float(r["goalsAgainst"])), "po dogrywce" if float(r["iceTime"]) > 3600.5 else ""
+        if x == z:
+            note = "po karnych"
+            if shootout[r["gameDate"], frozenset((r["team"], r["opposingTeam"]))] == r["team"]: x += 1
+            else: z += 1
+        games.append((datetime.strptime(r["gameDate"], "%Y%m%d").date(), known[r["team"]], known[r["opposingTeam"]], x, z, note))
+    form.attach(rows, form.team_games(games, today))
     tables = [dict(title=CONF[c], rows=[{k: v for k, v in r.items() if k != "conf"} for r in rows if r["conf"] == c]) for c in CONF]
     d = raw[-1]["gameDate"]
     return dict(id="nhl", sport="nhl", kind="nhl", name="NHL", season=f"{y}/{str(y + 1)[2:]}", as_of=f"{d[:4]}-{d[4:6]}-{d[6:]}", source="MoneyPuck, minmaxxxer (CC BY 4.0)", source_url="https://moneypuck.com/", tables=tables)
 
 
 # ---------- tenis i CS2 ----------
-def tennis(tour: str) -> dict:
+def tennis(tour: str, today: date) -> dict:
     d = json.loads((ROOT / "data/rankings" / tour.lower() / "latest.json").read_text(encoding="utf-8"))
     rows = [dict(pos=p["rank"], prev=p.get("previous_ranking"), name=p["name"], cc=p.get("country_code"), pts=p["points"]) for p in d["players"][:500]]
     if len(rows) < 100 or [r["pos"] for r in rows[:50]] != sorted(r["pos"] for r in rows[:50]): raise ValueError("niepełny ranking")
+    form.attach(rows, form.tennis_games(tour, ROOT, [p["name"] for p in d["players"]], today), "name"); print(f"{tour.lower()}: forma dla {sum('m' in r for r in rows)}/{len(rows)} zawodników")
     return dict(id=tour.lower(), sport="tennis", kind="tennis", name=f"Ranking {tour}", season=None, as_of=d["ranking_date"], source=f"{tour}, oficjalny ranking", source_url=d["source_url"], tables=[dict(title=None, rows=rows)])
 
 
@@ -426,12 +442,17 @@ def cs2(today: date) -> dict:
     try: cs2_countries(rows)
     except Exception as e: print(f"::warning::cs2: kraje zespołów niepobrane ({type(e).__name__}: {str(e)[:120]})")
     rows = [{k: v for k, v in r.items() if k not in ("page", "players", "region")} for r in rows]
+    try:
+        import os
+        teams = [r["team"] for r in rows]; form.attach(rows, form.cs2_games(teams, form.cs2_matches(teams, os.environ["NEON_DATABASE_URL"]), today))
+        print(f"cs2: forma dla {sum('m' in r for r in rows)}/{len(rows)}, bez formy: {', '.join(r['team'] for r in rows if 'm' not in r) or 'nikt'}")
+    except Exception as e: print(f"::warning::cs2: bez formy ({type(e).__name__})")   # bez treści błędu: logi są publiczne
     return dict(id="cs2", sport="cs2", kind="cs2", name="Ranking CS2, top 100", season=None, tables=[dict(title=None, rows=rows)], **best)
 
 
 def main(out: str) -> None:
     today, folder = datetime.now(timezone.utc).date(), Path(out); folder.mkdir(parents=True, exist_ok=True)
-    jobs = [("atp", lambda: tennis("ATP")), ("wta", lambda: tennis("WTA")), *((k, lambda k=k: football(k, today)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("nhl", lambda: nhl(today)), ("cs2", lambda: cs2(today))]
+    jobs = [("atp", lambda: tennis("ATP", today)), ("wta", lambda: tennis("WTA", today)), *((k, lambda k=k: football(k, today)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("nhl", lambda: nhl(today)), ("cs2", lambda: cs2(today))]
     failed = []
     for key, job in jobs:
         try:

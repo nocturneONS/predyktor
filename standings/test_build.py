@@ -1,6 +1,7 @@
 import unittest
-from datetime import date
+from datetime import date, datetime
 
+from standings import form
 from standings.build import deductions, parse_liquipedia, parse_valve, parse_wiki, paint, same_club, streak, table, team_country, with_moves
 
 D = date(2026, 9, 1)
@@ -27,6 +28,23 @@ class Tables(unittest.TestCase):
         g = [(date(2026, 9, 1), "A", "B", 1, 0), (date(2026, 9, 1), "C", "D", 3, 0), (date(2026, 9, 8), "A", "D", 4, 0), (date(2026, 9, 9), "B", "C", 9, 0)]
         rows = with_moves(table(g), {"A": date(2026, 9, 8), "D": date(2026, 9, 8), "B": date(2026, 9, 9), "C": date(2026, 9, 9)}, lambda d: table([x for x in g if x[0] < d]))
         self.assertEqual({r["team"]: (r["prev"], r["pos"]) for r in rows}, {"A": (2, 1), "B": (3, 2), "C": (2, 3), "D": (4, 4)})
+
+
+class Form(unittest.TestCase):
+    def test_team_games_show_score_and_opponent(self):
+        rows = [dict(team="A"), dict(team="B"), dict(team="C")]
+        form.attach(rows, form.team_games([(date(2026, 12, 1), "A", "B", 3, 2, "po karnych"), (date(2026, 12, 8), "B", "A", 1, 1, "")], date(2026, 12, 24)))
+        self.assertEqual(rows[0], dict(team="A", form="wd", m=["A 3:2 B po karnych, 1.12", "B 1:1 A, 8.12"])); self.assertEqual(rows[1]["form"], "od"); self.assertNotIn("m", rows[2])
+
+    def test_tennis_names_and_scores(self):
+        who = form.resolver(["Federico Agustin Gomez", "Oriol Roca Batalla", "Iga Świątek", "Ana Silva", "Alba Silva"])
+        self.assertEqual([who("Gomez Federico Agustin"), who("O.Roca Batalla"), who("Iga Swiatek"), who("A.Silva"), who("Federico Lopez")], ["Federico Agustin Gomez", "Oriol Roca Batalla", "Iga Świątek", None, None])
+        self.assertEqual([form.score("7-6(5) 6-4", False), form.score("7-6(5) 3-2 RET", True)], ["7:6(5) 6:4", "6:7(5) 2:3 (krecz)"])
+
+    def test_cs2_uses_names_from_the_ranking(self):
+        at = datetime(2026, 12, 13, 18)
+        self.assertEqual(form.cs2_games(["FaZe Clan", "MOUZ"], [("FaZe", "MOUZ", 1, 2, at), ("NIP ", "FaZe", 0, 2, at)], date(2026, 12, 24)),
+                         [("FaZe Clan", "l", "vs. MOUZ 1:2, 13.12"), ("MOUZ", "w", "vs. FaZe Clan 2:1, 13.12"), ("FaZe Clan", "w", "vs. NIP 2:0, 13.12")])
 
 
 class Sources(unittest.TestCase):
