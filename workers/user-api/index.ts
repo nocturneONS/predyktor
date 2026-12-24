@@ -18,7 +18,7 @@ import { buildStatus, readLocalDatabase } from "./system-status";
 import { readDifferences, refreshDifferences } from "../shared/value-differences";
 import { readFootballDrops, refreshFootballDrops } from "../shared/football-drops";
 import { readUsDrops, refreshUsDrops } from "../shared/us-drops";
-import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
+import { USERS_CHOICE_TOP, buildVoteMonths, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
@@ -498,7 +498,11 @@ export default {
         SELECT auth_user_id::text, display_name, hits, votes, accuracy
         FROM app_private.tip_vote_ranking(${period === "all" ? null : 30}::int, 100)
       `;
-      const response = json(request, env, { period, ranking: buildVoteRanking(rows as any[], me) });
+      // Użytkownik miesiąca: prowadzący w tym miesiącu (do 3 osób) i zwycięzcy poprzednich. Błąd tej części nie zabiera rankingu.
+      const months = await rankingSql`
+        SELECT month::text, auth_user_id::text, display_name, hits, votes, accuracy FROM app_private.tip_vote_months(12)
+      `.then((r) => buildVoteMonths(r as any[], me, new Date()), () => null);
+      const response = json(request, env, { period, ranking: buildVoteRanking(rows as any[], me), months });
       response.headers.set("cache-control", "private, no-store");
       return response;
     }
@@ -2945,7 +2949,7 @@ export default {
         const mine = await sql`SELECT p.display_name AS nick FROM app_private.referrals r JOIN app_private.user_profiles p ON p.auth_user_id = r.referrer_id WHERE r.referred_id = ${user.id}::uuid`;
         const response = json(request, env, {
           code: profile.display_name ?? null,
-          link: profile.display_name ? "https://owltips.app/home/?ref=" + encodeURIComponent(String(profile.display_name)) : null,
+          link: profile.display_name ? "https://owltips.app/?ref=" + encodeURIComponent(String(profile.display_name)) : null,
           registered: rows.length, rewarded: rows.filter((r) => r.status === "rewarded").length,
           // Bez statusu zakupu przy nicku — polecający nie widzi, kto kupił VIP (tylko łączną liczbę nagród).
           items: rows.filter((r) => r.status !== "revoked").map((r) => ({ nick: r.nick ?? "—", created_at: r.created_at })),
