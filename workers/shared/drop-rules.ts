@@ -1,7 +1,7 @@
 // Reguły spadków Wojtka (24.12.2026, decyzja właściciela). Wynik reguły to PROPOZYCJA do poczekalni w panelu admina: nic nie publikuje się samo.
 // Żelazna zasada: spadek musi być potwierdzony u co najmniej 3 bukmacherów. Kurs otwarcia = pierwszy zapisany u danego bukmachera.
 // Remis nigdy nie jest typem; w regule na underdoga w piłce jest tylko warunkiem.
-import type { Book, Market, Offer, Selection } from "../user-api/sport-tips";
+import type { Book, Market, Offer, Selection, TotalMove } from "../user-api/sport-tips";
 
 export const MIN_BOOKS = 3;
 export type RuleSport = Offer["sport"] | "tennis";
@@ -37,6 +37,25 @@ const pick = (m: Market | undefined, side: string) => m?.selections.find((s) => 
 function mainLine(list: Market[]): Market | undefined {
   const gap = (m: Market) => { const [a, b] = m.selections; return a?.best && b?.best ? Math.abs(1 / a.best.odds - 1 / b.best.odds) : 9; };
   return [...list].sort((a, b) => Math.max(0, ...b.selections.map((s) => s.books.length)) - Math.max(0, ...a.selections.map((s) => s.books.length)) || gap(a) - gap(b))[0];
+}
+
+/** Profil drużyny: ofensywny, gdy w jej meczach pada więcej punktów niż średnio w lidze (atak mocniejszy od obrony), inaczej defensywny. */
+export function profile(t: TeamForm, form: NbaForm): "ofensywny" | "defensywny" {
+  const all = [...form.teams.values()], league = all.reduce((s, x) => s + x.for + x.against, 0) / all.length;
+  return t.for + t.against > league ? "ofensywny" : "defensywny";
+}
+/** Dwie ofensywne = over, dwie defensywne = under, mieszane = strona, na którą spada kurs sumy u min. 3 bukmacherów (linia w górę to spadek kursu na over). */
+export function totalDirection(h: TeamForm, a: TeamForm, form: NbaForm, moves: TotalMove[] = []): { side: "over" | "under"; why: string } | null {
+  const x = profile(h, form), y = profile(a, form);
+  if (x === y) return x === "ofensywny" ? { side: "over", why: "Obie drużyny ofensywne" } : { side: "under", why: "Obie drużyny defensywne" };
+  let over = 0, under = 0;
+  for (const m of moves) {
+    const o = dropOf({ open: m.over[0], current: m.over[1] }), u = dropOf({ open: m.under[0], current: m.under[1] });
+    const d = m.line !== m.open_line ? m.line - m.open_line : Math.max(o, u) > E ? o - u : 0;
+    if (d > E) over++; else if (d < -E) under++;
+  }
+  const side = over > under ? "over" : "under", n = Math.max(over, under);
+  return over === under || n < MIN_BOOKS ? null : { side, why: `Gospodarze: profil ${x}, goście: ${y}; kurs sumy spada na ${side} u ${n} bukmacherów` };
 }
 
 export function evaluateOffer(o: RuleOffer, form?: NbaForm): Proposal[] {
@@ -94,11 +113,11 @@ export function evaluateOffer(o: RuleOffer, form?: NbaForm): Proposal[] {
         add("NBA 2", "Otwarcie powyżej 3,00 i spadek min. 5%: 1. kwarta dla underdoga", hcp?.best ? "NBA_Q1_HANDICAP" : "NBA_Q1_WINNER", hcp?.best ? hcp : pick(market(o, "NBA_Q1_WINNER")[0], side), sig(five));
       }
       const h = form?.teams.get(o.home_key), a = form?.teams.get(o.away_key);
-      if (eight && h && a && h.games >= 10 && a.games >= 10) {
-        // Oczekiwana suma: atak jednej drużyny z obroną drugiej, po równo.
-        const total = (h.for + a.against) / 2 + (a.for + h.against) / 2, m = mainLine(market(o, "NBA_WINNER_TOTAL"));
-        const over = m?.line != null && Math.abs(total - m.line) >= TOTAL_MARGIN ? (total > m.line ? "over" : "under") : null;
-        if (m && over) add("NBA 4", "Spadek min. 8% i średnie punktów obu drużyn: zwycięzca + " + over, "NBA_WINNER_TOTAL", pick(m, side + "_" + over), sig(eight), `Średnie obu drużyn dają ${num(round(total, 1))} punktu, linia ${num(m.line!)}`);
+      if (eight && form && h && a && h.games >= 10 && a.games >= 10) {
+        // Oczekiwana suma: atak jednej drużyny z obroną drugiej, po równo. Kierunek z profilu drużyn musi zgadzać się ze średnimi.
+        const total = (h.for + a.against) / 2 + (a.for + h.against) / 2, m = mainLine(market(o, "NBA_WINNER_TOTAL")), way = totalDirection(h, a, form, o.total_moves);
+        if (m?.line != null && way && (way.side === "over" ? total - m.line : m.line - total) >= TOTAL_MARGIN - E)
+          add("NBA 4", "Spadek min. 8%, profil i średnie punktów obu drużyn: zwycięzca + " + way.side, "NBA_WINNER_TOTAL", pick(m, side + "_" + way.side), sig(eight), `${way.why}. Średnie obu drużyn dają ${num(round(total, 1))} punktu, linia ${num(m.line)}`);
       }
     }
   }
