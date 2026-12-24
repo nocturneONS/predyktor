@@ -6,6 +6,7 @@ import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { guestEvents, guestItems } from "../shared/guest-preview";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
@@ -191,9 +192,9 @@ function validTimeZone(value: unknown): boolean {
 // 22.12.2026 (08:30): Value Bets tylko dla zalogowanych (Free i VIP widzą całą listę).
 // 23.12.2026, 21:11 (decyzja właściciela): na razie bez limitu typów, wszystkie są darmowe.
 const ALL_TIPS_FREE = true;
-// 24.12.2026 (decyzja właściciela): gość widzi Dropping odds i Value Bets. Typy (także ze strategii i historia), Społeczność i czat
+// 24.12.2026 (decyzja właściciela): gość widzi 3 pierwsze kafelki Dropping odds i Value Bets (guest-preview.ts). Typy (także ze strategii i historia), Społeczność i czat
 // wymagają konta — odmawia serwer, więc podmiana kodu strony niczego nie odsłania.
-const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/market-moves", "/value"]);
+const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/value"]);
 const GUEST_USER = { id: "00000000-0000-0000-0000-000000000000" } as AuthUser;
 const GUEST_PROFILE = { role: "user", status: "active" } as unknown as UserProfile;
 
@@ -645,9 +646,10 @@ export default {
         const top = (e: { drops: Array<Record<string, any>> }) => Number(e.drops[0]?.best_drop?.drop_pct ?? 0);
         const all = [...snapshot.events.map((e) => ({ ...e, sport: "tennis" })), ...football, ...us].sort((a, b) => top(b) - top(a));
         const limit = entitlement.dailyLimits.dropping_odds;
-        const events = limitDroppingOdds(all, limit);
+        const preview = guest ? guestEvents(all as Record<string, any>[], "drops", (d) => Number(d.best_drop?.drop_pct ?? 0)) : null;
+        const events = preview ? preview.events : limitDroppingOdds(all, limit);
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
-          total_count: all.length, count: events.length, events });
+          ...(preview ? { locked: preview.locked } : {}), total_count: all.length, count: events.length, events });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
@@ -740,10 +742,12 @@ export default {
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
         const differences = await readDifferences(env.PUBLIC_SNAPSHOTS);
         const limit = entitlement.dailyLimits.value;
-        const events = limitMarketValue(snapshot.events, limit);
+        // Domyślny filtr strony to „tylko spóźniony bukmacher”, dlatego te sygnały idą pierwsze.
+        const preview = guest ? { market: guestEvents(snapshot.events as unknown as Record<string, any>[], "signals", (v) => Number(v.ev_pct ?? 0) + (v.signal_type === "stale_bookmaker" ? 1000 : 0)), model: guestItems(differences.items) } : null;
+        const events = preview ? preview.market.events : limitMarketValue(snapshot.events, limit);
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
-          market: { total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
-          differences: { ...differences, total_count: differences.items.length, items: limitMarketValue(differences.items, limit) } });
+          market: { ...(preview ? { locked: preview.market.locked } : {}), total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
+          differences: { ...differences, ...(preview ? { locked: preview.model.locked } : {}), total_count: differences.items.length, items: preview ? preview.model.items : limitMarketValue(differences.items, limit) } });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
