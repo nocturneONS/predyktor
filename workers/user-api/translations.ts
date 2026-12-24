@@ -45,7 +45,10 @@ export async function refreshTranslations(ai: TranslateBinding | undefined, news
     work.push(["post", posts], ["news", ((await news.published(40, null))?.items ?? []).filter((i: any) => i.kind !== "post" && i.summary).map((i: any) => ({ ref: String(i.id), fields: clean({ summary: i.summary }) }))]);
   }
   if (sql) work.push(["tip", (await sql`SELECT id::text, analysis_text FROM public.published_tips WHERE status = 'published' AND analysis_text IS NOT NULL ORDER BY published_at DESC LIMIT 40`).map((r) => ({ ref: String(r.id), fields: clean({ analysis: r.analysis_text }) }))]);
-  for (const lang of Object.keys(LANGUAGES)) for (const [kind, items] of work) if (items.length) out[lang + ":" + kind] = await ai.translateMissing(kind, items, lang);
+  // Języki równolegle: po kliknięciu „Opublikuj” serwer ma ok. 30 s na dokończenie pracy w tle.
+  await Promise.all(Object.keys(LANGUAGES).map(async (lang) => {
+    for (const [kind, items] of work) if (items.length) out[lang + ":" + kind] = await ai.translateMissing!(kind, items, lang).catch((e: unknown) => ({ error: String((e as Error)?.message ?? e).slice(0, 120) }));
+  }));
   return out;
 }
 /** Zmiana w panelu, po której mogło przybyć coś do przetłumaczenia. */
