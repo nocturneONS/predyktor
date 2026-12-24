@@ -4,7 +4,8 @@ import { CHANNELS, MAX_MESSAGES, badgeFor, canModerate, parseBanHours, canJoin, 
 // Czat live Owltips (Etap 14). Jeden Durable Object na kanał; WebSocket z hibernacją.
 // Sesję sprawdza User API (ChatAuthRpc) — czat nie zna e-maili ani haseł.
 interface AuthRpc {
-  profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; mod?: boolean; banned_until?: string | null; error?: string }>;
+  profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; mod?: boolean; avatar?: string | null; banned_until?: string | null; error?: string }>;
+  removeAvatar(input: { targetId: string; adminId: string }): Promise<{ ok: boolean; error?: string }>;
   setModerator(input: { targetId: string; adminId: string; on: boolean }): Promise<{ ok: boolean; mod?: boolean; badge?: ChatMessage["badge"]; error?: string }>;
   ban(input: { targetId: string; adminId: string; hours: number; channel?: string; text?: string }): Promise<{ ok: boolean; banned_until?: string; error?: string }>;
 }
@@ -20,6 +21,12 @@ interface Attachment { channel: Channel; user?: ChatUser; bannedUntil?: number }
 
 const send = (ws: WebSocket, data: unknown) => { try { ws.send(JSON.stringify(data)); } catch { /* zamknięty */ } };
 
+/** Zmiana awatara na wszystkich kanałach (poza tym, który już ją zastosował). */
+async function relayAvatar(env: Env, uid: string, avatar: string | null, skip?: Channel) {
+  await Promise.all(CHANNELS.filter((c) => c !== skip).map((c) => env.ROOMS.get(env.ROOMS.idFromName(c)).fetch("https://chat.internal/internal/avatar", { method: "POST", body: JSON.stringify({ uid, avatar }) })
+    .catch((error: unknown) => console.error("PREDYKTOR chat avatar relay failed", c, error))));
+}
+
 export class ChatRoom extends DurableObject<Env> {
   private last = new Map<string, { ts: number; text: string }>();
 
@@ -28,6 +35,8 @@ export class ChatRoom extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS messages(
       id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, uid TEXT NOT NULL,
       nick TEXT NOT NULL, badge TEXT, text TEXT NOT NULL)`);
+    // 25.12.2026: awatar autora; pokoje założone wcześniej dostają kolumnę przy pierwszym uruchomieniu.
+    try { ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN avatar TEXT"); } catch { /* kolumna już jest */ }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -47,6 +56,11 @@ export class ChatRoom extends DurableObject<Env> {
       this.applyRole(uid, mod, badge, nick);
       return new Response("ok");
     }
+    if (url.pathname === "/internal/avatar" && request.method === "POST") {
+      const { uid, avatar } = await request.json() as { uid: string; avatar: string | null };
+      this.applyAvatar(uid, avatar);
+      return new Response("ok");
+    }
     const channel = url.searchParams.get("channel");
     if (!isChannel(channel)) return new Response("bad channel", { status: 400 });
     const pair = new WebSocketPair();
@@ -63,8 +77,8 @@ export class ChatRoom extends DurableObject<Env> {
 
   private history(): ChatMessage[] {
     this.prune();
-    return this.ctx.storage.sql.exec("SELECT id, ts, nick, badge, text FROM messages ORDER BY id ASC").toArray()
-      .map((r: any) => ({ id: Number(r.id), ts: Number(r.ts), nick: String(r.nick), badge: (r.badge || null) as ChatMessage["badge"], text: String(r.text) }));
+    return this.ctx.storage.sql.exec("SELECT id, ts, nick, badge, text, avatar FROM messages ORDER BY id ASC").toArray()
+      .map((r: any) => ({ id: Number(r.id), ts: Number(r.ts), nick: String(r.nick), badge: (r.badge || null) as ChatMessage["badge"], text: String(r.text), avatar: r.avatar ?? null }));
   }
 
   private authed(): WebSocket[] {
@@ -106,6 +120,16 @@ export class ChatRoom extends DurableObject<Env> {
     }
     this.broadcast({ type: "badge", nick, badge });
   }
+  /** Nowy albo usunięty awatar: od razu przy wiadomościach tej osoby i na jej otwartych połączeniach. */
+  private applyAvatar(uid: string, avatar: string | null) {
+    const nick = this.ctx.storage.sql.exec("SELECT nick FROM messages WHERE uid = ? LIMIT 1", uid).toArray()[0]?.nick;
+    this.ctx.storage.sql.exec("UPDATE messages SET avatar = ? WHERE uid = ?", avatar, uid);
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as Attachment | null;
+      if (a?.user?.uid === uid) ws.serializeAttachment({ ...a, user: { ...a.user, avatar } } satisfies Attachment);
+    }
+    if (nick) this.broadcast({ type: "avatar", nick, avatar });
+  }
   private presence() { this.broadcast({ type: "presence", online: this.authed().length }); }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
@@ -116,7 +140,7 @@ export class ChatRoom extends DurableObject<Env> {
     if (msg?.type === "auth") {
       const res = await this.env.AUTH.profile(String(msg.token ?? ""));
       if (!res.ok || !res.id) { send(ws, { type: "error", error: "unauthorized" }); ws.close(4001, "unauthorized"); return; }
-      const user: ChatUser = { uid: res.id, nick: res.nickname ?? null, role: String(res.role ?? "user"), vip: Boolean(res.vip), mod: Boolean(res.mod) };
+      const user: ChatUser = { uid: res.id, nick: res.nickname ?? null, role: String(res.role ?? "user"), vip: Boolean(res.vip), mod: Boolean(res.mod), avatar: res.avatar ?? null };
       if (!canJoin(user, att.channel)) { const e = att.channel === "mod" ? "mod_only" : "vip_only"; send(ws, { type: "error", error: e }); ws.close(4003, e); return; }
       const bannedUntil = res.banned_until ? Date.parse(res.banned_until) : 0;
       ws.serializeAttachment({ channel: att.channel, user, bannedUntil } satisfies Attachment);
@@ -138,10 +162,10 @@ export class ChatRoom extends DurableObject<Env> {
       if (limited) { send(ws, { type: "error", error: limited }); return; }
       this.last.set(user.uid, { ts: now, text: clean.text });
       const badge = badgeFor(user);
-      const row = this.ctx.storage.sql.exec("INSERT INTO messages(ts, uid, nick, badge, text) VALUES (?, ?, ?, ?, ?) RETURNING id",
-        now, user.uid, user.nick, badge, clean.text).one() as any;
+      const row = this.ctx.storage.sql.exec("INSERT INTO messages(ts, uid, nick, badge, text, avatar) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+        now, user.uid, user.nick, badge, clean.text, user.avatar ?? null).one() as any;
       this.prune();
-      this.broadcast({ type: "msg", message: { id: Number(row.id), ts: now, nick: user.nick, badge, text: clean.text } satisfies ChatMessage });
+      this.broadcast({ type: "msg", message: { id: Number(row.id), ts: now, nick: user.nick, badge, text: clean.text, avatar: user.avatar ?? null } satisfies ChatMessage });
       return;
     }
 
@@ -169,6 +193,16 @@ export class ChatRoom extends DurableObject<Env> {
         } catch (error) { console.error("PREDYKTOR chat role relay failed", other, error); }
       }
       send(ws, { type: "mod_ok", nick: payload.nick, on });
+      return;
+    }
+    if (msg?.type === "avatar_remove") {
+      if (!canModerate(user)) { send(ws, { type: "error", error: "admin_only" }); return; }
+      const row = this.ctx.storage.sql.exec("SELECT uid FROM messages WHERE id = ?", Number(msg.id) || 0).toArray()[0] as any;
+      if (!row) { send(ws, { type: "error", error: "message_gone" }); return; }
+      const uid = String(row.uid), res = await this.env.AUTH.removeAvatar({ targetId: uid, adminId: user.uid });
+      if (!res.ok) { send(ws, { type: "error", error: res.error || "avatar_failed" }); return; }
+      this.applyAvatar(uid, null);
+      await relayAvatar(this.env, uid, null, att.channel);
       return;
     }
     if (msg?.type === "ban") {
@@ -239,6 +273,10 @@ export class ChatAdminRpc extends WorkerEntrypoint<Env> {
   async notify(event: FeedEvent): Promise<{ ok: boolean; sent?: number }> {
     if (!event || !["vote", "tips", "odds", "drops"].includes(event.type)) return { ok: false };
     return { ok: true, sent: await this.env.FEED.get(this.env.FEED.idFromName("site")).publish(event) };
+  }
+  async setAvatar(uid: string, avatar: string | null): Promise<{ ok: boolean }> {
+    if (typeof uid !== "string" || !/^[0-9a-f-]{36}$/i.test(uid) || (avatar !== null && !/^[0-9a-f]{32}\.(?:webp|jpg)$/.test(String(avatar)))) return { ok: false };
+    await relayAvatar(this.env, uid, avatar); return { ok: true };
   }
   async purgeUser(uid: string): Promise<{ ok: boolean; removed?: number }> {
     if (typeof uid !== "string" || !/^[0-9a-f-]{36}$/i.test(uid)) return { ok: false };
