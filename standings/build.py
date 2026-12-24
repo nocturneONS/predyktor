@@ -45,7 +45,7 @@ def get(url: str, **kw):
         r = requests.get(url, headers=UA, timeout=30, **kw)
         if r.status_code not in (429, 500, 502, 503):
             break
-        time.sleep(5 * (attempt + 1))
+        time.sleep(45 if r.status_code == 429 else 5 * (attempt + 1))
     r.raise_for_status()
     return r
 
@@ -93,11 +93,12 @@ def with_moves(rows: list[dict], played: dict[str, str], build) -> list[dict]:
 
 
 def paint(data: dict) -> dict:
+    if data["id"] not in COLORS: return data
     for t in data["tables"]:
         for r in t["rows"]:
-            c = COLORS.get(data["id"], {}).get(r["team"])
+            c = COLORS[data["id"]].get(r["team"])
             if c: r["k"] = c
-            elif data["id"] in COLORS: print(f"::warning::{data['id']}: brak barw dla {r['team']}")
+            else: print(f"::warning::{data['id']}: brak barw dla {r['team']}")
     return data
 
 
@@ -416,9 +417,9 @@ def cs2(today: date) -> dict:
             if len(d["rows"]) < CS2_TOP or [r["pos"] for r in d["rows"][:CS2_TOP]] != sorted(r["pos"] for r in d["rows"][:CS2_TOP]): raise ValueError("niepełny ranking")
             found.append(d)
         except Exception as e: print(f"::warning::cs2: jedno ze źródeł pominięte ({type(e).__name__}: {str(e)[:150]})")
-    if not found: raise ValueError("żadne źródło nie odpowiada")
+    if not found or not found[0]["rows"][0].get("page"): raise ValueError("Liquipedia nie odpowiada")   # sam plik Valve bywa starszy: zostaje poprzedni ranking na stronie
     best = max(found, key=lambda d: d["as_of"]); rows = best.pop("rows")[:CS2_TOP]
-    if not rows[0].get("page") and len(found) > 1:  # nowszy jest zapis Valve: strony zespołów bierzemy z Liquipedii po nazwie
+    if not rows[0].get("page"):  # nowszy jest zapis Valve: strony zespołów bierzemy z Liquipedii po nazwie
         for r in rows:
             m = next((x for x in found[0]["rows"] if same_club(x["team"], r["team"])), None)
             if m: r["page"], r["players"] = m["page"], m["players"]

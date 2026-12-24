@@ -5,7 +5,7 @@ name: Standings (rankings and tables)
 on:
   workflow_dispatch:
   workflow_run:
-    workflows: ["NBA and NHL stats refresh", "PREDYKTOR production pipeline"]
+    workflows: ["Football CSV refresh", "NBA and NHL stats refresh", "PREDYKTOR production pipeline"]
     types: [completed]
   pull_request:
     paths: ["standings/**", ".github/workflows/standings.yml"]
@@ -14,7 +14,7 @@ concurrency: { group: "standings-${{ github.event_name == 'pull_request' }}", ca
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

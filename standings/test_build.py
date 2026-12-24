@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from standings.build import deductions, parse_liquipedia, parse_valve, parse_wiki, same_club, streak, table, team_country, with_moves
+from standings.build import deductions, parse_liquipedia, parse_valve, parse_wiki, paint, same_club, streak, table, team_country, with_moves
 
 D = date(2026, 9, 1)
 
@@ -30,6 +30,10 @@ class Tables(unittest.TestCase):
 
 
 class Sources(unittest.TestCase):
+    def test_badges_skip_players_and_paint_teams(self):
+        self.assertEqual(paint(dict(id="atp", tables=[dict(rows=[dict(name="A")])]))["tables"][0]["rows"], [dict(name="A")])
+        self.assertEqual(paint(dict(id="ekstraklasa", tables=[dict(rows=[dict(team="Cracovia")])]))["tables"][0]["rows"][0]["k"], ["e30613", "fff", "s"])
+
     def test_cs2_team_country(self):
         self.assertEqual(team_country(["France", "Europe"], ["France", "Israel", "United Kingdom", "Estonia", "France"]), "fr")
         self.assertEqual(team_country(["Serbia", "Russia"], ["Russia"] * 3 + ["Belarus", "Ukraine"]), "ru")
