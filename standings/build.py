@@ -305,7 +305,7 @@ def nhl_rows(raw: list[dict], shootout: dict, full=True) -> list[dict]:
         rows = []
         for i, t in enumerate(order, 1):
             s = st[t]; q = s["seq"]; ten = q[-10:]
-            rows.append(dict(pos=i, team=teams[t], p=s["p"], w=s["w"], l=s["l"], otl=s["otl"], pts=pts(t), gf=s["gf"], ga=s["ga"], l10=f"{ten.count('w')}-{ten.count('l')}-{ten.count('o')}", streak=streak(q)))
+            rows.append(dict(pos=i, team=teams[t], p=s["p"], w=s["w"], otw=s["w"] - s["rw"], l=s["l"], otl=s["otl"], pts=pts(t), gf=s["gf"], ga=s["ga"], l10=f"{ten.count('w')}-{ten.count('l')}-{ten.count('o')}", streak=streak(q)))
         out += [r | {"conf": c} for r in rows]
     return out
 

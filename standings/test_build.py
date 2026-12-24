@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, datetime
 
-from standings import form
+from standings import build, form
 from standings.build import deductions, parse_liquipedia, parse_valve, parse_wiki, paint, same_club, streak, table, team_country, with_moves
 
 D = date(2026, 9, 1)
@@ -82,6 +82,14 @@ class Sources(unittest.TestCase):
         row = '<tr class="b"><td>1</td><td>1993.6</td><td><span data-highlighting-class="A&amp;B"><a>A&amp;B</a> x</span></td><td>AM</td><td><span class="name" style="x">FalleN</span><span class="name">yuurih</span></td></tr>'
         self.assertEqual(parse_liquipedia('x<b>Unofficial Global VRS</b><span>Last updated: 2026-12-14</span><table><tr><th>Rank</th></tr>' + row + '</table><table></table>'),
                          ("2026-12-14", [dict(pos=1, team="A&B", pts=1994, region="Ameryki", roster="FalleN, yuurih", page=None, players=[])]))
+
+    def test_nhl_splits_overtime_wins_and_losses(self):
+        g = lambda d, t, o, f, a, ice=3600: dict(team=t, opposingTeam=o, goalsFor=str(f), goalsAgainst=str(a), gameDate=d, iceTime=str(ice))
+        raw = [x for d, f, a, ice in (("20261001", 3, 1, 3600), ("20261003", 2, 1, 3700), ("20261005", 2, 2, 3900)) for x in (g(d, "BOS", "NYR", f, a, ice), g(d, "NYR", "BOS", a, f, ice))]
+        rows = {r["team"]: r for r in build.nhl_rows(raw, {("20261005", frozenset(("BOS", "NYR"))): "BOS"}, False)}
+        bos, nyr = rows["Boston Bruins"], rows["New York Rangers"]
+        self.assertEqual((bos["w"], bos["otw"], bos["pts"]), (3, 2, 6)); self.assertEqual((nyr["l"], nyr["otl"], nyr["pts"]), (1, 2, 2))
+        for r in rows.values(): self.assertEqual(r["p"], r["w"] + r["l"] + r["otl"])
 
     def test_streak(self):
         self.assertEqual((streak("wlll"), streak("w"), streak("")), ("l3", "w1", ""))
