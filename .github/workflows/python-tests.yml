@@ -71,6 +71,7 @@ jobs:
           for t in daily predict leakage results refresh_csv; do python -m football.test_$t; done
           python -m basketball.test_model
           python -m basketball.test_results
+          python -m basketball.test_form
           python -m cs2.test_results
           python -m hockey.test_model
       - name: Smoke test official result source access
