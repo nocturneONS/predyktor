@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from standings.build import deductions, parse_liquipedia, parse_valve, parse_wiki, same_club, streak, table
+from standings.build import deductions, parse_liquipedia, parse_valve, parse_wiki, paint, same_club, streak, table, team_country, with_moves
 
 D = date(2026, 9, 1)
 
@@ -23,7 +23,23 @@ class Tables(unittest.TestCase):
         self.assertEqual((t[-2]["team"], t[-2]["pts"], t[-2]["adj"]) if t[-1]["team"] == "B" else (t[-1]["team"], t[-1]["pts"], t[-1]["adj"]), ("A", 0, -3))
 
 
+    def test_move_is_counted_from_the_last_match_of_each_team(self):
+        g = [(date(2026, 9, 1), "A", "B", 1, 0), (date(2026, 9, 1), "C", "D", 3, 0), (date(2026, 9, 8), "A", "D", 4, 0), (date(2026, 9, 9), "B", "C", 9, 0)]
+        rows = with_moves(table(g), {"A": date(2026, 9, 8), "D": date(2026, 9, 8), "B": date(2026, 9, 9), "C": date(2026, 9, 9)}, lambda d: table([x for x in g if x[0] < d]))
+        self.assertEqual({r["team"]: (r["prev"], r["pos"]) for r in rows}, {"A": (2, 1), "B": (3, 2), "C": (2, 3), "D": (4, 4)})
+
+
 class Sources(unittest.TestCase):
+    def test_badges_skip_players_and_paint_teams(self):
+        self.assertEqual(paint(dict(id="atp", tables=[dict(rows=[dict(name="A")])]))["tables"][0]["rows"], [dict(name="A")])
+        self.assertEqual(paint(dict(id="ekstraklasa", tables=[dict(rows=[dict(team="Cracovia")])]))["tables"][0]["rows"][0]["k"], ["e30613", "fff", "s"])
+
+    def test_cs2_team_country(self):
+        self.assertEqual(team_country(["France", "Europe"], ["France", "Israel", "United Kingdom", "Estonia", "France"]), "fr")
+        self.assertEqual(team_country(["Serbia", "Russia"], ["Russia"] * 3 + ["Belarus", "Ukraine"]), "ru")
+        self.assertEqual(team_country(["CIS", ""], ["Russia"] * 3), "ru")
+        self.assertIsNone(team_country(["", ""], ["Estonia", "Latvia", "Poland", "Ukraine", "Poland"]))
+
     def test_wikipedia_table(self):
         teams = "".join(f"|win_T{i}={9 - i}|draw_T{i}=1|loss_T{i}={i}|gf_T{i}=20|ga_T{i}=10\n|name_T{i}=[[Klub {i} (piłka)|Klub {i}]]<ref>x|y</ref>\n" for i in range(10))
         day, rows = parse_wiki("tekst {{#invoke:Sports table|main|style=WDL\n|update=17 December 2026<!-- data --> |team_order=" + ", ".join(f"T{i}" for i in range(10)) + "\n" + teams + "|adjust_points_T0=-6\n|res_col_header=QR}} dalej")
@@ -42,7 +58,7 @@ class Sources(unittest.TestCase):
     def test_liquipedia_table(self):
         row = '<tr class="b"><td>1</td><td>1993.6</td><td><span data-highlighting-class="A&amp;B"><a>A&amp;B</a> x</span></td><td>AM</td><td><span class="name" style="x">FalleN</span><span class="name">yuurih</span></td></tr>'
         self.assertEqual(parse_liquipedia('x<b>Unofficial Global VRS</b><span>Last updated: 2026-12-14</span><table><tr><th>Rank</th></tr>' + row + '</table><table></table>'),
-                         ("2026-12-14", [dict(pos=1, team="A&B", pts=1994, region="Ameryki", roster="FalleN, yuurih")]))
+                         ("2026-12-14", [dict(pos=1, team="A&B", pts=1994, region="Ameryki", roster="FalleN, yuurih", page=None, players=[])]))
 
     def test_streak(self):
         self.assertEqual((streak("wlll"), streak("w"), streak("")), ("l3", "w1", ""))

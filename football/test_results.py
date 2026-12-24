@@ -38,7 +38,7 @@ def main():
            {"league": "E0", "date": "2026-12-22", "home": "Nieznany", "away": "Leeds", "hg": 2, "ag": 1, "hs": 1, "as": 1, "hst": 1, "ast": 1}]
     m, unknown = merge(d, api)
     assert len(m) == len(d) + 1 and unknown == ["E0: Nieznany"]
-    last = m.iloc[-1]; assert (last.Home, last.Away, last.HG, last.AST) == ("Man United", "Leeds", 2, 3)
+    added = m[(m["date"] == "2026-12-22") & (m["Home"] == "Man United")]; assert [(r.Away, r.HG, r.AST) for r in added.itertuples()] == [("Leeds", 2, 3)]   # archiwum bywa już nowsze niż ten dzień
     assert len(set(LEAGUES.values())) == 12 == len(LEAGUES)
     print("results: OK")
 
