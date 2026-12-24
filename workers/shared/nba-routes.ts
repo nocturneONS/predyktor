@@ -12,6 +12,8 @@ export type NbaAdapter = {
   markets(matches: NbaMatch[]): Promise<Map<string, RawMarket[] | Error>>;
   /** Rynki zawodników, gdy bukmacher trzyma je poza widokiem meczu. */
   players?(match: NbaMatch): Promise<RawMarket[]>;
+  /** Jedna kategoria rynków, gdy bukmacher trzyma kwarty i zakłady łączone poza widokiem meczu (Betclic). */
+  category?(match: NbaMatch, code: string): Promise<RawMarket[]>;
 };
 type Env = ProviderDbRoleEnv & { HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string };
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -48,6 +50,17 @@ export async function nbaRoutes(request: Request, url: URL, env: Env, adapter: (
     if (action === "preview" && request.method === "GET") {
       const r = await discover(a, league); const p = await read(a, r.events.slice(0, 3), league);
       return json({ sport: league, ...r.stats, sample: p.reads.map((x) => `${x.match.home_code}-${x.match.away_code} ${x.match.start} ` + x.prices.map((q) => `${q.pick}${q.line != null ? "[" + q.line + "]" : ""}=${q.price}`).join(" ")), errors: p.errors, missing: p.missing, seen: r.seen.slice(0, 40) });
+    }
+    // Nazwy rynków w najbliższym meczu (tylko odczyt): sprawdzenie, jak bukmacher podpisuje kwarty i zakłady łączone.
+    if (action === "names" && request.method === "GET") {
+      const r = await discover(a, league), m = r.events[0]; if (!m) return json({ sport: league, provider: a.provider, matches: 0 });
+      const got = (await a.markets([m])).get(m.id) ?? new Error("not_read"); if (got instanceof Error) return json({ sport: league, provider: a.provider, error: text(got) }, 502);
+      const codes = a.category ? (url.searchParams.get("codes") ?? "").split(",").filter((c) => /^ca_[a-z_]{3,24}$/.test(c)).slice(0, 8) : [];
+      const all = [...got]; for (const c of codes) all.push(...(await a.category!(m, c)).map((x) => ({ ...x, name: c + ": " + x.name })));
+      const q = (url.searchParams.get("q") ?? "").toLowerCase().slice(0, 40);
+      const names = [...new Set(all.map((x) => x.name))];
+      return json({ sport: league, provider: a.provider, match: `${m.home_code}-${m.away_code}`, markets: all.length, names: q ? undefined : names.slice(0, 400),
+        found: q ? all.filter((x) => x.name.toLowerCase().includes(q)).slice(0, 25).map((x) => ({ name: x.name, line: x.line ?? null, outcomes: x.outcomes.slice(0, 6).map((o) => o.labels.filter(Boolean).join(" / ") + " @ " + o.odds) })) : undefined });
     }
     // Podgląd linii zawodników w najbliższym meczu; tylko odczyt, bez zapisu.
     if (action === "players" && request.method === "GET") {

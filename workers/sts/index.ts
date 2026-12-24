@@ -169,6 +169,15 @@ export default {
         return json({ provider: "sts", discovered: events.length, events: events.map(f => ({ event_id: f.id, start: f.startDatetime, name: f.name, home: f.home, away: f.away, category_id: f.categoryId, category_name: f.categoryName, tournament_id: f.tournamentId, tournament_name: f.tournamentName })) });
       } catch (error) { return json({ error: error instanceof Error ? error.message : String(error) }, 502); }
     }
+    // Słownik rynków STS z ramki indeksu (tylko odczyt): które numery wyników oznaczają które wyniki.
+    if (url.pathname === "/definitions" && request.method === "GET") {
+      const ids = (url.searchParams.get("ids") ?? "").split(",").filter(x => /^\d{1,6}$/.test(x)).slice(0, 12); const sport = /^\d{1,3}$/.test(url.searchParams.get("sport") ?? "") ? url.searchParams.get("sport")! : "3";
+      try {
+        const { frames } = await socketCapture(env, { t: 1, u: [{ s: "i_pl", n: 0 }] }, 1200);
+        const all = Object.assign({}, ...frames.map(f => obj(obj(obj(obj(f.B).S)[sport]).m)));
+        return json({ provider: "sts", sport, count: Object.keys(all).length, definitions: Object.fromEntries(ids.map(id => [id, all[id] ?? null])) });
+      } catch (error) { return json({ error: error instanceof Error ? error.message : String(error) }, 502); }
+    }
     if ((url.pathname === "/preview" && (request.method === "GET" || request.method === "POST")) || (url.pathname === "/sync" && request.method === "POST")) {
       if (request.method === "POST" && !auth(request, env)) return json({ error: "unauthorized" }, 401);
       let body: Row = {};
