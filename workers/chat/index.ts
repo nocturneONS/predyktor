@@ -201,7 +201,7 @@ export class ChatRoom extends DurableObject<Env> {
 }
 
 // Powiadomienia na stronie (23.12.2026): jeden obiekt, wszystkie otwarte karty słuchają. Gość dostaje tylko spadki kursów;
-// sowy i nowe typy (pseudonimy, numery typów) wychodzą wyłącznie do kart, które podały ważną sesję (24.12.2026). Dzięki temu strona nie odpytuje bazy co chwilę.
+// głosy i nowe typy (pseudonimy, numery typów) wychodzą wyłącznie do kart, które podały ważną sesję (24.12.2026). Dzięki temu strona nie odpytuje bazy co chwilę.
 const FEED_MAX = 2000;
 export class Feed extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -214,7 +214,7 @@ export class Feed extends DurableObject<Env> {
     const pair = new WebSocketPair(); this.ctx.acceptWebSocket(pair[1]);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
-  /** Ta sama sowa (klikana wiele razy) daje jedno powiadomienie na dobę. */
+  /** Ten sam głos (klikany wiele razy) daje jedno powiadomienie na dobę. */
   async publish(event: FeedEvent): Promise<number> {
     let out: Record<string, unknown> = { ...event };
     if (event.type === "vote") {
