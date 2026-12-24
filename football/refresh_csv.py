@@ -45,6 +45,17 @@ def check(league: str, old: bytes, new: bytes) -> str | None:
     return f"{len(lost)} dotychczasowych meczów brakuje lub ma inny wynik, np. {lost[0]}" if lost else None
 
 
+def refresh_poland() -> str | None:
+    """Ekstraklasa: jeden plik ze wszystkimi sezonami, bez statystyk (tylko do tabel na stronie)."""
+    path = ROOT / "POLAND" / "POL.csv"
+    rows = lambda raw: {(r["Season"], r["Home"].strip(), r["Away"].strip(), r["Date"].strip()): (r["HG"], r["AG"]) for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))) if (r.get("HG") or "").strip()}
+    r = requests.get("https://www.football-data.co.uk/new/POL.csv", timeout=30); r.raise_for_status()
+    before, after = rows(path.read_bytes()), rows(r.content); lost = [k for k, v in before.items() if after.get(k) != v]
+    if lost: return f"{len(lost)} dotychczasowych meczów brakuje lub ma inny wynik, np. {lost[0]}"
+    print(f"POL: {len(before)} -> {len(after)} meczów"); path.write_bytes(r.content)
+    return None
+
+
 def main(season="2026_2027"):
     code, failed = season[2:4] + season[7:9], []
     for league, folder in FILES.items():
@@ -63,6 +74,9 @@ def main(season="2026_2027"):
             print(f"{league}: {len(a)} -> {len(b)} meczów, ostatni {b[-1]['Date']}")
             path.write_bytes(r.content)
         time.sleep(1)
+    try: why = refresh_poland()
+    except (requests.RequestException, OSError, KeyError, UnicodeDecodeError) as e: why = str(e)[:200]
+    if why: print(f"::warning::POL: bez zmian ({why})")
     if len(failed) == len(FILES):
         sys.exit("żaden plik nie został pobrany")
 
