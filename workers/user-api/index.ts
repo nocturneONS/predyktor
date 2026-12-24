@@ -49,7 +49,7 @@ interface Env {
   ENABLE_VALUE_TIPS?: string;
   ALERTS?: AlertsBinding;
   NEWS?: NewsBinding;
-  AI_WRITER?: AiBinding;
+  AI_WRITER?: AiBinding & TranslateBinding;
   ALERTS_BETA_USER_IDS?: string;
   CHAT_ADMIN?: ChatAdminBinding;
   GRAFANA_URL?: string;
@@ -431,7 +431,7 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
 export const NICKNAME_PATTERN = /^[A-Za-z0-9]{3,24}$/;
 
 async function translateNew(env: Env): Promise<void> {
-  try { console.log(JSON.stringify({ event: "translations", ...await refreshTranslations((env as any).AI as TranslateBinding | undefined, env.NEWS, env.NEON_ADMIN_DATABASE_URL ? neon(env.NEON_ADMIN_DATABASE_URL) as any : null) })); }
+  try { console.log(JSON.stringify({ event: "translations", ...await refreshTranslations(env.AI_WRITER, env.NEWS, env.NEON_ADMIN_DATABASE_URL ? neon(env.NEON_ADMIN_DATABASE_URL) as any : null) })); }
   catch (e) { console.error(JSON.stringify({ event: "translations_failed", message: e instanceof Error ? e.message : String(e) })); }
 }
 
@@ -504,7 +504,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!/^[a-z0-9-]{3,90}$/.test(slug)) return errorResponse(request, env, 400, "invalid_slug", "Invalid slug");
       const r = await env.NEWS.publicPost(slug);
       if (!r.ok) return errorResponse(request, env, 404, "not_found", "Post not found");
-      const response = json(request, env, { post: await localizePost((env as any).AI as TranslateBinding | undefined, url, r.post) });
+      const response = json(request, env, { post: await localizePost(env.AI_WRITER, url, r.post) });
       response.headers.set("cache-control", "public, max-age=60");
       return response;
     }
@@ -520,7 +520,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const eventId = url.searchParams.get("event_id");
       const result = await env.NEWS.published(Number(url.searchParams.get("limit") ?? 30),
         eventId && /^[0-9a-f-]{36}$/i.test(eventId) ? eventId : null);
-      const response = json(request, env, await localizeNews((env as any).AI as TranslateBinding | undefined, url, result));
+      const response = json(request, env, await localizeNews(env.AI_WRITER, url, result));
       response.headers.set("cache-control", "private, max-age=60");
       return response;
     }
@@ -918,7 +918,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
                 ?? (Array.isArray(snapshot.books) && snapshot.books.length ? frozenOdds(snapshot, row.market_key, row.line_value) : null),
             ...tipVoteFields(row) };
         });
-        return json(request, env, { tips: await localizeTips((env as any).AI as TranslateBinding | undefined, url, tips), entitlements: {
+        return json(request, env, { tips: await localizeTips(env.AI_WRITER, url, tips), entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
           daily_limits: entitlement.dailyLimits,
         }});
@@ -1523,7 +1523,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         }
         if (id && action === "translation" && (request.method === "GET" || request.method === "PUT")) {
           const cur = await env.NEWS.getPost(id); if (!cur.ok) return fail(cur);
-          const t = await postTranslation((env as any).AI as TranslateBinding | undefined, request.method, url.searchParams.get("lang"), cur.post, request.method === "PUT" ? await readJson(request) : null);
+          const t = await postTranslation(env.AI_WRITER, request.method, url.searchParams.get("lang"), cur.post, request.method === "PUT" ? await readJson(request) : null);
           return json(request, env, t.body, t.status);
         }
         if (id && action === "unpublish" && request.method === "POST") { const r = await env.NEWS.unpublishPost(id); return r.ok ? json(request, env, r) : fail(r); }

@@ -75,4 +75,14 @@ describe("wpisy blogowe — trasy (22.12.2026)", () => {
     expect((await pub("brak")).status).toBe(404);
     expect((await pub("..%2Fx")).status).toBe(400);
   });
+  it("tłumaczenia: prawdziwe powiązanie AI_WRITER, odczyt z ?lang i praca w tle po publikacji", async () => {
+    const ai = { translations: vi.fn(async () => []), translateMissing: vi.fn(async () => ({ done: 1, failed: 0, skipped: 0 })) }, waited: Promise<unknown>[] = [];
+    const listPosts = vi.fn(async (st: string) => ({ ok: true, posts: st === "published" ? [{ id: postId }] : [] })), published = vi.fn(async () => ({ ok: true, items: [] }));
+    const e = { ...envN(), AI_WRITER: ai, NEWS: { ...news, listPosts, published } } as any;
+    await userApi.fetch(new Request("https://api.example/news/post?slug=jest&lang=de", { headers: { Origin: origin } }), e);
+    expect(ai.translations).toHaveBeenCalledWith("post", expect.any(Array), "de");
+    const r = await userApi.fetch(new Request(`https://api.example/admin/news/posts/${postId}/publish`, { method: "POST", headers: { Authorization: "Bearer t", Origin: origin, "content-type": "application/json" }, body: "{}" }), e, { waitUntil: (p) => { waited.push(p); } });
+    expect(r.status).toBe(200); await Promise.all(waited);
+    expect(new Set(ai.translateMissing.mock.calls.map((c: any[]) => c[2])).size).toBe(6);
+  });
 });
