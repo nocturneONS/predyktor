@@ -25,6 +25,7 @@ describe("rozbieżności model–bukmacher", () => {
   const t = { event_id: "e", start_at: at, home: "A", away: "B", tournament: "T", model: { p_a: 0.35 }, market: { p_a: 0.55, quotes: [{ provider: "sts", odds_a: 1.7, odds_b: 2.1 }, { provider: "lvbet", odds_a: 1.72, odds_b: 2.05 }] }, checks: [{ id: "segment_enabled", ok: false }] };
   it("tenis: typ modelu i najlepszy kurs; nieświeża prognoza pominięta", () => {
     expect(tennisDifferences([t], NOW)[0]).toMatchObject({ selection: "player_b", model_pct: 65, market_pct: 45, diff_pp: 20, odds: 2.1, provider: "sts", books: 2 });
+    const quotes = tennisDifferences([t], NOW)[0]!.quotes; expect(quotes.length).toBe(2); expect(quotes[0]).toMatchObject({ provider: "sts", odds: 2.1 }); expect(quotes[0]!.fair_pct).toBeLessThan(100 / 2.1);
     expect(tennisDifferences([{ ...t, checks: [{ id: "prediction_fresh", ok: false }] }], NOW)).toEqual([]);
   });
   it("różnica poniżej 5 pp nie jest pokazywana, w obie strony", async () => {
