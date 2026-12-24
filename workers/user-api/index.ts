@@ -644,6 +644,8 @@ export default {
           bucket: env.PUBLIC_SNAPSHOTS,
           userId: user.id,
         });
+        // „Policz teraz” odświeża też Value Bets z tych samych kursów.
+        if (handled && url.pathname === "/admin/rules/run" && env.PUBLIC_SNAPSHOTS) try { await runLate(sql as any, env.PUBLIC_SNAPSHOTS as any); } catch (e) { console.error(JSON.stringify({ event: "late_odds_failed", message: e instanceof Error ? e.message : String(e) })); }
         if (handled) { if (handled.status === 201) await notifySite(env, { type: "tips" }); return handled; }
       }
 
