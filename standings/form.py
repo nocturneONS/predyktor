@@ -1,4 +1,5 @@
-"""Forma: 5 ostatnich meczów z wynikiem i przeciwnikiem (24.12.2026). W wierszu tabeli: form = litery w/d/l/o, m = opisy do dymka, najnowszy na końcu."""
+"""Forma: 5 ostatnich meczów z wynikiem i przeciwnikiem (24.12.2026). W wierszu tabeli: form = litery w/d/l/o, m = opisy do dymka, x = „1” przy meczu
+rozstrzygniętym po remisie (dogrywka, karne), np. „00100”; najnowszy na końcu."""
 from __future__ import annotations
 
 import csv
@@ -12,20 +13,21 @@ from pathlib import Path
 LAST = 5
 
 
-def attach(rows: list[dict], games: list[tuple[str, str, str]], key="team") -> None:
-    """games chronologicznie: (drużyna, litera wyniku, opis)."""
+def attach(rows: list[dict], games: list[tuple], key="team") -> None:
+    """games chronologicznie: (drużyna, litera wyniku, opis, czy po remisie; to ostatnie tylko w grach zespołowych)."""
     last = defaultdict(list)
-    for who, res, text in games: last[who].append((res, text))
+    for who, res, text, *extra in games: last[who].append((res, text, bool(extra and extra[0])))
     for r in rows:
         mine = last[r[key]][-LAST:]
         if mine: r["form"] = "".join(x[0] for x in mine); r["m"] = [x[1] for x in mine]
+        if any(x[2] for x in mine): r["x"] = "".join("01"[x[2]] for x in mine)
 
 
-def team_games(games: list[tuple]) -> list[tuple[str, str, str]]:
+def team_games(games: list[tuple]) -> list[tuple[str, str, str, bool]]:
     """(dzień, gospodarz, gość, wynik, wynik, dopisek): opis „1:0 GKS Katowice” zawsze od strony drużyny z wiersza. Dopisek (dogrywka, karne) zmienia porażkę w „o”."""
     out = []
     for d, h, a, x, y, note in games:
-        for t, o, p, q in ((h, a, x, y), (a, h, y, x)): out.append((t, "w" if p > q else "d" if p == q else "o" if note else "l", f"{p}:{q} {o}"))
+        for t, o, p, q in ((h, a, x, y), (a, h, y, x)): out.append((t, "w" if p > q else "d" if p == q else "o" if note else "l", f"{p}:{q} {o}", bool(note)))
     return out
 
 
