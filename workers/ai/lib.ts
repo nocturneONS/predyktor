@@ -6,7 +6,7 @@ export const MODELS: Record<string, { id: string; extra: Record<string, unknown>
 export const DEFAULT_MODEL = "gemma";
 export const FALLBACK_MODEL = "mistral";
 
-export interface GenerateInput { task: "tip_analysis" | "news_article"; system: string; user: string; max_tokens?: number; temperature?: number }
+export interface GenerateInput { task: "tip_analysis" | "news_article" | "translation"; system: string; user: string; max_tokens?: number; temperature?: number }
 export interface GenerateResult { ok: boolean; text?: string; model?: string; neurons?: number; ms?: number; error?: string; fallback?: boolean }
 
 export function extractText(res: any): string | null {
