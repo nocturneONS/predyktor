@@ -424,7 +424,7 @@ export default {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -484,6 +484,17 @@ export default {
         eventId && /^[0-9a-f-]{36}$/i.test(eventId) ? eventId : null);
       const response = json(request, env, result);
       response.headers.set("cache-control", "private, max-age=60");
+      return response;
+    }
+
+    // Rankingi i tabele (24.12.2026): gotowy plik z R2, liczony raz dziennie w standings/build.py (main). Dane publiczne, bez logowania.
+    if (url.pathname === "/standings" && request.method === "GET") {
+      const id = url.searchParams.get("id") ?? "";
+      if (!/^[a-z0-9-]{2,30}$/.test(id)) return errorResponse(request, env, 400, "invalid_standings_id", "Invalid standings id");
+      const file = await env.PUBLIC_SNAPSHOTS?.get("standings/" + id + ".json");
+      if (!file) return errorResponse(request, env, 404, "standings_not_found", "Standings not found");
+      const response = json(request, env, JSON.parse(await file.text()));
+      response.headers.set("cache-control", "public, max-age=600");
       return response;
     }
 
