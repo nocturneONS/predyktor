@@ -281,4 +281,14 @@ describe("market scope and settlement must not merge (Stage 2, inventory 2026-12
     expect(classifyApprovedMarket({ name: "Łączna liczba gemów", specifiers: { line: "22.5" }, outcomes: pair("Powyżej 22.5", "Poniżej 22.5", 1.9, 1.9) })).toBe("total_games");
     expect(classifyApprovedMarket({ name: "Mecz - Suma Gemów", specifiers: { line: "22.5" }, outcomes: pair("Powyżej 22.5", "Poniżej 22.5", 1.9, 1.9) })).toBe("total_games");
   });
+  it("dokładny wynik i handicap setowy: zapisy wszystkich sześciu bukmacherów, bez wyniku jednego seta i handicapu gemowego", () => {
+    const score = ["2:0", "2:1", "1:2", "0:2"].map((name) => ({ name, odds: 3 })), pair = (a: string, b: string) => [{ name: a, odds: 1.4 }, { name: b, odds: 2.8 }];
+    const kind = (name: string, outcomes: any[], k: string | null = null, bestOf?: 3 | 5) => classifyApprovedMarket({ name, label: name, kind: k, outcomes } as any, bestOf ? { bestOf } : {});
+    expect([kind("Dokładny wynik", score), kind("Dokładny wynik", score, "42"), kind("Mecz: dokładny wynik", score, "PREMATCH"), kind("Dokładny wynik meczu", score, "Zakłady na set"), kind("Wynik w setach", score, "correct_score")]).toEqual(Array(5).fill("correct_score"));
+    expect([kind("1. set - dokładny wynik", [{ name: "6:4", odds: 5 }]), kind("Dokładny wynik - 1. set", [{ name: "6 - 4", odds: 5 }], "other"), kind("Dokładny wynik", [{ name: "6:4", odds: 5 }])]).toEqual([null, null, null]);
+    expect([kind("Sety - handicap", pair("1 (+1.5)", "2 (-1.5)")), kind("Handicap setowy -1.5 / +1.5", pair("Jan Nowak (-1.5)", "Adam Lis (+1.5)"), "-2572"), kind("Handicap setowy", pair("Jan Nowak (+1,5)", "Adam Lis (-1.5)"), "handicap"),
+      kind("Mecz: handicap setowy (krecz=zwrot)", pair("1 (-1.5)", "2 (+1.5)"), "PREMATCH"), kind("Mecz - Handicap setowy", pair("Jan Nowak (1.5)", "Adam Lis (-1.5)"), "Zakłady na set")]).toEqual(Array(5).fill("set_handicap"));
+    expect([kind("Handicap setowy", pair("Jan Nowak (+1.5)", "Adam Lis (+1.5)")), kind("Handicap setowy", pair("Jan Nowak (+2.5)", "Adam Lis (-2.5)")), kind("Handicap gemowy +1.5", pair("Jan Nowak (+1.5)", "Adam Lis (-1.5)")), kind("1. set - handicap gemowy", pair("Jan Nowak (+1.5)", "Adam Lis (-1.5)"))]).toEqual([null, null, null, null]);
+    expect(kind("Handicap setowy", pair("Jan Nowak (+2.5)", "Adam Lis (-2.5)"), null, 5)).toBe("set_handicap");
+  });
 });

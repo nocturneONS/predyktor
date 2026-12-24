@@ -14,7 +14,9 @@ export const CODES = { nba: new Set(Object.keys(TEAMS.nba)), nhl: new Set(Object
 export const NBA_BATCH = 5;
 /** NBA co dzień, NHL z zapasem na dni bez meczów. */
 export const HORIZON: Record<League, number> = { nba: 3 * 86400e3, nhl: 5 * 86400e3 };
-export type NbaPick = "home" | "away" | "hcp_home" | "hcp_away" | "over" | "under";
+export type NbaPick = "home" | "away" | "hcp_home" | "hcp_away" | "over" | "under" | NbaExtraPick;
+/** Pierwsza kwarta (remis kwarty przegrywa typ na zwycięzcę) oraz zwycięzca meczu razem z sumą punktów; linia sumy przy zakładzie łączonym. */
+export type NbaExtraPick = "q1_home" | "q1_away" | "q1_hcp_home" | "q1_hcp_away" | "q1_over" | "q1_under" | "home_over" | "home_under" | "away_over" | "away_under";
 export type NbaPrice = { pick: NbaPick; line: number | null; price: number };
 export type NbaMatch = { id: string; start: string; home: string; away: string; home_code: string; away_code: string };
 
@@ -78,9 +80,57 @@ export function readNba(markets: RawMarket[], match: Pick<NbaMatch, "home_code" 
   if (w) prices.push({ pick: "home", line: null, price: w.x }, { pick: "away", line: null, price: w.y });
   if (h) prices.push({ pick: "hcp_home", line: h.line, price: h.x }, { pick: "hcp_away", line: -h.line, price: h.y });
   if (t) prices.push({ pick: "over", line: t.line, price: t.x }, { pick: "under", line: t.line, price: t.y });
-  const hints = prices.length === 6 ? [] : [...new Set(markets.filter((m) => m.outcomes.length <= 60 && /zwyci|handicap|punkt|^mecz|wynik/i.test(m.name) && !/po[lł]ow|kwart|zdob|zawodnik|zbi[oó]r|asyst|,/i.test(m.name))
+  prices.push(...readNbaExtra(markets, match, t?.line ?? null));
+  const hints = prices.length >= 6 ? [] : [...new Set(markets.filter((m) => m.outcomes.length <= 60 && /zwyci|handicap|punkt|^mecz|wynik/i.test(m.name) && !/po[lł]ow|kwart|zdob|zawodnik|zbi[oó]r|asyst|,/i.test(m.name))
     .map((m) => m.name + ": " + m.outcomes.slice(0, 2).map((o) => o.labels.filter(Boolean).join("/") + "@" + o.odds).join(" | ")))];
   return { prices, hints };
+}
+
+const Q1 = /^(1 kwarta|1 kw|x kwarta) /;
+const COMBO = /^zwyciezca( meczu)?( i)? (suma|liczba) punktow( z dogrywka)?$/;
+const COMBO_OUT = /^(.*?)\s*(powyżej|poniżej|over|under|[+-])\s*\(?\s*(\d+(?:[.,]\d+)?)\s*\)?$/i;
+/** Rynki 1. kwarty i "zwycięzca + suma punktów" (24.12.2026, decyzja właściciela). Zakładu "bez dogrywki" nie bierzemy: to inny zakład. */
+export function readNbaExtra(markets: RawMarket[], match: Pick<NbaMatch, "home_code" | "away_code">, total: number | null): NbaPrice[] {
+  const side = (s: string) => { const h = (head(s) || s).trim(), c = teamCode(h); return h === "1" || c === match.home_code ? 0 : h === "2" || c === match.away_code ? 1 : null; };
+  type Pair = [Set<number>, Set<number>]; const put = (m: Map<number, Pair>, line: number, i: 0 | 1, odds: number) => { const p = m.get(line) ?? [new Set<number>(), new Set<number>()] as Pair; m.set(line, p); p[i].add(odds); };
+  const win = new Map<number, Pair>(), hcp = new Map<number, Pair>(), sum = new Map<number, Pair>(), combo = new Map<number, Record<string, Set<number>>>();
+  for (const m of markets) {
+    const n = norm(m.name), labelled = m.outcomes.flatMap((o) => (o.odds && o.odds > 1 ? [{ odds: o.odds, labels: o.labels.filter((v) => v != null && v !== "").map((v) => String(v).trim()) }] : []));
+    if (COMBO.test(n)) {
+      for (const o of labelled) for (const l of o.labels) {
+        const x = COMBO_OUT.exec(l); if (!x) continue;
+        const i = side(x[1]!.replace(/[\s/&]+$/, "").replace(/\s+(wygra|i|and)$/i, "").replace(/[\s/&]+$/, "").replace(/\s+wygra$/i, "")), over = /^(powyżej|over|\+)$/i.test(x[2]!), line = Number(x[3]!.replace(",", "."));
+        if (i === null || line < 100 || line % 1 === 0) continue;
+        const c = combo.get(line) ?? {}; combo.set(line, c); (c[(i ? "away" : "home") + (over ? "_over" : "_under")] ??= new Set()).add(o.odds); break;
+      }
+      continue;
+    }
+    if (!Q1.test(n + " ") && n !== "1 kwarta") continue;
+    if (n.startsWith("x kwarta") && String(m.line ?? "") !== "1") continue;  // Superbet: jeden rynek na cztery kwarty, numer kwarty w linii
+    const kind = n.replace(/^(1|x) (kwarta|kw)\s*/, "").replace(/( \d+)+$/, (t) => (/drogowo|1x2/.test(n) ? t : "")).trim();
+    if (/^(|1x2|wynik|rezultat 3 drogowo)$/.test(kind) && m.outcomes.length === 3) {
+      for (const o of labelled) { const i = o.labels.some((l) => l === "1") ? 0 : o.labels.some((l) => l === "2") ? 1 : o.labels.map(side).find((v) => v !== null); if (i === 0 || i === 1) put(win, 0, i, o.odds); }
+    } else if (kind === "handicap") {
+      for (const o of labelled) { const l = o.labels.find((x) => x !== "1" && x !== "2" && tail(x) !== null && side(x) !== null); if (!l) continue; const i = side(l) as 0 | 1, line = tail(l)!; put(hcp, i === 0 ? line : -line, i, o.odds); }
+    } else if (/^(liczba|suma) punktow$/.test(kind)) {
+      for (const o of labelled) {
+        const over = o.labels.some((x) => /^(powyzej|wiecej|over)\b/.test(norm(x)) || /^\+\s*\d/.test(x)), under = o.labels.some((x) => /^(ponizej|mniej|under)\b/.test(norm(x)) || /^-\s*\d/.test(x));
+        const line = Math.abs(Number(o.labels.map((x) => tail(x.replace(/\s*punkt.*$/i, ""))).find((v) => v !== null) ?? m.line));
+        if (over !== under && line > 30 && line < 90) put(sum, line, over ? 0 : 1, o.odds);
+      }
+    }
+  }
+  const main = (m: Map<number, Pair>, low: number, high: number, whole = false) => [...m].flatMap(([line, [a, b]]) => {
+    if (a.size !== 1 || b.size !== 1 || (!whole && line % 1 === 0)) return [];
+    const x = [...a][0]!, y = [...b][0]!, s = 1 / x + 1 / y; return s < low || s > high ? [] : [{ line, x, y, gap: Math.abs(1 / x - 1 / y) }];
+  }).sort((p, q) => p.gap - q.gap || p.line - q.line)[0];
+  const out: NbaPrice[] = [], w = main(win, 0.8, 1.15, true), h = main(hcp, 0.97, 1.2), t = main(sum, 0.97, 1.2);
+  if (w) out.push({ pick: "q1_home", line: null, price: w.x }, { pick: "q1_away", line: null, price: w.y });
+  if (h && h.gap <= 0.15) out.push({ pick: "q1_hcp_home", line: h.line, price: h.x }, { pick: "q1_hcp_away", line: -h.line, price: h.y });
+  if (t && t.gap <= 0.15) out.push({ pick: "q1_over", line: t.line, price: t.x }, { pick: "q1_under", line: t.line, price: t.y });
+  const full = [...combo].filter(([, c]) => Object.keys(c).length === 4 && Object.values(c).every((v) => v.size === 1)).sort(([a], [b]) => Math.abs(a - (total ?? a)) - Math.abs(b - (total ?? b)) || a - b)[0];
+  if (full) for (const pick of ["home_over", "home_under", "away_over", "away_under"] as const) out.push({ pick, line: full[0], price: [...full[1][pick]!][0]! });
+  return out;
 }
 
 export function validNbaRefs(value: unknown, league: League = "nba"): NbaMatch[] {

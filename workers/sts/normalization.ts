@@ -112,6 +112,10 @@ export function normalizeStsFixture(input: {
   };
 }
 
+/** STS przy dokładnym wyniku podaje sam numer; nazwa jest w słowniku rynku (sprawdzone 24.12.2026), a do dwóch wygranych setów mamy też stałą kopię. */
+const STS_SET_SCORES: Record<string, string> = { "1157": "2:0", "1158": "2:1", "1159": "1:2", "1160": "0:2" };
+const scoreName = (name: string): string => /^[0-3]\s*:\s*[0-3]$/.test(name) ? name : "";
+
 function getMarketName(market: Row, id: string): string {
   return text(first(market.n, market.name, market.t, market.N, market.label)) || "Market " + id;
 }
@@ -140,12 +144,13 @@ export function parseStsMarkets(frame: unknown, eventId: string): StsMarket[] {
       for (const [lineId, rawLine] of Object.entries(lines)) {
         const line = object(rawLine);
         const rawOutcomes = object(line.o);
+        const known = object(object(definitions[marketId]).o);
         const outcomes = Object.entries(rawOutcomes).map(([outcomeId, rawOutcome]) => {
           const outcome = object(rawOutcome);
           const odds = numericOdds(outcome.O);
           return {
             id: outcomeId,
-            name: text(outcome.n) || outcomeId,
+            name: text(outcome.n) || scoreName(text(object(known[outcomeId]).n)) || (marketId === "285" ? STS_SET_SCORES[outcomeId] : "") || outcomeId,
             odds,
             previousOdds: numericOdds(outcome.pO),
             status: odds === null ? "suspended" : "1",
