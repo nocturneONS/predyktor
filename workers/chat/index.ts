@@ -16,7 +16,7 @@ interface Env {
 }
 /** Zdarzenie na stronie. key służy tylko do pominięcia powtórki i nie wychodzi do przeglądarek. */
 export type FeedEvent = { type: "vote"; nick: string; tip_id: string; key: string } | { type: "tips" } | { type: "odds" } | { type: "drops"; items: unknown[] };
-interface Attachment { channel: Channel; user?: ChatUser; guest?: boolean; bannedUntil?: number }
+interface Attachment { channel: Channel; user?: ChatUser; bannedUntil?: number }
 
 const send = (ws: WebSocket, data: unknown) => { try { ws.send(JSON.stringify(data)); } catch { /* zamknięty */ } };
 
@@ -52,9 +52,7 @@ export class ChatRoom extends DurableObject<Env> {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ channel } satisfies Attachment);
-    // 22.12.2026: kanał Ogólny jest publiczny do czytania — historia od razu, bez czekania na sprawdzenie sesji.
-    if (channel === "general") send(pair[1], { type: "history", channel, messages: this.history() });
-    // Bez uwierzytelnienia w 10 s połączenie jest zamykane (sprawdza alarm/kolejna wiadomość).
+    // 24.12.2026: czat tylko dla zalogowanych. Do sprawdzenia sesji połączenie nic nie dostaje (ani historii, ani nowych wiadomości).
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -73,11 +71,7 @@ export class ChatRoom extends DurableObject<Env> {
     return this.ctx.getWebSockets().filter((ws) => (ws.deserializeAttachment() as Attachment | null)?.user);
   }
 
-  /** Zalogowani i goście (goście tylko czytają kanał Ogólny). */
-  private listeners(): WebSocket[] {
-    return this.ctx.getWebSockets().filter((ws) => { const a = ws.deserializeAttachment() as Attachment | null; return a?.user || a?.guest; });
-  }
-  private broadcast(data: unknown) { for (const ws of this.listeners()) send(ws, data); }
+  private broadcast(data: unknown) { for (const ws of this.authed()) send(ws, data); }
 
   /** Ban działa od razu na otwarte połączenia tej osoby (czytanie zostaje, pisanie zablokowane). */
   // Usunięcie konta: znikają wiadomości użytkownika, a jego otwarte połączenia są zamykane; pozostali dostają nową historię.
@@ -87,7 +81,7 @@ export class ChatRoom extends DurableObject<Env> {
       const a = ws.deserializeAttachment() as Attachment | null;
       if (a?.user?.uid === uid) { try { ws.close(4001, "account_deleted"); } catch { /* zamknięty */ } }
     }
-    if (removed) { const messages = this.history(); for (const ws of this.listeners()) { const a = ws.deserializeAttachment() as Attachment | null; if (a) send(ws, { type: "history", channel: a.channel, messages }); } }
+    if (removed) { const messages = this.history(); for (const ws of this.authed()) { const a = ws.deserializeAttachment() as Attachment | null; if (a) send(ws, { type: "history", channel: a.channel, messages }); } }
     return removed;
   }
 
@@ -119,14 +113,6 @@ export class ChatRoom extends DurableObject<Env> {
     let msg: any; try { msg = JSON.parse(raw); } catch { send(ws, { type: "error", error: "bad_json" }); return; }
     const att = ws.deserializeAttachment() as Attachment;
 
-    // 22.12.2026: gość czyta kanał Ogólny bez logowania; pisać nie może.
-    if (msg?.type === "guest") {
-      if (att.channel !== "general") { send(ws, { type: "error", error: "vip_only" }); ws.close(4003, "vip_only"); return; }
-      ws.serializeAttachment({ channel: att.channel, guest: true } satisfies Attachment);
-      send(ws, { type: "ready", channel: att.channel, nick: null, admin: false, guest: true, need_nickname: false, banned_until: null, messages: this.history() });
-      send(ws, { type: "presence", online: this.authed().length });
-      return;
-    }
     if (msg?.type === "auth") {
       const res = await this.env.AUTH.profile(String(msg.token ?? ""));
       if (!res.ok || !res.id) { send(ws, { type: "error", error: "unauthorized" }); ws.close(4001, "unauthorized"); return; }
@@ -140,7 +126,6 @@ export class ChatRoom extends DurableObject<Env> {
       return;
     }
     const user = att.user;
-    if (!user && att.guest) { send(ws, { type: "error", error: "need_login" }); return; }
     if (!user) { send(ws, { type: "error", error: "unauthorized" }); ws.close(4001, "unauthorized"); return; }
 
     if (msg?.type === "msg") {
@@ -215,8 +200,8 @@ export class ChatRoom extends DurableObject<Env> {
   async alarm() { this.prune(); await this.ctx.storage.deleteAlarm(); }
 }
 
-// Powiadomienia na stronie (23.12.2026): jeden obiekt, wszystkie otwarte karty słuchają. Tylko publiczne zdarzenia,
-// bez historii i bez logowania; karta niczego tu nie wysyła. Dzięki temu strona nie odpytuje bazy co chwilę.
+// Powiadomienia na stronie (23.12.2026): jeden obiekt, wszystkie otwarte karty słuchają. Gość dostaje tylko spadki kursów;
+// sowy i nowe typy (pseudonimy, numery typów) wychodzą wyłącznie do kart, które podały ważną sesję (24.12.2026). Dzięki temu strona nie odpytuje bazy co chwilę.
 const FEED_MAX = 2000;
 export class Feed extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -237,9 +222,15 @@ export class Feed extends DurableObject<Env> {
       if (!this.ctx.storage.sql.exec("INSERT OR IGNORE INTO seen(key, ts) VALUES (?, ?)", event.key, now).rowsWritten) return 0;
       out = { type: "vote", nick: event.nick, tip_id: event.tip_id };
     }
-    const all = this.ctx.getWebSockets(); for (const ws of all) send(ws, out); return all.length;
+    const open = event.type === "drops" || event.type === "odds";
+    const to = this.ctx.getWebSockets().filter((ws) => open || (ws.deserializeAttachment() as { member?: boolean } | null)?.member); for (const ws of to) send(ws, out); return to.length;
   }
-  async webSocketMessage(ws: WebSocket) { try { ws.close(1008, "read_only"); } catch { /* zamknięty */ } }
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    let msg: any = null; try { msg = typeof raw === "string" && raw.length <= 4096 ? JSON.parse(raw) : null; } catch { /* zły JSON */ }
+    if (msg?.type !== "auth" || (ws.deserializeAttachment() as { member?: boolean } | null)?.member) { try { ws.close(1008, "read_only"); } catch { /* zamknięty */ } return; }
+    const res = await this.env.AUTH.profile(String(msg.token ?? "")).catch(() => ({ ok: false }));
+    if (res.ok) ws.serializeAttachment({ member: true }); else { try { ws.close(4001, "unauthorized"); } catch { /* zamknięty */ } }
+  }
   async webSocketClose(ws: WebSocket) { try { ws.close(); } catch { /* już zamknięty */ } }
 }
 
