@@ -1,4 +1,5 @@
 // Panel admina „Stan systemu” (23.12.2026): elementy, zależności, historia 7 dni i limity. Brak danych = szary, nigdy zielony.
+import { HOME_COUNTRY } from "../shared/bookmakers";
 import type { BatchEntry } from "../shared/batch-journal";
 import type { GrafanaData } from "./grafana";
 import { isRunSlot } from "../odds-orchestrator/safety";
@@ -136,8 +137,8 @@ export async function readLocalDatabase(sql: Sql): Promise<Pick<Local, "database
   try {
     const [r] = await sql`SELECT pg_database_size(current_database())::float8 AS size,
       (SELECT max(predicted_at) FROM public.football_predictions) AS f_at, (SELECT max(fetched_at) FROM public.football_results) AS f_results,
-      (SELECT count(*)::int FROM public.football_matches WHERE start_at > now()) AS f_up,
-      (SELECT count(*)::int FROM public.football_matches m WHERE m.start_at > now() AND m.first_seen < now() - interval '14 hours' AND NOT EXISTS (SELECT 1 FROM public.football_predictions p WHERE p.provider = m.provider AND p.provider_match_id = m.provider_match_id)) AS f_missing,
+      (SELECT count(*)::int FROM public.football_matches m WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)) AS f_up,
+      (SELECT count(*)::int FROM public.football_matches m WHERE m.start_at > now() AND m.first_seen < now() - interval '14 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active) AND NOT EXISTS (SELECT 1 FROM public.football_predictions p WHERE p.provider = m.provider AND p.provider_match_id = m.provider_match_id)) AS f_missing,
       (SELECT count(DISTINCT (p.home_team, p.away_team, m.start_at::date))::int FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id) WHERE p.hg IS NULL AND m.start_at < now() - interval '3 days') AS f_wait,
       (SELECT max(predicted_at) FROM public.ml_v2_predictions) AS t_at, (SELECT count(*)::int FROM public.tennis_events WHERE scheduled_at > now() AND status = 'scheduled') AS t_up,
       (SELECT count(*)::int FROM public.tennis_events WHERE scheduled_at < now() - interval '1 day' AND status = 'scheduled') AS t_wait,

@@ -1,6 +1,7 @@
 // Dropping odds: NBA i NHL. Zasada wspólna: co najmniej 3 bukmacherów obniżyło kurs o min. 5% od pierwszego zapisanego u nich kursu.
 // Handicap i suma tylko wtedy, gdy linia się nie zmieniła i jest ta sama u wszystkich liczonych bukmacherów: kurs na −3,5 i na −5,5 to różne zakłady.
 // Remis po 60 minutach pominięty, jak w piłce. Nie wpływa na Value Bets ani na wybór typów.
+import { HOME_COUNTRY, type Country } from "./bookmakers";
 import { otherOdds, type DroppingOddsEvent, type OtherOdds } from "./dropping-odds";
 import { DROP_MIN_BOOKS, DROP_MIN_PCT } from "./football-drops";
 import type { League } from "./nba";
@@ -42,11 +43,11 @@ export function buildUsDrops(rows: UsDropRow[], now: number): UsDropEvent[] {
   }).sort((x, y) => y.drops[0]!.best_drop.drop_pct - x.drops[0]!.best_drop.drop_pct);
 }
 
-export async function refreshUsDrops(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ matches: number; drops: number }> {
+export async function refreshUsDrops(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY): Promise<{ matches: number; drops: number }> {
   const rows = await sql`SELECT 'nba' AS league, m.provider_match_id AS id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
-      FROM public.nba_matches m JOIN public.nba_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active
+      FROM public.nba_matches m JOIN public.nba_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)
     UNION ALL SELECT 'nhl', m.provider_match_id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
-      FROM public.nhl_matches m JOIN public.nhl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active`;
+      FROM public.nhl_matches m JOIN public.nhl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)`;
   const events = buildUsDrops(rows as unknown as UsDropRow[], now.getTime());
   await bucket.put(US_DROPS_KEY, JSON.stringify({ generated_at: now.toISOString(), events }), { httpMetadata: { contentType: "application/json" } });
   return { matches: events.length, drops: events.reduce((s, e) => s + e.drops.length, 0) };

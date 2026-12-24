@@ -1,4 +1,5 @@
 // Value Bets: zbiera z bazy wszystkie linie (tenis, piłka, NBA z zawodnikami, NHL, CS2) i szuka spóźnionych bukmacherów po każdej partii kursów.
+import { HOME_COUNTRY } from "../shared/bookmakers";
 import { lateItems, saveLate, type LateBet, type LateItem, type LateQuote } from "../shared/late-odds";
 import { tennisOffers, type RowOffer } from "./rule-runner";
 import { loadOffers, type Offer } from "./sport-tips";
@@ -44,7 +45,7 @@ export async function runLate(sql: Sql, bucket: Bucket, now = new Date()): Promi
   for (const sport of ["tennis", "football", "nba", "nhl", "cs2"] as const) try {
     const offers: RowOffer[] = sport === "tennis" ? await tennisOffers(sql) : await loadOffers(sql, sport, true), list = offers.flatMap(betsFromOffer);
     if (sport === "nba" && offers.length) {
-      const rows = await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now()` as LinesRow[];
+      const rows = await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)` as LinesRow[];
       const names = new Map((await sql`SELECT key, name FROM public.nba_form WHERE key LIKE 'player:%'`).map((x) => [String(x.key).slice(7), String(x.name)] as const));
       list.push(...(offers as Offer[]).flatMap((o) => betsFromPlayers(o, rows, names)));
     }

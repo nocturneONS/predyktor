@@ -4,6 +4,7 @@
 //   POST /admin/rules/run                                   policz teraz
 //   POST /admin/rules/:id/approve {access_tier, analysis_text?}   zatwierdź i opublikuj
 //   POST /admin/rules/:id/reject  {note?}                   odrzuć (ta sama propozycja już nie wróci)
+import { HOME_COUNTRY } from "../shared/bookmakers";
 import { evaluateOffer, evaluatePlayers, judged, type NbaForm, type PlayerRow, type Proposal, type RuleOffer, type RuleSport } from "../shared/drop-rules";
 import { withTipStatistics } from "../shared/tip-odds";
 import { loadOffers, saveSportTip, type Book, type Market, type Offer, type Selection } from "./sport-tips";
@@ -67,7 +68,7 @@ export async function evaluateSport(sql: Sql, sport: RuleSport, now = Date.now()
   const form = sport === "nba" ? await nbaForm(sql) : undefined;
   const proposals = offers.flatMap((o) => evaluateOffer(o, form));
   if (form?.players.size) {
-    const lines = await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND p.checked_at > now() - interval '8 hours'` as PlayerRow[];
+    const lines = await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND p.checked_at > now() - interval '8 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)` as PlayerRow[];
     for (const o of offers) proposals.push(...evaluatePlayers(o, lines, form, now));
   }
   return { matches: offers.length, judged: offers.filter(judged).map((o) => o.match_key), proposals };
