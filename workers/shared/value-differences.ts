@@ -1,6 +1,7 @@
 // Sekcja „Market Edge” (do 24.12.2026 „Value Bets”): wszystkie rozbieżności model–bukmacher, dla każdej dyscypliny tak samo (decyzja właściciela 23.12.2026).
 // Różnica dotyczy typu modelu: +pp = model daje mu więcej niż bukmacherzy, −pp = bukmacherzy dają mu więcej.
 // Liczone po każdej partii kursów i zapisywane w prywatnym R2; ruch kursu nie ma tu znaczenia. Remis nigdy nie jest typem.
+import { HOME_COUNTRY, type Country } from "./bookmakers";
 export const DIFFERENCES_KEY = "value/differences.json";
 /** Mniejsza różnica może być błędem statystycznym, więc nie trafia do Value Bets (decyzja właściciela 23.12.2026, 16:57). */
 export const MIN_DIFF_PP = 5;
@@ -90,13 +91,13 @@ function entry(sport: Difference["sport"], id: string, start: string, home: stri
 }
 
 /** Po partii kursów: policz i zapisz. Tylko tryb admina (uprawnienia do prognoz), użytkownik czyta gotowy plik. */
-export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ football: number; tennis: number; football_model_at: string | null; tennis_model_at: string | null }> {
+export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY): Promise<{ football: number; tennis: number; football_model_at: string | null; tennis_model_at: string | null }> {
   const [football, tennis, models] = await Promise.all([
     sql`SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team,
         p.p_home::float8, p.p_away::float8, p.p_over25::float8, p.p_under25::float8, p.p_btts_yes::float8, p.p_btts_no::float8,
         (SELECT json_object_agg(o.pick, o.price::float8) FROM public.football_odds o WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS odds
       FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
-      WHERE m.start_at > now() ORDER BY m.start_at`,
+      WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.start_at`,
     sql`SELECT DISTINCT ON (d.event_id) d.event_id::text, e.scheduled_at AS start_at, e.tournament_name AS tournament, pa.display_name AS home, pb.display_name AS away,
         d.decision->'model' AS model, d.decision->'market' AS market, d.decision->'checks' AS checks
       FROM app_private.pick_engine_decisions d JOIN public.tennis_events e ON e.id = d.event_id

@@ -1,3 +1,4 @@
+import { HOME_COUNTRY } from "../shared/bookmakers";
 import { AVATAR_MAX_BYTES, AVATAR_PATH, avatarOf, removeAvatar, saveAvatar } from "./avatars";
 import { neon } from "@neondatabase/serverless";
 import { handleAiAdmin, isAiAdminRoute, type AiBinding } from "./ai-admin";
@@ -1458,7 +1459,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
             (SELECT json_agg(json_build_object('type', s.type, 'pick', s.pick, 'price', s.price::float8, 'detail', s.detail, 'first_seen', s.first_seen)) FROM public.football_signals s
               WHERE s.provider = p.provider AND s.provider_match_id = p.provider_match_id AND s.model = p.model) AS signals
           FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
-          WHERE m.start_at > now() - interval '90 days' ORDER BY m.start_at`;
+          WHERE m.start_at > now() - interval '90 days' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active) ORDER BY m.start_at`;
         return json(request, env, footballSummary(rows as unknown as FootballRow[], Date.now()));
       }
       // Prosty model tenisa (tryb próbny): obok obecnych modeli i kursów, ostatnie 90 dni. Zawodnik A jak w predictions.

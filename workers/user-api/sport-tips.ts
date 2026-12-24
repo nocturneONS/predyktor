@@ -1,5 +1,6 @@
 // Typy z piłki, NBA, NHL i CS2 (23.12.2026): wybór meczu w panelu, zapis typu z zamrożonymi kursami. Wyniki i rozliczenie: baza (sport_matches).
 // Remis nigdy nie jest typem. Kursy bierze serwer z bazy; w CS2 admin wpisuje kurs tylko wtedy, gdy żaden bukmacher go u nas nie ma.
+import { HOME_COUNTRY, type Country } from "../shared/bookmakers";
 import { sameMatch } from "../shared/cs2";
 export const SPORTS = ["football", "nba", "nhl", "cs2"] as const;
 export type Sport = (typeof SPORTS)[number];
@@ -133,12 +134,12 @@ export function buildCs2Offers(rows: Cs2Row[], books: Cs2BookRow[] = [], detail 
 }
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
-export async function loadOffers(sql: Sql, sport: Sport, detail = false): Promise<Offer[]> {
+export async function loadOffers(sql: Sql, sport: Sport, detail = false, country: Country = HOME_COUNTRY): Promise<Offer[]> {
   if (sport === "cs2") {
     const books = await sql`SELECT m.provider, m.home, m.away, m.start_at,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.line::float8, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.cs2_odds o
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
-      FROM public.cs2_book_matches m WHERE m.start_at > now() AND m.last_seen > now() - interval '6 hours'`;
+      FROM public.cs2_book_matches m WHERE m.start_at > now() AND m.last_seen > now() - interval '6 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)`;
     return buildCs2Offers(await sql`
     SELECT id::text, league, tournament, home, away, home_id::text, away_id::text, start_at, best_of FROM public.cs2_matches
     WHERE start_at > now() AND start_at < now() + interval '14 days' AND status = 'not_started' ORDER BY start_at LIMIT 300`, books as Cs2BookRow[], detail);
@@ -147,17 +148,17 @@ export async function loadOffers(sql: Sql, sport: Sport, detail = false): Promis
       SELECT DISTINCT ON (m.provider, m.provider_match_id) m.provider, m.provider_match_id AS id, m.league, p.home_team AS home_key, p.away_team AS away_key, m.home, m.away, m.start_at,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', null, 'price', o.price::float8, 'open_line', null, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.football_odds o
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
-      FROM public.football_matches m JOIN public.football_predictions p USING (provider, provider_match_id) WHERE m.start_at > now() ORDER BY m.provider, m.provider_match_id, p.predicted_at DESC`
+      FROM public.football_matches m JOIN public.football_predictions p USING (provider, provider_match_id) WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id, p.predicted_at DESC`
     : sport === "nba" ? await sql`
       SELECT m.provider, m.provider_match_id AS id, m.home AS home_key, m.away AS away_key, m.start_at,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.open_line::float8, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.nba_odds o
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
-      FROM public.nba_matches m WHERE m.start_at > now() ORDER BY m.provider, m.provider_match_id`
+      FROM public.nba_matches m WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id`
     : await sql`
       SELECT m.provider, m.provider_match_id AS id, m.home AS home_key, m.away AS away_key, m.start_at,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.open_line::float8, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.nhl_odds o
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
-      FROM public.nhl_matches m WHERE m.start_at > now() ORDER BY m.provider, m.provider_match_id`;
+      FROM public.nhl_matches m WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id`;
   return buildOffers(sport, rows as OddsRow[], detail);
 }
 

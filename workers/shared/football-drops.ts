@@ -1,6 +1,7 @@
 // Dropping odds: piłka nożna (decyzja właściciela 23.12.2026). Zasada jak w tenisie: co najmniej 3 bukmacherów obniżyło
 // kurs o min. 5% od pierwszego zapisanego u nich kursu. Remis pominięty, bo nigdy nie jest typem ani sygnałem.
 // Liczone po każdej partii i zapisywane w prywatnym R2. Nie wpływa na Value Bets ani na wybór typów.
+import { HOME_COUNTRY, type Country } from "./bookmakers";
 import { otherOdds, type DroppingOddsEvent, type OtherOdds } from "./dropping-odds";
 import { footballGame } from "./value-differences";
 
@@ -36,11 +37,11 @@ export function buildFootballDrops(rows: FootballDropRow[], now: number): Footba
   return events.sort((a, b) => b.drops[0].best_drop.drop_pct - a.drops[0].best_drop.drop_pct);
 }
 
-export async function refreshFootballDrops(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ matches: number; drops: number }> {
+export async function refreshFootballDrops(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY): Promise<{ matches: number; drops: number }> {
   const rows = await sql`SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team,
       (SELECT json_object_agg(o.pick, json_build_object('price', o.price::float8, 'open', o.open_price::float8, 'at', o.changed_at)) FROM public.football_odds o
         WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS odds
-    FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id) WHERE m.start_at > now()`;
+    FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)`;
   const events = buildFootballDrops(rows as unknown as FootballDropRow[], now.getTime());
   await bucket.put(FOOTBALL_DROPS_KEY, JSON.stringify({ generated_at: now.toISOString(), events }), { httpMetadata: { contentType: "application/json" } });
   return { matches: events.length, drops: events.reduce((s, e) => s + e.drops.length, 0) };
