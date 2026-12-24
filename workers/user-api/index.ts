@@ -30,6 +30,7 @@ import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
 import { runLate } from "./late-runner";
 import { readLate } from "../shared/late-odds";
 import { refreshDropNews } from "../shared/drop-news";
+import { localizeNews, localizePost, localizeTips, postTranslation, refreshTranslations, touchesTranslations, type TranslateBinding } from "./translations";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 
@@ -305,6 +306,7 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
       if (items.length) await notifySite(this.env, { type: "drops", items });
     } catch (e) { console.error(JSON.stringify({ event: "drop_news_failed", message: e instanceof Error ? e.message : String(e) })); }
     await notifySite(this.env, { type: "odds" });
+    await translateNew(this.env);
     return { ...result, differences };
   }
 }
@@ -428,8 +430,20 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
 // Pseudonim (21.12.2026, 20:25): 3–24 znaki, tylko litery A–Z/a–z i cyfry; ustawiany raz, bez zmiany.
 export const NICKNAME_PATTERN = /^[A-Za-z0-9]{3,24}$/;
 
+async function translateNew(env: Env): Promise<void> {
+  try { console.log(JSON.stringify({ event: "translations", ...await refreshTranslations((env as any).AI as TranslateBinding | undefined, env.NEWS, env.NEON_ADMIN_DATABASE_URL ? neon(env.NEON_ADMIN_DATABASE_URL) as any : null) })); }
+  catch (e) { console.error(JSON.stringify({ event: "translations_failed", message: e instanceof Error ? e.message : String(e) })); }
+}
+
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
+    const response = await handle(request, env);
+    if (response.ok && ctx && touchesTranslations(request.method, new URL(request.url).pathname)) ctx.waitUntil(translateNew(env));
+    return response;
+  },
+};
+
+async function handle(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
     const origins = allowedOrigins(env);
@@ -490,7 +504,7 @@ export default {
       if (!/^[a-z0-9-]{3,90}$/.test(slug)) return errorResponse(request, env, 400, "invalid_slug", "Invalid slug");
       const r = await env.NEWS.publicPost(slug);
       if (!r.ok) return errorResponse(request, env, 404, "not_found", "Post not found");
-      const response = json(request, env, { post: r.post });
+      const response = json(request, env, { post: await localizePost((env as any).AI as TranslateBinding | undefined, url, r.post) });
       response.headers.set("cache-control", "public, max-age=60");
       return response;
     }
@@ -506,7 +520,7 @@ export default {
       const eventId = url.searchParams.get("event_id");
       const result = await env.NEWS.published(Number(url.searchParams.get("limit") ?? 30),
         eventId && /^[0-9a-f-]{36}$/i.test(eventId) ? eventId : null);
-      const response = json(request, env, result);
+      const response = json(request, env, await localizeNews((env as any).AI as TranslateBinding | undefined, url, result));
       response.headers.set("cache-control", "private, max-age=60");
       return response;
     }
@@ -904,7 +918,7 @@ export default {
                 ?? (Array.isArray(snapshot.books) && snapshot.books.length ? frozenOdds(snapshot, row.market_key, row.line_value) : null),
             ...tipVoteFields(row) };
         });
-        return json(request, env, { tips, entitlements: {
+        return json(request, env, { tips: await localizeTips((env as any).AI as TranslateBinding | undefined, url, tips), entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
           daily_limits: entitlement.dailyLimits,
         }});
@@ -1506,6 +1520,11 @@ export default {
               url: "https://owltips.app/news/" + r.post.slug, match_label: r.post.match_label ?? null, event_start: null } as any).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) }));
           }
           return json(request, env, { ...r, alert });
+        }
+        if (id && action === "translation" && (request.method === "GET" || request.method === "PUT")) {
+          const cur = await env.NEWS.getPost(id); if (!cur.ok) return fail(cur);
+          const t = await postTranslation((env as any).AI as TranslateBinding | undefined, request.method, url.searchParams.get("lang"), cur.post, request.method === "PUT" ? await readJson(request) : null);
+          return json(request, env, t.body, t.status);
         }
         if (id && action === "unpublish" && request.method === "POST") { const r = await env.NEWS.unpublishPost(id); return r.ok ? json(request, env, r) : fail(r); }
         return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
@@ -3123,5 +3142,4 @@ export default {
         request_id: requestId,
       }, 500);
     }
-  },
-};
+}
