@@ -1,7 +1,7 @@
 // Dropping odds: piłka nożna (decyzja właściciela 23.12.2026). Zasada jak w tenisie: co najmniej 3 bukmacherów obniżyło
 // kurs o min. 5% od pierwszego zapisanego u nich kursu. Remis pominięty, bo nigdy nie jest typem ani sygnałem.
 // Liczone po każdej partii i zapisywane w prywatnym R2. Nie wpływa na Value Bets ani na wybór typów.
-import type { DroppingOddsEvent } from "./dropping-odds";
+import { otherOdds, type DroppingOddsEvent, type OtherOdds } from "./dropping-odds";
 import { footballGame } from "./value-differences";
 
 export const FOOTBALL_DROPS_KEY = "value/football-drops.json";
@@ -20,14 +20,14 @@ export function buildFootballDrops(rows: FootballDropRow[], now: number): Footba
   for (const r of rows) if (Date.parse(r.start_at) > now) games.set(footballGame(r), [...(games.get(footballGame(r)) ?? []), r]);
   const events = [...games.values()].flatMap((g) => {
     const drops = MARKETS.flatMap(([id, name, line, picks]) => picks.flatMap((pick) => {
-      const seen = new Set<string>();
+      const seen = new Set<string>(), offers: OtherOdds[] = [];
       const books = g.flatMap((r) => {
         const o = r.odds?.[pick]; if (!o || seen.has(r.provider) || !(o.open > 1) || !(o.price > 1)) return [];
-        seen.add(r.provider);
+        seen.add(r.provider); offers.push({ provider: r.provider, opening_odds: o.open, current_odds: o.price });
         const pct = (o.open - o.price) / o.open * 100;
         return pct >= DROP_MIN_PCT ? [{ provider: r.provider, opening_odds: o.open, current_odds: o.price, drop_pct: Number(pct.toFixed(2)), updated_at: o.at }] : [];
       }).sort((a, b) => b.drop_pct - a.drop_pct);
-      return books.length < DROP_MIN_BOOKS ? [] : [{ market: { kind: id.toLowerCase(), name, canonical_market_id: id, canonical_line: line }, selection: pick, bookmaker_count: books.length, best_drop: books[0], bookmakers: books }];
+      return books.length < DROP_MIN_BOOKS ? [] : [{ market: { kind: id.toLowerCase(), name, canonical_market_id: id, canonical_line: line }, selection: pick, bookmaker_count: books.length, best_drop: books[0], bookmakers: books, others: otherOdds(offers, books) }];
     })).sort((a, b) => b.best_drop.drop_pct - a.best_drop.drop_pct);
     if (!drops.length) return [];
     const m = g.find((r) => r.provider === "superbet") ?? g[0];

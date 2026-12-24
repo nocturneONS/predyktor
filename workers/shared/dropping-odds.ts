@@ -48,6 +48,11 @@ function stableSelection(value: unknown): string {
   return normalizePlayerName(value);
 }
 
+/** Bukmacherzy, którzy mają ten sam zakład, ale nie obniżyli kursu o próg: do porównania kursów na rewersie kafelka (24.12.2026). Najwyższy kurs pierwszy. */
+export type OtherOdds = { provider: string; opening_odds: number | null; current_odds: number };
+export const otherOdds = (all: OtherOdds[], dropped: { provider: string }[]): OtherOdds[] =>
+  all.filter((o, i) => !dropped.some((d) => d.provider === o.provider) && all.findIndex((x) => x.provider === o.provider) === i).sort((a, b) => b.current_odds - a.current_odds);
+
 function selectionKey(outcomeName: unknown, event: Record<string, any>): string {
   const raw = String(outcomeName ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
   if (/^(over|o|powyzej|ponad)\b/.test(raw)) return "over";
@@ -96,7 +101,7 @@ export function buildDroppingOddsSnapshot(
     const start = Date.parse(String(event.event_start ?? ""));
     if (!Number.isFinite(start) || start <= now.getTime()
       || String(event.status ?? "scheduled").toLowerCase() !== "scheduled") continue;
-    const groups = new Map<string, { market: any; selection: string; providers: any[] }>();
+    const groups = new Map<string, { market: any; selection: string; providers: any[] }>(), offers = new Map<string, OtherOdds[]>();
     for (const [provider, bookmaker] of Object.entries(event.bookmakers ?? {}) as Array<[string, any]>) {
       for (const market of Array.isArray(bookmaker?.markets) ? bookmaker.markets : []) {
         const canonicalMode = Object.prototype.hasOwnProperty.call(market, "canonical_market_id");
@@ -112,12 +117,13 @@ export function buildDroppingOddsSnapshot(
         const marketKey = canonicalId ?? kind;
         for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
           const opening = Number(outcome.first_update_odds), current = Number(outcome.odds);
-          if (!Number.isFinite(opening) || !Number.isFinite(current) || opening <= 1 || current <= 1 || current >= opening) continue;
+          if (!Number.isFinite(opening) || !Number.isFinite(current) || opening <= 1 || current <= 1) continue;
           const drop = (opening - current) / opening * 100;
-          if (drop < MIN_DROP_PCT) continue;
           const selection = canonicalId ? canonicalSelectionKey(outcome) : selectionKey(outcome.quote_name ?? outcome.name, event);
           if (!selection) continue;
           const key = [marketKey, line, selection].join("|");
+          offers.set(key, [...(offers.get(key) ?? []), { provider, opening_odds: opening, current_odds: current }]);
+          if (drop < MIN_DROP_PCT) continue;
           const group = groups.get(key)
             ?? { market: { kind, name: market.label || market.name || kind, specifiers: market.specifiers ?? {},
               ...(canonicalId ? { canonical_market_id: canonicalId, canonical_line: market.canonical_line ?? null } : {}) },
@@ -129,7 +135,7 @@ export function buildDroppingOddsSnapshot(
         }
       }
     }
-    const qualifying = [...groups.values()]
+    const qualifying = [...groups.entries()].map(([key, group]) => ({ ...group, others: otherOdds(offers.get(key) ?? [], group.providers) }))
       .filter((group) => group.providers.length >= MIN_BOOKMAKERS)
       .map((group) => ({ ...group, providers: group.providers.sort((a, b) => b.drop_pct - a.drop_pct) }))
       .sort((a, b) => b.providers[0].drop_pct - a.providers[0].drop_pct);
@@ -139,7 +145,7 @@ export function buildDroppingOddsSnapshot(
       home_player: event.home_player, away_player: event.away_player, tournament_name: event.tournament_name,
       tour: event.tour, category_name: event.category_name,
       drops: qualifying.map((group) => ({ market: group.market, selection: group.selection,
-        bookmaker_count: group.providers.length, best_drop: group.providers[0], bookmakers: group.providers })),
+        bookmaker_count: group.providers.length, best_drop: group.providers[0], bookmakers: group.providers, others: group.others })),
     });
   }
   // Strongest signal first, so a limited plan sees the most relevant entries.
