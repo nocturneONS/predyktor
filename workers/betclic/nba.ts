@@ -20,6 +20,7 @@ export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicM
       return { matches: [...matches.values()].filter((m) => m.tournament !== "inna"), seen: [...seen] };
     },
     markets: (list) => oneByOne(list, async (m) => rawMarkets(await detail(m.id, null))),
+    category: async (m, code) => rawMarkets(await detail(m.id, code)),
     async players(m) {
       const out: RawMarket[] = [];
       for (const code of ["ca_bkb_scrs", "ca_bkb_pprp"]) out.push(...rawMarkets(await detail(m.id, code)));
