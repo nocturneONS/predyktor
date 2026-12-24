@@ -1,7 +1,7 @@
 // Dropping odds: NBA i NHL. Zasada wspólna: co najmniej 3 bukmacherów obniżyło kurs o min. 5% od pierwszego zapisanego u nich kursu.
 // Handicap i suma tylko wtedy, gdy linia się nie zmieniła i jest ta sama u wszystkich liczonych bukmacherów: kurs na −3,5 i na −5,5 to różne zakłady.
 // Remis po 60 minutach pominięty, jak w piłce. Nie wpływa na Value Bets ani na wybór typów.
-import type { DroppingOddsEvent } from "./dropping-odds";
+import { otherOdds, type DroppingOddsEvent, type OtherOdds } from "./dropping-odds";
 import { DROP_MIN_BOOKS, DROP_MIN_PCT } from "./football-drops";
 import type { League } from "./nba";
 
@@ -19,20 +19,23 @@ type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Reco
 interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> }
 
 export function buildUsDrops(rows: UsDropRow[], now: number): UsDropEvent[] {
-  const games = new Map<string, { row: UsDropRow; bets: Map<string, any[]> }>();
+  const games = new Map<string, { row: UsDropRow; bets: Map<string, any[]>; offers: Map<string, OtherOdds[]> }>();
   for (const r of rows) {
     const start = Date.parse(r.start_at), pct = (r.open_price - r.price) / r.open_price * 100;
-    if (!(start > now) || !MARKET[r.pick] || r.line !== r.open_line || !(r.price > 1) || !(pct >= DROP_MIN_PCT)) continue;
+    if (!(start > now) || !MARKET[r.pick] || !(r.price > 1)) continue;
     // Mecze w USA zaczynają się około północy UTC, a bukmacherzy podają godzinę z różnicą kilku minut.
     const key = [r.league, r.home, r.away, new Date(start - 8 * 3600e3).toISOString().slice(0, 10)].join("|");
-    const g = games.get(key) ?? { row: r, bets: new Map<string, any[]>() }; games.set(key, g);
-    const bet = r.pick + "|" + (r.line ?? ""), list: any[] = g.bets.get(bet) ?? []; g.bets.set(bet, list);
+    const g = games.get(key) ?? { row: r, bets: new Map<string, any[]>(), offers: new Map<string, OtherOdds[]>() }; games.set(key, g);
+    const bet = r.pick + "|" + (r.line ?? ""), same = r.line === r.open_line;
+    g.offers.set(bet, [...(g.offers.get(bet) ?? []), { provider: r.provider, opening_odds: same ? r.open_price : null, current_odds: r.price }]);
+    if (!same || !(pct >= DROP_MIN_PCT)) continue;
+    const list: any[] = g.bets.get(bet) ?? []; g.bets.set(bet, list);
     if (!list.some((b) => b.provider === r.provider)) list.push({ provider: r.provider, opening_odds: r.open_price, current_odds: r.price, drop_pct: Number(pct.toFixed(2)), updated_at: r.changed_at });
   }
-  return [...games.values()].flatMap(({ row: m, bets }) => {
+  return [...games.values()].flatMap(({ row: m, bets, offers }) => {
     const drops = [...bets].filter(([, b]) => b.length >= DROP_MIN_BOOKS).map(([bet, b]) => {
       const [pick, line] = bet.split("|") as [string, string], [id, name] = MARKET[pick]!; b.sort((x, y) => y.drop_pct - x.drop_pct);
-      return { market: { kind: id.toLowerCase(), name, canonical_market_id: m.league.toUpperCase() + "_" + id, canonical_line: line === "" ? null : Number(line) }, selection: pick, bookmaker_count: b.length, best_drop: b[0], bookmakers: b };
+      return { market: { kind: id.toLowerCase(), name, canonical_market_id: m.league.toUpperCase() + "_" + id, canonical_line: line === "" ? null : Number(line) }, selection: pick, bookmaker_count: b.length, best_drop: b[0], bookmakers: b, others: otherOdds(offers.get(bet) ?? [], b) };
     }).sort((x, y) => y.best_drop.drop_pct - x.best_drop.drop_pct);
     const h = TEAM_NAMES[m.league][m.home] ?? m.home, a = TEAM_NAMES[m.league][m.away] ?? m.away;
     return drops.length ? [{ sport: m.league, event_id: m.league + ":" + m.provider + ":" + m.id, event_start: new Date(m.start_at).toISOString(), event_name: h + " - " + a, home_player: h, away_player: a, tournament_name: m.league.toUpperCase(), tour: null, category_name: null, drops }] : [];
@@ -41,9 +44,9 @@ export function buildUsDrops(rows: UsDropRow[], now: number): UsDropEvent[] {
 
 export async function refreshUsDrops(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ matches: number; drops: number }> {
   const rows = await sql`SELECT 'nba' AS league, m.provider_match_id AS id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
-      FROM public.nba_matches m JOIN public.nba_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND o.price < o.open_price
+      FROM public.nba_matches m JOIN public.nba_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active
     UNION ALL SELECT 'nhl', m.provider_match_id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
-      FROM public.nhl_matches m JOIN public.nhl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND o.price < o.open_price`;
+      FROM public.nhl_matches m JOIN public.nhl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active`;
   const events = buildUsDrops(rows as unknown as UsDropRow[], now.getTime());
   await bucket.put(US_DROPS_KEY, JSON.stringify({ generated_at: now.toISOString(), events }), { httpMetadata: { contentType: "application/json" } });
   return { matches: events.length, drops: events.reduce((s, e) => s + e.drops.length, 0) };

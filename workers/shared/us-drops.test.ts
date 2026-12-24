@@ -20,3 +20,8 @@ it("nazwy dla wszystkich drużyn; zapis i odczyt", async () => {
   const m = new Map<string, string>(), b = { get: async (k: string) => (m.has(k) ? { text: async () => m.get(k)! } : null), put: async (k: string, v: string) => { m.set(k, v); } };
   expect(await refreshUsDrops(async () => three(), b, new Date(NOW))).toEqual({ matches: 1, drops: 1 }); expect(await readUsDrops(b, NOW)).toHaveLength(1); expect(await readUsDrops(b, NOW + 13 * 3600e3)).toEqual([]);
 });
+it("na rewersie są też bukmacherzy bez spadku: ta sama linia, najwyższy kurs pierwszy", () => {
+  const h = { pick: "hcp_home", line: -3.5, open_line: -3.5 };
+  const d = buildUsDrops([...three(h), r("superbet", { ...h, price: 2.0 }), r("betfan", { ...h, open_line: -5.5, price: 2.1 }), r("efortuna", { ...h, line: -4.5, open_line: -4.5, price: 2.3 })], NOW)[0]!.drops[0]!;
+  expect(d.bookmaker_count).toBe(3); expect(d.others).toEqual([{ provider: "betfan", opening_odds: null, current_odds: 2.1 }, { provider: "superbet", opening_odds: 2, current_odds: 2.0 }]);
+});
