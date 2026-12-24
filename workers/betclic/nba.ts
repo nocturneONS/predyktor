@@ -19,7 +19,12 @@ export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicM
       }
       return { matches: [...matches.values()].filter((m) => m.tournament !== "inna"), seen: [...seen] };
     },
-    markets: (list) => oneByOne(list, async (m) => rawMarkets(await detail(m.id, null))),
+    // "Zwycięzca i liczba punktów" jest w kategorii punktów; jej brak nie zabiera głównych kursów.
+    markets: (list) => oneByOne(list, async (m) => {
+      const base = rawMarkets(await detail(m.id, null)); if (league !== "nba") return base;
+      const names = new Set(base.map((x) => x.name)), more = await detail(m.id, "ca_bkb_pts").then(rawMarkets, () => []);
+      return [...base, ...more.filter((x) => !names.has(x.name))];
+    }),
     category: async (m, code) => rawMarkets(await detail(m.id, code)),
     async players(m) {
       const out: RawMarket[] = [];

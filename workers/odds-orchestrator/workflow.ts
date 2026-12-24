@@ -192,7 +192,7 @@ function addBatchDiagnostics(summary: ProviderSummary, result: any): void {
     for (const key of ["received", "approved", "rejected", "unrecognized", "outcomes_received", "outcomes_approved", "outcomes_rejected", "invalid_correct_score_outcomes"]) {
       diagnostics["market_" + key] = (diagnostics["market_" + key] ?? 0) + Number(market[key] ?? 0);
     }
-    for (const kind of ["match_winner", "total_sets", "correct_score", "total_games"]) {
+    for (const kind of ["match_winner", "total_sets", "correct_score", "total_games", "set_handicap"]) {
       const row = market.by_kind?.[kind];
       if (!row) continue;
       for (const key of ["received", "approved", "rejected", "outcomes_received", "outcomes_approved", "outcomes_rejected"]) {

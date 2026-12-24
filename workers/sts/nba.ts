@@ -21,7 +21,8 @@ export function indexNba(frames: Row[], league: League = "nba") {
 }
 /** Nazwy rynków koszykówki leżą pod sportem 2; "Zwycięzca meczu" ma numery 4 = gospodarz, 5 = gość. */
 export const nbaMarkets = (frames: Row[], id: string, league: League = "nba") => detailMarkets(frames.map((f) => ({ ...f, B: { S: { "1": { m: sport(f, league).m } } } })), id)
-  .map((m) => m.name !== "Zwycięzca meczu" ? m : { ...m, outcomes: m.outcomes.map((o) => ({ ...o, labels: [({ "4": "1", "5": "2" } as Row)[String(o.labels[0])] ?? "?"] })) });
+  // "1. kwarta" ma numery 1 = gospodarz, 2 = remis, 3 = gość.
+  .map((m) => m.name.trim() === "1. kwarta" && m.outcomes.length === 3 ? { ...m, outcomes: m.outcomes.map((o) => ({ ...o, labels: [({ "1": "1", "2": "X", "3": "2" } as Row)[String(o.labels[0])] ?? "?"] })) } : m.name !== "Zwycięzca meczu" ? m : { ...m, outcomes: m.outcomes.map((o) => ({ ...o, labels: [({ "4": "1", "5": "2" } as Row)[String(o.labels[0])] ?? "?"] })) });
 
 export function stsNba(capture: (subscription: unknown, idleMs?: number) => Promise<{ frames: Row[] }>, league: League): NbaAdapter {
   return {

@@ -36,7 +36,7 @@ async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {
     if (league === "nba") try { const lines = playerLines([...markets, ...(a.players ? await a.players(match) : [])]); if (Object.keys(lines).length) players.set(match.id, lines); }
     catch (e) { console.warn(JSON.stringify({ event: "nba_players_failed", provider: a.provider, match: match.id, error: text(e) })); }
     const full = league === "nba" ? 6 : 9;
-    if (r.prices.length < full) missing.push(`${match.id} ${match.home} - ${match.away} (${r.prices.length}/${full}, rynki ${markets.length}): ${r.hints.join(" ;; ").slice(0, 2500)}`);
+    if (r.prices.filter((p) => !/_(over|under)$|^q1_/.test(p.pick)).length < full) missing.push(`${match.id} ${match.home} - ${match.away} (${r.prices.length}/${full}, rynki ${markets.length}): ${r.hints.join(" ;; ").slice(0, 2500)}`);
   }
   if (missing.length) console.warn(JSON.stringify({ event: league + "_markets_missing", provider: a.provider, missing: missing.map((m) => m.slice(0, 500)) }));
   return { reads, errors, missing, players };
