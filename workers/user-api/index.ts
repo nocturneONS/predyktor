@@ -24,6 +24,7 @@ import { USERS_CHOICE_TOP, buildVoteMonths, buildVoteRanking, isVotingClosedErro
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
+import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { refreshDropNews } from "../shared/drop-news";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
@@ -1378,6 +1379,27 @@ export default {
           FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
           WHERE m.start_at > now() - interval '90 days' ORDER BY m.start_at`;
         return json(request, env, footballSummary(rows as unknown as FootballRow[], Date.now()));
+      }
+      // Prosty model tenisa (tryb próbny): obok obecnych modeli i kursów, ostatnie 90 dni. Zawodnik A jak w predictions.
+      if (url.pathname === "/admin/tennis-model" && request.method === "GET") {
+        const [table] = await sql`SELECT to_regclass('public.tennis_simple_predictions') IS NOT NULL AS ready`;
+        if (!table?.ready) return json(request, env, { ready: false });
+        const rows = await sql`
+          SELECT p.id::text AS id, p.tour, p.tourney_name AS tournament, t.scheduled_at AS start_at, p.player_a, p.player_b, s.surface, s.predicted_at,
+            s.p_a::float8 AS simple, p.model_probability_a::float8 AS v1, p.market_probability_a::float8 AS open,
+            (SELECT (CASE WHEN v.player_a_id = a.player_id THEN v.probability_a ELSE v.probability_b END)::float8 FROM public.ml_v2_predictions v
+              WHERE v.event_id = p.provider_match_id::uuid AND v.model_family = 'ml_v2' AND a.player_id IN (v.player_a_id, v.player_b_id)) AS v2,
+            (SELECT json_agg(json_build_object('provider', q.provider, 'a', q.a, 'b', q.b)) FROM (
+              SELECT e.provider, max(o.odds::float8) FILTER (WHERE o.canonical_subject_player_id = a.player_id) AS a,
+                max(o.odds::float8) FILTER (WHERE o.canonical_subject_player_id <> a.player_id) AS b
+              FROM public.tennis_event_provider_ids e JOIN public.tennis_event_markets m ON m.event_provider_id = e.id AND m.approved_market_kind = 'match_winner'
+              JOIN public.tennis_event_outcomes o ON o.market_id = m.id AND COALESCE(o.display_status, '') <> 'suspended' AND o.updated_at <= t.scheduled_at -- bez kursów z trwającego meczu
+              WHERE e.event_id = p.provider_match_id::uuid GROUP BY e.provider, m.id) q WHERE q.a > 1 AND q.b > 1) AS quotes,
+            p.status, p.result_type, p.winner_side::text AS winner_side
+          FROM public.tennis_simple_predictions s JOIN public.predictions p ON p.id = s.prediction_id JOIN public.tennis_events t ON t.id = p.provider_match_id::uuid
+          LEFT JOIN LATERAL (SELECT o.canonical_subject_player_id AS player_id FROM public.tennis_event_outcomes o WHERE o.id = (p.source_payload->>'outcome_id_a')::bigint) a ON true
+          WHERE t.scheduled_at > now() - interval '90 days' ORDER BY t.scheduled_at`;
+        return json(request, env, { ready: true, ...tennisModelSummary(rows as unknown as TennisModelRow[], Date.now()) });
       }
       if (url.pathname === "/admin/value-tracking" && request.method === "GET") {
         if (!env.ALERTS?.valueTrackRows) return errorResponse(request, env, 503, "tracking_not_configured", "Value tracking is unavailable");
