@@ -39,6 +39,9 @@ interface Env extends TelemetryEnv {
 }
 
 const BASE_PROVIDERS: ProviderName[] = ["sts", "efortuna", "lvbet", "superbet", "betfan"];
+// Czekanie tylko odczytuje stan przebiegu bukmachera, więc można je bezpiecznie ponowić. 24.12.2026 chwilowy błąd Cloudflare („internal workflows error”)
+// w tym kroku przerwał partie z 01:23 i 07:23, choć sam bukmacher skończył poprawnie.
+export const WAIT = { timeout: "6 hours", retries: { limit: 10, delay: "10 seconds", backoff: "constant" } } as const;
 const TERMINAL_STATUSES = new Set(["complete", "errored", "terminated", "failed", "cancelled"]);
 
 function bindingFor(env: Env, provider: ProviderName): ProviderWorkflowBinding {
@@ -114,10 +117,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
           provider,
         ),
       );
-      const result = await step.do(`wait-for-${provider}`, {
-        timeout: "6 hours",
-        retries: { limit: 0, delay: "1 second" },
-      }, async () => {
+      const result = await step.do(`wait-for-${provider}`, WAIT, async () => {
         while (true) {
           const instance = await bindingFor(this.env, provider).get(started.instance_id);
           const rawStatus = await instance.status();
@@ -148,10 +148,7 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         "betclic",
       ),
     );
-    const betclicRaw = await step.do("wait-for-betclic", {
-      timeout: "6 hours",
-      retries: { limit: 0, delay: "1 second" },
-    }, async () => {
+    const betclicRaw = await step.do("wait-for-betclic", WAIT, async () => {
       while (true) {
         const instance = await bindingFor(this.env, "betclic").get(betclic.instance_id);
         const rawStatus = await instance.status(), status = statusName(rawStatus);
