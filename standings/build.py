@@ -4,7 +4,7 @@
 - ATP i WTA: oficjalne zestawienia PDF (scripts/sync_rankings.py -> data/rankings),
 - piłka: wyniki z archiwum (football-data.co.uk); kary punktowe i Ekstraklasa z tabel Wikipedii (CC BY-SA 4.0),
 - NBA: Kaggle (CC0), NHL: MoneyPuck (zgoda) + zwycięzcy karnych z minmaxxxer (CC BY 4.0),
-- CS2: Valve Regional Standings (GitHub Valve).
+- CS2: Valve Regional Standings: nowszy z dwóch zapisów, Liquipedia (CC BY-SA 3.0, przez API) albo oficjalny z GitHuba Valve (raz w miesiącu).
 Wyników z API-Sports i PandaScore tu nie używamy: są tylko do użytku wewnętrznego.
 Błąd jednego rankingu nie zatrzymuje reszty; na stronie zostaje wtedy poprzedni plik.
 """
@@ -301,20 +301,62 @@ def parse_valve(md: str) -> list[dict]:
     return out
 
 
-def cs2(today: date) -> dict:
+def parse_liquipedia(page: str) -> tuple[str, list[dict]]:
+    """Tabela „Unofficial Global VRS”: data i wiersze."""
+    import html
+    part = page[page.index("Unofficial Global VRS"):]; day = re.search(r"Last updated:\s*(\d{4}-\d\d-\d\d)", part)[1]; body = part[part.index("<table"):part.index("</table>")]
+    text = lambda v: html.unescape(re.sub(r"<[^>]+>", "", v)).strip(); out = []
+    for tr in body.split("<tr")[1:]:
+        td = tr.split("<td")[1:]
+        if len(td) < 5: continue
+        cell = [text("<td" + c) for c in td]; name = re.search(r'data-highlighting-class="([^"]+)"', td[2])
+        out.append(dict(pos=int(cell[0]), team=html.unescape(name[1]) if name else cell[2], pts=round(float(cell[1])), region={"EU": "Europa", "AM": "Ameryki", "AS": "Azja"}.get(cell[3], cell[3] or None),
+                        roster=", ".join(text("<b " + n) for n in re.findall(r'(class="name"[^>]*>[^<]*)<', td[4]))))
+    return day, out
+
+
+CS2_TOP = 100
+
+
+def cs2_liquipedia() -> dict:
+    # Regulamin API: własny User-Agent, gzip, najwyżej jedno action=parse na 30 sekund.
+    page = lambda t: get("https://liquipedia.net/counterstrike/api.php", params=dict(action="parse", page=t, prop="text", format="json")).json()["parse"]["text"]["*"]
+    text = page("Valve_Regional_Standings"); day, rows = parse_liquipedia(text)
+    older = sorted({d for d in re.findall(r"Valve_Regional_Standings/(\d{4}-\d\d-\d\d)", text) if d < day}); prev = {}
+    if older:
+        time.sleep(31)
+        try: prev = {r["team"]: r["pos"] for r in parse_liquipedia(page("Valve_Regional_Standings/" + older[-1]))[1]}
+        except Exception as e: print(f"cs2: bez zmian pozycji ({str(e)[:100]})")
+    for r in rows: r["prev"] = prev.get(r["team"])
+    return dict(as_of=day, rows=rows, source="Liquipedia (CC BY-SA 3.0), ranking Valve", source_url="https://liquipedia.net/counterstrike/Valve_Regional_Standings")
+
+
+def cs2_valve(today: date) -> dict:
     import os
+    import requests
     head = {"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"]} if os.environ.get("GITHUB_TOKEN") else {}
     repo = "ValveSoftware/counter-strike_regional_standings"; files = []
-    import requests
     for y in (today.year, today.year - 1):
         r = requests.get(f"https://api.github.com/repos/{repo}/contents/live/{y}", headers=UA | head, timeout=30)
         if r.ok: files += [(m[1], y) for f in r.json() if (m := re.fullmatch(r"standings_global_(\d{4}_\d\d_\d\d)\.md", f["name"]))]
     files.sort(reverse=True); read = lambda part, f: parse_valve(get(f"https://raw.githubusercontent.com/{repo}/main/live/{f[1]}/standings_{part}_{f[0]}.md").text)
-    rows = read("global", files[0])[:200]; prev = {r["team"]: r["pos"] for r in read("global", files[1])}
+    rows = read("global", files[0]); prev = {r["team"]: r["pos"] for r in read("global", files[1])}
     region = {r["team"]: n for part, n in (("europe", "Europa"), ("americas", "Ameryki"), ("asia", "Azja")) for r in read(part, files[0])}
-    if len(rows) < 30: raise ValueError("niepełny ranking")
     for r in rows: r["prev"] = prev.get(r["team"]); r["region"] = region.get(r["team"])
-    return dict(id="cs2", sport="cs2", kind="cs2", name="Ranking Valve", season=None, as_of=files[0][0].replace("_", "-"), source="Valve Regional Standings", source_url=f"https://github.com/{repo}", tables=[dict(title=None, rows=rows)])
+    return dict(as_of=files[0][0].replace("_", "-"), rows=rows, source="Valve Regional Standings", source_url=f"https://github.com/{repo}")
+
+
+def cs2(today: date) -> dict:
+    found = []
+    for job in (cs2_liquipedia, lambda: cs2_valve(today)):
+        try:
+            d = job()
+            if len(d["rows"]) < CS2_TOP or [r["pos"] for r in d["rows"][:CS2_TOP]] != sorted(r["pos"] for r in d["rows"][:CS2_TOP]): raise ValueError("niepełny ranking")
+            found.append(d)
+        except Exception as e: print(f"::warning::cs2: jedno ze źródeł pominięte ({type(e).__name__}: {str(e)[:150]})")
+    if not found: raise ValueError("żadne źródło nie odpowiada")
+    best = max(found, key=lambda d: d["as_of"]); rows = best.pop("rows")[:CS2_TOP]
+    return dict(id="cs2", sport="cs2", kind="cs2", name="Ranking CS2, top 100", season=None, tables=[dict(title=None, rows=rows)], **best)
 
 
 def main(out: str) -> None:
