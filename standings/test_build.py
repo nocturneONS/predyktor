@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from standings.build import deductions, parse_valve, parse_wiki, same_club, streak, table
+from standings.build import deductions, parse_liquipedia, parse_valve, parse_wiki, same_club, streak, table
 
 D = date(2026, 9, 1)
 
@@ -38,6 +38,11 @@ class Sources(unittest.TestCase):
     def test_valve_table(self):
         md = "| Standing | Points | Team Name | Roster | |\n| :- | -: | :- | :- | :- |\n| 1        |   1959 | MOUZ                 | PR, Spinx | [details](x.md) |\n"
         self.assertEqual(parse_valve(md), [dict(pos=1, team="MOUZ", pts=1959, roster="PR, Spinx")])
+
+    def test_liquipedia_table(self):
+        row = '<tr class="b"><td>1</td><td>1993.6</td><td><span data-highlighting-class="A&amp;B"><a>A&amp;B</a> x</span></td><td>AM</td><td><span class="name" style="x">FalleN</span><span class="name">yuurih</span></td></tr>'
+        self.assertEqual(parse_liquipedia('x<b>Unofficial Global VRS</b><span>Last updated: 2026-12-14</span><table><tr><th>Rank</th></tr>' + row + '</table><table></table>'),
+                         ("2026-12-14", [dict(pos=1, team="A&B", pts=1994, region="Ameryki", roster="FalleN, yuurih")]))
 
     def test_streak(self):
         self.assertEqual((streak("wlll"), streak("w"), streak("")), ("l3", "w1", ""))
