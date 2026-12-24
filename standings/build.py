@@ -152,16 +152,29 @@ def parse_wiki(text: str) -> tuple[date | None, list[dict]]:
     return None, []
 
 
-def wiki(title: str) -> tuple[date | None, list[dict]]:
+def deductions(text: str) -> dict[str, int]:
+    """Kary punktowe z definicji tabeli (także gdy Wikipedia liczy ją sama z wyników): nazwa drużyny -> punkty."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S); names = {c: plain(n) for c, n in re.findall(r"\|\s*name_(\w+)\s*=\s*(\[\[[^\]]*\]\]|[^|\n]*)", text)}
+    return {names.get(c, c): int(v.replace("−", "-")) for c, v in re.findall(r"\|\s*(?:adjust_points|startpoints)_(\w+)\s*=\s*([-−+]?\d+)", text) if int(v.replace("−", "-"))}
+
+
+def wiki(title: str) -> tuple[date | None, list[dict], dict[str, int], bool]:
+    """Data, wiersze (puste, gdy Wikipedia liczy tabelę sama z wyników), kary i informacja, czy definicja tabeli w ogóle się znalazła."""
     raw = lambda t: get("https://en.wikipedia.org/w/index.php", params={"title": t, "action": "raw"}).text
-    text = raw(title); day, rows = parse_wiki(text)
-    if rows: return day, rows
-    for t in dict.fromkeys(re.findall(r"\{\{\s*((?:Template:)?20[^{}|\n]*table[^{}|\n]*)", text)):
-        day, rows = parse_wiki(raw(t if t.startswith("Template:") else "Template:" + t))
-        if rows: return day, rows
-    if "La Liga" in title or "Premier" in title:
-        t = text if "Premier" in title else raw("Template:" + title + " table"); k = t.find("#invoke:Sports table"); print("DEBUG", title, k, repr(t[k-40:k+1600]))
-    return None, []
+    text = raw(title); texts = [text]
+    for t in dict.fromkeys(re.findall(r"\{\{\s*((?:Template:)?20[^{}|\n]*table[^{}|\n]*)", text)): texts.append(raw(t if t.startswith("Template:") else "Template:" + t))
+    for t in texts:
+        k = re.search(r"\{\{\s*#invoke:\s*[Ss]ports table\s*\|\s*main", t)
+        if k:
+            end = re.search(r"\n\}\}", t[k.start():]); block = t[k.start():k.start() + end.end()] if end else t[k.start():]
+            return *parse_wiki(t), deductions(block), True
+    return None, [], {}, False
+
+
+def same_club(a: str, b: str) -> bool:
+    import unicodedata
+    n = lambda v: re.sub(r"[^a-z0-9 ]", "", "".join(c for c in unicodedata.normalize("NFKD", v.lower()) if not unicodedata.combining(c))).split()
+    x, y = set(n(a)), set(n(b)); return x == y or (min(len(x), len(y)) > 0 and (x <= y or y <= x))
 
 
 def football(key: str, today: date) -> dict:
@@ -169,9 +182,10 @@ def football(key: str, today: date) -> dict:
     y = season_start(today); season = f"{y}/{str(y + 1)[2:]}"; article = article.format(y=f"{y}–{str(y + 1)[2:]}")
     base = dict(id=key, sport="football", kind="football", name=name, flag=flag, season=season)
     try:
-        day, ref = wiki(article)
+        day, ref, penalties, found = wiki(article)
+        if not found: print(f"::warning::{key}: nie znaleziono tabeli w Wikipedii, kary punktowe niesprawdzone")
     except Exception as e:  # kontrola i kary punktowe są dodatkiem; tylko Ekstraklasa bez nich nie powstanie
-        day, ref = None, []; print(f"::warning::{key}: Wikipedia niedostępna ({str(e)[:120]})")
+        day, ref, penalties = None, [], {}; print(f"::warning::{key}: Wikipedia niedostępna, kary punktowe niesprawdzone ({str(e)[:120]})")
     if not code:
         if not ref or not day: raise ValueError("brak tabeli w Wikipedii")
         return base | dict(as_of=day.isoformat(), source="Wikipedia (CC BY-SA 4.0)", source_url="https://en.wikipedia.org/wiki/" + article.replace(" ", "_"), tables=[dict(title=None, rows=ref)])
@@ -180,22 +194,15 @@ def football(key: str, today: date) -> dict:
         if (r.get("FTHG") or "").strip() and (r.get("HomeTeam") or "").strip():
             games.append((datetime.strptime(r["Date"].strip(), "%d/%m/%Y").date(), r["HomeTeam"].strip(), r["AwayTeam"].strip(), int(r["FTHG"]), int(r["FTAG"])))
     rows = table(games, order)
-    # Kary punktowe: drużynę z Wikipedii rozpoznajemy po bilansie tylko wtedy, gdy jest jednoznaczny; inaczej ostrzeżenie zamiast zgadywania.
-    line = lambda r: (r["w"], r["d"], r["l"], r["gf"], r["ga"])
-    adjust = {}
-    for w in ref:
-        same = [r["team"] for r in rows if line(r) == line(w)]
-        if w.get("adj"):
-            if len(same) == 1: adjust[same[0]] = w["adj"]
-            else: print(f"::warning::{key}: kara {w['adj']} pkt dla {w['team']} niedopasowana")
+    line = lambda r: (r["w"], r["d"], r["l"], r["gf"], r["ga"]); adjust = {}
+    for club, pts in penalties.items():
+        same = [r["team"] for r in rows if same_club(CLUBS.get(r["team"], r["team"]), club)]
+        # Tabela bez znanej kary byłaby błędna, więc przy niepewnym dopasowaniu zostaje poprzedni plik.
+        if len(same) != 1: raise ValueError(f"kara {pts} pkt dla {club} niedopasowana do drużyny")
+        adjust[same[0]] = pts
     if adjust: rows = table(games, order, adjust)
-    for w in ref:
-        if not any(line(r) == line(w) for r in rows): print(f"  {key}: Wikipedia {w['team']} {line(w)}")
-    if ref:
-        for r in rows:
-            if not any(line(r) == line(w) for w in ref): print(f"  {key}: u nas {r['team']} {line(r)}")
-    agree = sum(any(line(r) == line(w) for r in rows) for w in ref)
-    print(f"{key}: {len(games)} meczów do {max(g[0] for g in games)}; Wikipedia ({day}): {agree}/{len(rows)} drużyn z identycznym bilansem" + (f", kary: {adjust}" if adjust else ""))
+    agree = f", {sum(any(line(r) == line(w) for r in rows) for w in ref)}/{len(rows)} drużyn jak w Wikipedii z {day}" if ref else ""
+    print(f"{key}: {len(games)} meczów do {max(g[0] for g in games)}{agree}, kary: {adjust or 'brak'}")
     for r in rows: r["team"] = CLUBS.get(r["team"], r["team"])
     return base | dict(as_of=max(g[0] for g in games).isoformat(), source="football-data.co.uk", source_url="https://www.football-data.co.uk/", tables=[dict(title=None, rows=rows)])
 

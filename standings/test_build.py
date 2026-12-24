@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from standings.build import parse_valve, parse_wiki, streak, table
+from standings.build import deductions, parse_valve, parse_wiki, same_club, streak, table
 
 D = date(2026, 9, 1)
 
@@ -30,6 +30,10 @@ class Sources(unittest.TestCase):
         self.assertEqual(day, date(2026, 12, 17)); self.assertEqual(len(rows), 10)
         self.assertEqual((rows[0]["team"], rows[0]["pts"]), ("Klub 1", 25))
         self.assertEqual(next(r for r in rows if r["team"] == "Klub 0")["adj"], -6)
+
+    def test_deductions_and_club_names(self):
+        self.assertEqual(deductions("{{#invoke:Sports table|main\n|auto_generate_standings=y\n|name_SHW=[[Sheffield Wednesday F.C.|Sheffield Wednesday]]\n|adjust_points_SHW=−12\n<!--|adjust_points_X=-3-->|name_X=[[X]]\n|adjust_points_X=0\n}}"), {"Sheffield Wednesday": -12})
+        self.assertTrue(same_club("Braga", "SC Braga")); self.assertTrue(same_club("Alavés", "Alaves")); self.assertFalse(same_club("Manchester City", "Manchester United"))
 
     def test_valve_table(self):
         md = "| Standing | Points | Team Name | Roster | |\n| :- | -: | :- | :- | :- |\n| 1        |   1959 | MOUZ                 | PR, Spinx | [details](x.md) |\n"
