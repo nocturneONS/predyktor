@@ -14,10 +14,11 @@ from football.names import match
 from football.predict import VERSION, predict, team_names
 from football.results import merge
 
+# Tylko polscy bukmacherzy (25.12.2026): prognoza łączy kursy wielu firm, a kursy z innego kraju to osobny rynek.
 FIXTURES = """SELECT m.provider, m.provider_match_id, m.league, m.start_at, m.home, m.away,
   json_object_agg(o.pick, o.price::float8) FILTER (WHERE o.active), json_object_agg(o.pick, o.open_price::float8) FILTER (WHERE o.active)
   FROM public.football_matches m JOIN public.football_odds o USING (provider, provider_match_id)
-  WHERE m.start_at > now() + interval '5 minutes' GROUP BY m.provider, m.provider_match_id"""
+  WHERE m.start_at > now() + interval '5 minutes' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = 'pl' AND active) GROUP BY m.provider, m.provider_match_id"""
 SAVE = """INSERT INTO public.football_predictions AS p (provider, provider_match_id, model, home_team, away_team, p_home, p_away, p_over25, p_under25, p_btts_yes, p_btts_no)
   SELECT %(provider)s, %(match_id)s, %(model)s, %(home)s, %(away)s, %(p_home)s, %(p_away)s, %(p_over25)s, %(p_under25)s, %(p_btts_yes)s, %(p_btts_no)s
   FROM public.football_matches m WHERE m.provider = %(provider)s AND m.provider_match_id = %(match_id)s AND m.start_at > now()
