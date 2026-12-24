@@ -159,7 +159,8 @@ def wiki(title: str) -> tuple[date | None, list[dict]]:
     for t in dict.fromkeys(re.findall(r"\{\{\s*((?:Template:)?20[^{}|\n]*table[^{}|\n]*)", text)):
         day, rows = parse_wiki(raw(t if t.startswith("Template:") else "Template:" + t))
         if rows: return day, rows
-    print("DEBUG", title, re.findall(r"\{\{[^{}|\n]*[Tt]able[^{}|\n]*", text)[:12], text[:100])
+    if "La Liga" in title or "Premier" in title:
+        t = text if "Premier" in title else raw("Template:" + title + " table"); k = t.find("#invoke:Sports table"); print("DEBUG", title, k, repr(t[k-40:k+1600]))
     return None, []
 
 
