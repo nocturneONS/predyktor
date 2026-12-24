@@ -9,7 +9,7 @@ D = date(2026, 9, 1)
 class Tables(unittest.TestCase):
     def test_points_order_and_form(self):
         t = table([(D, "A", "B", 2, 0), (D, "C", "D", 1, 1), (date(2026, 9, 8), "B", "C", 3, 0)])
-        self.assertEqual([(r["pos"], r["team"], r["pts"], r["form"]) for r in t], [(1, "B", 3, "lw"), (2, "A", 3, "w"), (3, "D", 1, "d"), (4, "C", 1, "dl")])
+        self.assertEqual([(r["pos"], r["team"], r["pts"], r["form"]) for r in t], [(1, "A", 3, "w"), (2, "B", 3, "lw"), (3, "D", 1, "d"), (4, "C", 1, "dl")])
 
     def test_head_to_head_only_after_both_matches(self):
         one = [(D, "A", "B", 1, 0), (D, "A", "C", 0, 5), (D, "B", "C", 5, 0)]

@@ -132,7 +132,7 @@ def parse_wiki(text: str) -> tuple[date | None, list[dict]]:
                 if not depth: break
                 continue
             i += 1
-        block = re.sub(r"<!--.*?-->", "", text[start:i], flags=re.S)
+        block = re.sub(r"<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>", "", text[start:i], flags=re.S)
         val = lambda k: (m.group(1).strip() if (m := re.search(r"\|\s*" + re.escape(k) + r"\s*=((?:\[\[[^\]]*\]\]|\{\{[^{}]*\}\}|[^|{}\[\]]|\[(?!\[)[^\]]*\])*)", block)) else "")
         num = lambda k: int(m.group()) if (m := re.search(r"[-−]?\d+", val(k).replace("−", "-"))) else 0
         order = [c.strip() for c in val("team_order").split(",") if c.strip()] or [val(f"team{n}") for n in range(1, 40) if val(f"team{n}")]
