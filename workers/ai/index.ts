@@ -59,10 +59,14 @@ export class AiRpc extends WorkerEntrypoint<Env> {
     const sum: { done: number; failed: number; skipped: number; error?: string } = { done: 0, failed: 0, skipped: 0 };
     if (!isLang(lang)) return { ...sum, error: "unknown_language" };
     await this.init();
-    for (const it of items.slice(0, 40)) {
+    // Jedno zapytanie na całą listę: przy sześciu językach osobne odczyty przekraczałyby limit zapytań Workera.
+    const list = items.slice(0, 40), known = new Map(list.length ? ((await this.env.DB.prepare(`SELECT ref, hash, fields IS NOT NULL AS ok, failures FROM translations WHERE kind = ? AND lang = ? AND ref IN (${list.map(() => "?").join(",")})`).bind(kind, lang, ...list.map((i) => i.ref)).all<{ ref: string; hash: string; ok: number; failures: number }>()).results ?? []).map((r) => [r.ref, r]) : []);
+    let tried = 0;
+    for (const it of list) {
       const fields = clean(it.fields), hash = sourceHash(fields);
-      const row = await this.env.DB.prepare("SELECT hash, fields IS NOT NULL AS ok, failures FROM translations WHERE kind = ? AND ref = ? AND lang = ?").bind(kind, it.ref, lang).first<{ hash: string; ok: number; failures: number }>();
+      const row = known.get(it.ref);
       if (!Object.keys(fields).length || Object.values(fields).join("").length > MAX_SOURCE || (row?.hash === hash && (row.ok || row.failures >= 3))) { sum.skipped++; continue; }
+      if (++tried > 5) break; // reszta przy następnej partii
       // Najpierw kasujemy tłumaczenie starej wersji: lista newsów pokazuje zapisane tłumaczenie bez sprawdzania odcisku.
       if (row?.ok) await this.env.DB.prepare("UPDATE translations SET fields = NULL WHERE kind = ? AND ref = ? AND lang = ?").bind(kind, it.ref, lang).run();
       const prompt = translatePrompt(fields, lang), res = await this.generate({ task: "translation", ...prompt, max_tokens: 2500, temperature: 0.1 });
