@@ -12,10 +12,6 @@ from pathlib import Path
 LAST = 5
 
 
-def day(d: date, today: date | None = None) -> str:
-    return f"{d.day}.{d.month:02}" + (f".{d.year}" if today and (today - d).days > 300 else "")
-
-
 def attach(rows: list[dict], games: list[tuple[str, str, str]], key="team") -> None:
     """games chronologicznie: (drużyna, litera wyniku, opis)."""
     last = defaultdict(list)
@@ -25,12 +21,11 @@ def attach(rows: list[dict], games: list[tuple[str, str, str]], key="team") -> N
         if mine: r["form"] = "".join(x[0] for x in mine); r["m"] = [x[1] for x in mine]
 
 
-def team_games(games: list[tuple], today: date) -> list[tuple[str, str, str]]:
-    """(dzień, gospodarz, gość, wynik, wynik, dopisek): jeden opis dla obu drużyn. Dopisek (dogrywka, karne) zmienia porażkę w „o”."""
+def team_games(games: list[tuple]) -> list[tuple[str, str, str]]:
+    """(dzień, gospodarz, gość, wynik, wynik, dopisek): opis „1:0 GKS Katowice” zawsze od strony drużyny z wiersza. Dopisek (dogrywka, karne) zmienia porażkę w „o”."""
     out = []
     for d, h, a, x, y, note in games:
-        text = f"{h} {x}:{y} {a}{' ' + note if note else ''}, {day(d, today)}"
-        for t, p, q in ((h, x, y), (a, y, x)): out.append((t, "w" if p > q else "d" if p == q else "o" if note else "l", text))
+        for t, o, p, q in ((h, a, x, y), (a, h, y, x)): out.append((t, "w" if p > q else "d" if p == q else "o" if note else "l", f"{p}:{q} {o}"))
     return out
 
 
@@ -89,8 +84,8 @@ def tennis_games(tour: str, root: Path, names: list[str], today: date) -> list[t
         for y in (today.year - 1, today.year):
             for r in rows(root / "archiwum" / folder / f"{y}.csv"):
                 if re.search(r"w/?o|walk", r["score"], re.I) or not lead(r["score"]): continue
-                d = r["tourney_date"]; d = date(int(d[:4]), int(d[4:6]), int(d[6:8])); note = r["tourney_name"].title() if r["tourney_name"].isupper() else r["tourney_name"]
-                found.append(((d, ROUNDS.get(r["round"], 5), int(r["match_num"] or 0)), r["winner_name"], r["loser_name"], r["score"], note.split(":")[0] + (f" {d.year}" if d.year != today.year else "")))
+                d = r["tourney_date"]; d = date(int(d[:4]), int(d[4:6]), int(d[6:8]))
+                found.append(((d, ROUNDS.get(r["round"], 5), int(r["match_num"] or 0)), r["winner_name"], r["loser_name"], r["score"]))
     # Bieżące wyniki (codziennie). Wynik jest od strony zawodnika A, tylko w wierszach ze strony ATP od strony zwycięzcy.
     seen = {}
     for y in (today.year - 1, today.year):
@@ -102,15 +97,15 @@ def tennis_games(tour: str, root: Path, names: list[str], today: date) -> list[t
             if w == b and r["source_provider"] != "ATP": raw = turn(raw)
             if kind == "regular" and lead(raw) <= 0: continue
             if kind == "retirement" and not re.search("ret", raw, re.I): raw += " RET"
-            d = date.fromisoformat(r["match_date"][:10]); item = ((d, 0, n), w, b if w == a else a, raw, f"{re.split(r' - |, ', r['tournament'])[0]}, {day(d, today)}")
+            d = date.fromisoformat(r["match_date"][:10]); item = ((d, 0, n), w, b if w == a else a, raw)
             seen[frozenset((who(item[1]) or item[1], who(item[2]) or item[2])), score(raw, False)] = d; found.append(item)
     out, tidy = [], lambda n: re.sub(r"\.(?=\S)", ". ", n)
-    for (d, rnd, num), w, l, raw, note in sorted(found, key=lambda x: x[0]):
+    for (d, rnd, num), w, l, raw in sorted(found, key=lambda x: x[0]):
         pw, pl = who(w), who(l)
         twin = seen.get((frozenset((pw or w, pl or l)), score(raw, False)))
         if rnd and twin and 0 <= (twin - d).days <= 16: continue   # ten sam mecz jest też w bieżących wynikach
-        if pw: out.append((pw, "w", f"vs. {pl or tidy(l)} {score(raw, False)}, {note}"))
-        if pl: out.append((pl, "l", f"vs. {pw or tidy(w)} {score(raw, True)}, {note}"))
+        if pw: out.append((pw, "w", f"{score(raw, False)} {pl or tidy(l)}"))
+        if pl: out.append((pl, "l", f"{score(raw, True)} {pw or tidy(w)}"))
     return out
 
 
@@ -125,11 +120,11 @@ WHERE status = 'finished' AND NOT coalesce(forfeit, false) AND home_maps IS NOT 
   AND (lower(trim(home)) = ANY(%s) OR lower(trim(away)) = ANY(%s)) ORDER BY start_at"""
 
 
-def cs2_games(teams: list[str], matches: list[tuple], today: date) -> list[tuple[str, str, str]]:
+def cs2_games(teams: list[str], matches: list[tuple]) -> list[tuple[str, str, str]]:
     ours = {n.lower(): t for t in teams for n in CS2_NAMES.get(t, [t])}; name = lambda n: ours.get(n.strip().lower(), n.strip()); out = []
-    for h, a, x, y, at in matches:
+    for h, a, x, y, *_ in matches:
         for t, o, p, q in ((h, a, x, y), (a, h, y, x)):
-            if t.strip().lower() in ours: out.append((name(t), "w" if p > q else "d" if p == q else "l", f"vs. {name(o)} {p}:{q}, {day(at.date(), today)}"))
+            if t.strip().lower() in ours: out.append((name(t), "w" if p > q else "d" if p == q else "l", f"{p}:{q} {name(o)}"))
     return out
 
 

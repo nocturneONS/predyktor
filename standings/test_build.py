@@ -33,8 +33,8 @@ class Tables(unittest.TestCase):
 class Form(unittest.TestCase):
     def test_team_games_show_score_and_opponent(self):
         rows = [dict(team="A"), dict(team="B"), dict(team="C")]
-        form.attach(rows, form.team_games([(date(2026, 12, 1), "A", "B", 3, 2, "po karnych"), (date(2026, 12, 8), "B", "A", 1, 1, "")], date(2026, 12, 24)))
-        self.assertEqual(rows[0], dict(team="A", form="wd", m=["A 3:2 B po karnych, 1.12", "B 1:1 A, 8.12"])); self.assertEqual(rows[1]["form"], "od"); self.assertNotIn("m", rows[2])
+        form.attach(rows, form.team_games([(date(2026, 12, 1), "A", "B", 3, 2, "po karnych"), (date(2026, 12, 8), "B", "A", 1, 1, "")]))
+        self.assertEqual(rows[0], dict(team="A", form="wd", m=["3:2 B", "1:1 B"])); self.assertEqual((rows[1]["form"], rows[1]["m"]), ("od", ["2:3 A", "1:1 A"])); self.assertNotIn("m", rows[2])
 
     def test_tennis_names_and_scores(self):
         who = form.resolver(["Federico Agustin Gomez", "Oriol Roca Batalla", "Iga Świątek", "Ana Silva", "Alba Silva"])
@@ -43,8 +43,8 @@ class Form(unittest.TestCase):
 
     def test_cs2_uses_names_from_the_ranking(self):
         at = datetime(2026, 12, 13, 18)
-        self.assertEqual(form.cs2_games(["FaZe Clan", "MOUZ"], [("FaZe", "MOUZ", 1, 2, at), ("NIP ", "FaZe", 0, 2, at)], date(2026, 12, 24)),
-                         [("FaZe Clan", "l", "vs. MOUZ 1:2, 13.12"), ("MOUZ", "w", "vs. FaZe Clan 2:1, 13.12"), ("FaZe Clan", "w", "vs. NIP 2:0, 13.12")])
+        self.assertEqual(form.cs2_games(["FaZe Clan", "MOUZ"], [("FaZe", "MOUZ", 1, 2, at), ("NIP ", "FaZe", 0, 2, at)]),
+                         [("FaZe Clan", "l", "1:2 MOUZ"), ("MOUZ", "w", "2:1 FaZe Clan"), ("FaZe Clan", "w", "2:0 NIP")])
 
 
 class Sources(unittest.TestCase):

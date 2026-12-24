@@ -228,7 +228,7 @@ def football(key: str, today: date) -> dict:
     print(f"{key}: {len(games)} meczów do {max(g[0] for g in games)}{agree}, kary: {adjust or 'brak'}")
     club = lambda n: CLUBS.get(n, n)
     for r in rows: r["team"] = club(r["team"])
-    form.attach(rows, form.team_games([(d, club(h), club(a), x, z, "") for d, h, a, x, z in sorted(games, key=lambda g: g[0])], today))
+    form.attach(rows, form.team_games([(d, club(h), club(a), x, z, "") for d, h, a, x, z in sorted(games, key=lambda g: g[0])]))
     return base | dict(as_of=max(g[0] for g in games).isoformat(), source="football-data.co.uk", source_url="https://www.football-data.co.uk/", tables=[dict(title=None, rows=rows)])
 
 
@@ -281,7 +281,7 @@ def nba(today: date) -> dict:
     for r in played: last[(NBA["E"] | NBA["W"]).get(names[r["teamId"]])] = r["gameDate"][:10]
     rows = with_moves(nba_rows(played, names), last, lambda d: nba_rows([r for r in played if r["gameDate"][:10] < d], names, False))
     full = NBA["E"] | NBA["W"]; score = lambda v: int(float(v))
-    form.attach(rows, form.team_games([(date.fromisoformat(r["gameDate"][:10]), full[names[r["teamId"]]], full[names[r["opponentTeamId"]]], score(r["teamScore"]), score(r["opponentScore"]), "") for r in played if float(r["home"])], today))
+    form.attach(rows, form.team_games([(date.fromisoformat(r["gameDate"][:10]), full[names[r["teamId"]]], full[names[r["opponentTeamId"]]], score(r["teamScore"]), score(r["opponentScore"]), "") for r in played if float(r["home"])]))
     tables = [dict(title=CONF[c], rows=[{k: v for k, v in r.items() if k != "conf"} for r in rows if r["conf"] == c]) for c in CONF]
     return dict(id="nba", sport="nba", kind="nba", name="NBA", season=f"{y}/{str(y + 1)[2:]}", as_of=max(r["gameDate"] for r in games.values())[:10], source="Kaggle, Eoin A Moore (CC0)", source_url="https://www.kaggle.com/datasets/eoinamoore/historical-nba-data-and-player-box-scores", tables=tables)
 
@@ -331,7 +331,7 @@ def nhl(today: date) -> dict:
             if shootout[r["gameDate"], frozenset((r["team"], r["opposingTeam"]))] == r["team"]: x += 1
             else: z += 1
         games.append((datetime.strptime(r["gameDate"], "%Y%m%d").date(), known[r["team"]], known[r["opposingTeam"]], x, z, note))
-    form.attach(rows, form.team_games(games, today))
+    form.attach(rows, form.team_games(games))
     tables = [dict(title=CONF[c], rows=[{k: v for k, v in r.items() if k != "conf"} for r in rows if r["conf"] == c]) for c in CONF]
     d = raw[-1]["gameDate"]
     return dict(id="nhl", sport="nhl", kind="nhl", name="NHL", season=f"{y}/{str(y + 1)[2:]}", as_of=f"{d[:4]}-{d[4:6]}-{d[6:]}", source="MoneyPuck, minmaxxxer (CC BY 4.0)", source_url="https://moneypuck.com/", tables=tables)
@@ -444,7 +444,7 @@ def cs2(today: date) -> dict:
     rows = [{k: v for k, v in r.items() if k not in ("page", "players", "region")} for r in rows]
     try:
         import os
-        teams = [r["team"] for r in rows]; form.attach(rows, form.cs2_games(teams, form.cs2_matches(teams, os.environ["NEON_DATABASE_URL"]), today))
+        teams = [r["team"] for r in rows]; form.attach(rows, form.cs2_games(teams, form.cs2_matches(teams, os.environ["NEON_DATABASE_URL"])))
         print(f"cs2: forma dla {sum('m' in r for r in rows)}/{len(rows)}, bez formy: {', '.join(r['team'] for r in rows if 'm' not in r) or 'nikt'}")
     except Exception as e: print(f"::warning::cs2: bez formy ({type(e).__name__})")   # bez treści błędu: logi są publiczne
     return dict(id="cs2", sport="cs2", kind="cs2", name="Ranking CS2, top 100", season=None, tables=[dict(title=None, rows=rows)], **best)
