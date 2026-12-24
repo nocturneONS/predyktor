@@ -8,7 +8,9 @@ export type Book = { provider: string; open: number; current: number; change_pct
 export type Selection = { selection_key: string; line: number | null; label: string; best: { provider: string; odds: number } | null; books: Book[] };
 export type Market = { market_key: string; line: number | null; name: string; selections: Selection[] };
 export type Offer = { sport: Sport; match_key: string; league: string; home: string; away: string; home_key: string; away_key: string; start_at: string; refs: Array<{ provider: string; id: string }>; markets: Market[];
-  /** Kursy na remis (piłka): tylko warunek w regułach spadków, nigdy typ; panel ich nie dostaje. */ draw?: Book[] };
+  /** Kursy na remis (piłka): tylko warunek w regułach spadków, nigdy typ; panel ich nie dostaje. */ draw?: Book[];
+  /** Ruch sumy punktów (NBA) u każdego bukmachera: warunek w regule NBA 4; panel go nie dostaje. */ total_moves?: TotalMove[] };
+export type TotalMove = { provider: string; open_line: number; line: number; over: [open: number, current: number]; under: [open: number, current: number] };
 type Price = { provider: string; pick: string; line: number | null; price: number; open_line: number | null; open_price: number };
 export type OddsRow = { provider: string; id: string; league?: string; home_key: string; away_key: string; home?: string; away?: string; start_at: string; prices: Price[] | null };
 export type Cs2Row = { id: string; league: string; tournament: string; home: string; away: string; home_id: string; away_id: string; start_at: string; best_of: number | null };
@@ -93,7 +95,11 @@ export function buildOffers(sport: "football" | "nba" | "nhl", rows: OddsRow[]):
       markets.push(...found.sort((a, b) => b.selections[0]!.books.length - a.selections[0]!.books.length || (a.line ?? 0) - (b.line ?? 0)));
     }
     const draw = sport !== "football" ? undefined : g.flatMap((r) => (r.prices ?? []).filter((p) => p.pick === "draw" && p.price > 1 && p.open_price > 1).map((p): Book => ({ provider: r.provider, open: p.open_price, current: p.price, change_pct: pct(p.open_price, p.price), history: [] })));
-    return { sport, ...(draw?.length ? { draw } : {}), match_key: [main.league, main.home_key, main.away_key, day].filter(Boolean).join("|"), league: sport === "football" ? FOOTBALL_LEAGUES[main.league!] ?? main.league! : sport.toUpperCase(),
+    const total_moves = sport !== "nba" ? undefined : g.flatMap((r): TotalMove[] => {
+      const o = (r.prices ?? []).find((p) => p.pick === "over"), u = (r.prices ?? []).find((p) => p.pick === "under");
+      return o?.line != null && o.open_line != null && u ? [{ provider: r.provider, open_line: o.open_line, line: o.line, over: [o.open_price, o.price], under: [u.open_price, u.price] }] : [];
+    });
+    return { sport, ...(draw?.length ? { draw } : {}), ...(total_moves?.length ? { total_moves } : {}), match_key: [main.league, main.home_key, main.away_key, day].filter(Boolean).join("|"), league: sport === "football" ? FOOTBALL_LEAGUES[main.league!] ?? main.league! : sport.toUpperCase(),
       home, away, home_key: main.home_key, away_key: main.away_key, start_at: start, refs: g.map((r) => ({ provider: r.provider, id: r.id })), markets };
   }).filter((o) => o.markets.length).sort((a, b) => a.start_at.localeCompare(b.start_at));
 }
@@ -189,7 +195,7 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
   if (url.pathname === "/admin/tips/sport-matches" && request.method === "GET") {
     const sport = url.searchParams.get("sport") as Sport;
     if (!SPORTS.includes(sport)) return d.error(400, "invalid_sport", "Unknown sport");
-    return d.json({ sport, matches: (await loadOffers(sql, sport)).map(({ draw: _draw, ...o }) => o) });
+    return d.json({ sport, matches: (await loadOffers(sql, sport)).map(({ draw: _draw, total_moves: _moves, ...o }) => o) });
   }
   if (url.pathname !== "/admin/tips/sport" || request.method !== "POST") return null;
   const b = await d.readJson();
