@@ -243,3 +243,13 @@ describe("powiadomienie o oddanej sowie (23.12.2026)", () => {
   it("pokazuje pseudonim i typ, bez identyfikatora w treści dla przeglądarek", async () => { expect(await run(true, "up")).toEqual([[{ type: "vote", nick: "A", tip_id: tipId, key: adminId + ":" + tipId }]]); });
   it("milczy, gdy użytkownik to wyłączył albo głos nie jest sową", async () => { expect(await run(false, "up")).toEqual([]); expect(await run(true, "down")).toEqual([]); });
 });
+
+describe("rankingi i tabele", () => {
+  const ask = (q: string) => { const get = vi.fn(async (k: string) => k === "standings/nba.json" ? { text: async () => '{"id":"nba"}' } : null);
+    return userApi.fetch(new Request("https://api.example/standings" + q, { headers: { Origin: origin } }), { ...env(), PUBLIC_SNAPSHOTS: { get } } as any).then(async (r) => [r.status, get.mock.calls.flat(), await r.json()] as const); };
+  it("podaje plik bez logowania, a nazwy spoza wzorca nie sięgają do magazynu", async () => {
+    expect((await ask("?id=nba")).slice(0, 3)).toEqual([200, ["standings/nba.json"], { id: "nba" }]);
+    expect((await ask("?id=brak"))[0]).toBe(404);
+    const bad = await ask("?id=../dashboard/latest/predictions"); expect(bad[0]).toBe(400); expect(bad[1]).toEqual([]);
+  });
+});
