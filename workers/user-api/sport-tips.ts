@@ -7,7 +7,8 @@ export const BOOKS = ["sts", "efortuna", "betclic", "superbet", "lvbet", "betfan
 export type Book = { provider: string; open: number; current: number; change_pct: number; history: [] };
 export type Selection = { selection_key: string; line: number | null; label: string; best: { provider: string; odds: number } | null; books: Book[] };
 export type Market = { market_key: string; line: number | null; name: string; selections: Selection[] };
-export type Offer = { sport: Sport; match_key: string; league: string; home: string; away: string; home_key: string; away_key: string; start_at: string; refs: Array<{ provider: string; id: string }>; markets: Market[] };
+export type Offer = { sport: Sport; match_key: string; league: string; home: string; away: string; home_key: string; away_key: string; start_at: string; refs: Array<{ provider: string; id: string }>; markets: Market[];
+  /** Kursy na remis (piłka): tylko warunek w regułach spadków, nigdy typ; panel ich nie dostaje. */ draw?: Book[] };
 type Price = { provider: string; pick: string; line: number | null; price: number; open_line: number | null; open_price: number };
 export type OddsRow = { provider: string; id: string; league?: string; home_key: string; away_key: string; home?: string; away?: string; start_at: string; prices: Price[] | null };
 export type Cs2Row = { id: string; league: string; tournament: string; home: string; away: string; home_id: string; away_id: string; start_at: string; best_of: number | null };
@@ -28,7 +29,7 @@ const signed = (v: number) => (v > 0 ? "+" : v < 0 ? "−" : "") + num(Math.abs(
 const pct = (open: number, current: number) => Number(((current - open) / open * 100).toFixed(2));
 
 /** Rynki każdej dyscypliny: [klucz, nazwa, rodzaj, typy w kursach -> strona]. */
-type Def = { key: string; name: string; kind: "winner" | "handicap" | "total" | "btts"; unit?: string; suffix?: string; picks: Record<string, string>; fixed?: number };
+type Def = { key: string; name: string; kind: "winner" | "handicap" | "total" | "btts" | "combo"; unit?: string; suffix?: string; picks: Record<string, string>; fixed?: number };
 const DEFS: Record<"football" | "nba" | "nhl", Def[]> = {
   football: [
     { key: "FOOTBALL_1X2", name: "Zwycięzca meczu", kind: "winner", picks: { home: "home", away: "away" } },
@@ -39,6 +40,10 @@ const DEFS: Record<"football" | "nba" | "nhl", Def[]> = {
     { key: "NBA_WINNER", name: "Zwycięzca meczu (z dogrywką)", kind: "winner", picks: { home: "home", away: "away" } },
     { key: "NBA_HANDICAP", name: "Handicap (z dogrywką)", kind: "handicap", picks: { hcp_home: "home", hcp_away: "away" } },
     { key: "NBA_TOTAL_POINTS", name: "Suma punktów (z dogrywką)", kind: "total", unit: "punktu", picks: { over: "over", under: "under" } },
+    { key: "NBA_WINNER_TOTAL", name: "Zwycięzca meczu i suma punktów (z dogrywką)", kind: "combo", unit: "punktu", picks: { home_over: "home_over", home_under: "home_under", away_over: "away_over", away_under: "away_under" } },
+    { key: "NBA_Q1_WINNER", name: "Zwycięzca 1. kwarty (remis przegrywa)", kind: "winner", suffix: " 1. kwartę", picks: { q1_home: "home", q1_away: "away" } },
+    { key: "NBA_Q1_HANDICAP", name: "Handicap w 1. kwarcie", kind: "handicap", suffix: " w 1. kwarcie", picks: { q1_hcp_home: "home", q1_hcp_away: "away" } },
+    { key: "NBA_Q1_TOTAL", name: "Suma punktów w 1. kwarcie", kind: "total", unit: "punktu", suffix: " w 1. kwarcie", picks: { q1_over: "over", q1_under: "under" } },
   ],
   nhl: [
     { key: "NHL_WINNER", name: "Zwycięzca meczu (z dogrywką i karnymi)", kind: "winner", picks: { home: "home", away: "away" } },
@@ -50,9 +55,10 @@ const DEFS: Record<"football" | "nba" | "nhl", Def[]> = {
 };
 
 function label(d: Def, side: string, line: number | null, home: string, away: string): string {
-  const team = side === "home" ? home : away, end = d.suffix ?? "";
+  const team = side.startsWith("home") ? home : away, end = d.suffix ?? "";
   if (d.kind === "winner") return team + " wygra" + end;
-  if (d.kind === "handicap") return team + " " + signed(line!);
+  if (d.kind === "handicap") return team + " " + signed(line!) + end;
+  if (d.kind === "combo") return `${team} wygra i ${side.endsWith("_over") ? "powyżej" : "poniżej"} ${num(line!)} ${d.unit}`;
   if (d.kind === "btts") return side === "yes" ? "Obie drużyny strzelą" : "Nie strzelą obie drużyny";
   return (side === "over" ? "Powyżej " : "Poniżej ") + num(line!) + " " + d.unit + end;
 }
@@ -74,8 +80,8 @@ export function buildOffers(sport: "football" | "nba" | "nhl", rows: OddsRow[]):
       const lines = new Map<string, Record<string, Selection>>();
       for (const r of g) for (const p of r.prices ?? []) {
         const side = d.picks[p.pick]; if (!side || !(p.price > 1)) continue;
-        const line = d.fixed ?? (d.kind === "handicap" || d.kind === "total" ? p.line : null);
-        if ((d.kind === "handicap" || d.kind === "total") && line === null) continue;
+        const lined = d.kind === "handicap" || d.kind === "total" || d.kind === "combo", line = d.fixed ?? (lined ? p.line : null);
+        if (lined && line === null) continue;
         const id = String(d.kind === "handicap" && side === "away" ? -line! + 0 : line);
         const m = lines.get(id) ?? lines.set(id, {}).get(id)!;
         const s = m[side] ??= { selection_key: side, line, label: label(d, side, line, home, away), best: null, books: [] };
@@ -86,7 +92,8 @@ export function buildOffers(sport: "football" | "nba" | "nhl", rows: OddsRow[]):
       for (const m of found) for (const s of m.selections) { s.books.sort((a, b) => b.current - a.current); s.best = { provider: s.books[0]!.provider, odds: s.books[0]!.current }; }
       markets.push(...found.sort((a, b) => b.selections[0]!.books.length - a.selections[0]!.books.length || (a.line ?? 0) - (b.line ?? 0)));
     }
-    return { sport, match_key: [main.league, main.home_key, main.away_key, day].filter(Boolean).join("|"), league: sport === "football" ? FOOTBALL_LEAGUES[main.league!] ?? main.league! : sport.toUpperCase(),
+    const draw = sport !== "football" ? undefined : g.flatMap((r) => (r.prices ?? []).filter((p) => p.pick === "draw" && p.price > 1 && p.open_price > 1).map((p): Book => ({ provider: r.provider, open: p.open_price, current: p.price, change_pct: pct(p.open_price, p.price), history: [] })));
+    return { sport, ...(draw?.length ? { draw } : {}), match_key: [main.league, main.home_key, main.away_key, day].filter(Boolean).join("|"), league: sport === "football" ? FOOTBALL_LEAGUES[main.league!] ?? main.league! : sport.toUpperCase(),
       home, away, home_key: main.home_key, away_key: main.away_key, start_at: start, refs: g.map((r) => ({ provider: r.provider, id: r.id })), markets };
   }).filter((o) => o.markets.length).sort((a, b) => a.start_at.localeCompare(b.start_at));
 }
@@ -182,7 +189,7 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
   if (url.pathname === "/admin/tips/sport-matches" && request.method === "GET") {
     const sport = url.searchParams.get("sport") as Sport;
     if (!SPORTS.includes(sport)) return d.error(400, "invalid_sport", "Unknown sport");
-    return d.json({ sport, matches: await loadOffers(sql, sport) });
+    return d.json({ sport, matches: (await loadOffers(sql, sport)).map(({ draw: _draw, ...o }) => o) });
   }
   if (url.pathname !== "/admin/tips/sport" || request.method !== "POST") return null;
   const b = await d.readJson();
@@ -201,10 +208,17 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
     if (typeof b.odds !== "number" || !(b.odds > 1 && b.odds <= 1000) || !BOOKS.includes(String(b.odds_source))) return d.error(400, "odds_required", "Enter the odds and the bookmaker");
     odds = Math.round(b.odds * 1000) / 1000; source = String(b.odds_source);
   } else if (b.odds !== undefined || b.odds_source !== undefined) return d.error(400, "invalid_tip", "Odds for this selection come from the database");
-  const books = pick.books.length ? pick.books : [{ provider: source!, open: odds!, current: odds!, change_pct: 0, history: [] }];
-  const snapshot = { odds, odds_source: source, odds_observed_at: new Date().toISOString(), canonical_market_id: b.market_key, selection_label: pick.label, source: "admin_manual", sport, books };
-  const key = ["sport", sport, offer.match_key, b.market_key, line ?? "", b.selection_key].join(":").slice(0, 180), status = b.publish ? "published" : "draft";
-  const analysis = typeof b.analysis_text === "string" && b.analysis_text.trim() ? b.analysis_text.trim() : null;
+  const { tip, duplicate } = await saveSportTip(sql, offer, b.market_key, pick, { odds: odds!, source: source!, tier: String(b.access_tier), publish: b.publish, analysis: b.analysis_text as string | null | undefined, userId: d.userId });
+  return d.json({ tip, label: pick.label, odds, duplicate }, duplicate ? 200 : 201);
+}
+
+/** Zapis typu spoza tenisa z zamrożonymi kursami. Ten sam zakład drugi raz nie powstaje: zwracamy istniejący. */
+export async function saveSportTip(sql: Sql, offer: Offer, marketKey: string, pick: Selection, o: { odds: number; source: string; tier: string; publish: boolean; analysis?: string | null; userId: string; origin?: string }): Promise<{ tip: { id: string; status: string } | null; duplicate: boolean }> {
+  const sport = offer.sport, line = pick.line;
+  const books = pick.books.length ? pick.books : [{ provider: o.source, open: o.odds, current: o.odds, change_pct: 0, history: [] }];
+  const snapshot = { odds: o.odds, odds_source: o.source, odds_observed_at: new Date().toISOString(), canonical_market_id: marketKey, selection_label: pick.label, source: o.origin ?? "admin_manual", sport, books };
+  const key = ["sport", sport, offer.match_key, marketKey, line ?? "", pick.selection_key].join(":").slice(0, 180), status = o.publish ? "published" : "draft";
+  const analysis = o.analysis?.trim() || null;
   const rows = await sql`
     WITH m AS (
       INSERT INTO public.sport_matches AS x (sport, match_key, league, home, away, home_key, away_key, start_at, refs)
@@ -213,14 +227,14 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
       RETURNING id
     ), tip AS (
       INSERT INTO public.published_tips (match_id, source_model_family, tip_type, market_key, selection_key, line_value, access_tier, publication_snapshot, analysis_text, analysis_metadata, idempotency_key, created_by, status, published_at)
-      SELECT m.id, 'manual', 'standard', ${b.market_key}::text, ${b.selection_key}::text, ${line}::numeric, ${String(b.access_tier)}::text, ${JSON.stringify(snapshot)}::jsonb, ${analysis}::text, '{}'::jsonb, ${key}::text, ${d.userId}::uuid, ${status}::text, CASE WHEN ${status}::text = 'published' THEN now() END
+      SELECT m.id, 'manual', 'standard', ${marketKey}::text, ${pick.selection_key}::text, ${line}::numeric, ${o.tier}::text, ${JSON.stringify(snapshot)}::jsonb, ${analysis}::text, '{}'::jsonb, ${key}::text, ${o.userId}::uuid, ${status}::text, CASE WHEN ${status}::text = 'published' THEN now() END
       FROM m ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, status
     ), audit AS (
       INSERT INTO public.published_tip_audit (tip_id, actor_user_id, action, after_state)
-      SELECT id, ${d.userId}::uuid, CASE WHEN status = 'published' THEN 'published' ELSE 'created' END, jsonb_build_object('status', status, 'sport', ${sport}::text) FROM tip RETURNING tip_id
+      SELECT id, ${o.userId}::uuid, CASE WHEN status = 'published' THEN 'published' ELSE 'created' END, jsonb_build_object('status', status, 'sport', ${sport}::text) FROM tip RETURNING tip_id
     )
     SELECT tip.id::text, tip.status FROM tip JOIN audit ON audit.tip_id = tip.id`;
-  if (rows.length) return d.json({ tip: rows[0], label: pick.label, odds, duplicate: false }, 201);
+  if (rows.length) return { tip: rows[0], duplicate: false };
   const existing = await sql`SELECT id::text, status FROM public.published_tips WHERE idempotency_key = ${key} LIMIT 1`;
-  return d.json({ tip: existing[0] ?? null, label: pick.label, odds, duplicate: true });
+  return { tip: existing[0] ?? null, duplicate: true };
 }
