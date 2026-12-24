@@ -50,6 +50,12 @@ jobs:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
         run: python scripts/run_pipeline.py
+      # Tryb próbny: osobna tabela, czyta ją tylko panel admina. Błąd nie zatrzymuje głównego pipeline'u.
+      - name: Simple tennis model (admin preview)
+        continue-on-error: true
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python -m src.prediction.simple_daily
       - name: Commit annual ATP/WTA result archives
         if: success()
         run: |

@@ -1,0 +1,26 @@
+{
+ "model": "simple_elo_v1",
+ "fit": "2022-2025",
+ "features": [
+  "elo/400",
+  "elo_na_nawierzchni/400",
+  "ln(ranking_rywala/ranking)"
+ ],
+ "weights": {
+  "ATP_CHALLENGER": [
+   0.4777,
+   0.3541,
+   0.53
+  ],
+  "ATP_TOUR": [
+   0.8414,
+   0.6715,
+   0.175
+  ],
+  "WTA_TOUR": [
+   0.8459,
+   0.3726,
+   0.2177
+  ]
+ }
+}
