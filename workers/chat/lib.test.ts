@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockedReason, canJoin, canModerate, cleanText, rateCheck, retained, badgeFor, parseBanHours, MAX_MESSAGES } from "./lib";
+import { blockedReason, isChannel, canJoin, canModerate, cleanText, rateCheck, retained, badgeFor, parseBanHours, MAX_MESSAGES } from "./lib";
 
 const free = { uid: "u", nick: "sowa", role: "user", vip: false };
 const vip = { ...free, vip: true };
@@ -9,6 +9,8 @@ describe("chat rules", () => {
   it("lets only VIP and admin into the VIP channel", () => {
     expect(canJoin(free, "general")).toBe(true);
     expect(canJoin(free, "vip")).toBe(false);
+    for (const c of ["lang-pl", "lang-it"]) { expect(isChannel(c)).toBe(true); expect(canJoin(free, c as never)).toBe(true); }
+    expect(isChannel("lang-xx")).toBe(false);
     expect(canJoin(vip, "vip")).toBe(true);
     expect(canJoin(admin, "vip")).toBe(true);
   });
