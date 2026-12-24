@@ -159,6 +159,7 @@ def wiki(title: str) -> tuple[date | None, list[dict]]:
     for t in dict.fromkeys(re.findall(r"\{\{\s*((?:Template:)?20[^{}|\n]*table[^{}|\n]*)", text)):
         day, rows = parse_wiki(raw(t if t.startswith("Template:") else "Template:" + t))
         if rows: return day, rows
+    print("DEBUG", title, re.findall(r"\{\{[^{}|\n]*[Tt]able[^{}|\n]*", text)[:12], text[:100])
     return None, []
 
 
@@ -187,6 +188,11 @@ def football(key: str, today: date) -> dict:
             if len(same) == 1: adjust[same[0]] = w["adj"]
             else: print(f"::warning::{key}: kara {w['adj']} pkt dla {w['team']} niedopasowana")
     if adjust: rows = table(games, order, adjust)
+    for w in ref:
+        if not any(line(r) == line(w) for r in rows): print(f"  {key}: Wikipedia {w['team']} {line(w)}")
+    if ref:
+        for r in rows:
+            if not any(line(r) == line(w) for w in ref): print(f"  {key}: u nas {r['team']} {line(r)}")
     agree = sum(any(line(r) == line(w) for r in rows) for w in ref)
     print(f"{key}: {len(games)} meczów do {max(g[0] for g in games)}; Wikipedia ({day}): {agree}/{len(rows)} drużyn z identycznym bilansem" + (f", kary: {adjust}" if adjust else ""))
     for r in rows: r["team"] = CLUBS.get(r["team"], r["team"])
