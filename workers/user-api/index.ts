@@ -27,6 +27,8 @@ import { footballSummary, type FootballRow } from "./football-admin";
 import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
+import { runLate } from "./late-runner";
+import { readLate } from "../shared/late-odds";
 import { refreshDropNews } from "../shared/drop-news";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
@@ -278,7 +280,7 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     if (!this.env.NEON_ADMIN_DATABASE_URL || !this.env.PUBLIC_SNAPSHOTS) return { ok: false, error: "not_configured" };
     const sql = neon(this.env.NEON_ADMIN_DATABASE_URL) as any;
     const result = await runPickEngine(sql, this.env.PUBLIC_SNAPSHOTS, source === "manual" ? "manual" : "batch");
-    // Value Bets: rozbieżności model–bukmacher. Błąd tutaj nie psuje silnika typów.
+    // Market Edge (do 24.12.2026 Value Bets): rozbieżności model–bukmacher. Błąd tutaj nie psuje silnika typów.
     let differences: Record<string, unknown>;
     try { differences = await refreshDifferences(sql, this.env.PUBLIC_SNAPSHOTS); console.log(JSON.stringify({ event: "value_differences", ...differences })); }
     catch (e) { differences = { error: e instanceof Error ? e.message : String(e) }; console.error(JSON.stringify({ event: "value_differences_failed", ...differences })); }
@@ -287,6 +289,9 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     catch (e) { console.error(JSON.stringify({ event: "football_drops_failed", message: e instanceof Error ? e.message : String(e) })); }
     try { console.log(JSON.stringify({ event: "us_drops", ...await refreshUsDrops(sql, this.env.PUBLIC_SNAPSHOTS) })); }
     catch (e) { console.error(JSON.stringify({ event: "us_drops_failed", message: e instanceof Error ? e.message : String(e) })); }
+    // Value Bets: bukmacherzy spóźnieni względem reszty.
+    try { console.log(JSON.stringify({ event: "late_odds", ...await runLate(sql, this.env.PUBLIC_SNAPSHOTS) })); }
+    catch (e) { console.error(JSON.stringify({ event: "late_odds_failed", message: e instanceof Error ? e.message : String(e) })); }
     // Reguły spadków: propozycje do poczekalni w panelu (nic się samo nie publikuje).
     try { console.log(JSON.stringify({ event: "drop_rules", ...await runDropRules(sql) })); }
     catch (e) { console.error(JSON.stringify({ event: "drop_rules_failed", message: e instanceof Error ? e.message : String(e) })); }
@@ -769,14 +774,17 @@ export default {
         const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
         const differences = await readDifferences(env.PUBLIC_SNAPSHOTS);
-        const limit = entitlement.dailyLimits.value;
+        const limit = entitlement.dailyLimits.value, late = await readLate(env.PUBLIC_SNAPSHOTS), lateGuest = guest ? guestItems(late.items) : null;
+        const bets = await withTournaments(sql, lateGuest ? lateGuest.items : limitMarketValue(late.items as Record<string, any>[], limit));
         // Domyślny filtr strony to „tylko spóźniony bukmacher”, dlatego te sygnały idą pierwsze.
         const preview = guest ? { market: guestEvents(snapshot.events as unknown as Record<string, any>[], "signals", (v) => Number(v.ev_pct ?? 0) + (v.signal_type === "stale_bookmaker" ? 1000 : 0)), model: guestItems(differences.items) } : null;
         const events = await withTournaments(sql, preview ? preview.market.events : limitMarketValue(snapshot.events as unknown as Record<string, any>[], limit));
         const items = await withTournaments(sql, preview ? preview.model.items : limitMarketValue(differences.items as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
           market: { ...(preview ? { locked: preview.market.locked } : {}), total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
-          differences: { ...differences, ...(preview ? { locked: preview.model.locked } : {}), total_count: differences.items.length, items } });
+          differences: { ...differences, ...(preview ? { locked: preview.model.locked } : {}), total_count: differences.items.length, items },
+          // Value Bets (24.12.2026): spóźnieni bukmacherzy; differences to sekcja Market Edge.
+          late: { generated_at: late.generated_at, ...(lateGuest ? { locked: lateGuest.locked } : {}), total_count: late.items.length, items: bets } });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;

@@ -91,7 +91,7 @@ export function buildStatus(journal: BatchEntry[], local: Local, grafana: Grafan
     const at = m?.predicted_at ? Date.parse(m.predicted_at) : null, old = !!m && m.upcoming > 0 && (at === null || (at < pipe.last && now - pipe.last > 2 * HOUR));
     const state: State = !m ? "unknown" : !m.upcoming ? "ok" : old ? (at === null || now - at > 26 * HOUR ? "error" : "warn") : missing ? "warn" : "ok";
     add({ id, row: "compute", label, state, headline: !m ? "Brak danych" : !m.upcoming ? "Brak nadchodzących meczów" : old ? "Prognozy są stare" : missing ? `Bez prognozy: ${missing}` : "Prognozy aktualne", last_at: m?.predicted_at ?? null, next_at: iso(pipe.next), needs: ["pipeline", "results"],
-      effect: old || missing ? "Value Bets i typy pomijają mecze bez świeżej prognozy." : null, details, source: "baza danych",
+      effect: old || missing ? "Market Edge i typy pomijają mecze bez świeżej prognozy." : null, details, source: "baza danych",
       history: daily(journal, now, (x) => { const v = id === "football_model" ? x.models?.football_at : x.models?.tennis_at; return !x.models || !v ? null : Date.parse(x.finished_at) - Date.parse(v) < 26 * HOUR; }) });
   };
   model("tennis_model", "Model tenisowy", local.tennis, 0, local.tennis ? [["Nadchodzące mecze", String(local.tennis.upcoming)]] : []);
@@ -100,7 +100,7 @@ export function buildStatus(journal: BatchEntry[], local: Local, grafana: Grafan
   add({ id: "picks", row: "compute", label: "Silnik typów", ...(pk ? fromBatch(pk.ok ? "ok" : "error", pk.ok ? (pk.evaluated ? `Sprawdzone mecze: ${pk.evaluated}` : "Brak meczów do sprawdzenia") : "Błąd") : { state: local.picks?.error ? "error" as State : "unknown" as State, headline: local.picks?.error ? "Błąd" : "Brak danych z ostatniej partii" }), last_at: local.picks?.finished_at ?? null, next_at: iso(next), needs: ["tennis_model", ...books],
     error: plainError(pk?.error ?? local.picks?.error ?? null), technical: pk?.error ?? local.picks?.error ?? null, effect: pk && !pk.ok ? "Brak nowych propozycji typów." : null, details: pk ? [["Nowe propozycje", String(pk.proposals)]] : [], history: daily(journal, now, (x) => (x.picks ? x.picks.ok : null)) });
   const v = b?.value;
-  add({ id: "value", row: "compute", label: "Value Bets", ...(v ? fromBatch(v.ok ? "ok" : "error", v.ok ? `Różnic: ${local.differences?.count ?? v.count}` : "Błąd") : { state: "unknown" as State, headline: "Brak danych z ostatniej partii" }), last_at: local.differences?.generated_at ?? null, next_at: iso(next), needs: ["tennis_model", "football_model", ...books],
+  add({ id: "value", row: "compute", label: "Market Edge", ...(v ? fromBatch(v.ok ? "ok" : "error", v.ok ? `Różnic: ${local.differences?.count ?? v.count}` : "Błąd") : { state: "unknown" as State, headline: "Brak danych z ostatniej partii" }), last_at: local.differences?.generated_at ?? null, next_at: iso(next), needs: ["tennis_model", "football_model", ...books],
     error: plainError(v?.error ?? null), technical: v?.error ?? null, effect: v && !v.ok ? "Zakładka pokazuje poprzednią listę, a po 12 godzinach będzie pusta." : null, history: daily(journal, now, (x) => (x.value ? x.value.ok : null)) });
 
   const noKey = grafana.state === "missing_key" ? "Brak klucza Grafany" : grafana.state === "unauthorized" ? "Klucz Grafany odrzucony" : "Grafana nie odpowiada";

@@ -13,7 +13,8 @@ interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>
 export const RULE_SPORTS: RuleSport[] = ["tennis", "football", "nba", "nhl", "cs2"];
 const num = (v: number) => String(v).replace(".", ",");
 
-export type TennisRow = { event_id: string; start_at: string; league: string; player_a: string; player_b: string; player_a_id: string; provider: string; market: string; line: number | null; selection: string; value: string | null; subject: string | null; odds: number; open: number };
+export type TennisRow = { event_id: string; start_at: string; league: string; player_a: string; player_b: string; player_a_id: string; provider: string; market: string; line: number | null; selection: string; value: string | null; subject: string | null; odds: number; open: number; checked_at?: string | null };
+export type RowOffer = RuleOffer;
 /** Rynki tenisowe z bazy w tym samym kształcie co oferty pozostałych dyscyplin. */
 export function buildTennisOffers(rows: TennisRow[]): RuleOffer[] {
   const events = new Map<string, { row: TennisRow; markets: Map<string, Map<string, Selection>> }>();
@@ -30,7 +31,7 @@ export function buildTennisOffers(rows: TennisRow[]): RuleOffer[] {
     const m: Map<string, Selection> = e.markets.get(id) ?? new Map<string, Selection>(); e.markets.set(id, m);
     const s: Selection = m.get(side) ?? { selection_key: side, line, label, best: null, books: [] as Book[] }; m.set(side, s);
     if (s.books.some((b) => b.provider === r.provider)) continue;
-    const open = r.open > 1 ? r.open : r.odds; s.books.push({ provider: r.provider, open, current: r.odds, change_pct: Number(((r.odds - open) / open * 100).toFixed(2)), history: [] });
+    const open = r.open > 1 ? r.open : r.odds; s.books.push({ provider: r.provider, open, current: r.odds, change_pct: Number(((r.odds - open) / open * 100).toFixed(2)), history: [], ...(r.checked_at ? { checked_at: new Date(r.checked_at).toISOString() } : {}) });
     (m as any).title = name;
   }
   return [...events.values()].map(({ row, markets }) => ({ sport: "tennis" as const, event_id: row.event_id, match_key: row.event_id, league: row.league, home: row.player_a, away: row.player_b, home_key: "player_a", away_key: "player_b", start_at: new Date(row.start_at).toISOString(), refs: [],
@@ -42,11 +43,11 @@ export function buildTennisOffers(rows: TennisRow[]): RuleOffer[] {
     }) }));
 }
 
-async function tennisOffers(sql: Sql): Promise<RuleOffer[]> {
+export async function tennisOffers(sql: Sql): Promise<RuleOffer[]> {
   return buildTennisOffers(await sql`
     SELECT e.id::text AS event_id, e.scheduled_at AS start_at, COALESCE(e.tournament_name, e.competition_label, 'Tenis') AS league, pa.display_name AS player_a, pb.display_name AS player_b, e.player_a_id::text,
       ep.provider, m.canonical_market_id AS market, COALESCE(o.canonical_line, m.canonical_line)::float8 AS line, o.canonical_selection_id AS selection, o.canonical_selection_value AS value, o.canonical_subject_player_id::text AS subject,
-      o.odds::float8 AS odds, COALESCE(f.first_update_odds, o.odds)::float8 AS open
+      o.odds::float8 AS odds, COALESCE(f.first_update_odds, o.odds)::float8 AS open, o.updated_at AS checked_at
     FROM public.tennis_events e JOIN public.tennis_players pa ON pa.id = e.player_a_id JOIN public.tennis_players pb ON pb.id = e.player_b_id
       JOIN public.tennis_event_provider_ids ep ON ep.event_id = e.id JOIN public.tennis_event_markets m ON m.event_provider_id = ep.id JOIN public.tennis_event_outcomes o ON o.market_id = m.id
       LEFT JOIN public.tennis_event_odds_first_update f ON f.outcome_id = o.id
