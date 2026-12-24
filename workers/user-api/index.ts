@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import { handleAiAdmin, isAiAdminRoute, type AiBinding } from "./ai-admin";
+import { handleSocial, isSocialRoute } from "./social";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
@@ -567,6 +568,23 @@ export default {
           bucket: env.PUBLIC_SNAPSHOTS,
           ai: env.AI_WRITER,
           news: env.NEWS,
+        });
+        if (handled) return handled;
+      }
+
+      // Social media: kolejka postów na X (publikacja ręczna).
+      if (isAdminRoute && isSocialRoute(url.pathname)) {
+        const handled = await handleSocial(request, url, sql as any, {
+          json: (body, status = 200) => json(request, env, body, status),
+          error: (status, code, message) => errorResponse(request, env, status, code, message),
+          readJson: () => readJson(request),
+          bucket: env.PUBLIC_SNAPSHOTS,
+          ai: env.AI_WRITER,
+          drops: async () => {
+            const tennis = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS!);
+            if (!tennis.ok) throw new Error(tennis.error);
+            return [...tennis.events.map((e) => ({ ...e, sport: "tennis" })), ...await readFootballDrops(env.PUBLIC_SNAPSHOTS!), ...await readUsDrops(env.PUBLIC_SNAPSHOTS!)];
+          },
         });
         if (handled) return handled;
       }
