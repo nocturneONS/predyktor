@@ -1,6 +1,6 @@
 // Tłumaczenia newsów i analiz typów (decyzja właściciela 24.12.2026: automatycznie, raz przy publikacji, z możliwością poprawki w panelu).
 // AI tłumaczy, kod sprawdza liczby i nazwiska. Wynik, który nie przejdzie kontroli, nie jest zapisywany: strona pokazuje wtedy oryginał.
-export const LANGUAGES: Record<string, string> = { de: "German", en: "English", es: "Spanish", fr: "French", it: "Italian", pt: "European Portuguese" };
+export const LANGUAGES: Record<string, string> = { de: "German", en: "English", es: "Spanish", fr: "French", it: "Italian", pt: "European Portuguese", uk: "Ukrainian" };
 /** Słownictwo zgodne ze stroną (i18n/<język>.json w predyktor-www). */
 const TERMS: Record<string, string> = {
   en: "kurs = odds, typ = tip, bukmacher = bookmaker, powyżej/poniżej = over/under, nawierzchnia twarda = hard court, mączka = clay, trawa = grass",
@@ -9,6 +9,8 @@ const TERMS: Record<string, string> = {
   fr: "kurs = cote, typ = pronostic, bukmacher = bookmaker, powyżej/poniżej = plus de/moins de, nawierzchnia twarda = dur, mączka = terre battue, trawa = gazon; address the reader as vous",
   it: "kurs = quota, typ = pronostico, bukmacher = bookmaker, powyżej/poniżej = over/under, nawierzchnia twarda = cemento, mączka = terra battuta, trawa = erba",
   pt: "kurs = odd, typ = prognóstico, bukmacher = casa de apostas, powyżej/poniżej = mais de/menos de, nawierzchnia twarda = piso rápido, mączka = terra batida, trawa = relva; use European, not Brazilian, Portuguese",
+  // Nazwiska i drużyny zostają alfabetem łacińskim: tak są w całym serwisie i tylko wtedy da się sprawdzić, czy AI ich nie zmieniła.
+  uk: "kurs = коефіцієнт, typ = прогноз, bukmacher = букмекер, powyżej/poniżej = більше/менше, nawierzchnia twarda = хард, mączka = ґрунт, trawa = трава; address the reader as ви; keep the names of people, teams and tournaments in Latin letters exactly as in Polish sports media (Iga Świątek, Real Madrid, Australian Open), never transliterate them; write countries and cities in Ukrainian",
 };
 export const isLang = (v: unknown): v is string => typeof v === "string" && Object.hasOwn(LANGUAGES, v);
 export type Fields = Record<string, string>;
@@ -61,7 +63,8 @@ export function checkTranslation(source: Fields, target: Fields): string[] {
   }
   // Nazwiska: rdzeń (4 litery) musi się zgadzać w obie strony. Nazwy geograficzne i turnieje tłumaczą się, stąd próg zamiast zakazu.
   const S = Object.values(source).join("\n"), T = Object.values(target).join("\n"), s = fold(S), t = fold(T), stem = (w: string) => fold(w).slice(0, 4);
-  const invented = pairs(T).filter((p) => p.every((w) => !s.includes(stem(w)))), all = pairs(S), missing = all.filter((p) => p.every((w) => !t.includes(stem(w))));
+  // Słów cyrylicą (miasta, kraje, zwykłe słowa) nie da się porównać z polskim tekstem, więc nie liczą się jako dopisane.
+  const invented = pairs(T).filter((p) => p.every((w) => /[a-z]/.test(fold(w))) && p.every((w) => !s.includes(stem(w)))), all = pairs(S), missing = all.filter((p) => p.every((w) => !t.includes(stem(w))));
   if (invented.length > 2) problems.push("nazwy spoza oryginału: " + invented.slice(0, 3).map((p) => p.join(" ")).join(", "));
   if (missing.length > Math.max(2, all.length / 3)) problems.push("zgubione nazwy: " + missing.slice(0, 3).map((p) => p.join(" ")).join(", "));
   return problems;
