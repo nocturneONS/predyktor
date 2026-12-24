@@ -1,0 +1,336 @@
+"""Rankingi i tabele na stronę: jeden plik JSON na ranking, nadpisywany przy każdym przebiegu (24.12.2026).
+
+Źródła, które wolno pokazać publicznie:
+- ATP i WTA: oficjalne zestawienia PDF (scripts/sync_rankings.py -> data/rankings),
+- piłka: wyniki z archiwum (football-data.co.uk); kary punktowe i Ekstraklasa z tabel Wikipedii (CC BY-SA 4.0),
+- NBA: Kaggle (CC0), NHL: MoneyPuck (zgoda) + zwycięzcy karnych z minmaxxxer (CC BY 4.0),
+- CS2: Valve Regional Standings (GitHub Valve).
+Wyników z API-Sports i PandaScore tu nie używamy: są tylko do użytku wewnętrznego.
+Błąd jednego rankingu nie zatrzymuje reszty; na stronie zostaje wtedy poprzedni plik.
+"""
+from __future__ import annotations
+
+import csv
+import gzip
+import io
+import json
+import re
+import sys
+import time
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ARCH = ROOT / "archiwum"
+UA = {"User-Agent": "Owltips-standings/1.0 (https://owltips.app)"}
+
+
+def rows_of(path: Path) -> list[dict]:
+    raw = path.read_bytes()
+    if path.suffix == ".gz":
+        raw = gzip.decompress(raw)
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252")
+    return list(csv.DictReader(io.StringIO(text)))
+
+
+def get(url: str, **kw):
+    import requests
+    for attempt in range(3):
+        r = requests.get(url, headers=UA, timeout=30, **kw)
+        if r.status_code not in (429, 500, 502, 503):
+            break
+        time.sleep(5 * (attempt + 1))
+    r.raise_for_status()
+    return r
+
+
+# ---------- piłka ----------
+# id: (kod pliku, folder, nazwa, kraj (flaga), artykuł Wikipedii, porządek przy równych punktach)
+# h2h = najpierw mecze między zainteresowanymi (gdy wszystkie już się odbyły), wins = najpierw liczba zwycięstw, gd = różnica bramek.
+FOOTBALL = {
+    "ekstraklasa": (None, None, "Ekstraklasa", "pl", "{y} Ekstraklasa", "wiki"),
+    "premier-league": ("E0", "ENGLAND/premierleague", "Premier League", "gb-eng", "{y} Premier League", "gd"),
+    "laliga": ("SP1", "SPAIN", "LaLiga", "es", "{y} La Liga", "h2h"),
+    "serie-a": ("I1", "ITALY", "Serie A", "it", "{y} Serie A", "h2h"),
+    "bundesliga": ("D1", "GERMANY", "Bundesliga", "de", "{y} Bundesliga", "gd"),
+    "ligue-1": ("F1", "FRANCE", "Ligue 1", "fr", "{y} Ligue 1", "gd"),
+    "championship": ("E1", "ENGLAND/championship", "Championship", "gb-eng", "{y} EFL Championship", "gd"),
+    "eredivisie": ("N1", "DUTCH", "Eredivisie", "nl", "{y} Eredivisie", "gd"),
+    "liga-portugal": ("P1", "PORTUGAL", "Liga Portugal", "pt", "{y} Primeira Liga", "h2h"),
+    "jupiler": ("B1", "BELGIUM", "Jupiler Pro League", "be", "{y} Belgian Pro League", "wins"),
+    "super-lig": ("T1", "TURKEY", "Süper Lig", "tr", "{y} Süper Lig", "h2h"),
+    "super-league": ("G1", "GREECE", "Super League", "gr", "{y} Super League Greece", "h2h"),
+    "premiership": ("SC0", "SCOTLAND", "Premiership", "gb-sct", "{y} Scottish Premiership", "gd"),
+}
+# Skróty z archiwum -> nazwa na stronie (reszta nazw jest czytelna).
+CLUBS = {"Man City": "Manchester City", "Man United": "Manchester United", "Nott'm Forest": "Nottingham Forest", "Leeds": "Leeds United", "Newcastle": "Newcastle United", "Hull": "Hull City", "Coventry": "Coventry City",
+         "Ipswich": "Ipswich Town", "West Brom": "West Bromwich Albion", "Wolves": "Wolverhampton", "Stoke": "Stoke City", "Birmingham": "Birmingham City", "Swansea": "Swansea City", "West Ham": "West Ham United", "Norwich": "Norwich City",
+         "Bolton": "Bolton Wanderers", "Blackburn": "Blackburn Rovers", "Cardiff": "Cardiff City", "Charlton": "Charlton Athletic", "Lincoln": "Lincoln City", "Derby": "Derby County", "Preston": "Preston North End", "QPR": "Queens Park Rangers",
+         "Bayern Munich": "Bayern Monachium", "Dortmund": "Borussia Dortmund", "Leverkusen": "Bayer Leverkusen", "Ein Frankfurt": "Eintracht Frankfurt", "FC Koln": "FC Köln", "M'gladbach": "Borussia M'gladbach", "Hamburg": "Hamburger SV",
+         "Stuttgart": "VfB Stuttgart", "Paris SG": "Paris Saint-Germain", "Ath Madrid": "Atlético Madryt", "Real Madrid": "Real Madryt", "Ath Bilbao": "Athletic Bilbao", "Betis": "Real Betis", "Sociedad": "Real Sociedad", "Espanol": "Espanyol",
+         "Vallecano": "Rayo Vallecano", "La Coruna": "Deportivo La Coruña", "Santander": "Racing Santander", "Alaves": "Alavés", "Malaga": "Málaga", "Celta": "Celta Vigo", "Milan": "AC Milan", "St. Gilloise": "Union Saint-Gilloise",
+         "Waregem": "Zulte Waregem", "St Truiden": "Sint-Truiden", "RAAL La Louviere": "RAAL La Louvière", "Sp Lisbon": "Sporting CP", "Sp Braga": "SC Braga", "Porto": "FC Porto", "Guimaraes": "Vitória Guimarães", "Maritimo": "Marítimo",
+         "Academico Viseu": "Académico Viseu", "Estrela": "Estrela Amadora", "Famalicao": "Famalicão", "For Sittard": "Fortuna Sittard", "Nijmegen": "NEC Nijmegen", "Den Haag": "ADO Den Haag", "Zwolle": "PEC Zwolle", "Besiktas": "Beşiktaş",
+         "Fenerbahce": "Fenerbahçe", "Buyuksehyr": "Başakşehir", "Goztep": "Göztepe", "Genclerbirligi": "Gençlerbirliği", "Kasimpasa": "Kasımpaşa", "Corum": "Çorum", "Eyupspor": "Eyüpspor", "Kocaelispor": "Kocaelispor",
+         "Volos NFC": "Volos", "Olympiakos": "Olympiakos Pireus", "AEK": "AEK Ateny", "PAOK": "PAOK Saloniki", "Aris": "Aris Saloniki", "Panathinaikos": "Panathinaikos Ateny", "OFI Crete": "OFI Kreta", "St Johnstone": "St Johnstone"}
+
+
+def season_start(today: date) -> int:
+    return today.year if today.month >= 7 else today.year - 1
+
+
+def table(games: list[tuple], order="gd", adjust: dict | None = None) -> list[dict]:
+    """games: (data, gospodarz, gość, gole, gole). Zwraca wiersze w kolejności tabeli."""
+    adjust, stat, form, played = adjust or {}, {}, defaultdict(list), {}
+    for d, h, a, x, y in sorted(games, key=lambda g: g[0]):
+        played[h, a] = (x, y)
+        for t, p, q in ((h, x, y), (a, y, x)):
+            s = stat.setdefault(t, dict(team=t, p=0, w=0, d=0, l=0, gf=0, ga=0, pts=0))
+            r = "w" if p > q else "d" if p == q else "l"
+            s["p"] += 1; s[r] += 1; s["gf"] += p; s["ga"] += q; s["pts"] += {"w": 3, "d": 1, "l": 0}[r]
+            form[t].append(r)
+    for t, n in adjust.items():
+        if t in stat and n:
+            stat[t]["pts"] += n; stat[t]["adj"] = n
+    gd = lambda s: (s["gf"] - s["ga"], s["gf"])
+    groups = defaultdict(list)
+    for s in stat.values():
+        groups[s["pts"]].append(s)
+    out = []
+    for pts in sorted(groups, reverse=True):
+        tied = groups[pts]; key = gd
+        if order == "wins":
+            key = lambda s: (s["w"], *gd(s))
+        elif order == "h2h" and len(tied) > 1:
+            names = {s["team"] for s in tied}
+            if all((a, b) in played for a in names for b in names if a != b):
+                mini = {s["team"]: s for s in table([(date.min, a, b, *played[a, b]) for a in names for b in names if a != b])}
+                key = lambda s: (mini[s["team"]]["pts"], *gd(mini[s["team"]]), *gd(s))
+        out += sorted(tied, key=lambda s: (*(-v for v in key(s)), s["team"]))
+    for i, s in enumerate(out, 1):
+        s["pos"] = i; s["form"] = "".join(form[s["team"]][-5:])
+    return out
+
+
+def plain(wiki: str) -> str:
+    s = re.sub(r"<ref[^>]*/>|<ref.*?</ref>|\{\{[^{}]*\}\}|<[^>]+>", "", wiki, flags=re.S)
+    return re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", s).replace("'''", "").replace("''", "").strip()
+
+
+def parse_wiki(text: str) -> tuple[date | None, list[dict]]:
+    """Pierwsza tabela ligowa (Module:Sports table) w wikitekście: data aktualizacji i wiersze w oficjalnej kolejności."""
+    for start in [m.start() for m in re.finditer(r"\{\{\s*#invoke:\s*[Ss]ports table\s*\|\s*main", text)]:
+        depth, i = 0, start
+        while i < len(text):
+            if text.startswith("{{", i): depth += 1; i += 2; continue
+            if text.startswith("}}", i):
+                depth -= 1; i += 2
+                if not depth: break
+                continue
+            i += 1
+        block = re.sub(r"<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>", "", text[start:i], flags=re.S)
+        val = lambda k: (m.group(1).strip() if (m := re.search(r"\|\s*" + re.escape(k) + r"\s*=((?:\[\[[^\]]*\]\]|\{\{[^{}]*\}\}|[^|{}\[\]]|\[(?!\[)[^\]]*\])*)", block)) else "")
+        num = lambda k: int(m.group()) if (m := re.search(r"[-−]?\d+", val(k).replace("−", "-"))) else 0
+        order = [c.strip() for c in val("team_order").split(",") if c.strip()] or [val(f"team{n}") for n in range(1, 40) if val(f"team{n}")]
+        out = []
+        for c in order:
+            w, d, l = num("win_" + c), num("draw_" + c), num("loss_" + c); adj = num("adjust_points_" + c)
+            out.append(dict(team=plain(val("name_" + c)) or c, p=w + d + l, w=w, d=d, l=l, gf=num("gf_" + c), ga=num("ga_" + c), pts=3 * w + d + adj, **({"adj": adj} if adj else {})))
+        if len(out) < 10 or not any(r["p"] for r in out): continue
+        day = None
+        for f in ("%d %B %Y", "%B %d, %Y", "%Y-%m-%d"):
+            try: day = datetime.strptime(plain(val("update")), f).date(); break
+            except ValueError: pass
+        # Przy równych punktach kolejność z artykułu, ale nigdy wyżej drużyna z mniejszą liczbą punktów.
+        out = sorted(out, key=lambda r: -r["pts"])
+        for n, r in enumerate(out, 1): r["pos"] = n
+        return day, out
+    return None, []
+
+
+def deductions(text: str) -> dict[str, int]:
+    """Kary punktowe z definicji tabeli (także gdy Wikipedia liczy ją sama z wyników): nazwa drużyny -> punkty."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S); names = {c: plain(n) for c, n in re.findall(r"\|\s*name_(\w+)\s*=\s*(\[\[[^\]]*\]\]|[^|\n]*)", text)}
+    return {names.get(c, c): int(v.replace("−", "-")) for c, v in re.findall(r"\|\s*(?:adjust_points|startpoints)_(\w+)\s*=\s*([-−+]?\d+)", text) if int(v.replace("−", "-"))}
+
+
+def wiki(title: str) -> tuple[date | None, list[dict], dict[str, int], bool]:
+    """Data, wiersze (puste, gdy Wikipedia liczy tabelę sama z wyników), kary i informacja, czy definicja tabeli w ogóle się znalazła."""
+    raw = lambda t: get("https://en.wikipedia.org/w/index.php", params={"title": t, "action": "raw"}).text
+    text = raw(title); texts = [text]
+    for t in dict.fromkeys(re.findall(r"\{\{\s*((?:Template:)?20[^{}|\n]*table[^{}|\n]*)", text)): texts.append(raw(t if t.startswith("Template:") else "Template:" + t))
+    for t in texts:
+        k = re.search(r"\{\{\s*#invoke:\s*[Ss]ports table\s*\|\s*main", t)
+        if k:
+            end = re.search(r"\n\}\}", t[k.start():]); block = t[k.start():k.start() + end.end()] if end else t[k.start():]
+            return *parse_wiki(t), deductions(block), True
+    return None, [], {}, False
+
+
+def same_club(a: str, b: str) -> bool:
+    import unicodedata
+    n = lambda v: re.sub(r"[^a-z0-9 ]", "", "".join(c for c in unicodedata.normalize("NFKD", v.lower()) if not unicodedata.combining(c))).split()
+    x, y = set(n(a)), set(n(b)); return x == y or (min(len(x), len(y)) > 0 and (x <= y or y <= x))
+
+
+def football(key: str, today: date) -> dict:
+    code, folder, name, flag, article, order = FOOTBALL[key]
+    y = season_start(today); season = f"{y}/{str(y + 1)[2:]}"; article = article.format(y=f"{y}–{str(y + 1)[2:]}")
+    base = dict(id=key, sport="football", kind="football", name=name, flag=flag, season=season)
+    try:
+        day, ref, penalties, found = wiki(article)
+        if not found: print(f"::warning::{key}: nie znaleziono tabeli w Wikipedii, kary punktowe niesprawdzone")
+    except Exception as e:  # kontrola i kary punktowe są dodatkiem; tylko Ekstraklasa bez nich nie powstanie
+        day, ref, penalties = None, [], {}; print(f"::warning::{key}: Wikipedia niedostępna, kary punktowe niesprawdzone ({str(e)[:120]})")
+    if not code:
+        if not ref or not day: raise ValueError("brak tabeli w Wikipedii")
+        return base | dict(as_of=day.isoformat(), source="Wikipedia (CC BY-SA 4.0)", source_url="https://en.wikipedia.org/wiki/" + article.replace(" ", "_"), tables=[dict(title=None, rows=ref)])
+    games = []
+    for r in rows_of(ARCH / "Football" / folder / f"{y}_{y + 1}.csv"):
+        if (r.get("FTHG") or "").strip() and (r.get("HomeTeam") or "").strip():
+            games.append((datetime.strptime(r["Date"].strip(), "%d/%m/%Y").date(), r["HomeTeam"].strip(), r["AwayTeam"].strip(), int(r["FTHG"]), int(r["FTAG"])))
+    rows = table(games, order)
+    line = lambda r: (r["w"], r["d"], r["l"], r["gf"], r["ga"]); adjust = {}
+    for club, pts in penalties.items():
+        same = [r["team"] for r in rows if same_club(CLUBS.get(r["team"], r["team"]), club)]
+        # Tabela bez znanej kary byłaby błędna, więc przy niepewnym dopasowaniu zostaje poprzedni plik.
+        if len(same) != 1: raise ValueError(f"kara {pts} pkt dla {club} niedopasowana do drużyny")
+        adjust[same[0]] = pts
+    if adjust: rows = table(games, order, adjust)
+    agree = f", {sum(any(line(r) == line(w) for r in rows) for w in ref)}/{len(rows)} drużyn jak w Wikipedii z {day}" if ref else ""
+    print(f"{key}: {len(games)} meczów do {max(g[0] for g in games)}{agree}, kary: {adjust or 'brak'}")
+    for r in rows: r["team"] = CLUBS.get(r["team"], r["team"])
+    return base | dict(as_of=max(g[0] for g in games).isoformat(), source="football-data.co.uk", source_url="https://www.football-data.co.uk/", tables=[dict(title=None, rows=rows)])
+
+
+# ---------- NBA i NHL ----------
+NBA = {"E": dict(ATL="Atlanta Hawks", BOS="Boston Celtics", BKN="Brooklyn Nets", CHA="Charlotte Hornets", CHI="Chicago Bulls", CLE="Cleveland Cavaliers", DET="Detroit Pistons", IND="Indiana Pacers", MIA="Miami Heat", MIL="Milwaukee Bucks",
+                  NYK="New York Knicks", ORL="Orlando Magic", PHI="Philadelphia 76ers", TOR="Toronto Raptors", WAS="Washington Wizards"),
+       "W": dict(DAL="Dallas Mavericks", DEN="Denver Nuggets", GSW="Golden State Warriors", HOU="Houston Rockets", LAC="Los Angeles Clippers", LAL="Los Angeles Lakers", MEM="Memphis Grizzlies", MIN="Minnesota Timberwolves",
+                  NOP="New Orleans Pelicans", OKC="Oklahoma City Thunder", PHX="Phoenix Suns", POR="Portland Trail Blazers", SAC="Sacramento Kings", SAS="San Antonio Spurs", UTA="Utah Jazz")}
+NHL = {"E": dict(BOS="Boston Bruins", BUF="Buffalo Sabres", DET="Detroit Red Wings", FLA="Florida Panthers", MTL="Montreal Canadiens", OTT="Ottawa Senators", TBL="Tampa Bay Lightning", TOR="Toronto Maple Leafs",
+                  CAR="Carolina Hurricanes", CBJ="Columbus Blue Jackets", NJD="New Jersey Devils", NYI="New York Islanders", NYR="New York Rangers", PHI="Philadelphia Flyers", PIT="Pittsburgh Penguins", WSH="Washington Capitals"),
+       "W": dict(CHI="Chicago Blackhawks", COL="Colorado Avalanche", DAL="Dallas Stars", MIN="Minnesota Wild", NSH="Nashville Predators", STL="St. Louis Blues", UTA="Utah Mammoth", WPG="Winnipeg Jets",
+                  ANA="Anaheim Ducks", CGY="Calgary Flames", EDM="Edmonton Oilers", LAK="Los Angeles Kings", SJS="San Jose Sharks", SEA="Seattle Kraken", VAN="Vancouver Canucks", VGK="Vegas Golden Knights")}
+CONF = {"E": "Konferencja Wschodnia", "W": "Konferencja Zachodnia"}
+
+
+def streak(seq: str) -> str:
+    n = len(seq) - len(seq.rstrip(seq[-1])) if seq else 0
+    return f"{seq[-1]}{n}" if n else ""
+
+
+def nba(today: date) -> dict:
+    y = season_start(today); names = {r["teamId"]: r["teamAbbrev"].strip() for r in rows_of(ARCH / "NBA/kaggle/team-names.csv") if r["seasonActiveTill"] == "2100"}
+    names = {k: {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "SAN": "SAS", "UTAH": "UTA", "WSH": "WAS", "PHO": "PHX"}.get(v, v) for k, v in names.items()}
+    games = {}
+    for f in sorted((ARCH / "NBA/kaggle").glob(f"{y}-{str(y + 1)[2:]}-*team-games.csv.gz")):
+        for r in rows_of(f):
+            # Finał NBA Cup (gameType inny niż „Regular Season”) nie liczy się do tabeli.
+            if r["gameType"] == "Regular Season" and r["win"] != "": games[r["gameId"], r["teamId"]] = r
+    st = {}
+    for r in sorted(games.values(), key=lambda r: r["gameDate"]):
+        s = st.setdefault(names[r["teamId"]], dict(w=0, l=0, home=[0, 0], away=[0, 0], diff=0, seq="", vs=defaultdict(int)))
+        win = float(r["win"]) == 1; s["w" if win else "l"] += 1; s["home" if float(r["home"]) else "away"][not win] += 1; s["diff"] += int(float(r["teamScore"])) - int(float(r["opponentScore"]))
+        s["seq"] += "w" if win else "l"; s["vs"][names[r["opponentTeamId"]]] += 1 if win else -1
+    if set(st) != set(NBA["E"]) | set(NBA["W"]): raise ValueError(f"nieznane lub brakujące drużyny: {set(st) ^ (set(NBA['E']) | set(NBA['W']))}")
+    tables = []
+    for c, teams in NBA.items():
+        pct = lambda t: st[t]["w"] / (st[t]["w"] + st[t]["l"])
+        order = sorted(teams, key=lambda t: (-pct(t), -sum(st[t]["vs"][o] for o in teams if o != t and pct(o) == pct(t)), -st[t]["diff"]))
+        top, rows = st[order[0]], []
+        for i, t in enumerate(order, 1):
+            s = st[t]; n = s["w"] + s["l"]
+            rows.append(dict(pos=i, team=teams[t], p=n, w=s["w"], l=s["l"], pct=round(pct(t), 3), gb=((top["w"] - s["w"]) + (s["l"] - top["l"])) / 2, home="{}-{}".format(*s["home"]), away="{}-{}".format(*s["away"]),
+                             diff=round(s["diff"] / n, 1), l10=f"{s['seq'][-10:].count('w')}-{s['seq'][-10:].count('l')}", streak=streak(s["seq"])))
+        tables.append(dict(title=CONF[c], rows=rows))
+    return dict(id="nba", sport="nba", kind="nba", name="NBA", season=f"{y}/{str(y + 1)[2:]}", as_of=max(r["gameDate"] for r in games.values())[:10], source="Kaggle, Eoin A Moore (CC0)", source_url="https://www.kaggle.com/datasets/eoinamoore/historical-nba-data-and-player-box-scores", tables=tables)
+
+
+def nhl(today: date) -> dict:
+    y = season_start(today); known = NHL["E"] | NHL["W"]; code = {v: k for k, v in known.items()} | {"Montréal Canadiens": "MTL", "St.Louis Blues": "STL", "Utah Hockey Club": "UTA"}
+    shootout = {}
+    for r in rows_of(ARCH / f"NHL/mecze/nhl_{y}_{str(y + 1)[2:]}_odds.csv.gz"):
+        if r["season_type"] == "regular" and r["home_score"] and r["home_team"] in code and r["away_team"] in code:
+            shootout[r["date_et"].replace("-", ""), frozenset((code[r["home_team"]], code[r["away_team"]]))] = code[r["home_team"]] if float(r["home_score"]) > float(r["away_score"]) else code[r["away_team"]]
+    raw = sorted((r for r in rows_of(ARCH / f"NHL/mecze/{y}-{str(y + 1)[2:]}-team-games.csv.gz") if r["situation"] == "all" and r["playoffGame"] == "0"), key=lambda r: (r["gameDate"], r["gameId"]))
+    # Mecz rozstrzygnięty w karnych bez znanego zwycięzcy: tabela kończy się dzień wcześniej, zamiast zgadywać punkt.
+    unknown = [r["gameDate"] for r in raw if r["goalsFor"] == r["goalsAgainst"] and (r["gameDate"], frozenset((r["team"], r["opposingTeam"]))) not in shootout]
+    if unknown: raw = [r for r in raw if r["gameDate"] < min(unknown)]; print(f"nhl: nieznany zwycięzca karnych z {min(unknown)}, tabela do dnia wcześniej")
+    st = {}
+    for r in raw:
+        s = st.setdefault(r["team"], dict(p=0, w=0, l=0, otl=0, rw=0, row=0, gf=0, ga=0, seq=""))
+        f, a, so, ot = int(float(r["goalsFor"])), int(float(r["goalsAgainst"])), r["goalsFor"] == r["goalsAgainst"], float(r["iceTime"]) > 3600.5
+        if so:
+            if shootout[r["gameDate"], frozenset((r["team"], r["opposingTeam"]))] == r["team"]: f += 1
+            else: a += 1
+        s["p"] += 1; s["gf"] += f; s["ga"] += a
+        if f > a: s["w"] += 1; s["rw"] += not (ot or so); s["row"] += not so; s["seq"] += "w"
+        else: s["otl" if ot or so else "l"] += 1; s["seq"] += "o" if ot or so else "l"
+    if set(st) != set(known): raise ValueError(f"nieznane lub brakujące drużyny: {set(st) ^ set(known)}")
+    tables = []
+    for c, teams in NHL.items():
+        pts = lambda t: 2 * st[t]["w"] + st[t]["otl"]
+        order = sorted(teams, key=lambda t: (-pts(t), st[t]["p"], -st[t]["rw"], -st[t]["row"], -st[t]["w"], -(st[t]["gf"] - st[t]["ga"])))
+        rows = []
+        for i, t in enumerate(order, 1):
+            s = st[t]; q = s["seq"]; ten = q[-10:]
+            rows.append(dict(pos=i, team=teams[t], p=s["p"], w=s["w"], l=s["l"], otl=s["otl"], pts=pts(t), gf=s["gf"], ga=s["ga"], l10=f"{ten.count('w')}-{ten.count('l')}-{ten.count('o')}", streak=streak(q)))
+        tables.append(dict(title=CONF[c], rows=rows))
+    d = raw[-1]["gameDate"]
+    return dict(id="nhl", sport="nhl", kind="nhl", name="NHL", season=f"{y}/{str(y + 1)[2:]}", as_of=f"{d[:4]}-{d[4:6]}-{d[6:]}", source="MoneyPuck, minmaxxxer (CC BY 4.0)", source_url="https://moneypuck.com/", tables=tables)
+
+
+# ---------- tenis i CS2 ----------
+def tennis(tour: str) -> dict:
+    d = json.loads((ROOT / "data/rankings" / tour.lower() / "latest.json").read_text(encoding="utf-8"))
+    rows = [dict(pos=p["rank"], prev=p.get("previous_ranking"), name=p["name"], cc=p.get("country_code"), pts=p["points"]) for p in d["players"][:500]]
+    if len(rows) < 100 or [r["pos"] for r in rows[:50]] != sorted(r["pos"] for r in rows[:50]): raise ValueError("niepełny ranking")
+    return dict(id=tour.lower(), sport="tennis", kind="tennis", name=f"Ranking {tour}", season=None, as_of=d["ranking_date"], source=f"{tour}, oficjalny ranking", source_url=d["source_url"], tables=[dict(title=None, rows=rows)])
+
+
+def parse_valve(md: str) -> list[dict]:
+    out = []
+    for m in re.finditer(r"^\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*(.*?)\s*\|", md, re.M):
+        out.append(dict(pos=int(m[1]), team=m[3], pts=int(m[2]), roster=m[4]))
+    return out
+
+
+def cs2(today: date) -> dict:
+    import os
+    head = {"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"]} if os.environ.get("GITHUB_TOKEN") else {}
+    repo = "ValveSoftware/counter-strike_regional_standings"; files = []
+    import requests
+    for y in (today.year, today.year - 1):
+        r = requests.get(f"https://api.github.com/repos/{repo}/contents/live/{y}", headers=UA | head, timeout=30)
+        if r.ok: files += [(m[1], y) for f in r.json() if (m := re.fullmatch(r"standings_global_(\d{4}_\d\d_\d\d)\.md", f["name"]))]
+    files.sort(reverse=True); read = lambda part, f: parse_valve(get(f"https://raw.githubusercontent.com/{repo}/main/live/{f[1]}/standings_{part}_{f[0]}.md").text)
+    rows = read("global", files[0])[:200]; prev = {r["team"]: r["pos"] for r in read("global", files[1])}
+    region = {r["team"]: n for part, n in (("europe", "Europa"), ("americas", "Ameryki"), ("asia", "Azja")) for r in read(part, files[0])}
+    if len(rows) < 30: raise ValueError("niepełny ranking")
+    for r in rows: r["prev"] = prev.get(r["team"]); r["region"] = region.get(r["team"])
+    return dict(id="cs2", sport="cs2", kind="cs2", name="Ranking Valve", season=None, as_of=files[0][0].replace("_", "-"), source="Valve Regional Standings", source_url=f"https://github.com/{repo}", tables=[dict(title=None, rows=rows)])
+
+
+def main(out: str) -> None:
+    today, folder = datetime.now(timezone.utc).date(), Path(out); folder.mkdir(parents=True, exist_ok=True)
+    jobs = [("atp", lambda: tennis("ATP")), ("wta", lambda: tennis("WTA")), *((k, lambda k=k: football(k, today)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("nhl", lambda: nhl(today)), ("cs2", lambda: cs2(today))]
+    failed = []
+    for key, job in jobs:
+        try:
+            d = job(); d["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            (folder / f"{key}.json").write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            print(f"{key}: ok, {sum(len(t['rows']) for t in d['tables'])} pozycji, stan na {d['as_of']}")
+            limit = {"tennis": 21, "cs2": 45, "nba": 6, "nhl": 6}.get(d["sport"])
+            if limit and today - date.fromisoformat(d["as_of"]) > timedelta(days=limit): print(f"::warning::{key}: dane z {d['as_of']}, starsze niż {limit} dni")
+        except Exception as e:
+            failed.append(key); print(f"::warning::{key}: bez zmian ({type(e).__name__}: {str(e)[:200]})")
+    if len(failed) > len(jobs) // 2: sys.exit("większość rankingów nie powstała: " + ", ".join(failed))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
