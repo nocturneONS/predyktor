@@ -191,7 +191,9 @@ function validTimeZone(value: unknown): boolean {
 // 22.12.2026 (08:30): Value Bets tylko dla zalogowanych (Free i VIP widzą całą listę).
 // 23.12.2026, 21:11 (decyzja właściciela): na razie bez limitu typów, wszystkie są darmowe.
 const ALL_TIPS_FREE = true;
-const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/market-moves", "/strategy-picks"]);
+// 24.12.2026 (decyzja właściciela): gość widzi Dropping odds i Value Bets. Typy (także ze strategii i historia), Społeczność i czat
+// wymagają konta — odmawia serwer, więc podmiana kodu strony niczego nie odsłania.
+const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/market-moves", "/value"]);
 const GUEST_USER = { id: "00000000-0000-0000-0000-000000000000" } as AuthUser;
 const GUEST_PROFILE = { role: "user", status: "active" } as unknown as UserProfile;
 
@@ -501,10 +503,8 @@ export default {
     // Etap 14: ranking trafności głosujących (publiczny; bez e-maili i identyfikatorów kont).
     if (url.pathname === "/community/ranking" && request.method === "GET") {
       const period = url.searchParams.get("period") === "all" ? "all" : "30d";
-      let me: string | null = null;
-      if (request.headers.get("authorization")) {
-        try { me = (await authenticate(request, env))?.id ?? null; } catch { me = null; }
-      }
+      const me = (await authenticate(request, env).catch(() => null))?.id ?? null;
+      if (!me) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
       const rankingSql = neon(env.NEON_DATABASE_URL!);
       const rows = await rankingSql`
         SELECT auth_user_id::text, display_name, hits, votes, accuracy
@@ -520,6 +520,8 @@ export default {
     }
 
     if ((url.pathname === "/history" || url.pathname === "/history/stats") && request.method === "GET") {
+      // Lista typów tylko dla zalogowanych; same zbiorcze liczby (/history/stats) zostają publiczne (test dostępności w Grafanie).
+      if (url.pathname === "/history" && !(await authenticate(request, env).catch(() => null))) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
       const range = parseHistoryRange(url);
       if (!range) return errorResponse(request, env, 400, "invalid_history_range", "Invalid date range");
       const historySql = neon(env.NEON_DATABASE_URL!);

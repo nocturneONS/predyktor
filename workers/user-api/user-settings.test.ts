@@ -74,9 +74,9 @@ describe("GET /tips bez logowania (22.12.2026, 01:23)", () => {
   });
 });
 
-describe("GET /value bez logowania (22.12.2026, 08:30)", () => {
-  it("zwraca 401", async () => {
+describe("GET /value bez logowania (24.12.2026)", () => {
+  it("jest otwarte: gość przechodzi kontrolę dostępu (503 = brak magazynu w teście)", async () => {
     const r = await userApi.fetch(new Request("https://api.example/value", { headers: { Origin: origin } }), env());
-    expect(r.status).toBe(401);
+    expect(r.status).toBe(503);
   });
 });

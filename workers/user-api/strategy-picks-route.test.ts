@@ -40,11 +40,10 @@ beforeEach(() => {
 });
 
 describe("GET /strategy-picks", () => {
-  it("serves guests (no sign-in) the Free scope only", async () => {
+  it("refuses guests: strategy picks are tips (24.12.2026)", async () => {
     role = "user"; plan = null;
     const response = await call(false);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ plan: "free", limit: 3, count: 3 });
+    expect(response.status).toBe(401);
   });
   it("gives Free the first 3 picks, private and uncached", async () => {
     role = "user"; plan = null;
