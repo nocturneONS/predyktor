@@ -6,10 +6,12 @@ export const DIFFERENCES_KEY = "value/differences.json";
 export const MIN_DIFF_PP = 5;
 const MAX_AGE_MS = 12 * 3600e3;
 
+/** Kurs jednego bukmachera i szansa, jaką z niego widać po odjęciu marży (rewers kafelka, od 25.12.2026). */
+export type Quote = { provider: string; odds: number; fair_pct: number };
 export type Difference = {
   sport: "football" | "tennis"; event_id: string; event_start: string; home: string; away: string; competition: string;
   market: "winner" | "goals" | "btts"; selection: string; line: number | null;
-  model_pct: number; market_pct: number; diff_pp: number; books: number; odds: number; provider: string;
+  model_pct: number; market_pct: number; diff_pp: number; books: number; odds: number; provider: string; quotes: Quote[];
 };
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
 interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> }
@@ -27,7 +29,8 @@ export function fairProbs(odds: Array<number | undefined>): number[] | null {
   return q.map((v) => v ** lo);
 }
 
-type Side = { selection: string; model: number; market: number; odds: number; provider: string };
+type Side = { selection: string; model: number; market: number; odds: number; provider: string; quotes: Quote[] };
+const byOdds = (q: Quote[]) => q.sort((a, b) => b.odds - a.odds);
 /** Jeden wpis na rynek: typ modelu, a gdy tam jest zgodność — druga strona, jeśli to ona się nie pokrywa. */
 function pickSide(sides: Side[]): Side | null {
   const big = (s: Side) => Math.abs(s.model - s.market) * 100 >= MIN_DIFF_PP;
@@ -57,7 +60,8 @@ export function footballDifferences(rows: FootballOffer[], now: number): Differe
       const side = pickSide(picks.flatMap((k, i) => {
         if (k === "draw") return [];
         const best = books.reduce((a, b) => (b.r.odds![k] > a.r.odds![k] ? b : a)).r;
-        return [{ selection: k, model: Number((main as any)["p_" + k]), market: median(books.map((b) => b.p[i])), odds: best.odds![k], provider: best.provider }];
+        return [{ selection: k, model: Number((main as any)["p_" + k]), market: median(books.map((b) => b.p[i])), odds: best.odds![k], provider: best.provider,
+          quotes: byOdds(books.map((b) => ({ provider: b.r.provider, odds: b.r.odds![k], fair_pct: r1(b.p[i] * 100) }))) }];
       }));
       return side ? [entry("football", main.id, main.start_at, main.home, main.away, main.league, market, line, side, books.length)] : [];
     });
@@ -74,14 +78,15 @@ export function tennisDifferences(rows: TennisDecision[], now: number): Differen
     if (Date.parse(r.start_at) <= now || !usable || pm == null || pk == null || !quotes.length) return [];
     const best = (k: "odds_a" | "odds_b") => quotes.reduce((a, b) => (b[k] > a[k] ? b : a));
     const a = best("odds_a"), b = best("odds_b");
-    const side = pickSide([{ selection: "player_a", model: pm, market: pk, odds: a.odds_a, provider: a.provider }, { selection: "player_b", model: 1 - pm, market: 1 - pk, odds: b.odds_b, provider: b.provider }]);
+    const quoted = (i: 0 | 1) => byOdds(quotes.flatMap((q) => { const p = fairProbs([q.odds_a, q.odds_b]); return p ? [{ provider: q.provider, odds: i ? q.odds_b : q.odds_a, fair_pct: r1(p[i] * 100) }] : []; }));
+    const side = pickSide([{ selection: "player_a", model: pm, market: pk, odds: a.odds_a, provider: a.provider, quotes: quoted(0) }, { selection: "player_b", model: 1 - pm, market: 1 - pk, odds: b.odds_b, provider: b.provider, quotes: quoted(1) }]);
     return side ? [entry("tennis", r.event_id, r.start_at, r.home, r.away, r.tournament ?? "", "winner", null, side, quotes.length)] : [];
   });
 }
 
 function entry(sport: Difference["sport"], id: string, start: string, home: string, away: string, competition: string, market: Difference["market"], line: number | null, s: Side, books: number): Difference {
   return { sport, event_id: id, event_start: new Date(start).toISOString(), home, away, competition, market, selection: s.selection, line,
-    model_pct: r1(s.model * 100), market_pct: r1(s.market * 100), diff_pp: r1((s.model - s.market) * 100), books, odds: s.odds, provider: s.provider };
+    model_pct: r1(s.model * 100), market_pct: r1(s.market * 100), diff_pp: r1((s.model - s.market) * 100), books, odds: s.odds, provider: s.provider, quotes: s.quotes };
 }
 
 /** Po partii kursów: policz i zapisz. Tylko tryb admina (uprawnienia do prognoz), użytkownik czyta gotowy plik. */
