@@ -1,7 +1,8 @@
 // Value Bets: zbiera z bazy wszystkie linie (tenis, piłka, NBA z zawodnikami, NHL, CS2) i szuka spóźnionych bukmacherów po każdej partii kursów.
-import { HOME_COUNTRY } from "../shared/bookmakers";
+import { HOME_COUNTRY, type Country } from "../shared/bookmakers";
 import { lateItems, saveLate, type LateBet, type LateItem, type LateQuote } from "../shared/late-odds";
-import { tennisOffers, type RowOffer } from "./rule-runner";
+import { loadTennisBooks, tennisRows } from "../shared/tennis-country";
+import { buildTennisOffers, tennisOffers, type RowOffer } from "./rule-runner";
 import { loadOffers, type Offer } from "./sport-tips";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
@@ -40,18 +41,19 @@ export function betsFromPlayers(o: Offer, rows: LinesRow[], names: Map<string, s
   });
 }
 
-export async function runLate(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ bets: number; items: number; by_sport: Record<string, number>; errors: string[] }> {
+export async function runLate(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY): Promise<{ bets: number; items: number; by_sport: Record<string, number>; errors: string[] }> {
   const items: LateItem[] = [], errors: string[] = [], by_sport: Record<string, number> = {}; let bets = 0;
-  for (const sport of ["tennis", "football", "nba", "nhl", "cs2"] as const) try {
-    const offers: RowOffer[] = sport === "tennis" ? await tennisOffers(sql) : await loadOffers(sql, sport, true), list = offers.flatMap(betsFromOffer);
+  const home = country === HOME_COUNTRY, sports = (["tennis", "football", "nba", "nhl", "cs2"] as const).filter((s) => home || s !== "cs2");
+  for (const sport of sports) try {
+    const offers: RowOffer[] = sport === "tennis" ? (home ? await tennisOffers(sql) : buildTennisOffers(tennisRows(await loadTennisBooks(sql, country)))) : await loadOffers(sql, sport, true, country), list = offers.flatMap(betsFromOffer);
     if (sport === "nba" && offers.length) {
-      const rows = await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)` as LinesRow[];
+      const rows = await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)` as LinesRow[];
       const names = new Map((await sql`SELECT key, name FROM public.nba_form WHERE key LIKE 'player:%'`).map((x) => [String(x.key).slice(7), String(x.name)] as const));
       list.push(...(offers as Offer[]).flatMap((o) => betsFromPlayers(o, rows, names)));
     }
     const got = lateItems(list); bets += list.length; items.push(...got); by_sport[sport] = got.length;
   } catch (e) { errors.push(sport + ": " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
   // Gdy nie dało się policzyć niczego, zostaje poprzednia lista (starsza niż 12 godzin i tak znika).
-  if (errors.length < 5) await saveLate(bucket, items.sort((a, b) => b.score - a.score), now);
+  if (errors.length < sports.length) await saveLate(bucket, items.sort((a, b) => b.score - a.score), now, country);
   return { bets, items: items.length, by_sport, errors };
 }

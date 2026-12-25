@@ -1,7 +1,8 @@
 // Sekcja „Market Edge” (do 24.12.2026 „Value Bets”): wszystkie rozbieżności model–bukmacher, dla każdej dyscypliny tak samo (decyzja właściciela 23.12.2026).
 // Różnica dotyczy typu modelu: +pp = model daje mu więcej niż bukmacherzy, −pp = bukmacherzy dają mu więcej.
 // Liczone po każdej partii kursów i zapisywane w prywatnym R2; ruch kursu nie ma tu znaczenia. Remis nigdy nie jest typem.
-import { HOME_COUNTRY, type Country } from "./bookmakers";
+import { countryKey, HOME_COUNTRY, type Country } from "./bookmakers";
+import { attachDecisions, loadTennisBooks } from "./tennis-country";
 export const DIFFERENCES_KEY = "value/differences.json";
 /** Mniejsza różnica może być błędem statystycznym, więc nie trafia do Value Bets (decyzja właściciela 23.12.2026, 16:57). */
 export const MIN_DIFF_PP = 5;
@@ -107,14 +108,16 @@ export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Dat
     sql`SELECT (SELECT max(predicted_at) FROM public.football_predictions) AS football, (SELECT max(predicted_at) FROM public.ml_v2_predictions) AS tennis`,
   ]);
   const stamp = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
-  const f = footballDifferences(football as unknown as FootballOffer[], now.getTime()), t = tennisDifferences(tennis as unknown as TennisDecision[], now.getTime());
-  await bucket.put(DIFFERENCES_KEY, JSON.stringify({ generated_at: now.toISOString(), min_diff_pp: MIN_DIFF_PP, items: [...f, ...t] }), { httpMetadata: { contentType: "application/json" } });
+  const f = footballDifferences(football as unknown as FootballOffer[], now.getTime()), decisions = tennis as unknown as TennisDecision[];
+  // Poza Polską szansa Owl jest ta sama, a kursy pochodzą od bukmacherów danego kraju.
+  const t = tennisDifferences(country === HOME_COUNTRY ? decisions : attachDecisions(await loadTennisBooks(sql, country), decisions), now.getTime());
+  await bucket.put(countryKey(DIFFERENCES_KEY, country), JSON.stringify({ generated_at: now.toISOString(), min_diff_pp: MIN_DIFF_PP, items: [...f, ...t] }), { httpMetadata: { contentType: "application/json" } });
   return { football: f.length, tennis: t.length, football_model_at: stamp(models[0]?.football), tennis_model_at: stamp(models[0]?.tennis) };
 }
 
-export async function readDifferences(bucket: Pick<Bucket, "get">, now = Date.now()): Promise<{ generated_at: string | null; min_diff_pp: number; items: Difference[] }> {
+export async function readDifferences(bucket: Pick<Bucket, "get">, now = Date.now(), country: Country = HOME_COUNTRY): Promise<{ generated_at: string | null; min_diff_pp: number; items: Difference[] }> {
   const empty = { generated_at: null, min_diff_pp: MIN_DIFF_PP, items: [] };
-  const object = await bucket.get(DIFFERENCES_KEY);
+  const object = await bucket.get(countryKey(DIFFERENCES_KEY, country));
   if (!object) return empty;
   const d = JSON.parse(await object.text()) as { generated_at: string; min_diff_pp: number; items: Difference[] };
   if (!Array.isArray(d.items) || now - Date.parse(d.generated_at) > MAX_AGE_MS) return empty;

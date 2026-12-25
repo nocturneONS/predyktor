@@ -372,6 +372,10 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         try { await this.env.PUBLIC_SNAPSHOTS.put("system/france-batch.json", JSON.stringify({ run_key: runKey, finished_at: new Date().toISOString(), seconds: Math.round((Date.now() - started) / 1000), books: france })); } catch (e) { console.error(JSON.stringify({ event: "france_journal_failed", message: String(e).slice(0, 200) })); }
         console.log(JSON.stringify({ event: "france_batch_completed", books: Object.fromEntries(Object.entries(france).map(([b, s]) => [b, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, `${v.read}/${v.discovered}, kursy ${v.prices}, błędy ${v.errors.length}`]))])) }));
       });
+      // Spadki, Value Bets i Market Edge dla Francji, z kursów tej partii.
+      await step.do("comparisons-france", { retries: { limit: 1, delay: "20 seconds" }, timeout: "3 minutes" }, async () => {
+        try { return JSON.stringify(await (this.env.PICKS as any)?.country?.("fr") ?? null).slice(0, 2000); } catch (e) { console.error(JSON.stringify({ event: "france_comparisons_failed", message: String(e).slice(0, 200) })); return null; }
+      });
     }
     return completedSummary;
   }

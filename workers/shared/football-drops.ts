@@ -1,7 +1,7 @@
 // Dropping odds: piłka nożna (decyzja właściciela 23.12.2026). Zasada jak w tenisie: co najmniej 3 bukmacherów obniżyło
 // kurs o min. 5% od pierwszego zapisanego u nich kursu. Remis pominięty, bo nigdy nie jest typem ani sygnałem.
 // Liczone po każdej partii i zapisywane w prywatnym R2. Nie wpływa na Value Bets ani na wybór typów.
-import { HOME_COUNTRY, type Country } from "./bookmakers";
+import { countryKey, HOME_COUNTRY, type Country } from "./bookmakers";
 import { otherOdds, type DroppingOddsEvent, type OtherOdds } from "./dropping-odds";
 import { footballGame } from "./value-differences";
 
@@ -43,12 +43,12 @@ export async function refreshFootballDrops(sql: Sql, bucket: Bucket, now = new D
         WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS odds
     FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)`;
   const events = buildFootballDrops(rows as unknown as FootballDropRow[], now.getTime());
-  await bucket.put(FOOTBALL_DROPS_KEY, JSON.stringify({ generated_at: now.toISOString(), events }), { httpMetadata: { contentType: "application/json" } });
+  await bucket.put(countryKey(FOOTBALL_DROPS_KEY, country), JSON.stringify({ generated_at: now.toISOString(), events }), { httpMetadata: { contentType: "application/json" } });
   return { matches: events.length, drops: events.reduce((s, e) => s + e.drops.length, 0) };
 }
 
-export async function readFootballDrops(bucket: Pick<Bucket, "get">, now = Date.now()): Promise<FootballDropEvent[]> {
-  const o = await bucket.get(FOOTBALL_DROPS_KEY); if (!o) return [];
+export async function readFootballDrops(bucket: Pick<Bucket, "get">, now = Date.now(), country: Country = HOME_COUNTRY): Promise<FootballDropEvent[]> {
+  const o = await bucket.get(countryKey(FOOTBALL_DROPS_KEY, country)); if (!o) return [];
   const d = JSON.parse(await o.text()) as { generated_at: string; events: FootballDropEvent[] };
   return !Array.isArray(d.events) || now - Date.parse(d.generated_at) > MAX_AGE_MS ? [] : d.events.filter((e) => Date.parse(String(e.event_start)) > now);
 }

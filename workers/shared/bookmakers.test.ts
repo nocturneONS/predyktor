@@ -7,7 +7,7 @@ describe("bukmacherzy według krajów (25.12.2026)", () => {
     const bad: string[] = []; let seen = 0;
     for (const f of files) for (const q of readFileSync(f, "utf8").match(/`[^`]*`/g) ?? []) {
       for (const part of q.split(/UNION ALL/)) {
-        if (!/\bFROM public\.(football_matches|nba_matches|nhl_matches|cs2_book_matches|nba_player_lines|football_predictions)\b/.test(part) || !/m\.start_at > now\(\)/.test(part)) continue;
+        if (!/\bFROM public\.(football_matches|nba_matches|nhl_matches|cs2_book_matches|nba_player_lines|football_predictions|tennis_book_matches)\b/.test(part) || !/m\.start_at > now\(\)/.test(part)) continue;
         seen++; if (!/public\.bookmakers WHERE country = \$\{(country|HOME_COUNTRY)\} AND active/.test(part)) bad.push(f + ": " + part.slice(0, 120));
       }
     }
