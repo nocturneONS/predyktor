@@ -114,13 +114,21 @@ describe("entitlements", () => {
 });
 
 describe("Owltips phase 1", () => {
-  it("refuses the tip history and the community ranking without a valid session (24.12.2026)", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("{}", { status: 401 })));
-    responder = (text) => text.includes("FROM public.published_tip_history") ? [] : [];
-    const response = await userApi.fetch(new Request("https://api.example/history?limit=10", { headers: { Origin: origin } }), env());
-    const ranking = await userApi.fetch(new Request("https://api.example/community/ranking?period=all", { headers: { Origin: origin, Authorization: "Bearer zmyslony" } }), env());
-    expect([response.status, ranking.status]).toEqual([401, 401]);
-    expect(mocks.queries.some((q) => /published_tip_history|tip_vote_/.test(q.text))).toBe(false);
+  it("refuses the tip history without a valid session; the community ranking is open and has no account ids (25.12.2026)", async () => {
+    responder = (text) => text.includes("tip_vote_ranking") ? [{ auth_user_id: adminId, display_name: "Ala", hits: 3, votes: 4, accuracy: 0.75, avatar: null }] : [];
+    const ask = (path: string) => userApi.fetch(new Request("https://api.example" + path, { headers: { Origin: origin } }), env());
+    expect((await ask("/history?limit=10")).status).toBe(401); expect(mocks.queries.some((q) => q.text.includes("published_tip_history"))).toBe(false);
+    const ranking = await ask("/community/ranking?period=all"), text = await ranking.text();
+    expect(ranking.status).toBe(200); expect(JSON.parse(text).ranking[0]).toMatchObject({ display_name: "Ala", hits: 3, is_me: false }); expect(text).not.toContain(adminId);
+  });
+  it("tip statistics are public totals only, cached for guests", async () => {
+    responder = (text) => text.includes("FROM public.published_tip_history") ? [{ sport: "tennis", market: "TENNIS_MATCH_WINNER", result: "lost", status: "settled", publication_odds: "2.10", at: "2026-12-20T10:00:00Z" }] : [];
+    const files = new Map<string, string>(), bucket = { get: async (k: string) => files.has(k) ? { text: async () => files.get(k)! } : null, put: async (k: string, v: string) => { files.set(k, v); } };
+    const ask = () => userApi.fetch(new Request("https://api.example/tip-statistics", { headers: { Origin: origin } }), { ...env(), PUBLIC_SNAPSHOTS: bucket } as any);
+    expect((await (await ask()).json() as any).total).toMatchObject({ won: 0, lost: 1, profit_units: -1 }); const n = mocks.queries.length;
+    expect((await ask()).status).toBe(200); expect(mocks.queries.length).toBe(n);
+    for (const [k, v] of files) files.set(k, JSON.stringify({ ...JSON.parse(v), at: 0 })); responder = () => { throw new Error("neon"); };
+    expect((await (await ask()).json() as any).total.lost).toBe(1);
   });
   it("serves the tip history to signed-in users, from the history view only", async () => {
     responder = (text) => text.includes("FROM public.published_tip_history") ? [{ id: tipId, result: "lost", status: "settled", publication_odds: 1.9 }] : [];
@@ -238,8 +246,8 @@ describe("sekcje Premium (25.12.2026)", () => {
       expect(mocks.queries.some((q) => /published_tip|tip_vote/.test(q.text))).toBe(false);
     }
   });
-  it("bez sesji: 401 także w Value Bets, tabelach i Dropping odds", async () => {
-    for (const path of ["/tips", "/dropping-odds", "/market-moves", "/value", "/strategy-picks", "/history", "/standings?id=nba"])
+  it("bez sesji: 401 także w Value Bets i Dropping odds", async () => {
+    for (const path of ["/tips", "/dropping-odds", "/market-moves", "/value", "/strategy-picks", "/history"])
       expect([path, (await userApi.fetch(new Request("https://api.example" + path, { headers: { Origin: origin } }), env())).status]).toEqual([path, 401]);
   });
   it("Premium widzi typy i głosuje", async () => {
@@ -261,8 +269,8 @@ describe("powiadomienie o oddanej sowie (23.12.2026)", () => {
 
 describe("rankingi i tabele", () => {
   const ask = (q: string) => { const get = vi.fn(async (k: string) => k === "standings/nba.json" ? { text: async () => '{"id":"nba"}' } : null);
-    return userApi.fetch(new Request("https://api.example/standings" + q, { headers: { Origin: origin, Authorization: "Bearer t" } }), { ...env(), PUBLIC_SNAPSHOTS: { get } } as any).then(async (r) => [r.status, get.mock.calls.flat(), await r.json()] as const); };
-  it("podaje plik zalogowanym, a nazwy spoza wzorca nie sięgają do magazynu", async () => {
+    return userApi.fetch(new Request("https://api.example/standings" + q, { headers: { Origin: origin } }), { ...env(), PUBLIC_SNAPSHOTS: { get } } as any).then(async (r) => [r.status, get.mock.calls.flat(), await r.json()] as const); };
+  it("podaje plik bez logowania, a nazwy spoza wzorca nie sięgają do magazynu", async () => {
     expect((await ask("?id=nba")).slice(0, 3)).toEqual([200, ["standings/nba.json"], { id: "nba" }]);
     expect((await ask("?id=brak"))[0]).toBe(404);
     const bad = await ask("?id=../dashboard/latest/predictions"); expect(bad[0]).toBe(400); expect(bad[1]).toEqual([]);

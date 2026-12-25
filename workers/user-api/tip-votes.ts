@@ -69,12 +69,3 @@ export function buildVoteRanking(rows: RankingRow[], me: string | null) {
     avatar: row.avatar ?? null,
   }));
 }
-
-export type VoteMonth = { month: string; display_name: string; hits: number; votes: number; accuracy: number; is_me: boolean; avatar: string | null };
-/** Dzieli wynik app_private.tip_vote_months na bieżący miesiąc (czas polski) i zwycięzców zakończonych miesięcy. Bez identyfikatorów kont. */
-export function buildVoteMonths(rows: Array<RankingRow & { month: string }>, me: string | null, now: Date) {
-  const current = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit" }).format(now).slice(0, 7);
-  const list: VoteMonth[] = rows.map((r) => ({ month: String(r.month).slice(0, 7), display_name: String(r.display_name ?? ""), hits: Number(r.hits) || 0, votes: Number(r.votes) || 0,
-    accuracy: Number(r.accuracy) || 0, is_me: me !== null && r.auth_user_id === me, avatar: r.avatar ?? null }));
-  return { current: { month: current, top: list.filter((r) => r.month === current) }, winners: list.filter((r) => r.month < current) };
-}

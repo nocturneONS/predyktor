@@ -49,3 +49,31 @@ export function summariseTipHistory(rows: HistoryRow[]) {
     won_without_odds: missingOdds,
   };
 }
+
+// Sekcja „Statystyki” (25.12.2026): publiczna, same zbiorcze liczby z rozliczonych typów. Bez listy typów, bez trwających typów i bez analiz.
+export interface StatsRow extends HistoryRow { sport: string | null; market: string | null; at: string | Date }
+export function marketKind(market: unknown): "winner" | "handicap" | "total" | "btts" | "score" | "other" {
+  const m = String(market ?? "").toUpperCase();
+  if (/SCORE/.test(m)) return "score";
+  if (/WINNER.*TOTAL|WINNER.*AND/.test(m)) return "other";
+  if (/BTTS/.test(m)) return "btts";
+  if (/HANDICAP|SPREAD/.test(m)) return "handicap";
+  if (/WINNER|REGULATION|MONEYLINE/.test(m)) return "winner";
+  return /TOTAL|GOALS|GAMES|SETS|POINTS/.test(m) ? "total" : "other";
+}
+const ODDS_BANDS: Array<[number, string]> = [[1.5, "-1.50"], [1.8, "1.51-1.80"], [2.2, "1.81-2.20"], [3, "2.21-3.00"], [Infinity, "3.01-"]];
+const warsaw = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Warsaw" });
+export function tipStatistics(rows: StatsRow[], now = new Date()) {
+  const settled = rows.filter((r) => r.status !== "withdrawn" && ["won", "lost", "void"].includes(String(r.result))).sort((a, b) => +new Date(a.at) - +new Date(b.at));
+  const line = (key: string, list: HistoryRow[]) => { const s = summariseTipHistory(list), odds = list.map((r) => Number(r.publication_odds)).filter((o) => o > 1);
+    return { key, won: s.counts.won, lost: s.counts.lost, void: s.counts.void, hit_rate: s.hit_rate, profit_units: s.profit_units, yield: s.yield, average_odds: odds.length ? Math.round(odds.reduce((a, b) => a + b, 0) / odds.length * 100) / 100 : null }; };
+  const group = (of: (r: StatsRow) => string | null) => { const m = new Map<string, StatsRow[]>(); for (const r of settled) { const k = of(r); if (k) m.set(k, [...(m.get(k) ?? []), r]); } return [...m].map(([k, l]) => line(k, l)); };
+  const bySize = (a: { won: number; lost: number; void: number }, b: { won: number; lost: number; void: number }) => b.won + b.lost + b.void - a.won - a.lost - a.void;
+  const days = new Map<string, number>(); let units = 0;
+  for (const r of settled) { units += summariseTipHistory([r]).profit_units; days.set(warsaw.format(new Date(r.at)), Math.round(units * 100) / 100); }
+  return { generated_at: now.toISOString(), first: settled.length ? warsaw.format(new Date(settled[0]!.at)) : null, withdrawn: rows.filter((r) => r.status === "withdrawn").length, total: line("all", settled),
+    form: settled.slice(-10).map((r) => r.result), series: [...days].map(([day, total]) => ({ day, units: total })),
+    sports: group((r) => r.sport ?? "tennis").sort(bySize), markets: group((r) => marketKind(r.market)).sort(bySize),
+    odds: group((r) => { const o = Number(r.publication_odds); return o > 1 ? ODDS_BANDS.find(([max]) => o <= max)![1] : null; }).sort((a, b) => ODDS_BANDS.findIndex((x) => x[1] === a.key) - ODDS_BANDS.findIndex((x) => x[1] === b.key)),
+    months: group((r) => warsaw.format(new Date(r.at)).slice(0, 7)).sort((a, b) => a.key < b.key ? 1 : -1) };
+}
