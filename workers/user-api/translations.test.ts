@@ -25,7 +25,7 @@ describe("tłumaczenia w API", () => {
     const a = ai([]), news = { listPosts: async (s: string) => ({ posts: s === "published" ? [{ id: "p1" }] : [] }), getPost: async () => ({ ok: true, post }), published: async () => ({ items: [] }) };
     await refreshTranslations(a, news, (async () => [{ id: "t1", analysis_text: "Analiza" }]) as any);
     expect(a.translateMissing.mock.calls.map((c: any[]) => [c[0], c[1].length, c[2]])).toHaveLength(14);
-    expect(new Set(a.translateMissing.mock.calls.map((c: any[]) => c[2]))).toEqual(new Set(["de", "en", "es", "fr", "it", "pt", "uk"]));
+    expect(new Set(a.translateMissing.mock.calls.map((c: any[]) => c[2]))).toEqual(new Set(["de", "en", "es", "it", "pt", "uk"]));
     expect(["/admin/news/posts/1/publish", "/admin/picks/1/approve", "/admin/news/posts/1/translation", "/tips/1/vote"].map((p) => touchesTranslations("POST", p))).toEqual([true, true, false, false]);
   });
   it("panel: podgląd i poprawka tłumaczenia", async () => {

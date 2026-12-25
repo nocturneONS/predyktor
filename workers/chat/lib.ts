@@ -4,7 +4,7 @@
 // maks. 100 znaków na wiadomość.
 // 22.12.2026: trzeci kanał „Mod” — tylko Moderatorzy i admin.
 // 24.12.2026: kanał języka strony (czwarta karta); te same kody co LANGS w src/platform-v3.js.
-export const CHANNELS = ["general", "vip", "mod", "lang-de", "lang-en", "lang-es", "lang-fr", "lang-it", "lang-pl", "lang-pt", "lang-uk"] as const;
+export const CHANNELS = ["general", "vip", "mod", "lang-de", "lang-en", "lang-es", "lang-it", "lang-pl", "lang-pt", "lang-uk"] as const;
 export type Channel = typeof CHANNELS[number];
 export const MAX_CHARS = 100;
 export const MAX_MESSAGES = 20;

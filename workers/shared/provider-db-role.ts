@@ -4,9 +4,7 @@ export type ProviderDbRole =
   | "predyktor_efortuna_ingest"
   | "predyktor_lvbet_ingest"
   | "predyktor_superbet_ingest"
-  | "predyktor_betclic_ingest"
-  // Francja (25.12.2026): role powstaną w bazie razem z zapisem kursów.
-  | "predyktor_france_ingest";
+  | "predyktor_betclic_ingest";
 
 export interface ProviderDbRoleEnv {
   DEPLOYMENT_ENV?: string;
