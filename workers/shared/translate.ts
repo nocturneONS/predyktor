@@ -51,6 +51,8 @@ function pairs(s: string): string[][] {
   }
   return out;
 }
+/** Kraje, które po przetłumaczeniu wyglądają jak imię i nazwisko (25.12.2026: „United States” trzy razy w newsie odrzuciło dobre tłumaczenia). */
+const COUNTRY = /^(united (states|kingdom)|(south|north) (korea|africa|macedonia)|northern ireland|czech republic|saudi arabia|new zealand|costa rica|vereinigt\w* (staaten|konigreich\w*)|estados unidos|reino unido|corea del|coreia do|stati uniti|regno unito|arabia saudita|nuova zelanda|nueva zelanda|nova zelandia|etats-unis|royaume-uni|nouvelle-zelande)\b/;
 /** Problemy tłumaczenia; pusta lista = można pokazać. */
 export function checkTranslation(source: Fields, target: Fields): string[] {
   const problems: string[] = [];
@@ -64,7 +66,7 @@ export function checkTranslation(source: Fields, target: Fields): string[] {
   // Nazwiska: rdzeń (4 litery) musi się zgadzać w obie strony. Nazwy geograficzne i turnieje tłumaczą się, stąd próg zamiast zakazu.
   const S = Object.values(source).join("\n"), T = Object.values(target).join("\n"), s = fold(S), t = fold(T), stem = (w: string) => fold(w).slice(0, 4);
   // Słów cyrylicą (miasta, kraje, zwykłe słowa) nie da się porównać z polskim tekstem, więc nie liczą się jako dopisane.
-  const invented = pairs(T).filter((p) => p.every((w) => /[a-z]/.test(fold(w))) && p.every((w) => !s.includes(stem(w)))), all = pairs(S), missing = all.filter((p) => p.every((w) => !t.includes(stem(w))));
+  const invented = pairs(T).filter((p) => !COUNTRY.test(fold(p.join(" "))) && p.every((w) => /[a-z]/.test(fold(w))) && p.every((w) => !s.includes(stem(w)))), all = pairs(S), missing = all.filter((p) => p.every((w) => !t.includes(stem(w))));
   if (invented.length > 2) problems.push("nazwy spoza oryginału: " + invented.slice(0, 3).map((p) => p.join(" ")).join(", "));
   if (missing.length > Math.max(2, all.length / 3)) problems.push("zgubione nazwy: " + missing.slice(0, 3).map((p) => p.join(" ")).join(", "));
   return problems;
