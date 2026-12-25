@@ -33,4 +33,10 @@ describe("tłumaczenia", () => {
     expect(checkTranslation(pl, { lead: uk.replace("матч", "матч Serena Williams, Venus Williams, Naomi Osaka") }).join()).toContain("nazwy spoza");
     expect(translatePrompt(pl, "uk").system).toContain("Ukrainian");
   });
+  it("nazwa kraju powtórzona w tekście to nie dopisane nazwisko, nazwisko nadal tak", () => {
+    const pl = { title: "Od 2027 USA gospodarzem Billie Jean King Cup", lead: "Stany Zjednoczone będą gospodarzem finałów. Turniej trafi do Stanów Zjednoczonych od 2027 roku." };
+    const tr = (c: string) => ({ title: `From 2027 the ${c} will host the Billie Jean King Cup`, lead: `In 2027 the ${c} will host the finals. The event moves to the ${c} for years.` });
+    for (const c of ["United States", "Vereinigten Staaten", "Estados Unidos", "Stati Uniti"]) expect(checkTranslation(pl, tr(c))).toEqual([]);
+    expect(checkTranslation(pl, tr("Roger Federer")).join()).toMatch(/spoza oryginału/);
+  });
 });
