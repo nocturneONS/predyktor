@@ -1,0 +1,32 @@
+# Monitor wpłat na Polygonie, Arbitrum i Base. Bez publicznego adresu.
+# Sekrety: ALCHEMY_API_KEY, BILLING_MONITOR_DATABASE_URL (login z rolą predyktor_billing_monitor; na produkcji predyktor_billing_monitor_login_prod).
+name = "predyktor-billing-monitor"
+main = "workers/billing/monitor.ts"
+compatibility_date = "2026-12-04"
+workers_dev = false
+preview_urls = false
+
+[vars]
+DEPLOYMENT_ENV = "production"
+CHAIN_IDS = "137,42161,8453"
+
+# Uzgodnienie z bazą 4 razy na dobę, tuż po partii kursów, gdy baza i tak nie śpi.
+[triggers]
+crons = ["28 1,7,13,19 * * *"]
+
+[[services]]
+binding = "SETTLER"
+service = "predyktor-billing-settler"
+entrypoint = "BillingSettleRpc"
+
+[[durable_objects.bindings]]
+name = "WATCHER"
+class_name = "BillingWatcher"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BillingWatcher"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1

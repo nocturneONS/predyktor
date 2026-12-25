@@ -138,4 +138,27 @@ describe("zgody i panel admina", () => {
     expect((await call("POST", path + "/resolve", { action: "grant", note: "x" }, env)).status).toBe(409);
     expect(mocks.queries.at(-1)!.values).toEqual([oid, "grant", "x", uid]);
   });
+  it("tryb próby: płatności istnieją tylko dla admina", async () => {
+    const trial = { BILLING_ENABLED: "admin", NEON_ADMIN_DATABASE_URL: "postgres://a" };
+    for (const path of ["/billing/options", "/billing/orders", "/billing/orders/" + oid]) {
+      expect((await call("GET", path, undefined, trial, false)).status).toBe(404); // gość
+      expect((await call("GET", path, undefined, trial)).status).toBe(404); // zwykłe konto
+    }
+    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", ...OK }, trial)).status).toBe(404);
+    expect(mocks.queries.some((q) => q.text.includes("billing."))).toBe(false);
+    expect((await call("GET", "/me", undefined, trial, false)).status).toBe(401); // reszta strony bez zmian
+    for (const odd of ["TRUE", "1", "Admin", ""]) expect((await call("GET", "/billing/orders", undefined, { BILLING_ENABLED: odd })).status).toBe(404);
+    mocks.neon.mockImplementation(() => async (s: TemplateStringsArray, ...values: unknown[]) => { const text = s.join("?"); return text.includes("sync_user_profile") ? [{ auth_user_id: uid, role: "admin", status: "active" }] : responder(text); });
+    expect((await call("GET", "/billing/orders", undefined, trial)).status).toBe(200);
+    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", ...OK }, trial)).status).toBe(201);
+  });
+  it("podgląd adresów kasy: przed włączeniem, tylko dla admina, bez pokazywania klucza", async () => {
+    const env = { NEON_ADMIN_DATABASE_URL: "postgres://a", BILLING_ENABLED: undefined };
+    expect((await call("GET", "/admin/billing/wallet", undefined, env)).status).toBe(403);
+    mocks.neon.mockImplementation(() => async (s: TemplateStringsArray) => s.join("?").includes("sync_user_profile") ? [{ auth_user_id: uid, role: "admin", status: "active" }] : []);
+    const text = await (await call("GET", "/admin/billing/wallet", undefined, env)).text(), d = JSON.parse(text);
+    expect(d).toMatchObject({ mode: "off", problem: null }); expect(d.addresses.slice(0, 2)).toEqual([{ path: "m/44'/60'/0'/0/0", address: FIRST }, { path: "m/44'/60'/0'/0/1", address: SECOND }]); expect(d.addresses).toHaveLength(3); expect(text).not.toContain("xpub");
+    const bad = await (await call("GET", "/admin/billing/wallet", undefined, { ...env, BILLING_DEPOSIT_XPUB: account.privateExtendedKey })).text(); expect(JSON.parse(bad)).toMatchObject({ problem: "deposit_xpub_invalid", addresses: [] }); expect(bad).not.toContain("xprv");
+    expect(await (await call("GET", "/admin/billing/wallet", undefined, { ...env, BILLING_DEPOSIT_XPUB: undefined })).json()).toMatchObject({ problem: "missing" });
+  });
 });

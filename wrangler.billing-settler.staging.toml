@@ -11,6 +11,11 @@ preview_urls = false
 binding = "LEDGER_BACKUP"
 bucket_name = "predyktor-billing-ledger-staging"
 
+# Potwierdzenia zakupu. Ten Worker wyśle tylko z tego adresu.
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["no-reply@owltips.app"]
+
 [vars]
 DEPLOYMENT_ENV = "staging"
 STAGING_NEON_EXPECTED_ENDPOINT_ID = "ep-small-scene-bhlepvzc"

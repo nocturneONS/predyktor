@@ -23,7 +23,7 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='predyktor_admin_api') THEN CREATE ROLE predyktor_admin_api NOLOGIN; END IF;
 END $$;
 CREATE SCHEMA app_private;
-CREATE TABLE app_private.user_profiles (auth_user_id uuid PRIMARY KEY, role text NOT NULL, display_name text);
+CREATE TABLE app_private.user_profiles (auth_user_id uuid PRIMARY KEY, role text NOT NULL, display_name text); ALTER TABLE app_private.user_profiles ADD COLUMN email text DEFAULT 'klient@example.com';
 CREATE TABLE tennis_players (id uuid PRIMARY KEY, display_name text);
 CREATE TABLE tennis_events (id uuid PRIMARY KEY, player_a_id uuid, player_b_id uuid, scheduled_at timestamptz, tournament_name text, competition_label text, surface text);
 """
@@ -38,6 +38,9 @@ CONSENTS_BACK = (ROOT / "migrations/20261225_billing_consents.rollback.sql").rea
 V = "2026-12-25"
 BACKUPS = (ROOT / "migrations/20261225_billing_backups.sql").read_text()
 BACKUPS_BACK = (ROOT / "migrations/20261225_billing_backups.rollback.sql").read_text()
+CONFIRM = (ROOT / "migrations/20261225_billing_confirmations.sql").read_text()
+CONFIRM_BACK = (ROOT / "migrations/20261225_billing_confirmations.rollback.sql").read_text()
+LOGINS = (ROOT / "migrations/20261225_billing_production_logins.sql").read_text()
 BACK = (ROOT / "migrations/20261225_billing_core.rollback.sql").read_text()
 SENDER = "0x" + "9" * 40
 n_tx = 0
@@ -67,6 +70,10 @@ try:
         c.execute(CONSENTS)
         c.execute(BACKUPS)
         c.execute(BACKUPS)
+        c.execute(CONFIRM)
+        c.execute(CONFIRM)
+        c.execute(LOGINS)
+        c.execute(LOGINS)
 
         users = 0
         def user():
@@ -272,10 +279,35 @@ try:
             ("predyktor_user_api", f"SELECT billing.admin_resolve('{oa}','close','x','{a}')", False), ("predyktor_admin_api", f"SELECT billing.admin_resolve('{oa}','close','x','{a}')", True), ("predyktor_user_api", "SELECT * FROM billing.consents", False),
         ]: as_role(role, sql, ok)
 
+        # potwierdzenie zakupu: raz, tylko po pełnej potwierdzonej wpłacie, przed Premium; po awarii ponawiane
+        claim = lambda o: c.execute("SELECT * FROM billing.claim_confirmation(%s)", (o,)).fetchall()
+        due = lambda: {r[0] for r in c.execute("SELECT * FROM billing.confirmations_due()")}
+        w = user(); o1 = order(w); assert claim(o1) == [] and o1 not in due()
+        pay(o1, 10_000_000, settle=False); assert claim(o1) == []
+        pay(o1, 9_990_000, settle=False, confirmed=False); assert claim(o1) == []
+        pay(o1, 9_990_000, settle=False); assert o1 in due()
+        got = claim(o1); assert len(got) == 1 and grants(w) == 0
+        assert got[0][:8] == ("klient@example.com", "de", "month", 30, "19990000", 6, "USDC", "polygon"), got[0][:8]
+        assert got[0][9] and "14" in got[0][10] and got[0][11] == V and "§8" in got[0][12] and len(got[0][13]) == 2
+        assert claim(o1) == []  # drugi wysyłający w tym samym czasie nie dostaje nic
+        c.execute("SELECT billing.record_confirmation(%s,NULL,'E_DELIVERY_FAILED')", (o1,)); assert o1 in due() and len(claim(o1)) == 1
+        c.execute("SELECT billing.record_confirmation(%s,'<a@owltips.app>',NULL)", (o1,)); assert claim(o1) == [] and o1 not in due()
+        c.execute("SELECT billing.record_confirmation(%s,NULL,'spoznione')", (o1,)); assert one("SELECT sent_at IS NOT NULL, last_error, attempts FROM billing.confirmations WHERE order_id=%s", (o1,)) == (True, None, 2)
+        assert [r[0] for r in c.execute("SELECT type FROM billing.events WHERE order_id=%s AND type LIKE 'confirmation%%' ORDER BY id", (o1,))] == ["confirmation_failed", "confirmation_sent"]
+        fails(c, "SELECT billing.record_confirmation(%s,NULL,NULL)", (o1,), "confirmation_result_invalid")
+        c.execute("SELECT billing.settle_order(%s)", (o1,)); assert grants(w) == 1 and claim(o1) == []
+        w = user(); p1, p2 = order(w, "lifetime"), order(w); pay(p1, 199_000_000); pay(p2, 19_990_000, settle=False)
+        assert claim(p2) == [] and p2 not in due() and p1 in due()  # dożywotni już jest: drugi zakup nie włączy Premium, więc nie potwierdzamy
+        c.execute("INSERT INTO billing.confirmations (order_id, attempts, last_error) VALUES (%s,12,'x')", (p1,)); assert claim(p1) == [] and p1 not in due()
+        for sql in ("SELECT * FROM billing.claim_confirmation(NULL)", "SELECT * FROM billing.confirmations_due()"):
+            as_role("predyktor_billing_settler", sql, True); as_role("predyktor_billing_monitor", sql, False); as_role("predyktor_user_api", sql, False); as_role("predyktor_admin_api", sql, False)
+        as_role("predyktor_admin_api", "SELECT * FROM billing.confirmations", True); as_role("predyktor_user_api", "SELECT * FROM billing.confirmations", False)
+        assert {(m, r) for m, r in c.execute("SELECT m.rolname, g.rolname FROM pg_auth_members x JOIN pg_roles m ON m.oid=x.member JOIN pg_roles g ON g.oid=x.roleid WHERE m.rolname LIKE 'predyktor_billing_%%_prod' AND x.inherit_option")} == {(f"predyktor_billing_{x}_login_prod", f"predyktor_billing_{x}") for x in ("monitor", "settler")}
+
         # kopia księgi: obejmuje każdą tabelę i odtwarza się co do wiersza w pustej bazie
         assert {r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname='billing'")} == set(ORDER) | {"backups"}
         ledger = one("SELECT billing.export_ledger()")[0]
-        assert "@" not in ledger.replace("support@owltips.app", "")  # jedyny adres to kontakt z regulaminu
+        assert "@" not in ledger.replace("@owltips.app", "")  # jedyny adres to kontakt z regulaminu
         fails(c, "SELECT billing.record_backup('k','zle',1)"); c.execute("SELECT billing.record_backup('k',%s,1)", ("a" * 64,)); fails(c, "SELECT billing.record_backup('k',%s,1)", ("a" * 64,), "backups_object_key_key")
         try: restore(c, ledger.encode()); raise AssertionError("odtworzono do pełnej bazy")
         except SystemExit as e: assert "są już zamówienia" in str(e)
@@ -283,7 +315,7 @@ try:
         with psycopg.connect(URL, dbname=DB + "_restore", autocommit=True) as k:
             k.execute(STUB)
             for p in PRE: k.execute(p.read_text())
-            k.execute(SQL); k.execute(CONSENTS); k.execute(BACKUPS)
+            k.execute(SQL); k.execute(CONSENTS); k.execute(BACKUPS); k.execute(CONFIRM)
             k.execute("SET timezone TO 'Asia/Tokyo'")  # inna strefa niż w bazie, z której jest kopia
             counts = restore(k, gzip.compress(ledger.encode()))
             assert counts["orders"] > 20 and counts["transfers"] > 20 and counts["consents"] > 20, counts
@@ -311,7 +343,7 @@ try:
     with psycopg.connect(URL, dbname=DB, autocommit=True) as c:
         c.execute(STUB)
         for p in PRE: c.execute(p.read_text())
-        c.execute(SQL); c.execute(CONSENTS); c.execute(BACKUPS); c.execute(BACKUPS_BACK); c.execute(CONSENTS_BACK); c.execute(BACK)
+        c.execute(SQL); c.execute(CONSENTS); c.execute(BACKUPS); c.execute(CONFIRM); c.execute(CONFIRM_BACK); c.execute(BACKUPS_BACK); c.execute(CONSENTS_BACK); c.execute(BACK)
         assert c.execute("SELECT to_regnamespace('billing')").fetchone()[0] is None
 finally:
     with psycopg.connect(URL, autocommit=True) as c:
