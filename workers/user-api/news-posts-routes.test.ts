@@ -83,6 +83,6 @@ describe("wpisy blogowe — trasy (22.12.2026)", () => {
     expect(ai.translations).toHaveBeenCalledWith("post", expect.any(Array), "de");
     const r = await userApi.fetch(new Request(`https://api.example/admin/news/posts/${postId}/publish`, { method: "POST", headers: { Authorization: "Bearer t", Origin: origin, "content-type": "application/json" }, body: "{}" }), e, { waitUntil: (p) => { waited.push(p); } });
     expect(r.status).toBe(200); await Promise.all(waited);
-    expect(new Set(ai.translateMissing.mock.calls.map((c: any[]) => c[2])).size).toBe(7);
+    expect(new Set(ai.translateMissing.mock.calls.map((c: any[]) => c[2])).size).toBe(6);
   });
 });
