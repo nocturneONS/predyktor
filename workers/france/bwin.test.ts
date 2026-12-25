@@ -30,6 +30,8 @@ describe("bwin.fr", () => {
   it("NHL w starszym zapisie: zwycięzca z dogrywką i wynik 60 minut", () => {
     const r = (name: string, odds: number, visibility = "Visible") => ({ name: { value: name }, odds, visibility }), T = "Tampa Bay Lightning", F = "Florida Panthers";
     const f = { ...nba[0]!, name: { value: `${T} chez ${F}` }, participants: [{ name: { value: T } }, { name: { value: F } }], optionMarkets: [], games: [{ name: { value: "1 2 (prol. et TAB inclus)" }, templateId: 5612, results: [r(T, 1.85), r(F, 1.72)] }, { name: { value: "1X2 (temps réglementaire)" }, templateId: 51, results: [r(T, 2.45), r("X", 3.7), r(F, 2.25)] }, { name: { value: "Autre" }, templateId: 9, results: [r(T, 5)] }] } as BwinFixture;
+    const short = { ...f, games: [{ name: { value: "1 2" }, templateId: 5612, results: [r("1", 1.85), r("2", 1.72)] }] } as BwinFixture;
+    expect(readNhl(bwinMarkets(short, "nhl"), { home_code: "FLA", away_code: "TBL" }).prices.map((p) => [p.pick, p.price])).toEqual([["home", 1.72], ["away", 1.85]]);
     expect(Object.fromEntries(readNhl(bwinMarkets(f, "nhl"), { home_code: "FLA", away_code: "TBL" }).prices.map((p) => [p.pick, p.price]))).toEqual({ home: 1.72, away: 1.85, home60: 2.25, draw60: 3.7, away60: 2.45 });
   });
   it("Worker nie przyjmuje zapisu i nie zna obcych firm", async () => {
