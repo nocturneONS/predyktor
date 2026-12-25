@@ -85,7 +85,7 @@ export function readPrices(markets: RawMarket[], match: { home: string; away: st
     const total = got.reduce<number>((s, v) => s + 1 / v!, 0);
     if (total < 0.95 || total > max) { ambiguous.push(...set); for (const k of set) prices.splice(prices.findIndex((p) => p.pick === k), 1); }
   }
-  const hints = markets.filter((m) => /gol|bram|wynik|rezultat|strzel|1x2|^mecz/i.test(m.name) && m.outcomes.length < 40)
+  const hints = markets.filter((m) => /gol|bram|wynik|rezultat|strzel|1x2|^mecz|^fr: (?!.*mi-temps)/i.test(m.name) && m.outcomes.length < 40)
     .map((m) => m.name + (m.line != null ? " [" + m.line + "]" : "") + ": " + m.outcomes.slice(0, 3).map((o) => o.labels.filter(Boolean).join("/") + "@" + o.odds).join(" | "));
   return { prices, ambiguous, hints: [...new Set(hints)] };
 }

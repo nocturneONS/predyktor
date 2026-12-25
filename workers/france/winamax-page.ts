@@ -25,7 +25,7 @@ export function readState(html: string): WinamaxState {
   throw new Error("winamax_fr: ucięty stan strony");
 }
 
-const COUNTRY: Record<string, string> = { Angleterre: "Anglia", "Écosse": "Szkocja", Allemagne: "Niemcy", Italie: "Włochy", Espagne: "Hiszpania", France: "Francja", "Pays-Bas": "Holandia", Belgique: "Belgia", Portugal: "Portugalia", Turquie: "Turcja", "Grèce": "Grecja", "États-Unis": "USA" };
+export const COUNTRY: Record<string, string> = { Angleterre: "Anglia", "Écosse": "Szkocja", Allemagne: "Niemcy", Italie: "Włochy", Espagne: "Hiszpania", France: "Francja", "Pays-Bas": "Holandia", Belgique: "Belgia", Portugal: "Portugalia", Turquie: "Turcja", "Grèce": "Grecja", "États-Unis": "USA" };
 export function toMatches(s: WinamaxState, sportId: number): RawMatch[] {
   return Object.values(s.matches).flatMap((m): RawMatch[] => {
     if (!m || m.sportId !== sportId || m.status !== "PREMATCH" || !m.competitor1Name || !m.competitor2Name) return []; // bez drużyn = zakład długoterminowy

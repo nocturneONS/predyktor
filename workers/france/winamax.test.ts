@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import state from "./__fixtures__/state.json";
+import state from "./__fixtures__/winamax.json";
 import { readPrices, toMatch } from "../shared/football";
 import { readNba } from "../shared/nba";
 import { readNhl } from "../shared/nhl";
 import worker from "./index";
-import { readState, toMatches, toRawMarkets, type WinamaxState } from "./page";
+import { readState, toMatches, toRawMarkets, type WinamaxState } from "./winamax-page";
 
 const list = state.list as unknown as WinamaxState, match = state.match as unknown as WinamaxState, now = Date.parse("2026-12-25T08:00:00Z");
 const html = (s: unknown) => `<script type="text/javascript">\n var PRELOADED_STATE = ${JSON.stringify(s)};var BETTING = {"a":1};</script>`;
@@ -38,8 +38,8 @@ describe("Winamax.fr: publiczna strona", () => {
   });
   it("Worker tylko czyta i zatrzymuje się po odmowie", async () => {
     const call = (p: string, method = "GET") => worker.fetch(new Request("https://x" + p, { method }), {});
-    expect((await call("/football/sync", "POST")).status).toBe(405);
+    expect((await call("/winamax/football/sync", "POST")).status).toBe(405);
     const f = vi.fn(async (_url: string) => new Response("nie", { status: 403 })); vi.stubGlobal("fetch", f);
-    const r = await call("/football/discover"); expect(r.status).toBe(502); expect(await r.json()).toMatchObject({ error: "winamax_fr HTTP 403" }); expect(f).toHaveBeenCalledTimes(1);
+    const r = await call("/winamax/football/discover"); expect(r.status).toBe(502); expect(await r.json()).toMatchObject({ error: "winamax_fr HTTP 403" }); expect(f).toHaveBeenCalledTimes(1);
   });
 });

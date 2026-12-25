@@ -1,0 +1,71 @@
+// bwin.fr (25.12.2026): lista meczów sportu od razu z głównymi rynkami w JSON. robots.txt nie zamyka /cds-api/.
+import type { FootballAdapter } from "../shared/football-routes";
+import type { RawMarket, RawMatch } from "../shared/football";
+import type { League } from "../shared/nba";
+import type { NbaAdapter } from "../shared/nba-routes";
+import { base, polite } from "./http";
+import { COUNTRY } from "./winamax-page";
+
+type Name = { value: string }; type Param = { key: string; value: string };
+type Option = { name: Name; status: string; price?: { odds: number }; parameters?: { optionTypes?: string[]; fixtureParticipant?: number } };
+export type BwinFixture = { id: string; startDate: string; stage: string; isOpenForBetting?: boolean; region: { name: Name }; competition: { name: Name }; participants: Array<{ name: Name; properties?: { type?: string } }>;
+  optionMarkets: Array<{ name: Name; status: string; parameters: Param[]; options: Option[] }> };
+const SPORT = { football: 4, nba: 7, nhl: 12 } as const, TAKE = 50, MAX_PAGES = 12, CACHE_MS = 300_000;
+type Kind = keyof typeof SPORT;
+
+const side = (f: BwinFixture, type: string) => { const p = f.participants.filter((x) => x.properties?.type === type); return p.length === 1 ? p[0]!.name.value.trim() : ""; };
+export function bwinMatches(list: BwinFixture[]): RawMatch[] {
+  return list.flatMap((f): RawMatch[] => {
+    const home = side(f, "HomeTeam"), away = side(f, "AwayTeam"); if (f.stage !== "PreMatch" || !home || !away) return [];
+    const land = f.region.name.value; return [{ id: f.id, country: COUNTRY[land] ?? land, tournament: f.competition.name.value, start: f.startDate, home, away }];
+  });
+}
+/** Rynek poznajemy po parametrach (rodzaj, okres), stronę po nazwie drużyny, a „powyżej” po typie wyniku. */
+export function bwinMarkets(f: BwinFixture, kind: Kind): RawMarket[] {
+  const home = side(f, "HomeTeam"), away = side(f, "AwayTeam");
+  return f.optionMarkets.flatMap((m): RawMarket[] => {
+    const p = (k: string) => m.parameters.find((x) => x.key === k)?.value, type = p("MarketType"), period = p("Period");
+    const odds = (o: Option) => (f.isOpenForBetting !== false && m.status === "Visible" && o.status === "Visible" ? o.price?.odds ?? null : null);
+    const team = (o: Option) => { const n = o.name.value.replace(/\s[+-]?\d+(?:,\d+)?$/, "").trim(); return n === home ? "1" : n === away ? "2" : ""; };
+    const three = (): RawMarket["outcomes"] => m.options.map((o) => ({ labels: [o.parameters?.optionTypes?.includes("Draw") ? "X" : team(o)], odds: odds(o) }));
+    const line = Number(p("DecimalValue") ?? /(\d+,5)$/.exec(m.options[0]?.name.value ?? "")?.[1]?.replace(",", ".") ?? NaN);
+    const sum = (): RawMarket["outcomes"] => m.options.flatMap((o) => { const t = o.parameters?.optionTypes ?? []; return Number.isFinite(line) && (t.includes("Over") !== t.includes("Under")) ? [{ labels: [`${t.includes("Over") ? "Powyżej" : "Poniżej"} ${line}`], line, odds: odds(o) }] : []; });
+    const handicap = (): RawMarket["outcomes"] => m.options.flatMap((o) => { const h = /\s([+-]\d+(?:,\d+)?)$/.exec(o.name.value)?.[1], t = team(o); return h && t ? [{ labels: [`${t === "1" ? home : away} ${h.replace(",", ".")}`], odds: odds(o) }] : []; });
+    const unknown = (): RawMarket[] => [{ name: `fr: ${type}/${period} ${m.name.value}`, outcomes: m.options.map((o) => ({ labels: [o.name.value], odds: odds(o) })) }];
+    if (kind === "football") {
+      if (period !== "RegularTime" || p("Happening") !== "Goal") return unknown();
+      if (type === "3way") return [{ name: "Wynik meczu", outcomes: three() }];
+      if (type === "Over/Under" && m.name.value === "Total de buts") return [{ name: "Liczba goli", line, outcomes: sum() }];
+      if (type === "BTTS") return [{ name: "Obie drużyny strzelą", outcomes: m.options.map((o) => ({ labels: [o.name.value === "Oui" ? "Tak" : o.name.value === "Non" ? "Nie" : ""], odds: odds(o) })) }];
+      return unknown();
+    }
+    if (kind === "nba") {
+      const q = period === "FirstQuarter" ? "1. kwarta " : period === "FullTime" ? "" : null; if (q === null) return unknown();
+      if (type === "2way" && !q && m.name.value === "Vainqueur") return [{ name: "Zwycięzca meczu z dogrywką", outcomes: m.options.map((o) => ({ labels: [team(o)], odds: odds(o) })) }];
+      if (type === "2wayHandicap") return [{ name: q ? q + "handicap" : "Handicap z dogrywką", outcomes: handicap() }];
+      if (type === "Over/Under" && /^Total( du 1er quart-temps)?$/.test(m.name.value)) return [{ name: q ? q + "liczba punktów" : "Liczba punktów z dogrywką", outcomes: sum() }];
+    }
+    return unknown();
+  });
+}
+
+export function bwin(accessId: string | undefined) {
+  const get = polite("bwin_fr"), cache = new Map<Kind, { at: number; list: BwinFixture[] }>();
+  const load = async (kind: Kind) => {
+    const c = cache.get(kind); if (c && Date.now() - c.at < CACHE_MS) return c.list; if (!accessId) throw new Error("bwin_fr: brak identyfikatora strony");
+    const all = new Map<string, BwinFixture>();
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const q = new URLSearchParams({ "x-bwin-accessid": accessId, lang: "fr", country: "FR", userCountry: "FR", fixtureTypes: "Standard", state: "Latest", offerMapping: "Filtered", offerCategories: "Gridable", fixtureCategories: "Gridable,NonGridable,Other", sportIds: String(SPORT[kind]), isPriceBoost: "false", statisticsModes: "None", skip: String(i * TAKE), take: String(TAKE), sortBy: "Tags" });
+      const d = JSON.parse(await get("https://www.bwin.fr/cds-api/bettingoffer/fixtures?" + q, { accept: "application/json" })) as { fixtures?: BwinFixture[]; totalCount?: number };
+      if (!Array.isArray(d.fixtures)) throw new Error("bwin_fr: nieznana odpowiedź"); for (const f of d.fixtures) all.set(f.id, f);
+      if (d.fixtures.length < TAKE || (i + 1) * TAKE >= Number(d.totalCount ?? 0)) break;
+    }
+    const list = [...all.values()]; cache.set(kind, { at: Date.now(), list }); return list;
+  };
+  const discover = async (kind: Kind) => { const matches = bwinMatches(await load(kind)); return { matches, seen: [...new Set(matches.map((m) => m.country + ": " + m.tournament))] }; };
+  const markets = async (kind: Kind, ids: string[]) => { const list = await load(kind); return new Map(ids.map((id) => { const f = list.find((x) => x.id === id); return [id, f ? bwinMarkets(f, kind) : new Error("not_in_offer")] as const; })); };
+  return {
+    football: { ...base("bwin_fr"), discover: () => discover("football"), markets: (l) => markets("football", l.map((m) => m.id)) } satisfies FootballAdapter as FootballAdapter,
+    us: (league: League): NbaAdapter => ({ ...base("bwin_fr"), discover: () => discover(league), markets: (l) => markets(league, l.map((m) => m.id)) }),
+  };
+}
