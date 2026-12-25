@@ -42,7 +42,7 @@ const NBA: Record<number, [string, "team" | "total" | "three"] | undefined> = { 
   235: ["1. kwarta 1X2", "three"], 303: ["1. kwarta handicap", "team"], 236: ["1. kwarta liczba punktów", "total"] };
 const NHL: typeof NBA = { 1: ["Wynik meczu", "three"], 406: ["Zwycięzca meczu", "team"], 410: ["Handicap (z dogrywką)", "team"], 412: ["Liczba goli (z dogrywką)", "total"] };
 /** Rynek poznajemy po numerze i kodzie wyniku, nie po nazwie. Nieznane przechodzą z dopiskiem „fr:”, żeby były widoczne w podglądzie i nigdy w zapisie. */
-export function toRawMarkets(s: WinamaxState, matchId: string, sport: "football" | "nba" | "nhl"): RawMarket[] {
+export function toRawMarkets(s: WinamaxState, matchId: string, sport: "football" | "nba" | "nhl" | "tennis"): RawMarket[] {
   return Object.values(s.bets).flatMap((b): RawMarket[] => {
     if (!b || String(b.matchId) !== matchId) return [];
     const outs = b.outcomes.map((id) => ({ ...(s.outcomes[id] ?? { label: "", code: "", available: false }), odds: s.odds[id] ?? null }));

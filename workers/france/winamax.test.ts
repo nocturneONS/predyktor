@@ -38,7 +38,7 @@ describe("Winamax.fr: publiczna strona", () => {
   });
   it("Worker tylko czyta i zatrzymuje się po odmowie", async () => {
     const call = (p: string, method = "GET") => worker.fetch(new Request("https://x" + p, { method }), {});
-    expect((await call("/winamax/football/sync", "POST")).status).toBe(405);
+    expect((await call("/winamax/football/sync", "POST")).status).toBe(401);
     const f = vi.fn(async (_url: string) => new Response("nie", { status: 403 })); vi.stubGlobal("fetch", f);
     const r = await call("/winamax/football/discover"); expect(r.status).toBe(502); expect(await r.json()).toMatchObject({ error: "winamax_fr HTTP 403" }); expect(f).toHaveBeenCalledTimes(1);
   });

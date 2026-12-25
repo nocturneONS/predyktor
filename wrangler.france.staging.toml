@@ -15,6 +15,8 @@ remote = true
 
 [vars]
 DEPLOYMENT_ENV = "staging"
+# Publiczny identyfikator strony bwin.fr: dostaje go każda przeglądarka, nie jest hasłem ani kontem.
+BWIN_ACCESS_ID = "MmQyZjE4ZjktMjNhZC00ODcxLWJhNTUtODVlNjQ5ZmQzOThh"
 
 [observability]
 enabled = true
