@@ -1,0 +1,96 @@
+import { checksumAddress, depositAddress } from "../shared/deposit-address";
+
+// Zamówienia Premium w stablecoinach (Etap 10). Cena, okres i kwota pochodzą wyłącznie z bazy.
+// Ten moduł nie zapisuje wpłat i nie nadaje Premium: robią to osobne role w bazie.
+
+type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Array<Record<string, any>>>;
+interface Context {
+  json: (body: unknown, status?: number) => Response;
+  error: (status: number, code: string, message: string) => Response;
+  readJson: () => Promise<unknown>;
+  userId: string;
+  enabled: boolean;
+  xpub?: string;
+}
+
+const ORDER_PATH = /^\/billing\/orders\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+export const isBillingRoute = (path: string) => path === "/billing/options" || path === "/billing/orders" || ORDER_PATH.test(path);
+
+const REFUSALS: Record<string, [number, string]> = {
+  plan_unavailable: [400, "This plan is not available"],
+  asset_unavailable: [400, "This currency and network are not available"],
+  already_lifetime: [409, "Lifetime Premium is already active"],
+  too_many_orders: [429, "Too many open orders"],
+};
+
+/** Kwota dla człowieka bez liczb zmiennoprzecinkowych: 19990000 przy 6 miejscach = "19.99". */
+export function formatUnits(units: string, decimals: number): string {
+  if (!/^\d+$/.test(units)) throw new Error("units_invalid");
+  const padded = units.padStart(decimals + 1, "0");
+  const fraction = padded.slice(-decimals).replace(/0+$/, "").padEnd(2, "0");
+  return `${padded.slice(0, -decimals)}.${fraction}`;
+}
+
+function view(row: Record<string, any>, xpub: string) {
+  const address = checksumAddress(row.address);
+  // Ostatnia kontrola przed pokazaniem: adres z bazy musi wynikać z klucza portfela. Podmieniony wiersz nie wyjdzie na stronę.
+  if (address !== depositAddress(xpub, Number(row.address_index))) throw new Error("deposit_address_mismatch");
+  const missing = BigInt(row.amount_units) - BigInt(row.received_units);
+  return {
+    id: row.id, plan: row.plan, status: row.status, needs_review: row.status === "manual_review",
+    asset: row.asset, symbol: row.symbol, network: row.network, chain_id: Number(row.chain_id), contract: checksumAddress(row.contract), address,
+    amount: formatUnits(row.amount_units, row.decimals), amount_units: row.amount_units,
+    received: formatUnits(row.received_units, row.decimals), missing: formatUnits(String(missing > 0n ? missing : 0n), row.decimals),
+    created_at: row.created_at, expires_at: row.expires_at, paid_at: row.paid_at,
+  };
+}
+
+export async function handleBilling(request: Request, url: URL, sql: Sql, ctx: Context): Promise<Response> {
+  if (!ctx.enabled) return ctx.error(404, "not_found", "Not found");
+  if (!ctx.xpub) return ctx.error(503, "billing_not_configured", "Payments are not configured");
+  const send = (body: unknown, status = 200) => {
+    const response = ctx.json(body, status);
+    response.headers.set("cache-control", "no-store");
+    return response;
+  };
+
+  if (url.pathname === "/billing/options" && request.method === "GET") {
+    const plans = await sql`SELECT code, price_cents, period_days FROM billing.plans WHERE active ORDER BY price_cents`;
+    const assets = await sql`SELECT id, symbol, network, chain_id FROM billing.assets WHERE enabled ORDER BY symbol, network`;
+    return send({ plans, assets: assets.map((a) => ({ ...a, chain_id: Number(a.chain_id) })) });
+  }
+  if (url.pathname === "/billing/orders" && request.method === "GET") {
+    const rows = await sql`SELECT * FROM billing.user_orders(${ctx.userId}::uuid)`;
+    return send({ orders: rows.map((r) => view(r, ctx.xpub!)) });
+  }
+  const single = url.pathname.match(ORDER_PATH);
+  if (single && request.method === "GET") {
+    const [row] = await sql`SELECT * FROM billing.user_orders(${ctx.userId}::uuid, ${single[1]}::uuid)`;
+    return row ? send({ order: view(row, ctx.xpub) }) : ctx.error(404, "order_not_found", "Order not found");
+  }
+  if (url.pathname === "/billing/orders" && request.method === "POST") {
+    const body = await ctx.readJson() as Record<string, unknown> | null;
+    const plan = body?.plan, asset = body?.asset;
+    if (typeof plan !== "string" || typeof asset !== "string" || !/^[a-z]{1,20}$/.test(plan) || !/^[a-z0-9-]{1,40}$/.test(asset)) {
+      return ctx.error(400, "invalid_order", "Choose a plan, currency and network");
+    }
+    try {
+      const [ready] = await sql`SELECT * FROM billing.prepare_order(${ctx.userId}::uuid, ${plan}, ${asset})`;
+      let id = ready.existing_order as string | null;
+      const created = !id;
+      if (!id) {
+        const address = depositAddress(ctx.xpub, Number(ready.address_index));
+        const [row] = await sql`SELECT billing.create_order(${ctx.userId}::uuid, ${plan}, ${asset}, ${ready.address_index}::bigint, ${address}) AS id`;
+        id = row.id as string;
+      }
+      const [row] = await sql`SELECT * FROM billing.user_orders(${ctx.userId}::uuid, ${id}::uuid)`;
+      return send({ order: view(row, ctx.xpub) }, created ? 201 : 200);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      const refusal = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : null;
+      if (refusal) return ctx.error(refusal[0], code, refusal[1]);
+      throw error;
+    }
+  }
+  return ctx.error(405, "method_not_allowed", "Method not allowed");
+}

@@ -1,0 +1,230 @@
+"""Płatności: prawdziwe migracje (granty, polecenia, billing) na minimalnych tabelach, w osobnej bazie."""
+import os
+import threading
+import unittest
+from pathlib import Path
+
+if __name__ != "__main__":  # `unittest discover` w pipeline: test wymaga osobnej bazy
+    raise unittest.SkipTest("run directly with TEST_DATABASE_URL")
+
+import psycopg
+
+URL = os.environ["TEST_DATABASE_URL"]
+DB = "billing_core_test"
+ROOT = Path(__file__).resolve().parents[1]
+STUB = """
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='predyktor_user_api') THEN CREATE ROLE predyktor_user_api NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='predyktor_admin_api') THEN CREATE ROLE predyktor_admin_api NOLOGIN; END IF;
+END $$;
+CREATE SCHEMA app_private;
+CREATE TABLE app_private.user_profiles (auth_user_id uuid PRIMARY KEY, role text NOT NULL, display_name text);
+CREATE TABLE tennis_players (id uuid PRIMARY KEY, display_name text);
+CREATE TABLE tennis_events (id uuid PRIMARY KEY, player_a_id uuid, player_b_id uuid, scheduled_at timestamptz, tournament_name text, competition_label text, surface text);
+"""
+PRE = [ROOT / "db/migrations/20261215_published_tips_foundation.sql",
+       ROOT / "migrations/20261218_published_tips_immutability_and_entitlements.sql",
+       ROOT / "migrations/20261218_owltips_phase1_history_contract_grants.sql",
+       ROOT / "migrations/20261222_referrals.sql"]
+SQL = (ROOT / "migrations/20261225_billing_core.sql").read_text()
+BACK = (ROOT / "migrations/20261225_billing_core.rollback.sql").read_text()
+SENDER = "0x" + "9" * 40
+n_tx = 0
+
+
+def fails(c, sql, args=(), text=None):
+    try:
+        c.execute(sql, args)
+    except psycopg.Error as e:
+        assert text is None or text in str(e), (text, str(e))
+        return
+    raise AssertionError(f"should fail: {sql} {args}")
+
+
+with psycopg.connect(URL, autocommit=True) as c:
+    c.execute(f"DROP DATABASE IF EXISTS {DB} WITH (FORCE)")
+    c.execute(f"CREATE DATABASE {DB}")
+try:
+    with psycopg.connect(URL, dbname=DB, autocommit=True) as c:
+        one = lambda q, a=(): c.execute(q, a).fetchone()
+        c.execute(STUB)
+        for p in PRE:
+            c.execute(p.read_text())
+        c.execute(SQL)
+        c.execute(SQL)  # powtarzalna
+
+        users = 0
+        def user():
+            global users
+            users += 1
+            u = f"00000000-0000-4000-8000-{users:012d}"
+            c.execute("INSERT INTO app_private.user_profiles VALUES (%s,'user','U')", (u,))
+            return u
+
+        def order(u, plan="month", asset="usdc-polygon", conn=c):
+            existing, idx = conn.execute("SELECT * FROM billing.prepare_order(%s,%s,%s)", (u, plan, asset)).fetchone()
+            if existing:
+                return existing
+            return conn.execute("SELECT billing.create_order(%s,%s,%s,%s,%s)", (u, plan, asset, idx, f"0x{idx + 1:040X}")).fetchone()[0]
+
+        CONTRACT = {r[0]: (r[1], r[2]) for r in c.execute("SELECT id, chain_id, contract FROM billing.assets")}
+
+        def pay(o, units, asset=None, confirmed=True, tx=None, log=0, at="now()", contract=None, settle=True):
+            global n_tx
+            if tx is None:
+                n_tx += 1
+                tx = f"0x{n_tx:064x}"
+            addr, own = one("SELECT address, asset_id FROM billing.orders WHERE id=%s", (o,))
+            chain, token = CONTRACT[asset or own]
+            r = one(f"SELECT billing.record_transfer(%s,%s,%s,%s,%s,%s,%s,1,{at},%s)", (chain, tx, log, contract or token, SENDER, addr, units, confirmed))[0]
+            return tx, (one("SELECT billing.settle_order(%s)", (o,))[0] if settle else r)
+
+        row = lambda o: one("SELECT status, review_reason, received_units::bigint, late FROM billing.orders WHERE id=%s", (o,))
+        grants = lambda u: one("SELECT count(*) FROM app_private.entitlement_grants WHERE auth_user_id=%s AND source='order'", (u,))[0]
+        days = lambda u: one("SELECT plan, round(extract(epoch FROM valid_until-now())/86400)::int FROM app_private.user_entitlements WHERE auth_user_id=%s", (u,))
+        age = lambda o: c.execute("ALTER TABLE billing.orders DISABLE TRIGGER guard_rows; UPDATE billing.orders SET expires_at=now()-interval '1 hour', created_at=now()-interval '2 hours' WHERE id='%s'; ALTER TABLE billing.orders ENABLE TRIGGER guard_rows" % o)
+
+        # pary startowo wyłączone; dokładnie pięć uzgodnionych
+        assert c.execute("SELECT id FROM billing.assets ORDER BY id").fetchall() == [("usdc-arbitrum",), ("usdc-base",), ("usdc-polygon",), ("usdt-arbitrum",), ("usdt-polygon",)]
+        u = user()
+        fails(c, "SELECT * FROM billing.prepare_order(%s,'month','usdc-polygon')", (u,), "asset_unavailable")
+        c.execute("UPDATE billing.assets SET enabled=true")
+        assert c.execute("SELECT code, price_cents, period_days FROM billing.plans ORDER BY price_cents").fetchall() == [("month", 1999, 30), ("year", 11999, 365), ("lifetime", 19900, None)]
+
+        # czterech klientów naraz: każdy ma swój adres, wynik zależy tylko od adresu
+        a, b, cc, d = user(), user(), user(), user()
+        oa, ob, oc, od = order(a), order(b), order(cc, "year", "usdt-arbitrum"), order(d)
+        assert len({one("SELECT address FROM billing.orders WHERE id=%s", (x,))[0] for x in (oa, ob, oc, od)}) == 4
+        assert pay(oa, 19_990_000)[1] == "paid" and pay(oc, 119_990_000)[1] == "paid" and pay(od, 10_000_000)[1] == "partially_paid"
+        assert days(a) == ("premium", 30) and days(cc) == ("premium", 365) and days(b) is None and days(d) is None
+        assert row(ob)[0] == "pending"
+        assert pay(od, 9_990_000)[1] == "paid" and days(d) == ("premium", 30)  # dopłata na ten sam adres
+
+        # idempotencja: ten sam transfer i rozliczenie wiele razy = jeden grant
+        o = order(u); tx, _ = pay(o, 19_990_000)
+        for _ in range(3):
+            assert pay(o, 19_990_000, tx=tx)[1] == "paid"
+        assert grants(u) == 1 and row(o) == ("paid", None, 19_990_000, False)
+        fails(c, "SELECT billing.record_transfer(137,%s,0,%s,%s,(SELECT address FROM billing.orders WHERE id=%s),5,1,now(),true)", (tx, CONTRACT["usdc-polygon"][1], SENDER, o), "mismatch")
+
+        # przedłużenie od końca obecnego okresu; potem dożywotni i blokada dalszych zakupów
+        o2 = order(u, "year"); pay(o2, 119_990_000)
+        assert days(u) == ("premium", 395)
+        o3, o4 = order(u, "lifetime"), order(u, "month", "usdt-polygon")
+        pay(o3, 199_000_000)
+        assert days(u) == ("premium", None)
+        fails(c, "SELECT * FROM billing.prepare_order(%s,'month','usdc-base')", (u,), "already_lifetime")
+        assert pay(o4, 19_990_000)[1] == "manual_review" and row(o4)[1] == "already_lifetime" and grants(u) == 3
+
+        # niepotwierdzona wpłata nie daje Premium; reorganizacja przed i po
+        v = user(); o = order(v); tx, s = pay(o, 19_990_000, confirmed=False)
+        assert s == "confirming" and days(v) is None
+        assert one("SELECT billing.mark_reorged(137,%s,0)", (tx,))[0] == o and one("SELECT billing.settle_order(%s)", (o,))[0] == "pending"
+        assert pay(o, 19_990_000, tx=tx)[1] == "paid"
+        assert pay(o, 19_990_000, tx=tx, confirmed=False)[1] == "paid" and row(o)[2] == 19_990_000  # spóźnione „wykryto”
+        c.execute("SELECT billing.mark_reorged(137,%s,0)", (tx,)); c.execute("SELECT billing.settle_order(%s)", (o,))
+        assert row(o)[:2] == ("paid", "reorg_after_paid") and days(v) == ("premium", 30)
+
+        # tolerancja 1%, nadpłata, kilka transferów w jednej transakcji
+        for units, want in ((19_790_100, ("paid", None)), (19_790_099, ("partially_paid", None)), (25_000_000, ("paid", "overpaid"))):
+            o = order(user()); pay(o, units); assert row(o)[:2] == want, (units, row(o))
+        o = order(user()); tx, _ = pay(o, 10_000_000); assert pay(o, 9_990_000, tx=tx, log=1)[1] == "paid"
+
+        # zła sieć lub token, spam, transfer zerowy, cudzy adres
+        w = user(); o = order(w)
+        assert pay(o, 19_990_000, asset="usdc-arbitrum")[1] == "manual_review" and row(o)[1] == "wrong_asset" and days(w) is None
+        o = order(user())
+        assert pay(o, 19_990_000, contract="0x" + "e" * 40, settle=False)[1] is None and pay(o, 0, settle=False)[1] is None
+        assert row(o)[0] == "pending"
+        assert one("SELECT billing.record_transfer(137,%s,0,%s,%s,%s,5,1,now(),true)", ("0x" + "f" * 64, CONTRACT["usdc-polygon"][1], SENDER, SENDER))[0] is None
+
+        # termin: brak wpłaty = expired, pełna spóźniona = paid + late, niepełna = underpaid; settle_due nie kręci się w kółko
+        x, y, z = user(), user(), user(); ox, oy, oz = order(x), order(y), order(z)
+        pay(oz, 5_000_000)
+        for q in (ox, oy, oz): age(q)
+        assert one("SELECT billing.settle_due()")[0] == 3 and one("SELECT billing.settle_due()")[0] == 0
+        assert row(ox)[0] == "expired" and row(oz)[:2] == ("partially_paid", "underpaid")
+        assert pay(oy, 19_990_000)[1] == "paid" and row(oy)[3] is True and days(y) == ("premium", 30)
+        # urwane rozliczenie: transfer zapisany, settle_order nie wywołany
+        pay(ox, 19_990_000, settle=False); assert one("SELECT billing.settle_due()")[0] == 1 and row(ox)[0] == "paid"
+
+        # to samo zamówienie wraca przy powtórnym kliknięciu; limity
+        q = user(); o = order(q); assert order(q) == o
+        order(q, "year"); order(q, "lifetime")
+        fails(c, "SELECT * FROM billing.prepare_order(%s,'month','usdc-base')", (q,), "too_many_orders")
+        fails(c, "SELECT billing.create_order(%s,'month','usdc-base',999999,%s)", (user(), "0x" + "a" * 40), "address_index_not_reserved")
+        k = user(); idx = one("SELECT address_index FROM billing.prepare_order(%s,'month','usdc-base')", (k,))[0]
+        fails(c, "SELECT billing.create_order(%s,'month','usdc-base',%s,(SELECT address FROM billing.orders LIMIT 1))", (k, idx), "orders_address_key")
+
+        # polecenie: polecający dostaje miesiąc dokładnie raz
+        ref, new = user(), user()
+        c.execute("INSERT INTO app_private.referrals (referred_id, referrer_id, code) VALUES (%s,%s,'x')", (new, ref))
+        o = order(new); pay(o, 19_990_000); pay(order(new, "year"), 119_990_000)
+        assert one("SELECT count(*) FROM app_private.entitlement_grants WHERE auth_user_id=%s", (ref,))[0] == 1 and days(ref)[0] == "premium"
+        assert one("SELECT count(*) FROM billing.events WHERE type='referral_reward_failed'")[0] == 0
+
+        # usunięte konto: księga zostaje, wpłata idzie do sprawdzenia
+        g = user(); o = order(g); c.execute("DELETE FROM app_private.user_profiles WHERE auth_user_id=%s", (g,))
+        assert pay(o, 19_990_000)[1] == "manual_review" and row(o)[1] == "account_deleted"
+
+        # użytkownik widzi tylko swoje
+        assert one("SELECT count(*) FROM billing.user_orders(%s,%s)", (b, oa))[0] == 0 and one("SELECT count(*) FROM billing.user_orders(%s)", (a,))[0] == 1
+
+        # księgi nie da się zmienić ani skasować
+        fails(c, "DELETE FROM billing.orders WHERE id=%s", (oa,), "append-only")
+        fails(c, "UPDATE billing.events SET type='x'", (), "append-only")
+        fails(c, "TRUNCATE billing.events", (), "append-only")
+        fails(c, "UPDATE billing.orders SET address=%s WHERE id=%s", ("0x" + "b" * 40, ob), "frozen")
+        fails(c, "UPDATE billing.transfers SET amount_units=1", (), "frozen")
+
+        # równoległość: 8 naraz na jednym zamówieniu i dwa zamówienia jednej osoby
+        r1, r2 = user(), user(); o1 = order(r1); pay(o1, 19_990_000, settle=False)
+        p1, p2 = order(r2), order(r2, "year"); pay(p1, 19_990_000, settle=False); pay(p2, 119_990_000, settle=False)
+        errors = []
+        def run(oid):
+            try:
+                with psycopg.connect(URL, dbname=DB, autocommit=True) as k: k.execute("SELECT billing.settle_order(%s)", (oid,))
+            except Exception as e: errors.append(e)
+        ts = [threading.Thread(target=run, args=(i,)) for i in [o1] * 8 + [p1, p2] * 4]
+        [t.start() for t in ts]; [t.join() for t in ts]
+        assert not errors and grants(r1) == 1 and grants(r2) == 2 and days(r2) == ("premium", 395), (errors, days(r2))
+
+        # role: nikt nie ma więcej, niż potrzebuje
+        def as_role(role, sql, ok):
+            c.execute(f"SET ROLE {role}")
+            try:
+                c.execute(sql); got = True
+            except psycopg.errors.InsufficientPrivilege: got = False
+            except psycopg.Error: got = True  # wpuszczony, zatrzymały go dane
+            finally: c.execute("RESET ROLE")
+            assert got == ok, (role, sql, got)
+        rec = "SELECT billing.record_transfer(1,'x',0,'x','x','x',1,1,now(),true)"
+        settle = f"SELECT billing.settle_order('{oa}')"
+        for role, sql, ok in [
+            ("predyktor_user_api", "SELECT * FROM billing.plans", True), ("predyktor_user_api", f"SELECT * FROM billing.user_orders('{a}')", True),
+            ("predyktor_user_api", rec, False), ("predyktor_user_api", settle, False), ("predyktor_user_api", "SELECT * FROM billing.orders", False),
+            ("predyktor_user_api", "UPDATE billing.plans SET price_cents=1", False),
+            ("predyktor_billing_monitor", rec, True), ("predyktor_billing_monitor", settle, False), ("predyktor_billing_monitor", "SELECT * FROM app_private.entitlement_grants", False),
+            ("predyktor_billing_settler", settle, True), ("predyktor_billing_settler", rec, False),
+            ("predyktor_admin_api", "SELECT * FROM billing.orders", True), ("predyktor_admin_api", settle, False), ("predyktor_admin_api", "UPDATE billing.assets SET enabled=true", False),
+        ]: as_role(role, sql, ok)
+
+        fails(c, BACK, (), "not empty"); c.execute("ROLLBACK")
+        assert one("SELECT count(*) FROM billing.orders")[0] > 20
+finally:
+    with psycopg.connect(URL, autocommit=True) as c:
+        c.execute(f"DROP DATABASE IF EXISTS {DB} WITH (FORCE)")
+
+# rollback pustego schematu
+with psycopg.connect(URL, autocommit=True) as c:
+    c.execute(f"CREATE DATABASE {DB}")
+try:
+    with psycopg.connect(URL, dbname=DB, autocommit=True) as c:
+        c.execute(STUB)
+        for p in PRE: c.execute(p.read_text())
+        c.execute(SQL); c.execute(BACK)
+        assert c.execute("SELECT to_regnamespace('billing')").fetchone()[0] is None
+finally:
+    with psycopg.connect(URL, autocommit=True) as c:
+        c.execute(f"DROP DATABASE IF EXISTS {DB} WITH (FORCE)")
+print("billing core: OK")
