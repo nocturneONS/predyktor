@@ -3,7 +3,8 @@ import markets from "./__fixtures__/unibet-nhl.json";
 import { readPrices } from "../shared/football";
 import { nbaMatch, teamCode } from "../shared/nba";
 import { readNhl } from "../shared/nhl";
-import { betclicLeague } from "./betclic";
+import { readNba } from "../shared/nba";
+import { betclicLeague, betclicMarkets } from "./betclic";
 import { parisToUtc, parseEvents, parseMarkets, toRawMarkets, type UnibetMarket } from "./unibet-page";
 
 const event = (url: string, home: string, away: string, start: string, league: string) => ({ "@type": "SportsEvent", url: "https://www.unibet.fr" + url, startDate: start, superEvent: { name: league }, homeTeam: { name: home }, awayTeam: { name: away } });
@@ -48,5 +49,22 @@ describe("Unibet.fr: publiczna strona", () => {
   it("Betclic.fr: skrót kraju przed ligą", () => {
     const l = (competitionId: string, competitionName: string) => betclicLeague({ competitionId, competitionName } as never);
     expect([l("3", "Angl. Premier League"), l("4", "Ligue 1 McDonald's"), l("9", "Coupe de France")]).toEqual(["Anglia Premier League", "Francja Ligue 1", "Coupe de France"]);
+  });
+  const view = (p: Array<{ pick: string; line?: number | null; price: number | null }>) => Object.fromEntries(p.map((x) => [x.pick + (x.line == null ? "" : "|" + x.line), x.price]));
+  const raw = (name: string, ...o: Array<[string, number]>) => ({ name, outcomes: o.map(([l, odds]) => ({ labels: [l], odds })) }), K = "New York Knicks", S = "San Antonio Spurs", teams = { home_code: "NYK", away_code: "SAS" };
+  it("Betclic.fr: NBA, NHL i piłka z nazwami z żywej oferty", () => {
+    const nba = readNba(betclicMarkets([raw("Vainqueur du match", [K, 2.8], [S, 1.5]), raw("Écart de points entre les équipes", [K + " gagne de 5 ou +", 3.18], [S + " ne perd pas ou perd de 4 ou -", 1.24], [K + " ne perd pas ou perd de 5 ou -", 1.85], [S + " gagne de 6 ou +", 1.9]),
+      raw("Nombre total de points", ["+ de 213,5", 1.86], ["- de 213,5", 1.84]), raw("Nombre total de points - " + K, ["+ de 104,5", 1.8], ["- de 104,5", 1.8]), raw("1er QT - Nombre total de points", ["+ de 54,5", 1.8], ["- de 54,5", 1.88]),
+      raw("Vainqueur du match & Nombre total de points", [K + " gagne & + de 213,5", 4.55], [K + " gagne & - de 213,5", 4.4], [S + " gagne & + de 213,5", 2.59], [S + " gagne & - de 213,5", 2.58])]), teams);
+    expect(view(nba.prices)).toEqual({ home: 2.8, away: 1.5, "hcp_home|5.5": 1.85, "hcp_away|-5.5": 1.9, "over|213.5": 1.86, "under|213.5": 1.84, "q1_over|54.5": 1.8, "q1_under|54.5": 1.88, "home_over|213.5": 4.55, "home_under|213.5": 4.4, "away_over|213.5": 2.59, "away_under|213.5": 2.58 });
+    const nhl = readNhl(betclicMarkets([raw("Résultat du match (tps rég.)", ["Florida Panthers", 2.28], ["Nul", 3.85], ["Tampa Bay Lightning", 2.55]), raw("Vainqueur du match", ["Florida Panthers", 1.72], ["Tampa Bay Lightning", 1.88]), raw("Nombre total de buts (prolongations et penaltys inclus)", ["+ de 5,5", 1.7], ["- de 5,5", 1.95])]), { home_code: "FLA", away_code: "TBL" });
+    expect(view(nhl.prices)).toEqual({ home: 1.72, away: 1.88, home60: 2.28, draw60: 3.85, away60: 2.55, "over|5.5": 1.7, "under|5.5": 1.95 });
+  });
+  it("Unibet.fr: NBA bez handicapu liczonego bez dogrywki, NHL z sumą w jednej karcie", () => {
+    const m = (name: string, period: string, ...o: Array<[string, string]>): UnibetMarket => ({ name, period, outcomes: o.map(([label, odds]) => ({ label, odds })) });
+    const nba = readNba(toRawMarkets([m("Face à Face", "Match", ["NY Knicks", "2,65"], ["SA Spurs", "1,47"]), m("Face à Face Handicap Points", "TR", ["NY Knicks [+5,5]", "1,75"], ["SA Spurs [-5,5]", "1,75"]), m("Plus / Moins Points", "Match", ["Plus 213.5", "1,75"], ["Moins 213.5", "1,70"]), m("Plus / Moins Points - Equipe", "Match", ["Plus 104.5", "1,75"], ["Moins 104.5", "1,70"]),
+      m("1 N 2", "1er Quart-temps", ["NY Knicks", "2,25"], ["N", "14"], ["SA Spurs", "1,55"]), m("Face à Face Handicap Points", "1er QT", ["NY Knicks [+1,5]", "1,72"], ["SA Spurs [-1,5]", "1,72"]), m("Plus / Moins Points", "1er QT", ["Plus 55.5", "1,80"], ["Moins 55.5", "1,65"])], "nba"), teams);
+    expect(view(nba.prices)).toEqual({ home: 2.65, away: 1.47, "over|213.5": 1.75, "under|213.5": 1.7, q1_home: 2.25, q1_away: 1.55, "q1_hcp_home|1.5": 1.72, "q1_hcp_away|-1.5": 1.72, "q1_over|55.5": 1.8, "q1_under|55.5": 1.65 });
+    expect(view(readNhl(toRawMarkets([m("Plus / Moins Buts", "Temps réglementaire", ["Plus 5.5", "1,60"], ["Moins 5.5", "1,80"]), m("Plus / Moins But(s) - Equipe", "Temps réglementaire", ["Plus 5,5", "9"], ["Moins 5,5", "1,02"])], "nhl"), { home_code: "FLA", away_code: "TBL" }).prices)).toEqual({ "over60|5.5": 1.6, "under60|5.5": 1.8 });
   });
 });
