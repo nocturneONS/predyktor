@@ -5,11 +5,11 @@ import { norm, type RawMarket, type RawMatch } from "./football";
 export type League = "nba" | "nhl";
 const TEAMS: Record<League, Record<string, string>> = { nba: {
   ATL: "hawks", BOS: "celtics", BKN: "nets", CHA: "hornets", CHI: "bulls", CLE: "cavaliers|cavs", DAL: "mavericks|mavs", DEN: "nuggets", DET: "pistons", GSW: "warriors",
-  HOU: "rockets", IND: "pacers", LAC: "clippers", LAL: "lakers", MEM: "grizzlies", MIA: "heat", MIL: "bucks", MIN: "timberwolves|wolves|twolves", NOP: "pelicans", NYK: "knicks",
+  HOU: "rockets", IND: "pacers", LAC: "clippers", LAL: "lakers", MEM: "grizzlies", MIA: "heat", MIL: "bucks", MIN: "timberwolves|wolves", NOP: "pelicans", NYK: "knicks",
   OKC: "thunder", ORL: "magic", PHI: "76ers|sixers", PHX: "suns", POR: "blazers", SAC: "kings", SAS: "spurs", TOR: "raptors", UTA: "jazz", WAS: "wizards" }, nhl: {
-  ANA: "ducks", BOS: "bruins", BUF: "sabres", CAR: "hurricanes", CBJ: "blue jackets|bjackets", CGY: "flames", CHI: "blackhawks", COL: "avalanche", DAL: "stars", DET: "red wings", EDM: "oilers",
+  ANA: "ducks", BOS: "bruins", BUF: "sabres", CAR: "hurricanes", CBJ: "blue jackets", CGY: "flames", CHI: "blackhawks", COL: "avalanche", DAL: "stars", DET: "red wings", EDM: "oilers",
   FLA: "panthers", LAK: "kings", MIN: "wild", MTL: "canadiens", NJD: "devils", NSH: "predators", NYI: "islanders", NYR: "rangers", OTT: "senators", PHI: "flyers", PIT: "penguins",
-  SEA: "kraken", SJS: "sharks", STL: "blues", TBL: "lightning", TOR: "maple leafs|mapleleafs", UTA: "mammoth|hockey club|hockeyclub", VAN: "canucks", VGK: "golden knights|knights|gknights", WPG: "jets", WSH: "capitals" } };
+  SEA: "kraken", SJS: "sharks", STL: "blues", TBL: "lightning", TOR: "maple leafs", UTA: "mammoth|hockey club", VAN: "canucks", VGK: "golden knights|knights", WPG: "jets", WSH: "capitals" } };
 export const CODES = { nba: new Set(Object.keys(TEAMS.nba)), nhl: new Set(Object.keys(TEAMS.nhl)) };
 export const NBA_BATCH = 5;
 /** NBA co dzień, NHL z zapasem na dni bez meczów. */

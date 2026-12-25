@@ -1,7 +1,7 @@
 // Dropping odds: NBA i NHL. Zasada wspólna: co najmniej 3 bukmacherów obniżyło kurs o min. 5% od pierwszego zapisanego u nich kursu.
 // Handicap i suma tylko wtedy, gdy linia się nie zmieniła i jest ta sama u wszystkich liczonych bukmacherów: kurs na −3,5 i na −5,5 to różne zakłady.
 // Remis po 60 minutach pominięty, jak w piłce. Nie wpływa na Value Bets ani na wybór typów.
-import { countryKey, HOME_COUNTRY, type Country } from "./bookmakers";
+import { HOME_COUNTRY, type Country } from "./bookmakers";
 import { otherOdds, type DroppingOddsEvent, type OtherOdds } from "./dropping-odds";
 import { DROP_MIN_BOOKS, DROP_MIN_PCT } from "./football-drops";
 import type { League } from "./nba";
@@ -49,11 +49,11 @@ export async function refreshUsDrops(sql: Sql, bucket: Bucket, now = new Date(),
     UNION ALL SELECT 'nhl', m.provider_match_id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
       FROM public.nhl_matches m JOIN public.nhl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)`;
   const events = buildUsDrops(rows as unknown as UsDropRow[], now.getTime());
-  await bucket.put(countryKey(US_DROPS_KEY, country), JSON.stringify({ generated_at: now.toISOString(), events }), { httpMetadata: { contentType: "application/json" } });
+  await bucket.put(US_DROPS_KEY, JSON.stringify({ generated_at: now.toISOString(), events }), { httpMetadata: { contentType: "application/json" } });
   return { matches: events.length, drops: events.reduce((s, e) => s + e.drops.length, 0) };
 }
-export async function readUsDrops(bucket: Pick<Bucket, "get">, now = Date.now(), country: Country = HOME_COUNTRY): Promise<UsDropEvent[]> {
-  const o = await bucket.get(countryKey(US_DROPS_KEY, country)); if (!o) return [];
+export async function readUsDrops(bucket: Pick<Bucket, "get">, now = Date.now()): Promise<UsDropEvent[]> {
+  const o = await bucket.get(US_DROPS_KEY); if (!o) return [];
   const d = JSON.parse(await o.text()) as { generated_at: string; events: UsDropEvent[] };
   return !Array.isArray(d.events) || now - Date.parse(d.generated_at) > MAX_AGE_MS ? [] : d.events.filter((e) => Date.parse(String(e.event_start)) > now);
 }

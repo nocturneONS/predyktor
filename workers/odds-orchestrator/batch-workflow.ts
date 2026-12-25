@@ -6,8 +6,6 @@ import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { publishOddsSnapshot } from "./snapshot-publisher";
 import { archiveKey, archiveOddsHistoryDay, isArchiveDay, previousUtcDay, pruneArchivedDay, pruneCandidateDays, type ArchiveResult, type PruneResult } from "./odds-archive";
 import { moveDay, pruneLogs, retentionDays, type Dataset, type RetentionResult } from "./retention";
-import { collectFrance } from "./france";
-import { readJson, writeJson } from "./workflow";
 import { runObservabilityProbes, probeGauges, type ProbeResult } from "./observability-probes";
 import { appendJournal, newsPart, picksPart, providerPart, telegramPart, type BatchEntry, type ProviderPart } from "../shared/batch-journal";
 import { exportGauges, jobGauges, type JobReport, type TelemetryEnv } from "../shared/telemetry";
@@ -25,7 +23,6 @@ interface ProviderWorkflowBinding {
 }
 
 interface Env extends TelemetryEnv {
-  FRANCE_WORKER_URL?: string; FRANCE_PROVIDERS?: string; FRANCE_SYNC_TOKEN?: string;
   BETFAN_WORKFLOW: ProviderWorkflowBinding;
   EFORTUNA_WORKFLOW: ProviderWorkflowBinding;
   LVBET_WORKFLOW: ProviderWorkflowBinding;
@@ -364,19 +361,6 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       database: { ok: probes.neonOk, ms: probes.neonLatencyMs ?? null }, pipeline_at: pipelineMs ? new Date(pipelineMs).toISOString() : null,
       archive_ok: archiveResults.length ? archiveResults.every((r) => r.ok) : null, retention_ok: pruneResults.length || retention.length ? [...pruneResults, ...retention].every((r) => r.ok) : null,
       telegram: telegramPart(telegram), news: newsPart((telegram as { news?: unknown } | null)?.news), ...picksPart(picksResult) });
-    // Francja: ta sama partia, po zakończeniu i zapisaniu polskiej części. Błąd nie zmienia wyniku partii.
-    const books = (this.env.FRANCE_PROVIDERS ?? "").split(",").filter(Boolean);
-    if (books.length && this.env.FRANCE_WORKER_URL && this.env.FRANCE_SYNC_TOKEN) {
-      const started = Date.now(), france = await collectFrance(step, this.env.FRANCE_WORKER_URL, this.env.FRANCE_SYNC_TOKEN, { read: readJson, write: writeJson }, books);
-      await step.do("journal-france", { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () => {
-        try { await this.env.PUBLIC_SNAPSHOTS.put("system/france-batch.json", JSON.stringify({ run_key: runKey, finished_at: new Date().toISOString(), seconds: Math.round((Date.now() - started) / 1000), books: france })); } catch (e) { console.error(JSON.stringify({ event: "france_journal_failed", message: String(e).slice(0, 200) })); }
-        console.log(JSON.stringify({ event: "france_batch_completed", books: Object.fromEntries(Object.entries(france).map(([b, s]) => [b, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, `${v.read}/${v.discovered}, kursy ${v.prices}, błędy ${v.errors.length}`]))])) }));
-      });
-      // Spadki, Value Bets i Market Edge dla Francji, z kursów tej partii.
-      await step.do("comparisons-france", { retries: { limit: 1, delay: "20 seconds" }, timeout: "3 minutes" }, async () => {
-        try { return JSON.stringify(await (this.env.PICKS as any)?.country?.("fr") ?? null).slice(0, 2000); } catch (e) { console.error(JSON.stringify({ event: "france_comparisons_failed", message: String(e).slice(0, 200) })); return null; }
-      });
-    }
     return completedSummary;
   }
 }

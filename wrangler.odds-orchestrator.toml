@@ -95,9 +95,6 @@ NHL_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
 CS2_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
 STS_WORKER_URL = "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
 BETCLIC_WORKER_URL = "https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev"
-# Francja w tej samej partii, po polskiej części (token w sekrecie FRANCE_SYNC_TOKEN). Pusta lista = wyłączone.
-FRANCE_WORKER_URL = "https://predyktor-france-ingest-prod.psz3ola4.workers.dev"
-FRANCE_PROVIDERS = "winamax,betclic,unibet,bet365,bwin"
 PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
 # Etap 12: Grafana Cloud OTLP (token w sekrecie GRAFANA_OTLP_AUTHORIZATION).
 GRAFANA_OTLP_ENDPOINT = "https://otlp-gateway-prod-eu-west-4.grafana.net/otlp"

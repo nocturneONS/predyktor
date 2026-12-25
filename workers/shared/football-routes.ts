@@ -63,13 +63,6 @@ export async function footballRoutes(request: Request, url: URL, env: Env, a: Fo
       const p = await read(a, [...first.values()].slice(0, 4));
       return json({ sport: "football", ...r.stats, sample: p.reads, errors: p.errors, ambiguous: p.ambiguous, missing: p.missing, seen: r.seen.slice(0, 200) });
     }
-    // Nazwy rynków jednego meczu (tylko odczyt): sprawdzenie, jak bukmacher je podpisuje.
-    if (url.pathname === "/football/names" && request.method === "GET") {
-      const m = (await discover(a)).events[0]; if (!m) return json({ sport: "football", provider: a.provider, matches: 0 });
-      const got = (await a.markets([m])).get(m.id) ?? new Error("not_read"); if (got instanceof Error) throw got;
-      const q = (url.searchParams.get("q") ?? "").toLowerCase().slice(0, 40);
-      return json({ sport: "football", provider: a.provider, match: m.home + " - " + m.away, markets: got.length, found: got.filter((x) => x.name.toLowerCase().includes(q)).slice(0, 60).map((x) => ({ name: x.name, outcomes: x.outcomes.slice(0, 6).map((o) => o.labels.filter(Boolean).join(" / ") + " @ " + o.odds) })) });
-    }
     if (url.pathname === "/football/sync" && request.method === "POST") {
       if (!env.SYNC_TOKEN || request.headers.get("authorization") !== "Bearer " + env.SYNC_TOKEN) return json({ error: "unauthorized" }, 401);
       if (env.PROVIDER_MODE !== "write" || env.WRITE_ENABLED !== "true" || !env.HYPERDRIVE) return json({ error: "writes_disabled" }, 503);

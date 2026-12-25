@@ -1,12 +1,11 @@
 // Tłumaczenia newsów i analiz typów (decyzja właściciela 24.12.2026: automatycznie, raz przy publikacji, z możliwością poprawki w panelu).
 // AI tłumaczy, kod sprawdza liczby i nazwiska. Wynik, który nie przejdzie kontroli, nie jest zapisywany: strona pokazuje wtedy oryginał.
-export const LANGUAGES: Record<string, string> = { de: "German", en: "English", es: "Spanish", fr: "French", it: "Italian", pt: "European Portuguese", uk: "Ukrainian" };
+export const LANGUAGES: Record<string, string> = { de: "German", en: "English", es: "Spanish", it: "Italian", pt: "European Portuguese", uk: "Ukrainian" };
 /** Słownictwo zgodne ze stroną (i18n/<język>.json w predyktor-www). */
 const TERMS: Record<string, string> = {
   en: "kurs = odds, typ = tip, bukmacher = bookmaker, powyżej/poniżej = over/under, nawierzchnia twarda = hard court, mączka = clay, trawa = grass",
   de: "kurs = Quote, typ = Tipp, bukmacher = Buchmacher, powyżej/poniżej = über/unter, nawierzchnia twarda = Hartplatz, mączka = Sandplatz, trawa = Rasen; address the reader as du",
   es: "kurs = cuota, typ = pronóstico, bukmacher = casa de apuestas, powyżej/poniżej = más de/menos de, nawierzchnia twarda = pista dura, mączka = tierra batida, trawa = hierba",
-  fr: "kurs = cote, typ = pronostic, bukmacher = bookmaker, powyżej/poniżej = plus de/moins de, nawierzchnia twarda = dur, mączka = terre battue, trawa = gazon; address the reader as vous",
   it: "kurs = quota, typ = pronostico, bukmacher = bookmaker, powyżej/poniżej = over/under, nawierzchnia twarda = cemento, mączka = terra battuta, trawa = erba",
   pt: "kurs = odd, typ = prognóstico, bukmacher = casa de apostas, powyżej/poniżej = mais de/menos de, nawierzchnia twarda = piso rápido, mączka = terra batida, trawa = relva; use European, not Brazilian, Portuguese",
   // Nazwiska i drużyny zostają alfabetem łacińskim: tak są w całym serwisie i tylko wtedy da się sprawdzić, czy AI ich nie zmieniła.

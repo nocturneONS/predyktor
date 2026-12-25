@@ -1,6 +1,6 @@
 // Typy z piłki, NBA, NHL i CS2 (23.12.2026): wybór meczu w panelu, zapis typu z zamrożonymi kursami. Wyniki i rozliczenie: baza (sport_matches).
 // Remis nigdy nie jest typem. Kursy bierze serwer z bazy; w CS2 admin wpisuje kurs tylko wtedy, gdy żaden bukmacher go u nas nie ma.
-import { countryKey, HOME_COUNTRY, type Country } from "../shared/bookmakers";
+import { HOME_COUNTRY, type Country } from "../shared/bookmakers";
 import { sameMatch } from "../shared/cs2";
 export const SPORTS = ["football", "nba", "nhl", "cs2"] as const;
 export type Sport = (typeof SPORTS)[number];
@@ -172,23 +172,21 @@ export function frozenOdds(snapshot: Record<string, any>, marketKey: string, lin
 /** Bieżące kursy opublikowanych typów spoza tenisa, liczone po każdej partii. Gdy linii już nie ma w ofercie, zostają kursy z publikacji. */
 export const LIVE_TIP_ODDS_KEY = "tips/live-odds.json";
 type Bucket = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> };
-export async function refreshLiveTipOdds(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY, tennis: Array<Pick<Offer, "match_key" | "markets">> = []): Promise<number> {
+export async function refreshLiveTipOdds(sql: Sql, bucket: Bucket, now = new Date()): Promise<number> {
   const tips = await sql`SELECT p.id::text, m.sport, m.match_key, p.market_key, p.selection_key, p.line_value::float8 AS line FROM public.published_tips p JOIN public.sport_matches m ON m.id = p.match_id WHERE p.status = 'published' AND m.start_at > now()`;
-  // Tenis poza Polską: polskie kursy tenisa czyta trasa /tips z katalogu, tu dochodzą kursy innego kraju.
-  if (tennis.length) tips.push(...await sql`SELECT p.id::text, 'tennis' AS sport, p.event_id::text AS match_key, p.market_key, p.selection_key, p.line_value::float8 AS line FROM public.published_tips p JOIN public.tennis_events e ON e.id = p.event_id WHERE p.status = 'published' AND e.scheduled_at > now()`);
   const live: Record<string, unknown> = {};
-  for (const sport of new Set(tips.map((t) => t.sport as Sport | "tennis"))) {
-    const offers = new Map((sport === "tennis" ? tennis : await loadOffers(sql, sport, false, country)).map((o) => [o.match_key, o] as const));
+  for (const sport of new Set(tips.map((t) => t.sport as Sport))) {
+    const offers = new Map((await loadOffers(sql, sport)).map((o) => [o.match_key, o]));
     for (const t of tips.filter((x) => x.sport === sport)) {
       const books = offers.get(t.match_key)?.markets.filter((m) => m.market_key === t.market_key).flatMap((m) => m.selections).find((s) => s.selection_key === t.selection_key && s.line === (t.line ?? null))?.books;
       if (books?.length) live[t.id] = { ...frozenOdds({ books }, t.market_key, t.line), frozen: false };
     }
   }
-  await bucket.put(countryKey(LIVE_TIP_ODDS_KEY, country), JSON.stringify({ generated_at: now.toISOString(), tips: live }), { httpMetadata: { contentType: "application/json" } });
+  await bucket.put(LIVE_TIP_ODDS_KEY, JSON.stringify({ generated_at: now.toISOString(), tips: live }), { httpMetadata: { contentType: "application/json" } });
   return Object.keys(live).length;
 }
-export async function readLiveTipOdds(bucket: Pick<Bucket, "get">, now = Date.now(), country: Country = HOME_COUNTRY): Promise<Record<string, any>> {
-  const o = await bucket.get(countryKey(LIVE_TIP_ODDS_KEY, country)); if (!o) return {};
+export async function readLiveTipOdds(bucket: Pick<Bucket, "get">, now = Date.now()): Promise<Record<string, any>> {
+  const o = await bucket.get(LIVE_TIP_ODDS_KEY); if (!o) return {};
   const d = JSON.parse(await o.text()) as { generated_at: string; tips: Record<string, any> };
   return now - Date.parse(d.generated_at) < 8 * 3600e3 ? d.tips ?? {} : {};
 }
