@@ -1,0 +1,17 @@
+# Podgląd kursów Winamax.fr: bez bazy, bez zapisu, bez harmonogramu.
+name = "predyktor-winamax-fr-staging"
+main = "workers/winamax-fr/index.ts"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[vars]
+DEPLOYMENT_ENV = "staging"
+PROVIDER_MODE = "preview"
+WRITE_ENABLED = "false"
+
+[observability]
+enabled = true
