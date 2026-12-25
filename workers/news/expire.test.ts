@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {} }));
-import { expireSuggestions, purgeOldNews } from "./index";
+import { expireSuggestions, newsFeed, NewsRpc, purgeOldNews } from "./index";
 
 it("usuwa sugestie starsze niż 2 dni, zostawia świeże, opublikowane i ślad po odrzuconych", async () => {
   const db = new DatabaseSync(":memory:"); db.exec(readFileSync("workers/news/schema.sql", "utf8"));
@@ -25,4 +25,28 @@ it("po 14 dniach usuwa opublikowany wpis z jego zdjęciami, zostawia nowsze, szk
   const d1 = { prepare: (q: string) => ({ bind: (...a: any[]) => ({ all: async () => ({ results: db.prepare(q).all(...a) }), run: async () => ({ meta: { changes: Number(db.prepare(q).run(...a).changes) } }) }) }) };
   expect(await purgeOldNews(d1 as any, bucket as any, now)).toEqual({ posts: 2, covers: 2, items: 0 });
   expect((db.prepare("SELECT slug FROM news_posts ORDER BY slug").all() as any[]).map((r) => r.slug)).toEqual(["draft", "old-new"]); expect([...files]).toEqual(["news/covers/old-new-1700000000003.webp"]);
+});
+
+it("strona główna: trzy najnowsze, potem najczęściej czytane, reszta porcjami bez powtórek", () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ id: "n" + i, reviewed_at: new Date(1_800_000_000_000 - i * 3600e3).toISOString() }));
+  const reads = new Map([["n0", 99], ["n9", 5], ["n4", 7]]), first = newsFeed(items, reads, 6, null, []), ids = (l: any[]) => l.map((i) => i.id);
+  expect(ids(first.hero)).toEqual(["n0", "n1", "n2"]); expect(ids(first.trending)).toEqual(["n4", "n9"]); expect(ids(first.latest)).toEqual(["n3", "n5", "n6", "n7", "n8", "n10"]);
+  const skip = ids([...first.hero, ...first.trending]), second = newsFeed(items, new Map(), 6, first.next, skip), third = newsFeed(items, new Map(), 6, second.next, skip);
+  expect(second.hero).toEqual([]); expect(third.next).toBeNull();
+  const all = ids([...first.hero, ...first.trending, ...first.latest, ...second.latest, ...third.latest]);
+  expect(all).toHaveLength(20); expect(new Set(all).size).toBe(20);
+  // Ostatni pokazany news usunięto w międzyczasie: porcja zaczyna się od starszych.
+  expect(ids(newsFeed(items.filter((i) => i.id !== "n10"), new Map(), 3, first.next, skip).latest)).toEqual(["n11", "n12", "n13"]);
+});
+
+it("liczy odczyty tylko widocznych wpisów i układa z nich sekcję", async () => {
+  const db = new DatabaseSync(":memory:"); db.exec(readFileSync("workers/news/schema.sql", "utf8")); const now = Date.now();
+  if (!(db.prepare("PRAGMA table_info(news_items)").all() as any[]).some((c) => c.name === "sport")) db.exec("ALTER TABLE news_items ADD COLUMN sport TEXT");
+  for (let i = 0; i < 6; i++) db.prepare("INSERT INTO news_posts (id, slug, title, body_md, status, publish_at, published_at, created_at, updated_at) VALUES (?, ?, 't', ?, ?, ?, ?, ?, ?)").run("p" + i, "wpis-" + i, "slowo ".repeat(500), i === 5 ? "draft" : "published", now - i * 1000, now - i * 1000, now, now);
+  const st = (q: string, a: any[] = []) => ({ bind: (...b: any[]) => st(q, b), all: async () => ({ results: db.prepare(q).all(...a) }), run: async () => ({ meta: { changes: Number(db.prepare(q).run(...a).changes) } }) });
+  const rpc = new (NewsRpc as any)(); rpc.env = { DB: { prepare: (q: string) => st(q), batch: async (l: any[]) => { for (const x of l) await x.run(); } } };
+  expect((await rpc.countRead("wpis-4")).ok).toBe(true); await rpc.countRead("wpis-4"); expect((await rpc.countRead("wpis-5")).ok).toBe(false); expect((await rpc.countRead("brak")).ok).toBe(false);
+  expect(db.prepare("SELECT post_id, n FROM news_reads").all().map((r: any) => r.post_id + ":" + r.n)).toEqual(["p4:2"]);
+  const f = await rpc.feed(8); expect([f.hero.map((i: any) => i.id), f.trending.map((i: any) => i.id), f.latest.map((i: any) => i.id), f.next]).toEqual([["p0", "p1", "p2"], ["p4"], ["p3"], null]);
+  expect(f.hero[0].read_min).toBe(3); expect(JSON.stringify(f)).not.toContain("slowo");
 });

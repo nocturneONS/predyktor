@@ -31,3 +31,5 @@ CREATE TABLE IF NOT EXISTS news_posts (
   cover_key TEXT, cover_alt TEXT, event_id TEXT, match_label TEXT, source_items TEXT NOT NULL DEFAULT '[]', ai_model TEXT,
   status TEXT NOT NULL DEFAULT 'draft', publish_at INTEGER, published_at INTEGER, created_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS news_posts_status ON news_posts(status, publish_at);
+-- Odczyty wpisów (25.12.2026): sama liczba na dzień, bez danych o czytelniku.
+CREATE TABLE IF NOT EXISTS news_reads (post_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (post_id, day));
