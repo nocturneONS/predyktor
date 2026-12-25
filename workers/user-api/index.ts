@@ -3,6 +3,7 @@ import { AVATAR_MAX_BYTES, AVATAR_PATH, avatarOf, removeAvatar, saveAvatar } fro
 import { neon } from "@neondatabase/serverless";
 import { handleAiAdmin, isAiAdminRoute, type AiBinding } from "./ai-admin";
 import { handleSocial, isSocialRoute } from "./social";
+import { handleBilling, isBillingRoute } from "./billing";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
@@ -58,6 +59,9 @@ interface Env {
   // Klucz tylko do odczytu, dodaje właściciel w Cloudflare.
   GRAFANA_READ_TOKEN?: string;
   FOOTBALL_PROVIDERS?: string;
+  // Płatności (Etap 10): bez "true" trasy /billing nie istnieją. Klucz publiczny konta z portfela „kasa”, nigdy prywatny.
+  BILLING_ENABLED?: string;
+  BILLING_DEPOSIT_XPUB?: string;
 }
 
 // RPC do predyktor-chat (entrypoint ChatAdminRpc): usuwanie wiadomości użytkownika przy usunięciu konta.
@@ -489,7 +493,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -645,6 +649,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return errorResponse(request, env, 503, "admin_database_not_configured", "Administrator database connection is not configured");
       }
       const sql = neon(isAdminRoute ? env.NEON_ADMIN_DATABASE_URL! : env.NEON_DATABASE_URL!);
+
+      // Zamówienia Premium w stablecoinach (Etap 10).
+      if (isBillingRoute(url.pathname)) {
+        return await handleBilling(request, url, sql as any, {
+          json: (body, status = 200) => json(request, env, body, status),
+          error: (status, code, message) => errorResponse(request, env, status, code, message),
+          readJson: () => readJson(request),
+          userId: user.id, enabled: env.BILLING_ENABLED === "true", xpub: env.BILLING_DEPOSIT_XPUB,
+        });
+      }
 
       // Silnik AI (22.12.2026): szkice analiz typów, ustawienia modelu.
       if (isAdminRoute && isAiAdminRoute(url.pathname)) {
