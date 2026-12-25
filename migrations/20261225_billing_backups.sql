@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS billing.backups (
 );
 
 CREATE OR REPLACE FUNCTION billing.export_ledger() RETURNS text
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $$
+-- Stała strefa: ta sama księga ma dać ten sam tekst w każdej bazie.
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' SET timezone TO 'UTC' AS $$
   SELECT jsonb_build_object('format', 1, 'exported_at', now(),
     -- Najwyższy użyty numer adresu: bez niego nie wiadomo, jak daleko szukać środków w portfelu.
     'address_index', (SELECT jsonb_build_object('last_value', s.last_value, 'is_called', s.is_called) FROM billing.address_index_seq s),

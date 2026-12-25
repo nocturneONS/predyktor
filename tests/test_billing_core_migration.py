@@ -263,8 +263,10 @@ try:
             k.execute(STUB)
             for p in PRE: k.execute(p.read_text())
             k.execute(SQL); k.execute(CONSENTS); k.execute(BACKUPS)
+            k.execute("SET timezone TO 'Asia/Tokyo'")  # inna strefa niż w bazie, z której jest kopia
             counts = restore(k, gzip.compress(ledger.encode()))
             assert counts["orders"] > 20 and counts["transfers"] > 20 and counts["consents"] > 20, counts
+            k.execute("SET timezone TO 'UTC'"); c.execute("SET timezone TO 'UTC'")
             for t in ORDER:
                 q = f"SELECT md5(string_agg(t::text, '|' ORDER BY t::text)) FROM billing.{t} t"
                 assert k.execute(q).fetchone() == one(q), t
