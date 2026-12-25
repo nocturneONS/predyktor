@@ -3,7 +3,7 @@ import { AVATAR_MAX_BYTES, AVATAR_PATH, avatarOf, removeAvatar, saveAvatar } fro
 import { neon } from "@neondatabase/serverless";
 import { handleAiAdmin, isAiAdminRoute, type AiBinding } from "./ai-admin";
 import { handleSocial, isSocialRoute } from "./social";
-import { handleBilling, isBillingRoute } from "./billing";
+import { handleBilling, isBillingRoute, type BillingWatchBinding } from "./billing";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
@@ -62,6 +62,7 @@ interface Env {
   // Płatności (Etap 10): bez "true" trasy /billing nie istnieją. Klucz publiczny konta z portfela „kasa”, nigdy prywatny.
   BILLING_ENABLED?: string;
   BILLING_DEPOSIT_XPUB?: string;
+  BILLING_MONITOR?: BillingWatchBinding;
 }
 
 // RPC do predyktor-chat (entrypoint ChatAdminRpc): usuwanie wiadomości użytkownika przy usunięciu konta.
@@ -656,7 +657,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           json: (body, status = 200) => json(request, env, body, status),
           error: (status, code, message) => errorResponse(request, env, status, code, message),
           readJson: () => readJson(request),
-          userId: user.id, enabled: env.BILLING_ENABLED === "true", xpub: env.BILLING_DEPOSIT_XPUB,
+          userId: user.id, enabled: env.BILLING_ENABLED === "true", xpub: env.BILLING_DEPOSIT_XPUB, monitor: env.BILLING_MONITOR,
         });
       }
 

@@ -4,6 +4,8 @@ import { checksumAddress, depositAddress } from "../shared/deposit-address";
 // Ten moduł nie zapisuje wpłat i nie nadaje Premium: robią to osobne role w bazie.
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Array<Record<string, any>>>;
+/** RPC do monitora wpłat (entrypoint BillingWatchRpc). */
+export interface BillingWatchBinding { watch(order: { id: string; address: string; chain_id: number; created_at: number; expires_at: number }): Promise<{ ok: boolean }> }
 interface Context {
   json: (body: unknown, status?: number) => Response;
   error: (status: number, code: string, message: string) => Response;
@@ -11,6 +13,7 @@ interface Context {
   userId: string;
   enabled: boolean;
   xpub?: string;
+  monitor?: BillingWatchBinding;
 }
 
 const ORDER_PATH = /^\/billing\/orders\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -45,6 +48,14 @@ function view(row: Record<string, any>, xpub: string) {
   };
 }
 
+/** „Ktoś płaci”: monitor sprawdza ten adres częściej. Błąd nie psuje zamówienia: adres i tak trafi do okresowych kontroli. */
+async function watch(ctx: Context, row: Record<string, any>) {
+  if (row.status === "paid") return;
+  const at = (value: unknown) => Math.floor(new Date(value as string).getTime() / 1000);
+  try { await ctx.monitor?.watch({ id: row.id, address: row.address, chain_id: Number(row.chain_id), created_at: at(row.created_at), expires_at: at(row.expires_at) }); }
+  catch (error) { console.error(JSON.stringify({ event: "billing_watch_failed", order: row.id, message: error instanceof Error ? error.message : String(error) })); }
+}
+
 export async function handleBilling(request: Request, url: URL, sql: Sql, ctx: Context): Promise<Response> {
   if (!ctx.enabled) return ctx.error(404, "not_found", "Not found");
   if (!ctx.xpub) return ctx.error(503, "billing_not_configured", "Payments are not configured");
@@ -66,7 +77,10 @@ export async function handleBilling(request: Request, url: URL, sql: Sql, ctx: C
   const single = url.pathname.match(ORDER_PATH);
   if (single && request.method === "GET") {
     const [row] = await sql`SELECT * FROM billing.user_orders(${ctx.userId}::uuid, ${single[1]}::uuid)`;
-    return row ? send({ order: view(row, ctx.xpub) }) : ctx.error(404, "order_not_found", "Order not found");
+    if (!row) return ctx.error(404, "order_not_found", "Order not found");
+    const order = view(row, ctx.xpub);
+    await watch(ctx, row);
+    return send({ order });
   }
   if (url.pathname === "/billing/orders" && request.method === "POST") {
     const body = await ctx.readJson() as Record<string, unknown> | null;
@@ -84,7 +98,9 @@ export async function handleBilling(request: Request, url: URL, sql: Sql, ctx: C
         id = row.id as string;
       }
       const [row] = await sql`SELECT * FROM billing.user_orders(${ctx.userId}::uuid, ${id}::uuid)`;
-      return send({ order: view(row, ctx.xpub) }, created ? 201 : 200);
+      const order = view(row, ctx.xpub);
+      await watch(ctx, row);
+      return send({ order }, created ? 201 : 200);
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
       const refusal = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : null;

@@ -59,6 +59,8 @@ jobs:
             wrangler.odds-orchestrator.toml \
             wrangler.public-api.toml \
             wrangler.user-api.toml \
+            wrangler.billing-settler.staging.toml \
+            wrangler.billing-monitor.staging.toml \
             wrangler.user-api.staging.toml; do
             npx wrangler deploy --dry-run --config "$config"
           done
