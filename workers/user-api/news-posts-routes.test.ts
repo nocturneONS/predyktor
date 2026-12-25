@@ -63,6 +63,8 @@ describe("wpisy blogowe — trasy (22.12.2026)", () => {
     const ok = await callN("POST", `/admin/news/posts/${postId}/cover`, webp, "image/webp");
     expect(ok.status).toBe(200);
     expect((put.mock.calls[0] as any)[0]).toMatch(/^news\/covers\/berrettini-nie-zagra-\d+\.webp$/);
+    const inText = await (await callN("POST", `/admin/news/posts/${postId}/image`, webp, "image/webp")).json() as any;
+    expect(inText.name).toMatch(/^w-berrettini-nie-zagra-\d{13}\.webp$/); expect(news.setCover).toHaveBeenCalledTimes(1);
     const png = await callN("POST", `/admin/news/posts/${postId}/cover`, new Uint8Array([137, 80, 78, 71, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "image/webp");
     expect(png.status).toBe(400);
   });

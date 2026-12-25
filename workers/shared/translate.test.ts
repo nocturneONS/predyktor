@@ -40,3 +40,9 @@ describe("tłumaczenia", () => {
     expect(checkTranslation(pl, tr("Roger Federer")).join()).toMatch(/spoza oryginału/);
   });
 });
+
+it("linki i zdjęcia w treści muszą zostać bez zmian (25.12.2026)", () => {
+  const src = { body_md: "Tekst z [linkiem](https://owltips.app/news/a) i ![opis](w-a-1734800000000.webp)." };
+  expect(checkTranslation(src, { body_md: "Text with a [link](https://owltips.app/news/a) and ![alt](w-a-1734800000000.webp)." })).toEqual([]);
+  expect(checkTranslation(src, { body_md: "Text with a [link](https://zlodziej.example/a) and ![alt](w-a-1734800000000.webp)." })).toContain("zmienione linki lub zdjęcia");
+});
