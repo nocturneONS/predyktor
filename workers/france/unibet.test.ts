@@ -3,7 +3,8 @@ import markets from "./__fixtures__/unibet-nhl.json";
 import { readPrices } from "../shared/football";
 import { nbaMatch, teamCode } from "../shared/nba";
 import { readNhl } from "../shared/nhl";
-import { parisToUtc, parseEvents, toRawMarkets, type UnibetMarket } from "./unibet-page";
+import { betclicLeague } from "./betclic";
+import { parisToUtc, parseEvents, parseMarkets, toRawMarkets, type UnibetMarket } from "./unibet-page";
 
 const event = (url: string, home: string, away: string, start: string, league: string) => ({ "@type": "SportsEvent", url: "https://www.unibet.fr" + url, startDate: start, superEvent: { name: league }, homeTeam: { name: home }, awayTeam: { name: away } });
 const html = (list: unknown) => `<html><script id="sport-main-jsonLd" type="application/ld+json">${JSON.stringify(list)}</script></html>`;
@@ -36,5 +37,16 @@ describe("Unibet.fr: publiczna strona", () => {
       m("Les 2 équipes marquent", [["Oui", "1,62"], ["Non", "1,95"]]), m("1 N 2", [["Aston Villa", "2,60"], ["N", "2,00"], ["Leeds Utd", "3,60"]], "1ère Mi-temps")];
     const r = readPrices(toRawMarkets(list, "football"), { home: "Aston Villa", away: "Leeds Utd" });
     expect(Object.fromEntries(r.prices.map((p) => [p.pick, p.price]))).toEqual({ home: 2.1, draw: 3.3, away: 3.1, over25: 1.75, under25: 1.8, btts_yes: 1.62, btts_no: 1.95 }); expect(r.ambiguous).toEqual([]);
+  });
+  it("strona meczu: tytuł z okresem, przycisk wyłączony bez kursu, puste pole pominięte", () => {
+    const o = (l: string, p: string, x = "") => `<td class="psel-market__outcome"><button type="button" class="psel-outcome psel-outcome--rating" aria-disabled="${x || "false"}"><span class="psel-outcome__label">${l}</span><span class="psel-outcome__data">${p}</span></button></td>`;
+    const card = (t: string, b: string) => `<div class="psel-market-card"><span _ngcontent-1="" class="psel-title-market__label" data-group-id="1">${t}</span><table class="psel-market">${b}</table></div>`;
+    const m = parseMarkets(card("1 N 2 - 90 Mins", o("Brest", "2,45") + o("N", "3,60") + o("Connah&#39;s", "2,35", "true")) + card("Plus / Moins 2,5 But(s) - Brest - 90 Mins", o("Plus 2,5", "5,00") + "<td></td>" + o("Moins 2,5", "1,12")) + card("Bez okresu", o("a", "2,00")));
+    expect(m).toEqual([{ name: "1 N 2", period: "90 Mins", outcomes: [{ label: "Brest", odds: "2,45" }, { label: "N", odds: "3,60" }, { label: "Connah's", odds: null }] }, { name: "Plus / Moins 2,5 But(s) - Brest", period: "90 Mins", outcomes: [{ label: "Plus 2,5", odds: "5,00" }, { label: "Moins 2,5", odds: "1,12" }] }]);
+    expect(toRawMarkets(m, "football").map((x) => x.name)).toEqual(["Wynik meczu", "fr: Plus / Moins 2,5 But(s) - Brest (90 Mins)"]);
+  });
+  it("Betclic.fr: skrót kraju przed ligą", () => {
+    const l = (competitionId: string, competitionName: string) => betclicLeague({ competitionId, competitionName } as never);
+    expect([l("3", "Angl. Premier League"), l("4", "Ligue 1 McDonald's"), l("9", "Coupe de France")]).toEqual(["Anglia Premier League", "Francja Ligue 1", "Coupe de France"]);
   });
 });

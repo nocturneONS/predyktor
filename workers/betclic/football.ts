@@ -27,7 +27,7 @@ export function betclicFootball(page: (offset: number) => Promise<{ matches: Bet
         for (const m of p.matches) { seen.add(m.competitionId + " " + m.competitionName); matches.set(m.id, { id: m.id, country: "", tournament: fr ? fr.league(m) : competition(m), start: m.startDatetime, home: m.home, away: m.away }); }
         if (matches.size === before || p.rawCount < pageSize || (p.matches.length && p.matches.every((m) => Date.parse(m.startDatetime) > end))) break;
       }
-      return { matches: [...matches.values()], seen: ["ostatni mecz listy: " + [...matches.values()].map((m) => String(m.start)).sort().pop(), ...[...seen].filter((s) => /betclic|^3 |anglia|szkocja|niemcy|w[lł]ochy|hiszpania|francja|holandia|belgia|portugalia|turcja|grecja/i.test(s))] };
+      return { matches: [...matches.values()], seen: fr ? [...seen] : ["ostatni mecz listy: " + [...matches.values()].map((m) => String(m.start)).sort().pop(), ...[...seen].filter((s) => /betclic|^3 |anglia|szkocja|niemcy|w[lł]ochy|hiszpania|francja|holandia|belgia|portugalia|turcja|grecja/i.test(s))] };
     },
     markets: (list) => oneByOne(list, async (m) => {
       const all: RawMarket[] = [];
