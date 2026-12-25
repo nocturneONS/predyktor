@@ -30,21 +30,22 @@ export function parseEvents(html: string): UnibetEvent[] {
 export function parseMarkets(html: string): UnibetMarket[] {
   const text = (s: string) => s.replace(/<[^>]*>/g, "").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&(amp|quot|apos|nbsp|lt|gt);/g, (_, k: string) => ({ amp: "&", quot: '"', apos: "'", nbsp: " ", lt: "<", gt: ">" })[k]!).replace(/\s+/g, " ").trim();
   return html.replace(/<!--[\s\S]*?-->/g, "").split(/(?=<span[^>]*\bpsel-title-market__label\b)/).slice(1).flatMap((part): UnibetMarket[] => {
-    const title = text(/^<span[^>]*>([\s\S]*?)<\/span>/.exec(part)?.[1] ?? ""), at = title.lastIndexOf(" - "); if (at < 1) return title ? [{ name: title, period: "?", outcomes: [] }] : []; // widać w podglądzie, w kursach nie
+    const title = text(/^<span[^>]*>([\s\S]*?)<\/span>/.exec(part)?.[1] ?? ""), at = title.lastIndexOf(" - "); if (!title) return [];
     const outcomes = [...part.matchAll(/<button([^>]*\bpsel-outcome\b[^>]*)>([\s\S]*?)<\/button>/g)].flatMap(([, attrs, body]) => {
       const pick = (k: string) => new RegExp(`<span[^>]*\\bpsel-outcome__${k}\\b[^>]*>([\\s\\S]*?)</span>`).exec(body!)?.[1], label = text(pick("label") ?? "");
       return label ? [{ label, odds: /aria-disabled="true"|\sdisabled\b/.test(attrs!) ? null : text(pick("data") ?? "") || null }] : [];
     });
-    return [{ name: title.slice(0, at).trim(), period: title.slice(at + 3).trim(), outcomes }];
+    return [at < 1 ? { name: title, period: "", outcomes } : { name: title.slice(0, at).trim(), period: title.slice(at + 3).trim(), outcomes }];
   });
 }
 
 export type UnibetMarket = { name: string; period: string; outcomes: Array<{ label: string; odds: string | null }> };
 const price = (v: string | null) => { const n = Number(String(v ?? "").replace(",", ".")); return v && Number.isFinite(n) ? n : null; };
+/** W piłce tytuł bez okresu („Plus / Moins Buts”) to cały mecz: połowy są zawsze podpisane. */
 /** Francuskie nazwy na te, które zna wspólny odczyt. Rynku drużyny, tercji i nieznanego okresu nie bierzemy. */
 export function toRawMarkets(markets: UnibetMarket[], sport: "football" | "nhl" | "nba"): RawMarket[] {
   return markets.flatMap((m): RawMarket[] => {
-    const n = norm(m.name).replace(/ \d+( \d+)?$/, "").trim(), period = norm(m.period), regular = /^(temps reglementaire|tr|90 mins?)$/.test(period), whole = period === "match";
+    const n = norm(m.name).replace(/ \d+( \d+)?$/, "").trim(), period = norm(m.period), regular = /^(temps reglementaire|tr|90 mins?)$/.test(period) || (sport === "football" && m.period === ""), whole = period === "match";
     const total = /^plus moins (\d+( \d+)? )?(but s|buts)$/.test(norm(m.name)), three = /^1 ?n ?2$/.test(norm(m.name));
     const name = sport === "football"
       ? !regular ? null : three ? "Wynik meczu" : total ? "Liczba goli" : n === "les 2 equipes marquent" || norm(m.name) === "les 2 equipes marquent" ? "Obie drużyny strzelą" : null
