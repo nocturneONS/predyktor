@@ -10,7 +10,12 @@ const get = polite("unibet_fr", 1000), SITE = "https://www.unibet.fr";
 /** Strona sportu pokazuje tylko 50 najbliższych meczów, dlatego pytamy o ligi. */
 const FOOTBALL = ["angleterre/premier-league", "angleterre/championship", "ecosse/d1-ecosse", "belgique/d1-belgique", "pays-bas/d1-pays-bas", "portugal/d1-portugal", "turquie/d1-turquie", "grece/d1-grece", "allemagne/bundesliga-1", "espagne/laliga", "france/ligue-1-mcdonalds", "italie/serie-a"].map((x) => "/paris-football/" + x), US: Record<League, string> = { nba: "/paris-basketball/usa/nba", nhl: "/paris-hockey-sur-glace/etats-unis/nhl" };
 const paths = new Map<string, string>(); // numer meczu → adres; zapis kursów dostaje sam numer
+const recent = new Map<string, { at: number; value: { matches: RawMatch[]; seen: string[] } }>(); // lista z ostatnich 5 minut: dwanaście stron lig to ok. 12 sekund
 async function discover(pages: string[]) {
+  const key = pages.join(), hit = recent.get(key); if (hit && Date.now() - hit.at < 300_000) return hit.value;
+  const value = await load(pages); recent.set(key, { at: Date.now(), value }); return value;
+}
+async function load(pages: string[]) {
   const matches = new Map<string, RawMatch>();
   for (const p of pages) for (const e of await get(SITE + p).then(parseEvents).catch((x) => { if (p !== pages[0] && /( 404| 410|brak listy meczów w stronie)$/.test(String(x))) return []; throw x; })) { paths.set(e.id, e.path); matches.set(e.id, e); }
   const list = [...matches.values()]; return { matches: list, seen: [...new Set(list.map((m) => m.country + ": " + m.tournament + " " + (paths.get(m.id) ?? "").split("/").slice(1, 4).join("/")))] };
