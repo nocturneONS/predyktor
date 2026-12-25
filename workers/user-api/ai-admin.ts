@@ -2,9 +2,15 @@
 //   GET  /admin/ai/settings                 model, dostępne modele, zużycie
 //   PUT  /admin/ai/settings {model}         zmiana modelu (gemma | mistral)
 //   POST /admin/ai/tip-analysis {proposal_id} | {event_id, market_key, selection_key, line_value?, odds?, provider?}
+//   POST /admin/ai/edit {action, text, title?, body?, source_ids?}      zaznaczony tekst: popraw, skróć, rozwiń, zmień ton
+//   POST /admin/ai/fields {title, lead?, body, source_ids?}             tytuły, wstęp, pola dla Google, kategoria, tagi
 // AI tylko szkicuje: tekst wraca do panelu z ostrzeżeniami kontroli, publikuje admin (approve / Dodaj typ).
 import { tipPrompt, checkDraft, newsPrompt, parseNewsDraft, nameCandidates, type TipContext } from "../shared/ai-facts";
 import { withTipStatistics } from "../shared/tip-odds";
+import { EDIT_ACTIONS, FIELDS_SYSTEM, MAX_SELECTION, cleanEdit, editPrompt, parseFields } from "../shared/ai-edit";
+import { SPORT_SYSTEM_PROMPT, sportFacts, tableId } from "../shared/sport-facts";
+import { SPORT_CATEGORY } from "../news/posts";
+import { SPORTS, loadOffers, type Sport } from "./sport-tips";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
 export interface AiBinding {
@@ -26,7 +32,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MARKET = /^[A-Z0-9_]{3,64}$/;
 const SELECTION = /^(player_a|player_b|over|under)$/;
 
-export const isAiAdminRoute = (p: string) => p === "/admin/ai/settings" || p === "/admin/ai/tip-analysis" || p === "/admin/ai/news-draft";
+export const isAiAdminRoute = (p: string) => p === "/admin/ai/settings" || p === "/admin/ai/tip-analysis" || p === "/admin/ai/news-draft" || p === "/admin/ai/edit" || p === "/admin/ai/fields";
 
 async function newsFor(d: AiAdminDeps, eventId: string) {
   try {
@@ -101,6 +107,8 @@ export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiA
   const body = await d.readJson();
   if (!body) return d.error(400, "invalid_json", "Invalid JSON body");
   if (p === "/admin/ai/news-draft") return newsDraft(sql, d, body);
+  if (p === "/admin/ai/edit" || p === "/admin/ai/fields") return assist(p.endsWith("/fields"), d, body);
+  if (body.sport !== undefined && body.sport !== "tennis") return sportAnalysis(sql, d, body);
   const ctx = await buildTipContext(sql, d, body);
   if ("error" in ctx) return d.error(ctx.error.endsWith("not_found") ? 404 : 400, ctx.error, "Cannot build tip context");
   if (!ctx.statistics && !ctx.model) return d.error(422, "not_enough_data", "No statistics or model prediction for this match");
@@ -108,7 +116,7 @@ export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiA
   const res = await d.ai.generate({ task: "tip_analysis", system: prompt.system, user: prompt.user, max_tokens: 700, temperature: 0.3 });
   if (!res.ok || !res.text) return d.error(res.error === "daily_limit" ? 429 : 502, res.error ?? "ai_failed", res.error === "daily_limit" ? "Daily AI limit reached" : "AI generation failed");
   const text = res.text.replace(/\*\*/g, "").trim().slice(0, 4000);
-  return d.json({ text, warnings: checkDraft(text, prompt.source, { minWords: 50, maxWords: 180 }), facts: prompt.user, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
+  return d.json({ text, warnings: checkDraft(text, prompt.source, { minWords: 50, maxWords: 180 }), used: [...(ctx.statistics ? ["H2H, forma i gemy"] : []), ...(ctx.model ? ["prognoza modelu"] : []), ...(ctx.news?.length ? ["newsy"] : [])], facts: prompt.user, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
 }
 
 /** Szkic wpisu z 1–5 newsów z kolejki. Imiona i nazwiska podpowiadamy z bazy zawodników (Gemma potrafi dopisać złe imię). */
@@ -134,5 +142,44 @@ async function newsDraft(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>
   const text = [draft.title, draft.lead, draft.body_md, draft.meta_description].join("\n");
   const sourceItems = items.map((i: any) => ({ id: i.id, source: i.source, url: i.url, title: i.title }));
   const candidates = items.flatMap((i: any) => Array.isArray(i.candidates) ? i.candidates : []);
-  return d.json({ draft, warnings: checkDraft(text, prompt.source + "\n" + "Owltips News Polska", { minWords: 60, maxWords: 400 }), players, source_items: sourceItems, candidates, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
+  const sports = new Set(items.map((i: any) => String(i.sport ?? "tennis")));
+  return d.json({ draft: { ...draft, category: sports.size === 1 ? SPORT_CATEGORY[[...sports][0]!] ?? null : null }, warnings: checkDraft(text, prompt.source + "\n" + "Owltips News Polska", { minWords: 60, maxWords: 400 }), players, source_items: sourceItems, candidates, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
+}
+
+const failed = (d: AiAdminDeps, res: { error?: string }) => d.error(res.error === "daily_limit" ? 429 : 502, res.error ?? "ai_failed", res.error === "daily_limit" ? "Daily AI limit reached" : "AI generation failed");
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+/** Opisy ze źródeł są dla AI kontekstem; redaktor widzi tylko propozycję i ostrzeżenia. */
+async function assist(fields: boolean, d: AiAdminDeps, body: Record<string, unknown>): Promise<Response> {
+  const ids = Array.isArray(body.source_ids) ? body.source_ids.map(String).filter((x) => /^[0-9a-f]{24}$/.test(x)).slice(0, 5) : [];
+  const sources = ids.length && d.news?.itemsByIds ? ((await d.news.itemsByIds(ids).catch(() => null))?.items ?? []).map((i: any) => `${i.source}: ${i.title}. ${i.description ?? ""}`) : [];
+  const title = text(body.title, 200), article = text(body.body, 12000), context = [title, text(body.lead, 500), article, ...sources].filter(Boolean).join("\n\n").slice(0, 16000);
+  if (fields) {
+    if (article.length < 80) return d.error(422, "not_enough_text", "Write at least a few sentences first");
+    const res = await d.ai!.generate({ task: "news_fields", system: FIELDS_SYSTEM, user: context, max_tokens: 900, temperature: 0.5 });
+    if (!res.ok || !res.text) return failed(d, res);
+    const ideas = parseFields(res.text); if (!ideas) return d.error(502, "ai_bad_format", "AI returned an unreadable answer");
+    return d.json({ ideas, warnings: checkDraft([...ideas.titles, ideas.lead, ideas.seo_title, ideas.meta_description].join(".\n"), context + "\nOwltips"), model: res.model });
+  }
+  const action = String(body.action ?? ""), selected = text(body.text, MAX_SELECTION + 1);
+  if (!Object.hasOwn(EDIT_ACTIONS, action) || selected.length < 3 || selected.length > MAX_SELECTION) return d.error(400, "invalid_input", "Choose an action and up to 3000 characters");
+  const prompt = editPrompt(action, selected, context), res = await d.ai!.generate({ task: "news_edit", system: prompt.system, user: prompt.user, max_tokens: 1200, temperature: 0.3 });
+  if (!res.ok || !res.text) return failed(d, res);
+  const out = cleanEdit(res.text); if (!out) return d.error(502, "ai_failed", "AI generation failed");
+  return d.json({ text: out, warnings: checkDraft(out, prompt.source), model: res.model });
+}
+
+/** Analiza typu poza tenisem: mecz i kursy z oferty, reszta z publicznych tabel. Bez danych o obu drużynach AI nie pisze. */
+async function sportAnalysis(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>): Promise<Response> {
+  const sport = body.sport as Sport, line = body.line_value == null ? null : Number(body.line_value);
+  if (!SPORTS.includes(sport) || typeof body.match_key !== "string" || body.match_key.length > 200 || typeof body.market_key !== "string" || typeof body.selection_key !== "string" || (line !== null && !Number.isFinite(line))) return d.error(400, "invalid_input", "Invalid match or selection");
+  const offer = (await loadOffers(sql, sport)).find((o) => o.match_key === body.match_key);
+  if (!offer) return d.error(409, "match_not_available", "The match has already started or is not in the offer");
+  const market = offer.markets.find((m) => m.market_key === body.market_key && m.selections.some((s) => s.selection_key === body.selection_key && s.line === line)), pick = market?.selections.find((s) => s.selection_key === body.selection_key && s.line === line);
+  if (!market || !pick) return d.error(409, "selection_not_available", "This selection is no longer in the offer");
+  const id = tableId(offer), file = id ? await d.bucket?.get("standings/" + id + ".json") : null, f = sportFacts(offer, pick, market.name, file ? JSON.parse(await file.text()) : null);
+  if (f.missing.length) return d.error(422, "not_enough_data", "Brak tabeli i formy dla: " + f.missing.join(", ") + ". Napisz analizę ręcznie.");
+  const res = await d.ai!.generate({ task: "tip_analysis", system: SPORT_SYSTEM_PROMPT, user: f.user, max_tokens: 700, temperature: 0.3 });
+  if (!res.ok || !res.text) return failed(d, res);
+  const out = res.text.replace(/\*\*/g, "").trim().slice(0, 4000);
+  return d.json({ text: out, warnings: checkDraft(out, f.user + "\nOwltips", { minWords: 50, maxWords: 180 }), used: f.used, facts: f.user, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
 }

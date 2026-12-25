@@ -38,3 +38,20 @@ describe("POST /admin/ai/tip-analysis", () => {
     expect(r!.status).toBe(503);
   });
 });
+
+describe("asystent redaktora (25.12.2026)", () => {
+  const post = (path: string, ai: any, body: any) => handleAiAdmin(new Request("https://x" + path, { method: "POST" }), new URL("https://x" + path), sql, deps(ai, body) as any);
+  it("poprawia zaznaczenie i ostrzega o liczbach spoza tekstu", async () => {
+    const ai = { generate: vi.fn(async () => ({ ok: true, text: "„Bramkarz zagra w 3 meczu.”", model: "m" })) };
+    const d: any = await (await post("/admin/ai/edit", ai, { action: "shorten", text: "Bramkarz zagra w najbliższym meczu.", title: "Powrót", body: "Bramkarz wraca." }))!.json();
+    expect(d.text).toBe("Bramkarz zagra w 3 meczu."); expect(d.warnings.join()).toContain("Liczby spoza danych: 3");
+    expect((await post("/admin/ai/edit", ai, { action: "hack", text: "abc" }))!.status).toBe(400); expect((await post("/admin/ai/edit", ai, { action: "constructor", text: "abc" }))!.status).toBe(400);
+    expect((await post("/admin/ai/edit", ai, { action: "fix", text: "a".repeat(3001) }))!.status).toBe(400);
+  });
+  it("pola: tytuły, kategoria tylko z listy", async () => {
+    const ai = { generate: async () => ({ ok: true, text: '```json\n{"titles":["A","B","A"],"lead":"L","seo_title":"S","meta_description":"M","category":"curling","tags":["NHL"]}\n```', model: "m" }) };
+    const d: any = await (await post("/admin/ai/fields", ai, { title: "T", body: "x ".repeat(80) }))!.json();
+    expect(d.ideas).toMatchObject({ titles: ["A", "B"], category: null, tags: ["NHL"] });
+    expect((await post("/admin/ai/fields", ai, { title: "T", body: "krótko" }))!.status).toBe(422);
+  });
+});

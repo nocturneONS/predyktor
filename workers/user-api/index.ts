@@ -100,6 +100,8 @@ interface NewsBinding {
   setCover(id: string, key: string): Promise<Record<string, any>>;
   publishPost(id: string, publishAt: string | null): Promise<Record<string, any>>;
   unpublishPost(id: string): Promise<Record<string, any>>;
+  archivePost(id: string, on: boolean): Promise<Record<string, any>>;
+  publicPosts?(limit?: number): Promise<Record<string, any>[]>;
   publicPost(slug: string): Promise<Record<string, any>>;
   feed(limit: number, before: string | null, skip: string[]): Promise<Record<string, any>>;
   countRead(slug: string): Promise<{ ok: boolean }>;
@@ -760,6 +762,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
           readJson: () => readJson(request),
           bucket: env.PUBLIC_SNAPSHOTS,
           ai: env.AI_WRITER,
+          news: async () => {
+            const posts = await env.NEWS?.publicPosts?.(20) ?? [], en = new Map((await env.AI_WRITER?.translations?.("post", posts.map((p) => String(p.id)), "en") ?? []).map((t) => [t.ref, t.fields]));
+            return posts.map((p) => ({ id: String(p.id), slug: String(p.slug), category: p.category ?? null, at: String(p.publish_at ?? p.published_at), en: en.get(String(p.id)) ?? null }));
+          },
           drops: async () => {
             const tennis = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS!);
             if (!tennis.ok) throw new Error(tennis.error);
@@ -1234,6 +1240,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return json(request, env, { tip: rows[0], duplicate: false }, 201);
       }
 
+      // Szkic typu: poprawka analizy przed publikacją (25.12.2026). Opublikowany typ zmienia tylko /correction, z dziennikiem.
+      const editDraft = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})$/i);
+      if (editDraft && request.method === "PATCH") {
+        const body = await readJson(request);
+        if (!body || Object.keys(body).some((key) => key !== "analysis_text") || typeof body.analysis_text !== "string" || body.analysis_text.length > 4000) return errorResponse(request, env, 400, "invalid_tip", "Body must be {analysis_text}");
+        const rows = await sql`UPDATE public.published_tips SET analysis_text=${body.analysis_text.trim() || null},updated_at=now() WHERE id=${editDraft[1]}::uuid AND status='draft' RETURNING id::text,status`;
+        return rows.length ? json(request, env, { tip: rows[0] }) : errorResponse(request, env, 409, "tip_not_draft", "Only a draft can be edited");
+      }
+
       const publishTip = url.pathname.match(/^\/admin\/tips\/([0-9a-f-]{36})\/publish$/i);
       if (publishTip && request.method === "POST") {
         const tipId = publishTip[1];
@@ -1566,15 +1581,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (!id && request.method === "POST") { const b = await readJson(request); if (!b) return errorResponse(request, env, 400, "invalid_json", "Invalid JSON body"); const r = await env.NEWS.savePost(null, b, user.id); return r.ok ? json(request, env, r, 201) : fail(r); }
         if (id && !action && request.method === "GET") { const r = await env.NEWS.getPost(id); return r.ok ? json(request, env, r) : fail(r); }
         if (id && !action && request.method === "PUT") { const b = await readJson(request); if (!b) return errorResponse(request, env, 400, "invalid_json", "Invalid JSON body"); const r = await env.NEWS.savePost(id, b, user.id); return r.ok ? json(request, env, r) : fail(r); }
-        if (id && action === "cover" && request.method === "POST") {
+        if (id && (action === "cover" || action === "image") && request.method === "POST") {
           const type = request.headers.get("content-type") ?? "";
           const bytes = new Uint8Array(await request.arrayBuffer());
           // Tylko WebP (kadrowany w przeglądarce do 1200×630), maks. 1,5 MB; sprawdzamy nagłówek pliku RIFF/WEBP.
           const isWebp = bytes.length > 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
           if (!type.startsWith("image/webp") || !isWebp || bytes.length > 1_500_000) return errorResponse(request, env, 400, "invalid_image", "Cover must be a WebP image up to 1.5 MB");
           const cur = await env.NEWS.getPost(id); if (!cur.ok) return fail(cur);
-          const key = "news/covers/" + cur.post.slug.slice(0, 80) + "-" + Date.now() + ".webp";
+          const key = "news/covers/" + (action === "image" ? "w-" : "") + cur.post.slug.slice(0, 78) + "-" + Date.now() + ".webp";
           await env.PUBLIC_SNAPSHOTS!.put(key, bytes, { httpMetadata: { contentType: "image/webp", cacheControl: "public, max-age=31536000, immutable" } });
+          // Zdjęcie w tekście: sama nazwa pliku, w treści jako ![opis](nazwa.webp).
+          if (action === "image") return json(request, env, { ok: true, name: key.slice(12) });
           const r = await env.NEWS.setCover(id, key); return r.ok ? json(request, env, r) : fail(r);
         }
         if (id && action === "publish" && request.method === "POST") {
@@ -1593,6 +1610,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           const t = await postTranslation(env.AI_WRITER, request.method, url.searchParams.get("lang"), cur.post, request.method === "PUT" ? await readJson(request) : null);
           return json(request, env, t.body, t.status);
         }
+        if (id && (action === "archive" || action === "restore") && request.method === "POST") { const r = await env.NEWS.archivePost(id, action === "archive"); return r.ok ? json(request, env, r) : fail(r); }
         if (id && action === "unpublish" && request.method === "POST") { const r = await env.NEWS.unpublishPost(id); return r.ok ? json(request, env, r) : fail(r); }
         return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SOCIAL_STATE_KEY, buildDrop, buildResult, buildTip, checkHook, compose, handleSocial, pickText, winnerScore, xLength } from "./social";
+import { PLATFORMS, SOCIAL_STATE_KEY, buildDrop, buildNews, buildResult, buildTip, checkHook, checkScript, compose, handleSocial, pickText, winnerScore, xLength } from "./social";
 
 const now = Date.parse("2026-12-24T12:00:00Z");
 const tip = { id: "t1", status: "published", market_key: "FOOTBALL_TOTAL_GOALS", selection_key: "over", line_value: 2.5, odds: "1.8", sport: "football", scheduled_at: "2026-12-26T15:00:00Z", tournament_name: "Super League (Grecja)", player_a: "Bayern Monachium", player_b: "Arsenal", analysis_text: null };
@@ -66,7 +66,10 @@ describe("social: trasy", () => {
     const key = d.items[0].key;
     expect((await run("PATCH", "/admin/social", { key, status: "posted", text: "My text 18+" })).status).toBe(200);
     d = await (await run("GET", "/admin/social")).json();
-    expect(d.items).toHaveLength(2); expect(d.history[0]).toMatchObject({ key, status: "posted", text: "My text 18+" });
+    // Opublikowane na X, zostają trzy platformy; materiał znika po ostatniej.
+    expect(d.items).toHaveLength(3); expect(d.items[0].posts.x).toMatchObject({ status: "posted", text: "My text 18+" }); expect(d.history[0]).toMatchObject({ key, platform: "x", status: "posted" });
+    for (const platform of ["facebook", "tiktok", "youtube"]) await run("PATCH", "/admin/social", { key, platform, status: "posted" });
+    d = await (await run("GET", "/admin/social")).json(); expect(d.items).toHaveLength(2);
     await run("PATCH", "/admin/social", { key, status: "pending" });
     d = await (await run("GET", "/admin/social")).json();
     expect(d.items[0]).toMatchObject({ key, text: "My text 18+", edited: true });
@@ -81,5 +84,30 @@ describe("social: trasy", () => {
     expect(d.text.startsWith("Money keeps coming for Boston in this spread.\n\n")).toBe(true); expect(d.text).toContain("2.10 → 1.80 (-14%)");
     expect((await run("PATCH", "/admin/social", { key: "nope", status: "posted" })).status).toBe(404);
     expect((await run("PATCH", "/admin/social", { key, status: "zly" })).status).toBe(400);
+  });
+  it("cztery platformy: post na X i Facebooka, scenariusz na TikToka i YouTube, bez nazw bukmacherów (25.12.2026)", async () => {
+    store.clear(); const d: any = await (await run("GET", "/admin/social")).json();
+    for (const i of d.items) for (const p of PLATFORMS) for (const v of i.posts[p].variants) { expect(v).toContain("18+"); expect(v).not.toMatch(/superbet|undefined|null/i); }
+    expect(d.items[0].posts.tiktok.text).toMatch(/^0–3 s: .+\n3–18 s: .+\n18–25 s: .+\n\nCaption: /); expect(d.items[0].posts.youtube.text).toMatch(/^Title: .+\n\nDescription: .+\n\nScript:\n/);
+    expect((await run("PATCH", "/admin/social", { key: d.items[0].key, platform: "instagram", status: "posted" })).status).toBe(400);
+  });
+  it("odrzucony cały materiał znika, przywrócony wraca", async () => {
+    store.clear(); let d: any = await (await run("GET", "/admin/social")).json(); const key = d.items[0].key;
+    await run("PATCH", "/admin/social", { key, status: "rejected" }); d = await (await run("GET", "/admin/social")).json();
+    expect(d.items.some((i: any) => i.key === key)).toBe(false); expect(d.history[0]).toMatchObject({ key, platform: null, status: "rejected" });
+    await run("PATCH", "/admin/social", { key, status: "pending" }); d = await (await run("GET", "/admin/social")).json(); expect(d.items[0].key).toBe(key);
+  });
+  it("news: tylko z angielskim tłumaczeniem i najwyżej 7 dni", async () => {
+    store.clear(); const post = { id: "n1", slug: "usa-gospodarzem", category: "tennis", at: "2026-12-23T10:00:00Z", en: { title: "USA to host the BJK Cup", lead: "The Finals move from 2027.", body_md: "## Why\n\nA [deal](https://x.y) and ![a](w-a-1734800000000.webp) text." } };
+    const get = async (posts: any[]) => (await run("GET", "/admin/social", undefined, { news: async () => posts })).json() as any;
+    let d = await get([post, { ...post, id: "n2", en: null }, { ...post, id: "n3", at: "2026-12-01T10:00:00Z" }]);
+    expect(d.items.filter((i: any) => i.kind === "news").map((i: any) => i.key)).toEqual(["news|n1"]); expect(d.news_waiting).toBe(1);
+    expect(d.items[0].posts.x.text).toBe("🎾 USA to host the BJK Cup\n\nThe Finals move from 2027.\n\nhttps://owltips.app/news/usa-gospodarzem");
+    expect(buildNews(post, now)!.facts).toContain("A deal and  text.");
+  });
+  it("scenariusz AI: układ, liczby i zakazane słowa", () => {
+    const ok = "0–3 s: The price is moving.\n3–18 s: From 2.10 to 1.80, a 14% drop.\n18–25 s: What is behind it?\n\nCaption: Boston odds are sliding.", src = "2.10 to 1.80, 14%";
+    expect(checkScript(ok, src, "tiktok")).toBe(ok); expect(checkScript(ok, src, "youtube")).toBeNull();
+    expect(checkScript(ok.replace("14%", "20%"), src, "tiktok")).toBeNull(); expect(checkScript(ok.replace("moving", "a lock"), src, "tiktok")).toBeNull();
   });
 });

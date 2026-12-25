@@ -1,13 +1,17 @@
 // Wpisy blogowe Owltips (22.12.2026): newsy przepisane własnymi słowami (szkic z AI, redakcja admina),
 // z polami SEO, zdjęciem wyróżniającym (tylko własne, R2) i harmonogramem publikacji. Czyste funkcje.
 
-export type PostStatus = "draft" | "scheduled" | "published";
+export type PostStatus = "draft" | "scheduled" | "published" | "archived";
+/** Kategorie newsów (decyzja właściciela 25.12.2026, 22:50). */
+export const CATEGORIES = ["tennis", "football", "basketball", "hockey", "esport"] as const;
+/** Dyscyplina sugestii z kanałów → kategoria newsa. */
+export const SPORT_CATEGORY: Record<string, string> = { tennis: "tennis", football: "football", nba: "basketball", nhl: "hockey", cs2: "esport" };
 export interface PostInput {
   title?: unknown; slug?: unknown; lead?: unknown; body_md?: unknown; seo_title?: unknown; meta_description?: unknown;
-  tags?: unknown; cover_alt?: unknown; event_id?: unknown; match_label?: unknown; source_items?: unknown; ai_model?: unknown;
+  tags?: unknown; cover_alt?: unknown; event_id?: unknown; match_label?: unknown; source_items?: unknown; ai_model?: unknown; category?: unknown;
 }
 export interface PostClean {
-  title: string; slug: string; lead: string; body_md: string; seo_title: string; meta_description: string; tags: string[];
+  category: string | null; title: string; slug: string; lead: string; body_md: string; seo_title: string; meta_description: string; tags: string[];
   cover_alt: string | null; event_id: string | null; match_label: string | null;
   source_items: { id: string; source: string; url: string; title: string }[]; ai_model: string | null;
 }
@@ -35,14 +39,14 @@ export function cleanPost(input: PostInput): { ok: true; post: PostClean } | { o
   })).filter((s) => s.source && s.url) : [];
   const eventId = typeof input.event_id === "string" && UUID.test(input.event_id) ? input.event_id : null;
   return { ok: true, post: {
-    title, slug, lead: one(input.lead, 400), body_md: str(input.body_md, 20000), seo_title: one(input.seo_title, 70) || title.slice(0, 70),
+    category: CATEGORIES.includes(input.category as any) ? String(input.category) : null, title, slug, lead: one(input.lead, 400), body_md: str(input.body_md, 20000), seo_title: one(input.seo_title, 70) || title.slice(0, 70),
     meta_description: one(input.meta_description, 170), tags, cover_alt: one(input.cover_alt, 200) || null,
     event_id: eventId, match_label: eventId ? one(input.match_label, 160) || null : null, source_items: sources, ai_model: one(input.ai_model, 60) || null,
   } };
 }
 
 /** Warunki publikacji: lead, treść, opis meta, zdjęcie z tekstem alternatywnym, źródło. */
-export function checkPublishable(p: { lead?: string | null; body_md?: string | null; meta_description?: string | null; cover_key?: string | null; cover_alt?: string | null; source_items?: unknown }): string[] {
+export function checkPublishable(p: { lead?: string | null; body_md?: string | null; meta_description?: string | null; cover_key?: string | null; cover_alt?: string | null; source_items?: unknown; category?: string | null }): string[] {
   const missing: string[] = [];
   if (!p.lead || p.lead.length < 20) missing.push("lead");
   if (!p.body_md || p.body_md.replace(/\s+/g, " ").length < 200) missing.push("treść (min. 200 znaków)");
@@ -51,6 +55,7 @@ export function checkPublishable(p: { lead?: string | null; body_md?: string | n
   if (p.cover_key && !p.cover_alt) missing.push("tekst alternatywny zdjęcia");
   const src = typeof p.source_items === "string" ? JSON.parse(p.source_items || "[]") : p.source_items;
   if (!Array.isArray(src) || !src.length) missing.push("źródło");
+  if (!p.category) missing.push("kategoria");
   return missing;
 }
 
