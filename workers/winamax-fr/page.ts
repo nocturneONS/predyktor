@@ -37,6 +37,10 @@ export function toMatches(s: WinamaxState, sportId: number): RawMatch[] {
 
 const SIDE: Record<string, string> = { over: "Powyżej", under: "Poniżej" };
 const special = (b: Bet, key: string) => { const v = new RegExp(`(?:^|\\|)${key}=([+-]?\\d+(?:\\.\\d+)?)(?:\\||$)`).exec(String(b.specialBetValue ?? ""))?.[1]; return v === undefined ? null : Number(v); };
+/** Numery rynków Sportradar: 219, 223, 225 oraz 406, 410, 412 liczą dogrywkę (w hokeju także karne); 1 to sam regulaminowy czas gry. */
+const NBA: Record<number, [string, "team" | "total" | "three"] | undefined> = { 219: ["Zwycięzca meczu z dogrywką", "team"], 223: ["Handicap z dogrywką", "team"], 225: ["Liczba punktów z dogrywką", "total"],
+  235: ["1. kwarta 1X2", "three"], 303: ["1. kwarta handicap", "team"], 236: ["1. kwarta liczba punktów", "total"] };
+const NHL: typeof NBA = { 1: ["Wynik meczu", "three"], 406: ["Zwycięzca meczu", "team"], 410: ["Handicap (z dogrywką)", "team"], 412: ["Liczba goli (z dogrywką)", "total"] };
 /** Rynek poznajemy po numerze i kodzie wyniku, nie po nazwie. Nieznane przechodzą z dopiskiem „fr:”, żeby były widoczne w podglądzie i nigdy w zapisie. */
 export function toRawMarkets(s: WinamaxState, matchId: string, sport: "football" | "nba" | "nhl"): RawMarket[] {
   return Object.values(s.bets).flatMap((b): RawMarket[] => {
@@ -47,6 +51,11 @@ export function toRawMarkets(s: WinamaxState, matchId: string, sport: "football"
     if (sport === "football" && b.marketId === 1) return [{ name: "Wynik meczu", outcomes: outs.map((o) => ({ labels: [o.code === "x" ? "X" : o.code], odds: odds(o) })) }];
     if (sport === "football" && b.marketId === 18 && total !== null) return [{ name: "Liczba goli", line: total, outcomes: outs.flatMap((o) => (SIDE[o.code] ? [{ labels: [`${SIDE[o.code]} ${total}`], line: total, odds: odds(o) }] : [])) }];
     if (sport === "football" && b.marketId === 29) return [{ name: "Obie drużyny strzelą", outcomes: outs.map((o) => ({ labels: [o.code === "74" ? "Tak" : o.code === "76" ? "Nie" : ""], odds: odds(o) })) }];
+    const us = sport === "nba" ? (b.marketId < 230 || special(b, "quarternr") === 1 ? NBA[b.marketId] : undefined) : sport === "nhl" ? NHL[b.marketId] : undefined;
+    if (us) return [{ name: us[0], outcomes: outs.flatMap((o) => {
+      if (us[1] === "total") return SIDE[o.code] && total !== null ? [{ labels: [`${SIDE[o.code]} ${total}`], odds: odds(o) }] : [];
+      return [{ labels: [us[1] === "three" ? (o.code === "x" ? "X" : o.code) : o.label.trim()], odds: odds(o) }];
+    }) }];
     return [{ name: `fr: ${b.marketId} ${b.betTitle}${b.specialBetValue ? " [" + b.specialBetValue + "]" : ""}`, outcomes: outs.map((o) => ({ labels: [`${o.label} {${o.code}}`], odds: odds(o) })) }];
   });
 }
