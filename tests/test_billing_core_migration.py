@@ -30,7 +30,8 @@ CREATE TABLE tennis_events (id uuid PRIMARY KEY, player_a_id uuid, player_b_id u
 PRE = [ROOT / "db/migrations/20261215_published_tips_foundation.sql",
        ROOT / "migrations/20261218_published_tips_immutability_and_entitlements.sql",
        ROOT / "migrations/20261218_owltips_phase1_history_contract_grants.sql",
-       ROOT / "migrations/20261222_referrals.sql"]
+       ROOT / "migrations/20261222_referrals.sql",
+       ROOT / "migrations/20261225_referral_reward_concurrency.sql"]
 SQL = (ROOT / "migrations/20261225_billing_core.sql").read_text()
 CONSENTS = (ROOT / "migrations/20261225_billing_consents.sql").read_text()
 CONSENTS_BACK = (ROOT / "migrations/20261225_billing_consents.rollback.sql").read_text()
@@ -227,6 +228,26 @@ try:
         ts = [threading.Thread(target=run, args=(i,)) for i in [o1] * 8 + [p1, p2] * 4]
         [t.start() for t in ts]; [t.join() for t in ts]
         assert not errors and grants(r1) == 1 and grants(r2) == 2 and days(r2) == ("premium", 395), (errors, days(r2))
+
+        # to samo bez losowości: rozliczenie zaczęte wcześniej kończy się po drugim (czekało na blokadę)
+        def late(first, second):
+            with psycopg.connect(URL, dbname=DB) as k:
+                k.execute("SELECT now()")
+                c.execute("SELECT billing.settle_order(%s)", (second,))
+                k.execute("SELECT billing.settle_order(%s)", (first,))
+        w = user(); p1, p2 = order(w), order(w, "year"); pay(p1, 19_990_000, settle=False); pay(p2, 119_990_000, settle=False)
+        late(p1, p2); assert grants(w) == 2 and days(w) == ("premium", 395), days(w)
+        w = user(); p1, p2 = order(w), order(w, "lifetime"); pay(p1, 19_990_000, settle=False); pay(p2, 199_000_000, settle=False)
+        late(p1, p2); assert row(p1)[:2] == ("manual_review", "already_lifetime") and days(w) == ("premium", None)
+        ref, n1, n2 = user(), user(), user()
+        for x in (n1, n2): c.execute("INSERT INTO app_private.referrals (referred_id, referrer_id, code) VALUES (%s,%s,'y')", (x, ref))
+        p1, p2 = order(n1), order(n2); pay(p1, 19_990_000, settle=False); pay(p2, 19_990_000, settle=False)
+        late(p1, p2); assert days(ref)[1] >= 59, days(ref)
+        w, adm2 = user(), user(); c.execute("UPDATE app_private.user_profiles SET role='admin' WHERE auth_user_id=%s", (adm2,))
+        p1, p2 = order(w), order(w, "year"); pay(p1, 19_990_000, asset="usdc-arbitrum", settle=False); pay(p2, 119_990_000, settle=False)
+        with psycopg.connect(URL, dbname=DB) as k:
+            k.execute("SELECT now()"); c.execute("SELECT billing.settle_order(%s)", (p2,)); k.execute("SELECT billing.admin_resolve(%s,'grant','ok',%s)", (p1, adm2))
+        assert days(w) == ("premium", 395), days(w)
 
         # role: nikt nie ma więcej, niż potrzebuje
         def as_role(role, sql, ok):

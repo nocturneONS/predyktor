@@ -269,8 +269,9 @@ BEGIN
   END IF;
 
   IF v_ok >= o.min_units AND v_reason IS NULL THEN
+    -- clock_timestamp(), nie now(): now() to początek transakcji, a ta mogła czekać na blokadę konta i nie widziałaby okresu dopisanego w tym czasie.
     SELECT COALESCE(bool_or(g.ends_at IS NULL), false), max(g.ends_at) INTO v_lifetime, v_until FROM app_private.entitlement_grants g
-      WHERE g.auth_user_id = v_user AND g.revoked_at IS NULL AND g.starts_at <= now() AND (g.ends_at IS NULL OR g.ends_at > now());
+      WHERE g.auth_user_id = v_user AND g.revoked_at IS NULL AND g.starts_at <= clock_timestamp() AND (g.ends_at IS NULL OR g.ends_at > now());
     IF v_lifetime THEN v_reason := 'already_lifetime';
     ELSE
       v_end := CASE WHEN o.period_days IS NULL THEN NULL ELSE greatest(now(), COALESCE(v_until, now())) + make_interval(days => o.period_days) END;
