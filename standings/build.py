@@ -227,7 +227,7 @@ def football(key: str, today: date) -> dict:
     agree = f", {sum(any(line(r) == line(w) for r in rows) for w in ref)}/{len(rows)} drużyn jak w Wikipedii z {day}" if ref else ""
     print(f"{key}: {len(games)} meczów do {max(g[0] for g in games)}{agree}, kary: {adjust or 'brak'}")
     club = lambda n: CLUBS.get(n, n)
-    for r in rows: r["team"] = club(r["team"])
+    for r in rows: r["id"], r["team"] = r["team"], club(r["team"])  # id: nazwa ze źródła, po niej analiza typu znajduje drużynę
     form.attach(rows, form.team_games([(d, club(h), club(a), x, z, "") for d, h, a, x, z in sorted(games, key=lambda g: g[0])]))
     return base | dict(as_of=max(g[0] for g in games).isoformat(), source="football-data.co.uk", source_url="https://www.football-data.co.uk/", tables=[dict(title=None, rows=rows)])
 
