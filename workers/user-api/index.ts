@@ -100,6 +100,7 @@ interface NewsBinding {
   publicPost(slug: string): Promise<Record<string, any>>;
   feed(limit: number, before: string | null, skip: string[]): Promise<Record<string, any>>;
   countRead(slug: string): Promise<{ ok: boolean }>;
+  slugs(): Promise<Record<string, any>>;
 }
 
 interface AuthUser {
@@ -502,7 +503,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/news/slugs", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -573,6 +574,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const { items } = await localizeNews(env.AI_WRITER, url, { items: [...hero, ...trending, ...latest] }), a = hero.length, b = a + trending.length;
       const response = json(request, env, { hero: items.slice(0, a), trending: items.slice(a, b), latest: items.slice(b), next });
       response.headers.set("cache-control", "private, max-age=60");
+      return response;
+    }
+    if (url.pathname === "/news/slugs" && request.method === "GET") {
+      if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
+      const response = json(request, env, { posts: (await env.NEWS.slugs()).posts });
+      response.headers.set("cache-control", "public, max-age=600");
       return response;
     }
     // Odczyt wpisu: bez logowania. Adres czytelnika służy tylko do pominięcia powtórek w pamięci Workera, nigdzie go nie zapisujemy.
