@@ -8,6 +8,8 @@ SUPABASE_URL = "https://aruivojpzsotaenoppti.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Zhx_fahmjbsnlyHbQsCcrg_9BMeEDpq"
 ALLOWED_ORIGINS = "https://nocturneons.github.io,https://owltips.app,https://www.owltips.app,https://owltips.pages.dev"
 DEPLOYMENT_ENV = "production"
+# Otwarcie platformy: 14.01.2027, 00:00:01 czasu polskiego. Ta sama data jest w functions/_start.js (predyktor-www). Sekret GATE_SECRET jest wspólny ze stroną.
+SITE_OPEN_AT = "2027-01-13T23:00:01Z"
 PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
 # Panel „Stan systemu”: klucz tylko do odczytu w sekrecie GRAFANA_READ_TOKEN.
 GRAFANA_URL = "https://vibrantcow2449.grafana.net"
