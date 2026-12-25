@@ -13,7 +13,7 @@ import { bwin } from "./bwin";
 import { unibetFootball, unibetHtml, unibetTennis, unibetUs } from "./unibet";
 import { winamaxFootball, winamaxTennis, winamaxUs } from "./winamax";
 
-type Env = Partial<BetclicEnv> & ProviderDbRoleEnv & { HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string; MOVIODDS_API_KEY?: string; BWIN_ACCESS_ID?: string };
+type Env = Partial<BetclicEnv> & ProviderDbRoleEnv & { HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string; MOVIODDS_API_KEY?: string; NEON_DATABASE_URL?: string; BWIN_ACCESS_ID?: string };
 type Book = { football: FootballAdapter; us: (league: League) => NbaAdapter; tennis?: TennisAdapter };
 const kept = new Map<string, Book>(); // jedna pamięć pobranej listy na instancję Workera
 const keep = (name: string, make: () => Book) => { const b = kept.get(name) ?? make(); kept.set(name, b); return b; };
@@ -32,7 +32,9 @@ function book(name: string, env: Env, league: string | null): Book | null {
 const fail = (e: unknown, status = 502) => Response.json({ error: String(e instanceof Error ? e.message : e).slice(0, 250) }, { status });
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, secrets: Env): Promise<Response> {
+    // Połączenie z sekretu Workera (konto tylko dla firm _fr); wspólne trasy czytają je pod nazwą HYPERDRIVE.
+    const env: Env = secrets.NEON_DATABASE_URL && !secrets.HYPERDRIVE ? { ...secrets, HYPERDRIVE: { connectionString: secrets.NEON_DATABASE_URL } } : secrets;
     const url = new URL(request.url), [, name = "", ...rest] = url.pathname.split("/"), [sport = "", action = ""] = rest;
     if (name === "health") return Response.json({ ok: true, country: "fr", writes: env.WRITE_ENABLED === "true" });
     if (request.method === "POST" ? !["sync", "sync-all"].includes(action) : request.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405 });
