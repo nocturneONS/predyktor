@@ -90,3 +90,18 @@ describe("zamówienia", () => {
     expect((await call("GET", "/billing/orders/" + oid)).status).toBe(404);
   });
 });
+
+describe("wiadomość do monitora wpłat", () => {
+  it("wychodzi po utworzeniu i przy oglądaniu, nie po zapłacie, a jej błąd nie psuje zamówienia", async () => {
+    const watch = vi.fn(async (_order: unknown) => ({ ok: true })), times = { created_at: "2026-12-25T10:00:00Z", expires_at: "2026-12-25T11:00:00Z" };
+    const base = responder; let extra: Record<string, unknown> = times;
+    responder = (t) => t.includes("user_orders") ? [row(extra)] : base(t);
+    const env = { BILLING_MONITOR: { watch } };
+    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon" }, env)).status).toBe(201);
+    expect(watch).toHaveBeenCalledWith({ id: oid, address: SECOND.toLowerCase(), chain_id: 137, created_at: 1798192800, expires_at: 1798196400 });
+    await call("GET", "/billing/orders/" + oid, undefined, env); expect(watch).toHaveBeenCalledTimes(2);
+    extra = { ...times, status: "paid", paid_at: "z" }; await call("GET", "/billing/orders/" + oid, undefined, env); expect(watch).toHaveBeenCalledTimes(2);
+    extra = times; watch.mockRejectedValue(new Error("x"));
+    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon" }, env)).status).toBe(201);
+  });
+});

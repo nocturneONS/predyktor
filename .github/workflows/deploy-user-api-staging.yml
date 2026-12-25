@@ -65,6 +65,9 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          # Kolejność ma znaczenie: każdy następny Worker jest podłączony do poprzedniego.
+          npx wrangler deploy --config wrangler.billing-settler.staging.toml
+          npx wrangler deploy --config wrangler.billing-monitor.staging.toml
           npx wrangler deploy --config wrangler.user-api.staging.toml
       - name: Verify staging Worker health
         run: |

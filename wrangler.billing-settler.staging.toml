@@ -1,0 +1,15 @@
+# Rozliczanie wpłat. Bez publicznego adresu.
+# Sekret: BILLING_SETTLER_DATABASE_URL (login z rolą predyktor_billing_settler).
+name = "predyktor-billing-settler-staging"
+main = "workers/billing/settler.ts"
+compatibility_date = "2026-12-04"
+workers_dev = false
+preview_urls = false
+
+[vars]
+DEPLOYMENT_ENV = "staging"
+STAGING_NEON_EXPECTED_ENDPOINT_ID = "ep-small-scene-bhlepvzc"
+
+[observability]
+enabled = true
+head_sampling_rate = 1

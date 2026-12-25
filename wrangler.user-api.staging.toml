@@ -11,9 +11,14 @@ DEPLOYMENT_ENV = "staging"
 STAGING_DATABASE_ISOLATED = "true"
 STAGING_NEON_EXPECTED_BRANCH_ID = "br-green-river-bhcbm40k"
 STAGING_NEON_EXPECTED_ENDPOINT_ID = "ep-small-scene-bhlepvzc"
-# Płatności tylko na stagingu. Klucz publiczny z powszechnie znanego seeda testowego („test ... junk”): NIE wysyłać tu prawdziwych środków.
+# Płatności na sieciach testowych. Klucz publiczny z losowego seeda, którego nikt nie zapisał: wysłanych tu środków NIE da się odzyskać.
 BILLING_ENABLED = "true"
-BILLING_DEPOSIT_XPUB = "xpub6Ce9NcJvTk36xtLSrJLZqE7wtgA5deCeYs7rSQtreh4cj6ByPtrg9sD7V2FNFLPnf8heNP3FGkeV9qwfzvZNSd54JoNXVsXFYSYwHsnJxqP"
+BILLING_DEPOSIT_XPUB = "xpub6C4R9xWJ97v1dQpDvPDutADXtAkhVHKP2t6Lx2w3pRJzfT7wEGZrLan2CjS6fXDWtsJN49Xh5XSswJzKcFW6PbbqRhGy1AjDKE4ihCv5Ujk"
+
+[[services]]
+binding = "BILLING_MONITOR"
+service = "predyktor-billing-monitor-staging"
+entrypoint = "BillingWatchRpc"
 
 [observability]
 enabled = true
