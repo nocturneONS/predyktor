@@ -54,6 +54,23 @@ export function checkPublishable(p: { lead?: string | null; body_md?: string | n
   return missing;
 }
 
+/**
+ * Co zrobi „Opublikuj” (25.12.2026): data z pola, „now” = od razu. Bez daty szkic wychodzi teraz, a wpis zaplanowany lub opublikowany zachowuje swoją datę.
+ * `fresh`: wpis właśnie teraz pojawia się na stronie po raz pierwszy (wtedy idzie alert).
+ */
+export function publishPlan(row: { status?: unknown; publish_at?: unknown; published_at?: unknown }, publishAt: string | null, now = Date.now()): { status: PostStatus; at: number; first: number; fresh: boolean } | null {
+  const at = Number(row.publish_at) || 0, seen = Number(row.published_at) || 0, kept = !publishAt && (row.status === "published" || row.status === "scheduled") && at > 0;
+  const live = isLive(row, now);
+  const plan = kept ? { status: (at > now ? "scheduled" : "published") as PostStatus, at } : publishState(publishAt === "now" ? null : publishAt, now);
+  // Wpis, który już jest na stronie, nie dostaje nowej daty przez „teraz”.
+  if (!plan) return null;
+  if (live && plan.status === "published") plan.at = at;
+  const first = seen && seen <= now ? seen : plan.at;
+  return { ...plan, first, fresh: plan.status === "published" && !live && !(seen && seen <= now) };
+}
+/** Wpis jest teraz na stronie: opublikowany albo zaplanowany, którego czas minął. */
+export const isLive = (row: { status?: unknown; publish_at?: unknown }, now = Date.now()) => row.status === "published" || (row.status === "scheduled" && Number(row.publish_at) > 0 && Number(row.publish_at) <= now);
+
 /** Status po publikacji z datą: przyszła data = zaplanowany, teraz/przeszła = opublikowany. */
 export function publishState(publishAt: unknown, now = Date.now()): { status: PostStatus; at: number } | null {
   if (publishAt === null || publishAt === undefined || publishAt === "") return { status: "published", at: now };

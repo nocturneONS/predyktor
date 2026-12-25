@@ -2,7 +2,7 @@
 // Brak publicznego adresu: wszystko przez RPC (NewsRpc) z user-api i bota.
 // Kolejka: pending → published (admin, własne streszczenie) | rejected.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { cleanPost, checkPublishable, publishState, COVER_KEY, type PostInput } from "./posts";
+import { cleanPost, checkPublishable, publishPlan, COVER_KEY, type PostInput } from "./posts";
 import { classify, FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType, type Sport } from "./lib";
 
 export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket }
@@ -140,8 +140,11 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const taken = await this.env.DB.prepare("SELECT id FROM news_posts WHERE slug = ? AND id <> ?").bind(p.slug, id ?? "").first<Row>();
     if (taken) return { ok: false, error: "slug_taken" };
     if (id) {
-      const ex = await this.env.DB.prepare("SELECT id FROM news_posts WHERE id = ?").bind(id).first<Row>();
+      const ex = await this.env.DB.prepare("SELECT * FROM news_posts WHERE id = ?").bind(id).first<Row>();
       if (!ex) return { ok: false, error: "not_found" };
+      // Wpis na stronie albo zaplanowany musi zostać kompletny, a adres raz pokazanego wpisu się nie zmienia (linki i wyszukiwarki).
+      if (ex.status !== "draft") { const missing = checkPublishable({ ...p, cover_key: ex.cover_key }); if (missing.length) return { ok: false, error: "incomplete", missing }; }
+      if (ex.published_at && Number(ex.published_at) <= now) p.slug = String(ex.slug);
       await this.env.DB.prepare(`UPDATE news_posts SET slug=?, title=?, lead=?, body_md=?, seo_title=?, meta_description=?, tags=?, cover_alt=?, event_id=?, match_label=?, source_items=?, ai_model=COALESCE(?, ai_model), updated_at=? WHERE id=?`)
         .bind(p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, now, id).run();
     } else {
@@ -169,12 +172,12 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     if (!r) return { ok: false, error: "not_found" };
     const missing = checkPublishable(r);
     if (missing.length) return { ok: false, error: "incomplete", missing };
-    const st = publishState(publishAt);
+    const st = publishPlan(r, publishAt);
     if (!st) return { ok: false, error: "invalid_date" };
-    await this.env.DB.prepare("UPDATE news_posts SET status = ?, publish_at = ?, published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ?")
-      .bind(st.status, st.at, st.at, Date.now(), id).run();
+    await this.env.DB.prepare("UPDATE news_posts SET status = ?, publish_at = ?, published_at = ?, updated_at = ? WHERE id = ?")
+      .bind(st.status, st.at, st.first, Date.now(), id).run();
     const out = await this.getPost(id);
-    return { ...out, published_now: st.status === "published" && !r.published_at };
+    return { ...out, published_now: st.fresh };
   }
 
   async unpublishPost(id: string) {
@@ -202,8 +205,8 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
   /** Adresy wszystkich opublikowanych wpisów do mapy strony. */
   async slugs() {
     await this.posts();
-    const rows = (await this.env.DB.prepare(`SELECT slug, COALESCE(publish_at, published_at) AS at FROM news_posts WHERE ${VISIBLE} ORDER BY at DESC LIMIT 20000`).bind(Date.now()).all<Row>()).results ?? [];
-    return { ok: true, posts: rows.map((r) => ({ slug: r.slug, published_at: new Date(r.at).toISOString() })) };
+    const rows = (await this.env.DB.prepare(`SELECT slug, COALESCE(publish_at, published_at) AS at, updated_at FROM news_posts WHERE ${VISIBLE} ORDER BY at DESC LIMIT 20000`).bind(Date.now()).all<Row>()).results ?? [];
+    return { ok: true, posts: rows.map((r) => ({ slug: r.slug, published_at: new Date(r.at).toISOString(), updated_at: new Date(Math.max(Number(r.at), Number(r.updated_at))).toISOString() })) };
   }
 
   /** Pobiera kanały i dodaje nowe wpisy do kolejki. Wywoływane przez bota po każdej partii kursów i przez admina. */

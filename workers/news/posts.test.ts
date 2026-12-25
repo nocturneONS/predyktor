@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPublishable, cleanPost, publishState, slugify, COVER_KEY } from "./posts";
+import { checkPublishable, cleanPost, isLive, publishPlan, publishState, slugify, COVER_KEY } from "./posts";
 
 describe("wpisy blogowe", () => {
   it("slug po polsku bez znaków diakrytycznych", () => {
@@ -28,5 +28,21 @@ describe("wpisy blogowe", () => {
     expect(publishState("2027-06-01T12:00:00Z", now)).toBeNull();
     expect(COVER_KEY.test("news/covers/berrettini-1734800000000.webp")).toBe(true);
     expect(COVER_KEY.test("news/covers/../x.webp")).toBe(false);
+  });
+  it("edycja nie publikuje wpisu ani nie zmienia jego daty (25.12.2026)", () => {
+    const now = Date.parse("2026-12-25T20:00:00Z"), later = now + 5 * 3600e3, before = now - 48 * 3600e3;
+    // Zaplanowany bez podanej daty zostaje zaplanowany na tę samą godzinę.
+    expect(publishPlan({ status: "scheduled", publish_at: later, published_at: later }, null, now)).toEqual({ status: "scheduled", at: later, first: later, fresh: false });
+    // Opublikowany zachowuje datę, także po „teraz”; alert nie idzie drugi raz.
+    for (const when of [null, "now"]) expect(publishPlan({ status: "published", publish_at: before, published_at: before }, when, now)).toEqual({ status: "published", at: before, first: before, fresh: false });
+    // Zaplanowany, wypuszczony od razu: data teraz i alert.
+    expect(publishPlan({ status: "scheduled", publish_at: later, published_at: later }, "now", now)).toEqual({ status: "published", at: now, first: now, fresh: true });
+    // Szkic: teraz albo na termin.
+    expect(publishPlan({ status: "draft" }, null, now)).toEqual({ status: "published", at: now, first: now, fresh: true });
+    expect(publishPlan({ status: "draft" }, new Date(later).toISOString(), now)).toEqual({ status: "scheduled", at: later, first: later, fresh: false });
+    // Cofnięty i wydany ponownie: pierwsza data zostaje w bazie, alert nie idzie drugi raz.
+    expect(publishPlan({ status: "draft", published_at: before }, null, now)).toEqual({ status: "published", at: now, first: before, fresh: false });
+    expect(publishPlan({ status: "draft" }, "2027-12-01T00:00:00Z", now)).toBeNull();
+    expect(isLive({ status: "scheduled", publish_at: before }, now)).toBe(true); expect(isLive({ status: "scheduled", publish_at: later }, now)).toBe(false);
   });
 });
