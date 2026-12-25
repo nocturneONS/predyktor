@@ -30,12 +30,12 @@ export function parseEvents(html: string): UnibetEvent[] {
 export function parseMarkets(html: string): UnibetMarket[] {
   const text = (s: string) => s.replace(/<[^>]*>/g, "").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&(amp|quot|apos|nbsp|lt|gt);/g, (_, k: string) => ({ amp: "&", quot: '"', apos: "'", nbsp: " ", lt: "<", gt: ">" })[k]!).replace(/\s+/g, " ").trim();
   return html.replace(/<!--[\s\S]*?-->/g, "").split(/(?=<span[^>]*\bpsel-title-market__label\b)/).slice(1).flatMap((part): UnibetMarket[] => {
-    const title = text(/^<span[^>]*>([\s\S]*?)<\/span>/.exec(part)?.[1] ?? ""), at = title.lastIndexOf(" - "); if (at < 1) return [];
+    const title = text(/^<span[^>]*>([\s\S]*?)<\/span>/.exec(part)?.[1] ?? ""), at = title.lastIndexOf(" - "); if (at < 1) return title ? [{ name: title, period: "?", outcomes: [] }] : []; // widać w podglądzie, w kursach nie
     const outcomes = [...part.matchAll(/<button([^>]*\bpsel-outcome\b[^>]*)>([\s\S]*?)<\/button>/g)].flatMap(([, attrs, body]) => {
       const pick = (k: string) => new RegExp(`<span[^>]*\\bpsel-outcome__${k}\\b[^>]*>([\\s\\S]*?)</span>`).exec(body!)?.[1], label = text(pick("label") ?? "");
       return label ? [{ label, odds: /aria-disabled="true"|\sdisabled\b/.test(attrs!) ? null : text(pick("data") ?? "") || null }] : [];
     });
-    return outcomes.length ? [{ name: title.slice(0, at).trim(), period: title.slice(at + 3).trim(), outcomes }] : [];
+    return [{ name: title.slice(0, at).trim(), period: title.slice(at + 3).trim(), outcomes }];
   });
 }
 
