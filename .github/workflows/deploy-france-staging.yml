@@ -1,11 +1,11 @@
-name: Deploy Winamax FR preview (staging)
+name: Deploy France preview (staging)
 
-# Francja: podgląd kursów Winamax.fr (tylko odczyt, bez bazy).
+# Francja: podgląd kursów francuskich bukmacherów (tylko odczyt, bez bazy).
 on:
   workflow_dispatch:
     inputs:
       confirm_deploy:
-        description: "Confirm deployment of predyktor-winamax-fr-staging"
+        description: "Confirm deployment of predyktor-france-staging"
         required: true
         type: boolean
         default: false
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: predyktor-winamax-fr-staging
+  group: predyktor-france-staging
   cancel-in-progress: false
 
 jobs:
@@ -30,9 +30,9 @@ jobs:
       - name: Typecheck and test
         run: |
           npx tsc --noEmit
-          npx vitest run workers/winamax-fr
+          npx vitest run workers/france
       - name: Validate Worker bundle
-        run: npx wrangler deploy --dry-run --config wrangler.winamax-fr.staging.toml
+        run: npx wrangler deploy --dry-run --config wrangler.france.staging.toml
 
   deploy:
     if: github.event_name == 'workflow_dispatch' && inputs.confirm_deploy == true
@@ -45,8 +45,8 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Deploy Winamax FR preview Worker
+      - name: Deploy France preview Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
-        run: npx wrangler deploy --config wrangler.winamax-fr.staging.toml
+        run: npx wrangler deploy --config wrangler.france.staging.toml
