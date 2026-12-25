@@ -241,7 +241,7 @@ CREATE OR REPLACE FUNCTION billing.settle_order(p_order uuid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $$
 DECLARE o billing.orders%ROWTYPE; v_user uuid; v_ok numeric; v_all numeric; v_last timestamptz; v_wrong boolean; v_status text; v_reason text;
-  v_lifetime boolean; v_until timestamptz; v_end timestamptz; v_grant bigint;
+  v_lifetime boolean; v_until timestamptz; v_end timestamptz; v_grant bigint; v_over numeric;
 BEGIN
   -- Kolejność blokad: konto, potem zamówienie. Dwa zamówienia jednej osoby rozliczają się po kolei i nie nadpisują końca Premium.
   SELECT auth_user_id INTO v_user FROM billing.orders WHERE id = p_order;
@@ -249,6 +249,8 @@ BEGIN
   PERFORM 1 FROM app_private.user_profiles WHERE auth_user_id = v_user FOR UPDATE;
   IF NOT FOUND THEN v_reason := 'account_deleted'; END IF;
   SELECT * INTO o FROM billing.orders WHERE id = p_order FOR UPDATE;
+  -- Nadpłatę sprawdza człowiek dopiero od 1 USD (decyzja właściciela 25.12, 13:23); mniejszą widać w kwocie zamówienia.
+  SELECT o.amount_units + 10::numeric ^ a.decimals INTO v_over FROM billing.assets a WHERE a.id = o.asset_id;
 
   SELECT COALESCE(sum(amount_units) FILTER (WHERE status = 'confirmed' AND kind = 'match'), 0),
          COALESCE(sum(amount_units) FILTER (WHERE status <> 'reorged' AND kind = 'match'), 0),
@@ -258,7 +260,7 @@ BEGIN
 
   IF o.status = 'paid' THEN
     -- Premium nie cofa się samo: sprawdza człowiek.
-    v_reason := CASE WHEN v_ok < o.min_units THEN 'reorg_after_paid' WHEN v_wrong THEN 'wrong_asset' WHEN v_ok > o.amount_units THEN 'overpaid' END;
+    v_reason := CASE WHEN v_ok < o.min_units THEN 'reorg_after_paid' WHEN v_wrong THEN 'wrong_asset' WHEN v_ok >= v_over THEN 'overpaid' END;
     IF v_ok <> o.received_units OR v_reason IS DISTINCT FROM o.review_reason THEN
       UPDATE billing.orders SET received_units = v_ok, review_reason = v_reason WHERE id = o.id;
       INSERT INTO billing.events (order_id, type, data) VALUES (o.id, 'paid_order_changed', jsonb_build_object('received_units', v_ok::text, 'review', v_reason));
@@ -278,7 +280,7 @@ BEGIN
         VALUES (v_user, 'granted', v_grant, jsonb_build_object('ends_at', v_end, 'order_id', o.id), 'crypto order');
       PERFORM 1 FROM app_private.recompute_entitlement(v_user);
       UPDATE billing.orders SET status = 'paid', paid_at = now(), grant_id = v_grant, received_units = v_ok, late = (v_last > o.expires_at),
-        review_reason = CASE WHEN v_wrong THEN 'wrong_asset' WHEN v_ok > o.amount_units THEN 'overpaid' END WHERE id = o.id;
+        review_reason = CASE WHEN v_wrong THEN 'wrong_asset' WHEN v_ok >= v_over THEN 'overpaid' END WHERE id = o.id;
       INSERT INTO billing.events (order_id, type, data) VALUES (o.id, 'paid', jsonb_build_object('grant_id', v_grant, 'ends_at', v_end, 'received_units', v_ok::text, 'late', v_last > o.expires_at));
       -- Nagroda za polecenie jest dodatkiem: jej błąd nie może zatrzymać opłaconego Premium.
       IF to_regprocedure('app_private.referral_reward(uuid,text,integer)') IS NOT NULL THEN

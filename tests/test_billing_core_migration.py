@@ -140,7 +140,7 @@ try:
         assert row(o)[:2] == ("paid", "reorg_after_paid") and days(v) == ("premium", 30)
 
         # tolerancja 1%, nadpłata, kilka transferów w jednej transakcji
-        for units, want in ((19_790_100, ("paid", None)), (19_790_099, ("partially_paid", None)), (25_000_000, ("paid", "overpaid"))):
+        for units, want in ((19_790_100, ("paid", None)), (19_790_099, ("partially_paid", None)), (20_000_000, ("paid", None)), (20_989_999, ("paid", None)), (20_990_000, ("paid", "overpaid")), (25_000_000, ("paid", "overpaid"))):
             o = order(user()); pay(o, units); assert row(o)[:2] == want, (units, row(o))
         o = order(user()); tx, _ = pay(o, 10_000_000); assert pay(o, 9_990_000, tx=tx, log=1)[1] == "paid"
 
@@ -195,7 +195,7 @@ try:
         fails(c, "UPDATE billing.consents SET accepted_at=now()", (), "append-only"); fails(c, "DELETE FROM billing.consents", (), "append-only")
         fails(c, "UPDATE billing.statements SET body=body||'x'", (), "frozen"); fails(c, "DELETE FROM billing.statements", (), "append-only")
         assert one("SELECT count(*) FROM billing.statements WHERE kind='immediate_delivery' AND active AND body ~ '14'")[0] == 8
-        assert one("SELECT count(*), count(DISTINCT body), bool_and(body ~ '§8' AND body ~ 'USDT') FROM billing.statements WHERE kind='terms' AND active") == (8, 8, True)
+        assert one("SELECT count(*), count(DISTINCT body), bool_and(body ~ '§8' AND body ~ 'USDT' AND body ~ 'support@owltips.app' AND body !~ '\\[') FROM billing.statements WHERE kind='terms' AND active") == (8, 8, True)
 
         # ręczne sprawdzanie
         adm = user(); c.execute("UPDATE app_private.user_profiles SET role='admin' WHERE auth_user_id=%s", (adm,))
@@ -254,7 +254,7 @@ try:
         # kopia księgi: obejmuje każdą tabelę i odtwarza się co do wiersza w pustej bazie
         assert {r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname='billing'")} == set(ORDER) | {"backups"}
         ledger = one("SELECT billing.export_ledger()")[0]
-        assert "@" not in ledger
+        assert "@" not in ledger.replace("support@owltips.app", "")  # jedyny adres to kontakt z regulaminu
         fails(c, "SELECT billing.record_backup('k','zle',1)"); c.execute("SELECT billing.record_backup('k',%s,1)", ("a" * 64,)); fails(c, "SELECT billing.record_backup('k',%s,1)", ("a" * 64,), "backups_object_key_key")
         try: restore(c, ledger.encode()); raise AssertionError("odtworzono do pełnej bazy")
         except SystemExit as e: assert "są już zamówienia" in str(e)
