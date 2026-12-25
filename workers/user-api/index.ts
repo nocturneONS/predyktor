@@ -31,6 +31,8 @@ import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
 import { runLate } from "./late-runner";
+import { countryOf, HOME_COUNTRY as HOME, type Country } from "../shared/bookmakers";
+import { readTennisDrops, refreshTennisDrops } from "../shared/tennis-country";
 import { readLate } from "../shared/late-odds";
 import { refreshDropNews } from "../shared/drop-news";
 import { localizeNews, localizePost, localizeTips, postTranslation, refreshTranslations, touchesTranslations, type TranslateBinding } from "./translations";
@@ -315,6 +317,17 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     await notifySite(this.env, { type: "odds" });
     await translateNew(this.env);
     return { ...result, differences };
+  }
+  /** Porównania dla bukmacherów innego kraju: po jego części partii. Typy, reguły i powiadomienia zostają polskie. */
+  async country(code: string) {
+    const country = countryOf(code), b = this.env.PUBLIC_SNAPSHOTS, out: Record<string, unknown> = {};
+    if (country === HOME || !this.env.NEON_ADMIN_DATABASE_URL || !b) return { ok: false, error: "not_configured" };
+    const sql = neon(this.env.NEON_ADMIN_DATABASE_URL) as any, now = new Date();
+    const jobs: Record<string, () => Promise<unknown>> = { edge: () => refreshDifferences(sql, b, now, country), football_drops: () => refreshFootballDrops(sql, b, now, country), us_drops: () => refreshUsDrops(sql, b, now, country), tennis_drops: () => refreshTennisDrops(sql, b, country, now), late: () => runLate(sql, b, now, country) };
+    for (const [name, job] of Object.entries(jobs)) try { out[name] = await job(); } catch (e) { out[name] = { error: (e instanceof Error ? e.message : String(e)).slice(0, 300) }; }
+    console.log(JSON.stringify({ event: "country_comparisons", country, ...out }));
+    await notifySite(this.env, { type: "odds" });
+    return { ok: true, country, ...out };
   }
 }
 
@@ -741,15 +754,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Dropping Odds data is unavailable");
         }
-        const snapshot = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS);
+        // Kraj bukmacherów (25.12.2026): osobne porównania, Polska domyślnie.
+        const country: Country = countryOf(url.searchParams.get("country"));
+        const snapshot = country === HOME ? await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS) : { ok: true as const, ...await readTennisDrops(env.PUBLIC_SNAPSHOTS, country) };
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Dropping Odds data is unavailable");
-        const football = await readFootballDrops(env.PUBLIC_SNAPSHOTS).catch(() => []), us = await readUsDrops(env.PUBLIC_SNAPSHOTS).catch(() => []);
+        const football = await readFootballDrops(env.PUBLIC_SNAPSHOTS, undefined, country).catch(() => []), us = await readUsDrops(env.PUBLIC_SNAPSHOTS, undefined, country).catch(() => []);
         const top = (e: { drops: Array<Record<string, any>> }) => Number(e.drops[0]?.best_drop?.drop_pct ?? 0);
         const all = [...snapshot.events.map((e) => ({ ...e, sport: "tennis" })), ...football, ...us].sort((a, b) => top(b) - top(a));
         const limit = entitlement.dailyLimits.dropping_odds;
         const preview = guest ? guestEvents(all as Record<string, any>[], "drops", (d) => Number(d.best_drop?.drop_pct ?? 0)) : null;
         const events = await withTournaments(sql, preview ? preview.events : limitDroppingOdds(all as Record<string, any>[], limit));
-        const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
+        const response = json(request, env, { country, generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
           ...(preview ? { locked: preview.locked } : {}), total_count: all.length, count: events.length, events });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
@@ -839,16 +854,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Value data is unavailable");
         }
-        const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
+        const country: Country = countryOf(url.searchParams.get("country")), differences = await readDifferences(env.PUBLIC_SNAPSHOTS, undefined, country);
+        const snapshot = country === HOME ? await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS) : { ok: true as const, generated_at: differences.generated_at, events: [] };
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
-        const differences = await readDifferences(env.PUBLIC_SNAPSHOTS);
-        const limit = entitlement.dailyLimits.value, late = await readLate(env.PUBLIC_SNAPSHOTS), lateGuest = guest ? guestItems(late.items) : null;
+        const limit = entitlement.dailyLimits.value, late = await readLate(env.PUBLIC_SNAPSHOTS, undefined, country), lateGuest = guest ? guestItems(late.items) : null;
         const bets = await withTournaments(sql, lateGuest ? lateGuest.items : limitMarketValue(late.items as Record<string, any>[], limit));
         // Domyślny filtr strony to „tylko spóźniony bukmacher”, dlatego te sygnały idą pierwsze.
         const preview = guest ? { market: guestEvents(snapshot.events as unknown as Record<string, any>[], "signals", (v) => Number(v.ev_pct ?? 0) + (v.signal_type === "stale_bookmaker" ? 1000 : 0)), model: guestItems(differences.items) } : null;
         const events = await withTournaments(sql, preview ? preview.market.events : limitMarketValue(snapshot.events as unknown as Record<string, any>[], limit));
         const items = await withTournaments(sql, preview ? preview.model.items : limitMarketValue(differences.items as Record<string, any>[], limit));
-        const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
+        const response = json(request, env, { country, generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
           market: { ...(preview ? { locked: preview.market.locked } : {}), total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
           differences: { ...differences, ...(preview ? { locked: preview.model.locked } : {}), total_count: differences.items.length, items },
           // Value Bets (24.12.2026): spóźnieni bukmacherzy; differences to sekcja Market Edge.
@@ -3027,7 +3042,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
       if (url.pathname === "/me" && request.method === "GET") {
         const settings = await sql`
-          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes
+          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes, country
           FROM app_private.user_settings
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
@@ -3145,15 +3160,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (url.pathname === "/settings" && request.method === "PATCH") {
         // 22.12.2026: preferencje interfejsu (format kursów, motyw, strefa czasowa) zapisywane na koncie.
         const body = await readJson(request);
-        if (!body || Object.keys(body).some((key) => !["locale", "timezone", "email_notifications", "odds_format", "theme", "show_votes"].includes(key))) {
+        if (!body || Object.keys(body).some((key) => !["locale", "timezone", "email_notifications", "odds_format", "theme", "show_votes", "country"].includes(key))) {
           return errorResponse(request, env, 400, "invalid_body", "Invalid settings data");
         }
         const existing = await sql`
-          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes
+          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes, country
           FROM app_private.user_settings
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
         `;
+        const country = body.country === undefined ? (existing[0]?.country ?? null) : body.country;
         const showVotes = body.show_votes === undefined ? (existing[0]?.show_votes ?? true) : body.show_votes;
         const locale = body.locale === undefined ? existing[0]?.locale : body.locale;
         const timezone = body.timezone === undefined ? existing[0]?.timezone : body.timezone;
@@ -3161,16 +3177,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const oddsFormat = body.odds_format === undefined ? (existing[0]?.odds_format ?? "dec") : body.odds_format;
         const theme = body.theme === undefined ? (existing[0]?.theme ?? null) : body.theme;
         if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean" || typeof showVotes !== "boolean"
-          || !["dec", "frac", "american"].includes(String(oddsFormat)) || !(theme === null || theme === "light" || theme === "dark")
+          || !["dec", "frac", "american"].includes(String(oddsFormat)) || !(theme === null || theme === "light" || theme === "dark") || !(country === null || country === "pl" || country === "fr")
           || (body.timezone !== undefined && !validTimeZone(timezone))) {
           return errorResponse(request, env, 400, "invalid_settings", "Invalid settings data");
         }
         const rows = await sql`
           UPDATE app_private.user_settings
           SET locale = ${locale}, timezone = ${timezone},
-              email_notifications = ${notifications}, odds_format = ${oddsFormat}, theme = ${theme}, show_votes = ${showVotes}, updated_at = now()
+              email_notifications = ${notifications}, odds_format = ${oddsFormat}, theme = ${theme}, show_votes = ${showVotes}, country = ${country}, updated_at = now()
           WHERE auth_user_id = ${user.id}::uuid
-          RETURNING locale, timezone, email_notifications, odds_format, theme, show_votes
+          RETURNING locale, timezone, email_notifications, odds_format, theme, show_votes, country
         `;
         return json(request, env, { settings: rows[0] });
       }
