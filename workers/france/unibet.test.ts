@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import markets from "./__fixtures__/unibet-nhl.json";
-import { readPrices } from "../shared/football";
+import { leagueCode, readPrices } from "../shared/football";
 import { nbaMatch, teamCode } from "../shared/nba";
 import { readNhl } from "../shared/nhl";
 import { readNba } from "../shared/nba";
@@ -66,5 +66,14 @@ describe("Unibet.fr: publiczna strona", () => {
       m("1 N 2", "1er Quart-temps", ["NY Knicks", "2,25"], ["N", "14"], ["SA Spurs", "1,55"]), m("Face à Face Handicap Points", "1er QT", ["NY Knicks [+1,5]", "1,72"], ["SA Spurs [-1,5]", "1,72"]), m("Plus / Moins Points", "1er QT", ["Plus 55.5", "1,80"], ["Moins 55.5", "1,65"])], "nba"), teams);
     expect(view(nba.prices)).toEqual({ home: 2.65, away: 1.47, "over|213.5": 1.75, "under|213.5": 1.7, q1_home: 2.25, q1_away: 1.55, "q1_hcp_home|1.5": 1.72, "q1_hcp_away|-1.5": 1.72, "q1_over|55.5": 1.8, "q1_under|55.5": 1.65 });
     expect(view(readNhl(toRawMarkets([m("Plus / Moins Buts", "Temps réglementaire", ["Plus 5.5", "1,60"], ["Moins 5.5", "1,80"]), m("Plus / Moins But(s) - Equipe", "Temps réglementaire", ["Plus 5,5", "9"], ["Moins 5,5", "1,02"])], "nhl"), { home_code: "FLA", away_code: "TBL" }).prices)).toEqual({ "over60|5.5": 1.6, "under60|5.5": 1.8 });
+  });
+  it("nazwy lig Unibet i suma NBA tylko z wyrównaną linią", () => {
+    const ev = (land: string, slug: string, name: string) => event(`/paris-football/${land}/${slug}/1/a-vs-b`, "A", "B", "2026-12-27T16:00:00", name);
+    const got = parseEvents(html([ev("belgique", "d1-belgique", "D1 Belgique"), ev("ecosse", "d1-ecosse", "D1 Ecosse"), ev("allemagne", "bundesliga-1", "Bundesliga 1"), ev("france", "ligue-1-mcdonalds", "Ligue 1 McDonalds"), ev("france", "ligue-2-bkt", "Ligue 2 BKT"), ev("maroc", "d1-maroc", "D1 Maroc")]));
+    expect(got.map((e) => leagueCode(e.country, e.tournament))).toEqual(["B1", "SC0", "D1", "F1", null, null]);
+    const total = (...o: Array<[string, string]>) => toRawMarkets([{ name: "Plus / Moins Points", period: "Match", outcomes: o.map(([label, odds]) => ({ label, odds })) }], "nba");
+    expect(total(["Plus 215.5", "1,20"], ["Moins 215.5", "3,00"], ["Plus 217.5", "1,28"], ["Moins 217.5", "2,60"])[0]!.name).toMatch(/^fr:/);
+    expect(total(["Plus 212.5", "1,70"], ["Moins 212.5", "1,80"], ["Plus 208.5", "1,48"], ["Moins 208.5", "2,15"])[0]!.outcomes).toHaveLength(2);
+    expect(betclicMarkets([raw("Nombre total de buts (t. rég)", ["+ de 2,5", 1.76], ["- de 2,5", 1.83]), raw("Total de buts (t. rég) - Leeds", ["+ de 2,5", 5]), raw("1ère mi-temps (seule) - Nombre total de buts", ["+ de 2,5", 5])]).map((m) => m.name)).toEqual(["Liczba goli", "fr: Total de buts (t. rég) - Leeds", "fr: 1ère mi-temps (seule) - Nombre total de buts"]);
   });
 });

@@ -5,7 +5,7 @@ import { norm, type RawMarket } from "../shared/football";
 import { base } from "./http";
 
 const NAMES: Array<[RegExp, string]> = [
-  [/^resultat du match( tps reg)?$/, "Wynik meczu"], [/^nombre total de buts( tps reg)?$/, "Liczba goli"], [/^(les 2 equipes marquent|but pour les 2 equipes)( tps reg)?$/, "Obie drużyny strzelą"],
+  [/^resultat du match( t(ps)? reg)?$/, "Wynik meczu"], [/^nombre total de buts( t(ps)? reg)?$/, "Liczba goli"], [/^(les 2 equipes marquent|but pour les 2 equipes)( t(ps)? reg)?$/, "Obie drużyny strzelą"],
   [/^vainqueur du match$/, "Zwycięzca meczu"], [/^nombre total de buts prolongations et penaltys inclus$/, "Liczba goli (z dogrywką)"],
   [/^ecart de points entre les equipes$/, "Handicap"], [/^nombre total de points$/, "Liczba punktów"], [/^1er qt nombre total de points$/, "1. kwarta liczba punktów"], [/^vainqueur du match nombre total de points$/, "Zwycięzca i liczba punktów"],
 ];
