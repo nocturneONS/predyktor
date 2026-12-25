@@ -18,6 +18,12 @@ FOOTBALL_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
 binding = "PUBLIC_SNAPSHOTS"
 bucket_name = "predyktor-public-snapshots"
 
+# Statystyki strony: własne, bez cookies (workers/user-api/site-stats.ts).
+[[d1_databases]]
+binding = "SITE_STATS"
+database_name = "predyktor-site-stats"
+database_id = "3533876e-e459-4290-a2ad-f3df9310e3a8"
+
 [[services]]
 binding = "PUBLIC_API"
 service = "predyktor-public-api"

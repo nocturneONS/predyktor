@@ -6,7 +6,7 @@ import { CHANNELS, MAX_MESSAGES, badgeFor, canModerate, parseBanHours, canJoin, 
 interface AuthRpc {
   profile(token: string): Promise<{ ok: boolean; id?: string; nickname?: string | null; role?: string; vip?: boolean; mod?: boolean; avatar?: string | null; banned_until?: string | null; error?: string }>;
   removeAvatar(input: { targetId: string; adminId: string }): Promise<{ ok: boolean; error?: string }>;
-  setModerator(input: { targetId: string; adminId: string; on: boolean }): Promise<{ ok: boolean; mod?: boolean; badge?: ChatMessage["badge"]; error?: string }>;
+  setModerator(input: { targetId: string; adminId: string; on: boolean }): Promise<{ ok: boolean; mod?: boolean; vip?: boolean; badge?: ChatMessage["badge"]; error?: string }>;
   ban(input: { targetId: string; adminId: string; hours: number; channel?: string; text?: string }): Promise<{ ok: boolean; banned_until?: string; error?: string }>;
 }
 interface Env {
@@ -52,8 +52,8 @@ export class ChatRoom extends DurableObject<Env> {
       return Response.json({ removed: this.purge(String(uid)) });
     }
     if (url.pathname === "/internal/role" && request.method === "POST") {
-      const { uid, mod, badge, nick } = await request.json() as { uid: string; mod: boolean; badge: ChatMessage["badge"]; nick: string };
-      this.applyRole(uid, mod, badge, nick);
+      const { uid, mod, badge, nick, vip } = await request.json() as { uid: string; mod: boolean; badge: ChatMessage["badge"]; nick: string; vip?: boolean };
+      this.applyRole(uid, mod, badge, nick, vip);
       return new Response("ok");
     }
     if (url.pathname === "/internal/avatar" && request.method === "POST") {
@@ -108,13 +108,13 @@ export class ChatRoom extends DurableObject<Env> {
     }
   }
   /** Rola Moderator zmieniona: od razu na otwartych połączeniach tej osoby i na plakietkach jej wiadomości. */
-  private applyRole(uid: string, mod: boolean, badge: ChatMessage["badge"], nick: string) {
+  private applyRole(uid: string, mod: boolean, badge: ChatMessage["badge"], nick: string, vip?: boolean) {
     this.ctx.storage.sql.exec("UPDATE messages SET badge = ? WHERE uid = ? AND (badge IS NULL OR badge != 'admin')", badge, uid);
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as Attachment | null;
       if (a?.user?.uid !== uid) continue;
-      const user = { ...a.user, mod };
-      if (!canJoin(user, a.channel)) { send(ws, { type: "error", error: "mod_only" }); ws.close(4003, "mod_only"); continue; }
+      const user = { ...a.user, mod, ...(vip === undefined ? {} : { vip }) };
+      if (!canJoin(user, a.channel)) { const e = a.channel === "mod" ? "mod_only" : "vip_only"; send(ws, { type: "error", error: e }); ws.close(4003, e); continue; }
       ws.serializeAttachment({ ...a, user } satisfies Attachment);
       send(ws, { type: "role", mod });
     }
@@ -185,8 +185,8 @@ export class ChatRoom extends DurableObject<Env> {
       if (!row) { send(ws, { type: "error", error: "message_gone" }); return; }
       const res = await this.env.AUTH.setModerator({ targetId: String(row.uid), adminId: user.uid, on });
       if (!res.ok) { send(ws, { type: "error", error: res.error || "mod_failed" }); return; }
-      const payload = { uid: String(row.uid), mod: on, badge: res.badge ?? null, nick: String(row.nick) };
-      this.applyRole(payload.uid, payload.mod, payload.badge, payload.nick);
+      const payload = { uid: String(row.uid), mod: on, badge: res.badge ?? null, nick: String(row.nick), vip: res.vip };
+      this.applyRole(payload.uid, payload.mod, payload.badge, payload.nick, payload.vip);
       for (const other of CHANNELS.filter((c) => c !== att.channel)) {
         try {
           await this.env.ROOMS.get(this.env.ROOMS.idFromName(other)).fetch("https://chat.internal/internal/role", { method: "POST", body: JSON.stringify(payload) });
@@ -272,6 +272,12 @@ export class ChatAdminRpc extends WorkerEntrypoint<Env> {
   async notify(event: FeedEvent): Promise<{ ok: boolean; sent?: number }> {
     if (!event || !["vote", "tips", "odds", "drops"].includes(event.type)) return { ok: false };
     return { ok: true, sent: await this.env.FEED.get(this.env.FEED.idFromName("site")).publish(event) };
+  }
+  /** Zmiana roli w Panelu admina → Użytkownicy: otwarte okna czatu dostają ją od razu. */
+  async setRole(input: { uid: string; mod: boolean; vip: boolean; badge: ChatMessage["badge"]; nick: string }): Promise<{ ok: boolean }> {
+    if (!/^[0-9a-f-]{36}$/i.test(String(input?.uid))) return { ok: false };
+    for (const channel of CHANNELS) await this.env.ROOMS.get(this.env.ROOMS.idFromName(channel)).fetch("https://chat.internal/internal/role", { method: "POST", body: JSON.stringify(input) });
+    return { ok: true };
   }
   async setAvatar(uid: string, avatar: string | null): Promise<{ ok: boolean }> {
     if (typeof uid !== "string" || !/^[0-9a-f-]{36}$/i.test(uid) || (avatar !== null && !/^[0-9a-f]{32}\.(?:webp|jpg)$/.test(String(avatar)))) return { ok: false };
