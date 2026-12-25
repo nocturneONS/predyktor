@@ -6,9 +6,9 @@ import type { NbaAdapter } from "../shared/nba-routes";
 import { base, polite } from "./http";
 import { parseEvents, parseMarkets, toRawMarkets } from "./unibet-page";
 
-const get = polite("unibet_fr"), SITE = "https://www.unibet.fr";
+const get = polite("unibet_fr", 1000), SITE = "https://www.unibet.fr";
 /** Strona sportu pokazuje tylko 50 najbliższych meczów, dlatego pytamy o ligi. */
-const FOOTBALL = ["/sport/football", ...["angleterre/premier-league", "angleterre/championship", "ecosse/d1-ecosse", "belgique/d1-belgique", "pays-bas/d1-pays-bas", "portugal/d1-portugal", "turquie/d1-turquie", "grece/d1-grece", "allemagne/bundesliga-1", "espagne/laliga", "france/ligue-1-mcdonalds", "italie/serie-a"].map((x) => "/paris-football/" + x)], US: Record<League, string> = { nba: "/paris-basketball/usa/nba", nhl: "/paris-hockey-sur-glace/etats-unis/nhl" };
+const FOOTBALL = ["angleterre/premier-league", "angleterre/championship", "ecosse/d1-ecosse", "belgique/d1-belgique", "pays-bas/d1-pays-bas", "portugal/d1-portugal", "turquie/d1-turquie", "grece/d1-grece", "allemagne/bundesliga-1", "espagne/laliga", "france/ligue-1-mcdonalds", "italie/serie-a"].map((x) => "/paris-football/" + x), US: Record<League, string> = { nba: "/paris-basketball/usa/nba", nhl: "/paris-hockey-sur-glace/etats-unis/nhl" };
 const paths = new Map<string, string>(); // numer meczu → adres; zapis kursów dostaje sam numer
 async function discover(pages: string[]) {
   const matches = new Map<string, RawMatch>();

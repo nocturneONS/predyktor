@@ -16,7 +16,7 @@ function book(name: string, env: Env): Book | null {
   if (name === "unibet") return { football: unibetFootball, us: unibetUs };
   if (name === "betclic" && env.EGRESS) {
     const e: BetclicEnv = { EGRESS: env.EGRESS, BETCLIC_LOCALE: "fr", BETCLIC_COUNTRY: "FR", BETCLIC_APP_VERSION: env.BETCLIC_APP_VERSION };
-    return { football: betclicFootball((o) => footballPage(e, o), FOOTBALL_PAGE, (id, code) => footballDetail(e, id, code), betclicFr), us: (l) => betclicNba((o) => leaguePage(e, o, l), FOOTBALL_PAGE, (id, code) => footballDetail(e, id, code, true), l, betclicFr) };
+    return { football: betclicFootball((o) => footballPage(e, o), FOOTBALL_PAGE, (id, code) => footballDetail(e, id, code, true), betclicFr), us: (l) => betclicNba((o) => leaguePage(e, o, l), FOOTBALL_PAGE, (id, code) => footballDetail(e, id, code, true), l, betclicFr) };
   }
   return null;
 }
