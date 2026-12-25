@@ -66,7 +66,12 @@ export function bwin(accessId: string | undefined) {
     }
     const list = [...all.values()]; cache.set(kind, { at: Date.now(), list }); return list;
   };
-  const discover = async (kind: Kind) => { const matches = bwinMatches(await load(kind)); return { matches, seen: [...new Set(matches.map((m) => m.country + ": " + m.tournament))] }; };
+  const discover = async (kind: Kind) => {
+    const list = await load(kind), matches = bwinMatches(list);
+    // Gdy nic nie pasuje, podgląd pokazuje, jak wygląda oferta: rozgrywki, etap i rodzaje uczestników.
+    const seen = matches.length ? matches.map((m) => m.country + ": " + m.tournament) : [`pobrano ${list.length}`, ...list.slice(0, 30).map((f) => [f.region?.name?.value, f.competition?.name?.value, f.stage, f.participants?.map((p) => p.properties?.type ?? "-").slice(0, 4).join("/")].join(" | "))];
+    return { matches, seen: [...new Set(seen)] };
+  };
   const markets = async (kind: Kind, ids: string[]) => { const list = await load(kind); return new Map(ids.map((id) => { const f = list.find((x) => x.id === id); return [id, f ? bwinMarkets(f, kind) : new Error("not_in_offer")] as const; })); };
   return {
     football: { ...base("bwin_fr"), discover: () => discover("football"), markets: (l) => markets("football", l.map((m) => m.id)) } satisfies FootballAdapter as FootballAdapter,
