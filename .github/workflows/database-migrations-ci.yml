@@ -25,7 +25,7 @@ on:
       - "tests/test_auto_settle_tips_migration.py"
       - "tests/test_owltips_phase1_migration.py"
       - "tests/test_billing_core_migration.py"
-      - "migrations/20261225_billing_core*.sql"
+      - "migrations/20261225_billing_*.sql"
       - ".github/workflows/database-migrations-ci.yml"
   push:
     branches: [architecture-v2]
@@ -52,7 +52,7 @@ on:
       - "tests/test_auto_settle_tips_migration.py"
       - "tests/test_owltips_phase1_migration.py"
       - "tests/test_billing_core_migration.py"
-      - "migrations/20261225_billing_core*.sql"
+      - "migrations/20261225_billing_*.sql"
       - ".github/workflows/database-migrations-ci.yml"
 
 permissions:

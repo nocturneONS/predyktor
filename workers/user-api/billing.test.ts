@@ -11,6 +11,7 @@ const SEED = Uint8Array.from("9dfc3c64c2f8bede1533b6a79f8570e5943e0b8fd1cf77107a
 const account = HDKey.fromMasterSeed(SEED).derive("m/44'/60'/0'");
 const XPUB = account.publicExtendedKey;
 const FIRST = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", SECOND = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const OK = { consent: true, consent_version: "2026-12-25", terms_version: "2026-12-25", lang: "pl" };
 const uid = "00000000-0000-4000-8000-000000000001", oid = "00000000-0000-4000-8000-0000000000aa";
 const origin = "https://nocturneons.github.io";
 const row = (over = {}) => ({ id: oid, plan: "month", asset: "usdc-polygon", symbol: "USDC", network: "polygon", chain_id: "137",
@@ -58,19 +59,19 @@ describe("zamówienia", () => {
   });
   it("bez włącznika tras nie ma, bez klucza 503, bez logowania 401", async () => {
     expect((await call("GET", "/billing/options", undefined, { BILLING_ENABLED: undefined })).status).toBe(404);
-    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon" }, { BILLING_DEPOSIT_XPUB: undefined })).status).toBe(503);
+    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", ...OK }, { BILLING_DEPOSIT_XPUB: undefined })).status).toBe(503);
     expect((await call("GET", "/billing/orders", undefined, {}, false)).status).toBe(401);
   });
   it("tworzy zamówienie z adresem z klucza; ceny z żądania nie bierze", async () => {
-    const r = await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", amount: 1, price_cents: 1 });
+    const r = await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", amount: 1, price_cents: 1, ...OK });
     expect(r.status).toBe(201);
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect((await r.json() as any).order).toMatchObject({ address: SECOND, amount: "19.99", missing: "19.99", network: "polygon", status: "pending" });
-    expect(mocks.queries.find((q) => q.text.includes("create_order"))!.values).toEqual([uid, "month", "usdc-polygon", "1", SECOND]);
+    expect(mocks.queries.find((q) => q.text.includes("create_order"))!.values).toEqual([uid, "month", "usdc-polygon", "1", SECOND, "2026-12-25", "2026-12-25", "pl"]);
   });
   it("powtórne kliknięcie zwraca to samo zamówienie", async () => {
     const base = responder; responder = (t) => t.includes("prepare_order") ? [{ existing_order: oid, address_index: null }] : base(t);
-    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon" })).status).toBe(200);
+    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", ...OK })).status).toBe(200);
     expect(mocks.queries.some((q) => q.text.includes("create_order"))).toBe(false);
   });
   it("nie pokazuje adresu podmienionego w bazie", async () => {
@@ -80,9 +81,9 @@ describe("zamówienia", () => {
     expect((await r.text()).toLowerCase()).not.toContain(FIRST.toLowerCase());
   });
   it("odmowy bazy mają właściwy kod, złe dane 400, cudze zamówienie 404", async () => {
-    for (const [code, status] of [["already_lifetime", 409], ["too_many_orders", 429], ["asset_unavailable", 400]] as const) {
+    for (const [code, status] of [["already_lifetime", 409], ["too_many_orders", 429], ["asset_unavailable", 400], ["statement_outdated", 409]] as const) {
       responder = (t) => { if (t.includes("prepare_order")) throw new Error(code); return []; };
-      const r = await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon" });
+      const r = await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", ...OK });
       expect([r.status, (await r.text()).includes(code)]).toEqual([status, true]);
     }
     for (const body of [{}, { plan: "month" }, { plan: "x' OR 1=1", asset: "usdc-polygon" }, { plan: 5, asset: 5 }]) expect((await call("POST", "/billing/orders", body)).status).toBe(400);
@@ -97,11 +98,44 @@ describe("wiadomość do monitora wpłat", () => {
     const base = responder; let extra: Record<string, unknown> = times;
     responder = (t) => t.includes("user_orders") ? [row(extra)] : base(t);
     const env = { BILLING_MONITOR: { watch } };
-    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon" }, env)).status).toBe(201);
+    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", ...OK }, env)).status).toBe(201);
     expect(watch).toHaveBeenCalledWith({ id: oid, address: SECOND.toLowerCase(), chain_id: 137, created_at: 1798192800, expires_at: 1798196400 });
     await call("GET", "/billing/orders/" + oid, undefined, env); expect(watch).toHaveBeenCalledTimes(2);
     extra = { ...times, status: "paid", paid_at: "z" }; await call("GET", "/billing/orders/" + oid, undefined, env); expect(watch).toHaveBeenCalledTimes(2);
     extra = times; watch.mockRejectedValue(new Error("x"));
-    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon" }, env)).status).toBe(201);
+    expect((await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", ...OK }, env)).status).toBe(201);
+  });
+});
+
+describe("zgody i panel admina", () => {
+  it("bez wyraźnej zgody nie ma zamówienia ani numeru adresu", async () => {
+    for (const over of [{ consent: undefined }, { consent: false }, { consent: "true" }, { consent: 1 }, { consent_version: undefined }, { terms_version: 5 }, { lang: "x'" }]) {
+      const r = await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", ...OK, ...over });
+      expect([r.status, (await r.text()).includes("consent_required")]).toEqual([400, true]);
+    }
+    expect(mocks.queries.some((q) => /prepare_order|create_order/.test(q.text))).toBe(false);
+  });
+  it("powtórne kliknięcie też zapisuje zgodę; opcje podają treść oświadczenia z bazy", async () => {
+    const base = responder; responder = (t) => t.includes("prepare_order") ? [{ existing_order: oid, address_index: null }] : base(t);
+    await call("POST", "/billing/orders", { plan: "month", asset: "usdc-polygon", ...OK });
+    expect(mocks.queries.find((q) => q.text.includes("accept_statements"))!.values).toEqual([uid, oid, "2026-12-25", "2026-12-25", "pl"]);
+    responder = (t) => t.includes("'immediate_delivery'") ? [{ version: "v", lang: "de", text: "Ich stimme zu" }] : t.includes("'terms'") ? [{ version: "v", lang: "pl" }] : [];
+    expect(await (await call("GET", "/billing/options?lang=de")).json()).toMatchObject({ consent: { lang: "de", text: "Ich stimme zu" }, terms: { version: "v" } });
+    responder = () => []; expect((await call("GET", "/billing/options")).status).toBe(503);
+  });
+  it("panel: tylko admin, tylko gdy włączone; decyzja z powodem", async () => {
+    expect((await call("GET", "/admin/billing/orders", undefined, { NEON_ADMIN_DATABASE_URL: "postgres://a" })).status).toBe(403);
+    mocks.neon.mockImplementation(() => async (s: TemplateStringsArray, ...values: unknown[]) => { const text = s.join("?"); mocks.queries.push({ text, values }); return text.includes("sync_user_profile") ? [{ auth_user_id: uid, role: "admin", status: "active" }] : responder(text); });
+    const env = { NEON_ADMIN_DATABASE_URL: "postgres://a" }, path = "/admin/billing/orders/" + oid;
+    expect((await call("GET", "/admin/billing/orders", undefined, { ...env, BILLING_ENABLED: undefined })).status).toBe(404);
+    responder = (t) => t.includes("quarter_usd") ? [{ review: 1, quarter_count: 2, quarter_usd: "39.98" }] : [row({ email: "a@b.c", plan_code: "month", received_units: "20000000", review_reason: "overpaid" })];
+    const list = await (await call("GET", "/admin/billing/orders?filter=all&q=50%25_", undefined, env)).json() as any;
+    expect(list).toMatchObject({ filter: "all", summary: { quarter_usd: "39.98" }, orders: [{ email: "a@b.c", amount: "19.99", received: "20.00", address: SECOND }] });
+    expect(mocks.queries.some((q) => q.values.includes("%50\\%\\_%"))).toBe(true);
+    expect((await call("POST", path + "/resolve", { action: "grant" }, env)).status).toBe(400);
+    responder = () => { throw new Error("no_confirmed_payment"); }; 
+    mocks.neon.mockImplementation(() => async (s: TemplateStringsArray, ...values: unknown[]) => { const text = s.join("?"); if (text.includes("admin_resolve")) { mocks.queries.push({ text, values }); throw new Error("no_confirmed_payment"); } return text.includes("sync_user_profile") ? [{ auth_user_id: uid, role: "admin", status: "active" }] : []; });
+    expect((await call("POST", path + "/resolve", { action: "grant", note: "x" }, env)).status).toBe(409);
+    expect(mocks.queries.at(-1)!.values).toEqual([oid, "grant", "x", uid]);
   });
 });
