@@ -3,13 +3,14 @@ import type { RawMarket, RawMatch } from "../shared/football";
 import { oneByOne } from "../shared/football-routes";
 import { isLeague, HORIZON, type League } from "../shared/nba";
 import type { NbaAdapter } from "../shared/nba-routes";
-import { rawMarkets } from "./football";
+import { rawMarkets as plain, type FrenchBetclic } from "./football";
 import type { BetclicMarket, BetclicMatch } from "./normalization";
 
 const MAX_PAGES = 15;
-export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicMatch[]; rawCount: number }>, pageSize: number, detail: (id: string, code: string | null) => Promise<BetclicMarket[]>, league: League): NbaAdapter {
+export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicMatch[]; rawCount: number }>, pageSize: number, detail: (id: string, code: string | null) => Promise<BetclicMarket[]>, league: League, fr?: FrenchBetclic): NbaAdapter {
+  const rawMarkets = (rows: BetclicMarket[]) => (fr ? fr.markets(plain(rows)) : plain(rows));
   return {
-    provider: "betclic", role: "predyktor_betclic_ingest",
+    ...(fr?.base ?? { provider: "betclic", role: "predyktor_betclic_ingest" as const }),
     async discover() {
       const matches = new Map<string, RawMatch>(); const seen = new Set<string>(); const end = Date.now() + HORIZON[league];
       for (let i = 0; i < MAX_PAGES; i++) {

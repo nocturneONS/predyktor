@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import markets from "./__fixtures__/nhl-markets.json";
+import markets from "./__fixtures__/unibet-nhl.json";
 import { readPrices } from "../shared/football";
 import { nbaMatch, teamCode } from "../shared/nba";
 import { readNhl } from "../shared/nhl";
-import { parisToUtc, parseEvents, toRawMarkets, type UnibetMarket } from "./page";
+import { parisToUtc, parseEvents, toRawMarkets, type UnibetMarket } from "./unibet-page";
 
 const event = (url: string, home: string, away: string, start: string, league: string) => ({ "@type": "SportsEvent", url: "https://www.unibet.fr" + url, startDate: start, superEvent: { name: league }, homeTeam: { name: home }, awayTeam: { name: away } });
 const html = (list: unknown) => `<html><script id="sport-main-jsonLd" type="application/ld+json">${JSON.stringify(list)}</script></html>`;

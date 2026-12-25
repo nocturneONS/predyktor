@@ -18,6 +18,8 @@ export interface BetclicEnv {
   EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   BETCLIC_LOCALE?: string;
   BETCLIC_APP_VERSION?: string;
+  /** Kraj serwisu; Betclic FR (25.12.2026) ma tę samą usługę. Zapytania francuskie przedstawiają się jako owltips. */
+  BETCLIC_COUNTRY?: "FR";
 }
 
 export interface BetclicDetailResult {
@@ -34,6 +36,10 @@ interface BetclicGrpcResponse {
 }
 
 function requestHeaders(env: BetclicEnv): Headers {
+  if (env.BETCLIC_COUNTRY === "FR") return new Headers({
+    "content-type": "application/grpc-web+proto", accept: "*/*", "x-grpc-web": "1", "x-bg-ref-platform": "DESKTOP", "x-bg-regulation": "FR", "x-bg-ref-brand": "BETCLIC", "x-bg-ref-regulator-zone": "FR",
+    origin: "https://www.betclic.fr", referer: "https://www.betclic.fr/", "accept-language": "fr-FR", appversion: env.BETCLIC_APP_VERSION || "10.10.0-3", "user-agent": "owltips/1.0 (+https://owltips.app)",
+  });
   const headers = new Headers({
     "content-type": "application/grpc-web+proto",
     accept: "*/*",
