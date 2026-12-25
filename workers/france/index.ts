@@ -6,7 +6,7 @@ import { footballRoutes, type FootballAdapter } from "../shared/football-routes"
 import type { League } from "../shared/nba";
 import { nbaRoutes, type NbaAdapter } from "../shared/nba-routes";
 import { betclicFr } from "./betclic";
-import { unibetFootball, unibetLinks, unibetUs } from "./unibet";
+import { unibetFootball, unibetHtml, unibetUs } from "./unibet";
 import { winamaxFootball, winamaxUs } from "./winamax";
 
 type Env = Partial<BetclicEnv>;
@@ -26,7 +26,7 @@ export default {
     if (request.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405 });
     const url = new URL(request.url), [, name = "", ...rest] = url.pathname.split("/");
     if (name === "health") return Response.json({ ok: true, country: "fr", writes: false });
-    if (name === "unibet" && rest[0] === "links") try { return Response.json(await unibetLinks()); } catch (e) { return Response.json({ error: String(e instanceof Error ? e.message : e).slice(0, 250) }); }
+    if (name === "unibet" && rest[0] === "html") try { return Response.json(await unibetHtml(url.searchParams.get("league") ?? "", (url.searchParams.get("at") ?? "1 N 2").slice(0, 60))); } catch (e) { return Response.json({ error: String(e instanceof Error ? e.message : e).slice(0, 250) }); }
     const b = book(name, env, url.searchParams.get("league")); if (!b) return Response.json({ error: "not_found" }, { status: 404 });
     url.pathname = "/" + rest.join("/");
     return (await footballRoutes(request, url, {}, b.football)) ?? (await nbaRoutes(request, url, {}, b.us)) ?? Response.json({ error: "not_found" }, { status: 404 });
