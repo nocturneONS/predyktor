@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildVoteMonths, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields } from "./tip-votes";
+import { buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields } from "./tip-votes";
 
 describe("parseVote", () => {
   it("accepts only {vote: up|down}", () => {
@@ -46,16 +46,5 @@ describe("isVotingClosedError", () => {
   it("recognises the database lock", () => {
     expect(isVotingClosedError(new Error("voting_closed"))).toBe(true);
     expect(isVotingClosedError(new Error("other"))).toBe(false);
-  });
-});
-
-describe("użytkownik miesiąca", () => {
-  const row = (month: string, id: string, hits: number) => ({ month, auth_user_id: id, display_name: id, hits, votes: 10, accuracy: hits / 10 });
-  it("oddziela bieżący miesiąc w czasie polskim od zwycięzców poprzednich i nie zwraca identyfikatorów", () => {
-    const m = buildVoteMonths([row("2027-01-01", "A", 7), row("2027-01-01", "B", 5), row("2026-12-01", "C", 9)], "B", new Date("2026-12-31T23:30:00Z"));
-    expect(m.current.month).toBe("2027-01");
-    expect(m.current.top.map((r) => [r.display_name, r.is_me])).toEqual([["A", false], ["B", true]]);
-    expect(m.winners.map((r) => r.display_name)).toEqual(["C"]);
-    expect(JSON.stringify(m)).not.toContain("auth_user_id");
   });
 });

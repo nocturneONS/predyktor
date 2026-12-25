@@ -14,7 +14,7 @@ import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/drop
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
-import { parseHistoryRange, summariseTipHistory } from "./tip-history";
+import { parseHistoryRange, summariseTipHistory, tipStatistics } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
 import { runPickEngine } from "./pick-runner";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -24,7 +24,7 @@ import { buildStatus, readLocalDatabase } from "./system-status";
 import { readDifferences, refreshDifferences } from "../shared/value-differences";
 import { readFootballDrops, refreshFootballDrops } from "../shared/football-drops";
 import { readUsDrops, refreshUsDrops } from "../shared/us-drops";
-import { USERS_CHOICE_TOP, buildVoteMonths, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
+import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
@@ -200,6 +200,13 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
 }
 
 const NEWS_COVER_PATH = /^\/news\/cover\/[a-z0-9-]{3,90}-[0-9]{10,14}\.webp$/;
+// Publiczne odpowiedzi z bazy trzymamy 10 minut w R2: ruch gości nie budzi Neon przy każdym wejściu. Gdy baza zawiedzie, zostaje ostatnia wersja.
+async function cachedJson<T>(env: Env, key: string, load: () => Promise<T>, ttl = 10 * 60e3): Promise<T> {
+  const old = await env.PUBLIC_SNAPSHOTS?.get(key).then(async (o) => o ? JSON.parse(await o.text()) as { at: number; body: T } : null).catch(() => null) ?? null;
+  if (old && Date.now() - old.at < ttl) return old.body;
+  try { const body = await load(); await (env.PUBLIC_SNAPSHOTS as any)?.put?.(key, JSON.stringify({ at: Date.now(), body }), { httpMetadata: { contentType: "application/json" } }); return body; }
+  catch (e) { if (old) { console.warn("cached_json_stale", key, String(e)); return old.body; } throw e; }
+}
 const recentReads = new Map<string, number>();
 function firstRead(ip: string, slug: string, now = Date.now()): boolean {
   if (recentReads.size > 5000) recentReads.clear();
@@ -518,7 +525,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -622,36 +629,35 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return response;
     }
 
-    // Rankingi i tabele (24.12.2026): gotowy plik z R2, liczony raz dziennie w standings/build.py (main). Od 25.12.2026 tylko dla zalogowanych.
+    // Rankingi (24.12.2026): gotowy plik z R2, liczony raz dziennie w standings/build.py (main). Od 25.12.2026, 22:25 znów bez logowania.
     if (url.pathname === "/standings" && request.method === "GET") {
       const id = url.searchParams.get("id") ?? "";
       if (!/^[a-z0-9-]{2,30}$/.test(id)) return errorResponse(request, env, 400, "invalid_standings_id", "Invalid standings id");
-      if (!(await authenticate(request, env).catch(() => null))) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
       const file = await env.PUBLIC_SNAPSHOTS?.get("standings/" + id + ".json");
       if (!file) return errorResponse(request, env, 404, "standings_not_found", "Standings not found");
       const response = json(request, env, JSON.parse(await file.text()));
-      response.headers.set("cache-control", "private, max-age=600");
+      response.headers.set("cache-control", "public, max-age=600");
       return response;
     }
 
-    // Etap 14: ranking trafności głosujących (publiczny; bez e-maili i identyfikatorów kont).
+    // Statystyki naszych typów (25.12.2026, 22:25): publiczne, tylko zbiorcze liczby z rozliczonych typów.
+    if (url.pathname === "/tip-statistics" && request.method === "GET") {
+      const body = await cachedJson(env, "cache/tip-statistics.json", async () => tipStatistics(await neon(env.NEON_DATABASE_URL!)`
+        SELECT sport, market, result, status, publication_odds, COALESCE(scheduled_at, published_at) AS at FROM public.published_tip_history` as any[]));
+      const response = json(request, env, body);
+      response.headers.set("cache-control", "public, max-age=300");
+      return response;
+    }
+
+    // Społeczność: ranking trafności głosujących. Bez e-maili i identyfikatorów kont. Od 25.12.2026, 22:25 widać go bez logowania (czat nadal wymaga konta).
     if (url.pathname === "/community/ranking" && request.method === "GET") {
       const period = url.searchParams.get("period") === "all" ? "all" : "30d";
-      const me = (await authenticate(request, env).catch(() => null))?.id ?? null;
-      if (!me) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
-      const rankingSql = neon(env.NEON_DATABASE_URL!);
-      const rows = await rankingSql`
+      const me = request.headers.get("Authorization") ? (await authenticate(request, env).catch(() => null))?.id ?? null : null;
+      const load = async () => ({ period, ranking: buildVoteRanking(await neon(env.NEON_DATABASE_URL!)`
         SELECT r.auth_user_id::text, r.display_name, r.hits, r.votes, r.accuracy, a.file AS avatar
         FROM app_private.tip_vote_ranking(${period === "all" ? null : 30}::int, 100) WITH ORDINALITY r
-        LEFT JOIN app_private.user_avatars a ON a.auth_user_id = r.auth_user_id ORDER BY r.ordinality
-      `;
-      // Użytkownik miesiąca: prowadzący w tym miesiącu (do 3 osób) i zwycięzcy poprzednich. Błąd tej części nie zabiera rankingu.
-      const months = await rankingSql`
-        SELECT r.month::text, r.auth_user_id::text, r.display_name, r.hits, r.votes, r.accuracy, a.file AS avatar
-        FROM app_private.tip_vote_months(12) WITH ORDINALITY r
-        LEFT JOIN app_private.user_avatars a ON a.auth_user_id = r.auth_user_id ORDER BY r.ordinality
-      `.then((r) => buildVoteMonths(r as any[], me, new Date()), () => null);
-      const response = json(request, env, { period, ranking: buildVoteRanking(rows as any[], me), months });
+        LEFT JOIN app_private.user_avatars a ON a.auth_user_id = r.auth_user_id ORDER BY r.ordinality` as any[], me) });
+      const response = json(request, env, me ? await load() : await cachedJson(env, "cache/vote-ranking-" + period + ".json", load));
       response.headers.set("cache-control", "private, no-store");
       return response;
     }
@@ -3110,6 +3116,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (!rows[0]?.deleted) return errorResponse(request, env, 403, rows[0]?.reason || "delete_refused", "This account cannot be deleted here");
         for (const [key, value] of chatTokenCache) if (value.id === user.id) chatTokenCache.delete(key);
         if (avatar) try { await env.PUBLIC_SNAPSHOTS?.delete("avatars/" + avatar); } catch (error) { console.warn("account_delete_avatar_failed", String(error)); }
+        // Ranking dla gości leży w pamięci podręcznej: po usunięciu konta pseudonim nie może w niej zostać.
+        for (const period of ["all", "30d"]) try { await env.PUBLIC_SNAPSHOTS?.delete("cache/vote-ranking-" + period + ".json"); } catch (error) { console.warn("account_delete_ranking_failed", String(error)); }
         try { await env.ALERTS?.forgetUser?.(user.id); } catch (error) { console.warn("account_delete_alerts_failed", String(error)); }
         try { await env.CHAT_ADMIN?.purgeUser(user.id); } catch (error) { console.warn("account_delete_chat_failed", String(error)); }
         const auth = await fetch(new URL("/rest/v1/rpc/delete_own_account", env.SUPABASE_URL), {
