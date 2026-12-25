@@ -36,34 +36,22 @@ def summary(sport: str, data: dict) -> dict:
             "margins": {k: [len(v), round(statistics.mean(v), 3)] for k, v in margins.items() if len(v) >= 3}}
 
 
-# NYK – SAS z bet365.fr, zapisane przez właściciela 25.12.2026 o 07:40 UTC (kursy ułamkowe): czy MoviOdds pokazuje to samo?
-FRENCH = {"id": "199419314", "at": 1798184437, "odds": {"handicap": {"-5.5": "50/53", "+5.5": "50/57"}, "total": {"213.5 o": "25/26", "213.5 u": "25/29"}, "winner": {"SAS": "10/21", "NYK": "7/4"}}}
-
-
-def compare_french() -> None:
-    headers = {"X-API-Key": os.environ["MOVIODDS_API_KEY"], "User-Agent": "owltips/1.0 (+https://owltips.app)"}
-    for path in (f"odds?sport=basketball&fi={FRENCH['id']}", f"history?fi={FRENCH['id']}"):
-        try:
-            with urllib.request.urlopen(urllib.request.Request("https://moviodds.com/" + path, headers=headers), timeout=60) as response:
-                data = json.load(response)
-        except urllib.error.HTTPError as error:
-            print(json.dumps({"path": path, "status": error.code, "body": error.read()[:200].decode(errors="replace")}))
-            continue
-        if path.startswith("odds"):
-            match = next((m for m in data.get("matches", []) if str(m.get("id")) == FRENCH["id"]), None)
-            print(json.dumps({"compare": "now", "found": bool(match), "quotes": [[q.get("label"), q.get("line"), q.get("side"), q.get("handicap"), q.get("odds_frac")] for q in (match or {}).get("quotes", [])]}, ensure_ascii=False))
-        else:
-            points = data.get("points") or data.get("history") or next((v for v in data.values() if isinstance(v, list)), [])
-            print(json.dumps({"compare": "history", "keys": list(data), "points": len(points), "sample": points[-40:]}, ensure_ascii=False)[:6000])
+def shape(sport: str, data: dict) -> dict:
+    """Budowa jednego meczu bez kursów: jak dostawca podpisuje rynki i wyniki."""
+    matches = [m for m in data.get("matches", []) if not m.get("in_play") and str(m.get("league")) in ("England Premier League", "United Cup", "NBA", "NHL")]
+    m = max(matches, key=lambda x: len(x.get("quotes", [])), default=None)
+    keys = ("group_id", "group_name", "market_id", "label", "side", "line", "handicap", "n2")
+    return {"shape": sport, "match": {k: m.get(k) for k in ("id", "home", "away", "league", "region", "kickoff_utc", "virtual", "last_seen")}, "quotes": [[q.get(k) for k in keys] for q in m["quotes"]][:45]} if m else {"shape": sport}
 
 
 def main() -> None:
-    compare_french()
     for sport in SPORTS:
         request = urllib.request.Request(f"https://moviodds.com/odds?sport={sport}", headers={"X-API-Key": os.environ["MOVIODDS_API_KEY"], "User-Agent": "owltips/1.0 (+https://owltips.app)"})
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
-                print(json.dumps(summary(sport, json.load(response)), ensure_ascii=False))
+                data = json.load(response)
+                print(json.dumps(summary(sport, data), ensure_ascii=False))
+                print(json.dumps(shape(sport, data), ensure_ascii=False))
         except urllib.error.HTTPError as error:
             print(json.dumps({"sport": sport, "status": error.code}))
 
