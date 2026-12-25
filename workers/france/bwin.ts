@@ -9,15 +9,18 @@ import { COUNTRY } from "./winamax-page";
 
 type Name = { value: string }; type Param = { key: string; value: string };
 type Option = { name: Name; status: string; price?: { odds: number }; parameters?: { optionTypes?: string[]; fixtureParticipant?: number } };
-export type BwinFixture = { id: string; startDate: string; stage: string; isOpenForBetting?: boolean; region: { name: Name }; competition: { name: Name }; participants: Array<{ name: Name; properties?: { type?: string } }>;
+export type BwinFixture = { id: string; name?: Name; startDate: string; stage: string; isOpenForBetting?: boolean; region: { name: Name }; competition: { name: Name }; participants: Array<{ name: Name; properties?: { type?: string } }>;
   optionMarkets: Array<{ name: Name; status: string; parameters: Param[]; options: Option[] }> };
 const SPORT = { football: 4, nba: 7, nhl: 12, tennis: 5 } as const, TAKE = 50, MAX_PAGES = 12, CACHE_MS = 300_000;
 type Kind = keyof typeof SPORT;
 const PAGE: Record<Kind, string> = { football: "https://www.bwin.fr/fr/sports/football-4", nba: "https://www.bwin.fr/fr/sports/basket-ball-7", nhl: "https://www.bwin.fr/fr/sports/hockey-sur-glace-12", tennis: "https://www.bwin.fr/fr/sports/tennis-5" };
 
-const side = (f: BwinFixture, type: string) => { const p = f.participants.filter((x) => x.properties?.type === type); if (p.length === 1) return p[0]!.name.value.trim();
-  const solo = f.participants.filter((x) => x.properties?.type === "Player"); // tenis: gracze w kolejności z tytułu
-  return !p.length && f.participants.length === 2 && solo.length === 2 ? solo[type === "HomeTeam" ? 0 : 1]!.name.value.trim() : ""; };
+/** Gospodarz i gość: z oznaczenia uczestnika, a gdy go nie ma (hokej, tenis), z tytułu: „A - B” albo po amerykańsku „goście chez gospodarze”. */
+export function side(f: BwinFixture, type: "HomeTeam" | "AwayTeam"): string {
+  const p = f.participants.filter((x) => x.properties?.type === type); if (p.length === 1) return p[0]!.name.value.trim();
+  const t = f.name?.value ?? "", us = / chez /.test(t), parts = t.split(us ? " chez " : " - ").map((v) => v.trim()); if (parts.length !== 2 || f.participants.some((x) => /Team$/.test(x.properties?.type ?? ""))) return "";
+  const name = parts[(type === "HomeTeam") === us ? 1 : 0]!; return f.participants.some((x) => x.name.value.trim() === name) ? name : "";
+}
 export function bwinMatches(list: BwinFixture[]): RawMatch[] {
   return list.flatMap((f): RawMatch[] => {
     const home = side(f, "HomeTeam"), away = side(f, "AwayTeam"); if (f.stage !== "PreMatch" || !home || !away) return [];
