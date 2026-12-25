@@ -288,6 +288,7 @@ export async function leaguePage(env: BetclicEnv, offset: number, league: "nba" 
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }
+export async function tennisPage(env: BetclicEnv, offset: number) { return getMatchesPage(env, offset); }
 /** CS2 ma własny kod dyscypliny; kod głównego rynku nie jest potrzebny. */
 export async function cs2Page(env: BetclicEnv, offset: number) {
   const payload = new Uint8Array([...encodeFieldString(1, "cs2"), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"), ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);

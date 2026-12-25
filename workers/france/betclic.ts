@@ -2,6 +2,10 @@
 import type { BetclicMatch } from "../betclic/normalization";
 import type { FrenchBetclic } from "../betclic/football";
 import { norm, type RawMarket } from "../shared/football";
+import { oneByOne } from "../shared/football-routes";
+import type { TennisAdapter } from "../shared/tennis-routes";
+import { rawMarkets } from "../betclic/football";
+import type { BetclicMarket } from "../betclic/normalization";
 import { base } from "./http";
 
 const NAMES: Array<[RegExp, string]> = [
@@ -29,3 +33,22 @@ export function betclicLeague(m: Pick<BetclicMatch, "competitionId" | "competiti
   const hit = LAND.find(([r]) => r.test(name)); return hit ? hit[1] + name.replace(hit[0], "") : name;
 }
 export const betclicFr: FrenchBetclic = { base: base("betclic_fr"), league: betclicLeague, markets: betclicMarkets };
+
+type Page = (offset: number) => Promise<{ matches: BetclicMatch[]; rawCount: number }>;
+/** Tenis: ta sama lista co w Polsce, a potem widok główny i kategorie wyniku, setów i gemów. */
+export function betclicTennis(page: Page, pageSize: number, detail: (id: string, code: string | null) => Promise<BetclicMarket[]>): TennisAdapter {
+  return {
+    ...base("betclic_fr"),
+    async discover() {
+      const all = new Map<string, BetclicMatch>();
+      for (let i = 0; i < 30; i++) { const p = await page(i * pageSize), before = all.size; for (const m of p.matches) all.set(m.id, m); if (all.size === before || p.rawCount < pageSize) break; }
+      const list = [...all.values()];
+      return { matches: list.map((m) => ({ id: m.id, country: "", tournament: String(m.competitionName ?? ""), start: m.startDatetime, home: m.home, away: m.away })), seen: [...new Set(list.map((m) => String(m.competitionName ?? "")))] };
+    },
+    markets: (list) => oneByOne(list, async (m) => {
+      const out = new Map<string, RawMarket>();
+      for (const code of [null, "ca_ten_rslt", "ca_ten_sts", "ca_ten_gms"]) for (const x of rawMarkets(await detail(m.id, code))) if (!out.has(x.name)) out.set(x.name, x);
+      return [...out.values()].map((x) => ({ ...x, name: "fr: " + x.name }));
+    }),
+  };
+}
