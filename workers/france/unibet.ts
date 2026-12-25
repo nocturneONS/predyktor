@@ -11,7 +11,7 @@ import { parseEvents, parseMarkets, toRawMarkets, type UnibetMarket } from "./un
 
 const get = polite("unibet_fr", 1000), SITE = "https://www.unibet.fr";
 /** Strona sportu pokazuje tylko 50 najbliższych meczów, dlatego pytamy o ligi. Kod ligi pozwala przy zapisie odpytać tylko właściwą stronę. */
-const LEAGUE: Record<string, string> = { E0: "angleterre/premier-league", E1: "angleterre/championship", SC0: "ecosse/d1-ecosse", B1: "belgique/d1-belgique", N1: "pays-bas/d1-pays-bas", P1: "portugal/d1-portugal", T1: "turquie/d1-turquie", G1: "grece/d1-grece", D1: "allemagne/bundesliga-1", SP1: "espagne/laliga", F1: "france/ligue-1-mcdonalds", I1: "italie/serie-a" };
+const LEAGUE: Record<string, string> = { E0: "angleterre/premier-league", E1: "angleterre/championship", SC0: "ecosse/d1-ecosse", B1: "belgique/d1-belgique", N1: "pays-bas/d1-pays-bas", P1: "portugal/liga-portugal", T1: "turquie/d1-turquie", G1: "grece/d1-grece", D1: "allemagne/bundesliga-1", SP1: "espagne/laliga", F1: "france/ligue-1-mcdonalds", I1: "italie/serie-a" };
 const FOOTBALL = Object.values(LEAGUE).map((x) => "/paris-football/" + x), US: Record<League, string> = { nba: "/paris-basketball/usa/nba", nhl: "/paris-hockey-sur-glace/etats-unis/nhl" }, TENNIS = "/paris-tennis";
 const paths = new Map<string, string>(); // numer meczu → adres; zapis kursów dostaje sam numer
 const recent = new Map<string, { at: number; list: RawMatch[] }>(); // strona ligi z ostatnich 5 minut
