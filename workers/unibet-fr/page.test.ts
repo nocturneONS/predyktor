@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import markets from "./__fixtures__/nhl-markets.json";
+import { readPrices } from "../shared/football";
+import { nbaMatch, teamCode } from "../shared/nba";
+import { readNhl } from "../shared/nhl";
+import { parisToUtc, parseEvents, toRawMarkets, type UnibetMarket } from "./page";
+
+const event = (url: string, home: string, away: string, start: string, league: string) => ({ "@type": "SportsEvent", url: "https://www.unibet.fr" + url, startDate: start, superEvent: { name: league }, homeTeam: { name: home }, awayTeam: { name: away } });
+const html = (list: unknown) => `<html><script id="sport-main-jsonLd" type="application/ld+json">${JSON.stringify(list)}</script></html>`;
+
+describe("Unibet.fr: publiczna strona", () => {
+  it("godzina paryska na UTC, także latem i w dniu zmiany czasu", () => {
+    expect(parisToUtc("2026-12-27T00:00:00")).toBe("2026-12-26T23:00:00.000Z");
+    expect(parisToUtc("2027-06-10T21:00:00")).toBe("2027-06-10T19:00:00.000Z");
+    expect(parisToUtc("2027-03-28T04:00:00")).toBe("2027-03-28T02:00:00.000Z");
+    expect(parisToUtc("jutro")).toBeNull();
+  });
+  it("lista meczów z danych strukturalnych trafia do wspólnego rozpoznawania NHL", () => {
+    const [e] = parseEvents(html([event("/paris-hockey-sur-glace/etats-unis/nhl/3402206/flo-panthers-vs-tb-lightning", "FLO Panthers", "TB Lightning", "2026-12-27T00:00:00", "NHL"), { "@type": "SportsEvent", url: "https://inny.example/x" }]));
+    expect(e).toMatchObject({ id: "3402206", path: "/paris-hockey-sur-glace/etats-unis/nhl/3402206/flo-panthers-vs-tb-lightning", country: "USA" });
+    expect(nbaMatch(e!, Date.parse("2026-12-25T08:00:00Z"), "nhl")).toMatchObject({ home_code: "FLA", away_code: "TBL", start: "2026-12-26T23:00:00.000Z" });
+    expect(() => parseEvents("<html></html>")).toThrow(/brak listy/);
+  });
+  it("skrócone nazwy drużyn NHL i NBA", () => {
+    const names = { "BOS Bruins": "BOS", "BUF Sabres": "BUF", "CAL Flames": "CGY", "CAR Hurricanes": "CAR", "CLB BJackets": "CBJ", "DET Red Wings": "DET", "LA Kings": "LAK", "MIN Wild": "MIN", "MON Canadiens": "MTL", "NAS Predators": "NSH", "NJ Devils": "NJD", "NY Islanders": "NYI", "PIT Penguins": "PIT", "SJ Sharks": "SJS", "TOR MapleLeafs": "TOR", "UTA HockeyClub": "UTA", "VAN Canucks": "VAN", "VEG GKnights": "VGK", "WAS Capitals": "WSH", "WIN Jets": "WPG" };
+    for (const [n, c] of Object.entries(names)) expect(teamCode(n, "nhl"), n).toBe(c);
+    expect(teamCode("MIN TWolves")).toBe("MIN"); expect(teamCode("PHI 76ers")).toBe("PHI");
+  });
+  it("NHL na prawdziwych rynkach: zwycięzca, 60 minut, handicap i suma bez dogrywki; tercje i rynki drużyn odpadają", () => {
+    const r = readNhl(toRawMarkets(markets as UnibetMarket[], "nhl"), { home_code: "FLA", away_code: "TBL" });
+    expect(Object.fromEntries(r.prices.map((p) => [p.pick + (p.line === null ? "" : p.line), p.price]))).toEqual({ home: 1.69, away: 1.85, home60: 2.2, draw60: 3.7, away60: 2.45, "hcp_home-1.5": 2.5, "hcp_away1.5": 1.32, "over605.5": 1.6, "under605.5": 1.8 });
+  });
+  it("piłka: 1X2, 2,5 gola i obie strzelą", () => {
+    const m = (name: string, o: Array<[string, string]>, period = "Temps Réglementaire"): UnibetMarket => ({ name, period, outcomes: o.map(([label, odds]) => ({ label, odds })) });
+    const list = [m("1 N 2", [["Aston Villa", "2,10"], ["N", "3,30"], ["Leeds Utd", "3,10"]]), m("Plus / Moins 2,5 But(s)", [["Plus 2,5", "1,75"], ["Moins 2,5", "1,80"]]), m("Plus / Moins 3,5 But(s)", [["Plus 3,5", "2,75"], ["Moins 3,5", "1,30"]]),
+      m("Les 2 équipes marquent", [["Oui", "1,62"], ["Non", "1,95"]]), m("1 N 2", [["Aston Villa", "2,60"], ["N", "2,00"], ["Leeds Utd", "3,60"]], "1ère Mi-temps")];
+    const r = readPrices(toRawMarkets(list, "football"), { home: "Aston Villa", away: "Leeds Utd" });
+    expect(Object.fromEntries(r.prices.map((p) => [p.pick, p.price]))).toEqual({ home: 2.1, draw: 3.3, away: 3.1, over25: 1.75, under25: 1.8, btts_yes: 1.62, btts_no: 1.95 }); expect(r.ambiguous).toEqual([]);
+  });
+});
