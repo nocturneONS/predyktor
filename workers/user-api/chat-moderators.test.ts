@@ -69,3 +69,37 @@ describe("ChatAuthRpc — rola Moderator (22.12.2026)", () => {
     expect(await rpc().ban({ targetId, adminId: modId, hours: 24 })).toMatchObject({ ok: false, error: "admin_only" });
   });
 });
+
+describe("Redaktor i Moderator (25.12.2026)", () => {
+  const as = async (roles: string[], method: string, path: string, body?: unknown) => {
+    profile.role = "user"; mocks.queries.length = 0;
+    responder = (text) => text.includes("AS staff_role") ? roles.map((staff_role) => ({ staff_role })) : [];
+    try { return await call(method, path, body); } finally { profile.role = "admin"; }
+  };
+  it("Redaktor wchodzi tylko do Redakcji, Moderator i zwykłe konto wcale", async () => {
+    for (const path of ["/admin/tips", "/admin/social", "/admin/news/posts", "/admin/picks/config", "/admin/rules", "/admin/value-tracking", "/admin/ai/settings"]) {
+      expect([path, (await as(["editor"], "GET", path)).status]).not.toEqual([path, 403]);
+      expect([path, (await as(["mod"], "GET", path)).status]).toEqual([path, 403]); expect([path, (await as([], "GET", path)).status]).toEqual([path, 403]);
+    }
+    for (const [m, path] of [["GET", "/admin/users"], ["PATCH", `/admin/users/${targetId}/staff`], ["PATCH", `/admin/users/${targetId}/entitlement`], ["GET", "/admin/overview"], ["GET", "/admin/billing/orders"], ["GET", "/admin/system-status"], ["GET", "/admin/site-stats"], ["POST", "/admin/snapshot/publish"], ["GET", "/admin/tipsy"]] as const)
+      expect([path, (await as(["editor", "mod"], m, path, m === "GET" ? undefined : {})).status]).toEqual([path, 403]);
+  });
+  it("obie role mają Premium bez planu", async () => {
+    for (const roles of [["mod"], ["editor"]]) {
+      expect((await as(roles, "GET", "/tips")).status).toBe(200);
+      expect(((await (await as(roles, "GET", "/me")).json()) as any).profile).toMatchObject({ plan: "premium", vip: true, chat_mod: roles[0] === "mod", editor: roles[0] === "editor" });
+    }
+    expect((await as([], "GET", "/tips")).status).toBe(403);
+    responder = (text) => text.includes("FROM app_private.user_profiles p") ? [{ display_name: "M", role: "user", status: "active", mod: false, editor: true }] : [{ 1: 1 }];
+    expect(await rpc().profile("a".repeat(30))).toMatchObject({ ok: true, vip: true, mod: false });
+  });
+  it("admin nadaje i odbiera role, z dziennikiem; adminowi nie trzeba", async () => {
+    const seen = () => mocks.queries.map((q) => q.text).join("\n");
+    responder = (text) => text.includes("SELECT role, display_name") ? [{ role: "user", display_name: "Ala" }] : text.includes("AS staff_role") ? [{ staff_role: "editor" }, { staff_role: "mod" }] : [];
+    const r = await call("PATCH", `/admin/users/${targetId}/staff`, { role: "editor", on: true });
+    expect(await r.json()).toEqual({ user: { auth_user_id: targetId, moderator: true, editor: true, premium: true } }); expect(seen()).toContain("INSERT INTO app_private.editor_log");
+    mocks.queries.length = 0; await call("PATCH", `/admin/users/${targetId}/staff`, { role: "moderator", on: false }); expect(seen()).toContain("DELETE FROM app_private.chat_moderators"); expect(seen()).not.toContain("editor_log");
+    expect((await call("PATCH", `/admin/users/${targetId}/staff`, { role: "admin", on: true })).status).toBe(400);
+    responder = (text) => text.includes("SELECT role, display_name") ? [{ role: "admin" }] : []; expect((await call("PATCH", `/admin/users/${targetId}/staff`, { role: "editor", on: true })).status).toBe(409);
+  });
+});

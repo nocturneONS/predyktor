@@ -8,7 +8,8 @@ import { handleBilling, isBillingRoute, type BillingWatchBinding } from "./billi
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
-import { resolveTipEntitlements } from "./tip-entitlements";
+import { resolveTipEntitlements, type TipEntitlements } from "./tip-entitlements";
+import { recordTime, recordView, siteReport } from "./site-stats";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
@@ -52,6 +53,7 @@ interface Env {
   ENABLE_VALUE_TIPS?: string;
   ALERTS?: AlertsBinding;
   NEWS?: NewsBinding;
+  SITE_STATS?: D1Database;
   AI_WRITER?: AiBinding & TranslateBinding;
   ALERTS_BETA_USER_IDS?: string;
   CHAT_ADMIN?: ChatAdminBinding;
@@ -67,6 +69,7 @@ interface Env {
 
 // RPC do predyktor-chat (entrypoint ChatAdminRpc): usuwanie wiadomości użytkownika przy usunięciu konta.
 interface ChatAdminBinding {
+  setRole?(input: { uid: string; mod: boolean; vip: boolean; badge: "mod" | "vip" | null; nick: string }): Promise<{ ok: boolean }>;
   purgeUser(uid: string): Promise<{ ok: boolean; removed?: number }>;
   notify?(event: Record<string, unknown>): Promise<{ ok: boolean; sent?: number }>;
   setAvatar?(uid: string, avatar: string | null): Promise<{ ok: boolean }>;
@@ -214,11 +217,21 @@ function validTimeZone(value: unknown): boolean {
 // Konto Free: newsy, strategie, Value Bets, rankingi i tabele, Społeczność, czat. Gość: newsy, strategie i Premium.
 // Odmawia serwer, więc podmiana kodu strony niczego nie odsłania. Market Edge to pole differences w /value.
 const PREMIUM_ROUTE = /^\/(?:dropping-odds|market-moves|strategy-picks|tips(?:\/.*)?)$/i;
-async function hasPremium(sql: any, userId: string, role: UserProfile["role"]): Promise<boolean> {
-  const rows = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${userId}::uuid LIMIT 1` as Record<string, unknown>[];
-  return resolveTipEntitlements({ role, plan: (rows[0]?.plan ?? null) as "free" | "premium" | null,
-    validUntil: rows[0]?.valid_until ? new Date(rows[0].valid_until as string).toISOString() : null }).isPremium;
+// 25.12.2026, 22:12 (decyzja właściciela): Moderator i Redaktor mają Premium z samej roli, bez nadawania planu.
+async function staffRoles(sql: any, userId: string): Promise<{ mod: boolean; editor: boolean }> {
+  const rows = await sql`SELECT 'mod' AS staff_role FROM app_private.chat_moderators WHERE auth_user_id = ${userId}::uuid UNION ALL SELECT 'editor' FROM app_private.editors WHERE auth_user_id = ${userId}::uuid` as { staff_role: string }[];
+  return { mod: rows.some((r) => r.staff_role === "mod"), editor: rows.some((r) => r.staff_role === "editor") };
 }
+async function entitlementOf(sql: any, userId: string, role: UserProfile["role"], known?: { mod: boolean; editor: boolean }): Promise<TipEntitlements> {
+  const rows = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${userId}::uuid LIMIT 1` as Record<string, unknown>[];
+  const input = { role, plan: (rows[0]?.plan ?? null) as "free" | "premium" | null, validUntil: rows[0]?.valid_until ? new Date(rows[0].valid_until as string).toISOString() : null };
+  const own = resolveTipEntitlements(input); if (own.isPremium) return own;
+  const staff = known ?? await staffRoles(sql, userId);
+  return resolveTipEntitlements({ ...input, staff: staff.mod || staff.editor });
+}
+const hasPremium = async (sql: any, userId: string, role: UserProfile["role"]) => (await entitlementOf(sql, userId, role)).isPremium;
+// Redaktor obsługuje panel „Redakcja”: typy, prasa i social media. Reszta /admin/* zostaje tylko dla admina.
+const EDITOR_ROUTE = /^\/admin\/(?:(?:ai|news|picks|rules|social|tips)(?:\/.*)?|tennis-model|value-tracking)$/;
 // 24.12.2026: kafelki pokazują flagę ligi; w tenisie to kraj turnieju z kalendarza. Brak odpowiedzi bazy nie blokuje listy.
 const TENNIS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function withTournaments<T extends Record<string, any>>(sql: any, list: T[]): Promise<T[]> {
@@ -362,8 +375,9 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
       // Jedno zapytanie zamiast pięciu: profil, plan, ban i rola Moderator.
       const sql = neon(this.env.NEON_DATABASE_URL!);
       const rows = await sql`
-        SELECT p.display_name, p.role, p.status, e.plan, e.valid_until, b.banned_until, (m.auth_user_id IS NOT NULL) AS mod, a.file AS avatar
+        SELECT p.display_name, p.role, p.status, e.plan, e.valid_until, b.banned_until, (m.auth_user_id IS NOT NULL) AS mod, (ed.auth_user_id IS NOT NULL) AS editor, a.file AS avatar
         FROM app_private.user_profiles p
+        LEFT JOIN app_private.editors ed ON ed.auth_user_id = p.auth_user_id
         LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
         LEFT JOIN app_private.chat_bans b ON b.auth_user_id = p.auth_user_id AND b.banned_until > now()
         LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
@@ -372,7 +386,7 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
       const r = rows[0];
       if (!r) return { ok: false, error: "auth_failed" };
       if (r.status !== "active") return { ok: false, error: "account_unavailable" };
-      const vip = resolveTipEntitlements({ role: r.role, plan: r.plan ?? null,
+      const vip = resolveTipEntitlements({ role: r.role, plan: r.plan ?? null, staff: Boolean(r.mod || r.editor),
         validUntil: r.valid_until ? new Date(r.valid_until as string).toISOString() : null }).isPremium;
       return { ok: true, id, nickname: r.display_name ?? null, role: r.role, vip, mod: Boolean(r.mod), avatar: r.avatar ?? null,
         banned_until: r.banned_until ? new Date(r.banned_until as string).toISOString() : null };
@@ -443,12 +457,13 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
   }
 
   /** Rola Moderator: nadaje i odbiera tylko admin (sprawdzane w bazie). Zwraca nową plakietkę osoby na czacie. */
-  async setModerator(input: { targetId: string; adminId: string; on: boolean }): Promise<{ ok: boolean; mod?: boolean; badge?: "admin" | "mod" | "vip" | null; error?: string }> {
+  async setModerator(input: { targetId: string; adminId: string; on: boolean }): Promise<{ ok: boolean; mod?: boolean; vip?: boolean; badge?: "admin" | "mod" | "vip" | null; error?: string }> {
     const uuid = /^[0-9a-f-]{36}$/i;
     if (!uuid.test(String(input?.targetId)) || !uuid.test(String(input?.adminId)) || typeof input?.on !== "boolean") return { ok: false, error: "invalid_user" };
     try {
       const sql = neon(this.env.NEON_DATABASE_URL!);
-      const roles = await sql`SELECT p.auth_user_id::text AS id, p.role, e.plan, e.valid_until FROM app_private.user_profiles p
+      const roles = await sql`SELECT p.auth_user_id::text AS id, p.role, e.plan, e.valid_until, (ed.auth_user_id IS NOT NULL) AS editor FROM app_private.user_profiles p
+        LEFT JOIN app_private.editors ed ON ed.auth_user_id = p.auth_user_id
         LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
         WHERE p.auth_user_id IN (${input.targetId}::uuid, ${input.adminId}::uuid)`;
       const admin = roles.find((r: any) => r.id === input.adminId), target = roles.find((r: any) => r.id === input.targetId);
@@ -458,9 +473,9 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
       if (input.on) await sql`INSERT INTO app_private.chat_moderators (auth_user_id, granted_by) VALUES (${input.targetId}::uuid, ${input.adminId}::uuid) ON CONFLICT (auth_user_id) DO NOTHING`;
       else await sql`DELETE FROM app_private.chat_moderators WHERE auth_user_id = ${input.targetId}::uuid`;
       await sql`INSERT INTO app_private.chat_moderator_log (auth_user_id, action, actor_id) VALUES (${input.targetId}::uuid, ${input.on ? "grant" : "revoke"}, ${input.adminId}::uuid)`;
-      const vip = resolveTipEntitlements({ role: target.role, plan: target.plan ?? null,
+      const vip = resolveTipEntitlements({ role: target.role, plan: target.plan ?? null, staff: input.on || Boolean(target.editor),
         validUntil: target.valid_until ? new Date(target.valid_until as string).toISOString() : null }).isPremium;
-      return { ok: true, mod: input.on, badge: input.on ? "mod" : vip ? "vip" : null };
+      return { ok: true, mod: input.on, vip, badge: input.on ? "mod" : vip ? "vip" : null };
     } catch (error) {
       console.error("PREDYKTOR chat moderator change failed", error);
       return { ok: false, error: "mod_failed" };
@@ -503,7 +518,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/news/slugs", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -575,6 +590,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const response = json(request, env, { hero: items.slice(0, a), trending: items.slice(a, b), latest: items.slice(b), next });
       response.headers.set("cache-control", "private, max-age=60");
       return response;
+    }
+    // Statystyki strony (25.12.2026): bez cookies i bez logowania. Błąd nigdy nie psuje strony, dlatego odpowiedź jest zawsze taka sama.
+    if ((url.pathname === "/stats/view" || url.pathname === "/stats/time") && request.method === "POST") {
+      if (!origin) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
+      let view: number | null = null; const input = await readJson(request);
+      if (env.SITE_STATS && input) try { if (url.pathname === "/stats/view") view = await recordView(env.SITE_STATS, request, input); else await recordTime(env.SITE_STATS, input); } catch (e) { console.warn("site_stats_failed", String(e)); }
+      return json(request, env, { view });
     }
     if (url.pathname === "/news/slugs" && request.method === "GET") {
       if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
@@ -682,7 +704,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const profile = await loadProfile(user, env);
       failureStage = "route";
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
-      if (isAdminRoute && profile.role !== "admin") {
+      if (isAdminRoute && profile.role !== "admin" && !(EDITOR_ROUTE.test(url.pathname) && (await staffRoles(neon(env.NEON_DATABASE_URL!), user.id)).editor)) {
         return errorResponse(request, env, 403, "admin_required", "Administrator access required");
       }
       if (isAdminRoute && !env.NEON_ADMIN_DATABASE_URL) {
@@ -779,16 +801,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
 
       if (url.pathname === "/dropping-odds" && request.method === "GET") {
-        const entitlementRows = await sql`
-          SELECT plan, valid_until FROM app_private.user_entitlements
-          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
-        `;
-        const entitlement = resolveTipEntitlements({
-          role: profile.role,
-          plan: entitlementRows[0]?.plan ?? null,
-          validUntil: entitlementRows[0]?.valid_until
-            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
-        });
+        const entitlement = await entitlementOf(sql, user.id, profile.role);
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Dropping Odds data is unavailable");
         }
@@ -812,16 +825,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (!env.ALERTS) return errorResponse(request, env, 503, "alerts_not_configured", "Telegram alerts are unavailable");
         const beta = String(env.ALERTS_BETA_USER_IDS ?? "").split(",").map((v) => v.trim()).filter(Boolean);
         const isOwner = profile.role === "admin";
-        const entitlementRows = await sql`
-          SELECT plan, valid_until FROM app_private.user_entitlements
-          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
-        `;
-        const plan = resolveTipEntitlements({
-          role: profile.role,
-          plan: entitlementRows[0]?.plan ?? null,
-          validUntil: entitlementRows[0]?.valid_until
-            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
-        }).plan;
+        const plan = (await entitlementOf(sql, user.id, profile.role)).plan;
         // 21.12.2026: alerty Telegram są funkcją VIP (admin zawsze; lista beta zostaje).
         if (!isOwner && plan !== "premium" && !beta.includes(user.id)) {
           return errorResponse(request, env, 403, "alerts_vip_only", "Telegram alerts are available in the VIP plan");
@@ -850,16 +854,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
       // Ruch rynku (szacunek z kursów). Zakres jak Dropping Odds: Free 3, Premium pełna lista.
       if (url.pathname === "/market-moves" && request.method === "GET") {
-        const entitlementRows = await sql`
-          SELECT plan, valid_until FROM app_private.user_entitlements
-          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
-        `;
-        const entitlement = resolveTipEntitlements({
-          role: profile.role,
-          plan: entitlementRows[0]?.plan ?? null,
-          validUntil: entitlementRows[0]?.valid_until
-            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
-        });
+        const entitlement = await entitlementOf(sql, user.id, profile.role);
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Market move data is unavailable");
         }
@@ -876,16 +871,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
       // Valuebety rynkowe (pełna lista = Premium) + status sekcji modelowej.
       if (url.pathname === "/value" && request.method === "GET") {
-        const entitlementRows = await sql`
-          SELECT plan, valid_until FROM app_private.user_entitlements
-          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
-        `;
-        const entitlement = resolveTipEntitlements({
-          role: profile.role,
-          plan: entitlementRows[0]?.plan ?? null,
-          validUntil: entitlementRows[0]?.valid_until
-            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
-        });
+        const entitlement = await entitlementOf(sql, user.id, profile.role);
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Value data is unavailable");
         }
@@ -911,16 +897,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       // OT-01: Zeus strategy picks come from the private bucket, never from a
       // public file. Free sees the earliest STRATEGY_PICKS_FREE_LIMIT, Premium all.
       if (url.pathname === "/strategy-picks" && request.method === "GET") {
-        const entitlementRows = await sql`
-          SELECT plan, valid_until FROM app_private.user_entitlements
-          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
-        `;
-        const entitlement = resolveTipEntitlements({
-          role: profile.role,
-          plan: entitlementRows[0]?.plan ?? null,
-          validUntil: entitlementRows[0]?.valid_until
-            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
-        });
+        const entitlement = await entitlementOf(sql, user.id, profile.role);
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Strategy picks are unavailable");
         }
@@ -939,16 +916,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
 
       if (url.pathname === "/tips" && request.method === "GET") {
-        const entitlementRows = await sql`
-          SELECT plan, valid_until FROM app_private.user_entitlements
-          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
-        `;
-        const entitlement = resolveTipEntitlements({
-          role: profile.role,
-          plan: entitlementRows[0]?.plan ?? null,
-          validUntil: entitlementRows[0]?.valid_until
-            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
-        });
+        const entitlement = await entitlementOf(sql, user.id, profile.role);
         const requestedType = url.searchParams.get("type");
         if (requestedType && !["standard","value","strategic_value","dropping_odds"].includes(requestedType)) {
           return errorResponse(request, env, 400, "invalid_tip_type", "Invalid tip category");
@@ -1032,16 +1000,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const legacyReaction = tipVote?.[2].toLowerCase() === "reaction";
       if (tipVote && (legacyReaction ? ["POST","DELETE"] : ["PUT","DELETE"]).includes(request.method)) {
         const tipId = tipVote[1];
-        const entitlementRows = await sql`
-          SELECT plan, valid_until FROM app_private.user_entitlements
-          WHERE auth_user_id = ${user.id}::uuid LIMIT 1
-        `;
-        const entitlement = resolveTipEntitlements({
-          role: profile.role,
-          plan: entitlementRows[0]?.plan ?? null,
-          validUntil: entitlementRows[0]?.valid_until
-            ? new Date(entitlementRows[0].valid_until as string).toISOString() : null,
-        });
+        const entitlement = await entitlementOf(sql, user.id, profile.role);
         let vote: Vote | null = null;
         if (request.method !== "DELETE") {
           vote = legacyReaction ? "up" : parseVote(await readJson(request));
@@ -2981,13 +2940,53 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (url.pathname === "/admin/users") {
         if (profile.role !== "admin") return errorResponse(request, env, 403, "admin_required", "Administrator access required");
         if (request.method !== "GET") return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
+        const q = String(url.searchParams.get("q") ?? "").trim().toLowerCase().slice(0, 100);
         const rows = await sql`
-          SELECT auth_user_id::text, email, display_name, role, status, created_at, updated_at
-          FROM app_private.user_profiles
-          ORDER BY created_at DESC
+          SELECT p.auth_user_id::text, p.email, p.display_name, p.role, p.status, p.created_at, p.updated_at, e.plan, e.valid_until,
+                 (m.auth_user_id IS NOT NULL) AS moderator, (ed.auth_user_id IS NOT NULL) AS editor, count(*) OVER ()::int AS total
+          FROM app_private.user_profiles p
+          LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
+          LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
+          LEFT JOIN app_private.editors ed ON ed.auth_user_id = p.auth_user_id
+          WHERE ${q} = '' OR strpos(lower(p.email), ${q}) > 0 OR strpos(lower(COALESCE(p.display_name, '')), ${q}) > 0
+          ORDER BY (p.role = 'admin' OR m.auth_user_id IS NOT NULL OR ed.auth_user_id IS NOT NULL) DESC, p.created_at DESC
           LIMIT 250
         `;
-        return json(request, env, { users: rows });
+        return json(request, env, { total: rows[0]?.total ?? 0, users: rows.map(({ total: _total, ...u }: Record<string, any>) => ({ ...u, plan_active: resolveTipEntitlements({ role: u.role, plan: u.plan ?? null, validUntil: u.valid_until ? new Date(u.valid_until).toISOString() : null }).isPremium })) });
+      }
+
+      // Role zespołu (25.12.2026): PATCH /admin/users/:id/staff {role: "editor" | "moderator", on}. Można mieć obie. Każda zmiana zostaje w dzienniku.
+      const userStaff = url.pathname.match(/^\/admin\/users\/([0-9a-f-]{36})\/staff$/i);
+      if (userStaff) {
+        if (profile.role !== "admin") return errorResponse(request, env, 403, "admin_required", "Administrator access required");
+        if (request.method !== "PATCH") return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
+        const body = await readJson(request), targetId = userStaff[1]!, on = body?.on === true;
+        if (!body || !UUID_PATTERN.test(targetId) || typeof body.on !== "boolean" || !["editor", "moderator"].includes(String(body.role))) return errorResponse(request, env, 400, "invalid_staff_role", "role must be editor or moderator, on must be a boolean");
+        const target = (await sql`SELECT role, display_name FROM app_private.user_profiles WHERE auth_user_id = ${targetId}::uuid`)[0];
+        if (!target) return errorResponse(request, env, 404, "user_not_found", "User not found");
+        if (target.role === "admin") return errorResponse(request, env, 409, "already_admin", "Administrators already have every role");
+        // Zmiana roli i wpis w dzienniku to jedno zapytanie; powtórzona zmiana niczego nie dopisuje.
+        if (body.role === "editor") {
+          if (on) await sql`WITH c AS (INSERT INTO app_private.editors (auth_user_id, granted_by) VALUES (${targetId}::uuid, ${user.id}::uuid) ON CONFLICT (auth_user_id) DO NOTHING RETURNING auth_user_id)
+            INSERT INTO app_private.editor_log (auth_user_id, action, actor_id) SELECT auth_user_id, 'grant', ${user.id}::uuid FROM c`;
+          else await sql`WITH c AS (DELETE FROM app_private.editors WHERE auth_user_id = ${targetId}::uuid RETURNING auth_user_id)
+            INSERT INTO app_private.editor_log (auth_user_id, action, actor_id) SELECT auth_user_id, 'revoke', ${user.id}::uuid FROM c`;
+        } else if (on) await sql`WITH c AS (INSERT INTO app_private.chat_moderators (auth_user_id, granted_by) VALUES (${targetId}::uuid, ${user.id}::uuid) ON CONFLICT (auth_user_id) DO NOTHING RETURNING auth_user_id)
+            INSERT INTO app_private.chat_moderator_log (auth_user_id, action, actor_id) SELECT auth_user_id, 'grant', ${user.id}::uuid FROM c`;
+        else await sql`WITH c AS (DELETE FROM app_private.chat_moderators WHERE auth_user_id = ${targetId}::uuid RETURNING auth_user_id)
+            INSERT INTO app_private.chat_moderator_log (auth_user_id, action, actor_id) SELECT auth_user_id, 'revoke', ${user.id}::uuid FROM c`;
+        const staff = await staffRoles(sql, targetId), vip = (await entitlementOf(sql, targetId, target.role, staff)).isPremium;
+        // Otwarte okna czatu dowiadują się od razu; błąd czatu nie cofa zmiany.
+        try { await env.CHAT_ADMIN?.setRole?.({ uid: targetId, mod: staff.mod, vip, badge: staff.mod ? "mod" : vip ? "vip" : null, nick: target.display_name ?? "" }); } catch (e) { console.warn("chat_role_relay_failed", String(e)); }
+        return json(request, env, { user: { auth_user_id: targetId, moderator: staff.mod, editor: staff.editor, premium: vip } });
+      }
+
+      // Statystyki strony (25.12.2026), tylko admin.
+      if (url.pathname === "/admin/site-stats" && request.method === "GET") {
+        if (!env.SITE_STATS) return errorResponse(request, env, 503, "site_stats_not_configured", "Site statistics are unavailable");
+        const days = Number(url.searchParams.get("days") ?? 7);
+        if (![1, 7, 30, 90, 365].includes(days)) return errorResponse(request, env, 400, "invalid_days", "Invalid range");
+        return json(request, env, await siteReport(env.SITE_STATS, days));
       }
 
       // Owltips OT-15: plans live in app_private.user_entitlements, derived from
@@ -3082,12 +3081,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
         `;
-        const entRows = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${user.id}::uuid LIMIT 1`;
-        const plan = resolveTipEntitlements({ role: profile.role, plan: entRows[0]?.plan ?? null,
-          validUntil: entRows[0]?.valid_until ? new Date(entRows[0].valid_until as string).toISOString() : null }).plan;
         // plan "premium" = VIP (nazwa w interfejsie od 21.12.2026).
-        const chatMod = await sql`SELECT 1 FROM app_private.chat_moderators WHERE auth_user_id = ${user.id}::uuid`;
-        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", chat_mod: chatMod.length > 0, avatar: await avatarOf(sql as any, user.id) }, settings: settings[0] ?? null });
+        const staff = await staffRoles(sql, user.id), plan = (await entitlementOf(sql, user.id, profile.role, staff)).plan;
+        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", chat_mod: staff.mod, editor: staff.editor, avatar: await avatarOf(sql as any, user.id) }, settings: settings[0] ?? null });
       }
 
       // Awatar: PUT z plikiem zapisuje (i zastępuje poprzedni), DELETE usuwa.

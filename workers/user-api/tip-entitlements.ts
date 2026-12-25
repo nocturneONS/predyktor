@@ -6,6 +6,8 @@ export interface TipEntitlementInput {
   role: "user" | "premium" | "admin";
   plan?: TipPlan | null;
   validUntil?: string | null;
+  /** Moderator albo Redaktor: Premium z samej roli (25.12.2026). */
+  staff?: boolean;
 }
 
 export interface TipEntitlements {
@@ -40,7 +42,7 @@ export function resolveTipEntitlements(
   const explicitPlan = input.plan !== undefined && input.plan !== null;
   const explicitPremium = input.plan === "premium"
     && (!input.validUntil || new Date(input.validUntil).getTime() > now.getTime());
-  const isPremium = input.role === "admin"
+  const isPremium = input.role === "admin" || input.staff === true
     || (explicitPlan ? explicitPremium : input.role === "premium");
   return {
     plan: isPremium ? "premium" : "free",

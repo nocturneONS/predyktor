@@ -18,7 +18,7 @@ export function isChannel(v: unknown): v is Channel {
   return typeof v === "string" && (CHANNELS as readonly string[]).includes(v);
 }
 
-/** Kanał ogólny i językowe: każdy zalogowany; VIP: VIP i admin (rola Moderator nie daje dostępu do treści VIP); Mod: Moderator i admin. */
+/** Kanał ogólny i językowe: każdy zalogowany; VIP: Premium i admin (Moderator i Redaktor mają Premium z roli, liczy to User API); Mod: Moderator i admin. */
 export function canJoin(user: ChatUser, channel: Channel): boolean {
   if (channel === "general" || channel.startsWith("lang-")) return true;
   if (channel === "mod") return !!user.mod || user.role === "admin";
