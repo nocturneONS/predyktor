@@ -10,7 +10,6 @@ import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements } from "./tip-entitlements";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
-import { guestEvents, guestItems } from "../shared/guest-preview";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
@@ -202,13 +201,15 @@ function validTimeZone(value: unknown): boolean {
   if (typeof value !== "string" || value.length > 60 || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$/.test(value)) return false;
   try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
 }
-// 22.12.2026 (01:23): /tips tylko po zalogowaniu.
-// 22.12.2026 (08:30): Value Bets tylko dla zalogowanych (Free i VIP widzą całą listę).
-// 23.12.2026, 21:11 (decyzja właściciela): na razie bez limitu typów, wszystkie są darmowe.
-const ALL_TIPS_FREE = true;
-// 24.12.2026 (decyzja właściciela): gość widzi 3 pierwsze kafelki Dropping odds i Value Bets (guest-preview.ts). Typy (także ze strategii i historia), Społeczność i czat
-// wymagają konta — odmawia serwer, więc podmiana kodu strony niczego nie odsłania.
-const GUEST_READ_ROUTES = new Set(["/dropping-odds", "/value"]);
+// 25.12.2026, 21:10 (decyzja właściciela): Dropping odds, Market Edge i Typy (także typy ze strategii i /history) tylko dla Premium i admina.
+// Konto Free: newsy, strategie, Value Bets, rankingi i tabele, Społeczność, czat. Gość: newsy, strategie i Premium.
+// Odmawia serwer, więc podmiana kodu strony niczego nie odsłania. Market Edge to pole differences w /value.
+const PREMIUM_ROUTE = /^\/(?:dropping-odds|market-moves|strategy-picks|tips(?:\/.*)?)$/i;
+async function hasPremium(sql: any, userId: string, role: UserProfile["role"]): Promise<boolean> {
+  const rows = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${userId}::uuid LIMIT 1` as Record<string, unknown>[];
+  return resolveTipEntitlements({ role, plan: (rows[0]?.plan ?? null) as "free" | "premium" | null,
+    validUntil: rows[0]?.valid_until ? new Date(rows[0].valid_until as string).toISOString() : null }).isPremium;
+}
 // 24.12.2026: kafelki pokazują flagę ligi; w tenisie to kraj turnieju z kalendarza. Brak odpowiedzi bazy nie blokuje listy.
 const TENNIS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function withTournaments<T extends Record<string, any>>(sql: any, list: T[]): Promise<T[]> {
@@ -220,8 +221,6 @@ async function withTournaments<T extends Record<string, any>>(sql: any, list: T[
     return list.map((e) => found.has(String(e.event_id)) ? { ...e, tournament: found.get(String(e.event_id)) } : e);
   } catch (error) { console.error("PREDYKTOR tournament countries failed", error); return list; }
 }
-const GUEST_USER = { id: "00000000-0000-0000-0000-000000000000" } as AuthUser;
-const GUEST_PROFILE = { role: "user", status: "active" } as unknown as UserProfile;
 
 async function authenticate(request: Request, env: Env): Promise<AuthUser | null> {
   const authorization = request.headers.get("Authorization") ?? "";
@@ -566,14 +565,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return response;
     }
 
-    // Rankingi i tabele (24.12.2026): gotowy plik z R2, liczony raz dziennie w standings/build.py (main). Dane publiczne, bez logowania.
+    // Rankingi i tabele (24.12.2026): gotowy plik z R2, liczony raz dziennie w standings/build.py (main). Od 25.12.2026 tylko dla zalogowanych.
     if (url.pathname === "/standings" && request.method === "GET") {
       const id = url.searchParams.get("id") ?? "";
       if (!/^[a-z0-9-]{2,30}$/.test(id)) return errorResponse(request, env, 400, "invalid_standings_id", "Invalid standings id");
+      if (!(await authenticate(request, env).catch(() => null))) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
       const file = await env.PUBLIC_SNAPSHOTS?.get("standings/" + id + ".json");
       if (!file) return errorResponse(request, env, 404, "standings_not_found", "Standings not found");
       const response = json(request, env, JSON.parse(await file.text()));
-      response.headers.set("cache-control", "public, max-age=600");
+      response.headers.set("cache-control", "private, max-age=600");
       return response;
     }
 
@@ -600,8 +600,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     if ((url.pathname === "/history" || url.pathname === "/history/stats") && request.method === "GET") {
-      // Lista typów tylko dla zalogowanych; same zbiorcze liczby (/history/stats) zostają publiczne (test dostępności w Grafanie).
-      if (url.pathname === "/history" && !(await authenticate(request, env).catch(() => null))) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
+      // Lista typów tylko dla Premium; same zbiorcze liczby (/history/stats) zostają publiczne (test dostępności w Grafanie).
+      if (url.pathname === "/history") {
+        const reader = await authenticate(request, env).catch(() => null);
+        if (!reader) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
+        const readerProfile = await loadProfile(reader, env);
+        if (readerProfile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
+        if (!(await hasPremium(neon(env.NEON_DATABASE_URL!), reader.id, readerProfile.role))) return errorResponse(request, env, 403, "premium_only", "Available in the Premium plan");
+      }
       const range = parseHistoryRange(url);
       if (!range) return errorResponse(request, env, 400, "invalid_history_range", "Invalid date range");
       const historySql = neon(env.NEON_DATABASE_URL!);
@@ -635,13 +641,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
     let failureStage = "authenticate";
     try {
-      // 22.12.2026: gość (bez nagłówka Authorization) widzi tylko odczyty w zakresie konta free.
-      // Gość nie ma wiersza w user_entitlements, więc resolveTipEntitlements zwraca free; nic nie jest zapisywane.
-      const guest = request.method === "GET" && GUEST_READ_ROUTES.has(url.pathname) && !request.headers.get("Authorization");
-      const user = guest ? GUEST_USER : await authenticate(request, env);
+      const user = await authenticate(request, env);
       if (!user) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
       failureStage = "load_profile";
-      const profile = guest ? GUEST_PROFILE : await loadProfile(user, env);
+      const profile = await loadProfile(user, env);
       failureStage = "route";
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
       if (isAdminRoute && profile.role !== "admin") {
@@ -651,6 +654,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return errorResponse(request, env, 503, "admin_database_not_configured", "Administrator database connection is not configured");
       }
       const sql = neon(isAdminRoute ? env.NEON_ADMIN_DATABASE_URL! : env.NEON_DATABASE_URL!);
+      if (PREMIUM_ROUTE.test(url.pathname) && !(await hasPremium(sql, user.id, profile.role))) {
+        return errorResponse(request, env, 403, "premium_only", "Available in the Premium plan");
+      }
 
       if (isAdminRoute && isBillingAdminRoute(url.pathname)) {
         return await handleBillingAdmin(request, url, sql as any, {
@@ -757,10 +763,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const top = (e: { drops: Array<Record<string, any>> }) => Number(e.drops[0]?.best_drop?.drop_pct ?? 0);
         const all = [...snapshot.events.map((e) => ({ ...e, sport: "tennis" })), ...football, ...us].sort((a, b) => top(b) - top(a));
         const limit = entitlement.dailyLimits.dropping_odds;
-        const preview = guest ? guestEvents(all as Record<string, any>[], "drops", (d) => Number(d.best_drop?.drop_pct ?? 0)) : null;
-        const events = await withTournaments(sql, preview ? preview.events : limitDroppingOdds(all as Record<string, any>[], limit));
+        const events = await withTournaments(sql, limitDroppingOdds(all as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
-          ...(preview ? { locked: preview.locked } : {}), total_count: all.length, count: events.length, events });
+          total_count: all.length, count: events.length, events });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
@@ -851,18 +856,18 @@ async function handle(request: Request, env: Env): Promise<Response> {
         }
         const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
-        const differences = await readDifferences(env.PUBLIC_SNAPSHOTS);
-        const limit = entitlement.dailyLimits.value, late = await readLate(env.PUBLIC_SNAPSHOTS), lateGuest = guest ? guestItems(late.items) : null;
-        const bets = await withTournaments(sql, lateGuest ? lateGuest.items : limitMarketValue(late.items as Record<string, any>[], limit));
+        const differences = entitlement.isPremium ? await readDifferences(env.PUBLIC_SNAPSHOTS) : null;
+        const limit = entitlement.dailyLimits.value, late = await readLate(env.PUBLIC_SNAPSHOTS);
+        const bets = await withTournaments(sql, limitMarketValue(late.items as Record<string, any>[], limit));
         // Domyślny filtr strony to „tylko spóźniony bukmacher”, dlatego te sygnały idą pierwsze.
-        const preview = guest ? { market: guestEvents(snapshot.events as unknown as Record<string, any>[], "signals", (v) => Number(v.ev_pct ?? 0) + (v.signal_type === "stale_bookmaker" ? 1000 : 0)), model: guestItems(differences.items) } : null;
-        const events = await withTournaments(sql, preview ? preview.market.events : limitMarketValue(snapshot.events as unknown as Record<string, any>[], limit));
-        const items = await withTournaments(sql, preview ? preview.model.items : limitMarketValue(differences.items as Record<string, any>[], limit));
+        const events = await withTournaments(sql, limitMarketValue(snapshot.events as unknown as Record<string, any>[], limit));
+        // Market Edge jest w Premium: konto Free nie dostaje ani pozycji, ani ich liczby.
+        const items = differences ? await withTournaments(sql, limitMarketValue(differences.items as Record<string, any>[], limit)) : [];
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
-          market: { ...(preview ? { locked: preview.market.locked } : {}), total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
-          differences: { ...differences, ...(preview ? { locked: preview.model.locked } : {}), total_count: differences.items.length, items },
+          market: { total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
+          ...(differences ? { differences: { ...differences, total_count: differences.items.length, items } } : {}),
           // Value Bets (24.12.2026): spóźnieni bukmacherzy; differences to sekcja Market Edge.
-          late: { generated_at: late.generated_at, ...(lateGuest ? { locked: lateGuest.locked } : {}), total_count: late.items.length, items: bets } });
+          late: { generated_at: late.generated_at, total_count: late.items.length, items: bets } });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
@@ -921,7 +926,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
             SELECT p.* FROM public.published_tips p
             WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
               AND (${requestedType ?? null}::text IS NULL OR p.tip_type=${requestedType ?? null})
-              AND (${entitlement.isPremium || ALL_TIPS_FREE} OR p.access_tier='free')
+              AND (${entitlement.isPremium} OR p.access_tier='free')
               -- Typ z reguły jest na liście, dopóki spełnia warunki; po meczu i tak trafia rozliczony do Historii.
               AND NOT (p.status='published' AND p.publication_snapshot->>'source'='drop_rules'
                 AND EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL))
@@ -1010,7 +1015,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const eligible = await sql`
           SELECT p.id FROM public.published_tips p
           WHERE p.id=${tipId}::uuid AND p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
-            AND (${entitlement.isPremium || ALL_TIPS_FREE} OR p.access_tier='free')
+            AND (${entitlement.isPremium} OR p.access_tier='free')
           LIMIT 1
         `;
         if (!eligible.length) return errorResponse(request, env, 404, "tip_not_found", "Tip is not available");

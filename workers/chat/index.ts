@@ -234,8 +234,8 @@ export class ChatRoom extends DurableObject<Env> {
   async alarm() { this.prune(); await this.ctx.storage.deleteAlarm(); }
 }
 
-// Powiadomienia na stronie (23.12.2026): jeden obiekt, wszystkie otwarte karty słuchają. Gość dostaje tylko spadki kursów;
-// głosy i nowe typy (pseudonimy, numery typów) wychodzą wyłącznie do kart, które podały ważną sesję (24.12.2026). Dzięki temu strona nie odpytuje bazy co chwilę.
+// Powiadomienia na stronie (23.12.2026): jeden obiekt, wszystkie otwarte karty słuchają. Od 25.12.2026 spadki, głosy i nowe typy
+// wychodzą wyłącznie do kart z sesją Premium albo admina; zwykłe konto dostaje tylko sygnał o nowych kursach, gość nic. Dzięki temu strona nie odpytuje bazy co chwilę.
 const FEED_MAX = 2000;
 export class Feed extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -256,14 +256,13 @@ export class Feed extends DurableObject<Env> {
       if (!this.ctx.storage.sql.exec("INSERT OR IGNORE INTO seen(key, ts) VALUES (?, ?)", event.key, now).rowsWritten) return 0;
       out = { type: "vote", nick: event.nick, tip_id: event.tip_id };
     }
-    const open = event.type === "drops" || event.type === "odds";
-    const to = this.ctx.getWebSockets().filter((ws) => open || (ws.deserializeAttachment() as { member?: boolean } | null)?.member); for (const ws of to) send(ws, out); return to.length;
+    const to = this.ctx.getWebSockets().filter((ws) => { const a = ws.deserializeAttachment() as { member?: boolean; premium?: boolean } | null; return event.type === "odds" ? a?.member : a?.premium; }); for (const ws of to) send(ws, out); return to.length;
   }
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     let msg: any = null; try { msg = typeof raw === "string" && raw.length <= 4096 ? JSON.parse(raw) : null; } catch { /* zły JSON */ }
     if (msg?.type !== "auth" || (ws.deserializeAttachment() as { member?: boolean } | null)?.member) { try { ws.close(1008, "read_only"); } catch { /* zamknięty */ } return; }
-    const res = await this.env.AUTH.profile(String(msg.token ?? "")).catch(() => ({ ok: false }));
-    if (res.ok) ws.serializeAttachment({ member: true }); else { try { ws.close(4001, "unauthorized"); } catch { /* zamknięty */ } }
+    const res = await this.env.AUTH.profile(String(msg.token ?? "")).catch(() => ({ ok: false } as { ok: boolean; role?: string; vip?: boolean }));
+    if (res.ok) ws.serializeAttachment({ member: true, premium: !!res.vip || res.role === "admin" }); else { try { ws.close(4001, "unauthorized"); } catch { /* zamknięty */ } }
   }
   async webSocketClose(ws: WebSocket) { try { ws.close(); } catch { /* już zamknięty */ } }
 }

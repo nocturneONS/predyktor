@@ -74,9 +74,24 @@ describe("GET /tips bez logowania (22.12.2026, 01:23)", () => {
   });
 });
 
-describe("GET /value bez logowania (24.12.2026)", () => {
-  it("jest otwarte: gość przechodzi kontrolę dostępu (503 = brak magazynu w teście)", async () => {
-    const r = await userApi.fetch(new Request("https://api.example/value", { headers: { Origin: origin } }), env());
-    expect(r.status).toBe(503);
+describe("GET /value: Value Bets dla konta, Market Edge tylko w Premium (25.12.2026)", () => {
+  const soon = new Date(Date.now() + 3600_000).toISOString(), at = new Date().toISOString();
+  const files: Record<string, unknown> = { "current/manifest.json": { files: { catalogue: "snapshots/x.json" }, published_at: at }, "snapshots/x.json": { events: [] },
+    "value/differences.json": { generated_at: at, min_diff_pp: 5, items: [{ sport: "football", event_id: "m1", event_start: soon, diff_pp: 9, home: "TajnyEdge" }] },
+    "value/late-odds.json": { generated_at: at, items: [{ id: "l1", sport: "football", event_id: "m2", event_start: soon, home: "Spozniony" }] } };
+  const value = (plan: string | null, signed = true) => {
+    responder = (text) => text.includes("FROM app_private.user_entitlements") && plan ? [{ plan, valid_until: null }] : [];
+    const bucket = { get: async (k: string) => files[k] ? { text: async () => JSON.stringify(files[k]) } : null };
+    return userApi.fetch(new Request("https://api.example/value", { headers: { Origin: origin, ...(signed ? { Authorization: "Bearer t" } : {}) } }), { ...env(), PUBLIC_SNAPSHOTS: bucket } as any);
+  };
+  beforeEach(() => { profile.role = "user"; });
+  afterEach(() => { profile.role = "admin"; });
+  it("gość: 401", async () => { expect((await value(null, false)).status).toBe(401); });
+  it("Free: Value Bets bez śladu Market Edge", async () => {
+    const r = await value(null), text = await r.text();
+    expect(r.status).toBe(200); expect(text).toContain("Spozniony"); expect(text).not.toContain("TajnyEdge"); expect(JSON.parse(text)).not.toHaveProperty("differences");
+  });
+  it("Premium: obie części", async () => {
+    const text = await (await value("premium")).text(); expect(text).toContain("Spozniony"); expect(text).toContain("TajnyEdge");
   });
 });

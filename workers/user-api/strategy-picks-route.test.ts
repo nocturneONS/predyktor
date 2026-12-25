@@ -45,14 +45,11 @@ describe("GET /strategy-picks", () => {
     const response = await call(false);
     expect(response.status).toBe(401);
   });
-  it("gives Free the first 3 picks, private and uncached", async () => {
+  it("refuses Free: tips are Premium only (25.12.2026)", async () => {
     role = "user"; plan = null;
     const response = await call();
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
-    const body = await response.json() as any;
-    expect(body).toMatchObject({ plan: "free", limit: 3, total_count: 5, count: 3 });
-    expect(Object.keys(body.allocations)).toEqual(["100", "101", "102"]);
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ error: "premium_only" });
   });
   it("gives Premium every pick", async () => {
     role = "user"; plan = "premium";

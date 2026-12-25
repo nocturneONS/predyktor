@@ -220,17 +220,31 @@ describe("manual tips only before the match starts (23.12.2026)", () => {
   });
 });
 
-describe("bez limitu typów (23.12.2026)", () => {
-  it("konto free widzi wszystkie typy i może głosować na każdy", async () => {
-    profile.role = "user";
+describe("sekcje Premium (25.12.2026)", () => {
+  const future = new Date(Date.now() + 3600_000).toISOString();
+  const as = async (role: string, plan: string | null, until: string | null, method: string, path: string) => {
+    profile.role = role;
     try {
-      responder = (text) => text.includes("published_tip_reactions") ? [{ votes_up: 1, votes_down: 0 }] : text.includes("SELECT p.id FROM public.published_tips") ? [{ id: tipId }] : [];
-      expect((await call("GET", "/tips")).status).toBe(200);
-      const list = mocks.queries.find((q) => q.text.includes("WITH top_voters"))!;
-      expect(list.text).not.toContain("daily");
-      expect(list.values).toContain(true);
-      expect((await call("PUT", `/tips/${tipId}/vote`, { vote: "up" })).status).toBe(200);
+      responder = (text) => text.includes("FROM app_private.user_entitlements") ? (plan ? [{ plan, valid_until: until }] : []) : text.includes("published_tip_reactions") ? [{ votes_up: 1, votes_down: 0 }] : text.includes("SELECT p.id FROM public.published_tips") ? [{ id: tipId }] : [];
+      return await call(method, path, method === "PUT" ? { vote: "up" } : undefined);
     } finally { profile.role = "admin"; }
+  };
+  const closed = [["GET", "/tips"], ["PUT", `/tips/${tipId}/vote`], ["GET", "/dropping-odds"], ["GET", "/market-moves"], ["GET", "/strategy-picks"], ["GET", "/history"]] as const;
+  it("konto Free i wygasłe Premium dostają odmowę, zanim serwer sięgnie po dane", async () => {
+    for (const [method, path] of closed) for (const [plan, until] of [[null, null], ["premium", "2026-01-01T00:00:00Z"]] as const) {
+      mocks.queries.length = 0;
+      const r = await as("user", plan, until, method, path);
+      expect([path, r.status, ((await r.json()) as any).error]).toEqual([path, 403, "premium_only"]);
+      expect(mocks.queries.some((q) => /published_tip|tip_vote/.test(q.text))).toBe(false);
+    }
+  });
+  it("bez sesji: 401 także w Value Bets, tabelach i Dropping odds", async () => {
+    for (const path of ["/tips", "/dropping-odds", "/market-moves", "/value", "/strategy-picks", "/history", "/standings?id=nba"])
+      expect([path, (await userApi.fetch(new Request("https://api.example" + path, { headers: { Origin: origin } }), env())).status]).toEqual([path, 401]);
+  });
+  it("Premium widzi typy i głosuje", async () => {
+    expect((await as("user", "premium", future, "GET", "/tips")).status).toBe(200);
+    expect((await as("user", "premium", future, "PUT", `/tips/${tipId}/vote`)).status).toBe(200);
   });
 });
 
@@ -247,8 +261,8 @@ describe("powiadomienie o oddanej sowie (23.12.2026)", () => {
 
 describe("rankingi i tabele", () => {
   const ask = (q: string) => { const get = vi.fn(async (k: string) => k === "standings/nba.json" ? { text: async () => '{"id":"nba"}' } : null);
-    return userApi.fetch(new Request("https://api.example/standings" + q, { headers: { Origin: origin } }), { ...env(), PUBLIC_SNAPSHOTS: { get } } as any).then(async (r) => [r.status, get.mock.calls.flat(), await r.json()] as const); };
-  it("podaje plik bez logowania, a nazwy spoza wzorca nie sięgają do magazynu", async () => {
+    return userApi.fetch(new Request("https://api.example/standings" + q, { headers: { Origin: origin, Authorization: "Bearer t" } }), { ...env(), PUBLIC_SNAPSHOTS: { get } } as any).then(async (r) => [r.status, get.mock.calls.flat(), await r.json()] as const); };
+  it("podaje plik zalogowanym, a nazwy spoza wzorca nie sięgają do magazynu", async () => {
     expect((await ask("?id=nba")).slice(0, 3)).toEqual([200, ["standings/nba.json"], { id: "nba" }]);
     expect((await ask("?id=brak"))[0]).toBe(404);
     const bad = await ask("?id=../dashboard/latest/predictions"); expect(bad[0]).toBe(400); expect(bad[1]).toEqual([]);
