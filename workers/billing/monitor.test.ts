@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Rpc, TRANSFER_TOPIC, findIncoming, httpSend, parseTransfer, type Send } from "./rpc";
+import { BillingWatcher } from "./monitor";
 import { CONFIRM_AFTER, COLD_EVERY, FINAL_AFTER, Scanner, TICK, type Store, type Transfer } from "./scanner";
+
+const mocks = vi.hoisted(() => ({ rows: [] as any[] }));
+vi.mock("@neondatabase/serverless", () => ({ neon: () => async (s: TemplateStringsArray) => s.join("").includes("billing.assets") && !s.join("").includes("billing.orders") ? [{ chain_id: 84532, contract: "0x" + "c".repeat(40) }] : mocks.rows }));
 
 const { DatabaseSync } = (process as any).getBuiltinModule("node:sqlite");
 const store = (): Store => {
@@ -146,5 +150,18 @@ describe("rpc", () => {
       const e = await httpSend("https://h/v2/TAJNE", f as any, wait)([{ method: "x", params: [] }]).catch((x) => x);
       expect(e).toBeInstanceOf(Error); expect(String(e)).not.toContain("TAJNE");
     }
+  });
+});
+
+describe("uzgodnienie z bazą", () => {
+  it("otwarte zamówienie budzi monitor od razu, opłacone i wygasłe nie", async () => {
+    let alarm: number | null = Date.now() + 6 * 3600_000; const db = store(), t = Math.floor(Date.now() / 1000);
+    const ctx = { storage: { sql: db, getAlarm: async () => alarm, setAlarm: async (v: number) => { alarm = v; }, deleteAlarm: async () => { alarm = null; } } };
+    const w = new BillingWatcher(ctx as any, { BILLING_MONITOR_DATABASE_URL: "postgres://a:b@ep-x.y/z", STAGING_NEON_EXPECTED_ENDPOINT_ID: "ep-x", DEPLOYMENT_ENV: "staging", CHAIN_IDS: "84532" } as any);
+    const o = (a: string, status: string, expires_at: number) => ({ id: a, address: a, chain_id: BASE, created_at: t - 600, expires_at, status });
+    mocks.rows = [o(A, "pending", t + 3000), o(B, "paid", t + 3000), o(PAYER, "expired", t - 10)];
+    await w.reconcile();
+    expect(alarm! - Date.now()).toBeLessThanOrEqual(TICK * 1000);
+    expect(db.exec("SELECT address FROM orders WHERE active_until > ?", t).toArray().map((r) => r.address)).toEqual([A]);
   });
 });

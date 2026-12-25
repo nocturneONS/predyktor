@@ -62,10 +62,13 @@ export class BillingWatcher extends DurableObject<Env> {
   /** Uzgodnienie z bazą: dopisuje zamówienia, o których monitor nie dostał wiadomości. */
   async reconcile() {
     await this.loadTokens();
-    const rows = await database(this.env)`SELECT o.id::text AS id, o.address, a.chain_id::int AS chain_id, extract(epoch FROM o.created_at)::bigint::int AS created_at, extract(epoch FROM o.expires_at)::bigint::int AS expires_at
+    const rows = await database(this.env)`SELECT o.id::text AS id, o.address, a.chain_id::int AS chain_id, extract(epoch FROM o.created_at)::bigint::int AS created_at, extract(epoch FROM o.expires_at)::bigint::int AS expires_at, o.status
       FROM billing.orders o JOIN billing.assets a ON a.id = o.asset_id ORDER BY o.created_at DESC LIMIT 2000`;
-    for (const r of rows as any[]) this.scanner.watch(r, seconds(), false);
-    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + 1_000);
+    // Zamówienie, które wciąż można opłacić, jest sprawdzane często także wtedy, gdy wiadomość z User API zginęła.
+    const now = seconds();
+    for (const r of rows as any[]) this.scanner.watch(r, now, r.status !== "paid" && r.expires_at > now);
+    const next = this.scanner.nextRun(now), alarm = await this.ctx.storage.getAlarm();
+    if (next !== null && (alarm === null || alarm > next * 1000)) await this.ctx.storage.setAlarm(next * 1000);
   }
 
   async alarm() {
