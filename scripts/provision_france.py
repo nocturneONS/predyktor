@@ -1,6 +1,6 @@
-"""Jednorazowo: konto bazy dla kursów francuskich, połączenie Hyperdrive i wspólny token zapisu (decyzja właściciela 25.12.2026).
+"""Jednorazowo: konto bazy dla kursów francuskich i wspólny token zapisu (decyzja właściciela 25.12.2026).
 
-Hasło i token powstają losowo w tym przebiegu i trafiają wyłącznie do Neon, Hyperdrive i sekretów Workerów. Nic nie jest wypisywane ani zapisywane w repozytorium.
+Hasło i token powstają losowo w tym przebiegu i trafiają wyłącznie do Neon i sekretów Workerów. Nic nie jest wypisywane ani zapisywane w repozytorium.
 Ponowne uruchomienie bezpiecznie wymienia hasło i token.
 """
 from __future__ import annotations
@@ -12,14 +12,16 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-GROUP, LOGIN, NAME = "predyktor_france_ingest", "predyktor_france_ingest_login_prod", "predyktor-france-prod"
+GROUP, LOGIN, WORKER = "predyktor_france_ingest", "predyktor_france_ingest_login_prod", "predyktor-france-ingest-prod"
 FORBIDDEN = "rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls"
 
 
-def hyperdrive_body(owner_url: str, password: str) -> dict:
-    """Połączenie bezpośrednie (bez „-pooler”): pulą zarządza Hyperdrive. Pamięć podręczna wyłączona, bo to zapis."""
+def login_url(owner_url: str, password: str) -> str:
+    """Adres z pulą połączeń Neon i wymuszonym TLS, ale z własnym kontem zamiast właściciela."""
     url = urlsplit(owner_url)
-    return {"name": NAME, "origin": {"scheme": "postgres", "host": (url.hostname or "").replace("-pooler", ""), "port": url.port or 5432, "database": url.path.lstrip("/"), "user": LOGIN, "password": password}, "caching": {"disabled": True}}
+    first, _, rest = (url.hostname or "").partition(".")
+    host = (first if first.endswith("-pooler") else first + "-pooler") + "." + rest
+    return f"postgresql://{LOGIN}:{password}@{host}/{url.path.lstrip('/')}?sslmode=require"
 
 
 def cloudflare(method: str, path: str, body: dict | None = None) -> dict:
@@ -48,19 +50,20 @@ def main() -> None:
         groups = [r[0] for r in conn.execute("SELECT r.rolname FROM pg_auth_members a JOIN pg_roles r ON r.oid = a.roleid JOIN pg_roles m ON m.oid = a.member WHERE m.rolname = %s", (LOGIN,))]
         if groups != [GROUP]:
             raise SystemExit("Konto należy do innych grup; przerwano")
-    body = hyperdrive_body(owner, password)
-    found = next((c for c in cloudflare("GET", "/hyperdrive/configs")["result"] if c["name"] == NAME), None)
-    saved = cloudflare("PUT", f"/hyperdrive/configs/{found['id']}", body) if found else cloudflare("POST", "/hyperdrive/configs", body)
+    address = login_url(owner, password)
+    print("::add-mask::" + address)
+    with psycopg.connect(address, connect_timeout=30) as conn:
+        if conn.execute("SELECT current_user").fetchone()[0] != LOGIN:
+            raise SystemExit("Nowe konto nie działa; przerwano")
     token = secrets.token_urlsafe(48)
     print("::add-mask::" + token)
-    for script, secret in (("predyktor-france-ingest-prod", "SYNC_TOKEN"), ("predyktor-odds-orchestrator", "FRANCE_SYNC_TOKEN")):
+    for script, secret, value in ((WORKER, "NEON_DATABASE_URL", address), (WORKER, "SYNC_TOKEN", token), ("predyktor-odds-orchestrator", "FRANCE_SYNC_TOKEN", token)):
         try:
-            cloudflare("PUT", f"/workers/scripts/{script}/secrets", {"name": secret, "text": token, "type": "secret_text"})
+            cloudflare("PUT", f"/workers/scripts/{script}/secrets", {"name": secret, "text": value, "type": "secret_text"})
             print("Sekret ustawiony:", script, secret)
         except urllib.error.HTTPError as error:
             print("::error::Sekret nieustawiony:", script, error.code)
             raise SystemExit(1) from error
-    print("Hyperdrive id:", saved["result"]["id"])
 
 
 if __name__ == "__main__":
