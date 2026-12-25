@@ -39,7 +39,8 @@ export function betclicTennisMarkets(rows: RawMarket[], m: Pick<TennisMatch, "ho
 export function unibetTennisMarkets(rows: UnibetMarket[], m: Pick<TennisMatch, "home" | "away">): RawMarket[] {
   const side = names(m), price = (v: string | null) => (v ? line(v) || null : null);
   return rows.flatMap((r): RawMarket[] => {
-    if (norm(r.period) !== "match") return []; const n = norm(r.name);
+    // Gemy i różnica setów bywają bez podpisu; rynki pojedynczego seta są zawsze podpisane (25.12.2026).
+    const n = norm(r.name); if (norm(r.period) !== "match" && !(r.period === "" && /^(plus moins jeux|ecart de sets)$/.test(n))) return [];
     if (n === "face a face") return market(TENNIS.winner, r.outcomes.flatMap((o) => { const s = side(o.label); return s ? [{ labels: [s], odds: price(o.odds) }] : []; }));
     if (n === "plus moins jeux") return market(TENNIS.games, r.outcomes.flatMap((o) => { const x = /^(Plus|Moins) (\d+[.,]\d+)$/.exec(o.label); return x ? [{ labels: [x[1] === "Plus" ? "Powyżej" : "Poniżej"], line: line(x[2]!), odds: price(o.odds) }] : []; }));
     // „2 sets” i „3 sets” to mniej i więcej niż 2,5; w meczu do trzech wygranych są trzy wyniki, więc pary nie ma.

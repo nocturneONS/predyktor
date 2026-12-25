@@ -77,4 +77,9 @@ describe("Unibet.fr: publiczna strona", () => {
     expect(total(["Plus 212.5", "1,70"], ["Moins 212.5", "1,80"], ["Plus 208.5", "1,48"], ["Moins 208.5", "2,15"])[0]!.outcomes).toHaveLength(2);
     expect(betclicMarkets([raw("Nombre total de buts (t. rég)", ["+ de 2,5", 1.76], ["- de 2,5", 1.83]), raw("Total de buts (t. rég) - Leeds", ["+ de 2,5", 5]), raw("1ère mi-temps (seule) - Nombre total de buts", ["+ de 2,5", 5])]).map((m) => m.name)).toEqual(["Liczba goli", "fr: Total de buts (t. rég) - Leeds", "fr: 1ère mi-temps (seule) - Nombre total de buts"]);
   });
+  it("NHL bez podpisu okresu to czas regulaminowy, tercja i drużyna nadal odpadają, NBA nie zgadujemy", () => {
+    const m = (name: string, period: string): UnibetMarket => ({ name, period, outcomes: [{ label: "Plus 5,5", odds: "1,60" }, { label: "Moins 5,5", odds: "1,80" }] });
+    expect(toRawMarkets([m("Plus / Moins Buts", ""), m("Plus / Moins Buts", "Tiers-Temps"), m("Plus / Moins Buts (Equipe)", "")], "nhl").map((x) => x.name.startsWith("fr:"))).toEqual([false, true, true]);
+    expect(toRawMarkets([m("Plus / Moins Points", "")], "nba")[0]!.name).toMatch(/^fr:/);
+  });
 });

@@ -1,3 +1,4 @@
+import { again } from "./winamax";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import state from "./__fixtures__/winamax.json";
 import { readPrices, toMatch } from "../shared/football";
@@ -41,5 +42,9 @@ describe("Winamax.fr: publiczna strona", () => {
     expect((await call("/winamax/football/sync", "POST")).status).toBe(401);
     const f = vi.fn(async (_url: string) => new Response("nie", { status: 403 })); vi.stubGlobal("fetch", f);
     const r = await call("/winamax/football/discover"); expect(r.status).toBe(502); expect(await r.json()).toMatchObject({ error: "winamax_fr HTTP 403" }); expect(f).toHaveBeenCalledTimes(1);
+  });
+  it("niepełna strona dostaje jedną ponowną próbę, odmowa żadnej", async () => {
+    let n = 0; expect(await again(async () => { if (!n++) throw new Error("winamax_fr: niepełny stan strony"); return "ok"; })).toBe("ok");
+    n = 0; await expect(again(async () => { n++; throw new Error("winamax_fr HTTP 403"); })).rejects.toThrow("403"); expect(n).toBe(1);
   });
 });
