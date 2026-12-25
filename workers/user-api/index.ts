@@ -38,8 +38,9 @@ import { localizeNews, localizePost, localizeTips, postTranslation, refreshTrans
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 import { type GateEnv, isStaff, OPEN_WHEN_CLOSED, siteClosed, validPass } from "./site-gate";
+import { confirm as confirmWaitlist, flush as flushWaitlist, join as joinWaitlist, leave as leaveWaitlist, report as waitlistReport, type WaitlistEnv } from "./waitlist";
 
-interface Env extends GateEnv {
+interface Env extends GateEnv, WaitlistEnv {
   NEON_DATABASE_URL?: string;
   NEON_ADMIN_DATABASE_URL?: string;
   SUPABASE_URL?: string;
@@ -506,6 +507,7 @@ export default {
   async fetch(request: Request, env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const response = await handle(request, env);
     if (response.ok && ctx && touchesTranslations(request.method, new URL(request.url).pathname)) ctx.waitUntil(translateNew(env));
+    if (response.ok && ctx && /^\/(?:admin\/)?waitlist$/.test(new URL(request.url).pathname)) ctx.waitUntil(flushWaitlist(env).catch((e) => console.error("waitlist_flush_failed", String(e))));
     return response;
   },
 };
@@ -528,6 +530,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return json(request, env, { service: "predyktor-user-api", status: "ok", probe: true });
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
+    // Lista oczekujących (26.12.2026): tylko z naszej strony i tylko do otwarcia; wypisać można się zawsze.
+    if (request.method === "POST" && /^\/waitlist(?:\/(?:confirm|leave))?$/.test(url.pathname)) {
+      if (!origin) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
+      try {
+        const input = await readJson(request), action = url.pathname.slice(10);
+        if (action !== "leave" && !siteClosed(env)) return errorResponse(request, env, 410, "already_open", "Owltips is open");
+        const out = action === "confirm" ? await confirmWaitlist(env, input?.token) : action === "leave" ? await leaveWaitlist(env, input?.token) : await joinWaitlist(env, request.headers.get("cf-connecting-ip") ?? "", input);
+        return json(request, env, out.body, out.status);
+      } catch (e) { console.error("waitlist_failed", String(e)); return errorResponse(request, env, 503, "service_unavailable", "Service unavailable"); }
+    }
     const isAdminRoute = url.pathname.startsWith("/admin/");
     if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
@@ -3017,6 +3029,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
 
       // Statystyki strony (25.12.2026), tylko admin.
+      if (url.pathname === "/admin/waitlist" && request.method === "GET") {
+        if (!env.WAITLIST) return errorResponse(request, env, 503, "waitlist_not_configured", "Waitlist is unavailable");
+        return json(request, env, await waitlistReport(env, url.searchParams.get("people") === "1"));
+      }
       if (url.pathname === "/admin/site-stats" && request.method === "GET") {
         if (!env.SITE_STATS) return errorResponse(request, env, 503, "site_stats_not_configured", "Site statistics are unavailable");
         const days = Number(url.searchParams.get("days") ?? 7);

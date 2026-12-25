@@ -26,6 +26,16 @@ binding = "SITE_STATS"
 database_name = "predyktor-site-stats"
 database_id = "3533876e-e459-4290-a2ad-f3df9310e3a8"
 
+# Lista oczekujących (workers/user-api/waitlist.ts). Ten Worker wyśle tylko z tego adresu.
+[[d1_databases]]
+binding = "WAITLIST"
+database_name = "predyktor-waitlist"
+database_id = "8f902621-d3b1-4cf9-8d97-2e455f0ea9d1"
+
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["no-reply@owltips.app"]
+
 [[services]]
 binding = "PUBLIC_API"
 service = "predyktor-public-api"
