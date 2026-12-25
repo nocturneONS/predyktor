@@ -36,13 +36,13 @@ export function toMatches(s: WinamaxState, sportId: number): RawMatch[] {
 }
 
 const SIDE: Record<string, string> = { over: "Powyżej", under: "Poniżej" };
-const special = (b: Bet, key: string) => { const v = new RegExp(`(?:^|\\|)${key}=([+-]?\\d+(?:\\.\\d+)?)(?:\\||$)`).exec(String(b.specialBetValue ?? ""))?.[1]; return v === undefined ? null : Number(v); };
+export const special = (b: Pick<Bet, "specialBetValue">, key: string) => { const v = new RegExp(`(?:^|\\|)${key}=([+-]?\\d+(?:\\.\\d+)?)(?:\\||$)`).exec(String(b.specialBetValue ?? ""))?.[1]; return v === undefined ? null : Number(v); };
 /** Numery rynków Sportradar: 219, 223, 225 oraz 406, 410, 412 liczą dogrywkę (w hokeju także karne); 1 to sam regulaminowy czas gry. */
 const NBA: Record<number, [string, "team" | "total" | "three"] | undefined> = { 219: ["Zwycięzca meczu z dogrywką", "team"], 223: ["Handicap z dogrywką", "team"], 225: ["Liczba punktów z dogrywką", "total"],
   235: ["1. kwarta 1X2", "three"], 303: ["1. kwarta handicap", "team"], 236: ["1. kwarta liczba punktów", "total"] };
 const NHL: typeof NBA = { 1: ["Wynik meczu", "three"], 406: ["Zwycięzca meczu", "team"], 410: ["Handicap (z dogrywką)", "team"], 412: ["Liczba goli (z dogrywką)", "total"] };
 /** Rynek poznajemy po numerze i kodzie wyniku, nie po nazwie. Nieznane przechodzą z dopiskiem „fr:”, żeby były widoczne w podglądzie i nigdy w zapisie. */
-export function toRawMarkets(s: WinamaxState, matchId: string, sport: "football" | "nba" | "nhl" | "tennis"): RawMarket[] {
+export function toRawMarkets(s: WinamaxState, matchId: string, sport: "football" | "nba" | "nhl"): RawMarket[] {
   return Object.values(s.bets).flatMap((b): RawMarket[] => {
     if (!b || String(b.matchId) !== matchId) return [];
     const outs = b.outcomes.map((id) => ({ ...(s.outcomes[id] ?? { label: "", code: "", available: false }), odds: s.odds[id] ?? null }));

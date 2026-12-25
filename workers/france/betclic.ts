@@ -6,20 +6,15 @@ import { oneByOne } from "../shared/football-routes";
 import type { TennisAdapter } from "../shared/tennis-routes";
 import { rawMarkets } from "../betclic/football";
 import type { BetclicMarket } from "../betclic/normalization";
+import { betclicLabel } from "./betclic-label";
 import { base } from "./http";
+import { betclicTennisMarkets } from "./tennis-map";
 
 const NAMES: Array<[RegExp, string]> = [
   [/^resultat du match( t(ps)? reg)?$/, "Wynik meczu"], [/^nombre total de buts( t(ps)? reg)?$/, "Liczba goli"], [/^(les 2 equipes marquent|but pour les 2 equipes)( t(ps)? reg)?$/, "Obie drużyny strzelą"],
   [/^vainqueur du match$/, "Zwycięzca meczu"], [/^nombre total de buts prolongations et penaltys inclus$/, "Liczba goli (z dogrywką)"],
   [/^ecart de points entre les equipes$/, "Handicap"], [/^nombre total de points$/, "Liczba punktów"], [/^1er qt nombre total de points$/, "1. kwarta liczba punktów"], [/^vainqueur du match nombre total de points$/, "Zwycięzca i liczba punktów"],
 ];
-/** „X gagne de 5 ou +” to X −4,5, a „X ne perd pas ou perd de 4 ou -” to X +4,5. */
-export function betclicLabel(s: string): string {
-  const win = /^(.*?) gagne de (\d+) ou \+$/.exec(s), lose = /^(.*?) ne perd pas ou perd de (\d+) ou -$/.exec(s);
-  if (win) return `${win[1]} (-${Number(win[2]) - 0.5})`; if (lose) return `${lose[1]} (+${Number(lose[2]) + 0.5})`;
-  const t = s.replace(/ gagne & (?=[+-] de )/, " & ").replace(/(^|\s)\+ de (?=\d)/, "$1Powyżej ").replace(/(^|\s)- de (?=\d)/, "$1Poniżej ");
-  return t === "Nul" || t === "Match nul" ? "X" : t === "Oui" ? "Tak" : t === "Non" ? "Nie" : t;
-}
 /** Nieznane rynki przechodzą z dopiskiem „fr:”: widać je w podglądzie, nie w kursach. */
 export const betclicMarkets = (rows: RawMarket[]): RawMarket[] => rows.map((m) => {
   const n = norm(m.name), name = NAMES.find(([r]) => r.test(n))?.[1];
@@ -48,7 +43,7 @@ export function betclicTennis(page: Page, pageSize: number, detail: (id: string,
     markets: (list) => oneByOne(list, async (m) => {
       const out = new Map<string, RawMarket>();
       for (const code of [null, "ca_ten_rslt", "ca_ten_sts", "ca_ten_gms"]) for (const x of rawMarkets(await detail(m.id, code))) if (!out.has(x.name)) out.set(x.name, x);
-      return [...out.values()].map((x) => ({ ...x, name: "fr: " + x.name }));
+      return betclicTennisMarkets([...out.values()], m);
     }),
   };
 }

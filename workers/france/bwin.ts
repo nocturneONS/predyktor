@@ -3,6 +3,7 @@ import type { FootballAdapter } from "../shared/football-routes";
 import type { RawMarket, RawMatch } from "../shared/football";
 import type { League } from "../shared/nba";
 import type { NbaAdapter } from "../shared/nba-routes";
+import type { TennisAdapter } from "../shared/tennis-routes";
 import { base, polite } from "./http";
 import { COUNTRY } from "./winamax-page";
 
@@ -10,15 +11,17 @@ type Name = { value: string }; type Param = { key: string; value: string };
 type Option = { name: Name; status: string; price?: { odds: number }; parameters?: { optionTypes?: string[]; fixtureParticipant?: number } };
 export type BwinFixture = { id: string; startDate: string; stage: string; isOpenForBetting?: boolean; region: { name: Name }; competition: { name: Name }; participants: Array<{ name: Name; properties?: { type?: string } }>;
   optionMarkets: Array<{ name: Name; status: string; parameters: Param[]; options: Option[] }> };
-const SPORT = { football: 4, nba: 7, nhl: 12 } as const, TAKE = 50, MAX_PAGES = 12, CACHE_MS = 300_000;
+const SPORT = { football: 4, nba: 7, nhl: 12, tennis: 5 } as const, TAKE = 50, MAX_PAGES = 12, CACHE_MS = 300_000;
 type Kind = keyof typeof SPORT;
-const PAGE: Record<Kind, string> = { football: "https://www.bwin.fr/fr/sports/football-4", nba: "https://www.bwin.fr/fr/sports/basket-ball-7", nhl: "https://www.bwin.fr/fr/sports/hockey-sur-glace-12" };
+const PAGE: Record<Kind, string> = { football: "https://www.bwin.fr/fr/sports/football-4", nba: "https://www.bwin.fr/fr/sports/basket-ball-7", nhl: "https://www.bwin.fr/fr/sports/hockey-sur-glace-12", tennis: "https://www.bwin.fr/fr/sports/tennis-5" };
 
-const side = (f: BwinFixture, type: string) => { const p = f.participants.filter((x) => x.properties?.type === type); return p.length === 1 ? p[0]!.name.value.trim() : ""; };
+const side = (f: BwinFixture, type: string) => { const p = f.participants.filter((x) => x.properties?.type === type); if (p.length === 1) return p[0]!.name.value.trim();
+  const solo = f.participants.filter((x) => x.properties?.type === "Player"); // tenis: gracze w kolejności z tytułu
+  return !p.length && f.participants.length === 2 && solo.length === 2 ? solo[type === "HomeTeam" ? 0 : 1]!.name.value.trim() : ""; };
 export function bwinMatches(list: BwinFixture[]): RawMatch[] {
   return list.flatMap((f): RawMatch[] => {
     const home = side(f, "HomeTeam"), away = side(f, "AwayTeam"); if (f.stage !== "PreMatch" || !home || !away) return [];
-    const land = f.region.name.value; return [{ id: f.id, country: COUNTRY[land] ?? land, tournament: f.competition.name.value, start: f.startDate, home, away }];
+    const land = f.region.name.value, name = f.competition.name.value; return [{ id: f.id, country: COUNTRY[land] ?? land, tournament: name === "LNH" ? "NHL" : name, start: f.startDate, home, away }];
   });
 }
 /** Rynek poznajemy po parametrach (rodzaj, okres), stronę po nazwie drużyny, a „powyżej” po typie wyniku. */
@@ -67,6 +70,7 @@ export function bwin(accessId: string | undefined) {
   const markets = async (kind: Kind, ids: string[]) => { const list = await load(kind); return new Map(ids.map((id) => { const f = list.find((x) => x.id === id); return [id, f ? bwinMarkets(f, kind) : new Error("not_in_offer")] as const; })); };
   return {
     football: { ...base("bwin_fr"), discover: () => discover("football"), markets: (l) => markets("football", l.map((m) => m.id)) } satisfies FootballAdapter as FootballAdapter,
+    tennis: { ...base("bwin_fr"), discover: () => discover("tennis"), markets: (l) => markets("tennis", l.map((m) => m.id)) } as TennisAdapter,
     us: (league: League): NbaAdapter => ({ ...base("bwin_fr"), discover: () => discover(league), markets: (l) => markets(league, l.map((m) => m.id)) }),
   };
 }
