@@ -24,7 +24,8 @@ const markets = (pages: string[], sport: "football" | League) => async (list: Ar
   if (list.some((m) => !paths.has(m.id))) await discover(pages);
   return oneByOne(list, async (m) => { const p = paths.get(m.id); if (!p) throw new Error("not_in_offer"); return toRawMarkets(parseMarkets(await get(SITE + p)), sport); });
 };
-export const unibetFootball: FootballAdapter = { ...base("unibet_fr"), discover: () => discover(FOOTBALL), markets: markets(FOOTBALL, "football") };
+/** Podgląd może objąć jedną ligę z listy: szybciej i z mniejszą liczbą zapytań. */
+export const unibetFootball = (only: string | null): FootballAdapter => { const pages = only ? FOOTBALL.filter((p) => p.endsWith("/" + only)) : FOOTBALL; return { ...base("unibet_fr"), discover: () => discover(pages), markets: markets(pages, "football") }; };
 export const unibetUs = (league: League): NbaAdapter => ({ ...base("unibet_fr"), discover: () => discover([US[league]]), markets: markets([US[league]], league) });
 /** Adresy lig z menu strony; tylko do ustalenia listy. */
 export async function unibetLinks() {
