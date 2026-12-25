@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import data from "./__fixtures__/bwin.json";
 import { readPrices, toMatch } from "../shared/football";
 import { nbaMatch, readNba } from "../shared/nba";
+import { readNhl } from "../shared/nhl";
 import { bwinMarkets, bwinMatches, side, type BwinFixture } from "./bwin";
 import worker from "./index";
 
@@ -25,6 +26,11 @@ describe("bwin.fr", () => {
     const f = (name: string, types: Array<string | undefined> = [undefined, undefined]) => ({ ...nba[0]!, name: { value: name }, participants: [{ name: { value: "Tampa Bay Lightning" }, properties: { type: types[0] } }, { name: { value: "Florida Panthers" }, properties: { type: types[1] } }] }) as BwinFixture;
     expect([side(f("Tampa Bay Lightning chez Florida Panthers"), "HomeTeam"), side(f("Tampa Bay Lightning chez Florida Panthers"), "AwayTeam")]).toEqual(["Florida Panthers", "Tampa Bay Lightning"]);
     expect(side(f("Tampa Bay Lightning - Florida Panthers"), "HomeTeam")).toBe("Tampa Bay Lightning"); expect(side(f("Coś innego"), "HomeTeam")).toBe(""); expect(side(f("Obcy - Florida Panthers"), "HomeTeam")).toBe("");
+  });
+  it("NHL w starszym zapisie: zwycięzca z dogrywką i wynik 60 minut", () => {
+    const r = (name: string, odds: number, visibility = "Visible") => ({ name: { value: name }, odds, visibility }), T = "Tampa Bay Lightning", F = "Florida Panthers";
+    const f = { ...nba[0]!, name: { value: `${T} chez ${F}` }, participants: [{ name: { value: T } }, { name: { value: F } }], optionMarkets: [], games: [{ name: { value: "1 2 (prol. et TAB inclus)" }, templateId: 5612, results: [r(T, 1.85), r(F, 1.72)] }, { name: { value: "1X2 (temps réglementaire)" }, templateId: 51, results: [r(T, 2.45), r("X", 3.7), r(F, 2.25)] }, { name: { value: "Autre" }, templateId: 9, results: [r(T, 5)] }] } as BwinFixture;
+    expect(Object.fromEntries(readNhl(bwinMarkets(f, "nhl"), { home_code: "FLA", away_code: "TBL" }).prices.map((p) => [p.pick, p.price]))).toEqual({ home: 1.72, away: 1.85, home60: 2.25, draw60: 3.7, away60: 2.45 });
   });
   it("Worker nie przyjmuje zapisu i nie zna obcych firm", async () => {
     const call = (p: string, method = "GET") => worker.fetch(new Request("https://x" + p, { method }), {});

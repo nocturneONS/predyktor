@@ -31,8 +31,13 @@ export function bwinMatches(list: BwinFixture[]): RawMatch[] {
 /** Rynek poznajemy po parametrach (rodzaj, okres), stronę po nazwie drużyny, a „powyżej” po typie wyniku. */
 export function bwinMarkets(f: BwinFixture, kind: Kind): RawMarket[] {
   const home = side(f, "HomeTeam"), away = side(f, "AwayTeam");
-  // Hokej i tenis bywają w starszym zapisie („games”); na razie tylko do podglądu.
-  const old = (f.games ?? []).map((g): RawMarket => ({ name: `fr: game ${g.templateId ?? ""} ${g.name.value}${g.attr ? " [" + g.attr + "]" : ""}`, outcomes: (g.results ?? []).map((r) => ({ labels: [`${r.name.value} {${r.sourceName?.value ?? ""}|${r.attr ?? ""}|${r.totalsPrefix ?? ""}|${r.visibility ?? ""}}`], odds: r.odds ?? null })) }));
+  // Hokej i tenis bywają w starszym zapisie („games”): rynek poznajemy po numerze szablonu, stronę po nazwie drużyny. Nieznane widać tylko w podglądzie.
+  const old = (f.games ?? []).map((g): RawMarket => {
+    const name = kind === "nhl" ? { 5612: "Zwycięzca meczu", 51: "Wynik meczu" }[g.templateId ?? 0] : undefined, results = g.results ?? [];
+    const label = (v: string) => (v === home ? "1" : v === away ? "2" : /^(x|nul|match nul)$/i.test(v) ? "X" : "");
+    if (name) return { name, outcomes: results.map((r) => ({ labels: [label(r.name.value.trim())], odds: f.isOpenForBetting !== false && (r.visibility ?? "Visible") === "Visible" ? r.odds ?? null : null })) };
+    return { name: `fr: game ${g.templateId ?? ""} ${g.name.value}${g.attr ? " [" + g.attr + "]" : ""}`, outcomes: results.map((r) => ({ labels: [`${r.name.value} {${r.sourceName?.value ?? ""}|${r.attr ?? ""}|${r.totalsPrefix ?? ""}}`], odds: r.odds ?? null })) };
+  });
   if (!f.optionMarkets?.length) return old;
   return f.optionMarkets.flatMap((m): RawMarket[] => {
     const p = (k: string) => m.parameters.find((x) => x.key === k)?.value, type = p("MarketType"), period = p("Period");
