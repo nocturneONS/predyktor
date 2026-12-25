@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import state from "./__fixtures__/state.json";
 import { readPrices, toMatch } from "../shared/football";
+import { readNba } from "../shared/nba";
+import { readNhl } from "../shared/nhl";
 import worker from "./index";
 import { readState, toMatches, toRawMarkets, type WinamaxState } from "./page";
 
@@ -22,6 +24,17 @@ describe("Winamax.fr: publiczna strona", () => {
   it("prawdziwy mecz: 1X2, 2,5 gola i obie strzelą; połowy i rynki drużyn odpadają", () => {
     const r = readPrices(toRawMarkets(match, "72036364", "football"), { home: "Brest", away: "Marseille" });
     expect(Object.fromEntries(r.prices.map((p) => [p.pick, p.price]))).toEqual(all); expect(r.ambiguous).toEqual([]);
+  });
+  it("NBA i NHL po numerach rynków; druga kwarta i nieznany rynek odpadają", () => {
+    let id = 0; const st = { matches: {}, bets: {}, outcomes: {}, odds: {} } as WinamaxState;
+    const bet = (marketId: number, sv: string | null, outs: Array<[string, string, number]>, title = "x") => { const b = ++id; st.bets[b] = { betId: b, matchId: 7, marketId, specialBetValue: sv, available: true, betTitle: title, outcomes: outs.map(([label, code, o]) => { const k = ++id; st.outcomes[k] = { label, code, available: true }; st.odds[k] = o; return k; }) }; };
+    const N = "New York Knicks", S = "San Antonio Spurs", F = "Florida Panthers", T = "Tampa Bay Lightning";
+    bet(219, "type=prematch", [[N, "4", 2.7], [S, "5", 1.42]]); bet(223, "hcp=6.5", [[N + " +6.5", "a", 1.84], [S + " -6.5", "b", 1.8]]); bet(225, "total=221.5", [["Plus de 221,5", "over", 1.82], ["Moins de 221,5", "under", 1.82]]);
+    bet(235, "quarternr=1", [[N, "1", 2.3], ["Match nul", "x", 13], [S, "2", 1.62]]); bet(236, "quarternr=1|total=55.5", [["Plus", "over", 1.8], ["Moins", "under", 1.78]]); bet(236, "quarternr=2|total=57.5", [["Plus", "over", 1.8], ["Moins", "under", 1.8]]);
+    const nba = readNba(toRawMarkets(st, "7", "nba"), { home_code: "NYK", away_code: "SAS" }), view = (p: Array<{ pick: string; line: number | null; price: number }>) => Object.fromEntries(p.map((x) => [x.pick + (x.line === null ? "" : "|" + x.line), x.price]));
+    expect(view(nba.prices)).toEqual({ home: 2.7, away: 1.42, "hcp_home|6.5": 1.84, "hcp_away|-6.5": 1.8, "over|221.5": 1.82, "under|221.5": 1.82, q1_home: 2.3, q1_away: 1.62, "q1_over|55.5": 1.8, "q1_under|55.5": 1.78 });
+    st.bets = {}; bet(1, "type=prematch", [[F, "1", 2.2], ["Match nul", "x", 3.8], [T, "2", 2.5]]); bet(406, null, [[F, "4", 1.76], [T, "5", 1.84]]); bet(410, "hcp=-1.5", [[F + " -1.5", "a", 2.55], [T + " +1.5", "b", 1.36]]); bet(412, "total=5.5", [["Plus", "over", 1.6], ["Moins", "under", 2]]); bet(446, "periodnr=1|total=5.5", [["Plus", "over", 9], ["Moins", "under", 1.02]]);
+    expect(view(readNhl(toRawMarkets(st, "7", "nhl"), { home_code: "FLA", away_code: "TBL" }).prices)).toEqual({ home60: 2.2, draw60: 3.8, away60: 2.5, home: 1.76, away: 1.84, "hcp_home|-1.5": 2.55, "hcp_away|1.5": 1.36, "over|5.5": 1.6, "under|5.5": 2 });
   });
   it("Worker tylko czyta i zatrzymuje się po odmowie", async () => {
     const call = (p: string, method = "GET") => worker.fetch(new Request("https://x" + p, { method }), {});
