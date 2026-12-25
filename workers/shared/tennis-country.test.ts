@@ -5,6 +5,7 @@ import { tennisDifferences, type TennisDecision } from "./value-differences";
 import { countryKey, countryOf } from "./bookmakers";
 import { buildTennisOffers } from "../user-api/rule-runner";
 import { betsFromOffer } from "../user-api/late-runner";
+import { refreshLiveTipOdds } from "../user-api/sport-tips";
 
 const start = "2027-01-02T10:00:00.000Z", now = Date.parse("2027-01-01T10:00:00Z"), at = "2027-01-01T09:40:00.000Z";
 const price = (pick: string, open: number, p: number, line = 0) => ({ pick, line, price: p, open, at, checked_at: at });
@@ -41,5 +42,14 @@ describe("tenis w innym kraju", () => {
   });
   it("osobne pliki kraju, Polska pod dotychczasowym adresem", () => {
     expect([countryKey("value/late-odds.json", "pl"), countryKey("value/late-odds.json", "fr"), countryOf("de"), countryOf(null)]).toEqual(["value/late-odds.json", "value/fr/late-odds.json", "pl", "pl"]);
+  });
+});
+describe("typy w innym kraju", () => {
+  it("kurs typu bierze się z bukmacherów kraju i trafia do osobnego pliku", async () => {
+    const event = "3f0c1f1e-0000-4000-8000-000000000001", put: Record<string, string> = {};
+    const offers = buildTennisOffers(tennisRows(buildTennisGames([row("winamax_fr", "H. Hurkacz", "T. Fritz", [price("home", 2.5, 2.4), price("away", 1.5, 1.55)])], known)));
+    const sql = async (q: TemplateStringsArray) => (q.join("").includes("tennis_events") ? [{ id: "t1", sport: "tennis", match_key: event, market_key: "TENNIS_MATCH_WINNER", selection_key: "player_a", line: null }] : []);
+    expect(await refreshLiveTipOdds(sql as any, { get: async () => null, put: async (k, v) => { put[k] = v; } }, new Date(now), "fr", offers)).toBe(1);
+    expect(JSON.parse(put["tips/fr/live-odds.json"]!).tips.t1.best).toEqual({ provider: "winamax_fr", odds: 2.4 });
   });
 });

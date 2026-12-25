@@ -29,10 +29,10 @@ import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
 import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
-import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
+import { handleRules, isRuleRoute, runDropRules, buildTennisOffers } from "./rule-runner";
 import { runLate } from "./late-runner";
 import { countryOf, HOME_COUNTRY as HOME, type Country } from "../shared/bookmakers";
-import { readTennisDrops, refreshTennisDrops } from "../shared/tennis-country";
+import { loadTennisBooks, readTennisDrops, refreshTennisDrops, tennisRows } from "../shared/tennis-country";
 import { readLate } from "../shared/late-odds";
 import { refreshDropNews } from "../shared/drop-news";
 import { localizeNews, localizePost, localizeTips, postTranslation, refreshTranslations, touchesTranslations, type TranslateBinding } from "./translations";
@@ -324,7 +324,8 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     const country = countryOf(code), b = this.env.PUBLIC_SNAPSHOTS, out: Record<string, unknown> = {};
     if (country === HOME || !this.env.NEON_ADMIN_DATABASE_URL || !b) return { ok: false, error: "not_configured" };
     const sql = neon(this.env.NEON_ADMIN_DATABASE_URL) as any, now = new Date();
-    const jobs: Record<string, () => Promise<unknown>> = { edge: () => refreshDifferences(sql, b, now, country), football_drops: () => refreshFootballDrops(sql, b, now, country), us_drops: () => refreshUsDrops(sql, b, now, country), tennis_drops: () => refreshTennisDrops(sql, b, country, now), late: () => runLate(sql, b, now, country) };
+    const jobs: Record<string, () => Promise<unknown>> = { edge: () => refreshDifferences(sql, b, now, country), football_drops: () => refreshFootballDrops(sql, b, now, country), us_drops: () => refreshUsDrops(sql, b, now, country), tennis_drops: () => refreshTennisDrops(sql, b, country, now), late: () => runLate(sql, b, now, country),
+      tips: async () => refreshLiveTipOdds(sql, b, now, country, buildTennisOffers(tennisRows(await loadTennisBooks(sql, country)))) };
     for (const [name, job] of Object.entries(jobs)) try { out[name] = await job(); } catch (e) { out[name] = { error: (e instanceof Error ? e.message : String(e)).slice(0, 300) }; }
     console.log(JSON.stringify({ event: "country_comparisons", country, ...out }));
     await notifySite(this.env, { type: "odds" });
@@ -965,7 +966,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (rows.length && env.PUBLIC_SNAPSHOTS) {
           try { catalogue = await readCatalogueEvents(env.PUBLIC_SNAPSHOTS); } catch (error) { console.error("PREDYKTOR tip odds catalogue failed", error); }
         }
-        const live = rows.some((r: any) => r.match_id) && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS).catch(() => ({} as Record<string, any>)) : {} as Record<string, any>;
+        // Typ nierozliczony pokazuje kursy z wybranego kraju; gdy tam zakładu nie ma, zostaje sam kurs publikacji bez logo. Rozliczone się nie zmieniają.
+        const country: Country = countryOf(url.searchParams.get("country")), abroad = country !== HOME;
+        const live = (abroad || rows.some((r: any) => r.match_id)) && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS, undefined, country).catch(() => ({} as Record<string, any>)) : {} as Record<string, any>;
         const tips = rows.map((row: Record<string, any>) => {
           const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
             ? { ...row.publication_snapshot } : {};
@@ -981,7 +984,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           const { analysis_text: analysisText, ...rest } = row;
           return { ...rest, publication_snapshot: snapshot, analysis: analysisText ?? null,
             statistics_available: entitlement.canViewStatistics,
-            market_odds: row.match_id ? live[row.id] ?? frozenOdds(snapshot, row.market_key, row.line_value)
+            market_odds: abroad && row.status === "published" ? live[row.id] ?? null : row.match_id ? live[row.id] ?? frozenOdds(snapshot, row.market_key, row.line_value)
               : buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value)
                 ?? (Array.isArray(snapshot.books) && snapshot.books.length ? frozenOdds(snapshot, row.market_key, row.line_value) : null),
             ...tipVoteFields(row) };

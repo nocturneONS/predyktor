@@ -4,6 +4,7 @@ import type { RawMarket, RawMatch } from "../shared/football";
 import type { League } from "../shared/nba";
 import type { NbaAdapter } from "../shared/nba-routes";
 import type { TennisAdapter } from "../shared/tennis-routes";
+import { TENNIS } from "../shared/tennis-book";
 import { base, polite } from "./http";
 import { COUNTRY } from "./winamax-page";
 
@@ -63,6 +64,8 @@ export function bwinMarkets(f: BwinFixture, kind: Kind): RawMarket[] {
       if (type === "2wayHandicap") return [{ name: q ? q + "handicap" : "Handicap z dogrywką", outcomes: handicap() }];
       if (type === "Over/Under" && /^Total( du 1er quart-temps)?$/.test(m.name.value)) return [{ name: q ? q + "liczba punktów" : "Liczba punktów z dogrywką", outcomes: sum() }];
     }
+    // Tenis: tylko zwycięzca całego meczu, gdy obie strony to dokładnie gracze z tytułu. Pozostałe nazwy dopiszemy po zobaczeniu oferty.
+    if (kind === "tennis" && type === "2way" && period === "FullTime" && /^vainqueur( du match)?$/i.test(m.name.value) && m.options.length === 2 && new Set(m.options.map(team)).size === 2 && m.options.every(team)) return [{ name: TENNIS.winner, outcomes: m.options.map((o) => ({ labels: [team(o)], odds: odds(o) })) }];
     return unknown();
   });
 }
@@ -73,7 +76,9 @@ export function bwin(accessId: string | undefined) {
     const c = cache.get(kind); if (c && Date.now() - c.at < CACHE_MS) return c.list; if (!accessId) throw new Error("bwin_fr: brak identyfikatora strony");
     const all = new Map<string, BwinFixture>();
     for (let i = 0; i < MAX_PAGES; i++) {
-      const q = new URLSearchParams({ "x-bwin-accessid": accessId, lang: "fr", country: "FR", userCountry: "FR", fixtureTypes: "Standard", state: "Latest", offerMapping: "Filtered", offerCategories: "Gridable", fixtureCategories: "Gridable,NonGridable,Other", sportIds: String(SPORT[kind]), isPriceBoost: "false", statisticsModes: "None", skip: String(i * TAKE), take: String(TAKE), sortBy: "Tags" });
+      const q = new URLSearchParams({ "x-bwin-accessid": accessId, lang: "fr", country: "FR", userCountry: "FR", state: "Latest", offerMapping: "Filtered",
+        // Tenis bez zawężania: inaczej nie widać, czy bwin ma mecze pod inną kategorią niż piłka (25.12.2026).
+        ...(kind === "tennis" ? {} : { fixtureTypes: "Standard", offerCategories: "Gridable", fixtureCategories: "Gridable,NonGridable,Other" }), sportIds: String(SPORT[kind]), isPriceBoost: "false", statisticsModes: "None", skip: String(i * TAKE), take: String(TAKE), sortBy: "Tags" });
       const d = JSON.parse(await get("https://www.bwin.fr/cds-api/bettingoffer/fixtures?" + q, { accept: "application/json, text/plain, */*", referer: PAGE[kind], "x-bwin-browser-url": PAGE[kind], "x-device-type": "desktop" })) as { fixtures?: BwinFixture[]; totalCount?: number };
       if (!Array.isArray(d.fixtures)) throw new Error("bwin_fr: nieznana odpowiedź"); for (const f of d.fixtures) all.set(f.id, f);
       if (d.fixtures.length < TAKE || (i + 1) * TAKE >= Number(d.totalCount ?? 0)) break;
@@ -83,7 +88,7 @@ export function bwin(accessId: string | undefined) {
   const discover = async (kind: Kind) => {
     const list = await load(kind), matches = bwinMatches(list);
     // Gdy nic nie pasuje, podgląd pokazuje, jak wygląda oferta: rozgrywki, etap i rodzaje uczestników.
-    const seen = matches.length ? matches.map((m) => m.country + ": " + m.tournament) : [`pobrano ${list.length}`, ...list.slice(0, 30).map((f) => [f.region?.name?.value, f.competition?.name?.value, f.stage, f.participants?.map((p) => p.properties?.type ?? "-").slice(0, 4).join("/")].join(" | "))];
+    const seen = matches.length ? matches.map((m) => m.country + ": " + m.tournament) : [`pobrano ${list.length}`, ...list.slice(0, 30).map((f) => [f.region?.name?.value, f.competition?.name?.value, f.name?.value, f.stage, f.participants?.map((p) => p.properties?.type ?? "-").slice(0, 4).join("/")].join(" | "))];
     return { matches, seen: [...new Set(seen)] };
   };
   const markets = async (kind: Kind, ids: string[]) => { const list = await load(kind); return new Map(ids.map((id) => { const f = list.find((x) => x.id === id); return [id, f ? bwinMarkets(f, kind) : new Error("not_in_offer")] as const; })); };
