@@ -49,6 +49,8 @@ const news = {
   setCover: vi.fn(async (_id: string, key: string) => ({ ok: true, post: { id: postId, cover_key: key } })),
   publishPost: vi.fn(async () => ({ ok: true, published_now: true, post: { id: postId, slug: "berrettini-nie-zagra", lead: "Lead wpisu", match_label: null } })),
   publicPost: vi.fn(async (slug: string) => slug === "jest" ? { ok: true, post: { slug } } : { ok: false, error: "not_found" }),
+  countRead: vi.fn(async () => ({ ok: true })),
+  feed: vi.fn(async () => ({ ok: true, hero: [{ id: "a", kind: "post" }], trending: [{ id: "b", kind: "post" }], latest: [{ id: "c", kind: "post" }, { id: "d", kind: "post" }], next: "5_d" })),
 };
 const alerts = { notifyNews: vi.fn(async () => ({ ok: true, sent: 2 })) };
 const envN = () => ({ ...env(), NEWS: news, ALERTS: alerts, PUBLIC_SNAPSHOTS: { put, get: async () => null } }) as any;
@@ -84,5 +86,20 @@ describe("wpisy blogowe — trasy (22.12.2026)", () => {
     const r = await userApi.fetch(new Request(`https://api.example/admin/news/posts/${postId}/publish`, { method: "POST", headers: { Authorization: "Bearer t", Origin: origin, "content-type": "application/json" }, body: "{}" }), e, { waitUntil: (p) => { waited.push(p); } });
     expect(r.status).toBe(200); await Promise.all(waited);
     expect(new Set(ai.translateMissing.mock.calls.map((c: any[]) => c[2])).size).toBe(6);
+  });
+});
+
+describe("strona główna newsów (25.12.2026)", () => {
+  const guest = (path: string, init: RequestInit = {}) => userApi.fetch(new Request("https://api.example" + path, { ...init, headers: { Origin: origin, "content-type": "application/json", "cf-connecting-ip": "203.0.113.7" } }), envN());
+  it("gość dostaje sekcje, a zły kursor nie sięga do bazy", async () => {
+    const r = await guest("/news/feed?limit=4&before=9_x&skip=a,b,;DROP"); expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ hero: [{ id: "a", kind: "post" }], trending: [{ id: "b", kind: "post" }], latest: [{ id: "c", kind: "post" }, { id: "d", kind: "post" }], next: "5_d" });
+    expect(news.feed).toHaveBeenLastCalledWith(4, "9_x", ["a", "b"]);
+    const n = news.feed.mock.calls.length; expect((await guest("/news/feed?before=zle")).status).toBe(400); expect(news.feed.mock.calls.length).toBe(n);
+  });
+  it("odczyt: powtórka z tego samego adresu nie podbija licznika", async () => {
+    for (let i = 0; i < 3; i++) expect((await guest("/news/read", { method: "POST", body: JSON.stringify({ slug: "jest" }) })).status).toBe(200);
+    expect(news.countRead).toHaveBeenCalledTimes(1);
+    expect((await guest("/news/read", { method: "POST", body: JSON.stringify({ slug: "../x" }) })).status).toBe(400);
   });
 });

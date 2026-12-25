@@ -32,7 +32,7 @@ export async function purgeOldNews(db: D1Database, bucket: Pick<R2Bucket, "list"
     const prefix = `news/covers/${String(p.slug).slice(0, 80)}-`, listed = await bucket.list({ prefix, limit: 100 });
     const keys = [...new Set([...listed.objects.map((o) => o.key).filter((k) => /^[0-9]{10,14}\.webp$/.test(k.slice(prefix.length))), ...(COVER_KEY.test(String(p.cover_key ?? "")) ? [String(p.cover_key)] : [])])];
     if (keys.length) await bucket.delete(keys);
-    await db.prepare("DELETE FROM news_posts WHERE id = ?").bind(p.id).run(); covers += keys.length;
+    await db.prepare("DELETE FROM news_posts WHERE id = ?").bind(p.id).run(); await db.prepare("DELETE FROM news_reads WHERE post_id = ?").bind(p.id).run(); covers += keys.length;
   }
   const items = await db.prepare("DELETE FROM news_items WHERE status = 'published' AND COALESCE(reviewed_at, fetched_at) < ?").bind(cut).run();
   return { posts: old.length, covers, items: items.meta?.changes ?? 0 };
@@ -86,13 +86,35 @@ const POSTS_DDL = [
     cover_key TEXT, cover_alt TEXT, event_id TEXT, match_label TEXT, source_items TEXT NOT NULL DEFAULT '[]', ai_model TEXT,
     status TEXT NOT NULL DEFAULT 'draft', publish_at INTEGER, published_at INTEGER, created_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
   "CREATE INDEX IF NOT EXISTS news_posts_status ON news_posts(status, publish_at)",
+  // Odczyty wpisów (25.12.2026): sama liczba na dzień, bez danych o czytelniku.
+  "CREATE TABLE IF NOT EXISTS news_reads (post_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (post_id, day))",
 ];
+// Strona główna newsów (25.12.2026): slider, najczęściej czytane z ostatnich 7 dni i reszta po kawałku.
+export const HERO = 3, TRENDING = 5, TRENDING_DAYS = 7, FEED_SCAN = 300;
+const readMinutes = (body: unknown) => Math.max(1, Math.round(String(body ?? "").split(/\s+/).filter(Boolean).length / 200));
+const itemTime = (i: Row) => Date.parse(i.reviewed_at || i.published_at || 0) || 0;
+const cursorOf = (i: Row) => itemTime(i) + "_" + i.id;
+/** Każdy news jest tylko w jednej sekcji. Następne porcje dostają `skip`: numery z dwóch pierwszych sekcji. */
+export function newsFeed(items: Row[], reads: Map<string, number>, limit: number, before: string | null, skip: string[]) {
+  const size = Math.min(24, Math.max(1, Math.trunc(limit) || 8));
+  const hero = before ? [] : items.slice(0, HERO), shown = new Set(before ? skip : hero.map((i) => String(i.id)));
+  const n = (i: Row) => reads.get(String(i.id)) ?? 0;
+  const trending = before ? [] : items.filter((i) => !shown.has(String(i.id)) && n(i) > 0).sort((a, b) => n(b) - n(a)).slice(0, TRENDING);
+  trending.forEach((i) => shown.add(String(i.id)));
+  let rest = items.filter((i) => !shown.has(String(i.id)));
+  if (before) {
+    const cut = before.indexOf("_"), t = Number(before.slice(0, cut)), at = rest.findIndex((i) => cursorOf(i) === before);
+    rest = at >= 0 ? rest.slice(at + 1) : rest.filter((i) => itemTime(i) < t);
+  }
+  const latest = rest.slice(0, size);
+  return { hero, trending, latest, next: rest.length > size ? cursorOf(latest[latest.length - 1]!) : null };
+}
 const postView = (r: Row, full = true) => ({
   id: r.id, slug: r.slug, title: r.title, lead: r.lead, seo_title: r.seo_title, meta_description: r.meta_description,
   tags: JSON.parse(r.tags || "[]"), cover_key: r.cover_key, cover_alt: r.cover_alt, event_id: r.event_id, match_label: r.match_label,
   source_items: JSON.parse(r.source_items || "[]"), status: r.status,
   publish_at: r.publish_at ? new Date(r.publish_at).toISOString() : null, published_at: r.published_at ? new Date(r.published_at).toISOString() : null,
-  updated_at: new Date(r.updated_at).toISOString(), ...(full ? { body_md: r.body_md, ai_model: r.ai_model } : {}),
+  updated_at: new Date(r.updated_at).toISOString(), read_min: readMinutes(r.body_md), ...(full ? { body_md: r.body_md, ai_model: r.ai_model } : {}),
 });
 // Zaplanowane wpisy, których czas minął, są opublikowane (sprawdzane przy każdym odczycie — bez osobnego crona).
 const VISIBLE = "(status = 'published' OR (status = 'scheduled' AND publish_at <= ?))";
@@ -181,9 +203,9 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     return r ? { ok: true, post: { ...postView(r), ai_model: undefined } } : { ok: false, error: "not_found" };
   }
 
-  async publicPosts(limit = 30, eventId: string | null = null) {
+  async publicPosts(limit = 30, eventId: string | null = null) { return this.visiblePosts(Math.min(100, Math.max(1, Number(limit) || 30)), eventId); }
+  private async visiblePosts(lim: number, eventId: string | null) {
     await this.posts();
-    const lim = Math.min(100, Math.max(1, Number(limit) || 30));
     const q = eventId
       ? this.env.DB.prepare(`SELECT * FROM news_posts WHERE ${VISIBLE} AND event_id = ? ORDER BY COALESCE(publish_at, published_at) DESC LIMIT ?`).bind(Date.now(), eventId, lim)
       : this.env.DB.prepare(`SELECT * FROM news_posts WHERE ${VISIBLE} ORDER BY COALESCE(publish_at, published_at) DESC LIMIT ?`).bind(Date.now(), lim);
@@ -255,16 +277,31 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     return { ok: true, item: updated ? publicView(updated) : null, published: v.decision === "publish" };
   }
 
-  async published(limit = 30, eventId: string | null = null) {
-    const lim = Math.min(100, Math.max(1, Number(limit) || 30));
+  /** Jeden odczyt wpisu, który widać publicznie. Powtórki z tej samej przeglądarki i adresu odsiewa strona i User API. */
+  async countRead(slug: string) {
+    await this.posts();
+    const r = await this.env.DB.prepare(`INSERT INTO news_reads (post_id, day, n) SELECT id, ?, 1 FROM news_posts WHERE slug = ? AND ${VISIBLE} ON CONFLICT(post_id, day) DO UPDATE SET n = n + 1`)
+      .bind(new Date().toISOString().slice(0, 10), String(slug).slice(0, 90), Date.now()).run();
+    return { ok: Boolean(r.meta?.changes) };
+  }
+
+  /** Strona główna newsów: { hero, trending, latest, next }. */
+  async feed(limit = 8, before: string | null = null, skip: string[] = []) {
+    const { items } = await this.list(FEED_SCAN, null), reads = new Map<string, number>();
+    if (!before) for (const r of (await this.env.DB.prepare("SELECT post_id, SUM(n) AS n FROM news_reads WHERE day >= ? GROUP BY post_id").bind(new Date(Date.now() - TRENDING_DAYS * 86400e3).toISOString().slice(0, 10)).all<Row>()).results ?? []) reads.set(String(r.post_id), Number(r.n));
+    return { ok: true, ...newsFeed(items, reads, limit, before, skip) };
+  }
+
+  async published(limit = 30, eventId: string | null = null) { return this.list(Math.min(100, Math.max(1, Number(limit) || 30)), eventId); }
+  private async list(lim: number, eventId: string | null): Promise<{ ok: true; items: Row[] }> {
     const q = eventId
       ? this.env.DB.prepare("SELECT * FROM news_items WHERE status = 'published' AND event_id = ? ORDER BY reviewed_at DESC LIMIT ?").bind(eventId, lim)
       : this.env.DB.prepare("SELECT * FROM news_items WHERE status = 'published' ORDER BY reviewed_at DESC LIMIT ?").bind(lim);
     const rows = (await q.all<Row>()).results ?? [];
     // Wpisy blogowe (22.12.2026) razem z dawnymi streszczeniami, od najnowszych.
-    const posts = (await this.publicPosts(lim, eventId)).map((p) => ({
+    const posts = (await this.visiblePosts(lim, eventId)).map((p) => ({
       id: p.id, kind: "post", slug: p.slug, type: "post", type_label: "News", title: p.title, summary: p.lead, lead: p.lead,
-      cover_key: p.cover_key, cover_alt: p.cover_alt, tags: p.tags, source: p.source_items[0]?.source ?? "Owltips", url: p.source_items[0]?.url ?? null,
+      cover_key: p.cover_key, cover_alt: p.cover_alt, tags: p.tags, read_min: p.read_min, source: p.source_items[0]?.source ?? "Owltips", url: p.source_items[0]?.url ?? null,
       published_at: p.publish_at ?? p.published_at, reviewed_at: p.publish_at ?? p.published_at, event_id: p.event_id, match_label: p.match_label, event_start: null,
     }));
     const items = [...posts, ...rows.map(publicView)].sort((a: any, b: any) => Date.parse(b.reviewed_at || b.published_at || 0) - Date.parse(a.reviewed_at || a.published_at || 0)).slice(0, lim);

@@ -98,6 +98,8 @@ interface NewsBinding {
   publishPost(id: string, publishAt: string | null): Promise<Record<string, any>>;
   unpublishPost(id: string): Promise<Record<string, any>>;
   publicPost(slug: string): Promise<Record<string, any>>;
+  feed(limit: number, before: string | null, skip: string[]): Promise<Record<string, any>>;
+  countRead(slug: string): Promise<{ ok: boolean }>;
 }
 
 interface AuthUser {
@@ -194,6 +196,12 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
 }
 
 const NEWS_COVER_PATH = /^\/news\/cover\/[a-z0-9-]{3,90}-[0-9]{10,14}\.webp$/;
+const recentReads = new Map<string, number>();
+function firstRead(ip: string, slug: string, now = Date.now()): boolean {
+  if (recentReads.size > 5000) recentReads.clear();
+  const key = ip + "|" + slug, seen = recentReads.get(key); if (seen && now - seen < 6 * 3600e3) return false;
+  recentReads.set(key, now); return true;
+}
 const POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // 23.12.2026: dowolna strefa IANA albo "auto" (strefa urządzenia, wybiera ją przeglądarka).
 function validTimeZone(value: unknown): boolean {
@@ -494,7 +502,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/community/ranking", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -555,6 +563,26 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     // Informacje prasowe: publiczna lista opublikowanych wpisów (streszczenie admina + link do źródła).
+    // Strona główna newsów (25.12.2026): slider, najczęściej czytane, reszta porcjami.
+    if (url.pathname === "/news/feed" && request.method === "GET") {
+      if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
+      const before = url.searchParams.get("before"), skip = String(url.searchParams.get("skip") ?? "").split(",").filter((v) => /^[0-9a-z-]{1,64}$/i.test(v)).slice(0, 12);
+      if (before && !/^[0-9]{1,15}_[0-9a-z-]{1,64}$/i.test(before)) return errorResponse(request, env, 400, "invalid_cursor", "Invalid cursor");
+      const { hero, trending, latest, next } = await env.NEWS.feed(Number(url.searchParams.get("limit") ?? 8), before, skip);
+      // Tłumaczenia jednym zapytaniem dla wszystkich sekcji.
+      const { items } = await localizeNews(env.AI_WRITER, url, { items: [...hero, ...trending, ...latest] }), a = hero.length, b = a + trending.length;
+      const response = json(request, env, { hero: items.slice(0, a), trending: items.slice(a, b), latest: items.slice(b), next });
+      response.headers.set("cache-control", "private, max-age=60");
+      return response;
+    }
+    // Odczyt wpisu: bez logowania. Adres czytelnika służy tylko do pominięcia powtórek w pamięci Workera, nigdzie go nie zapisujemy.
+    if (url.pathname === "/news/read" && request.method === "POST") {
+      const slug = String((await readJson(request))?.slug ?? "");
+      if (!/^[a-z0-9-]{3,90}$/.test(slug)) return errorResponse(request, env, 400, "invalid_slug", "Invalid slug");
+      if (env.NEWS && firstRead(request.headers.get("cf-connecting-ip") ?? "", slug)) try { await env.NEWS.countRead(slug); } catch (e) { console.warn("news_read_failed", String(e)); }
+      return json(request, env, { ok: true });
+    }
+
     if (url.pathname === "/news" && request.method === "GET") {
       if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
       const eventId = url.searchParams.get("event_id");
