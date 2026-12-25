@@ -6,6 +6,11 @@ compatibility_date = "2026-12-04"
 workers_dev = false
 preview_urls = false
 
+# Kopia księgi poza bazą, 4 razy na dobę.
+[[r2_buckets]]
+binding = "LEDGER_BACKUP"
+bucket_name = "predyktor-billing-ledger-staging"
+
 [vars]
 DEPLOYMENT_ENV = "staging"
 STAGING_NEON_EXPECTED_ENDPOINT_ID = "ep-small-scene-bhlepvzc"

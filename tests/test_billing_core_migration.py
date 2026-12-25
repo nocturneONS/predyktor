@@ -1,5 +1,7 @@
 """Płatności: prawdziwe migracje (granty, polecenia, billing) na minimalnych tabelach, w osobnej bazie."""
+import gzip
 import os
+import sys
 import threading
 import unittest
 from pathlib import Path
@@ -8,6 +10,9 @@ if __name__ != "__main__":  # `unittest discover` w pipeline: test wymaga osobne
     raise unittest.SkipTest("run directly with TEST_DATABASE_URL")
 
 import psycopg
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from billing_ledger_restore import ORDER, restore
 
 URL = os.environ["TEST_DATABASE_URL"]
 DB = "billing_core_test"
@@ -30,6 +35,8 @@ SQL = (ROOT / "migrations/20261225_billing_core.sql").read_text()
 CONSENTS = (ROOT / "migrations/20261225_billing_consents.sql").read_text()
 CONSENTS_BACK = (ROOT / "migrations/20261225_billing_consents.rollback.sql").read_text()
 V = "2026-12-25"
+BACKUPS = (ROOT / "migrations/20261225_billing_backups.sql").read_text()
+BACKUPS_BACK = (ROOT / "migrations/20261225_billing_backups.rollback.sql").read_text()
 BACK = (ROOT / "migrations/20261225_billing_core.rollback.sql").read_text()
 SENDER = "0x" + "9" * 40
 n_tx = 0
@@ -57,6 +64,8 @@ try:
         c.execute(SQL)  # powtarzalna
         c.execute(CONSENTS)
         c.execute(CONSENTS)
+        c.execute(BACKUPS)
+        c.execute(BACKUPS)
 
         users = 0
         def user():
@@ -180,12 +189,13 @@ try:
         for consent, terms, lang in ((None, V, "pl"), ("2020-01-01", V, "pl"), (V, "2020-01-01", "pl"), (V, V, "xx")):
             fails(c, "SELECT billing.create_order(%s,'month','usdc-base',%s,%s,%s,%s,%s)", (z, idx, "0x" + "c" * 40, consent, terms, lang), "statement_outdated")
         assert one("SELECT count(*) FROM billing.orders WHERE auth_user_id=%s", (z,))[0] == 0
-        assert c.execute("SELECT kind, version, lang, accepted_at IS NOT NULL, auth_user_id::text FROM billing.consents WHERE order_id=%s ORDER BY kind", (oa,)).fetchall() == [("immediate_delivery", V, "de", True, a), ("terms", V, "en", True, a)]
+        assert c.execute("SELECT kind, version, lang, accepted_at IS NOT NULL, auth_user_id::text FROM billing.consents WHERE order_id=%s ORDER BY kind", (oa,)).fetchall() == [("immediate_delivery", V, "de", True, a), ("terms", V, "de", True, a)]
         c.execute("SELECT billing.accept_statements(%s,%s,%s,%s,'de')", (a, oa, V, V)); assert one("SELECT count(*) FROM billing.consents WHERE order_id=%s", (oa,))[0] == 2
         fails(c, "SELECT billing.accept_statements(%s,%s,%s,%s,'de')", (b, oa, V, V), "order_not_found")
         fails(c, "UPDATE billing.consents SET accepted_at=now()", (), "append-only"); fails(c, "DELETE FROM billing.consents", (), "append-only")
         fails(c, "UPDATE billing.statements SET body=body||'x'", (), "frozen"); fails(c, "DELETE FROM billing.statements", (), "append-only")
         assert one("SELECT count(*) FROM billing.statements WHERE kind='immediate_delivery' AND active AND body ~ '14'")[0] == 8
+        assert one("SELECT count(*), count(DISTINCT body), bool_and(body ~ '§8' AND body ~ 'USDT') FROM billing.statements WHERE kind='terms' AND active") == (8, 8, True)
 
         # ręczne sprawdzanie
         adm = user(); c.execute("UPDATE app_private.user_profiles SET role='admin' WHERE auth_user_id=%s", (adm,))
@@ -234,11 +244,36 @@ try:
             ("predyktor_user_api", rec, False), ("predyktor_user_api", settle, False), ("predyktor_user_api", "SELECT * FROM billing.orders", False),
             ("predyktor_user_api", "UPDATE billing.plans SET price_cents=1", False),
             ("predyktor_billing_monitor", rec, True), ("predyktor_billing_monitor", settle, False), ("predyktor_billing_monitor", "SELECT * FROM app_private.entitlement_grants", False),
-            ("predyktor_billing_settler", settle, True), ("predyktor_billing_settler", rec, False),
+            ("predyktor_billing_settler", settle, True), ("predyktor_billing_settler", rec, False), ("predyktor_billing_settler", "SELECT billing.export_ledger()", True),
+            ("predyktor_billing_monitor", "SELECT billing.export_ledger()", False), ("predyktor_user_api", "SELECT billing.export_ledger()", False), ("predyktor_admin_api", "SELECT billing.export_ledger()", False), ("predyktor_admin_api", "SELECT max(created_at) FROM billing.backups", True), ("predyktor_user_api", "SELECT * FROM billing.backups", False),
             ("predyktor_admin_api", "SELECT * FROM billing.orders", True), ("predyktor_admin_api", settle, False), ("predyktor_admin_api", "UPDATE billing.assets SET enabled=true", False),
             ("predyktor_user_api", f"SELECT billing.create_order('{a}','month','usdc-base',0,'0x{"d" * 40}')", False), ("predyktor_user_api", f"SELECT billing.create_order('{a}','month','usdc-base',0,'0x{"d" * 40}','x','x','pl')", True),
             ("predyktor_user_api", f"SELECT billing.admin_resolve('{oa}','close','x','{a}')", False), ("predyktor_admin_api", f"SELECT billing.admin_resolve('{oa}','close','x','{a}')", True), ("predyktor_user_api", "SELECT * FROM billing.consents", False),
         ]: as_role(role, sql, ok)
+
+        # kopia księgi: obejmuje każdą tabelę i odtwarza się co do wiersza w pustej bazie
+        assert {r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname='billing'")} == set(ORDER) | {"backups"}
+        ledger = one("SELECT billing.export_ledger()")[0]
+        assert "@" not in ledger
+        fails(c, "SELECT billing.record_backup('k','zle',1)"); c.execute("SELECT billing.record_backup('k',%s,1)", ("a" * 64,)); fails(c, "SELECT billing.record_backup('k',%s,1)", ("a" * 64,), "backups_object_key_key")
+        try: restore(c, ledger.encode()); raise AssertionError("odtworzono do pełnej bazy")
+        except SystemExit as e: assert "są już zamówienia" in str(e)
+        c.execute(f"DROP DATABASE IF EXISTS {DB}_restore WITH (FORCE)"); c.execute(f"CREATE DATABASE {DB}_restore")
+        with psycopg.connect(URL, dbname=DB + "_restore", autocommit=True) as k:
+            k.execute(STUB)
+            for p in PRE: k.execute(p.read_text())
+            k.execute(SQL); k.execute(CONSENTS); k.execute(BACKUPS)
+            counts = restore(k, gzip.compress(ledger.encode()))
+            assert counts["orders"] > 20 and counts["transfers"] > 20 and counts["consents"] > 20, counts
+            for t in ORDER:
+                q = f"SELECT md5(string_agg(t::text, '|' ORDER BY t::text)) FROM billing.{t} t"
+                assert k.execute(q).fetchone() == one(q), t
+            # następne zamówienie nie dostanie zajętego adresu, a księga znów jest zamknięta
+            k.execute("INSERT INTO app_private.user_profiles VALUES (%s,'user','U')", (a,))
+            top = one("SELECT max(address_index) FROM billing.orders")[0]
+            assert k.execute("SELECT nextval('billing.address_index_seq')").fetchone()[0] > top
+            fails(k, "DELETE FROM billing.orders", (), "append-only"); fails(k, "UPDATE billing.events SET type='x'", (), "append-only")
+        c.execute(f"DROP DATABASE {DB}_restore WITH (FORCE)")
 
         fails(c, BACK, (), "not empty"); c.execute("ROLLBACK")
         assert one("SELECT count(*) FROM billing.orders")[0] > 20
@@ -253,7 +288,7 @@ try:
     with psycopg.connect(URL, dbname=DB, autocommit=True) as c:
         c.execute(STUB)
         for p in PRE: c.execute(p.read_text())
-        c.execute(SQL); c.execute(CONSENTS); c.execute(CONSENTS_BACK); c.execute(BACK)
+        c.execute(SQL); c.execute(CONSENTS); c.execute(BACKUPS); c.execute(BACKUPS_BACK); c.execute(CONSENTS_BACK); c.execute(BACK)
         assert c.execute("SELECT to_regnamespace('billing')").fetchone()[0] is None
 finally:
     with psycopg.connect(URL, autocommit=True) as c:

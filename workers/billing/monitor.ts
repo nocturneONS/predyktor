@@ -8,7 +8,7 @@ import { Scanner, type Store, type Transfer, type WatchOrder } from "./scanner";
 // Rola w bazie: predyktor_billing_monitor (zapisuje transfery, nie nadaje Premium).
 interface Env {
   WATCHER: DurableObjectNamespace<BillingWatcher>;
-  SETTLER: { settle(orderId: string): Promise<{ ok: boolean }>; settleDue(): Promise<{ ok: boolean }> };
+  SETTLER: { settle(orderId: string): Promise<{ ok: boolean }>; settleDue(): Promise<{ ok: boolean }>; backup(): Promise<{ ok: boolean }> };
   BILLING_MONITOR_DATABASE_URL?: string;
   ALCHEMY_API_KEY?: string;
   CHAIN_IDS: string;
@@ -97,5 +97,7 @@ export default {
   async scheduled(_event: ScheduledEvent, env: Env) {
     const results = await Promise.allSettled([watcher(env).reconcile(), env.SETTLER.settleDue()]);
     for (const r of results) if (r.status === "rejected") log("billing_reconcile_failed", { message: String(r.reason?.message ?? r.reason) });
+    // Na końcu, już po rozliczeniach, żeby kopia miała najnowszy stan. Awaria kopii nie rusza rozliczeń.
+    try { await env.SETTLER.backup(); } catch (error) { log("billing_backup_failed", { message: error instanceof Error ? error.message : String(error) }); }
   },
 };
