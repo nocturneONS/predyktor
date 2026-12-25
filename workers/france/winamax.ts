@@ -6,7 +6,10 @@ import { base, polite } from "./http";
 import { winamaxTennisMarkets } from "./tennis-map";
 import { readState, toMatches, toRawMarkets } from "./winamax-page";
 
-const get = polite("winamax_fr"), page = async (path: string) => readState(await get("https://www.winamax.fr/paris-sportifs" + path));
+const get = polite("winamax_fr"), once = async (path: string) => readState(await get("https://www.winamax.fr/paris-sportifs" + path));
+/** Strona meczu bywa podana bez kursów (10 z 72 w partii 25.12, 13:23). Jedna ponowna próba z tą samą przerwą; odmowy nie ponawiamy. */
+export const again = async <T>(read: () => Promise<T>): Promise<T> => { try { return await read(); } catch (e) { if (!/(niepełny|ucięty) stan strony/.test(String(e))) throw e; return read(); } };
+const page = (path: string) => again(() => once(path));
 async function discover(sport: number) {
   const s = await page("/sports/" + sport), matches = toMatches(s, sport);
   return { matches, seen: [...new Set(matches.map((m) => m.country + ": " + m.tournament))] };

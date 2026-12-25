@@ -26,4 +26,10 @@ describe("tenis francuskich bukmacherów, nazwy z żywej oferty 25.12.2026", () 
       r("Ecart de Sets", "Match", [m.home + " [-1,5]", "1,90"], [m.away + " [+1,5]", "1,44"]), r("Score Exact", "Match", ["2 - 0", "1,90"], ["0 - 2", "3,55"], ["2 - 1", "3,20"])], m)).prices))
       .toEqual({ home: 1.39, away: 2.25, "games_over|22.5": 1.6, "games_under|22.5": 1.6, "sets_over|2.5": 2.1, "sets_under|2.5": 1.4, "sets_hcp_home|-1.5": 1.9, "sets_hcp_away|1.5": 1.44 });
   });
+  it("Unibet: gemy i różnica setów bez podpisu okresu, ale nie z pojedynczego seta", () => {
+    const m = { home: "D.Prizmic", away: "A.Shevchenko" }, r = (name: string, period: string, ...o: Array<[string, string]>): UnibetMarket => ({ name, period, outcomes: o.map(([label, odds]) => ({ label, odds })) });
+    const games: Array<[string, string]> = [["Plus 21,5", "1,42"], ["Moins 21,5", "1,84"]];
+    expect(unibetTennisMarkets([r("Plus / Moins Jeux", "", ...games), r("Ecart de sets", "", [m.home + " [-1,5]", "1,90"], [m.away + " [+1,5]", "1,44"])], m as any)).toHaveLength(2);
+    expect(unibetTennisMarkets([r("Plus / Moins Jeux", "1er Set", ...games), r("Face à Face", "", [m.home, "1,39"], [m.away, "2,25"])], m as any)).toEqual([]);
+  });
 });

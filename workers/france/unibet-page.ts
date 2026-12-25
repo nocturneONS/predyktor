@@ -41,11 +41,12 @@ export function parseMarkets(html: string): UnibetMarket[] {
 
 export type UnibetMarket = { name: string; period: string; outcomes: Array<{ label: string; odds: string | null }> };
 const price = (v: string | null) => { const n = Number(String(v ?? "").replace(",", ".")); return v && Number.isFinite(n) ? n : null; };
-/** W piłce tytuł bez okresu („Plus / Moins Buts”) to cały mecz: połowy są zawsze podpisane. */
+/** W piłce i hokeju tytuł bez okresu („Plus / Moins Buts”) to regulaminowy czas gry: połowy i tercje są zawsze podpisane.
+ * Hokej sprawdzony 25.12.2026: podpis zniknął w ciągu dnia, a kursy w tych samych meczach zostały identyczne. W NBA nie zgadujemy. */
 /** Francuskie nazwy na te, które zna wspólny odczyt. Rynku drużyny, tercji i nieznanego okresu nie bierzemy. */
 export function toRawMarkets(markets: UnibetMarket[], sport: "football" | "nhl" | "nba"): RawMarket[] {
   return markets.flatMap((m): RawMarket[] => {
-    const n = norm(m.name).replace(/ \d+( \d+)?$/, "").trim(), period = norm(m.period), regular = /^(temps reglementaire|tr|90 mins?)$/.test(period) || (sport === "football" && m.period === ""), whole = period === "match";
+    const n = norm(m.name).replace(/ \d+( \d+)?$/, "").trim(), period = norm(m.period), regular = /^(temps reglementaire|tr|90 mins?)$/.test(period) || (sport !== "nba" && m.period === ""), whole = period === "match";
     const total = /^plus moins (\d+( \d+)? )?(but s|buts)$/.test(norm(m.name)), three = /^1 ?n ?2$/.test(norm(m.name));
     const name = sport === "football"
       ? !regular ? null : three ? "Wynik meczu" : total ? "Liczba goli" : n === "les 2 equipes marquent" || norm(m.name) === "les 2 equipes marquent" ? "Obie drużyny strzelą" : null
