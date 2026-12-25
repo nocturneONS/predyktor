@@ -11,6 +11,9 @@ export function parisToUtc(local: string): string | null {
 }
 const COUNTRY: Record<string, string> = { angleterre: "Anglia", ecosse: "Szkocja", allemagne: "Niemcy", italie: "Włochy", espagne: "Hiszpania", france: "Francja", "pays-bas": "Holandia", belgique: "Belgia", portugal: "Portugalia", turquie: "Turcja", grece: "Grecja", "etats-unis": "USA" };
 
+/** Najwyższa liga bywa podpisana „D1 Belgique”, „Bundesliga 1” albo z nazwą sponsora. */
+const TOP: Record<string, string> = { ecosse: "Premiership", "pays-bas": "Eredivisie", belgique: "Jupiler Pro League", portugal: "Liga Portugal", turquie: "Süper Lig", grece: "Super League" };
+const league = (land: string, name: string) => (/^D1 /.test(name) && TOP[land]) || name.replace(/^Bundesliga 1$/, "Bundesliga").replace(/^(Ligue 1) .*$/, "$1");
 export type UnibetEvent = RawMatch & { path: string };
 export function parseEvents(html: string): UnibetEvent[] {
   const block = /<script[^>]*id="sport-main-jsonLd"[^>]*>([\s\S]*?)<\/script>/.exec(html); if (!block) throw new Error("unibet_fr: brak listy meczów w stronie");
@@ -18,7 +21,7 @@ export function parseEvents(html: string): UnibetEvent[] {
   for (const e of Array.isArray(list) ? list as Array<Record<string, any>> : []) {
     const m = /^https:\/\/www\.unibet\.fr(\/paris-[a-z-]+\/([a-z0-9-]+)\/[a-z0-9-]+\/(\d+)\/[a-z0-9-]+)$/.exec(String(e.url ?? "")); const start = parisToUtc(String(e.startDate ?? ""));
     if (e["@type"] !== "SportsEvent" || !m || !start) continue;
-    out.push({ id: m[3]!, path: m[1]!, country: COUNTRY[m[2]!] ?? m[2]!, tournament: String(e.superEvent?.name ?? ""), start, home: String(e.homeTeam?.name ?? ""), away: String(e.awayTeam?.name ?? "") });
+    out.push({ id: m[3]!, path: m[1]!, country: COUNTRY[m[2]!] ?? m[2]!, tournament: league(m[2]!, String(e.superEvent?.name ?? "")), start, home: String(e.homeTeam?.name ?? ""), away: String(e.awayTeam?.name ?? "") });
   }
   return out;
 }
@@ -52,6 +55,12 @@ export function toRawMarkets(markets: UnibetMarket[], sport: "football" | "nhl" 
     const unknown = [{ name: `fr: ${m.name} (${m.period})`, outcomes: m.outcomes.map((o) => ({ labels: [o.label], odds: price(o.odds) })) }];
     if (!name) return unknown;
     const word = (s: string) => (s === "N" ? "X" : s === "Oui" ? "Tak" : s === "Non" ? "Nie" : s.replace(/^Plus\b/, "Powyżej").replace(/^Moins\b/, "Poniżej").replace(/\s*\[([+-]?\d+(?:[.,]\d+)?)\]$/, " ($1)"));
+    // Strona pokazuje tylko kilka pierwszych linii. Bez wyrównanej pary głównej linii nie znamy, więc sumy nie bierzemy.
+    if (sport === "nba" && name === "Liczba punktów z dogrywką") {
+      const by = new Map<string, Array<{ label: string; odds: string | null }>>(); for (const o of m.outcomes) { const k = /(\d+[.,]\d+)$/.exec(o.label)?.[1]; if (k) by.set(k, [...(by.get(k) ?? []), o]); }
+      const fair = [...by.values()].filter((p) => p.length === 2 && p.every((o) => price(o.odds)) && Math.abs(1 / price(p[0]!.odds)! - 1 / price(p[1]!.odds)!) <= 0.15); if (!fair.length) return unknown;
+      m = { ...m, outcomes: fair.flat() };
+    }
     return [{ name, outcomes: m.outcomes.map((o) => ({ labels: [word(o.label.trim())], odds: price(o.odds) })) }];
   });
 }
