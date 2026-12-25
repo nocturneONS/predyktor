@@ -1,0 +1,25 @@
+# Kursy francuskich bukmacherów: zapis tylko z tokenem orkiestratora, konto bazy wyłącznie dla firm _fr.
+name = "predyktor-france-ingest-prod"
+main = "workers/france/index.ts"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
+
+[vars]
+DEPLOYMENT_ENV = "production"
+PROVIDER_DB_ROLE = "predyktor_france_ingest"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
+# Publiczny identyfikator strony bwin.fr: dostaje go każda przeglądarka, nie jest hasłem ani kontem.
+BWIN_ACCESS_ID = "MmQyZjE4ZjktMjNhZC00ODcxLWJhNTUtODVlNjQ5ZmQzOThh"
+
+[observability]
+enabled = true

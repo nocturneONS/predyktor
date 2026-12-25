@@ -34,7 +34,9 @@ export function bwinMarkets(f: BwinFixture, kind: Kind): RawMarket[] {
   // Hokej i tenis bywają w starszym zapisie („games”): rynek poznajemy po numerze szablonu, stronę po nazwie drużyny. Nieznane widać tylko w podglądzie.
   const old = (f.games ?? []).map((g): RawMarket => {
     const name = kind === "nhl" ? { 5612: "Zwycięzca meczu", 51: "Wynik meczu" }[g.templateId ?? 0] : undefined, results = g.results ?? [];
-    const label = (v: string) => (v === home ? "1" : v === away ? "2" : /^(x|nul|match nul)$/i.test(v) ? "X" : "");
+    const us = / chez /.test(f.name?.value ?? "");
+    // „1” znaczy pierwszą drużynę z tytułu, a w „goście chez gospodarze” to goście. Skróty drużyn rozpozna wspólny odczyt.
+    const label = (v: string) => (v === home ? "1" : v === away ? "2" : /^(x|nul|match nul)$/i.test(v) ? "X" : v === "1" ? (us ? "2" : "1") : v === "2" ? (us ? "1" : "2") : v);
     if (name) return { name, outcomes: results.map((r) => ({ labels: [label(r.name.value.trim())], odds: f.isOpenForBetting !== false && (r.visibility ?? "Visible") === "Visible" ? r.odds ?? null : null })) };
     return { name: `fr: game ${g.templateId ?? ""} ${g.name.value}${g.attr ? " [" + g.attr + "]" : ""}`, outcomes: results.map((r) => ({ labels: [`${r.name.value} {${r.sourceName?.value ?? ""}|${r.attr ?? ""}|${r.totalsPrefix ?? ""}}`], odds: r.odds ?? null })) };
   });

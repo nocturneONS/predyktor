@@ -66,4 +66,5 @@ BEGIN
 END $$;
 GRANT EXECUTE ON FUNCTION public.football_save_odds(text, jsonb), public.nba_save_odds(text, jsonb), public.nhl_save_odds(text, jsonb), public.cs2_save_odds(text, jsonb), public.tennis_book_save_odds(text, jsonb) TO predyktor_france_ingest;
 GRANT USAGE ON SCHEMA public TO predyktor_france_ingest;
+INSERT INTO public.bookmakers (provider, country, name, active) VALUES ('bwin_fr', 'fr', 'bwin', true) ON CONFLICT (provider) DO NOTHING;
 UPDATE public.bookmakers SET active = true WHERE country = 'fr';

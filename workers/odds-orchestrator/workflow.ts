@@ -35,7 +35,7 @@ type ProviderSummary = {
   skipped?: string;
 };
 
-async function readJson(url: string, timeoutMs = 120_000): Promise<any> {
+export async function readJson(url: string, timeoutMs = 120_000): Promise<any> {
   const response = await fetch(url, {
     headers: { accept: "application/json" },
     signal: AbortSignal.timeout(timeoutMs),
@@ -49,7 +49,7 @@ async function readJson(url: string, timeoutMs = 120_000): Promise<any> {
   return payload;
 }
 
-async function writeJson(url: string, token: string, payload?: unknown, timeoutMs = 360_000): Promise<any> {
+export async function writeJson(url: string, token: string, payload?: unknown, timeoutMs = 360_000): Promise<any> {
   const response = await fetch(url, {
     method: "POST",
     headers: {
