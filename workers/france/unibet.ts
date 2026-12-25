@@ -8,12 +8,13 @@ import { parseEvents, parseMarkets, toRawMarkets } from "./unibet-page";
 
 const get = polite("unibet_fr"), SITE = "https://www.unibet.fr";
 /** Strona sportu pokazuje tylko 50 najbliższych meczów, dlatego pytamy o ligi. */
-const FOOTBALL = ["/sport/football"], US: Record<League, string> = { nba: "/paris-basketball/usa/nba", nhl: "/paris-hockey-sur-glace/etats-unis/nhl" };
+const FOOTBALL = ["/sport/football", ...["angleterre/premier-league", "allemagne/bundesliga-1", "espagne/laliga", "france/ligue-1-mcdonalds", "italie/serie-a"].map((x) => "/paris-football/" + x)], US: Record<League, string> = { nba: "/paris-basketball/usa/nba", nhl: "/paris-hockey-sur-glace/etats-unis/nhl" };
+const EMPTY = '<script id="sport-main-jsonLd">[]</script>'; // liga bez meczów nie ma strony
 const paths = new Map<string, string>(); // numer meczu → adres; zapis kursów dostaje sam numer
 async function discover(pages: string[]) {
   const matches = new Map<string, RawMatch>();
-  for (const p of pages) for (const e of parseEvents(await get(SITE + p))) { paths.set(e.id, e.path); matches.set(e.id, e); }
-  const list = [...matches.values()]; return { matches: list, seen: [...new Set(list.map((m) => m.country + ": " + m.tournament))] };
+  for (const p of pages) for (const e of parseEvents(await get(SITE + p).catch((x) => { if (/ (404|410)$/.test(String(x)) && p !== pages[0]) return EMPTY; throw x; }))) { paths.set(e.id, e.path); matches.set(e.id, e); }
+  const list = [...matches.values()]; return { matches: list, seen: [...new Set(list.map((m) => m.country + ": " + m.tournament + " " + (paths.get(m.id) ?? "").split("/").slice(1, 4).join("/")))] };
 }
 const markets = (pages: string[], sport: "football" | League) => async (list: Array<{ id: string }>) => {
   if (list.some((m) => !paths.has(m.id))) await discover(pages);

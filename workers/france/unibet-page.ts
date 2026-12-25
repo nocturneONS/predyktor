@@ -41,11 +41,13 @@ const price = (v: string | null) => { const n = Number(String(v ?? "").replace("
 /** Francuskie nazwy na te, które zna wspólny odczyt. Rynku drużyny, tercji i nieznanego okresu nie bierzemy. */
 export function toRawMarkets(markets: UnibetMarket[], sport: "football" | "nhl" | "nba"): RawMarket[] {
   return markets.flatMap((m): RawMarket[] => {
-    const n = norm(m.name).replace(/ \d+( \d+)?$/, "").trim(), period = norm(m.period), regular = /^(temps reglementaire|90 mins?)$/.test(period), whole = period === "match";
-    const total = /^plus moins \d+( \d+)? but s$/.test(norm(m.name)), three = /^1 ?n ?2$/.test(norm(m.name));
+    const n = norm(m.name).replace(/ \d+( \d+)?$/, "").trim(), period = norm(m.period), regular = /^(temps reglementaire|tr|90 mins?)$/.test(period), whole = period === "match";
+    const total = /^plus moins (\d+( \d+)? )?(but s|buts)$/.test(norm(m.name)), three = /^1 ?n ?2$/.test(norm(m.name));
     const name = sport === "football"
       ? !regular ? null : three ? "Wynik meczu" : total ? "Liczba goli" : n === "les 2 equipes marquent" || norm(m.name) === "les 2 equipes marquent" ? "Obie drużyny strzelą" : null
-      : sport === "nba" ? null : whole && norm(m.name) === "face a face" ? "Zwycięzca meczu" : regular && three ? "Wynik meczu"
+      // Handicap całego meczu jest tu „TR”, czyli bez dogrywki: to inny zakład niż u pozostałych, więc go nie bierzemy.
+      : sport === "nba" ? (whole && norm(m.name) === "face a face" ? "Zwycięzca meczu z dogrywką" : whole && norm(m.name) === "plus moins points" ? "Liczba punktów z dogrywką"
+        : !/^1er (quart temps|qt)$/.test(period) ? null : three ? "1. kwarta 1X2" : norm(m.name) === "face a face handicap points" ? "1. kwarta handicap" : norm(m.name) === "plus moins points" ? "1. kwarta liczba punktów" : null) : whole && norm(m.name) === "face a face" ? "Zwycięzca meczu" : regular && three ? "Wynik meczu"
         : regular && /^face a face handicap buts( \d+)*$/.test(norm(m.name)) ? "Handicap" : regular && total ? "Liczba goli (bez dogrywki)" : null;
     const unknown = [{ name: `fr: ${m.name} (${m.period})`, outcomes: m.outcomes.map((o) => ({ labels: [o.label], odds: price(o.odds) })) }];
     if (!name) return unknown;
