@@ -27,7 +27,9 @@ const markets = (pages: string[], sport: "football" | League) => async (list: Ar
 /** Podgląd może objąć jedną ligę z listy: szybciej i z mniejszą liczbą zapytań. */
 export const unibetFootball = (only: string | null): FootballAdapter => { const pages = only ? FOOTBALL.filter((p) => p.endsWith("/" + only)) : FOOTBALL; return { ...base("unibet_fr"), discover: () => discover(pages), markets: markets(pages, "football") }; };
 export const unibetUs = (league: League): NbaAdapter => ({ ...base("unibet_fr"), discover: () => discover([US[league]]), markets: markets([US[league]], league) });
-/** Adresy lig z menu strony; tylko do ustalenia listy. */
-export async function unibetLinks() {
-  const h = await get(SITE + "/sport/football"); return { links: [...new Set([...h.matchAll(/href="(\/paris-football\/[a-z0-9-]+\/[a-z0-9-]+)"/g)].map((m) => m[1]!))].sort() };
+/** Budowa strony pierwszego meczu ligi od podanego tekstu; tylko podgląd, bez grafik i skryptów. */
+export async function unibetHtml(league: string, at: string) {
+  const page = FOOTBALL.find((p) => p.endsWith("/" + league)) ?? FOOTBALL[0]!, e = parseEvents(await get(SITE + page))[0]; if (!e) return { html: null };
+  const h = (await get(SITE + e.path)).replace(/<(script|style|svg)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, "").replace(/\s(_ng\w+-[\w-]+|aria-(?!disabled)\w+|role|type|style|title)="[^"]*"/g, "").replace(/\s+/g, " "), i = h.indexOf(at);
+  return { path: e.path, at: i, html: i < 0 ? null : h.slice(Math.max(0, i - 500), i + 1800) };
 }
