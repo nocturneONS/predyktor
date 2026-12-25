@@ -3,7 +3,7 @@
 --  * Zapis: zamówienie, konto, data, wersja, język; treść oświadczenia jest w billing.statements i nie da się jej zmienić.
 --  * Nowa treść = nowa wersja (INSERT) i active = false dla starej. Nigdy UPDATE treści.
 -- Tłumaczenia oświadczenia przygotowało AI; przed sprzedażą musi je sprawdzić prawnik.
--- Regulamin w 8 językach (decyzja właściciela 25.12, 12:36): po polsku oryginał właściciela, reszta to przekład AI. Źródło: i18n/terms w predyktor-www. Wersja robocza: brakuje danych sprzedawcy i adresu do reklamacji.
+-- Regulamin w 8 językach (decyzja właściciela 25.12, 12:36): po polsku oryginał właściciela, reszta to przekład AI. Źródło: i18n/terms w predyktor-www. Wersja robocza: do sprawdzenia przez prawnika.
 BEGIN;
 CREATE TABLE IF NOT EXISTS billing.statements (
   kind text NOT NULL CHECK (kind IN ('immediate_delivery', 'terms')),
@@ -91,7 +91,7 @@ Data obowiązywania: do odwołania.
 4. Zgoda, o której mowa powyżej, udzielana jest podczas składania zamówienia za pomocą odrębnego pola wyboru.
 5. Po rozpoczęciu dostarczania treści cyfrowej zgodnie z powyższymi zasadami Owltips nie przyjmuje dobrowolnych zwrotów z powodu zmiany decyzji zakupowej, niezadowolenia z wyników predykcji lub nietrafionych typów sportowych.
 6. Postanowienia dotyczące braku zwrotów nie ograniczają ustawowych praw użytkownika w przypadku niedostarczenia produktu lub jego niezgodności z umową.
-7. Reklamacje można składać pod adresem: [ADRES E-MAIL].
+7. Reklamacje można składać pod adresem: support@owltips.app.
 8. Reklamacja powinna zawierać adres e-mail użytkownika, identyfikator zamówienia oraz opis problemu.
 9. Owltips udziela odpowiedzi na reklamację konsumenta w terminie 14 dni.
 §6. Odpowiedzialność
@@ -144,7 +144,7 @@ Effective: until further notice.
 4. The consent referred to above is given when placing the order, by means of a separate checkbox.
 5. Once delivery of the digital content has begun in accordance with the above rules, Owltips does not accept voluntary refunds because of a change of mind, dissatisfaction with the results of predictions or losing sports tips.
 6. The provisions on no refunds do not limit the user's statutory rights if the product is not delivered or does not conform to the contract.
-7. Complaints can be submitted to: [E-MAIL ADDRESS].
+7. Complaints can be submitted to: support@owltips.app.
 8. A complaint should include the user's e-mail address, the order identifier and a description of the problem.
 9. Owltips responds to a consumer's complaint within 14 days.
 §6. Liability
@@ -197,7 +197,7 @@ Gültig: bis auf Weiteres.
 4. Die oben genannte Zustimmung wird bei der Bestellung über ein separates Kontrollkästchen erteilt.
 5. Nach Beginn der Bereitstellung der digitalen Inhalte gemäß den vorstehenden Regeln gewährt Owltips keine freiwilligen Rückerstattungen wegen einer geänderten Kaufentscheidung, Unzufriedenheit mit den Ergebnissen der Prognosen oder nicht eingetroffener Sporttipps.
 6. Die Bestimmungen zum Ausschluss von Rückerstattungen schränken die gesetzlichen Rechte des Nutzers nicht ein, wenn das Produkt nicht bereitgestellt wird oder nicht vertragsgemäß ist.
-7. Reklamationen können gerichtet werden an: [E-MAIL-ADRESSE].
+7. Reklamationen können gerichtet werden an: support@owltips.app.
 8. Eine Reklamation sollte die E-Mail-Adresse des Nutzers, die Bestellkennung und eine Beschreibung des Problems enthalten.
 9. Owltips beantwortet die Reklamation eines Verbrauchers innerhalb von 14 Tagen.
 §6. Haftung
@@ -250,7 +250,7 @@ Vigencia: hasta nuevo aviso.
 4. El consentimiento mencionado se otorga al realizar el pedido, mediante una casilla independiente.
 5. Una vez iniciado el suministro del contenido digital conforme a las reglas anteriores, Owltips no acepta reembolsos voluntarios por cambio de decisión de compra, descontento con los resultados de las predicciones o pronósticos deportivos fallidos.
 6. Las disposiciones sobre la ausencia de reembolsos no limitan los derechos legales del usuario si el producto no se suministra o no es conforme con el contrato.
-7. Las reclamaciones pueden enviarse a: [CORREO ELECTRÓNICO].
+7. Las reclamaciones pueden enviarse a: support@owltips.app.
 8. La reclamación debe incluir el correo electrónico del usuario, el identificador del pedido y una descripción del problema.
 9. Owltips responde a la reclamación de un consumidor en un plazo de 14 días.
 §6. Responsabilidad
@@ -303,7 +303,7 @@ Applicables : jusqu'à nouvel ordre.
 4. L'accord mentionné ci-dessus est donné lors de la commande, au moyen d'une case à cocher distincte.
 5. Une fois la fourniture du contenu numérique commencée conformément aux règles ci-dessus, Owltips n'accorde pas de remboursement volontaire en raison d'un changement d'avis, d'une insatisfaction quant aux résultats des prédictions ou de pronostics sportifs perdants.
 6. Les dispositions relatives à l'absence de remboursement ne limitent pas les droits légaux de l'utilisateur en cas de non-fourniture du produit ou de non-conformité de celui-ci au contrat.
-7. Les réclamations peuvent être adressées à : [ADRESSE E-MAIL].
+7. Les réclamations peuvent être adressées à : support@owltips.app.
 8. La réclamation doit contenir l'adresse e-mail de l'utilisateur, l'identifiant de la commande et une description du problème.
 9. Owltips répond à la réclamation d'un consommateur dans un délai de 14 jours.
 §6. Responsabilité
@@ -356,7 +356,7 @@ Validità: fino a nuovo avviso.
 4. Il consenso di cui sopra viene prestato al momento dell'ordine tramite un'apposita casella separata.
 5. Una volta iniziata la fornitura del contenuto digitale secondo le regole di cui sopra, Owltips non concede rimborsi volontari per ripensamento, insoddisfazione per i risultati delle previsioni o pronostici sportivi errati.
 6. Le disposizioni sull'assenza di rimborsi non limitano i diritti di legge dell'utente in caso di mancata fornitura del prodotto o di sua non conformità al contratto.
-7. I reclami possono essere inviati a: [INDIRIZZO E-MAIL].
+7. I reclami possono essere inviati a: support@owltips.app.
 8. Il reclamo deve contenere l'indirizzo e-mail dell'utente, l'identificativo dell'ordine e una descrizione del problema.
 9. Owltips risponde al reclamo di un consumatore entro 14 giorni.
 §6. Responsabilità
@@ -409,7 +409,7 @@ Em vigor: até indicação em contrário.
 4. O consentimento acima referido é dado ao fazer a encomenda, através de uma caixa de seleção separada.
 5. Depois de iniciado o fornecimento do conteúdo digital de acordo com as regras acima, a Owltips não aceita reembolsos voluntários por mudança de decisão de compra, insatisfação com os resultados das previsões ou prognósticos desportivos falhados.
 6. As disposições sobre a ausência de reembolsos não limitam os direitos legais do utilizador em caso de não fornecimento do produto ou de falta de conformidade deste com o contrato.
-7. As reclamações podem ser enviadas para: [ENDEREÇO DE E-MAIL].
+7. As reclamações podem ser enviadas para: support@owltips.app.
 8. A reclamação deve incluir o endereço de e-mail do utilizador, o identificador da encomenda e uma descrição do problema.
 9. A Owltips responde à reclamação de um consumidor no prazo de 14 dias.
 §6. Responsabilidade
@@ -462,7 +462,7 @@ Em vigor: até indicação em contrário.
 4. Зазначена вище згода надається під час оформлення замовлення за допомогою окремого прапорця.
 5. Після початку надання цифрового контенту відповідно до наведених вище правил Owltips не здійснює добровільного повернення коштів через зміну рішення про купівлю, невдоволення результатами прогнозів або невдалі спортивні прогнози.
 6. Положення про відсутність повернення коштів не обмежують законних прав користувача, якщо продукт не надано або він не відповідає договору.
-7. Скарги можна надсилати на адресу: [АДРЕСА ЕЛЕКТРОННОЇ ПОШТИ].
+7. Скарги можна надсилати на адресу: support@owltips.app.
 8. Скарга має містити адресу електронної пошти користувача, ідентифікатор замовлення та опис проблеми.
 9. Owltips відповідає на скаргу споживача протягом 14 днів.
 §6. Відповідальність
@@ -522,7 +522,7 @@ CREATE OR REPLACE FUNCTION billing.settle_order(p_order uuid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $$
 DECLARE o billing.orders%ROWTYPE; v_user uuid; v_ok numeric; v_all numeric; v_last timestamptz; v_wrong boolean; v_status text; v_reason text;
-  v_lifetime boolean; v_until timestamptz; v_end timestamptz; v_grant bigint;
+  v_lifetime boolean; v_until timestamptz; v_end timestamptz; v_grant bigint; v_over numeric;
 BEGIN
   -- Kolejność blokad: konto, potem zamówienie. Dwa zamówienia jednej osoby rozliczają się po kolei i nie nadpisują końca Premium.
   SELECT auth_user_id INTO v_user FROM billing.orders WHERE id = p_order;
@@ -530,6 +530,8 @@ BEGIN
   PERFORM 1 FROM app_private.user_profiles WHERE auth_user_id = v_user FOR UPDATE;
   IF NOT FOUND THEN v_reason := 'account_deleted'; END IF;
   SELECT * INTO o FROM billing.orders WHERE id = p_order FOR UPDATE;
+  -- Nadpłatę sprawdza człowiek dopiero od 1 USD (decyzja właściciela 25.12, 13:23); mniejszą widać w kwocie zamówienia.
+  SELECT o.amount_units + 10::numeric ^ a.decimals INTO v_over FROM billing.assets a WHERE a.id = o.asset_id;
 
   SELECT COALESCE(sum(amount_units) FILTER (WHERE status = 'confirmed' AND kind = 'match'), 0),
          COALESCE(sum(amount_units) FILTER (WHERE status <> 'reorged' AND kind = 'match'), 0),
@@ -539,7 +541,7 @@ BEGIN
 
   IF o.status = 'paid' THEN
     -- Premium nie cofa się samo: sprawdza człowiek.
-    v_reason := CASE WHEN v_ok < o.min_units AND NOT o.manual_grant THEN 'reorg_after_paid' WHEN v_wrong THEN 'wrong_asset' WHEN v_ok > o.amount_units THEN 'overpaid' END;
+    v_reason := CASE WHEN v_ok < o.min_units AND NOT o.manual_grant THEN 'reorg_after_paid' WHEN v_wrong THEN 'wrong_asset' WHEN v_ok >= v_over THEN 'overpaid' END;
     IF v_ok <> o.received_units OR v_reason IS DISTINCT FROM o.review_reason THEN
       UPDATE billing.orders SET received_units = v_ok, review_reason = v_reason WHERE id = o.id;
       INSERT INTO billing.events (order_id, type, data) VALUES (o.id, 'paid_order_changed', jsonb_build_object('received_units', v_ok::text, 'review', v_reason));
@@ -559,7 +561,7 @@ BEGIN
         VALUES (v_user, 'granted', v_grant, jsonb_build_object('ends_at', v_end, 'order_id', o.id), 'crypto order');
       PERFORM 1 FROM app_private.recompute_entitlement(v_user);
       UPDATE billing.orders SET status = 'paid', paid_at = now(), grant_id = v_grant, received_units = v_ok, late = (v_last > o.expires_at),
-        review_reason = CASE WHEN v_wrong THEN 'wrong_asset' WHEN v_ok > o.amount_units THEN 'overpaid' END WHERE id = o.id;
+        review_reason = CASE WHEN v_wrong THEN 'wrong_asset' WHEN v_ok >= v_over THEN 'overpaid' END WHERE id = o.id;
       INSERT INTO billing.events (order_id, type, data) VALUES (o.id, 'paid', jsonb_build_object('grant_id', v_grant, 'ends_at', v_end, 'received_units', v_ok::text, 'late', v_last > o.expires_at));
       -- Nagroda za polecenie jest dodatkiem: jej błąd nie może zatrzymać opłaconego Premium.
       IF to_regprocedure('app_private.referral_reward(uuid,text,integer)') IS NOT NULL THEN
