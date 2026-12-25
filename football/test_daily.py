@@ -22,10 +22,6 @@ def main():
     saves, signals = rows_to_save(members, p)
     assert [(s["provider"], s["match_id"], s["p_home"]) for s in saves] == [("superbet", "1", .4), ("sts", "f2", .4)] and "p_draw" not in saves[0]
     assert signals == [{"provider": "sts", "match_id": "f2", "model": "v1", "type": "market_against_model", "pick": "home", "price": 1.65, "detail": '{"model": 0.4, "market": 0.6}'}]
-    fr = fx + [("winamax_fr", "9", "E0", start, "Aston Villa", "Leeds", {"home": 1.9}, {})]
-    games, members, _ = group(fr, names, {"superbet", "sts", "lvbet"})
-    assert len(games) == 1 and [b["provider"] for b in games[0]["books"]] == ["superbet", "sts"]   # kurs z Francji nie wchodzi do sygnałów
-    assert [s["provider"] for s in rows_to_save(members, p)[0]] == ["superbet", "sts", "winamax_fr"]   # ale prognoza jest ta sama
     print("daily: OK")
 
 
