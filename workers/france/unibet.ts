@@ -1,16 +1,27 @@
-// Unibet.fr: zwykłe strony ofert. Na razie sama lista i podgląd budowy strony meczu.
-import { polite } from "./http";
-import { parseEvents } from "./unibet-page";
+// Unibet.fr: zwykłe strony ofert. Lista ligi, potem strona każdego meczu.
+import type { RawMatch } from "../shared/football";
+import { oneByOne, type FootballAdapter } from "../shared/football-routes";
+import type { League } from "../shared/nba";
+import type { NbaAdapter } from "../shared/nba-routes";
+import { base, polite } from "./http";
+import { parseEvents, parseMarkets, toRawMarkets } from "./unibet-page";
 
 const get = polite("unibet_fr"), SITE = "https://www.unibet.fr";
-const LIST: Record<string, string> = { football: "/sport/football", nba: "/paris-basketball/usa/nba", nhl: "/paris-hockey-sur-glace/etats-unis/nhl", tennis: "/paris-tennis" };
-/** Same znaczniki rynków: bez grafik, stylów i skryptów. */
-export function skeleton(html: string): string {
-  const s = html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/g, "").replace(/<!--[\s\S]*?-->/g, "").replace(/\s(_ng\w+-[\w-]+|aria-\w+|role|type|style|title)="[^"]*"/g, "").replace(/\s+/g, " ");
-  const at = s.search(/<psel-market|class="psel-market/); return s.slice(Math.max(0, at - 1500), at + 9000);
+/** Strona sportu pokazuje tylko 50 najbliższych meczów, dlatego pytamy o ligi. */
+const FOOTBALL = ["/sport/football"], US: Record<League, string> = { nba: "/paris-basketball/usa/nba", nhl: "/paris-hockey-sur-glace/etats-unis/nhl" };
+const paths = new Map<string, string>(); // numer meczu → adres; zapis kursów dostaje sam numer
+async function discover(pages: string[]) {
+  const matches = new Map<string, RawMatch>();
+  for (const p of pages) for (const e of parseEvents(await get(SITE + p))) { paths.set(e.id, e.path); matches.set(e.id, e); }
+  const list = [...matches.values()]; return { matches: list, seen: [...new Set(list.map((m) => m.country + ": " + m.tournament))] };
 }
-export async function unibetPreview(sport: string, n: number): Promise<unknown> {
-  const path = LIST[sport]; if (!path) return { error: "unknown_sport" };
-  const events = parseEvents(await get(SITE + path)); const e = events[Math.min(n, events.length - 1)];
-  return { provider: "unibet_fr", sport, count: events.length, events: events.slice(0, 25).map((x) => `${x.start} ${x.country}: ${x.tournament} | ${x.home} - ${x.away}`), sample: e?.path, html: e ? skeleton(await get(SITE + e.path)) : null };
+const markets = (pages: string[], sport: "football" | League) => async (list: Array<{ id: string }>) => {
+  if (list.some((m) => !paths.has(m.id))) await discover(pages);
+  return oneByOne(list, async (m) => { const p = paths.get(m.id); if (!p) throw new Error("not_in_offer"); return toRawMarkets(parseMarkets(await get(SITE + p)), sport); });
+};
+export const unibetFootball: FootballAdapter = { ...base("unibet_fr"), discover: () => discover(FOOTBALL), markets: markets(FOOTBALL, "football") };
+export const unibetUs = (league: League): NbaAdapter => ({ ...base("unibet_fr"), discover: () => discover([US[league]]), markets: markets([US[league]], league) });
+/** Adresy lig z menu strony; tylko do ustalenia listy. */
+export async function unibetLinks() {
+  const h = await get(SITE + "/sport/football"); return { links: [...new Set([...h.matchAll(/href="(\/paris-football\/[a-z0-9-]+\/[a-z0-9-]+)"/g)].map((m) => m[1]!))].sort() };
 }

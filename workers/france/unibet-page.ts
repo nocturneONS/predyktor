@@ -23,18 +23,32 @@ export function parseEvents(html: string): UnibetEvent[] {
   return out;
 }
 
+/** Karty rynków ze strony meczu: tytuł „nazwa - okres” i przyciski z nazwą i kursem. Przycisk wyłączony = kurs wstrzymany. */
+export function parseMarkets(html: string): UnibetMarket[] {
+  const text = (s: string) => s.replace(/<[^>]*>/g, "").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&(amp|quot|apos|nbsp|lt|gt);/g, (_, k: string) => ({ amp: "&", quot: '"', apos: "'", nbsp: " ", lt: "<", gt: ">" })[k]!).replace(/\s+/g, " ").trim();
+  return html.replace(/<!--[\s\S]*?-->/g, "").split(/(?=<span[^>]*\bpsel-title-market__label\b)/).slice(1).flatMap((part): UnibetMarket[] => {
+    const title = text(/^<span[^>]*>([\s\S]*?)<\/span>/.exec(part)?.[1] ?? ""), at = title.lastIndexOf(" - "); if (at < 1) return [];
+    const outcomes = [...part.matchAll(/<button([^>]*\bpsel-outcome\b[^>]*)>([\s\S]*?)<\/button>/g)].flatMap(([, attrs, body]) => {
+      const pick = (k: string) => new RegExp(`<span[^>]*\\bpsel-outcome__${k}\\b[^>]*>([\\s\\S]*?)</span>`).exec(body!)?.[1], label = text(pick("label") ?? "");
+      return label ? [{ label, odds: /aria-disabled="true"|\sdisabled\b/.test(attrs!) ? null : text(pick("data") ?? "") || null }] : [];
+    });
+    return outcomes.length ? [{ name: title.slice(0, at).trim(), period: title.slice(at + 3).trim(), outcomes }] : [];
+  });
+}
+
 export type UnibetMarket = { name: string; period: string; outcomes: Array<{ label: string; odds: string | null }> };
 const price = (v: string | null) => { const n = Number(String(v ?? "").replace(",", ".")); return v && Number.isFinite(n) ? n : null; };
 /** Francuskie nazwy na te, które zna wspólny odczyt. Rynku drużyny, tercji i nieznanego okresu nie bierzemy. */
-export function toRawMarkets(markets: UnibetMarket[], sport: "football" | "nhl"): RawMarket[] {
+export function toRawMarkets(markets: UnibetMarket[], sport: "football" | "nhl" | "nba"): RawMarket[] {
   return markets.flatMap((m): RawMarket[] => {
-    const n = norm(m.name).replace(/ \d+( \d+)?$/, "").trim(), period = norm(m.period), regular = /^(temps reglementaire|90 min)$/.test(period), whole = period === "match";
+    const n = norm(m.name).replace(/ \d+( \d+)?$/, "").trim(), period = norm(m.period), regular = /^(temps reglementaire|90 mins?)$/.test(period), whole = period === "match";
     const total = /^plus moins \d+( \d+)? but s$/.test(norm(m.name)), three = /^1 ?n ?2$/.test(norm(m.name));
     const name = sport === "football"
       ? !regular ? null : three ? "Wynik meczu" : total ? "Liczba goli" : n === "les 2 equipes marquent" || norm(m.name) === "les 2 equipes marquent" ? "Obie drużyny strzelą" : null
-      : whole && norm(m.name) === "face a face" ? "Zwycięzca meczu" : regular && three ? "Wynik meczu"
+      : sport === "nba" ? null : whole && norm(m.name) === "face a face" ? "Zwycięzca meczu" : regular && three ? "Wynik meczu"
         : regular && /^face a face handicap buts( \d+)*$/.test(norm(m.name)) ? "Handicap" : regular && total ? "Liczba goli (bez dogrywki)" : null;
-    if (!name) return [];
+    const unknown = [{ name: `fr: ${m.name} (${m.period})`, outcomes: m.outcomes.map((o) => ({ labels: [o.label], odds: price(o.odds) })) }];
+    if (!name) return unknown;
     const word = (s: string) => (s === "N" ? "X" : s === "Oui" ? "Tak" : s === "Non" ? "Nie" : s.replace(/^Plus\b/, "Powyżej").replace(/^Moins\b/, "Poniżej").replace(/\s*\[([+-]?\d+(?:[.,]\d+)?)\]$/, " ($1)"));
     return [{ name, outcomes: m.outcomes.map((o) => ({ labels: [word(o.label.trim())], odds: price(o.odds) })) }];
   });
