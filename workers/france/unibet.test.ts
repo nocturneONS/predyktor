@@ -43,8 +43,8 @@ describe("Unibet.fr: publiczna strona", () => {
     const o = (l: string, p: string, x = "") => `<td class="psel-market__outcome"><button type="button" class="psel-outcome psel-outcome--rating" aria-disabled="${x || "false"}"><span class="psel-outcome__label">${l}</span><span class="psel-outcome__data">${p}</span></button></td>`;
     const card = (t: string, b: string) => `<div class="psel-market-card"><span _ngcontent-1="" class="psel-title-market__label" data-group-id="1">${t}</span><table class="psel-market">${b}</table></div>`;
     const m = parseMarkets(card("1 N 2 - 90 Mins", o("Brest", "2,45") + o("N", "3,60") + o("Connah&#39;s", "2,35", "true")) + card("Plus / Moins 2,5 But(s) - Brest - 90 Mins", o("Plus 2,5", "5,00") + "<td></td>" + o("Moins 2,5", "1,12")) + card("Bez okresu", o("a", "2,00")));
-    expect(m).toEqual([{ name: "1 N 2", period: "90 Mins", outcomes: [{ label: "Brest", odds: "2,45" }, { label: "N", odds: "3,60" }, { label: "Connah's", odds: null }] }, { name: "Plus / Moins 2,5 But(s) - Brest", period: "90 Mins", outcomes: [{ label: "Plus 2,5", odds: "5,00" }, { label: "Moins 2,5", odds: "1,12" }] }]);
-    expect(toRawMarkets(m, "football").map((x) => x.name)).toEqual(["Wynik meczu", "fr: Plus / Moins 2,5 But(s) - Brest (90 Mins)"]);
+    expect(m).toEqual([{ name: "1 N 2", period: "90 Mins", outcomes: [{ label: "Brest", odds: "2,45" }, { label: "N", odds: "3,60" }, { label: "Connah's", odds: null }] }, { name: "Plus / Moins 2,5 But(s) - Brest", period: "90 Mins", outcomes: [{ label: "Plus 2,5", odds: "5,00" }, { label: "Moins 2,5", odds: "1,12" }] }, { name: "Bez okresu", period: "?", outcomes: [] }]);
+    expect(toRawMarkets(m, "football").map((x) => x.name)).toEqual(["Wynik meczu", "fr: Plus / Moins 2,5 But(s) - Brest (90 Mins)", "fr: Bez okresu (?)"]);
   });
   it("Betclic.fr: skrót kraju przed ligą", () => {
     const l = (competitionId: string, competitionName: string) => betclicLeague({ competitionId, competitionName } as never);
