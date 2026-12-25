@@ -9,7 +9,8 @@ import { COUNTRY } from "./winamax-page";
 
 type Name = { value: string }; type Param = { key: string; value: string };
 type Option = { name: Name; status: string; price?: { odds: number }; parameters?: { optionTypes?: string[]; fixtureParticipant?: number } };
-export type BwinFixture = { id: string; name?: Name; startDate: string; stage: string; isOpenForBetting?: boolean; region: { name: Name }; competition: { name: Name }; participants: Array<{ name: Name; properties?: { type?: string } }>;
+type OldGame = { name: Name; templateId?: number; attr?: string; visibility?: string; results?: Array<{ name: Name; sourceName?: Name; odds?: number; attr?: string; totalsPrefix?: string; visibility?: string }> };
+export type BwinFixture = { games?: OldGame[]; id: string; name?: Name; startDate: string; stage: string; isOpenForBetting?: boolean; region: { name: Name }; competition: { name: Name }; participants: Array<{ name: Name; properties?: { type?: string } }>;
   optionMarkets: Array<{ name: Name; status: string; parameters: Param[]; options: Option[] }> };
 const SPORT = { football: 4, nba: 7, nhl: 12, tennis: 5 } as const, TAKE = 50, MAX_PAGES = 12, CACHE_MS = 300_000;
 type Kind = keyof typeof SPORT;
@@ -30,6 +31,9 @@ export function bwinMatches(list: BwinFixture[]): RawMatch[] {
 /** Rynek poznajemy po parametrach (rodzaj, okres), stronę po nazwie drużyny, a „powyżej” po typie wyniku. */
 export function bwinMarkets(f: BwinFixture, kind: Kind): RawMarket[] {
   const home = side(f, "HomeTeam"), away = side(f, "AwayTeam");
+  // Hokej i tenis bywają w starszym zapisie („games”); na razie tylko do podglądu.
+  const old = (f.games ?? []).map((g): RawMarket => ({ name: `fr: game ${g.templateId ?? ""} ${g.name.value}${g.attr ? " [" + g.attr + "]" : ""}`, outcomes: (g.results ?? []).map((r) => ({ labels: [`${r.name.value} {${r.sourceName?.value ?? ""}|${r.attr ?? ""}|${r.totalsPrefix ?? ""}|${r.visibility ?? ""}}`], odds: r.odds ?? null })) }));
+  if (!f.optionMarkets?.length) return old;
   return f.optionMarkets.flatMap((m): RawMarket[] => {
     const p = (k: string) => m.parameters.find((x) => x.key === k)?.value, type = p("MarketType"), period = p("Period");
     const odds = (o: Option) => (f.isOpenForBetting !== false && m.status === "Visible" && o.status === "Visible" ? o.price?.odds ?? null : null);
