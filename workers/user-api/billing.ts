@@ -72,7 +72,7 @@ export async function handleBilling(request: Request, url: URL, sql: Sql, ctx: C
     // Klient widzi dokładnie tę treść, którą zapisze baza. Bez treści w jego języku pokazujemy angielską.
     const wanted = url.searchParams.get("lang") ?? "pl", lang = /^[a-z]{2}$/.test(wanted) ? wanted : "en";
     const [consent] = await sql`SELECT version, lang, body AS text FROM billing.statements WHERE kind = 'immediate_delivery' AND active AND lang IN (${lang}, 'en') ORDER BY (lang = ${lang}) DESC LIMIT 1`;
-    const [terms] = await sql`SELECT version, lang FROM billing.statements WHERE kind = 'terms' AND active AND lang IN (${lang}, 'pl') ORDER BY (lang = ${lang}) DESC LIMIT 1`;
+    const [terms] = await sql`SELECT version, lang FROM billing.statements WHERE kind = 'terms' AND active AND lang IN (${lang}, 'en') ORDER BY (lang = ${lang}) DESC LIMIT 1`;
     if (!consent || !terms) return ctx.error(503, "billing_not_configured", "Payments are not configured");
     return send({ plans, assets: assets.map((a) => ({ ...a, chain_id: Number(a.chain_id) })), consent, terms });
   }

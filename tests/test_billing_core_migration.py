@@ -180,7 +180,7 @@ try:
         for consent, terms, lang in ((None, V, "pl"), ("2020-01-01", V, "pl"), (V, "2020-01-01", "pl"), (V, V, "xx")):
             fails(c, "SELECT billing.create_order(%s,'month','usdc-base',%s,%s,%s,%s,%s)", (z, idx, "0x" + "c" * 40, consent, terms, lang), "statement_outdated")
         assert one("SELECT count(*) FROM billing.orders WHERE auth_user_id=%s", (z,))[0] == 0
-        assert c.execute("SELECT kind, version, lang, accepted_at IS NOT NULL, auth_user_id::text FROM billing.consents WHERE order_id=%s ORDER BY kind", (oa,)).fetchall() == [("immediate_delivery", V, "de", True, a), ("terms", V, "pl", True, a)]
+        assert c.execute("SELECT kind, version, lang, accepted_at IS NOT NULL, auth_user_id::text FROM billing.consents WHERE order_id=%s ORDER BY kind", (oa,)).fetchall() == [("immediate_delivery", V, "de", True, a), ("terms", V, "en", True, a)]
         c.execute("SELECT billing.accept_statements(%s,%s,%s,%s,'de')", (a, oa, V, V)); assert one("SELECT count(*) FROM billing.consents WHERE order_id=%s", (oa,))[0] == 2
         fails(c, "SELECT billing.accept_statements(%s,%s,%s,%s,'de')", (b, oa, V, V), "order_not_found")
         fails(c, "UPDATE billing.consents SET accepted_at=now()", (), "append-only"); fails(c, "DELETE FROM billing.consents", (), "append-only")
