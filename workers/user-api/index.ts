@@ -3,6 +3,7 @@ import { AVATAR_MAX_BYTES, AVATAR_PATH, avatarOf, removeAvatar, saveAvatar } fro
 import { neon } from "@neondatabase/serverless";
 import { handleAiAdmin, isAiAdminRoute, type AiBinding } from "./ai-admin";
 import { handleSocial, isSocialRoute } from "./social";
+import { handleBillingAdmin, isBillingAdminRoute } from "./billing-admin";
 import { handleBilling, isBillingRoute, type BillingWatchBinding } from "./billing";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
@@ -664,6 +665,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return errorResponse(request, env, 503, "admin_database_not_configured", "Administrator database connection is not configured");
       }
       const sql = neon(isAdminRoute ? env.NEON_ADMIN_DATABASE_URL! : env.NEON_DATABASE_URL!);
+
+      if (isAdminRoute && isBillingAdminRoute(url.pathname)) {
+        return await handleBillingAdmin(request, url, sql as any, {
+          json: (body, status = 200) => json(request, env, body, status),
+          error: (status, code, message) => errorResponse(request, env, status, code, message),
+          readJson: () => readJson(request), userId: user.id, enabled: env.BILLING_ENABLED === "true",
+        });
+      }
 
       // Zamówienia Premium w stablecoinach (Etap 10).
       if (isBillingRoute(url.pathname)) {

@@ -27,6 +27,9 @@ PRE = [ROOT / "db/migrations/20261215_published_tips_foundation.sql",
        ROOT / "migrations/20261218_owltips_phase1_history_contract_grants.sql",
        ROOT / "migrations/20261222_referrals.sql"]
 SQL = (ROOT / "migrations/20261225_billing_core.sql").read_text()
+CONSENTS = (ROOT / "migrations/20261225_billing_consents.sql").read_text()
+CONSENTS_BACK = (ROOT / "migrations/20261225_billing_consents.rollback.sql").read_text()
+V = "2026-12-25"
 BACK = (ROOT / "migrations/20261225_billing_core.rollback.sql").read_text()
 SENDER = "0x" + "9" * 40
 n_tx = 0
@@ -52,6 +55,8 @@ try:
             c.execute(p.read_text())
         c.execute(SQL)
         c.execute(SQL)  # powtarzalna
+        c.execute(CONSENTS)
+        c.execute(CONSENTS)
 
         users = 0
         def user():
@@ -65,7 +70,7 @@ try:
             existing, idx = conn.execute("SELECT * FROM billing.prepare_order(%s,%s,%s)", (u, plan, asset)).fetchone()
             if existing:
                 return existing
-            return conn.execute("SELECT billing.create_order(%s,%s,%s,%s,%s)", (u, plan, asset, idx, f"0x{idx + 1:040X}")).fetchone()[0]
+            return conn.execute("SELECT billing.create_order(%s,%s,%s,%s,%s,%s,%s,%s)", (u, plan, asset, idx, f"0x{idx + 1:040X}", V, V, "de")).fetchone()[0]
 
         CONTRACT = {r[0]: (r[1], r[2]) for r in c.execute("SELECT id, chain_id, contract FROM billing.assets")}
 
@@ -170,6 +175,30 @@ try:
         # użytkownik widzi tylko swoje
         assert one("SELECT count(*) FROM billing.user_orders(%s,%s)", (b, oa))[0] == 0 and one("SELECT count(*) FROM billing.user_orders(%s)", (a,))[0] == 1
 
+        # zgody: bez obowiązującej wersji nie ma zamówienia, a zapis jest trwały
+        z = user(); idx = one("SELECT address_index FROM billing.prepare_order(%s,'month','usdc-base')", (z,))[0]
+        for consent, terms, lang in ((None, V, "pl"), ("2020-01-01", V, "pl"), (V, "2020-01-01", "pl"), (V, V, "xx")):
+            fails(c, "SELECT billing.create_order(%s,'month','usdc-base',%s,%s,%s,%s,%s)", (z, idx, "0x" + "c" * 40, consent, terms, lang), "statement_outdated")
+        assert one("SELECT count(*) FROM billing.orders WHERE auth_user_id=%s", (z,))[0] == 0
+        assert c.execute("SELECT kind, version, lang, accepted_at IS NOT NULL, auth_user_id::text FROM billing.consents WHERE order_id=%s ORDER BY kind", (oa,)).fetchall() == [("immediate_delivery", V, "de", True, a), ("terms", V, "en", True, a)]
+        c.execute("SELECT billing.accept_statements(%s,%s,%s,%s,'de')", (a, oa, V, V)); assert one("SELECT count(*) FROM billing.consents WHERE order_id=%s", (oa,))[0] == 2
+        fails(c, "SELECT billing.accept_statements(%s,%s,%s,%s,'de')", (b, oa, V, V), "order_not_found")
+        fails(c, "UPDATE billing.consents SET accepted_at=now()", (), "append-only"); fails(c, "DELETE FROM billing.consents", (), "append-only")
+        fails(c, "UPDATE billing.statements SET body=body||'x'", (), "frozen"); fails(c, "DELETE FROM billing.statements", (), "append-only")
+        assert one("SELECT count(*) FROM billing.statements WHERE kind='immediate_delivery' AND active AND body ~ '14'")[0] == 8
+
+        # ręczne sprawdzanie
+        adm = user(); c.execute("UPDATE app_private.user_profiles SET role='admin' WHERE auth_user_id=%s", (adm,))
+        res = lambda o, act, who=adm, note="ok": one("SELECT billing.admin_resolve(%s,%s,%s,%s)", (o, act, note, who))[0]
+        bad = lambda text, *k, **kw: fails(c, "SELECT billing.admin_resolve(%s,%s,%s,%s)", (k[0], k[1], kw.get("note", "ok"), kw.get("who", adm)), text)
+        m = user(); o = order(m); bad("no_confirmed_payment", o, "grant"); pay(o, 19_990_000, asset="usdc-arbitrum")
+        bad("note_required", o, "grant", note=" "); bad("admin_required", o, "grant", who=m); bad("action_invalid", o, "x")
+        assert res(o, "grant") == "paid" and days(m) == ("premium", 30) and grants(m) == 1; bad("already_paid", o, "grant")
+        assert one("SELECT billing.settle_order(%s)", (o,))[0] == "paid" and grants(m) == 1 and one("SELECT reviewed_by::text FROM billing.orders WHERE id=%s", (o,))[0] == adm
+        o = order(user()); pay(o, 25_000_000); assert res(o, "close") == "paid"
+        assert one("SELECT reviewed_at IS NOT NULL FROM billing.orders WHERE id=%s", (o,))[0]
+        pay(o, 5, asset="usdc-arbitrum"); assert one("SELECT review_reason, reviewed_at FROM billing.orders WHERE id=%s", (o,)) == ("wrong_asset", None)  # nowy powód otwiera sprawę
+
         # księgi nie da się zmienić ani skasować
         fails(c, "DELETE FROM billing.orders WHERE id=%s", (oa,), "append-only")
         fails(c, "UPDATE billing.events SET type='x'", (), "append-only")
@@ -207,6 +236,8 @@ try:
             ("predyktor_billing_monitor", rec, True), ("predyktor_billing_monitor", settle, False), ("predyktor_billing_monitor", "SELECT * FROM app_private.entitlement_grants", False),
             ("predyktor_billing_settler", settle, True), ("predyktor_billing_settler", rec, False),
             ("predyktor_admin_api", "SELECT * FROM billing.orders", True), ("predyktor_admin_api", settle, False), ("predyktor_admin_api", "UPDATE billing.assets SET enabled=true", False),
+            ("predyktor_user_api", f"SELECT billing.create_order('{a}','month','usdc-base',0,'0x{"d" * 40}')", False), ("predyktor_user_api", f"SELECT billing.create_order('{a}','month','usdc-base',0,'0x{"d" * 40}','x','x','pl')", True),
+            ("predyktor_user_api", f"SELECT billing.admin_resolve('{oa}','close','x','{a}')", False), ("predyktor_admin_api", f"SELECT billing.admin_resolve('{oa}','close','x','{a}')", True), ("predyktor_user_api", "SELECT * FROM billing.consents", False),
         ]: as_role(role, sql, ok)
 
         fails(c, BACK, (), "not empty"); c.execute("ROLLBACK")
@@ -222,7 +253,7 @@ try:
     with psycopg.connect(URL, dbname=DB, autocommit=True) as c:
         c.execute(STUB)
         for p in PRE: c.execute(p.read_text())
-        c.execute(SQL); c.execute(BACK)
+        c.execute(SQL); c.execute(CONSENTS); c.execute(CONSENTS_BACK); c.execute(BACK)
         assert c.execute("SELECT to_regnamespace('billing')").fetchone()[0] is None
 finally:
     with psycopg.connect(URL, autocommit=True) as c:

@@ -24,6 +24,7 @@ const REFUSALS: Record<string, [number, string]> = {
   asset_unavailable: [400, "This currency and network are not available"],
   already_lifetime: [409, "Lifetime Premium is already active"],
   too_many_orders: [429, "Too many open orders"],
+  statement_outdated: [409, "The statement has changed, please read it again"],
 };
 
 /** Kwota dla człowieka bez liczb zmiennoprzecinkowych: 19990000 przy 6 miejscach = "19.99". */
@@ -68,7 +69,12 @@ export async function handleBilling(request: Request, url: URL, sql: Sql, ctx: C
   if (url.pathname === "/billing/options" && request.method === "GET") {
     const plans = await sql`SELECT code, price_cents, period_days FROM billing.plans WHERE active ORDER BY price_cents`;
     const assets = await sql`SELECT id, symbol, network, chain_id FROM billing.assets WHERE enabled ORDER BY symbol, network`;
-    return send({ plans, assets: assets.map((a) => ({ ...a, chain_id: Number(a.chain_id) })) });
+    // Klient widzi dokładnie tę treść, którą zapisze baza. Bez treści w jego języku pokazujemy angielską.
+    const wanted = url.searchParams.get("lang") ?? "pl", lang = /^[a-z]{2}$/.test(wanted) ? wanted : "en";
+    const [consent] = await sql`SELECT version, lang, body AS text FROM billing.statements WHERE kind = 'immediate_delivery' AND active AND lang IN (${lang}, 'en') ORDER BY (lang = ${lang}) DESC LIMIT 1`;
+    const [terms] = await sql`SELECT version, lang FROM billing.statements WHERE kind = 'terms' AND active AND lang IN (${lang}, 'en') ORDER BY (lang = ${lang}) DESC LIMIT 1`;
+    if (!consent || !terms) return ctx.error(503, "billing_not_configured", "Payments are not configured");
+    return send({ plans, assets: assets.map((a) => ({ ...a, chain_id: Number(a.chain_id) })), consent, terms });
   }
   if (url.pathname === "/billing/orders" && request.method === "GET") {
     const rows = await sql`SELECT * FROM billing.user_orders(${ctx.userId}::uuid)`;
@@ -88,15 +94,19 @@ export async function handleBilling(request: Request, url: URL, sql: Sql, ctx: C
     if (typeof plan !== "string" || typeof asset !== "string" || !/^[a-z]{1,20}$/.test(plan) || !/^[a-z0-9-]{1,40}$/.test(asset)) {
       return ctx.error(400, "invalid_order", "Choose a plan, currency and network");
     }
+    // Zgoda musi być wyraźna: samo true, a nie „coś, co wygląda na prawdę”. Bez niej nie ma zamówienia.
+    const { consent, consent_version: consentVersion, terms_version: termsVersion, lang } = body as Record<string, unknown>;
+    if (consent !== true) return ctx.error(400, "consent_required", "Consent to immediate delivery is required");
+    if (typeof consentVersion !== "string" || typeof termsVersion !== "string" || typeof lang !== "string" || !/^[a-z]{2}$/.test(lang)) return ctx.error(400, "consent_required", "Consent to immediate delivery is required");
     try {
       const [ready] = await sql`SELECT * FROM billing.prepare_order(${ctx.userId}::uuid, ${plan}, ${asset})`;
       let id = ready.existing_order as string | null;
       const created = !id;
       if (!id) {
         const address = depositAddress(ctx.xpub, Number(ready.address_index));
-        const [row] = await sql`SELECT billing.create_order(${ctx.userId}::uuid, ${plan}, ${asset}, ${ready.address_index}::bigint, ${address}) AS id`;
+        const [row] = await sql`SELECT billing.create_order(${ctx.userId}::uuid, ${plan}, ${asset}, ${ready.address_index}::bigint, ${address}, ${consentVersion}, ${termsVersion}, ${lang}) AS id`;
         id = row.id as string;
-      }
+      } else await sql`SELECT billing.accept_statements(${ctx.userId}::uuid, ${id}::uuid, ${consentVersion}, ${termsVersion}, ${lang})`;
       const [row] = await sql`SELECT * FROM billing.user_orders(${ctx.userId}::uuid, ${id}::uuid)`;
       const order = view(row, ctx.xpub);
       await watch(ctx, row);
