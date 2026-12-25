@@ -1,9 +1,9 @@
 export const AGENT = "owltips/1.0 (+https://owltips.app)", GAP_MS = 1500;
 /** Jedno zapytanie naraz na bukmachera, z przerwą. Odmowa (403, 429) kończy pracę: niczego nie obchodzimy. */
-export function polite(name: string) {
+export function polite(name: string, gap = GAP_MS) {
   let last = 0;
   return async (url: string, headers: Record<string, string> = {}): Promise<string> => {
-    const wait = last + GAP_MS - Date.now(); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); last = Date.now();
+    const wait = last + gap - Date.now(); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); last = Date.now();
     const r = await fetch(url, { headers: { "accept-language": "fr-FR", "user-agent": AGENT, ...headers }, signal: AbortSignal.timeout(25_000) });
     if (!r.ok) throw new Error(name + " HTTP " + r.status);
     return r.text();
