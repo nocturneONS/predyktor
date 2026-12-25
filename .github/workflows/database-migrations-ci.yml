@@ -25,6 +25,7 @@ on:
       - "tests/test_auto_settle_tips_migration.py"
       - "tests/test_owltips_phase1_migration.py"
       - "tests/test_billing_core_migration.py"
+      - "scripts/billing_ledger_restore.py"
       - "migrations/20261225_billing_*.sql"
       - ".github/workflows/database-migrations-ci.yml"
   push:
@@ -52,6 +53,7 @@ on:
       - "tests/test_auto_settle_tips_migration.py"
       - "tests/test_owltips_phase1_migration.py"
       - "tests/test_billing_core_migration.py"
+      - "scripts/billing_ledger_restore.py"
       - "migrations/20261225_billing_*.sql"
       - ".github/workflows/database-migrations-ci.yml"
 

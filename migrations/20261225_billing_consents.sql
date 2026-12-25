@@ -3,7 +3,7 @@
 --  * Zapis: zamówienie, konto, data, wersja, język; treść oświadczenia jest w billing.statements i nie da się jej zmienić.
 --  * Nowa treść = nowa wersja (INSERT) i active = false dla starej. Nigdy UPDATE treści.
 -- Tłumaczenia oświadczenia przygotowało AI; przed sprzedażą musi je sprawdzić prawnik.
--- Regulamin jest tylko po angielsku (decyzja właściciela 25.12, 12:25), przekład treści właściciela zrobiło AI. Wersja robocza: brakuje danych sprzedawcy i adresu do reklamacji.
+-- Regulamin w 8 językach (decyzja właściciela 25.12, 12:36): po polsku oryginał właściciela, reszta to przekład AI. Źródło: i18n/terms w predyktor-www. Wersja robocza: brakuje danych sprzedawcy i adresu do reklamacji.
 BEGIN;
 CREATE TABLE IF NOT EXISTS billing.statements (
   kind text NOT NULL CHECK (kind IN ('immediate_delivery', 'terms')),
@@ -53,6 +53,59 @@ INSERT INTO billing.statements (kind, version, lang, body) VALUES
   ('immediate_delivery', '2026-12-25', 'it', $t$Accetto che la fornitura del contenuto digitale acquistato inizi prima della scadenza dei 14 giorni e prendo atto che, dal momento in cui inizia, perderò il diritto di recesso.$t$),
   ('immediate_delivery', '2026-12-25', 'pt', $t$Aceito que o fornecimento do conteúdo digital comprado comece antes de decorridos 14 dias e reconheço que, a partir desse momento, perco o direito de livre resolução.$t$),
   ('immediate_delivery', '2026-12-25', 'uk', $t$Я погоджуюся, щоб надання придбаного цифрового контенту почалося до закінчення 14 днів, і беру до відома, що з моменту початку надання втрачу право на відмову від договору.$t$),
+  ('terms', '2026-12-25', 'pl', $t$REGULAMIN SERWISU OWLTIPS
+Data obowiązywania: do odwołania.
+§1. Postanowienia ogólne
+1. Sprzedawcą produktów i usług dostępnych w serwisie jest Owltips (dalej: „Owltips” lub „Sprzedawca”).
+2. Serwis dostępny jest pod adresem: owltips.app
+3. Korzystanie z płatnych usług oznacza akceptację niniejszego regulaminu.
+4. Usługi związane z analizami sportowymi i zakładami sportowymi przeznaczone są wyłącznie dla osób pełnoletnich.
+§2. Zakres usług
+1. Owltips oferuje odpłatne treści cyfrowe, w szczególności:
+- Analizy wydarzeń sportowych.
+- Predykcje i typy sportowe.
+- Statystyki i zestawienia sportowe.
+- Modele analityczne i materiały premium.
+2. Szczegółowy zakres zakupionego produktu określany jest w ofercie dostępnej w momencie zakupu.
+3. Owltips nie gwarantuje skuteczności predykcji, osiągnięcia zysku ani wygranej u bukmachera.
+4. Owltips nie jest bukmacherem, nie przyjmuje stawek na zakłady i nie wypłaca wygranych.
+5. Użytkownik samodzielnie podejmuje decyzje dotyczące zawierania zakładów i ponosi odpowiedzialność za swoje działania.
+§3. Konto użytkownika
+1. Korzystanie z usług wymagających logowania wymaga utworzenia konta.
+2. Użytkownik zobowiązany jest do ochrony swoich danych logowania.
+3. Zabronione jest udostępnianie konta osobom trzecim, odsprzedaż dostępu oraz kopiowanie lub dalsze rozpowszechnianie płatnych treści.
+4. Owltips może ograniczyć lub zablokować konto w przypadku naruszenia regulaminu lub działania na szkodę serwisu.
+§4. Ceny i płatności
+1. Wszystkie produkty oferowane przez Owltips kupowane są jednorazowo.
+2. Zakup nie stanowi subskrypcji i nie wiąże się z automatycznym odnawianiem płatności.
+3. Płatności realizowane są za pomocą kryptowalut USDT i USDC w sieciach blockchain udostępnionych w systemie płatności.
+4. Przed dokonaniem płatności użytkownik otrzymuje informację o wymaganej kwocie, kryptowalucie i właściwej sieci.
+5. Użytkownik zobowiązany jest do przesłania prawidłowej kwoty na wskazany adres.
+6. Dostęp do zakupionego produktu aktywowany jest po otrzymaniu i potwierdzeniu płatności.
+7. Opłaty transakcyjne sieci blockchain ponosi użytkownik.
+8. Transakcje blockchain są co do zasady nieodwracalne. Owltips nie odpowiada za środki przesłane przez użytkownika na niewłaściwy adres lub w niewłaściwej sieci, z zastrzeżeniem obowiązujących przepisów prawa.
+§5. Zwroty i odstąpienie od umowy
+1. Zakup produktów Owltips ma charakter jednorazowy.
+2. Produkty stanowią treści cyfrowe dostarczane drogą elektroniczną.
+3. Użytkownik wyraża zgodę na rozpoczęcie dostarczania zakupionej treści cyfrowej przed upływem ustawowego terminu na odstąpienie od umowy oraz przyjmuje do wiadomości, że z chwilą rozpoczęcia dostarczania treści utraci prawo odstąpienia od umowy.
+4. Zgoda, o której mowa powyżej, udzielana jest podczas składania zamówienia za pomocą odrębnego pola wyboru.
+5. Po rozpoczęciu dostarczania treści cyfrowej zgodnie z powyższymi zasadami Owltips nie przyjmuje dobrowolnych zwrotów z powodu zmiany decyzji zakupowej, niezadowolenia z wyników predykcji lub nietrafionych typów sportowych.
+6. Postanowienia dotyczące braku zwrotów nie ograniczają ustawowych praw użytkownika w przypadku niedostarczenia produktu lub jego niezgodności z umową.
+7. Reklamacje można składać pod adresem: [ADRES E-MAIL].
+8. Reklamacja powinna zawierać adres e-mail użytkownika, identyfikator zamówienia oraz opis problemu.
+9. Owltips udziela odpowiedzi na reklamację konsumenta w terminie 14 dni.
+§6. Odpowiedzialność
+1. Owltips dokłada starań, aby publikowane analizy, statystyki i predykcje były możliwie aktualne i prawidłowe.
+2. Owltips nie gwarantuje poprawności prognoz sportowych ani osiągnięcia określonych wyników finansowych.
+3. Użytkownik ponosi odpowiedzialność za własne decyzje dotyczące zakładów sportowych.
+4. Owltips nie ponosi odpowiedzialności za straty wynikające z decyzji użytkownika dotyczących zakładów, z zastrzeżeniem odpowiedzialności, której nie można wyłączyć na podstawie obowiązującego prawa.
+§7. Dane osobowe
+1. Dane osobowe użytkowników przetwarzane są zgodnie z obowiązującymi przepisami.
+2. Szczegółowe informacje dotyczące przetwarzania danych osobowych i plików cookies znajdują się w Polityce Prywatności Owltips.
+§8. Postanowienia końcowe
+1. W sprawach nieuregulowanych niniejszym regulaminem zastosowanie mają właściwe przepisy prawa.
+2. Owltips zastrzega sobie prawo do aktualizacji regulaminu z uzasadnionych przyczyn prawnych, technicznych lub organizacyjnych.
+3. Aktualna wersja regulaminu dostępna jest na stronie Owltips.$t$),
   ('terms', '2026-12-25', 'en', $t$OWLTIPS TERMS OF SERVICE
 Effective: until further notice.
 §1. General provisions
@@ -105,7 +158,325 @@ Effective: until further notice.
 §8. Final provisions
 1. Matters not covered by these terms are governed by the applicable law.
 2. Owltips reserves the right to update these terms for justified legal, technical or organisational reasons.
-3. The current version of these terms is available on the Owltips website.$t$)
+3. The current version of these terms is available on the Owltips website.$t$),
+  ('terms', '2026-12-25', 'de', $t$NUTZUNGSBEDINGUNGEN VON OWLTIPS
+Gültig: bis auf Weiteres.
+§1. Allgemeine Bestimmungen
+1. Verkäufer der auf der Website verfügbaren Produkte und Dienstleistungen ist Owltips (nachfolgend: „Owltips“ oder „Verkäufer“).
+2. Die Website ist erreichbar unter: owltips.app
+3. Mit der Nutzung kostenpflichtiger Dienste werden diese Nutzungsbedingungen akzeptiert.
+4. Dienste rund um Sportanalysen und Sportwetten sind ausschließlich für Volljährige bestimmt.
+§2. Umfang der Dienste
+1. Owltips bietet kostenpflichtige digitale Inhalte an, insbesondere:
+- Analysen von Sportereignissen.
+- Sportprognosen und Tipps.
+- Sportstatistiken und Übersichten.
+- Analysemodelle und Premium-Materialien.
+2. Der genaue Umfang des gekauften Produkts ergibt sich aus dem zum Zeitpunkt des Kaufs verfügbaren Angebot.
+3. Owltips garantiert weder die Treffsicherheit der Prognosen noch einen Gewinn oder den Erfolg einer Wette bei einem Buchmacher.
+4. Owltips ist kein Buchmacher, nimmt keine Wetteinsätze an und zahlt keine Gewinne aus.
+5. Nutzer entscheiden selbst über den Abschluss von Wetten und tragen die Verantwortung für ihr Handeln.
+§3. Nutzerkonto
+1. Für Dienste, die eine Anmeldung erfordern, muss ein Konto erstellt werden.
+2. Nutzer sind verpflichtet, ihre Anmeldedaten zu schützen.
+3. Es ist verboten, das Konto Dritten zu überlassen, den Zugang weiterzuverkaufen sowie kostenpflichtige Inhalte zu kopieren oder weiterzuverbreiten.
+4. Owltips kann ein Konto einschränken oder sperren, wenn gegen diese Nutzungsbedingungen verstoßen oder zum Schaden der Website gehandelt wird.
+§4. Preise und Zahlungen
+1. Alle von Owltips angebotenen Produkte werden einmalig gekauft.
+2. Der Kauf ist kein Abonnement und führt nicht zu einer automatischen Verlängerung der Zahlungen.
+3. Zahlungen erfolgen in den Kryptowährungen USDT und USDC in den Blockchain-Netzwerken, die im Zahlungssystem zur Verfügung stehen.
+4. Vor der Zahlung wird der Nutzer über den erforderlichen Betrag, die Kryptowährung und das richtige Netzwerk informiert.
+5. Der Nutzer ist verpflichtet, den richtigen Betrag an die angegebene Adresse zu senden.
+6. Der Zugang zum gekauften Produkt wird nach Eingang und Bestätigung der Zahlung freigeschaltet.
+7. Die Transaktionsgebühren des Blockchain-Netzwerks trägt der Nutzer.
+8. Blockchain-Transaktionen sind grundsätzlich unumkehrbar. Owltips haftet nicht für Beträge, die der Nutzer an eine falsche Adresse oder in einem falschen Netzwerk gesendet hat, vorbehaltlich der geltenden gesetzlichen Vorschriften.
+§5. Rückerstattungen und Widerruf
+1. Der Kauf von Owltips-Produkten ist ein einmaliger Kauf.
+2. Die Produkte sind digitale Inhalte, die auf elektronischem Weg bereitgestellt werden.
+3. Der Nutzer stimmt zu, dass mit der Bereitstellung der gekauften digitalen Inhalte vor Ablauf der gesetzlichen Widerrufsfrist begonnen wird, und nimmt zur Kenntnis, dass er mit Beginn der Bereitstellung der Inhalte sein Widerrufsrecht verliert.
+4. Die oben genannte Zustimmung wird bei der Bestellung über ein separates Kontrollkästchen erteilt.
+5. Nach Beginn der Bereitstellung der digitalen Inhalte gemäß den vorstehenden Regeln gewährt Owltips keine freiwilligen Rückerstattungen wegen einer geänderten Kaufentscheidung, Unzufriedenheit mit den Ergebnissen der Prognosen oder nicht eingetroffener Sporttipps.
+6. Die Bestimmungen zum Ausschluss von Rückerstattungen schränken die gesetzlichen Rechte des Nutzers nicht ein, wenn das Produkt nicht bereitgestellt wird oder nicht vertragsgemäß ist.
+7. Reklamationen können gerichtet werden an: [E-MAIL-ADRESSE].
+8. Eine Reklamation sollte die E-Mail-Adresse des Nutzers, die Bestellkennung und eine Beschreibung des Problems enthalten.
+9. Owltips beantwortet die Reklamation eines Verbrauchers innerhalb von 14 Tagen.
+§6. Haftung
+1. Owltips bemüht sich, dass die veröffentlichten Analysen, Statistiken und Prognosen möglichst aktuell und richtig sind.
+2. Owltips garantiert weder die Richtigkeit von Sportprognosen noch das Erreichen bestimmter finanzieller Ergebnisse.
+3. Nutzer tragen die Verantwortung für ihre eigenen Entscheidungen über Sportwetten.
+4. Owltips haftet nicht für Verluste, die aus Wettentscheidungen des Nutzers entstehen, vorbehaltlich einer Haftung, die nach geltendem Recht nicht ausgeschlossen werden kann.
+§7. Personenbezogene Daten
+1. Personenbezogene Daten der Nutzer werden gemäß den geltenden Vorschriften verarbeitet.
+2. Ausführliche Informationen zur Verarbeitung personenbezogener Daten und zu Cookies enthält die Datenschutzerklärung von Owltips.
+§8. Schlussbestimmungen
+1. Für Angelegenheiten, die in diesen Nutzungsbedingungen nicht geregelt sind, gelten die einschlägigen gesetzlichen Vorschriften.
+2. Owltips behält sich das Recht vor, diese Nutzungsbedingungen aus berechtigten rechtlichen, technischen oder organisatorischen Gründen zu aktualisieren.
+3. Die aktuelle Fassung der Nutzungsbedingungen ist auf der Website von Owltips verfügbar.$t$),
+  ('terms', '2026-12-25', 'es', $t$TÉRMINOS DEL SERVICIO DE OWLTIPS
+Vigencia: hasta nuevo aviso.
+§1. Disposiciones generales
+1. El vendedor de los productos y servicios disponibles en el sitio web es Owltips (en adelante: «Owltips» o el «Vendedor»).
+2. El sitio web está disponible en la dirección: owltips.app
+3. El uso de los servicios de pago supone la aceptación de estos términos.
+4. Los servicios relacionados con análisis deportivos y apuestas deportivas están destinados exclusivamente a personas mayores de edad.
+§2. Alcance de los servicios
+1. Owltips ofrece contenido digital de pago, en particular:
+- Análisis de eventos deportivos.
+- Predicciones y pronósticos deportivos.
+- Estadísticas y resúmenes deportivos.
+- Modelos analíticos y materiales premium.
+2. El alcance detallado del producto comprado se indica en la oferta disponible en el momento de la compra.
+3. Owltips no garantiza el acierto de las predicciones, la obtención de beneficios ni ganar una apuesta en una casa de apuestas.
+4. Owltips no es una casa de apuestas, no acepta importes para apuestas ni paga premios.
+5. El usuario decide por sí mismo si apuesta y es responsable de sus actos.
+§3. Cuenta de usuario
+1. Para usar los servicios que requieren iniciar sesión es necesario crear una cuenta.
+2. El usuario está obligado a proteger sus datos de acceso.
+3. Está prohibido compartir la cuenta con terceros, revender el acceso y copiar o seguir difundiendo el contenido de pago.
+4. Owltips puede limitar o bloquear una cuenta si se incumplen estos términos o se actúa en perjuicio del sitio web.
+§4. Precios y pagos
+1. Todos los productos que ofrece Owltips se compran con un pago único.
+2. La compra no es una suscripción y no implica la renovación automática de los pagos.
+3. Los pagos se realizan con las criptomonedas USDT y USDC en las redes blockchain disponibles en el sistema de pago.
+4. Antes de pagar, el usuario recibe información sobre el importe requerido, la criptomoneda y la red correcta.
+5. El usuario está obligado a enviar el importe correcto a la dirección indicada.
+6. El acceso al producto comprado se activa una vez recibido y confirmado el pago.
+7. Las comisiones de transacción de la red blockchain corren a cargo del usuario.
+8. Las transacciones en blockchain son, por norma general, irreversibles. Owltips no responde de los fondos que el usuario envíe a una dirección incorrecta o por una red incorrecta, sin perjuicio de la legislación aplicable.
+§5. Reembolsos y desistimiento del contrato
+1. La compra de productos de Owltips es una compra única.
+2. Los productos son contenido digital suministrado por vía electrónica.
+3. El usuario acepta que el suministro del contenido digital comprado comience antes de que venza el plazo legal de desistimiento y reconoce que, en cuanto comience el suministro del contenido, perderá el derecho a desistir del contrato.
+4. El consentimiento mencionado se otorga al realizar el pedido, mediante una casilla independiente.
+5. Una vez iniciado el suministro del contenido digital conforme a las reglas anteriores, Owltips no acepta reembolsos voluntarios por cambio de decisión de compra, descontento con los resultados de las predicciones o pronósticos deportivos fallidos.
+6. Las disposiciones sobre la ausencia de reembolsos no limitan los derechos legales del usuario si el producto no se suministra o no es conforme con el contrato.
+7. Las reclamaciones pueden enviarse a: [CORREO ELECTRÓNICO].
+8. La reclamación debe incluir el correo electrónico del usuario, el identificador del pedido y una descripción del problema.
+9. Owltips responde a la reclamación de un consumidor en un plazo de 14 días.
+§6. Responsabilidad
+1. Owltips procura que los análisis, las estadísticas y las predicciones publicados sean lo más actuales y correctos posible.
+2. Owltips no garantiza que los pronósticos deportivos sean correctos ni que se obtengan determinados resultados económicos.
+3. El usuario es responsable de sus propias decisiones sobre apuestas deportivas.
+4. Owltips no responde de las pérdidas derivadas de las decisiones de apuesta del usuario, sin perjuicio de la responsabilidad que no pueda excluirse según la legislación aplicable.
+§7. Datos personales
+1. Los datos personales de los usuarios se tratan conforme a la normativa vigente.
+2. La información detallada sobre el tratamiento de los datos personales y las cookies figura en la Política de privacidad de Owltips.
+§8. Disposiciones finales
+1. En lo no regulado por estos términos se aplica la legislación correspondiente.
+2. Owltips se reserva el derecho de actualizar estos términos por motivos legales, técnicos u organizativos justificados.
+3. La versión vigente de estos términos está disponible en el sitio web de Owltips.$t$),
+  ('terms', '2026-12-25', 'fr', $t$CONDITIONS D'UTILISATION D'OWLTIPS
+Applicables : jusqu'à nouvel ordre.
+§1. Dispositions générales
+1. Le vendeur des produits et services disponibles sur le site est Owltips (ci-après : « Owltips » ou le « Vendeur »).
+2. Le site est accessible à l'adresse : owltips.app
+3. L'utilisation des services payants vaut acceptation des présentes conditions.
+4. Les services liés aux analyses sportives et aux paris sportifs sont réservés aux personnes majeures.
+§2. Étendue des services
+1. Owltips propose des contenus numériques payants, en particulier :
+- Des analyses d'événements sportifs.
+- Des prédictions et pronostics sportifs.
+- Des statistiques et récapitulatifs sportifs.
+- Des modèles d'analyse et du contenu premium.
+2. L'étendue détaillée du produit acheté est précisée dans l'offre disponible au moment de l'achat.
+3. Owltips ne garantit ni l'exactitude des prédictions, ni la réalisation d'un gain, ni la réussite d'un pari chez un bookmaker.
+4. Owltips n'est pas un bookmaker, n'accepte pas de mises et ne verse pas de gains.
+5. L'utilisateur décide seul de parier et assume la responsabilité de ses actes.
+§3. Compte utilisateur
+1. L'utilisation des services nécessitant une connexion exige la création d'un compte.
+2. L'utilisateur est tenu de protéger ses identifiants de connexion.
+3. Il est interdit de partager son compte avec des tiers, de revendre l'accès ainsi que de copier ou de rediffuser les contenus payants.
+4. Owltips peut limiter ou bloquer un compte en cas de violation des présentes conditions ou d'agissements portant préjudice au site.
+§4. Prix et paiements
+1. Tous les produits proposés par Owltips font l'objet d'un achat unique.
+2. L'achat n'est pas un abonnement et n'entraîne aucun renouvellement automatique des paiements.
+3. Les paiements s'effectuent dans les cryptomonnaies USDT et USDC, sur les réseaux blockchain proposés dans le système de paiement.
+4. Avant le paiement, l'utilisateur est informé du montant requis, de la cryptomonnaie et du réseau à utiliser.
+5. L'utilisateur est tenu d'envoyer le montant exact à l'adresse indiquée.
+6. L'accès au produit acheté est activé après réception et confirmation du paiement.
+7. Les frais de transaction du réseau blockchain sont à la charge de l'utilisateur.
+8. Les transactions sur la blockchain sont en principe irréversibles. Owltips n'est pas responsable des fonds envoyés par l'utilisateur à une mauvaise adresse ou sur un mauvais réseau, sous réserve des dispositions légales applicables.
+§5. Remboursements et rétractation
+1. L'achat de produits Owltips est un achat unique.
+2. Les produits sont des contenus numériques fournis par voie électronique.
+3. L'utilisateur accepte que la fourniture du contenu numérique acheté commence avant la fin du délai légal de rétractation et reconnaît qu'il perdra son droit de rétractation dès le début de la fourniture du contenu.
+4. L'accord mentionné ci-dessus est donné lors de la commande, au moyen d'une case à cocher distincte.
+5. Une fois la fourniture du contenu numérique commencée conformément aux règles ci-dessus, Owltips n'accorde pas de remboursement volontaire en raison d'un changement d'avis, d'une insatisfaction quant aux résultats des prédictions ou de pronostics sportifs perdants.
+6. Les dispositions relatives à l'absence de remboursement ne limitent pas les droits légaux de l'utilisateur en cas de non-fourniture du produit ou de non-conformité de celui-ci au contrat.
+7. Les réclamations peuvent être adressées à : [ADRESSE E-MAIL].
+8. La réclamation doit contenir l'adresse e-mail de l'utilisateur, l'identifiant de la commande et une description du problème.
+9. Owltips répond à la réclamation d'un consommateur dans un délai de 14 jours.
+§6. Responsabilité
+1. Owltips s'efforce de publier des analyses, des statistiques et des prédictions aussi actuelles et correctes que possible.
+2. Owltips ne garantit ni l'exactitude des pronostics sportifs ni l'obtention de résultats financiers déterminés.
+3. L'utilisateur est responsable de ses propres décisions en matière de paris sportifs.
+4. Owltips n'est pas responsable des pertes résultant des décisions de pari de l'utilisateur, sous réserve de la responsabilité qui ne peut être exclue en vertu du droit applicable.
+§7. Données personnelles
+1. Les données personnelles des utilisateurs sont traitées conformément à la réglementation en vigueur.
+2. Des informations détaillées sur le traitement des données personnelles et sur les cookies figurent dans la Politique de confidentialité d'Owltips.
+§8. Dispositions finales
+1. Les questions non régies par les présentes conditions relèvent des dispositions légales applicables.
+2. Owltips se réserve le droit de mettre à jour les présentes conditions pour des raisons juridiques, techniques ou organisationnelles justifiées.
+3. La version en vigueur des présentes conditions est disponible sur le site d'Owltips.$t$),
+  ('terms', '2026-12-25', 'it', $t$TERMINI DI SERVIZIO DI OWLTIPS
+Validità: fino a nuovo avviso.
+§1. Disposizioni generali
+1. Il venditore dei prodotti e dei servizi disponibili sul sito è Owltips (di seguito: "Owltips" o il "Venditore").
+2. Il sito è disponibile all'indirizzo: owltips.app
+3. L'uso dei servizi a pagamento comporta l'accettazione dei presenti termini.
+4. I servizi relativi ad analisi sportive e scommesse sportive sono destinati esclusivamente ai maggiorenni.
+§2. Ambito dei servizi
+1. Owltips offre contenuti digitali a pagamento, in particolare:
+- Analisi di eventi sportivi.
+- Previsioni e pronostici sportivi.
+- Statistiche e riepiloghi sportivi.
+- Modelli analitici e materiali premium.
+2. L'ambito dettagliato del prodotto acquistato è indicato nell'offerta disponibile al momento dell'acquisto.
+3. Owltips non garantisce l'esattezza delle previsioni, il conseguimento di un profitto né la vincita presso un bookmaker.
+4. Owltips non è un bookmaker, non accetta puntate e non paga vincite.
+5. L'utente decide autonomamente se scommettere ed è responsabile delle proprie azioni.
+§3. Account utente
+1. Per usare i servizi che richiedono l'accesso è necessario creare un account.
+2. L'utente è tenuto a proteggere i propri dati di accesso.
+3. È vietato condividere l'account con terzi, rivendere l'accesso e copiare o diffondere ulteriormente i contenuti a pagamento.
+4. Owltips può limitare o bloccare un account in caso di violazione dei presenti termini o di azioni a danno del sito.
+§4. Prezzi e pagamenti
+1. Tutti i prodotti offerti da Owltips si acquistano una tantum.
+2. L'acquisto non è un abbonamento e non comporta il rinnovo automatico dei pagamenti.
+3. I pagamenti si effettuano con le criptovalute USDT e USDC sulle reti blockchain disponibili nel sistema di pagamento.
+4. Prima del pagamento l'utente riceve informazioni sull'importo richiesto, sulla criptovaluta e sulla rete corretta.
+5. L'utente è tenuto a inviare l'importo corretto all'indirizzo indicato.
+6. L'accesso al prodotto acquistato viene attivato dopo la ricezione e la conferma del pagamento.
+7. Le commissioni di transazione della rete blockchain sono a carico dell'utente.
+8. Le transazioni blockchain sono, di norma, irreversibili. Owltips non risponde dei fondi inviati dall'utente a un indirizzo errato o su una rete errata, fatte salve le disposizioni di legge applicabili.
+§5. Rimborsi e recesso dal contratto
+1. L'acquisto dei prodotti Owltips è un acquisto una tantum.
+2. I prodotti sono contenuti digitali forniti per via elettronica.
+3. L'utente accetta che la fornitura del contenuto digitale acquistato inizi prima della scadenza del termine legale di recesso e prende atto che, dal momento in cui inizia la fornitura del contenuto, perderà il diritto di recedere dal contratto.
+4. Il consenso di cui sopra viene prestato al momento dell'ordine tramite un'apposita casella separata.
+5. Una volta iniziata la fornitura del contenuto digitale secondo le regole di cui sopra, Owltips non concede rimborsi volontari per ripensamento, insoddisfazione per i risultati delle previsioni o pronostici sportivi errati.
+6. Le disposizioni sull'assenza di rimborsi non limitano i diritti di legge dell'utente in caso di mancata fornitura del prodotto o di sua non conformità al contratto.
+7. I reclami possono essere inviati a: [INDIRIZZO E-MAIL].
+8. Il reclamo deve contenere l'indirizzo e-mail dell'utente, l'identificativo dell'ordine e una descrizione del problema.
+9. Owltips risponde al reclamo di un consumatore entro 14 giorni.
+§6. Responsabilità
+1. Owltips si impegna affinché le analisi, le statistiche e le previsioni pubblicate siano il più possibile aggiornate e corrette.
+2. Owltips non garantisce la correttezza dei pronostici sportivi né il raggiungimento di determinati risultati economici.
+3. L'utente è responsabile delle proprie decisioni in materia di scommesse sportive.
+4. Owltips non risponde delle perdite derivanti dalle decisioni di scommessa dell'utente, fatta salva la responsabilità che non può essere esclusa in base alla legge applicabile.
+§7. Dati personali
+1. I dati personali degli utenti sono trattati in conformità alle norme vigenti.
+2. Le informazioni dettagliate sul trattamento dei dati personali e sui cookie si trovano nell'Informativa sulla privacy di Owltips.
+§8. Disposizioni finali
+1. Per quanto non regolato dai presenti termini si applicano le disposizioni di legge pertinenti.
+2. Owltips si riserva il diritto di aggiornare i presenti termini per giustificati motivi legali, tecnici o organizzativi.
+3. La versione attuale dei presenti termini è disponibile sul sito di Owltips.$t$),
+  ('terms', '2026-12-25', 'pt', $t$TERMOS DE SERVIÇO DA OWLTIPS
+Em vigor: até indicação em contrário.
+§1. Disposições gerais
+1. O vendedor dos produtos e serviços disponíveis no site é a Owltips (a seguir: «Owltips» ou o «Vendedor»).
+2. O site está disponível no endereço: owltips.app
+3. A utilização de serviços pagos implica a aceitação destes termos.
+4. Os serviços relacionados com análises desportivas e apostas desportivas destinam-se exclusivamente a maiores de idade.
+§2. Âmbito dos serviços
+1. A Owltips oferece conteúdos digitais pagos, em especial:
+- Análises de eventos desportivos.
+- Previsões e prognósticos desportivos.
+- Estatísticas e resumos desportivos.
+- Modelos analíticos e materiais premium.
+2. O âmbito detalhado do produto comprado consta da oferta disponível no momento da compra.
+3. A Owltips não garante o acerto das previsões, a obtenção de lucro nem o ganho de uma aposta numa casa de apostas.
+4. A Owltips não é uma casa de apostas, não aceita valores para apostas e não paga prémios.
+5. O utilizador decide por si próprio se aposta e é responsável pelos seus atos.
+§3. Conta de utilizador
+1. Para utilizar os serviços que exigem início de sessão é necessário criar uma conta.
+2. O utilizador é obrigado a proteger os seus dados de acesso.
+3. É proibido partilhar a conta com terceiros, revender o acesso e copiar ou voltar a divulgar os conteúdos pagos.
+4. A Owltips pode limitar ou bloquear uma conta em caso de violação destes termos ou de atuação em prejuízo do site.
+§4. Preços e pagamentos
+1. Todos os produtos oferecidos pela Owltips são comprados com um pagamento único.
+2. A compra não constitui uma subscrição e não implica a renovação automática dos pagamentos.
+3. Os pagamentos são efetuados nas criptomoedas USDT e USDC, nas redes blockchain disponíveis no sistema de pagamento.
+4. Antes do pagamento, o utilizador é informado do valor exigido, da criptomoeda e da rede correta.
+5. O utilizador é obrigado a enviar o valor correto para o endereço indicado.
+6. O acesso ao produto comprado é ativado após a receção e a confirmação do pagamento.
+7. As taxas de transação da rede blockchain são suportadas pelo utilizador.
+8. As transações em blockchain são, em regra, irreversíveis. A Owltips não é responsável por fundos enviados pelo utilizador para um endereço errado ou numa rede errada, sem prejuízo da legislação aplicável.
+§5. Reembolsos e livre resolução do contrato
+1. A compra de produtos da Owltips é uma compra única.
+2. Os produtos são conteúdos digitais fornecidos por via eletrónica.
+3. O utilizador aceita que o fornecimento do conteúdo digital comprado comece antes de terminar o prazo legal de livre resolução e reconhece que, a partir do momento em que o fornecimento do conteúdo começar, perderá o direito de livre resolução do contrato.
+4. O consentimento acima referido é dado ao fazer a encomenda, através de uma caixa de seleção separada.
+5. Depois de iniciado o fornecimento do conteúdo digital de acordo com as regras acima, a Owltips não aceita reembolsos voluntários por mudança de decisão de compra, insatisfação com os resultados das previsões ou prognósticos desportivos falhados.
+6. As disposições sobre a ausência de reembolsos não limitam os direitos legais do utilizador em caso de não fornecimento do produto ou de falta de conformidade deste com o contrato.
+7. As reclamações podem ser enviadas para: [ENDEREÇO DE E-MAIL].
+8. A reclamação deve incluir o endereço de e-mail do utilizador, o identificador da encomenda e uma descrição do problema.
+9. A Owltips responde à reclamação de um consumidor no prazo de 14 dias.
+§6. Responsabilidade
+1. A Owltips procura que as análises, as estatísticas e as previsões publicadas sejam tão atuais e corretas quanto possível.
+2. A Owltips não garante a exatidão dos prognósticos desportivos nem a obtenção de determinados resultados financeiros.
+3. O utilizador é responsável pelas suas próprias decisões sobre apostas desportivas.
+4. A Owltips não é responsável por perdas resultantes das decisões de aposta do utilizador, sem prejuízo da responsabilidade que não possa ser excluída nos termos da legislação aplicável.
+§7. Dados pessoais
+1. Os dados pessoais dos utilizadores são tratados de acordo com a legislação em vigor.
+2. As informações detalhadas sobre o tratamento de dados pessoais e sobre cookies constam da Política de Privacidade da Owltips.
+§8. Disposições finais
+1. Nas matérias não reguladas por estes termos aplica-se a legislação pertinente.
+2. A Owltips reserva-se o direito de atualizar estes termos por motivos legais, técnicos ou organizativos justificados.
+3. A versão atual destes termos está disponível no site da Owltips.$t$),
+  ('terms', '2026-12-25', 'uk', $t$УМОВИ КОРИСТУВАННЯ OWLTIPS
+Чинні: до скасування.
+§1. Загальні положення
+1. Продавцем продуктів і послуг, доступних на сайті, є Owltips (далі: «Owltips» або «Продавець»).
+2. Сайт доступний за адресою: owltips.app
+3. Користування платними послугами означає прийняття цих умов.
+4. Послуги, пов'язані зі спортивною аналітикою та ставками на спорт, призначені виключно для повнолітніх.
+§2. Обсяг послуг
+1. Owltips пропонує платний цифровий контент, зокрема:
+- Аналіз спортивних подій.
+- Спортивні прогнози та поради щодо ставок.
+- Спортивну статистику та огляди.
+- Аналітичні моделі та преміум-матеріали.
+2. Детальний обсяг придбаного продукту визначено в пропозиції, доступній на момент купівлі.
+3. Owltips не гарантує точності прогнозів, отримання прибутку чи виграшу в букмекера.
+4. Owltips не є букмекером, не приймає ставок і не виплачує виграшів.
+5. Користувач самостійно вирішує, чи робити ставки, і несе відповідальність за свої дії.
+§3. Обліковий запис користувача
+1. Щоб користуватися послугами, які потребують входу, необхідно створити обліковий запис.
+2. Користувач зобов'язаний захищати свої дані для входу.
+3. Заборонено передавати обліковий запис третім особам, перепродавати доступ, а також копіювати чи надалі поширювати платний контент.
+4. Owltips може обмежити або заблокувати обліковий запис у разі порушення цих умов чи дій на шкоду сайту.
+§4. Ціни та оплата
+1. Усі продукти, які пропонує Owltips, купуються одноразово.
+2. Купівля не є підпискою і не передбачає автоматичного поновлення платежів.
+3. Оплата здійснюється криптовалютами USDT і USDC у мережах блокчейн, доступних у платіжній системі.
+4. Перед оплатою користувач отримує інформацію про потрібну суму, криптовалюту та правильну мережу.
+5. Користувач зобов'язаний надіслати правильну суму на вказану адресу.
+6. Доступ до придбаного продукту активується після отримання та підтвердження платежу.
+7. Комісію за транзакції в мережі блокчейн сплачує користувач.
+8. Транзакції в блокчейні, як правило, незворотні. Owltips не відповідає за кошти, які користувач надіслав на неправильну адресу або в неправильній мережі, з урахуванням чинного законодавства.
+§5. Повернення коштів і відмова від договору
+1. Купівля продуктів Owltips є одноразовою.
+2. Продукти є цифровим контентом, що надається в електронному вигляді.
+3. Користувач погоджується, щоб надання придбаного цифрового контенту почалося до закінчення встановленого законом строку для відмови від договору, і бере до відома, що з моменту початку надання контенту втратить право на відмову від договору.
+4. Зазначена вище згода надається під час оформлення замовлення за допомогою окремого прапорця.
+5. Після початку надання цифрового контенту відповідно до наведених вище правил Owltips не здійснює добровільного повернення коштів через зміну рішення про купівлю, невдоволення результатами прогнозів або невдалі спортивні прогнози.
+6. Положення про відсутність повернення коштів не обмежують законних прав користувача, якщо продукт не надано або він не відповідає договору.
+7. Скарги можна надсилати на адресу: [АДРЕСА ЕЛЕКТРОННОЇ ПОШТИ].
+8. Скарга має містити адресу електронної пошти користувача, ідентифікатор замовлення та опис проблеми.
+9. Owltips відповідає на скаргу споживача протягом 14 днів.
+§6. Відповідальність
+1. Owltips докладає зусиль, щоб опубліковані аналізи, статистика та прогнози були якомога актуальнішими й правильнішими.
+2. Owltips не гарантує правильності спортивних прогнозів чи досягнення певних фінансових результатів.
+3. Користувач несе відповідальність за власні рішення щодо ставок на спорт.
+4. Owltips не відповідає за збитки, спричинені рішеннями користувача щодо ставок, за винятком відповідальності, яку не можна виключити згідно з чинним законодавством.
+§7. Персональні дані
+1. Персональні дані користувачів обробляються відповідно до чинного законодавства.
+2. Докладна інформація про обробку персональних даних і файли cookie міститься в Політиці конфіденційності Owltips.
+§8. Прикінцеві положення
+1. У питаннях, не врегульованих цими умовами, застосовуються відповідні норми законодавства.
+2. Owltips залишає за собою право оновлювати ці умови з обґрунтованих правових, технічних або організаційних причин.
+3. Актуальна версія цих умов доступна на сайті Owltips.$t$)
 ON CONFLICT DO NOTHING;
 
 -- Zapis zgód dla zamówienia użytkownika. Pierwsza data zostaje; powtórne kliknięcie jej nie zmienia.

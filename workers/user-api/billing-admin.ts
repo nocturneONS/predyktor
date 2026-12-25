@@ -43,7 +43,8 @@ export async function handleBillingAdmin(request: Request, url: URL, sql: Sql, c
     const [sum] = await sql`
       SELECT count(*) FILTER (WHERE review_reason IS NOT NULL AND reviewed_at IS NULL)::int AS review,
              count(*) FILTER (WHERE status = 'paid' AND paid_at >= q.start)::int AS quarter_count,
-             COALESCE(sum(o.amount_units / 10::numeric ^ a.decimals) FILTER (WHERE status = 'paid' AND paid_at >= q.start), 0)::numeric(20,2)::text AS quarter_usd
+             COALESCE(sum(o.amount_units / 10::numeric ^ a.decimals) FILTER (WHERE status = 'paid' AND paid_at >= q.start), 0)::numeric(20,2)::text AS quarter_usd,
+             (SELECT max(created_at) FROM billing.backups) AS last_backup_at
       FROM billing.orders o JOIN billing.assets a ON a.id = o.asset_id, (SELECT date_trunc('quarter', now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw' AS start) q`;
     return send({ filter, orders: rows.map(view), summary: sum });
   }
