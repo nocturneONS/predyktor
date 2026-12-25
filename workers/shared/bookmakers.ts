@@ -5,4 +5,4 @@ export const HOME_COUNTRY: Country = "pl";
 /** Kraj z adresu (?country=fr) albo z ustawień konta. Nieznany = Polska. */
 export const countryOf = (v: unknown): Country => (v === "fr" ? "fr" : HOME_COUNTRY);
 /** Gotowe porównania w R2: Polska pod dotychczasowym adresem, inny kraj w osobnym katalogu (value/fr/…). */
-export const countryKey = (key: string, country: Country) => (country === HOME_COUNTRY ? key : key.replace(/^value\//, "value/" + country + "/"));
+export const countryKey = (key: string, country: Country) => (country === HOME_COUNTRY ? key : key.replace("/", "/" + country + "/"));
