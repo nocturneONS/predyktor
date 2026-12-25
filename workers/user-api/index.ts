@@ -37,8 +37,9 @@ import { refreshDropNews } from "../shared/drop-news";
 import { localizeNews, localizePost, localizeTips, postTranslation, refreshTranslations, touchesTranslations, type TranslateBinding } from "./translations";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
+import { type GateEnv, isStaff, OPEN_WHEN_CLOSED, siteClosed, validPass } from "./site-gate";
 
-interface Env {
+interface Env extends GateEnv {
   NEON_DATABASE_URL?: string;
   NEON_ADMIN_DATABASE_URL?: string;
   SUPABASE_URL?: string;
@@ -395,6 +396,7 @@ export class ChatAuthRpc extends WorkerEntrypoint<Env> {
       const r = rows[0];
       if (!r) return { ok: false, error: "auth_failed" };
       if (r.status !== "active") return { ok: false, error: "account_unavailable" };
+      if (siteClosed(this.env) && r.role !== "admin" && !r.editor) return { ok: false, error: "not_open" };
       const vip = resolveTipEntitlements({ role: r.role, plan: r.plan ?? null, staff: Boolean(r.mod || r.editor),
         validUntil: r.valid_until ? new Date(r.valid_until as string).toISOString() : null }).isPremium;
       return { ok: true, id, nickname: r.display_name ?? null, role: r.role, vip, mod: Boolean(r.mod), avatar: r.avatar ?? null,
@@ -544,6 +546,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
     } catch {
       return errorResponse(request, env, 503, "staging_database_identity_unverified", "Database environment or connection identity could not be verified");
+    }
+    // Do otwarcia platformy (licznik na owltips.app) wszystko poza wyjątkami tylko dla admina i redaktora.
+    if (siteClosed(env) && !OPEN_WHEN_CLOSED.test(url.pathname)) {
+      let staff = request.method === "GET" && url.pathname.startsWith("/news") && await validPass(request.headers.get("x-owl-gate"), env.GATE_SECRET);
+      if (!staff) try { const user = await authenticate(request, env); staff = !!user && await isStaff(neon(env.NEON_DATABASE_URL!), user.id); }
+      catch (e) { console.error("site_gate_failed", String(e)); return errorResponse(request, env, 503, "service_unavailable", "Service unavailable"); }
+      if (!staff) return errorResponse(request, env, 403, "not_open", "Owltips is not open yet");
     }
     const isAdminUsersRoute = url.pathname === "/admin/users" || /^\/admin\/users\/[0-9a-f-]{36}$/.test(url.pathname);
 

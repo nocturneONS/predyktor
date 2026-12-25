@@ -1,7 +1,7 @@
 // Statystyki strony (25.12.2026): własne, bez cookies i bez narzędzi z zewnątrz. Dane w D1 predyktor-site-stats, widzi je tylko admin.
 // Osobę w danym dniu rozpoznaje skrót z adresu IP, przeglądarki i losowej soli. Sól znika następnego dnia, więc skrótu nie da się odtworzyć
 // ani połączyć między dniami. Adresu IP nie zapisujemy. Ruch redakcji (admin, moderator, redaktor) pomija strona.
-export const SECTIONS = ["news", "post", "statistics", "strategies", "rankings", "community", "market-edge", "value", "dropping", "tips", "premium", "settings", "login"] as const;
+export const SECTIONS = ["news", "post", "statistics", "strategies", "rankings", "community", "market-edge", "value", "dropping", "tips", "premium", "settings", "login", "start"] as const;
 const PLANS = ["guest", "free", "premium"], VISIT_GAP = 30 * 60e3, KEEP_DAYS = 365, DAILY_CAP = 15000, MAX_VIEW_MS = 60 * 60e3;
 const BOT = /bot|crawl|spider|slurp|headless|lighthouse|preview|synthetic|monitor|curl|wget|python|axios|node-fetch|go-http/i;
 type Row = Record<string, any>;
