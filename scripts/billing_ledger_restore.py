@@ -12,13 +12,13 @@ import sys
 
 import psycopg
 
-ORDER = ["plans", "assets", "statements", "orders", "transfers", "events", "consents"]
+ORDER = ["plans", "assets", "statements", "orders", "transfers", "events", "consents", "confirmations"]
 
 
 def restore(conn, raw: bytes) -> dict:
     text = (gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw).decode()
     data = json.loads(text)
-    if data.get("format") != 1 or set(data["tables"]) != set(ORDER):
+    if data.get("format") != 1 or not set(ORDER) - {"confirmations"} <= set(data["tables"]) <= set(ORDER):
         raise SystemExit("Nieznany format kopii")
     with conn.transaction():
         if conn.execute("SELECT EXISTS (SELECT 1 FROM billing.orders)").fetchone()[0]:
@@ -35,10 +35,10 @@ def restore(conn, raw: bytes) -> dict:
         conn.execute("SELECT setval('billing.address_index_seq', %s, %s)", (seq["last_value"], seq["is_called"]))
         for t in ORDER:
             conn.execute(f"ALTER TABLE billing.{t} ENABLE TRIGGER USER")
-        same = conn.execute("SELECT (x -> 'tables') = (y -> 'tables') AND x -> 'address_index' = y -> 'address_index' FROM (SELECT billing.export_ledger()::jsonb AS x, %s::jsonb AS y) q", (text,)).fetchone()[0]
+        same = conn.execute("SELECT (x -> 'tables') @> (y -> 'tables') AND (y -> 'tables') || jsonb_build_object('confirmations', COALESCE(y -> 'tables' -> 'confirmations', '[]')) = (x -> 'tables') AND x -> 'address_index' = y -> 'address_index' FROM (SELECT billing.export_ledger()::jsonb AS x, %s::jsonb AS y) q", (text,)).fetchone()[0]
         if not same:
             raise SystemExit("Odtworzona księga różni się od kopii. Nic nie zapisano.")
-    return {t: len(data["tables"][t]) for t in ORDER}
+    return {t: len(data["tables"].get(t, [])) for t in ORDER}
 
 
 if __name__ == "__main__":

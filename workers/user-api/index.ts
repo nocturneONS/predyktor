@@ -4,7 +4,7 @@ import { neon } from "@neondatabase/serverless";
 import { handleAiAdmin, isAiAdminRoute, type AiBinding } from "./ai-admin";
 import { handleSocial, isSocialRoute } from "./social";
 import { handleBillingAdmin, isBillingAdminRoute } from "./billing-admin";
-import { handleBilling, isBillingRoute, type BillingWatchBinding } from "./billing";
+import { billingMode, handleBilling, isBillingRoute, type BillingWatchBinding } from "./billing";
 import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shared/player-identity";
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
@@ -61,7 +61,7 @@ interface Env {
   // Klucz tylko do odczytu, dodaje właściciel w Cloudflare.
   GRAFANA_READ_TOKEN?: string;
   FOOTBALL_PROVIDERS?: string;
-  // Płatności (Etap 10): bez "true" trasy /billing nie istnieją. Klucz publiczny konta z portfela „kasa”, nigdy prywatny.
+  // Płatności (Etap 10): "true" = dla wszystkich, "admin" = tylko dla admina, inaczej trasy /billing nie istnieją. Klucz publiczny konta z portfela „kasa”, nigdy prywatny.
   BILLING_ENABLED?: string;
   BILLING_DEPOSIT_XPUB?: string;
   BILLING_MONITOR?: BillingWatchBinding;
@@ -527,7 +527,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(env.BILLING_ENABLED === "true" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -707,6 +707,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     let failureStage = "authenticate";
     try {
       const user = await authenticate(request, env);
+      if (!user && billingMode(env) === "admin" && isBillingRoute(url.pathname)) return errorResponse(request, env, 404, "not_found", "Not found"); // gość nie wie o próbie
       if (!user) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
       failureStage = "load_profile";
       const profile = await loadProfile(user, env);
@@ -727,7 +728,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return await handleBillingAdmin(request, url, sql as any, {
           json: (body, status = 200) => json(request, env, body, status),
           error: (status, code, message) => errorResponse(request, env, status, code, message),
-          readJson: () => readJson(request), userId: user.id, enabled: env.BILLING_ENABLED === "true",
+          readJson: () => readJson(request), userId: user.id, enabled: billingMode(env) !== "off", mode: billingMode(env), xpub: env.BILLING_DEPOSIT_XPUB,
         });
       }
 
@@ -737,7 +738,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
           json: (body, status = 200) => json(request, env, body, status),
           error: (status, code, message) => errorResponse(request, env, status, code, message),
           readJson: () => readJson(request),
-          userId: user.id, enabled: env.BILLING_ENABLED === "true", xpub: env.BILLING_DEPOSIT_XPUB, monitor: env.BILLING_MONITOR,
+          // Próba na produkcji: dla wszystkich poza adminem płatności po prostu nie istnieją.
+          userId: user.id, enabled: billingMode(env) === "all" || (billingMode(env) === "admin" && profile.role === "admin"), xpub: env.BILLING_DEPOSIT_XPUB, monitor: env.BILLING_MONITOR,
         });
       }
 

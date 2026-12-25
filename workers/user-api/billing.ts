@@ -16,6 +16,9 @@ interface Context {
   monitor?: BillingWatchBinding;
 }
 
+/** Każda inna wartość niż "true" i "admin" wyłącza płatności. */
+export const billingMode = (env: { BILLING_ENABLED?: string }): "off" | "admin" | "all" => env.BILLING_ENABLED === "true" ? "all" : env.BILLING_ENABLED === "admin" ? "admin" : "off";
+
 const ORDER_PATH = /^\/billing\/orders\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 export const isBillingRoute = (path: string) => path === "/billing/options" || path === "/billing/orders" || ORDER_PATH.test(path);
 

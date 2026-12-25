@@ -1,12 +1,12 @@
-import { checksumAddress } from "../shared/deposit-address";
+import { checksumAddress, depositAddress } from "../shared/deposit-address";
 import { formatUnits } from "./billing";
 
 // Panel admina: zamówienia Premium, wpłaty i ręczne sprawdzanie (Etap 10). Odczyt przez rolę admina; decyzje tylko przez billing.admin_resolve.
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Array<Record<string, any>>>;
-interface Context { json: (body: unknown, status?: number) => Response; error: (status: number, code: string, message: string) => Response; readJson: () => Promise<unknown>; userId: string; enabled: boolean }
+interface Context { json: (body: unknown, status?: number) => Response; error: (status: number, code: string, message: string) => Response; readJson: () => Promise<unknown>; userId: string; enabled: boolean; mode?: string; xpub?: string }
 
 const ONE = /^\/admin\/billing\/orders\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/resolve)?$/i;
-export const isBillingAdminRoute = (path: string) => path === "/admin/billing/orders" || ONE.test(path);
+export const isBillingAdminRoute = (path: string) => path === "/admin/billing/orders" || path === "/admin/billing/wallet" || ONE.test(path);
 const FILTERS = new Set(["review", "open", "paid", "expired", "all"]);
 const REFUSALS: Record<string, [number, string]> = {
   note_required: [400, "Wpisz krótki powód."], action_invalid: [400, "Nieznana decyzja."], order_not_found: [404, "Nie ma takiego zamówienia."],
@@ -21,6 +21,14 @@ const view = (r: Record<string, any>) => ({
 });
 
 export async function handleBillingAdmin(request: Request, url: URL, sql: Sql, ctx: Context): Promise<Response> {
+  // Pierwsze adresy kasy do porównania z ekranem Trezora. Działa przed włączeniem płatności, bo sprawdza się je wcześniej. Samego klucza nie pokazujemy.
+  if (url.pathname === "/admin/billing/wallet") {
+    if (request.method !== "GET") return ctx.error(405, "method_not_allowed", "Method not allowed");
+    let addresses: Array<{ path: string; address: string }> = [], problem: string | null = ctx.xpub ? null : "missing";
+    try { if (ctx.xpub) addresses = [0, 1, 2].map((i) => ({ path: `m/44'/60'/0'/0/${i}`, address: depositAddress(ctx.xpub!, i) })); }
+    catch (error) { problem = error instanceof Error ? error.message : "deposit_xpub_invalid"; }
+    const r = ctx.json({ mode: ctx.mode ?? "off", problem, addresses }); r.headers.set("cache-control", "no-store"); return r;
+  }
   if (!ctx.enabled) return ctx.error(404, "billing_disabled", "Płatności są wyłączone.");
   const send = (body: unknown, status = 200) => { const r = ctx.json(body, status); r.headers.set("cache-control", "no-store"); return r; };
   const one = url.pathname.match(ONE);
@@ -44,21 +52,23 @@ export async function handleBillingAdmin(request: Request, url: URL, sql: Sql, c
       SELECT count(*) FILTER (WHERE review_reason IS NOT NULL AND reviewed_at IS NULL)::int AS review,
              count(*) FILTER (WHERE status = 'paid' AND paid_at >= q.start)::int AS quarter_count,
              COALESCE(sum(o.amount_units / 10::numeric ^ a.decimals) FILTER (WHERE status = 'paid' AND paid_at >= q.start), 0)::numeric(20,2)::text AS quarter_usd,
+             (SELECT count(*) FROM billing.orders x LEFT JOIN billing.confirmations c ON c.order_id = x.id WHERE x.status = 'paid' AND c.sent_at IS NULL)::int AS unconfirmed,
              (SELECT max(created_at) FROM billing.backups) AS last_backup_at
       FROM billing.orders o JOIN billing.assets a ON a.id = o.asset_id, (SELECT date_trunc('quarter', now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw' AS start) q`;
     return send({ filter, orders: rows.map(view), summary: sum });
   }
   if (one && !one[2] && request.method === "GET") {
     const id = one[1];
-    const [transfers, events, consents] = await Promise.all([
+    const [transfers, events, consents, [confirmation]] = await Promise.all([
       sql`SELECT t.chain_id::int AS chain_id, t.tx_hash, t.from_address, t.status, t.kind, t.block_time, t.amount_units::text AS amount_units, a.symbol, a.network, a.decimals
           FROM billing.transfers t LEFT JOIN billing.assets a ON a.chain_id = t.chain_id AND a.contract = t.contract WHERE t.order_id = ${id}::uuid ORDER BY t.id`,
       sql`SELECT type, data, created_at FROM billing.events WHERE order_id = ${id}::uuid ORDER BY id`,
       sql`SELECT c.kind, c.version, c.lang, c.accepted_at, CASE WHEN c.kind = 'immediate_delivery' THEN s.body END AS body
           FROM billing.consents c JOIN billing.statements s USING (kind, version, lang) WHERE c.order_id = ${id}::uuid ORDER BY c.id`,
+      sql`SELECT sent_at, attempts, last_error FROM billing.confirmations WHERE order_id = ${id}::uuid`,
     ]);
     if (!events.length) return ctx.error(404, "order_not_found", "Nie ma takiego zamówienia.");
-    return send({ transfers: transfers.map(({ amount_units, decimals, ...t }) => ({ ...t, amount: formatUnits(amount_units, decimals ?? 6) })), events, consents });
+    return send({ transfers: transfers.map(({ amount_units, decimals, ...t }) => ({ ...t, amount: formatUnits(amount_units, decimals ?? 6) })), events, consents, confirmation: confirmation ?? null });
   }
   if (one?.[2] && request.method === "POST") {
     const body = await ctx.readJson() as Record<string, unknown> | null;
