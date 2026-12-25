@@ -1,11 +1,13 @@
 // Unibet.fr: zwykłe strony ofert. Lista ligi, potem strona każdego meczu.
-import type { FootballMatch, RawMatch } from "../shared/football";
+import type { FootballMatch, RawMarket, RawMatch } from "../shared/football";
 import { oneByOne, type FootballAdapter } from "../shared/football-routes";
 import type { League } from "../shared/nba";
 import type { NbaAdapter } from "../shared/nba-routes";
 import type { TennisAdapter } from "../shared/tennis-routes";
 import { base, polite } from "./http";
-import { parseEvents, parseMarkets, toRawMarkets } from "./unibet-page";
+import type { TennisMatch } from "../shared/tennis-book";
+import { unibetTennisMarkets } from "./tennis-map";
+import { parseEvents, parseMarkets, toRawMarkets, type UnibetMarket } from "./unibet-page";
 
 const get = polite("unibet_fr", 1000), SITE = "https://www.unibet.fr";
 /** Strona sportu pokazuje tylko 50 najbliższych meczów, dlatego pytamy o ligi. Kod ligi pozwala przy zapisie odpytać tylko właściwą stronę. */
@@ -22,14 +24,14 @@ async function discover(pages: string[]) {
   const matches = new Map<string, RawMatch>(); for (const p of pages) for (const e of await league(p, pages.length > 1)) matches.set(e.id, e);
   const list = [...matches.values()]; return { matches: list, seen: [...new Set(list.map((m) => m.country + ": " + m.tournament + " " + (paths.get(m.id) ?? "").split("/").slice(1, 4).join("/")))] };
 }
-const markets = <M extends { id: string }>(pagesOf: (m: M) => string, sport: "football" | "tennis" | League) => (list: M[]) => oneByOne(list, async (m) => {
+const markets = <M extends { id: string }>(pagesOf: (m: M) => string, read: (rows: UnibetMarket[], m: M) => RawMarket[]) => (list: M[]) => oneByOne(list, async (m) => {
   if (!paths.has(m.id)) await league(pagesOf(m), true);
-  const p = paths.get(m.id); if (!p) throw new Error("not_in_offer"); return toRawMarkets(parseMarkets(await get(SITE + p)), sport);
+  const p = paths.get(m.id); if (!p) throw new Error("not_in_offer"); return read(parseMarkets(await get(SITE + p)), m);
 });
 /** Podgląd może objąć jedną ligę z listy: szybciej i z mniejszą liczbą zapytań. */
-export const unibetFootball = (only: string | null): FootballAdapter => ({ ...base("unibet_fr"), discover: () => discover(only ? FOOTBALL.filter((p) => p.endsWith("/" + only)) : FOOTBALL), markets: markets((m: FootballMatch) => "/paris-football/" + LEAGUE[m.league], "football") });
-export const unibetUs = (l: League): NbaAdapter => ({ ...base("unibet_fr"), discover: () => discover([US[l]]), markets: markets(() => US[l], l) });
-export const unibetTennis: TennisAdapter = { ...base("unibet_fr"), discover: () => discover([TENNIS]), markets: markets(() => TENNIS, "tennis") };
+export const unibetFootball = (only: string | null): FootballAdapter => ({ ...base("unibet_fr"), discover: () => discover(only ? FOOTBALL.filter((p) => p.endsWith("/" + only)) : FOOTBALL), markets: markets((m: FootballMatch) => "/paris-football/" + LEAGUE[m.league], (r) => toRawMarkets(r, "football")) });
+export const unibetUs = (l: League): NbaAdapter => ({ ...base("unibet_fr"), discover: () => discover([US[l]]), markets: markets(() => US[l], (r) => toRawMarkets(r, l)) });
+export const unibetTennis: TennisAdapter = { ...base("unibet_fr"), discover: () => discover([TENNIS]), markets: markets(() => TENNIS, (r, m: TennisMatch) => unibetTennisMarkets(r, m)) };
 /** Budowa strony pierwszego meczu ligi od podanego tekstu; tylko podgląd, bez grafik i skryptów. */
 export async function unibetHtml(league: string, at: string) {
   const page = FOOTBALL.find((p) => p.endsWith("/" + league)) ?? FOOTBALL[0]!, e = parseEvents(await get(SITE + page))[0]; if (!e) return { html: null };
