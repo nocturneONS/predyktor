@@ -1,8 +1,9 @@
-// Redakcja „Social media” (24.12.2026; cztery platformy od 25.12.2026): gotowe materiały po angielsku na X, Facebooka, TikToka i YouTube. Publikuje człowiek, bez żadnego API tych serwisów.
+// Redakcja „Social media” (24.12.2026; cztery platformy od 25.12.2026): gotowe materiały po angielsku na X, Facebooka, TikToka i YouTube. Publikuje człowiek; na Facebooku może to zrobić jednym przyciskiem w panelu (26.12.2026), reszta przez kopiowanie.
 // TikTok i YouTube to filmy, więc zamiast posta jest krótki scenariusz z opisem. Stan w R2: klucz materiału = X (jak dotąd), klucz#platforma = pozostałe, klucz#all = cały materiał odrzucony.
 //   GET   /admin/social                          materiały z newsów, typów, wyników i spadków kursów + ostatnie decyzje
 //   PATCH /admin/social {key, platform?, status?, text?}     zapis zmienionego tekstu, „opublikowane”, „odrzucone”, przywrócenie
 //   POST  /admin/social/ai {key, platform?}       X i Facebook: pierwsze zdanie, TikTok i YouTube: scenariusz; liczby zawsze z bazy
+//   POST  /admin/social/publish {key, platform: "facebook", text}  post na naszej stronie na Facebooku (sekret FACEBOOK_PAGE_TOKEN)
 // Zasady: bez nazw bukmacherów i ich liczby w naszej ofercie, mecz po starcie znika z kolejki, wyniki pokazujemy także przegrane.
 import type { AiBinding } from "./ai-admin";
 import type { DroppingOddsEvent } from "../shared/dropping-odds";
@@ -140,7 +141,20 @@ async function writeState(bucket: Bucket, state: SocialState, now: number) {
 }
 
 export type SocialDeps = { json(body: unknown, status?: number): Response; error(status: number, code: string, message: string): Response; readJson(): Promise<Record<string, unknown> | null>;
-  bucket: Bucket | undefined; ai: AiBinding | undefined; drops(): Promise<Array<DroppingOddsEvent & { sport?: string }>>; news?(): Promise<NewsPost[]>; now?: number };
+  bucket: Bucket | undefined; ai: AiBinding | undefined; drops(): Promise<Array<DroppingOddsEvent & { sport?: string }>>; news?(): Promise<NewsPost[]>; now?: number; facebookToken?: string };
+
+/** Post na stronie, do której należy token (Graph API, /me/feed). Nigdy nie ponawiamy sami: po przerwanym połączeniu post mógł już wyjść. */
+export async function postToFacebook(token: string, message: string, link: string | null): Promise<{ ok: true; id: string } | { ok: false; error: string; status: number }> {
+  let r: Response;
+  try {
+    r = await fetch("https://graph.facebook.com/v27.0/me/feed", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify({ message, ...(link ? { link } : {}) }), signal: AbortSignal.timeout(20000) });
+  } catch (e) { console.error(JSON.stringify({ event: "facebook_post_unknown", error: String((e as Error)?.name ?? e) })); return { ok: false, error: "facebook_unknown", status: 504 }; }
+  const body = await r.json().catch(() => null) as { id?: string; error?: { code?: number; error_subcode?: number; type?: string } } | null;
+  if (r.ok && body?.id) return { ok: true, id: String(body.id) };
+  const code = Number(body?.error?.code ?? 0); console.error(JSON.stringify({ event: "facebook_post_failed", status: r.status, code, subcode: body?.error?.error_subcode ?? null }));
+  if (r.ok || (r.status >= 500 && !code)) return { ok: false, error: "facebook_unknown", status: 504 };
+  return { ok: false, status: 502, error: code === 190 ? "facebook_token_expired" : code === 10 || (code >= 200 && code < 300) ? "facebook_no_permission" : code === 506 ? "facebook_duplicate" : [4, 17, 32, 368, 613].includes(code) ? "facebook_limit" : "facebook_failed" };
+}
 
 async function collect(sql: Sql, d: SocialDeps, now: number): Promise<{ items: Built[]; drops_ok: boolean; news_waiting: number }> {
   const rows = await sql`
@@ -188,7 +202,7 @@ const SYSTEM = ["You write one opening sentence in English for a post on X by Ow
   "Rules: at most 110 characters. Use only the FACTS and ANALYSIS. Add no numbers, injuries, motives or reasons that are not there. If the reason for a move is unknown, do not guess it.",
   "Calm and sharp tone. No hashtags, emoji, links, bookmaker names, betting advice or promises of winning."].join("\n");
 
-export const isSocialRoute = (p: string) => p === "/admin/social" || p === "/admin/social/ai";
+export const isSocialRoute = (p: string) => p === "/admin/social" || p === "/admin/social/ai" || p === "/admin/social/publish";
 export async function handleSocial(request: Request, url: URL, sql: Sql, d: SocialDeps): Promise<Response | null> {
   if (!isSocialRoute(url.pathname)) return null;
   if (!d.bucket) return d.error(503, "snapshot_storage_not_configured", "Storage is unavailable");
@@ -202,7 +216,7 @@ export async function handleSocial(request: Request, url: URL, sql: Sql, d: Soci
       return { key: i.key, kind: i.kind, sport: i.sport, title: i.title, start_at: i.start_at, variants: i.variants, text: posts.x.text, edited: !!state[i.key]?.text, posts };
     });
     const history = Object.entries(state).filter(([, s]) => s.status !== "pending").map(([key, s]) => { const [base, p] = key.split("#"); return { key: base!, platform: p === "all" ? null : p ?? (s.status === "rejected" ? null : "x"), kind: s.kind, title: s.title, status: s.status, at: s.at }; }).sort((x, y) => y.at.localeCompare(x.at)).slice(0, 50);
-    return d.json({ items: queue, history, drops_ok, news_waiting, ai: !!d.ai, limit: X_LIMIT, platforms: PLATFORMS });
+    return d.json({ items: queue, history, drops_ok, news_waiting, ai: !!d.ai, facebook: !!d.facebookToken, limit: X_LIMIT, platforms: PLATFORMS });
   }
   if (url.pathname === "/admin/social" ? request.method !== "PATCH" : request.method !== "POST") return d.error(405, "method_not_allowed", "Method not allowed");
   const b = await d.readJson();
@@ -232,6 +246,16 @@ export async function handleSocial(request: Request, url: URL, sql: Sql, d: Soci
       return d.json({ text: platform === "facebook" ? adult([hook, ...rest.map((x) => x.text).filter((t) => t !== item.url), `More: ${item.url ?? SITE}`].join("\n\n")) : compose([{ text: hook }, ...(item.kind === "news" ? rest.slice(1) : rest)]), model: r.model });
     }
     return d.error(422, "ai_rejected", "AI text did not pass the checks");
+  }
+  if (url.pathname === "/admin/social/publish") {
+    if (platform !== "facebook" || !text) return d.error(400, "invalid_input", "Only Facebook posts with text can be published");
+    if (!d.facebookToken) return d.error(503, "facebook_not_configured", "Facebook is not connected");
+    const state = await readState(d.bucket), slot = b.key + "#facebook"; if (state[slot]?.status === "posted") return d.error(409, "already_posted", "This post is already published");
+    const item = (await collect(sql, d, now)).items.find((i) => i.key === b.key); if (!item) return d.error(404, "item_not_found", "This post is no longer in the queue");
+    const sent = await postToFacebook(d.facebookToken, text, item.url ?? null); if (!sent.ok) return d.error(sent.status, sent.error, "Facebook did not accept the post");
+    // Stan czytamy jeszcze raz: w czasie wysyłki ktoś mógł zapisać inny tekst.
+    const fresh = await readState(d.bucket); fresh[slot] = { status: "posted", text, kind: item.kind, title: item.title, at: new Date(now).toISOString() }; await writeState(d.bucket, fresh, now);
+    return d.json({ ok: true, key: b.key, platform, status: "posted", url: "https://www.facebook.com/" + sent.id });
   }
   const status = b.status ?? "pending";
   if (!["pending", "posted", "rejected"].includes(String(status))) return d.error(400, "invalid_status", "Invalid status");
