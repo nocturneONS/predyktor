@@ -15,6 +15,8 @@ PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
 GRAFANA_URL = "https://vibrantcow2449.grafana.net"
 # Ta sama lista co w wrangler.odds-orchestrator.toml (pilnuje tego test).
 FOOTBALL_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
+# Płatności widzi tylko admin (próba na produkcji). "true" = sprzedaż dla wszystkich, tylko za zgodą właściciela. Klucz publiczny kasy: sekret BILLING_DEPOSIT_XPUB.
+BILLING_ENABLED = "admin"
 
 [[r2_buckets]]
 binding = "PUBLIC_SNAPSHOTS"
@@ -62,6 +64,12 @@ entrypoint = "ChatAdminRpc"
 binding = "ALERTS"
 service = "predyktor-telegram-bot"
 entrypoint = "AlertsRpc"
+
+# Płatności: monitor wpłat (wrangler.billing-monitor.toml).
+[[services]]
+binding = "BILLING_MONITOR"
+service = "predyktor-billing-monitor"
+entrypoint = "BillingWatchRpc"
 
 [observability]
 enabled = true
