@@ -102,7 +102,7 @@ describe("social: trasy", () => {
     const get = async (posts: any[]) => (await run("GET", "/admin/social", undefined, { news: async () => posts })).json() as any;
     let d = await get([post, { ...post, id: "n2", en: null }, { ...post, id: "n3", at: "2026-12-01T10:00:00Z" }]);
     expect(d.items.filter((i: any) => i.kind === "news").map((i: any) => i.key)).toEqual(["news|n1"]); expect(d.news_waiting).toBe(1);
-    expect(d.items[0].posts.x.text).toBe("🎾 USA to host the BJK Cup\n\nThe Finals move from 2027.\n\nhttps://owltips.app/news/usa-gospodarzem");
+    expect(d.items[0].posts.x.text).toBe("🎾 USA to host the BJK Cup\n\nThe Finals move from 2027.\n\nhttps://owltips.app/en/news/usa-gospodarzem");
     expect(buildNews(post, now)!.facts).toContain("A deal and  text.");
   });
   it("scenariusz AI: układ, liczby i zakazane słowa", () => {
