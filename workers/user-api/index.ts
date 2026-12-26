@@ -644,9 +644,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (before && !/^[0-9]{1,15}_[0-9a-z-]{1,64}$/i.test(before)) return errorResponse(request, env, 400, "invalid_cursor", "Invalid cursor");
       const { topics, trending, latest, next } = await env.NEWS.feed(Number(url.searchParams.get("limit") ?? 8), before, skip);
       // Tłumaczenia jednym zapytaniem dla wszystkich sekcji.
-      const parts: any[][] = [topics.general, topics.injury, topics.transfer, trending, latest], { items } = await localizeNews(env.AI_WRITER, url, { items: parts.flat() });
-      const [general, injury, transfer, popular, rest] = parts.map((p) => items.splice(0, p.length));
-      const response = json(request, env, { topics: { general, injury, transfer }, trending: popular, latest: rest, next });
+      const names = Object.keys(topics), parts: any[][] = [...names.map((k) => topics[k]), trending, latest], { items } = await localizeNews(env.AI_WRITER, url, { items: parts.flat() });
+      const out = parts.map((p) => items.splice(0, p.length)), rest = out.pop(), popular = out.pop();
+      const response = json(request, env, { topics: Object.fromEntries(names.map((k, i) => [k, out[i]])), trending: popular, latest: rest, next });
       response.headers.set("cache-control", "private, max-age=60");
       return response;
     }

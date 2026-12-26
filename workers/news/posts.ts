@@ -8,8 +8,8 @@ export type PostStatus = "draft" | "scheduled" | "published" | "archived";
 export const CATEGORIES = ["tennis", "football", "basketball", "hockey", "esport"] as const;
 /** Dyscyplina sugestii z kanałów → kategoria newsa. */
 export const SPORT_CATEGORY: Record<string, string> = { tennis: "tennis", football: "football", nba: "basketball", nhl: "hockey", cs2: "esport" };
-/** Trzy działy na górze Wiadomości (właściciel, 26.12.2026, 20:59): ogólne, kontuzje, transfery. */
-export const TOPICS = ["general", "injury", "transfer"] as const;
+/** Kategorie widoczne na stronie (właściciel, 26.12.2026, 22:14): ogólne, transfery, wywiady, kontuzje. Dyscyplina (CATEGORIES) służy tylko do dopasowania typów. */
+export const TOPICS = ["general", "transfer", "interview", "injury"] as const;
 export type Topic = (typeof TOPICS)[number];
 export const isTopic = (v: unknown): v is Topic => TOPICS.includes(v as Topic);
 /** Rodzaj propozycji z kanałów → dział. Wycofanie i walkower to dla typera to samo co kontuzja: ktoś nie zagra. */
@@ -65,7 +65,7 @@ export function checkPublishable(p: { lead?: string | null; body_md?: string | n
   if (p.cover_key && !p.cover_alt) missing.push("tekst alternatywny zdjęcia");
   const src = typeof p.source_items === "string" ? JSON.parse(p.source_items || "[]") : p.source_items;
   if (!Array.isArray(src) || !src.length) missing.push("źródło");
-  if (!p.category) missing.push("kategoria");
+  if (!p.category) missing.push("dyscyplina");
   return missing;
 }
 
