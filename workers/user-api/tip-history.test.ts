@@ -31,7 +31,7 @@ describe("tipStatistics (25.12.2026)", () => {
   it("liczy przegrane tak samo jak wygrane, zwrot bez wpływu, wycofane osobno", () => {
     const s = tipStatistics([r("won", 2.5, "2026-12-31T23:30:00Z", "nba", "NBA_HANDICAP"), r("lost", 1.8, "2026-12-20T10:00:00Z"), r("void", 1.9, "2026-12-20T12:00:00Z"), r(null, 1.7, "2026-12-21T10:00:00Z", "tennis", "X", "withdrawn")]);
     expect(s.total).toEqual({ key: "all", won: 1, lost: 1, void: 1, hit_rate: 0.5, profit_units: 0.5, yield: 0.25, average_odds: 2.07 }); expect(s.withdrawn).toBe(1); expect(s.form).toEqual(["lost", "void", "won"]);
-    expect(s.series).toEqual([{ day: "2026-12-20", units: -1 }, { day: "2027-01-01", units: 0.5 }]); expect(s.months.map((m) => m.key)).toEqual(["2027-01", "2026-12"]);
+    expect(s.series).toEqual([{ day: "2026-12-20", units: -1, hit_rate: 0 }, { day: "2027-01-01", units: 0.5, hit_rate: 0.5 }]); expect(s.months.map((m) => m.key)).toEqual(["2027-01", "2026-12"]);
     expect(s.odds.map((o) => o.key)).toEqual(["1.51-1.80", "1.81-2.20", "2.21-3.00"]); expect(s.sports.map((x) => x.key)).toEqual(["tennis", "nba"]);
   });
   it("puste dane i rodzaje zakładów", () => {
