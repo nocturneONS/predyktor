@@ -3,7 +3,7 @@
 //   PUT  /admin/ai/settings {model}         zmiana modelu (gemma | mistral)
 //   POST /admin/ai/tip-analysis {proposal_id} | {event_id, market_key, selection_key, line_value?, odds?, provider?}
 //   POST /admin/ai/edit {action, text, title?, body?, source_ids?}      zaznaczony tekst: popraw, skróć, rozwiń, zmień ton
-//   POST /admin/ai/cover {title, lead?, body?, category?, hint?, avoid?, quality?}  zdjęcie główne: scena z tekstu newsa i obraz
+//   POST /admin/ai/cover {title, lead?, body?, category?, hint?, avoid?, quality?, mode?}  zdjęcie główne: Wikimedia Commons albo obraz AI
 //   POST /admin/ai/fields {title, lead?, body, source_ids?}             tytuły, wstęp, pola dla Google, kategoria, tagi
 // AI tylko szkicuje: tekst wraca do panelu z ostrzeżeniami kontroli, publikuje admin (approve / Dodaj typ).
 import { tipPrompt, checkDraft, newsPrompt, parseNewsDraft, nameCandidates, type TipContext } from "../shared/ai-facts";
@@ -12,7 +12,8 @@ import { EDIT_ACTIONS, FIELDS_SYSTEM, MAX_SELECTION, cleanEdit, editPrompt, pars
 import { SPORT_SYSTEM_PROMPT, sportFacts, tableId } from "../shared/sport-facts";
 import { SPORT_CATEGORY } from "../news/posts";
 import { SPORTS, loadOffers, type Sport } from "./sport-tips";
-import { COVER_H, COVER_W, SCENE_SYSTEM, fallbackScene, imagePrompt, parseScene, properNames, scenePrompt } from "../shared/cover-prompt";
+import { findPhotos } from "../shared/commons";
+import { COVER_H, COVER_W, SCENE_SYSTEM, fallbackScene, imagePrompt, parseScene, scenePrompt } from "../shared/cover-prompt";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
 export interface AiBinding {
@@ -92,16 +93,21 @@ export async function buildTipContext(sql: Sql, d: AiAdminDeps, body: Record<str
   };
 }
 
-/** Zdjęcie główne z AI: każde wywołanie daje nową scenę (avoid = poprzednie sceny z tej sesji edytora). */
+/** Zdjęcie główne. auto: news o osobie lub klubie → zdjęcia na wolnej licencji, inaczej obraz AI. photo / ai: tylko jedno z nich. */
 async function cover(d: AiAdminDeps, body: Record<string, any>): Promise<Response> {
   if (String(body.title ?? "").trim().length < 5) return d.error(422, "title_required", "Wpisz najpierw tytuł newsa.");
-  const avoid = (Array.isArray(body.avoid) ? body.avoid : []).filter((x: unknown): x is string => typeof x === "string").slice(-6);
-  const res = await d.ai!.generate({ task: "news_cover_scene", system: SCENE_SYSTEM, user: scenePrompt(body, avoid), max_tokens: 300, temperature: 0.9 });
+  const mode = body.mode === "photo" || body.mode === "ai" ? body.mode : "auto", avoid = (Array.isArray(body.avoid) ? body.avoid : []).filter((x: unknown): x is string => typeof x === "string").slice(-6);
+  const res = await d.ai!.generate({ task: "news_cover_scene", system: SCENE_SYSTEM, user: scenePrompt(body, avoid), max_tokens: 350, temperature: 0.9 });
   if (!res.ok && res.error === "daily_limit") return d.error(429, "daily_limit", "Daily AI limit reached");
-  const own = res.ok && res.text ? parseScene(res.text, properNames(body.title, body.lead, body.body, body.hint)) : null, s = own ?? fallbackScene(body.category, avoid);
-  const img = await d.ai!.image({ prompt: imagePrompt(s.scene), width: COVER_W, height: COVER_H, quality: body.quality === "best" ? "best" : "fast" });
+  const own = parseScene(res.ok && res.text ? res.text : "", [body.title, body.lead, body.body, body.hint].map((x) => String(x ?? "")).join(" "));
+  if (mode !== "ai" && own.subject) {
+    const found = await findPhotos(own.subject.name, own.subject.person).catch((e) => { console.error("commons_failed", String(e)); return e as Error; });
+    if (found && !(found instanceof Error)) return d.json({ kind: "photos", ...found });
+    if (mode === "photo") return found instanceof Error ? d.error(502, "photos_unavailable", "Photo search failed") : d.error(404, "no_photos", "No free photos");
+  } else if (mode === "photo") return d.error(422, "no_subject", "No single subject");
+  const s = own.scene ?? fallbackScene(body.category, avoid), img = await d.ai!.image({ prompt: imagePrompt(s.scene), width: COVER_W, height: COVER_H, quality: body.quality === "best" ? "best" : "fast" });
   if (!img.ok) return d.error(img.error === "daily_limit" || img.error === "image_limit" ? 429 : 502, img.error ?? "image_failed", "Image generation failed");
-  return d.json({ image: img.image, scene: s.scene, alt: s.alt, from_text: !!own, model: img.model });
+  return d.json({ kind: "ai", image: img.image, scene: s.scene, alt: s.alt, from_text: !!own.scene, subject: own.subject?.name ?? null, model: img.model });
 }
 
 export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiAdminDeps): Promise<Response | null> {

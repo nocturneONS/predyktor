@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { checkPublishable, cleanPost, isLive, publishPlan, publishState, slugify, COVER_KEY } from "./posts";
 
@@ -7,6 +8,10 @@ describe("wpisy blogowe", () => {
     expect(slugify("Łódź — żółć")).toBe("lodz-zolc");
   });
   it("czyści szkic i odrzuca zbyt krótki tytuł", () => {
+    const cc = { author: "Ola", license: "CC BY 4.0", license_url: "https://creativecommons.org/licenses/by/4.0", source: "https://commons.wikimedia.org/wiki/File:A.jpg" };
+    expect((cleanPost({ title: "Tytuł newsa", cover_credit: cc }) as any).post.cover_credit).toEqual(cc); expect((cleanPost({ title: "Tytuł newsa", cover_credit: { ...cc, license: "CC BY-NC 4.0" } }) as any).post.cover_credit).toBeNull();
+    // Zapis nowego wpisu: tyle samo kolumn, co wartości.
+    const ins = /INSERT INTO news_posts \(([^)]+)\)\s+VALUES \(([^)]+)\)/.exec(readFileSync("workers/news/index.ts", "utf8"))!; expect(ins[1]!.split(",").length).toBe(ins[2]!.split(",").length);
     expect(cleanPost({ title: "abc" })).toEqual({ ok: false, error: "title_length" });
     const r = cleanPost({ title: "  Berrettini   nie zagra w Melbourne ", tags: ["AO", "AO", "tenis", "x"], source_items: [{ id: "a", source: "Tennis Majors", url: "https://x.example/a", title: "t" }, { source: "zly", url: "javascript:alert(1)" }], event_id: "zly" });
     expect(r.ok).toBe(true);

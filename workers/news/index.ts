@@ -94,7 +94,7 @@ export function newsFeed(items: Row[], popular: Row[], limit: number, before: st
 const postView = (r: Row, full = true) => ({
   id: r.id, slug: r.slug, title: r.title, lead: r.lead, seo_title: r.seo_title, meta_description: r.meta_description,
   tags: JSON.parse(r.tags || "[]"), cover_key: r.cover_key, cover_alt: r.cover_alt, event_id: r.event_id, match_label: r.match_label,
-  source_items: JSON.parse(r.source_items || "[]"), status: r.status, category: r.category ?? null,
+  source_items: JSON.parse(r.source_items || "[]"), status: r.status, category: r.category ?? null, cover_credit: r.cover_credit ? JSON.parse(r.cover_credit) : null,
   publish_at: r.publish_at ? new Date(r.publish_at).toISOString() : null, published_at: r.published_at ? new Date(r.published_at).toISOString() : null,
   updated_at: new Date(r.updated_at).toISOString(), read_min: readMinutes(r.body_md), ...(full ? { body_md: r.body_md, ai_model: r.ai_model } : {}),
 });
@@ -114,6 +114,8 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     // Kategoria (25.12.2026). Kolumna tylko dochodzi; dwa wcześniejsze wpisy są o tenisie. Cofnięcie: ALTER TABLE news_posts DROP COLUMN category.
     const cols = (await this.env.DB.prepare("PRAGMA table_info(news_posts)").all<Row>()).results ?? [];
     if (!cols.some((c) => c.name === "category")) await this.env.DB.batch([this.env.DB.prepare("ALTER TABLE news_posts ADD COLUMN category TEXT"), this.env.DB.prepare("UPDATE news_posts SET category = 'tennis'")]);
+    // Autor i licencja zdjęcia z Wikimedia (26.12.2026). Cofnięcie: ALTER TABLE news_posts DROP COLUMN cover_credit.
+    if (!cols.some((c) => c.name === "cover_credit")) await this.env.DB.prepare("ALTER TABLE news_posts ADD COLUMN cover_credit TEXT").run();
     this.postsReady = true;
   }
 
@@ -153,13 +155,13 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
       if (ex.status === "archived") return { ok: false, error: "archived" };
       if (ex.status !== "draft") { const missing = checkPublishable({ ...p, cover_key: ex.cover_key }); if (missing.length) return { ok: false, error: "incomplete", missing }; }
       if (ex.published_at && Number(ex.published_at) <= now) p.slug = String(ex.slug);
-      await this.env.DB.prepare(`UPDATE news_posts SET slug=?, title=?, lead=?, body_md=?, seo_title=?, meta_description=?, tags=?, cover_alt=?, event_id=?, match_label=?, source_items=?, ai_model=COALESCE(?, ai_model), category=?, updated_at=? WHERE id=?`)
-        .bind(p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, now, id).run();
+      await this.env.DB.prepare(`UPDATE news_posts SET slug=?, title=?, lead=?, body_md=?, seo_title=?, meta_description=?, tags=?, cover_alt=?, event_id=?, match_label=?, source_items=?, ai_model=COALESCE(?, ai_model), category=?, cover_credit=?, updated_at=? WHERE id=?`)
+        .bind(p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.cover_credit && JSON.stringify(p.cover_credit), now, id).run();
     } else {
       id = crypto.randomUUID();
-      await this.env.DB.prepare(`INSERT INTO news_posts (id, slug, title, lead, body_md, seo_title, meta_description, tags, cover_alt, event_id, match_label, source_items, ai_model, category, status, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`)
-        .bind(id, p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, actor, now, now).run();
+      await this.env.DB.prepare(`INSERT INTO news_posts (id, slug, title, lead, body_md, seo_title, meta_description, tags, cover_alt, event_id, match_label, source_items, ai_model, category, cover_credit, status, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`)
+        .bind(id, p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.cover_credit && JSON.stringify(p.cover_credit), actor, now, now).run();
       // Źródła wykorzystane we wpisie znikają z kolejki („used”).
       const ids = p.source_items.map((s) => s.id).filter((x) => /^[0-9a-f]{24}$/.test(x));
       if (ids.length) await this.env.DB.prepare(`UPDATE news_items SET status = 'used', reviewed_by = ?, reviewed_at = ? WHERE status = 'pending' AND id IN (${ids.map(() => "?").join(",")})`).bind(actor, now, ...ids).run();
