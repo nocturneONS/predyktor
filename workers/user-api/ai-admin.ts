@@ -3,6 +3,7 @@
 //   PUT  /admin/ai/settings {model}         zmiana modelu (gemma | mistral)
 //   POST /admin/ai/tip-analysis {proposal_id} | {event_id, market_key, selection_key, line_value?, odds?, provider?}
 //   POST /admin/ai/edit {action, text, title?, body?, source_ids?}      zaznaczony tekst: popraw, skróć, rozwiń, zmień ton
+//   POST /admin/ai/cover {title, lead?, body?, category?, hint?, avoid?, quality?}  zdjęcie główne: scena z tekstu newsa i obraz
 //   POST /admin/ai/fields {title, lead?, body, source_ids?}             tytuły, wstęp, pola dla Google, kategoria, tagi
 // AI tylko szkicuje: tekst wraca do panelu z ostrzeżeniami kontroli, publikuje admin (approve / Dodaj typ).
 import { tipPrompt, checkDraft, newsPrompt, parseNewsDraft, nameCandidates, type TipContext } from "../shared/ai-facts";
@@ -11,12 +12,14 @@ import { EDIT_ACTIONS, FIELDS_SYSTEM, MAX_SELECTION, cleanEdit, editPrompt, pars
 import { SPORT_SYSTEM_PROMPT, sportFacts, tableId } from "../shared/sport-facts";
 import { SPORT_CATEGORY } from "../news/posts";
 import { SPORTS, loadOffers, type Sport } from "./sport-tips";
+import { COVER_H, COVER_W, SCENE_SYSTEM, fallbackScene, imagePrompt, parseScene, properNames, scenePrompt } from "../shared/cover-prompt";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
 export interface AiBinding {
   settings(): Promise<Record<string, unknown>>;
   setModel(model: string): Promise<{ ok: boolean; error?: string; model?: string }>;
   usage(days?: number): Promise<Record<string, unknown>>;
+  image(input: { prompt: string; width: number; height: number; quality?: string }): Promise<{ ok: boolean; image?: string; model?: string; error?: string }>;
   generate(input: { task: string; system: string; user: string; max_tokens?: number; temperature?: number }): Promise<{ ok: boolean; text?: string; model?: string; neurons?: number; ms?: number; error?: string; fallback?: boolean }>;
 }
 export interface AiAdminDeps {
@@ -32,7 +35,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MARKET = /^[A-Z0-9_]{3,64}$/;
 const SELECTION = /^(player_a|player_b|over|under)$/;
 
-export const isAiAdminRoute = (p: string) => p === "/admin/ai/settings" || p === "/admin/ai/tip-analysis" || p === "/admin/ai/news-draft" || p === "/admin/ai/edit" || p === "/admin/ai/fields";
+export const isAiAdminRoute = (p: string) => p === "/admin/ai/settings" || p === "/admin/ai/tip-analysis" || p === "/admin/ai/news-draft" || p === "/admin/ai/edit" || p === "/admin/ai/fields" || p === "/admin/ai/cover";
 
 async function newsFor(d: AiAdminDeps, eventId: string) {
   try {
@@ -89,6 +92,18 @@ export async function buildTipContext(sql: Sql, d: AiAdminDeps, body: Record<str
   };
 }
 
+/** Zdjęcie główne z AI: każde wywołanie daje nową scenę (avoid = poprzednie sceny z tej sesji edytora). */
+async function cover(d: AiAdminDeps, body: Record<string, any>): Promise<Response> {
+  if (String(body.title ?? "").trim().length < 5) return d.error(422, "title_required", "Wpisz najpierw tytuł newsa.");
+  const avoid = (Array.isArray(body.avoid) ? body.avoid : []).filter((x: unknown): x is string => typeof x === "string").slice(-6);
+  const res = await d.ai!.generate({ task: "news_cover_scene", system: SCENE_SYSTEM, user: scenePrompt(body, avoid), max_tokens: 300, temperature: 0.9 });
+  if (!res.ok && res.error === "daily_limit") return d.error(429, "daily_limit", "Daily AI limit reached");
+  const own = res.ok && res.text ? parseScene(res.text, properNames(body.title, body.lead, body.body, body.hint)) : null, s = own ?? fallbackScene(body.category, avoid);
+  const img = await d.ai!.image({ prompt: imagePrompt(s.scene), width: COVER_W, height: COVER_H, quality: body.quality === "best" ? "best" : "fast" });
+  if (!img.ok) return d.error(img.error === "daily_limit" || img.error === "image_limit" ? 429 : 502, img.error ?? "image_failed", "Image generation failed");
+  return d.json({ image: img.image, scene: s.scene, alt: s.alt, from_text: !!own, model: img.model });
+}
+
 export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiAdminDeps): Promise<Response | null> {
   const p = url.pathname;
   if (!isAiAdminRoute(p)) return null;
@@ -107,6 +122,7 @@ export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiA
   const body = await d.readJson();
   if (!body) return d.error(400, "invalid_json", "Invalid JSON body");
   if (p === "/admin/ai/news-draft") return newsDraft(sql, d, body);
+  if (p === "/admin/ai/cover") return cover(d, body);
   if (p === "/admin/ai/edit" || p === "/admin/ai/fields") return assist(p.endsWith("/fields"), d, body);
   if (body.sport !== undefined && body.sport !== "tennis") return sportAnalysis(sql, d, body);
   const ctx = await buildTipContext(sql, d, body);

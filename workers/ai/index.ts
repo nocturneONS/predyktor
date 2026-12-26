@@ -5,7 +5,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 
 export interface Env { AI: Ai; DB: D1Database; DAILY_NEURON_CAP?: string }
 
-import { DEFAULT_MODEL, FALLBACK_MODEL, MODELS, extractText, type GenerateInput, type GenerateResult } from "./lib";
+import { DEFAULT_MODEL, FALLBACK_MODEL, IMAGE_CAP, IMAGE_MODELS, MODELS, extractText, imageType, type GenerateInput, type GenerateResult, type ImageResult } from "./lib";
 import { MAX_SOURCE, checkTranslation, clean, isLang, parseTranslation, sourceHash, translatePrompt, type Fields, type Stored } from "../shared/translate";
 export { MODELS };
 
@@ -100,6 +100,25 @@ export class AiRpc extends WorkerEntrypoint<Env> {
     await this.env.DB.prepare(`INSERT INTO ai_usage (day, task, calls, neurons, failures) VALUES (?, ?, 1, ?, ?)
       ON CONFLICT(day, task) DO UPDATE SET calls = calls + 1, neurons = neurons + excluded.neurons, failures = failures + excluded.failures`)
       .bind(today(), task, neurons, failed ? 1 : 0).run();
+  }
+
+  /** Obraz z opisu. Modele FLUX.2 przyjmują tylko dane formularza (multipart) i zwracają obraz w base64. */
+  async image(input: { prompt: string; width: number; height: number; quality?: string }): Promise<ImageResult> {
+    const m = IMAGE_MODELS[input?.quality === "best" ? "best" : "fast"]!;
+    if (typeof input?.prompt !== "string" || input.prompt.length < 20 || input.prompt.length > 2000) return { ok: false, error: "invalid_input" };
+    await this.init();
+    if (await this.spentToday() + m.neurons > this.cap()) return { ok: false, error: "daily_limit" };
+    const used = Number((await this.env.DB.prepare("SELECT neurons AS n FROM ai_usage WHERE day = ? AND task = 'news_cover'").bind(today()).first<{ n: number }>())?.n ?? 0);
+    if (used + m.neurons > IMAGE_CAP) return { ok: false, error: "image_limit" };
+    try {
+      const form = new FormData(); form.append("prompt", input.prompt); form.append("width", String(input.width)); form.append("height", String(input.height)); form.append("seed", String(Math.floor(Math.random() * 2 ** 31)));
+      const packed = new Response(form), res: any = await this.env.AI.run(m.id as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any);
+      const type = imageType(res?.image); await this.record("news_cover", Number(res?.usage?.neurons) || m.neurons, !type);
+      return type ? { ok: true, image: "data:" + type + ";base64," + res.image, model: m.label, neurons: m.neurons } : { ok: false, error: "image_failed" };
+    } catch (e) {
+      const error = String((e as Error)?.message ?? e).slice(0, 200); console.log(JSON.stringify({ event: "ai_image_failed", model: m.label, error })); await this.record("news_cover", 0, true).catch(() => {});
+      return { ok: false, error: /nsfw|flagged|safety|moderat/i.test(error) ? "image_rejected" : "image_failed" };
+    }
   }
 
   async generate(input: GenerateInput): Promise<GenerateResult> {
