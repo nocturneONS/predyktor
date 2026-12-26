@@ -25,6 +25,12 @@ binding = "NEWS"
 service = "predyktor-news"
 entrypoint = "NewsRpc"
 
+# Kto ma teraz Premium: pytanie przed każdą wysyłką.
+[[services]]
+binding = "ACCESS"
+service = "predyktor-user-api"
+entrypoint = "AccessRpc"
+
 [observability]
 enabled = true
 head_sampling_rate = 1
