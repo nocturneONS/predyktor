@@ -2,7 +2,7 @@
 // Brak publicznego adresu: wszystko przez RPC (NewsRpc) z user-api i bota.
 // Kolejka: pending → published (admin, własne streszczenie) | rejected.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { cleanPost, checkPublishable, publishPlan, COVER_KEY, type PostInput } from "./posts";
+import { cleanPost, checkPublishable, publishPlan, COVER_KEY, type PostInput, CATEGORIES, TOPICS, isTopic, topicOf, type Topic } from "./posts";
 import { classify, FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType, type Sport } from "./lib";
 
 export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket }
@@ -74,33 +74,35 @@ const POSTS_DDL = [
   // Odczyty wpisów (25.12.2026): sama liczba na dzień, bez danych o czytelniku.
   "CREATE TABLE IF NOT EXISTS news_reads (post_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (post_id, day))",
 ];
-// Strona główna newsów (25.12.2026): slider, najczęściej czytane z ostatnich 7 dni i reszta po kawałku.
-export const HERO = 3, TRENDING = 5, TRENDING_DAYS = 7;
+// Wiadomości (26.12.2026): trzy działy po 4 najnowsze, najczęściej czytane z ostatnich 7 dni i reszta po kawałku.
+export const TOPIC_SIZE = 4, TRENDING = 5, TRENDING_DAYS = 7, SHOWN = TOPICS.length * TOPIC_SIZE + TRENDING;
+export type Topics = Record<Topic, Row[]>;
+const noTopics = (): Topics => ({ general: [], injury: [], transfer: [] });
 const readMinutes = (body: unknown) => Math.max(1, Math.round(String(body ?? "").split(/\s+/).filter(Boolean).length / 200));
 const itemTime = (i: Row) => Date.parse(i.reviewed_at || i.published_at || 0) || 0;
 const newestFirst = (a: Row, b: Row) => itemTime(b) - itemTime(a) || (String(a.id) < String(b.id) ? 1 : -1);
 const feedSize = (limit: number) => Math.min(24, Math.max(1, Math.trunc(limit) || 8));
 /**
  * Każdy news jest tylko w jednej sekcji. `items` to newsy od najnowszych (przy następnej porcji: starsze od kursora), `popular` to najczęściej czytane.
- * Następne porcje dostają `skip`: numery z dwóch pierwszych sekcji.
+ * Następne porcje dostają `skip`: numery z działów i z najczęściej czytanych.
  */
-export function newsFeed(items: Row[], popular: Row[], limit: number, before: string | null, skip: string[]) {
-  const size = feedSize(limit), hero = before ? [] : items.slice(0, HERO), shown = new Set(before ? skip : hero.map((i) => String(i.id)));
+export function newsFeed(items: Row[], popular: Row[], limit: number, before: string | null, skip: string[], top: Topics = noTopics()) {
+  const size = feedSize(limit), topics = before ? noTopics() : top, shown = new Set(before ? skip : TOPICS.flatMap((t) => topics[t].map((i) => String(i.id))));
   const trending = before ? [] : popular.filter((i) => !shown.has(String(i.id))).slice(0, TRENDING);
   trending.forEach((i) => shown.add(String(i.id)));
   const rest = items.filter((i) => !shown.has(String(i.id))), latest = rest.slice(0, size), last = latest[latest.length - 1];
-  return { hero, trending, latest, next: last && rest.length > size ? itemTime(last) + "_" + last.id : null };
+  return { topics, trending, latest, next: last && rest.length > size ? itemTime(last) + "_" + last.id : null };
 }
 const postView = (r: Row, full = true) => ({
   id: r.id, slug: r.slug, title: r.title, lead: r.lead, seo_title: r.seo_title, meta_description: r.meta_description,
   tags: JSON.parse(r.tags || "[]"), cover_key: r.cover_key, cover_alt: r.cover_alt, event_id: r.event_id, match_label: r.match_label,
-  source_items: JSON.parse(r.source_items || "[]"), status: r.status, category: r.category ?? null, cover_credit: r.cover_credit ? JSON.parse(r.cover_credit) : null,
+  source_items: JSON.parse(r.source_items || "[]"), status: r.status, category: r.category ?? null, topic: isTopic(r.topic) ? r.topic : "general", cover_credit: r.cover_credit ? JSON.parse(r.cover_credit) : null,
   publish_at: r.publish_at ? new Date(r.publish_at).toISOString() : null, published_at: r.published_at ? new Date(r.published_at).toISOString() : null,
   updated_at: new Date(r.updated_at).toISOString(), read_min: readMinutes(r.body_md), ...(full ? { body_md: r.body_md, ai_model: r.ai_model } : {}),
 });
 const postItem = (r: Row): Row => { const p = postView(r, false); return {
   id: p.id, kind: "post", slug: p.slug, type: "post", type_label: "News", title: p.title, summary: p.lead, lead: p.lead,
-  cover_key: p.cover_key, cover_alt: p.cover_alt, category: p.category, tags: p.tags, read_min: p.read_min, source: p.source_items[0]?.source ?? "Owltips", url: p.source_items[0]?.url ?? null,
+  cover_key: p.cover_key, cover_alt: p.cover_alt, category: p.category, topic: p.topic, tags: p.tags, read_min: p.read_min, source: p.source_items[0]?.source ?? "Owltips", url: p.source_items[0]?.url ?? null,
   published_at: p.publish_at ?? p.published_at, reviewed_at: p.publish_at ?? p.published_at, event_id: p.event_id, match_label: p.match_label, event_start: null,
 }; };
 // Zaplanowane wpisy, których czas minął, są opublikowane (sprawdzane przy każdym odczycie — bez osobnego crona).
@@ -116,6 +118,12 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     if (!cols.some((c) => c.name === "category")) await this.env.DB.batch([this.env.DB.prepare("ALTER TABLE news_posts ADD COLUMN category TEXT"), this.env.DB.prepare("UPDATE news_posts SET category = 'tennis'")]);
     // Autor i licencja zdjęcia z Wikimedia (26.12.2026). Cofnięcie: ALTER TABLE news_posts DROP COLUMN cover_credit.
     if (!cols.some((c) => c.name === "cover_credit")) await this.env.DB.prepare("ALTER TABLE news_posts ADD COLUMN cover_credit TEXT").run();
+    // Dział (26.12.2026). Wcześniejsze wpisy dostają go z rodzaju propozycji, z której powstały. Cofnięcie: ALTER TABLE news_posts DROP COLUMN topic.
+    if (!cols.some((c) => c.name === "topic")) {
+      await this.env.DB.prepare("ALTER TABLE news_posts ADD COLUMN topic TEXT NOT NULL DEFAULT 'general'").run();
+      const rows = (await this.env.DB.prepare("SELECT p.id, i.suggested_type AS type FROM news_posts p JOIN news_items i ON i.id = json_extract(p.source_items, '$[0].id')").all<Row>()).results ?? [];
+      for (const r of rows) if (topicOf(r.type) !== "general") await this.env.DB.prepare("UPDATE news_posts SET topic = ? WHERE id = ?").bind(topicOf(r.type), r.id).run();
+    }
     this.postsReady = true;
   }
 
@@ -155,13 +163,13 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
       if (ex.status === "archived") return { ok: false, error: "archived" };
       if (ex.status !== "draft") { const missing = checkPublishable({ ...p, cover_key: ex.cover_key }); if (missing.length) return { ok: false, error: "incomplete", missing }; }
       if (ex.published_at && Number(ex.published_at) <= now) p.slug = String(ex.slug);
-      await this.env.DB.prepare(`UPDATE news_posts SET slug=?, title=?, lead=?, body_md=?, seo_title=?, meta_description=?, tags=?, cover_alt=?, event_id=?, match_label=?, source_items=?, ai_model=COALESCE(?, ai_model), category=?, cover_credit=?, updated_at=? WHERE id=?`)
-        .bind(p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.cover_credit && JSON.stringify(p.cover_credit), now, id).run();
+      await this.env.DB.prepare(`UPDATE news_posts SET slug=?, title=?, lead=?, body_md=?, seo_title=?, meta_description=?, tags=?, cover_alt=?, event_id=?, match_label=?, source_items=?, ai_model=COALESCE(?, ai_model), category=?, topic=?, cover_credit=?, updated_at=? WHERE id=?`)
+        .bind(p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.topic, p.cover_credit && JSON.stringify(p.cover_credit), now, id).run();
     } else {
       id = crypto.randomUUID();
-      await this.env.DB.prepare(`INSERT INTO news_posts (id, slug, title, lead, body_md, seo_title, meta_description, tags, cover_alt, event_id, match_label, source_items, ai_model, category, cover_credit, status, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`)
-        .bind(id, p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.cover_credit && JSON.stringify(p.cover_credit), actor, now, now).run();
+      await this.env.DB.prepare(`INSERT INTO news_posts (id, slug, title, lead, body_md, seo_title, meta_description, tags, cover_alt, event_id, match_label, source_items, ai_model, category, topic, cover_credit, status, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`)
+        .bind(id, p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.topic, p.cover_credit && JSON.stringify(p.cover_credit), actor, now, now).run();
       // Źródła wykorzystane we wpisie znikają z kolejki („used”).
       const ids = p.source_items.map((s) => s.id).filter((x) => /^[0-9a-f]{24}$/.test(x));
       if (ids.length) await this.env.DB.prepare(`UPDATE news_items SET status = 'used', reviewed_by = ?, reviewed_at = ? WHERE status = 'pending' AND id IN (${ids.map(() => "?").join(",")})`).bind(actor, now, ...ids).run();
@@ -217,19 +225,33 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
   }
 
   async publicPosts(limit = 30, eventId: string | null = null) { return (await this.visibleRows(Math.min(100, Math.max(1, Number(limit) || 30)), eventId)).map((r) => postView(r, false)); }
-  private async visibleRows(lim: number, eventId: string | null, before: { t: number; id: string } | null = null): Promise<Row[]> {
+  private async visibleRows(lim: number, eventId: string | null, before: { t: number; id: string } | null = null, only: { category?: string | null; topic?: string | null; not?: string } = {}, offset = 0): Promise<Row[]> {
     await this.posts();
     const at = "COALESCE(publish_at, published_at)", where = [VISIBLE], args: unknown[] = [Date.now()];
     if (eventId) { where.push("event_id = ?"); args.push(eventId); }
     if (before) { where.push(`(${at} < ? OR (${at} = ? AND id < ?))`); args.push(before.t, before.t, before.id); }
-    return (await this.env.DB.prepare(`SELECT * FROM news_posts WHERE ${where.join(" AND ")} ORDER BY ${at} DESC, id DESC LIMIT ?`).bind(...args, lim).all<Row>()).results ?? [];
+    if (only.category) { where.push("category = ?"); args.push(only.category); }
+    if (only.topic) { where.push("topic = ?"); args.push(only.topic); }
+    if (only.not) { where.push("id <> ?"); args.push(only.not); }
+    return (await this.env.DB.prepare(`SELECT * FROM news_posts WHERE ${where.join(" AND ")} ORDER BY ${at} DESC, id DESC LIMIT ? OFFSET ?`).bind(...args, lim, offset).all<Row>()).results ?? [];
   }
+
+  /** Języki, w których wpis ma gotowe tłumaczenie (tabela Workera predyktor-ai w tej samej bazie). Brak tabeli = tylko polski. */
+  private async languages(id: string | null = null): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    try {
+      const rows = (await this.env.DB.prepare("SELECT ref, lang FROM translations WHERE kind = 'post' AND fields IS NOT NULL AND (? IS NULL OR ref = ?) ORDER BY lang").bind(id, id).all<Row>()).results ?? [];
+      for (const r of rows) out.set(String(r.ref), [...(out.get(String(r.ref)) ?? []), String(r.lang)]);
+    } catch (e) { console.warn("news_languages_failed", String(e)); }
+    return out;
+  }
+  async postLanguages(id: string) { return ["pl", ...((await this.languages(String(id))).get(String(id)) ?? [])]; }
 
   /** Adresy wszystkich opublikowanych wpisów do mapy strony. */
   async slugs() {
     await this.posts();
-    const rows = (await this.env.DB.prepare(`SELECT slug, COALESCE(publish_at, published_at) AS at, updated_at FROM news_posts WHERE ${VISIBLE} OR (status = 'archived' AND published_at <= ?) ORDER BY at DESC LIMIT 20000`).bind(Date.now(), Date.now()).all<Row>()).results ?? [];
-    return { ok: true, posts: rows.map((r) => ({ slug: r.slug, published_at: new Date(r.at).toISOString(), updated_at: new Date(Math.max(Number(r.at), Number(r.updated_at))).toISOString() })) };
+    const [found, langs] = await Promise.all([this.env.DB.prepare(`SELECT id, slug, COALESCE(publish_at, published_at) AS at, updated_at FROM news_posts WHERE ${VISIBLE} OR (status = 'archived' AND published_at <= ?) ORDER BY at DESC LIMIT 20000`).bind(Date.now(), Date.now()).all<Row>(), this.languages()]);
+    return { ok: true, posts: (found.results ?? []).map((r) => ({ slug: r.slug, published_at: new Date(r.at).toISOString(), updated_at: new Date(Math.max(Number(r.at), Number(r.updated_at))).toISOString(), langs: ["pl", ...(langs.get(String(r.id)) ?? [])] })) };
   }
 
   /** Pobiera kanały i dodaje nowe wpisy do kolejki. Wywoływane przez bota po każdej partii kursów i przez admina. */
@@ -279,7 +301,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const only = (["tennis", "football", "nba", "nhl"] as Sport[]).find((x) => x === sport) ?? null;
     const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = ? AND (? IS NULL OR sport = ?) ORDER BY COALESCE(published_at, '') DESC, fetched_at DESC LIMIT ?`).bind(st, only, only, Math.min(200, Math.max(1, limit))).all<Row>()).results ?? [];
     const counts = Object.fromEntries(((await this.env.DB.prepare("SELECT sport, COUNT(*) AS n FROM news_items WHERE status = ? GROUP BY sport").bind(st).all<Row>()).results ?? []).map((r) => [r.sport, r.n]));
-    return { ok: true, counts, items: rows.map((r) => ({ ...publicView(r), sport: r.sport ?? "tennis", status: r.status, description: r.description, suggested_type: r.suggested_type, candidates: JSON.parse(r.candidates || "[]") })) };
+    return { ok: true, counts, items: rows.map((r) => ({ ...publicView(r), sport: r.sport ?? "tennis", status: r.status, description: r.description, suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]") })) };
   }
 
   async review(id: string, input: Record<string, any>, reviewer: string) {
@@ -304,15 +326,32 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     return { ok: Boolean(r.meta?.changes) };
   }
 
-  /** Strona główna newsów: { hero, trending, latest, next }. */
+  /** Wiadomości: { topics, trending, latest, next }. */
   async feed(limit = 8, before: string | null = null, skip: string[] = []) {
     await this.posts(); const size = feedSize(limit);
     if (before) { const cut = before.indexOf("_"); return { ok: true, ...newsFeed(await this.list(size + skip.length + 1, null, { t: Number(before.slice(0, cut)), id: before.slice(cut + 1) }), [], limit, before, skip) }; }
-    // Najczęściej czytane mogą być starsze niż pierwsza porcja, dlatego idą osobnym zapytaniem.
+    // Najczęściej czytane i działy mogą być starsze niż pierwsza porcja, dlatego idą osobnymi zapytaniami.
     const since = new Date(Date.now() - TRENDING_DAYS * 86400e3).toISOString().slice(0, 10);
-    const [items, popular] = await Promise.all([this.list(HERO + TRENDING + size + 1, null), this.env.DB.prepare(`SELECT p.* FROM news_posts p JOIN (SELECT post_id, SUM(n) AS n FROM news_reads WHERE day >= ? GROUP BY post_id) r ON r.post_id = p.id
-      WHERE ${VISIBLE} ORDER BY r.n DESC, COALESCE(p.publish_at, p.published_at) DESC LIMIT ?`).bind(since, Date.now(), HERO + TRENDING).all<Row>()]);
-    return { ok: true, ...newsFeed(items, (popular.results ?? []).map(postItem), limit, null, []) };
+    const [items, popular, ...tops] = await Promise.all([this.list(SHOWN + size + 1, null), this.env.DB.prepare(`SELECT p.* FROM news_posts p JOIN (SELECT post_id, SUM(n) AS n FROM news_reads WHERE day >= ? GROUP BY post_id) r ON r.post_id = p.id
+      WHERE ${VISIBLE} ORDER BY r.n DESC, COALESCE(p.publish_at, p.published_at) DESC LIMIT ?`).bind(since, Date.now(), SHOWN).all<Row>(), ...TOPICS.map((topic) => this.visibleRows(TOPIC_SIZE, null, null, { topic }))]);
+    const topics = Object.fromEntries(TOPICS.map((t, i) => [t, (tops[i] ?? []).map(postItem)])) as Topics;
+    return { ok: true, ...newsFeed(items, (popular.results ?? []).map(postItem), limit, null, [], topics) };
+  }
+
+  /** Strona kategorii, działu albo wszystkich newsów (adresy dla wyszukiwarek): `page` od 1, `more` mówi, czy jest następna. */
+  async listPage(category: string | null, topic: string | null, page: number, size = 24) {
+    const cat = CATEGORIES.includes(category as any) ? category : null, top = isTopic(topic) ? topic : null, n = Math.min(500, Math.max(1, Math.trunc(page) || 1));
+    const rows = await this.visibleRows(size + 1, null, null, { category: cat, topic: top }, (n - 1) * size);
+    return { ok: true, items: rows.slice(0, size).map(postItem), page: n, more: rows.length > size };
+  }
+
+  /** Pod artykułem: „Najnowsze” (5) i „Zobacz też” (4): najpierw wspólne tagi, potem ta sama kategoria. Bez powtórek. */
+  async around(post: { id: string; category?: string | null; tags?: string[] }) {
+    const [last, same] = await Promise.all([this.visibleRows(5, null, null, { not: post.id }), this.visibleRows(60, null, null, { not: post.id, category: post.category ?? null })]);
+    const shown = new Set(last.map((r) => r.id)), tags = new Set((post.tags ?? []).map((t) => t.toLowerCase()));
+    const score = (r: Row) => (JSON.parse(r.tags || "[]") as string[]).filter((t) => tags.has(t.toLowerCase())).length;
+    const related = same.filter((r) => !shown.has(r.id)).map((r, i) => ({ r, s: score(r), i })).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 4).map((x) => postItem(x.r));
+    return { latest: last.map(postItem), related };
   }
 
   async published(limit = 30, eventId: string | null = null) { return { ok: true, items: await this.list(Math.min(100, Math.max(1, Number(limit) || 30)), eventId) }; }

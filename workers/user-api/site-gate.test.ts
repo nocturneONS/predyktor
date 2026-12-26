@@ -6,7 +6,7 @@ import userApi from "./index";
 import { siteClosed, validPass } from "./site-gate";
 
 const OPEN = "2027-01-13T23:00:01Z", secret = "tajny-klucz-testowy", pass = (exp: number) => exp + "." + createHmac("sha256", secret).update("owl-gate:" + exp).digest("hex");
-const NEWS = { feed: async () => ({ hero: [], trending: [], latest: [], next: null }), publicPost: async () => ({ ok: true, post: { id: "1", title: "T" } }) };
+const NEWS = { feed: async () => ({ topics: { general: [], injury: [], transfer: [] }, trending: [], latest: [], next: null }), publicPost: async () => ({ ok: true, post: { id: "1", title: "T" } }) };
 const env = (over = {}) => ({ NEON_DATABASE_URL: "postgres://u", NEON_ADMIN_DATABASE_URL: "postgres://a", SUPABASE_URL: "https://auth.example.invalid", SUPABASE_PUBLISHABLE_KEY: "k", DEPLOYMENT_ENV: "production", SITE_OPEN_AT: OPEN, GATE_SECRET: secret, NEWS, ...over }) as any;
 const get = (path: string, headers: Record<string, string> = {}, e = env()) => userApi.fetch(new Request("https://api.example" + path, { headers }), e);
 beforeEach(() => {

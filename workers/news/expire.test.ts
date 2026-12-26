@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {} }));
 import { expireSuggestions, newsFeed, NewsRpc } from "./index";
+const top = (f: any) => [...f.topics.general, ...f.topics.injury, ...f.topics.transfer];
 
 it("usuwa sugestie starsze niż 2 dni, zostawia świeże, opublikowane i ślad po odrzuconych", async () => {
   const db = new DatabaseSync(":memory:"); db.exec(readFileSync("workers/news/schema.sql", "utf8"));
@@ -27,13 +28,13 @@ const ids = (l: any[]) => l.map((i) => i.id);
 it("archiwum: starsze porcjami do końca, także sprzed miesięcy i przy tej samej godzinie, bez powtórek", async () => {
   for (const step of [2 * 86400e3, 0]) {
     const { db, rpc } = setup(400, step); for (let i = 0; i < 7; i++) await rpc.countRead("wpis-" + (300 + i)); await rpc.countRead("wpis-306");
-    const first = await rpc.feed(8), skip = ids([...first.hero, ...first.trending]), all = [...skip, ...ids(first.latest)];
-    expect(first.trending[0].id).toBe("p306"); expect(first.trending).toHaveLength(5); expect(JSON.stringify(first)).not.toContain("slowo"); expect(first.hero[0].read_min).toBe(3);
-    if (step) expect(ids([...first.hero, ...first.latest])).toEqual(Array.from({ length: 11 }, (_, i) => "p" + i));
-    for (let next = first.next, n = 0; next; n++) { expect(n).toBeLessThan(60); const d = await rpc.feed(8, next, skip); expect(d.hero).toEqual([]); all.push(...ids(d.latest)); next = d.next; }
+    const first = await rpc.feed(8), skip = ids([...top(first), ...first.trending]), all = [...skip, ...ids(first.latest)];
+    expect(first.trending[0].id).toBe("p306"); expect(first.trending).toHaveLength(5); expect(JSON.stringify(first)).not.toContain("slowo"); expect(first.topics.general[0].read_min).toBe(3);
+    if (step) expect(ids([...top(first), ...first.latest])).toEqual(Array.from({ length: 12 }, (_, i) => "p" + i));
+    for (let next = first.next, n = 0; next; n++) { expect(n).toBeLessThan(60); const d = await rpc.feed(8, next, skip); expect(top(d)).toEqual([]); all.push(...ids(d.latest)); next = d.next; }
     expect(all).toHaveLength(400); expect(new Set(all).size).toBe(400); expect((await rpc.slugs()).posts).toHaveLength(400);
     // Usunięcie ostatniego pokazanego newsa nie zatrzymuje listy.
-    if (step) { db.exec("DELETE FROM news_posts WHERE id = 'p10'"); expect(ids((await rpc.feed(3, first.next, skip)).latest)).toEqual(["p11", "p12", "p13"]); }
+    if (step) { db.exec("DELETE FROM news_posts WHERE id = 'p11'"); expect(ids((await rpc.feed(3, first.next, skip)).latest)).toEqual(["p12", "p13", "p14"]); }
   }
 });
 
@@ -41,7 +42,7 @@ it("mało newsów: puste sekcje zostają puste, szkic nie liczy odczytów", asyn
   const { db, rpc } = setup(2); db.exec("UPDATE news_posts SET status = 'draft' WHERE id = 'p1'");
   expect((await rpc.countRead("wpis-1")).ok).toBe(false); expect((await rpc.countRead("brak")).ok).toBe(false); await rpc.countRead("wpis-0"); expect((await rpc.countRead("wpis-0")).ok).toBe(true);
   expect(db.prepare("SELECT post_id, n FROM news_reads").all().map((r: any) => r.post_id + ":" + r.n)).toEqual(["p0:2"]);
-  const f = await rpc.feed(8); expect([ids(f.hero), f.trending, f.latest, f.next]).toEqual([["p0"], [], [], null]); expect(newsFeed([], [], 8, null, []).next).toBeNull();
+  const f = await rpc.feed(8); expect([ids(top(f)), f.trending, f.latest, f.next]).toEqual([["p0"], [], [], null]); expect(newsFeed([], [], 8, null, []).next).toBeNull();
   expect(ids((await rpc.published(30)).items)).toEqual(["p0"]);
 });
 
@@ -49,8 +50,18 @@ it("archiwum: news znika z list, adres i mapa strony zostają; schowany szkic ni
   const { db, rpc } = setup(3), id = "p0"; db.exec("UPDATE news_posts SET status = 'draft', publish_at = NULL, published_at = NULL WHERE id = 'p2'");
   const date = (await rpc.getPost(id)).post.publish_at; expect((await rpc.getPost(id)).post.category).toBe("tennis");
   expect((await rpc.archivePost(id, true)).post.status).toBe("archived"); expect((await rpc.archivePost("p2", true)).post.status).toBe("archived");
-  expect(ids((await rpc.feed(8)).hero)).toEqual(["p1"]); expect((await rpc.publicPost("wpis-0")).ok).toBe(true); expect((await rpc.publicPost("wpis-2")).ok).toBe(false);
+  expect(ids(top(await rpc.feed(8)))).toEqual(["p1"]); expect((await rpc.publicPost("wpis-0")).ok).toBe(true); expect((await rpc.publicPost("wpis-2")).ok).toBe(false);
   expect((await rpc.slugs()).posts.map((p: any) => p.slug).sort()).toEqual(["wpis-0", "wpis-1"]);
   expect((await rpc.savePost(id, { title: "Nowy tytuł" }, "u")).error).toBe("archived");
   expect((await rpc.archivePost(id, false)).post).toMatchObject({ status: "published", publish_at: date }); expect((await rpc.archivePost("p2", false)).post.status).toBe("draft");
+});
+
+it("działy, kategorie i sąsiedzi artykułu: bez powtórek, języki z gotowych tłumaczeń", async () => {
+  const { db, rpc } = setup(40); db.exec("CREATE TABLE translations (kind TEXT, ref TEXT, lang TEXT, fields TEXT); INSERT INTO translations VALUES ('post','p0','en','{}'),('post','p0','de',NULL)");
+  await rpc.feed(8); db.exec("UPDATE news_posts SET topic = 'injury' WHERE id IN ('p1','p30'); UPDATE news_posts SET topic = 'transfer' WHERE id = 'p39'; UPDATE news_posts SET category = 'football', tags = '[]' WHERE id IN ('p5','p6','p7'); UPDATE news_posts SET tags = '[\"Iga\"]' WHERE id IN ('p0','p35')");
+  const f = await rpc.feed(8); expect([ids(f.topics.general), ids(f.topics.injury), ids(f.topics.transfer)]).toEqual([["p0", "p2", "p3", "p4"], ["p1", "p30"], ["p39"]]); expect(ids(f.latest)).toEqual(["p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12"]);
+  expect(ids((await rpc.listPage("football", null, 1)).items)).toEqual(["p5", "p6", "p7"]); expect(ids((await rpc.listPage(null, "injury", 1)).items)).toEqual(["p1", "p30"]);
+  const two = await rpc.listPage(null, null, 2); expect([two.items[0].id, two.items.length, two.more]).toEqual(["p24", 16, false]); expect((await rpc.listPage("zla", "zly", -5)).page).toBe(1);
+  const near = await rpc.around((await rpc.publicPost("wpis-0")).post); expect(ids(near.latest)).toEqual(["p1", "p2", "p3", "p4", "p5"]); expect(ids(near.related)).toEqual(["p35", "p8", "p9", "p10"]);
+  expect(await rpc.postLanguages("p0")).toEqual(["pl", "en"]); expect((await rpc.slugs()).posts[0]).toMatchObject({ slug: "wpis-0", langs: ["pl", "en"] }); expect((await rpc.getPost("p1")).post.topic).toBe("injury");
 });

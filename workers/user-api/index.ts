@@ -1,4 +1,5 @@
 import { HOME_COUNTRY } from "../shared/bookmakers";
+import { matchTips, type TipRow } from "./news-tips";
 import { AVATAR_MAX_BYTES, AVATAR_PATH, avatarOf, removeAvatar, saveAvatar } from "./avatars";
 import { neon } from "@neondatabase/serverless";
 import { handleAiAdmin, isAiAdminRoute, type AiBinding } from "./ai-admin";
@@ -104,6 +105,9 @@ interface NewsBinding {
   publicPosts?(limit?: number): Promise<Record<string, any>[]>;
   publicPost(slug: string): Promise<Record<string, any>>;
   feed(limit: number, before: string | null, skip: string[]): Promise<Record<string, any>>;
+  listPage(category: string | null, topic: string | null, page: number): Promise<Record<string, any>>;
+  around?(post: Record<string, any>): Promise<{ latest: any[]; related: any[] }>;
+  postLanguages?(id: string): Promise<string[]>;
   countRead(slug: string): Promise<{ ok: boolean }>;
   slugs(): Promise<Record<string, any>>;
 }
@@ -225,7 +229,7 @@ function validTimeZone(value: unknown): boolean {
 // 25.12.2026, 21:10 (decyzja właściciela): Dropping odds, Market Edge i Typy (także typy ze strategii i /history) tylko dla Premium i admina.
 // Konto Free: newsy, strategie, Value Bets, rankingi i tabele, Społeczność, czat. Gość: newsy, strategie i Premium.
 // Odmawia serwer, więc podmiana kodu strony niczego nie odsłania. Market Edge to pole differences w /value.
-const PREMIUM_ROUTE = /^\/(?:dropping-odds|market-moves|strategy-picks|tips(?:\/.*)?)$/i;
+const PREMIUM_ROUTE = /^\/(?:dropping-odds|market-moves|strategy-picks|news\/tips|tips(?:\/.*)?)$/i;
 // 25.12.2026, 22:12 (decyzja właściciela): Moderator i Redaktor mają Premium z samej roli, bez nadawania planu.
 async function staffRoles(sql: any, userId: string): Promise<{ mod: boolean; editor: boolean }> {
   const rows = await sql`SELECT 'mod' AS staff_role FROM app_private.chat_moderators WHERE auth_user_id = ${userId}::uuid UNION ALL SELECT 'editor' FROM app_private.editors WHERE auth_user_id = ${userId}::uuid` as { staff_role: string }[];
@@ -559,7 +563,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       } catch (e) { console.error("waitlist_failed", String(e)); return errorResponse(request, env, 503, "service_unavailable", "Service unavailable"); }
     }
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/list", "/news/tips", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -608,7 +612,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!/^[a-z0-9-]{3,90}$/.test(slug)) return errorResponse(request, env, 400, "invalid_slug", "Invalid slug");
       const r = await env.NEWS.publicPost(slug);
       if (!r.ok) return errorResponse(request, env, 404, "not_found", "Post not found");
-      const response = json(request, env, { post: await localizePost(env.AI_WRITER, url, r.post) });
+      // Pod artykułem: najnowsze i podobne. Ich brak nigdy nie zabiera samego artykułu.
+      const [post, near, langs] = await Promise.all([localizePost(env.AI_WRITER, url, r.post),
+        Promise.resolve(env.NEWS.around?.(r.post)).catch((e: unknown) => { console.warn("news_around_failed", String(e)); return null; }), Promise.resolve(env.NEWS.postLanguages?.(String(r.post.id))).catch(() => null)]);
+      const { items } = await localizeNews(env.AI_WRITER, url, { items: [...(near?.latest ?? []), ...(near?.related ?? [])] }), cut = near?.latest.length ?? 0;
+      const response = json(request, env, { post, latest: items.slice(0, cut), related: items.slice(cut), langs: langs ?? ["pl"] });
       response.headers.set("cache-control", "public, max-age=60");
       return response;
     }
@@ -630,12 +638,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // Strona główna newsów (25.12.2026): slider, najczęściej czytane, reszta porcjami.
     if (url.pathname === "/news/feed" && request.method === "GET") {
       if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
-      const before = url.searchParams.get("before"), skip = String(url.searchParams.get("skip") ?? "").split(",").filter((v) => /^[0-9a-z-]{1,64}$/i.test(v)).slice(0, 12);
+      const before = url.searchParams.get("before"), skip = String(url.searchParams.get("skip") ?? "").split(",").filter((v) => /^[0-9a-z-]{1,64}$/i.test(v)).slice(0, 20);
       if (before && !/^[0-9]{1,15}_[0-9a-z-]{1,64}$/i.test(before)) return errorResponse(request, env, 400, "invalid_cursor", "Invalid cursor");
-      const { hero, trending, latest, next } = await env.NEWS.feed(Number(url.searchParams.get("limit") ?? 8), before, skip);
+      const { topics, trending, latest, next } = await env.NEWS.feed(Number(url.searchParams.get("limit") ?? 8), before, skip);
       // Tłumaczenia jednym zapytaniem dla wszystkich sekcji.
-      const { items } = await localizeNews(env.AI_WRITER, url, { items: [...hero, ...trending, ...latest] }), a = hero.length, b = a + trending.length;
-      const response = json(request, env, { hero: items.slice(0, a), trending: items.slice(a, b), latest: items.slice(b), next });
+      const parts: any[][] = [topics.general, topics.injury, topics.transfer, trending, latest], { items } = await localizeNews(env.AI_WRITER, url, { items: parts.flat() });
+      const [general, injury, transfer, popular, rest] = parts.map((p) => items.splice(0, p.length));
+      const response = json(request, env, { topics: { general, injury, transfer }, trending: popular, latest: rest, next });
       response.headers.set("cache-control", "private, max-age=60");
       return response;
     }
@@ -645,6 +654,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
       let view: number | null = null; const input = await readJson(request);
       if (env.SITE_STATS && input) try { if (url.pathname === "/stats/view") view = await recordView(env.SITE_STATS, request, input); else await recordTime(env.SITE_STATS, input); } catch (e) { console.warn("site_stats_failed", String(e)); }
       return json(request, env, { view });
+    }
+    // Strony kategorii i działów (26.12.2026): owltips.app/<język>/news/tennis.
+    if (url.pathname === "/news/list" && request.method === "GET") {
+      if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
+      const response = json(request, env, await localizeNews(env.AI_WRITER, url, await env.NEWS.listPage(url.searchParams.get("category"), url.searchParams.get("topic"), Number(url.searchParams.get("page") ?? 1))));
+      response.headers.set("cache-control", "public, max-age=60");
+      return response;
     }
     if (url.pathname === "/news/slugs" && request.method === "GET") {
       if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
@@ -962,6 +978,20 @@ async function handle(request: Request, env: Env): Promise<Response> {
         });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
+        return response;
+      }
+
+      // Typy do artykułu: same numery i powód; kartę rysuje strona z listy /tips, którą Premium i tak ma.
+      if (url.pathname === "/news/tips" && request.method === "GET") {
+        const slug = String(url.searchParams.get("slug") ?? "");
+        if (!env.NEWS || !/^[a-z0-9-]{3,90}$/.test(slug)) return errorResponse(request, env, 400, "invalid_slug", "Invalid slug");
+        const found = await env.NEWS.publicPost(slug); if (!found.ok) return errorResponse(request, env, 404, "not_found", "Post not found");
+        const rows = await sql`SELECT p.id::text, p.event_id::text, COALESCE(sm.sport,'tennis') AS sport, COALESCE(pa.display_name,sm.home,'') AS home, COALESCE(pb.display_name,sm.away,'') AS away,
+            p.market_key, p.selection_key, p.publication_snapshot->>'selection_label' AS label
+          FROM public.published_tips p LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.tennis_players pa ON pa.id=e.player_a_id LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
+          WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND COALESCE(e.scheduled_at,sm.start_at) > now() ORDER BY COALESCE(e.scheduled_at,sm.start_at), p.id LIMIT 200` as TipRow[];
+        const p = found.post, response = json(request, env, { tips: matchTips({ title: p.title, lead: p.lead ?? "", body: p.body_md ?? "", tags: p.tags ?? [], category: p.category ?? null, event_id: p.event_id ?? null }, rows) });
+        response.headers.set("cache-control", "private, no-store");
         return response;
       }
 
