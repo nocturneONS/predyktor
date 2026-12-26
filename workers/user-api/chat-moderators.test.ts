@@ -87,11 +87,17 @@ describe("Redaktor i Moderator (25.12.2026)", () => {
   it("obie role mają Premium bez planu", async () => {
     for (const roles of [["mod"], ["editor"]]) {
       expect((await as(roles, "GET", "/tips")).status).toBe(200);
-      expect(((await (await as(roles, "GET", "/me")).json()) as any).profile).toMatchObject({ plan: "premium", vip: true, chat_mod: roles[0] === "mod", editor: roles[0] === "editor" });
+      expect(((await (await as(roles, "GET", "/me")).json()) as any).profile).toMatchObject({ plan: "premium", vip: true, premium_until: null, premium_by_role: true, chat_mod: roles[0] === "mod", editor: roles[0] === "editor" });
     }
     expect((await as([], "GET", "/tips")).status).toBe(403);
     responder = (text) => text.includes("FROM app_private.user_profiles p") ? [{ display_name: "M", role: "user", status: "active", mod: false, editor: true }] : [{ 1: 1 }];
     expect(await rpc().profile("a".repeat(30))).toMatchObject({ ok: true, vip: true, mod: false });
+  });
+  it("/me podaje koniec Premium: plan z datą, bez końca, wygasły", async () => {
+    const me = async (row: unknown) => { profile.role = "user"; responder = (text) => text.includes("FROM app_private.user_entitlements") ? [row] : []; try { return ((await (await call("GET", "/me")).json()) as any).profile; } finally { profile.role = "admin"; } };
+    expect(await me({ plan: "premium", valid_until: "2099-10-15T00:00:00Z" })).toMatchObject({ vip: true, premium_until: "2099-10-15T00:00:00.000Z", premium_by_role: false });
+    expect(await me({ plan: "premium", valid_until: null })).toMatchObject({ vip: true, premium_until: null, premium_by_role: false });
+    expect(await me({ plan: "premium", valid_until: "2020-01-01T00:00:00Z" })).toMatchObject({ vip: false, premium_until: null, premium_by_role: false });
   });
   it("admin nadaje i odbiera role, z dziennikiem; adminowi nie trzeba", async () => {
     const seen = () => mocks.queries.map((q) => q.text).join("\n");

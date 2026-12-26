@@ -69,10 +69,11 @@ export function tipStatistics(rows: StatsRow[], now = new Date()) {
     return { key, won: s.counts.won, lost: s.counts.lost, void: s.counts.void, hit_rate: s.hit_rate, profit_units: s.profit_units, yield: s.yield, average_odds: odds.length ? Math.round(odds.reduce((a, b) => a + b, 0) / odds.length * 100) / 100 : null }; };
   const group = (of: (r: StatsRow) => string | null) => { const m = new Map<string, StatsRow[]>(); for (const r of settled) { const k = of(r); if (k) m.set(k, [...(m.get(k) ?? []), r]); } return [...m].map(([k, l]) => line(k, l)); };
   const bySize = (a: { won: number; lost: number; void: number }, b: { won: number; lost: number; void: number }) => b.won + b.lost + b.void - a.won - a.lost - a.void;
-  const days = new Map<string, number>(); let units = 0;
-  for (const r of settled) { units += summariseTipHistory([r]).profit_units; days.set(warsaw.format(new Date(r.at)), Math.round(units * 100) / 100); }
+  const days = new Map<string, { units: number; hit_rate: number | null }>(); let units = 0, won = 0, lost = 0;
+  // Skuteczność narastająco: trafione z wszystkich rozstrzygniętych od pierwszego typu do danego dnia.
+  for (const r of settled) { units += summariseTipHistory([r]).profit_units; won += Number(r.result === "won"); lost += Number(r.result === "lost"); days.set(warsaw.format(new Date(r.at)), { units: Math.round(units * 100) / 100, hit_rate: won + lost ? Math.round(won / (won + lost) * 10000) / 10000 : null }); }
   return { generated_at: now.toISOString(), first: settled.length ? warsaw.format(new Date(settled[0]!.at)) : null, withdrawn: rows.filter((r) => r.status === "withdrawn").length, total: line("all", settled),
-    form: settled.slice(-10).map((r) => r.result), series: [...days].map(([day, total]) => ({ day, units: total })),
+    form: settled.slice(-10).map((r) => r.result), series: [...days].map(([day, total]) => ({ day, ...total })),
     sports: group((r) => r.sport ?? "tennis").sort(bySize), markets: group((r) => marketKind(r.market)).sort(bySize),
     odds: group((r) => { const o = Number(r.publication_odds); return o > 1 ? ODDS_BANDS.find(([max]) => o <= max)![1] : null; }).sort((a, b) => ODDS_BANDS.findIndex((x) => x[1] === a.key) - ODDS_BANDS.findIndex((x) => x[1] === b.key)),
     months: group((r) => warsaw.format(new Date(r.at)).slice(0, 7)).sort((a, b) => a.key < b.key ? 1 : -1) };

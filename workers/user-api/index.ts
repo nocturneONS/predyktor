@@ -237,12 +237,13 @@ async function staffRoles(sql: any, userId: string): Promise<{ mod: boolean; edi
   const rows = await sql`SELECT 'mod' AS staff_role FROM app_private.chat_moderators WHERE auth_user_id = ${userId}::uuid UNION ALL SELECT 'editor' FROM app_private.editors WHERE auth_user_id = ${userId}::uuid` as { staff_role: string }[];
   return { mod: rows.some((r) => r.staff_role === "mod"), editor: rows.some((r) => r.staff_role === "editor") };
 }
-async function entitlementOf(sql: any, userId: string, role: UserProfile["role"], known?: { mod: boolean; editor: boolean }): Promise<TipEntitlements> {
+async function entitlementOf(sql: any, userId: string, role: UserProfile["role"], known?: { mod: boolean; editor: boolean }): Promise<TipEntitlements & { until: string | null; byRole: boolean }> {
   const rows = await sql`SELECT plan, valid_until FROM app_private.user_entitlements WHERE auth_user_id = ${userId}::uuid LIMIT 1` as Record<string, unknown>[];
   const input = { role, plan: (rows[0]?.plan ?? null) as "free" | "premium" | null, validUntil: rows[0]?.valid_until ? new Date(rows[0].valid_until as string).toISOString() : null };
-  const own = resolveTipEntitlements(input); if (own.isPremium) return own;
+  const own = resolveTipEntitlements(input); if (own.isPremium) return { ...own, until: role !== "admin" && input.plan === "premium" ? input.validUntil : null, byRole: role === "admin" };
   const staff = known ?? await staffRoles(sql, userId);
-  return resolveTipEntitlements({ ...input, staff: staff.mod || staff.editor });
+  const given = resolveTipEntitlements({ ...input, staff: staff.mod || staff.editor });
+  return { ...given, until: null, byRole: given.isPremium };
 }
 const hasPremium = async (sql: any, userId: string, role: UserProfile["role"]) => (await entitlementOf(sql, userId, role)).isPremium;
 // Redaktor obsługuje panel „Redakcja”: typy, prasa i social media. Reszta /admin/* zostaje tylko dla admina.
@@ -701,7 +702,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
     // Statystyki naszych typów (25.12.2026, 22:25): publiczne, tylko zbiorcze liczby z rozliczonych typów.
     if (url.pathname === "/tip-statistics" && request.method === "GET") {
-      const body = await cachedJson(env, "cache/tip-statistics.json", async () => tipStatistics(await neon(env.NEON_DATABASE_URL!)`
+      const body = await cachedJson(env, "cache/tip-statistics-2.json", async () => tipStatistics(await neon(env.NEON_DATABASE_URL!)`
         SELECT sport, market, result, status, publication_odds, COALESCE(scheduled_at, published_at) AS at FROM public.published_tip_history` as any[]));
       const response = json(request, env, body);
       response.headers.set("cache-control", "public, max-age=300");
@@ -3171,8 +3172,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
           LIMIT 1
         `;
         // plan "premium" = VIP (nazwa w interfejsie od 21.12.2026).
-        const staff = await staffRoles(sql, user.id), plan = (await entitlementOf(sql, user.id, profile.role, staff)).plan;
-        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", chat_mod: staff.mod, editor: staff.editor, avatar: await avatarOf(sql as any, user.id) }, settings: settings[0] ?? null });
+        const staff = await staffRoles(sql, user.id), { plan, until, byRole } = await entitlementOf(sql, user.id, profile.role, staff);
+        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", premium_until: until, premium_by_role: byRole, chat_mod: staff.mod, editor: staff.editor, avatar: await avatarOf(sql as any, user.id) }, settings: settings[0] ?? null });
       }
 
       // Awatar: PUT z plikiem zapisuje (i zastępuje poprzedni), DELETE usuwa.
