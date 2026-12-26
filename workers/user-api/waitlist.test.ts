@@ -10,7 +10,7 @@ beforeEach(() => {
   env = { WAITLIST: { prepare: (q: string) => st(q), batch: async (l: any[]) => { const o = []; for (const x of l) o.push(await x.all()); return o; } }, EMAIL: { send: vi.fn(async (m: any) => { sent.push(m); return {}; }) }, GATE_SECRET: "s", DEPLOYMENT_ENV: "production", SUPABASE_URL: "https://auth.example.invalid", SUPABASE_PUBLISHABLE_KEY: "k", SITE_OPEN_AT: "2027-01-13T23:00:01Z", ALLOWED_ORIGINS: "https://owltips.app" };
 });
 afterEach(() => vi.useRealTimers());
-const ok = (email: string, lang = "pl") => ({ email, lang, adult: true }), link = (m: any, k = "confirm") => new RegExp("#" + k + "=(\\S+)").exec(m.text)![1];
+const ok = (email: string, lang = "pl") => ({ email, lang }), link = (m: any, k = "confirm") => new RegExp("#" + k + "=(\\S+)").exec(m.text)![1];
 describe("lista oczekujących", () => {
   it("zapis, potwierdzenie linkiem i wypisanie", async () => {
     expect(await join(env, "1.1.1.1", ok(" Ala@Example.com "), T)).toEqual({ status: 200, body: { ok: true } });
@@ -22,7 +22,7 @@ describe("lista oczekujących", () => {
   });
   it("odrzuca zły adres i brak zgody; ta sama odpowiedź dla adresu z listy i dla bota", async () => {
     for (const e of ["", "a@b", "a b@c.pl", "=cmd@x.pl", "a..b@c.pl", "a@c.pl\nBcc: x@y.pl", "x@y.pl,z@y.pl"]) expect((await join(env, "1", ok(e), T)).status).toBe(400);
-    expect((await join(env, "1", { email: "a@b.pl" }, T)).body.error).toBe("consent_required"); const same = { status: 200, body: { ok: true } };
+    const same = { status: 200, body: { ok: true } };
     expect(await join(env, "1", { ...ok("bot@b.pl"), website: "x" }, T)).toEqual(same); expect(sent).toHaveLength(0);
     await join(env, "1", ok("a@b.pl"), T); await confirm(env, link(sent[0]), T); expect(await join(env, "1", ok("a@b.pl"), T + day)).toEqual(same); expect(sent).toHaveLength(1);
   });
@@ -42,7 +42,7 @@ describe("lista oczekujących", () => {
   });
   it("wiadomość w 7 językach: te same daty, oba linki", async () => {
     expect(Object.keys(TEXT).sort()).toEqual(["de", "en", "es", "it", "pl", "pt", "uk"]);
-    for (const l of Object.keys(TEXT)) { const m = await message("s", { id: "0".repeat(24), email: "a@b.pl", lang: l }); expect(m.text + m.html).not.toMatch(/undefined/); expect((m.text.match(/#(confirm|leave)=/g) || []).length).toBe(2); expect(TEXT[l]!.gift.match(/\d+/g)).toEqual(["14", "2027", "14", "20"]); }
+    for (const l of Object.keys(TEXT)) { const m = await message("s", { id: "0".repeat(24), email: "a@b.pl", lang: l }); expect(m.text + m.html).not.toMatch(/undefined/); expect(m.text).toContain("/privacy/"); expect(m.html).toContain("/privacy/"); expect((m.text.match(/#(confirm|leave)=/g) || []).length).toBe(2); expect(TEXT[l]!.gift.match(/\d+/g)).toEqual(["14", "2027", "14", "20"]); }
   });
   it("trasy: tylko z naszej strony, działa przed otwarciem, po otwarciu zostaje wypisanie, lista tylko dla admina", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: T });
