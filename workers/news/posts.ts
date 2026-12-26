@@ -1,6 +1,8 @@
 // Wpisy blogowe Owltips (22.12.2026): newsy przepisane własnymi słowami (szkic z AI, redakcja admina),
 // z polami SEO, zdjęciem wyróżniającym (tylko własne, R2) i harmonogramem publikacji. Czyste funkcje.
 
+import { cleanCredit, type Credit } from "../shared/commons";
+
 export type PostStatus = "draft" | "scheduled" | "published" | "archived";
 /** Kategorie newsów (decyzja właściciela 25.12.2026, 22:50). */
 export const CATEGORIES = ["tennis", "football", "basketball", "hockey", "esport"] as const;
@@ -8,12 +10,12 @@ export const CATEGORIES = ["tennis", "football", "basketball", "hockey", "esport
 export const SPORT_CATEGORY: Record<string, string> = { tennis: "tennis", football: "football", nba: "basketball", nhl: "hockey", cs2: "esport" };
 export interface PostInput {
   title?: unknown; slug?: unknown; lead?: unknown; body_md?: unknown; seo_title?: unknown; meta_description?: unknown;
-  tags?: unknown; cover_alt?: unknown; event_id?: unknown; match_label?: unknown; source_items?: unknown; ai_model?: unknown; category?: unknown;
+  tags?: unknown; cover_alt?: unknown; event_id?: unknown; match_label?: unknown; source_items?: unknown; ai_model?: unknown; category?: unknown; cover_credit?: unknown;
 }
 export interface PostClean {
   category: string | null; title: string; slug: string; lead: string; body_md: string; seo_title: string; meta_description: string; tags: string[];
   cover_alt: string | null; event_id: string | null; match_label: string | null;
-  source_items: { id: string; source: string; url: string; title: string }[]; ai_model: string | null;
+  source_items: { id: string; source: string; url: string; title: string }[]; ai_model: string | null; cover_credit: Credit | null;
 }
 
 const PL: Record<string, string> = { ą: "a", ć: "c", ę: "e", ł: "l", ń: "n", ó: "o", ś: "s", ź: "z", ż: "z" };
@@ -41,7 +43,7 @@ export function cleanPost(input: PostInput): { ok: true; post: PostClean } | { o
   return { ok: true, post: {
     category: CATEGORIES.includes(input.category as any) ? String(input.category) : null, title, slug, lead: one(input.lead, 400), body_md: str(input.body_md, 20000), seo_title: one(input.seo_title, 70) || title.slice(0, 70),
     meta_description: one(input.meta_description, 170), tags, cover_alt: one(input.cover_alt, 200) || null,
-    event_id: eventId, match_label: eventId ? one(input.match_label, 160) || null : null, source_items: sources, ai_model: one(input.ai_model, 60) || null,
+    event_id: eventId, match_label: eventId ? one(input.match_label, 160) || null : null, source_items: sources, ai_model: one(input.ai_model, 60) || null, cover_credit: cleanCredit(input.cover_credit),
   } };
 }
 

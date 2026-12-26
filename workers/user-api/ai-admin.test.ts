@@ -41,12 +41,20 @@ describe("POST /admin/ai/tip-analysis", () => {
 
 describe("asystent redaktora (25.12.2026)", () => {
   const post = (path: string, ai: any, body: any) => handleAiAdmin(new Request("https://x" + path, { method: "POST" }), new URL("https://x" + path), sql, deps(ai, body) as any);
-  it("zdjęcie główne: scena z tekstu, zapas po złej scenie, kolejna próba omija poprzednie", async () => {
+  it("zdjęcie główne: osoba z Wikimedia, bez zdjęcia obraz AI, tryb wybrany ręcznie", async () => {
     const scene = "Empty dressing room with plain shirts on hooks and boots on the floor, soft morning light", image = vi.fn(async (_: any) => ({ ok: true, image: "data:image/jpeg;base64,/9j/x", model: "FLUX" })), body = { title: "Richarlison odchodzi z klubu", category: "football", avoid: ["Stara scena"], quality: "best" };
-    const ai = { generate: vi.fn(async (_: any) => ({ ok: true, text: JSON.stringify({ scene, alt: "Pusta szatnia piłkarska" }) })), image }, d: any = await (await post("/admin/ai/cover", ai, body))!.json();
-    expect(d).toMatchObject({ image: "data:image/jpeg;base64,/9j/x", scene, alt: "Pusta szatnia piłkarska", from_text: true }); expect(image.mock.calls[0]![0]).toMatchObject({ width: 1200, height: 640, quality: "best" }); expect(image.mock.calls[0]![0].prompt).toContain("no recognizable people"); expect(ai.generate.mock.calls[0]![0].user).toContain("Stara scena");
-    const bad = { generate: async () => ({ ok: true, text: JSON.stringify({ scene: "Footballer Richarlison waving to the crowd at an airport in the evening", alt: "Richarlison na lotnisku" }) }), image }, e: any = await (await post("/admin/ai/cover", bad, body))!.json(); expect(e.from_text).toBe(false); expect(e.scene + e.alt).not.toContain("Richarlison");
-    expect((await post("/admin/ai/cover", ai, { title: "" }))!.status).toBe(422); expect((await post("/admin/ai/cover", { ...ai, image: async () => ({ ok: false, error: "image_limit" }) }, body))!.status).toBe(429); expect((await post("/admin/ai/cover", { ...ai, image: async () => ({ ok: false, error: "image_failed" }) }, body))!.status).toBe(502);
+    const ai = (subject: any) => ({ generate: vi.fn(async (_: any) => ({ ok: true, text: JSON.stringify({ subject, subject_type: subject ? "person" : null, scene, alt: "Pusta szatnia piłkarska" }) })), image }), run = async (a: any, b: any = body) => { const r = (await post("/admin/ai/cover", a, b))!; return { status: r.status, d: await r.json() as any }; };
+    const v = (value: any) => [{ mainsnak: { datavalue: { value } } }], wiki = vi.fn(async (u: any) => { const q = new URL(String(u)).searchParams; return Response.json(q.get("action") === "wbsearchentities" ? { search: [{ id: "Q1" }] } : q.get("action") === "wbgetentities" ? { entities: { Q1: { labels: { pl: { value: "Richarlison" } }, descriptions: { en: { value: "Brazilian association football player" } }, claims: { P31: v({ id: "Q5" }), P18: v("R.jpg") } } } }
+      : { query: { pages: [{ title: "File:R.jpg", imageinfo: [{ mime: "image/jpeg", width: 2000, height: 1500, url: "https://upload.wikimedia.org/R.jpg", descriptionurl: "https://commons.wikimedia.org/wiki/File:R.jpg", extmetadata: { Artist: { value: "Ola" }, LicenseShortName: { value: "CC BY 2.0" } } }] }] } }); });
+    vi.stubGlobal("fetch", wiki);
+    try {
+      expect((await run(ai("Richarlison"))).d).toMatchObject({ kind: "photos", label: "Richarlison", photos: [{ credit: { author: "Ola", license: "CC BY 2.0" } }] }); expect(image).not.toHaveBeenCalled();
+      expect((await run(ai("Richarlison"), { ...body, mode: "ai" })).d).toMatchObject({ kind: "ai", scene, from_text: true }); expect(image.mock.calls[0]![0]).toMatchObject({ width: 1200, height: 640, quality: "best" });
+      expect((await run(ai(null))).d.kind).toBe("ai"); expect((await run(ai(null), { ...body, mode: "photo" })).status).toBe(422);
+      wiki.mockImplementation(async () => new Response("x", { status: 500 })); expect((await run(ai("Richarlison"))).d.kind).toBe("ai"); expect((await run(ai("Richarlison"), { ...body, mode: "photo" })).status).toBe(502);
+      wiki.mockImplementation(async () => Response.json({ search: [] })); expect((await run(ai("Richarlison"), { ...body, mode: "photo" })).status).toBe(404);
+    } finally { vi.unstubAllGlobals(); }
+    expect((await run(ai(null), { title: "" })).status).toBe(422); expect((await run({ ...ai(null), image: async () => ({ ok: false, error: "image_limit" }) })).status).toBe(429); expect((await run({ ...ai(null), image: async () => ({ ok: false, error: "image_failed" }) })).status).toBe(502);
   });
   it("poprawia zaznaczenie i ostrzega o liczbach spoza tekstu", async () => {
     const ai = { generate: vi.fn(async () => ({ ok: true, text: "„Bramkarz zagra w 3 meczu.”", model: "m" })) };
