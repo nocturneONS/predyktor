@@ -41,6 +41,8 @@ BACKUPS_BACK = (ROOT / "migrations/20261225_billing_backups.rollback.sql").read_
 CONFIRM = (ROOT / "migrations/20261225_billing_confirmations.sql").read_text()
 CONFIRM_BACK = (ROOT / "migrations/20261225_billing_confirmations.rollback.sql").read_text()
 LOGINS = (ROOT / "migrations/20261225_billing_production_logins.sql").read_text()
+PRICES = (ROOT / "migrations/20261226_billing_prices.sql").read_text()
+PRICES_BACK = (ROOT / "migrations/20261226_billing_prices.rollback.sql").read_text()
 BACK = (ROOT / "migrations/20261225_billing_core.rollback.sql").read_text()
 SENDER = "0x" + "9" * 40
 n_tx = 0
@@ -303,6 +305,14 @@ try:
             as_role("predyktor_billing_settler", sql, True); as_role("predyktor_billing_monitor", sql, False); as_role("predyktor_user_api", sql, False); as_role("predyktor_admin_api", sql, False)
         as_role("predyktor_admin_api", "SELECT * FROM billing.confirmations", True); as_role("predyktor_user_api", "SELECT * FROM billing.confirmations", False)
         assert {(m, r) for m, r in c.execute("SELECT m.rolname, g.rolname FROM pg_auth_members x JOIN pg_roles m ON m.oid=x.member JOIN pg_roles g ON g.oid=x.roleid WHERE m.rolname LIKE 'predyktor_billing_%%_prod' AND x.inherit_option")} == {(f"predyktor_billing_{x}_login_prod", f"predyktor_billing_{x}") for x in ("monitor", "settler")}
+
+        # zmiana cen: stare zamówienie zachowuje kwotę i nie jest podsuwane przy nowym zakupie
+        w = user(); old = order(w); c.execute(PRICES); c.execute(PRICES)
+        assert c.execute("SELECT code, price_cents FROM billing.plans ORDER BY price_cents").fetchall() == [("month", 2000), ("year", 10000), ("lifetime", 25000)]
+        new = order(w); units = lambda o: one("SELECT amount_units, min_units FROM billing.orders WHERE id=%s", (o,))
+        assert new != old and units(old)[0] == 19_990_000 and units(new) == (20_000_000, 19_800_000)
+        pay(old, 19_990_000); assert days(w) == ("premium", 30), days(w)
+        c.execute(PRICES_BACK); assert one("SELECT sum(price_cents) FROM billing.plans")[0] == 1999 + 11999 + 19900; c.execute(PRICES)
 
         # kopia księgi: obejmuje każdą tabelę i odtwarza się co do wiersza w pustej bazie
         assert {r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname='billing'")} == set(ORDER) | {"backups"}
