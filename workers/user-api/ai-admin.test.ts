@@ -41,6 +41,13 @@ describe("POST /admin/ai/tip-analysis", () => {
 
 describe("asystent redaktora (25.12.2026)", () => {
   const post = (path: string, ai: any, body: any) => handleAiAdmin(new Request("https://x" + path, { method: "POST" }), new URL("https://x" + path), sql, deps(ai, body) as any);
+  it("zdjęcie główne: scena z tekstu, zapas po złej scenie, kolejna próba omija poprzednie", async () => {
+    const scene = "Empty dressing room with plain shirts on hooks and boots on the floor, soft morning light", image = vi.fn(async (_: any) => ({ ok: true, image: "data:image/jpeg;base64,/9j/x", model: "FLUX" })), body = { title: "Richarlison odchodzi z klubu", category: "football", avoid: ["Stara scena"], quality: "best" };
+    const ai = { generate: vi.fn(async (_: any) => ({ ok: true, text: JSON.stringify({ scene, alt: "Pusta szatnia piłkarska" }) })), image }, d: any = await (await post("/admin/ai/cover", ai, body))!.json();
+    expect(d).toMatchObject({ image: "data:image/jpeg;base64,/9j/x", scene, alt: "Pusta szatnia piłkarska", from_text: true }); expect(image.mock.calls[0]![0]).toMatchObject({ width: 1200, height: 640, quality: "best" }); expect(image.mock.calls[0]![0].prompt).toContain("no recognizable people"); expect(ai.generate.mock.calls[0]![0].user).toContain("Stara scena");
+    const bad = { generate: async () => ({ ok: true, text: JSON.stringify({ scene: "Footballer Richarlison waving to the crowd at an airport in the evening", alt: "Richarlison na lotnisku" }) }), image }, e: any = await (await post("/admin/ai/cover", bad, body))!.json(); expect(e.from_text).toBe(false); expect(e.scene + e.alt).not.toContain("Richarlison");
+    expect((await post("/admin/ai/cover", ai, { title: "" }))!.status).toBe(422); expect((await post("/admin/ai/cover", { ...ai, image: async () => ({ ok: false, error: "image_limit" }) }, body))!.status).toBe(429); expect((await post("/admin/ai/cover", { ...ai, image: async () => ({ ok: false, error: "image_failed" }) }, body))!.status).toBe(502);
+  });
   it("poprawia zaznaczenie i ostrzega o liczbach spoza tekstu", async () => {
     const ai = { generate: vi.fn(async () => ({ ok: true, text: "„Bramkarz zagra w 3 meczu.”", model: "m" })) };
     const d: any = await (await post("/admin/ai/edit", ai, { action: "shorten", text: "Bramkarz zagra w najbliższym meczu.", title: "Powrót", body: "Bramkarz wraca." }))!.json();
