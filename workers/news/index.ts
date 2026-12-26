@@ -250,8 +250,8 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
   /** Adresy wszystkich opublikowanych wpisów do mapy strony. */
   async slugs() {
     await this.posts();
-    const [found, langs] = await Promise.all([this.env.DB.prepare(`SELECT id, slug, COALESCE(publish_at, published_at) AS at, updated_at FROM news_posts WHERE ${VISIBLE} OR (status = 'archived' AND published_at <= ?) ORDER BY at DESC LIMIT 20000`).bind(Date.now(), Date.now()).all<Row>(), this.languages()]);
-    return { ok: true, posts: (found.results ?? []).map((r) => ({ slug: r.slug, published_at: new Date(r.at).toISOString(), updated_at: new Date(Math.max(Number(r.at), Number(r.updated_at))).toISOString(), langs: ["pl", ...(langs.get(String(r.id)) ?? [])] })) };
+    const [found, langs] = await Promise.all([this.env.DB.prepare(`SELECT id, slug, category, topic, COALESCE(publish_at, published_at) AS at, updated_at FROM news_posts WHERE ${VISIBLE} OR (status = 'archived' AND published_at <= ?) ORDER BY at DESC LIMIT 20000`).bind(Date.now(), Date.now()).all<Row>(), this.languages()]);
+    return { ok: true, posts: (found.results ?? []).map((r) => ({ slug: r.slug, category: r.category ?? null, topic: r.topic, published_at: new Date(r.at).toISOString(), updated_at: new Date(Math.max(Number(r.at), Number(r.updated_at))).toISOString(), langs: ["pl", ...(langs.get(String(r.id)) ?? [])] })) };
   }
 
   /** Pobiera kanały i dodaje nowe wpisy do kolejki. Wywoływane przez bota po każdej partii kursów i przez admina. */
