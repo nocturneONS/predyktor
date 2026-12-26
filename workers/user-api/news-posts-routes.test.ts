@@ -68,10 +68,10 @@ describe("wpisy blogowe — trasy (22.12.2026)", () => {
     const png = await callN("POST", `/admin/news/posts/${postId}/cover`, new Uint8Array([137, 80, 78, 71, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "image/webp");
     expect(png.status).toBe(400);
   });
-  it("publikacja teraz wysyła alert z linkiem do wpisu", async () => {
+  it("publikacja nie wysyła alertu na Telegram (usunięte 26.12.2026)", async () => {
     const r = await callN("POST", `/admin/news/posts/${postId}/publish`, "{}");
     expect(r.status).toBe(200);
-    expect((alerts.notifyNews.mock.calls[0] as any)[0]).toMatchObject({ url: "https://owltips.app/news/berrettini-nie-zagra", summary: "Lead wpisu" });
+    expect(alerts.notifyNews).not.toHaveBeenCalled(); expect(await r.json()).not.toHaveProperty("alert");
   });
   it("publiczny wpis po adresie, bez logowania", async () => {
     const pub = (slug: string) => userApi.fetch(new Request("https://api.example/news/post?slug=" + slug, { headers: { Origin: origin } }), envN());

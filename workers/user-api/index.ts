@@ -57,7 +57,6 @@ interface Env extends GateEnv, WaitlistEnv {
   NEWS?: NewsBinding;
   SITE_STATS?: D1Database;
   AI_WRITER?: AiBinding & TranslateBinding;
-  ALERTS_BETA_USER_IDS?: string;
   CHAT_ADMIN?: ChatAdminBinding;
   GRAFANA_URL?: string;
   // Klucz tylko do odczytu, dodaje właściciel w Cloudflare.
@@ -84,7 +83,6 @@ interface AlertsBinding {
   updatePrefs(authUserId: string, prefs: unknown, plan: string, isOwner: boolean, active?: boolean): Promise<Record<string, unknown>>;
   unlink(authUserId: string): Promise<{ ok: boolean }>;
   sendTest(authUserId: string): Promise<{ ok: boolean; error?: string }>;
-  notifyNews(item: Record<string, unknown>): Promise<Record<string, unknown>>;
   forgetUser?(authUserId: string): Promise<{ ok: boolean }>;
   valueTrackRows?(sinceMs: number, limit: number): Promise<{ ok: boolean; rows: TrackRow[] }>;
 }
@@ -363,6 +361,26 @@ function jwtExp(token: string): number | null {
 async function tokenKey(token: string) {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
   return Array.from(d.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// RPC dla bota Telegram: które z podanych kont mają teraz Premium (plan z datą końca, admin, Moderator, Redaktor). Zawieszone konta odpadają.
+export class AccessRpc extends WorkerEntrypoint<Env> {
+  async premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[] }> {
+    const list = [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string" && UUID_PATTERN.test(id)))];
+    if (!list.length) return { ok: true, ids: [] };
+    try {
+      const sql = neon(this.env.NEON_DATABASE_URL!);
+      const rows = await sql`
+        SELECT p.auth_user_id::text AS id, p.role, e.plan, e.valid_until, (m.auth_user_id IS NOT NULL OR ed.auth_user_id IS NOT NULL) AS staff
+        FROM app_private.user_profiles p
+        LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
+        LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
+        LEFT JOIN app_private.editors ed ON ed.auth_user_id = p.auth_user_id
+        WHERE p.auth_user_id = ANY(${list}::uuid[]) AND p.status = 'active'`;
+      return { ok: true, ids: rows.filter((r) => resolveTipEntitlements({ role: r.role, plan: r.plan ?? null, staff: Boolean(r.staff),
+        validUntil: r.valid_until ? new Date(r.valid_until as string).toISOString() : null }).isPremium).map((r) => String(r.id)) };
+    } catch (error) { console.error("PREDYKTOR premium users failed", error); return { ok: false, ids: [] }; }
+  }
 }
 
 export class ChatAuthRpc extends WorkerEntrypoint<Env> {
@@ -854,17 +872,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return response;
       }
 
-      // Alerty Telegram (@owltipsbot). Do startu płatnych planów: tylko administrator
-      // (właściciel) i konta z ALERTS_BETA_USER_IDS. Plan i rola idą do bota z serwera.
+      // Alerty Telegram (@owltipsbot): tylko Premium (właściciel, 26.12.2026). Plan i rola idą do bota z serwera.
+      // Odłączyć Telegram można zawsze, także po wygaśnięciu Premium.
       if (url.pathname.startsWith("/alerts/telegram")) {
         if (!env.ALERTS) return errorResponse(request, env, 503, "alerts_not_configured", "Telegram alerts are unavailable");
-        const beta = String(env.ALERTS_BETA_USER_IDS ?? "").split(",").map((v) => v.trim()).filter(Boolean);
         const isOwner = profile.role === "admin";
-        const plan = (await entitlementOf(sql, user.id, profile.role)).plan;
-        // 21.12.2026: alerty Telegram są funkcją VIP (admin zawsze; lista beta zostaje).
-        if (!isOwner && plan !== "premium" && !beta.includes(user.id)) {
-          return errorResponse(request, env, 403, "alerts_vip_only", "Telegram alerts are available in the VIP plan");
-        }
+        const { plan, isPremium } = await entitlementOf(sql, user.id, profile.role);
+        const unlinking = url.pathname === "/alerts/telegram" && request.method === "DELETE";
+        if (!isPremium && !unlinking) return errorResponse(request, env, 403, "alerts_vip_only", "Telegram alerts are available in the Premium plan");
         let body: unknown;
         if (url.pathname === "/alerts/telegram" && request.method === "GET") body = await env.ALERTS.getStatus(user.id);
         else if (url.pathname === "/alerts/telegram/link" && request.method === "POST") {
@@ -1621,12 +1636,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           const b = (await readJson(request)) ?? {};
           const r = await env.NEWS.publishPost(id, typeof b.publish_at === "string" && b.publish_at ? b.publish_at : null);
           if (!r.ok) return fail(r);
-          let alert: unknown = null;
-          if (r.published_now && env.ALERTS) {
-            alert = await env.ALERTS.notifyNews({ id: "post-" + r.post.id, type_label: "News", summary: r.post.lead, source: "Owltips",
-              url: "https://owltips.app/news/" + r.post.slug, match_label: r.post.match_label ?? null, event_start: null } as any).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) }));
-          }
-          return json(request, env, { ...r, alert });
+          return json(request, env, r);
         }
         if (id && action === "translation" && (request.method === "GET" || request.method === "PUT")) {
           const cur = await env.NEWS.getPost(id); if (!cur.ok) return fail(cur);
@@ -1652,11 +1662,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           const id = url.pathname.split("/")[3];
           const result = await env.NEWS.review(id, input, user.id);
           if (!result.ok) return errorResponse(request, env, result.error === "not_found" ? 404 : 400, result.error ?? "news_review_failed", "News review failed");
-          let alert: unknown = null;
-          if (result.published && result.item && env.ALERTS) {
-            alert = await env.ALERTS.notifyNews(result.item).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) }));
-          }
-          return json(request, env, { ...result, alert });
+          return json(request, env, result);
         }
         return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
       }
