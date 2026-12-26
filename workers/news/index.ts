@@ -74,10 +74,12 @@ const POSTS_DDL = [
   // Odczyty wpisów (25.12.2026): sama liczba na dzień, bez danych o czytelniku.
   "CREATE TABLE IF NOT EXISTS news_reads (post_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (post_id, day))",
 ];
-// Wiadomości (26.12.2026): trzy działy po 4 najnowsze, najczęściej czytane z ostatnich 7 dni i reszta po kawałku.
+// Lista newsów (26.12.2026, 22:14): na pierwszej stronie duży news, dwa mniejsze i 12 jednakowych, na następnych po 12.
+export const FIRST_PAGE = 15, NEXT_PAGE = 12;
+// Wiadomości (26.12.2026): działy po 4 najnowsze, najczęściej czytane z ostatnich 7 dni i reszta po kawałku.
 export const TOPIC_SIZE = 4, TRENDING = 5, TRENDING_DAYS = 7, SHOWN = TOPICS.length * TOPIC_SIZE + TRENDING;
 export type Topics = Record<Topic, Row[]>;
-const noTopics = (): Topics => ({ general: [], injury: [], transfer: [] });
+const noTopics = (): Topics => ({ general: [], transfer: [], interview: [], injury: [] });
 const readMinutes = (body: unknown) => Math.max(1, Math.round(String(body ?? "").split(/\s+/).filter(Boolean).length / 200));
 const itemTime = (i: Row) => Date.parse(i.reviewed_at || i.published_at || 0) || 0;
 const newestFirst = (a: Row, b: Row) => itemTime(b) - itemTime(a) || (String(a.id) < String(b.id) ? 1 : -1);
@@ -225,6 +227,12 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
   }
 
   async publicPosts(limit = 30, eventId: string | null = null) { return (await this.visibleRows(Math.min(100, Math.max(1, Number(limit) || 30)), eventId)).map((r) => postView(r, false)); }
+  private async countVisible(only: { category?: string | null; topic?: string | null }): Promise<number> {
+    await this.posts(); const where = [VISIBLE], args: unknown[] = [Date.now()];
+    if (only.category) { where.push("category = ?"); args.push(only.category); }
+    if (only.topic) { where.push("topic = ?"); args.push(only.topic); }
+    return Number((await this.env.DB.prepare(`SELECT COUNT(*) AS n FROM news_posts WHERE ${where.join(" AND ")}`).bind(...args).first<Row>())?.n ?? 0);
+  }
   private async visibleRows(lim: number, eventId: string | null, before: { t: number; id: string } | null = null, only: { category?: string | null; topic?: string | null; not?: string } = {}, offset = 0): Promise<Row[]> {
     await this.posts();
     const at = "COALESCE(publish_at, published_at)", where = [VISIBLE], args: unknown[] = [Date.now()];
@@ -338,11 +346,12 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     return { ok: true, ...newsFeed(items, (popular.results ?? []).map(postItem), limit, null, [], topics) };
   }
 
-  /** Strona kategorii, działu albo wszystkich newsów (adresy dla wyszukiwarek): `page` od 1, `more` mówi, czy jest następna. */
-  async listPage(category: string | null, topic: string | null, page: number, size = 24) {
+  /** Strona kategorii, działu albo wszystkich newsów (adresy dla wyszukiwarek): `page` od 1, `pages` to liczba stron. */
+  async listPage(category: string | null, topic: string | null, page: number) {
     const cat = CATEGORIES.includes(category as any) ? category : null, top = isTopic(topic) ? topic : null, n = Math.min(500, Math.max(1, Math.trunc(page) || 1));
-    const rows = await this.visibleRows(size + 1, null, null, { category: cat, topic: top }, (n - 1) * size);
-    return { ok: true, items: rows.slice(0, size).map(postItem), page: n, more: rows.length > size };
+    const only = { category: cat, topic: top }, [rows, total] = await Promise.all([n === 1 ? this.visibleRows(FIRST_PAGE, null, null, only) : this.visibleRows(NEXT_PAGE, null, null, only, FIRST_PAGE + (n - 2) * NEXT_PAGE), this.countVisible(only)]);
+    const pages = 1 + Math.ceil(Math.max(0, total - FIRST_PAGE) / NEXT_PAGE);
+    return { ok: true, items: rows.map(postItem), page: n, pages, more: n < pages };
   }
 
   /** Pod artykułem: „Najnowsze” (5) i „Zobacz też” (4): najpierw wspólne tagi, potem ta sama kategoria. Bez powtórek. */

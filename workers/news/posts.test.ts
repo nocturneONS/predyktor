@@ -23,7 +23,7 @@ describe("wpisy blogowe", () => {
     expect(r.post.event_id).toBeNull();
   });
   it("publikacja wymaga leadu, treści, opisu, zdjęcia z alt i źródła", () => {
-    expect(checkPublishable({})).toEqual(["lead", "treść (min. 200 znaków)", "opis meta (min. 50 znaków)", "zdjęcie wyróżniające", "źródło", "kategoria"]);
+    expect(checkPublishable({})).toEqual(["lead", "treść (min. 200 znaków)", "opis meta (min. 50 znaków)", "zdjęcie wyróżniające", "źródło", "dyscyplina"]);
     expect(checkPublishable({ lead: "x".repeat(30), body_md: "y ".repeat(150), meta_description: "z".repeat(60), cover_key: "news/covers/a-b-1734800000000.webp", cover_alt: null, source_items: "[{}]", category: "tennis" })).toEqual(["tekst alternatywny zdjęcia"]);
   });
   it("harmonogram: przyszła data = zaplanowany", () => {
