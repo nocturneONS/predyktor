@@ -105,6 +105,19 @@ describe("social: trasy", () => {
     expect(d.items[0].posts.x.text).toBe("🎾 USA to host the BJK Cup\n\nThe Finals move from 2027.\n\nhttps://owltips.app/en/news/usa-gospodarzem");
     expect(buildNews(post, now)!.facts).toContain("A deal and  text.");
   });
+  it("Facebook: post po kliknięciu, tylko raz; błąd i przerwane połączenie nie oznaczają publikacji (26.12.2026)", async () => {
+    store.clear(); const key = buildTip(tip, now)!.key, body = { key, platform: "facebook", text: "My post 18+" }, on = { facebookToken: "tok" }, api = vi.fn(); vi.stubGlobal("fetch", api);
+    const code = async (r: Response) => [r.status, ((await r.json()) as any).code];
+    expect(await code(await run("POST", "/admin/social/publish", body))).toEqual([503, "facebook_not_configured"]); expect(await code(await run("POST", "/admin/social/publish", { ...body, platform: "x" }, on))).toEqual([400, "invalid_input"]);
+    expect(await code(await run("POST", "/admin/social/publish", { ...body, key: "nope" }, on))).toEqual([404, "item_not_found"]); expect(api).not.toHaveBeenCalled();
+    api.mockResolvedValueOnce(Response.json({ error: { code: 190 } }, { status: 400 })); expect(await code(await run("POST", "/admin/social/publish", body, on))).toEqual([502, "facebook_token_expired"]);
+    api.mockRejectedValueOnce(new Error("timeout")); expect(await code(await run("POST", "/admin/social/publish", body, on))).toEqual([504, "facebook_unknown"]);
+    let d: any = await (await run("GET", "/admin/social", undefined, on)).json(); expect(d.facebook).toBe(true); expect(d.items[0].posts.facebook.status).toBe("pending");
+    api.mockResolvedValueOnce(Response.json({ id: "1_2" })); expect(await (await run("POST", "/admin/social/publish", body, on)).json()).toMatchObject({ ok: true, url: "https://www.facebook.com/1_2" });
+    const [url, init] = api.mock.calls.at(-1)!; expect(url).toBe("https://graph.facebook.com/v27.0/me/feed"); expect(url).not.toContain("tok"); expect(init.headers.authorization).toBe("Bearer tok"); expect(JSON.parse(init.body)).toEqual({ message: "My post 18+" });
+    const n = api.mock.calls.length; expect(await code(await run("POST", "/admin/social/publish", body, on))).toEqual([409, "already_posted"]); expect(api.mock.calls.length).toBe(n);
+    d = await (await run("GET", "/admin/social")).json(); expect(d.facebook).toBe(false); expect(d.items[0].posts.facebook).toMatchObject({ status: "posted", text: "My post 18+" }); vi.unstubAllGlobals();
+  });
   it("scenariusz AI: układ, liczby i zakazane słowa", () => {
     const ok = "0–3 s: The price is moving.\n3–18 s: From 2.10 to 1.80, a 14% drop.\n18–25 s: What is behind it?\n\nCaption: Boston odds are sliding.", src = "2.10 to 1.80, 14%";
     expect(checkScript(ok, src, "tiktok")).toBe(ok); expect(checkScript(ok, src, "youtube")).toBeNull();
