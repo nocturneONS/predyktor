@@ -50,7 +50,7 @@ def follow(query: dict, title: str) -> str:
 
 def logo_file(text: str, esport: bool) -> str | None:
     """Nazwa pliku z infoboksu. W esporcie artykuł musi być o drużynie esportowej (część nazw drużyn to zwykłe słowa)."""
-    if esport and not re.search(r"\{\{\s*infobox\s+(e-?sports?|sports)\s+(team|organi[sz]ation)\b", text, re.I): return None
+    if esport and not re.search(r"\{\{\s*infobox\s+((e-?sports?|sports)\s+(team|organi[sz]ation)|company)\b", text, re.I): return None
     if esport and not re.search(r"e-?sports?\b", text, re.I): return None
     for field in ("logo", "logo_image", "team_logo", "image"):
         for m in re.finditer(r"^[ \t]*\|[ \t]*" + field + r"[ \t]*=[ \t]*(.+)$", text, re.I | re.M):
@@ -83,15 +83,11 @@ def images(files: list[str]) -> dict[str, dict]:
 
 def probe(teams):
     import time
-    W = "https://www.wikidata.org/w/api.php"
-    for n, src in teams.items():
+    for q in ("BetBoom", "BB Team esports", "The MongolZ", "FUT Esports", "PARIVISION", "Legacy esports Brazil", "BIG esports logo", "B8 esports", "M80 esports", "SINNERS Esports", "9z Team", "TyLoo", "SAW esports", "Betclic Apogee", "BESTIA esports", "Lynn Vision", "Wildcard Gaming logo", "Nemiga Gaming", "1win Team", "Fluxo esports", "Metizport", "Nexus Gaming", "BC.Game", "Eyeballers", "WhiteBIT", "Acend", "Alter Ego esports", "Monte esports", "Movistar KOI"):
         try:
-            f = get(W, params={"action": "wbsearchentities", "format": "json", "search": n, "language": "en", "uselang": "en", "type": "item", "limit": "10"}).json().get("search", [])
-            c = [x for x in f if re.search(r"e-?sport|gaming|counter", x.get("description", ""), re.I)]
-            if c:
-                e = get(W, params={"action": "wbgetentities", "format": "json", "ids": "|".join(x["id"] for x in c), "props": "claims|sitelinks", "sitefilter": "enwiki"}).json()["entities"]
-                for x in c: print("P", n, "|", x["label"], "|", x.get("description"), "|", [q["mainsnak"].get("datavalue", {}).get("value") for q in e[x["id"]].get("claims", {}).get("P154", [])], e[x["id"]].get("sitelinks", {}).get("enwiki", {}).get("title"))
-        except Exception as x: print("P", n, "błąd", type(x).__name__)
+            d = get("https://commons.wikimedia.org/w/api.php", params={"action": "query", "format": "json", "formatversion": "2", "list": "search", "srnamespace": "6", "srsearch": q, "srlimit": "8"}).json()
+            print("C", q, "|", [x["title"][5:] for x in d["query"]["search"]])
+        except Exception as x: print("C", q, "błąd", type(x).__name__)
         time.sleep(.3)
 
 
