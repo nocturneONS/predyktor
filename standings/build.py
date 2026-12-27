@@ -2,8 +2,8 @@
 
 Źródła, które wolno pokazać publicznie:
 - ATP i WTA: oficjalne zestawienia PDF (scripts/sync_rankings.py -> data/rankings),
-- piłka: wyniki z archiwum (football-data.co.uk, także Ekstraklasa); kary punktowe z tabel Wikipedii (CC BY-SA 4.0),
-- NBA: Kaggle (CC0), NHL: MoneyPuck (zgoda) + zwycięzcy karnych z minmaxxxer (CC BY 4.0),
+- piłka: wyniki z archiwum (football-data.co.uk, także Ekstraklasa); kary punktowe i najnowsze wyniki z Wikipedii (CC BY-SA 4.0),
+- NBA: Kaggle (CC0), NHL: MoneyPuck (zgoda, także zwycięzcy karnych) + zwycięzcy karnych z minmaxxxer (CC BY 4.0),
 - CS2: Valve Regional Standings z GitHuba Valve (raz w miesiącu).
 Wyników z API-Sports i PandaScore tu nie używamy: są tylko do użytku wewnętrznego.
 Błąd jednego rankingu nie zatrzymuje reszty; na stronie zostaje wtedy poprzedni plik.
@@ -22,7 +22,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from standings.colors import COLORS
+from football.names import index, match
 from standings import form
+from standings.clubs import ARTICLES
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCH = ROOT / "archiwum"
@@ -182,7 +184,54 @@ def deductions(text: str) -> dict[str, int]:
     return {names.get(c, c): int(v.replace("−", "-")) for c, v in re.findall(r"\|\s*(?:adjust_points|startpoints)_(\w+)\s*=\s*([-−+]?\d+)", text) if int(v.replace("−", "-"))}
 
 
-def wiki(title: str) -> tuple[date | None, list[dict], dict[str, int], bool]:
+def results(text: str) -> tuple[dict[str, tuple[str, str]], dict[tuple[str, str, int], tuple[int, int]]]:
+    """Wyniki sezonu z Wikipedii (Module:Sports results albo tabela liczona z meczów): skrót -> (artykuł, nazwa) i (gospodarz, gość, który raz) -> gole."""
+    names, games = {}, {}; text = re.sub(r"<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>", "", text, flags=re.S)
+    text = re.sub(r"\[\[[^\[\]|]*\|('*\d{1,2}\s*[–−-]\s*\d{1,2}'*)\]\]", r"\1", text)  # derby: wynik jest linkiem do artykułu
+    for m in re.finditer(r"\{\{\s*#invoke:\s*[Ss]ports (?:results|table)\s*\|", text):
+        end = re.search(r"\n\s*\}\}", text[m.start():]); block = text[m.start():m.start() + end.start()] if end else text[m.start():]
+        for c, a, n in re.findall(r"\|\s*name_(\w+)\s*=\s*(?:\[\[([^\]|]*)(?:\|([^\]]*))?\]\])", block): names.setdefault(c, (a.split("#")[0].strip(), (n or a).strip()))
+        for leg, h, a, v in re.findall(r"\|\s*match(\d?)_([^\W_]+)_([^\W_]+)\s*=\s*([^|\n]*)", block):
+            s = re.fullmatch(r"(?:\[\S+\s+)?(\d{1,2})\s*[–−-]\s*(\d{1,2})\]?", v.strip(" '"))
+            if s: games[h, a, int(leg or 1)] = (int(s[1]), int(s[2]))
+    return names, games
+
+
+def fresh_games(code: str, text: str, games: list[tuple], coming: dict | None, today: date) -> tuple[list[tuple], bool]:
+    """Mecze, których football-data.co.uk jeszcze nie ma (odświeża się dwa razy w tygodniu), i informacja, czy tabela jest na pewno aktualna na dziś.
+    Wyników z Wikipedii nie bierzemy, gdy nie zgadzają się z archiwum albo jakiejś drużyny nie rozpoznajemy."""
+    names, scores = results(text); teams = {t for g in games for t in g[1:3]}
+    if not scores: print(f"{code}: brak wyników w Wikipedii"); return [], False
+    ix = index(code, teams); title = lambda v: re.sub(r"[\W_]+", "", v).lower()
+    by_article = {title(a): t for t, v in ARTICLES.get(code, {}).items() if t in teams for a in v.split("|")} | {title(CLUBS.get(t, t)): t for t in teams}
+    who = {c: by_article.get(title(a)) or by_article.get(title(n)) or match(ix, n) or match(ix, a) for c, (a, n) in names.items()}
+    known, seen = {}, defaultdict(int)
+    for g in sorted(games, key=lambda g: g[0]): seen[g[1:3]] += 1; known[(*g[1:3], seen[g[1:3]])] = tuple(g[3:5])
+    pairs = {(who.get(h), who.get(a), leg): s for (h, a, leg), s in scores.items()}
+    if len({t for t in who.values() if t}) < len(teams) or len(pairs) != len(scores) or any(None in p for p in pairs):
+        print(f"{code}: Wikipedia pominięta, nierozpoznane: {sorted(n for c, (_, n) in names.items() if not who[c])}"); return [], False
+    both = [p for p in pairs if p in known]; same = sum(pairs[p] == known[p] for p in both); new = [p for p in pairs if p not in known]
+    if len(both) < .8 * len(known) or same < .97 * len(both) or max((sum(t in p for p in new) for t in teams), default=0) > 6:
+        print(f"{code}: Wikipedia pominięta, zgodne {same}/{len(both)} z {len(known)}, nowe {len(new)}"); return [], False
+    last = max(g[0] for g in games); day = lambda p: (coming or {}).get(p[:2]); out = [(day(p) if day(p) and last <= day(p) <= today else last + timedelta(days=1), *p[:2], *pairs[p], bool(day(p) and last <= day(p) <= today)) for p in new]
+    # Aktualna na dziś: znamy terminarz i każdy mecz sprzed dzisiejszego dnia ma wynik.
+    done = {p[:2] for p in [*known, *pairs]}; missing = sorted(p for p, d in (coming or {}).items() if last < d < today and p[0] in teams and p[1] in teams and p not in done)
+    print(f"{code}: Wikipedia zgodna {same}/{len(both)} z {len(known)}, nowe mecze: {len(new)}, brakuje: {missing or 'nic'}")
+    return out, coming is not None and not missing
+
+
+def fixtures() -> dict | None:
+    """Terminarz z football-data.co.uk (także Ekstraklasa): Wikipedia podaje wynik bez daty. None: niedostępny."""
+    out = {}
+    try:
+        for f, h, a in (("fixtures.csv", "HomeTeam", "AwayTeam"), ("new_league_fixtures.csv", "Home", "Away")):
+            for r in csv.DictReader(io.StringIO(get(f"https://www.football-data.co.uk/{f}").content.decode("utf-8-sig", "replace"))):
+                if (r.get(h) or "").strip(): out[r[h].strip(), r[a].strip()] = datetime.strptime(r["Date"].strip(), "%d/%m/%Y").date()
+    except Exception as e: print(f"::warning::terminarz niedostępny ({type(e).__name__})"); return None
+    print(f"terminarz: {len(out)} meczów, {min(out.values(), default=None)} do {max(out.values(), default=None)}"); return out
+
+
+def wiki(title: str) -> tuple[date | None, list[dict], dict[str, int], bool, str]:
     """Data, wiersze (puste, gdy Wikipedia liczy tabelę sama z wyników), kary i informacja, czy definicja tabeli w ogóle się znalazła."""
     raw = lambda t: get("https://en.wikipedia.org/w/index.php", params={"title": t, "action": "raw"}).text
     text = raw(title); texts = [text]
@@ -191,8 +240,8 @@ def wiki(title: str) -> tuple[date | None, list[dict], dict[str, int], bool]:
         k = re.search(r"\{\{\s*#invoke:\s*[Ss]ports table\s*\|\s*main", t)
         if k:
             end = re.search(r"\n\}\}", t[k.start():]); block = t[k.start():k.start() + end.end()] if end else t[k.start():]
-            return *parse_wiki(t), deductions(block), True
-    return None, [], {}, False
+            return *parse_wiki(t), deductions(block), True, "\n".join(texts)
+    return None, [], {}, False, "\n".join(texts)
 
 
 def same_club(a: str, b: str) -> bool:
@@ -201,20 +250,26 @@ def same_club(a: str, b: str) -> bool:
     x, y = set(n(a)), set(n(b)); return x == y or (min(len(x), len(y)) > 0 and (x <= y or y <= x))
 
 
-def football(key: str, today: date) -> dict:
+def football(key: str, today: date, coming: dict | None = None) -> dict:
     code, folder, name, flag, article, order = FOOTBALL[key]
     y = season_start(today); season = f"{y}/{str(y + 1)[2:]}"; article = article.format(y=f"{y}–{str(y + 1)[2:]}")
     base = dict(id=key, sport="football", kind="football", name=name, flag=flag, season=season)
     try:
-        day, ref, penalties, found = wiki(article)
+        day, ref, penalties, found, page = wiki(article)
         if not found: print(f"::warning::{key}: nie znaleziono tabeli w Wikipedii, kary punktowe niesprawdzone")
     except Exception as e:  # kontrola i kary punktowe są dodatkiem; tylko Ekstraklasa bez nich nie powstanie
-        day, ref, penalties = None, [], {}; print(f"::warning::{key}: Wikipedia niedostępna, kary punktowe niesprawdzone ({str(e)[:120]})")
+        day, ref, penalties, page = None, [], {}, ""; print(f"::warning::{key}: Wikipedia niedostępna, kary punktowe niesprawdzone ({str(e)[:120]})")
     games, path = [], ARCH / "Football" / folder
     if code == "POL": found = [(r["Date"], r["Home"], r["Away"], r["HG"], r["AG"]) for r in rows_of(path) if r["Season"] == f"{y}/{y + 1}"]
     else: found = [(r["Date"], r["HomeTeam"], r["AwayTeam"], r["FTHG"], r["FTAG"]) for r in rows_of(path / f"{y}_{y + 1}.csv")]
     for d, h, a, x, z in found:
         if (x or "").strip() and (h or "").strip(): games.append((datetime.strptime(d.strip(), "%d/%m/%Y").date(), h.strip(), a.strip(), int(x), int(z)))
+    fresh, current = fresh_games(code, page, games, coming, today); last = max(g[0] for g in games)
+    if fresh:
+        games += [g[:5] for g in fresh]
+        last = max(last, *(g[0] for g in fresh)) if all(g[5] for g in fresh) else None
+    # Dwa nowe mecze jednej drużyny bez dat: kolejności nie zgadujemy, więc forma zostaje bez nich.
+    undated = {(g[1], g[2]) for g in fresh if not g[5] and max(sum(t in x[1:3] for x in fresh) for t in g[1:3]) > 1}
     rows = table(games, order)
     line = lambda r: (r["w"], r["d"], r["l"], r["gf"], r["ga"]); adjust = {}
     for club, pts in penalties.items():
@@ -228,8 +283,9 @@ def football(key: str, today: date) -> dict:
     print(f"{key}: {len(games)} meczów do {max(g[0] for g in games)}{agree}, kary: {adjust or 'brak'}")
     club = lambda n: CLUBS.get(n, n)
     for r in rows: r["id"], r["team"] = r["team"], club(r["team"])  # id: nazwa ze źródła, po niej analiza typu znajduje drużynę
-    form.attach(rows, form.team_games([(d, club(h), club(a), x, z, "") for d, h, a, x, z in sorted(games, key=lambda g: g[0])]))
-    return base | dict(as_of=max(g[0] for g in games).isoformat(), source="football-data.co.uk", source_url="https://www.football-data.co.uk/", tables=[dict(title=None, rows=rows)])
+    form.attach(rows, form.team_games([(d, club(h), club(a), x, z, "") for d, h, a, x, z in sorted(games, key=lambda g: g[0]) if (h, a) not in undated]))
+    # Zgodność z Wikipedią dziś znaczy, że tabela jest aktualna na dziś, także gdy liga ma przerwę. last: dzień ostatniego meczu, jeśli jest pewny.
+    return base | dict(as_of=(today if current or last is None else last).isoformat(), last=last.isoformat() if last else None, source="football-data.co.uk" + (", Wikipedia (CC BY-SA 4.0)" if fresh else ""), source_url="https://www.football-data.co.uk/", tables=[dict(title=None, rows=rows)])
 
 
 # ---------- NBA i NHL ----------
@@ -313,12 +369,23 @@ def nhl_rows(raw: list[dict], shootout: dict, full=True) -> list[dict]:
     return out
 
 
+def more_shootouts(path: Path, known: dict) -> dict:
+    """Dokłada zwycięzców karnych z MoneyPuck, jeśli zgadzają się z tymi, których już znamy."""
+    if not path.exists(): return known
+    new = {(r["gameDate"], frozenset((r["home"], r["away"]))): r["winner"] for r in rows_of(path)}
+    both = [k for k in new if k in known]; bad = [k for k in both if new[k] != known[k]]
+    print(f"nhl: zwycięzcy karnych z MoneyPuck {len(new)}, zgodni {len(both) - len(bad)}/{len(both)}")
+    if len(bad) > max(1, len(both) // 20): print("::warning::nhl: zwycięzcy karnych z MoneyPuck niezgodni, pominięci"); return known
+    return new | known
+
+
 def nhl(today: date) -> dict:
     y = season_start(today); known = NHL["E"] | NHL["W"]; code = {v: k for k, v in known.items()} | {"Montréal Canadiens": "MTL", "St.Louis Blues": "STL", "Utah Hockey Club": "UTA"}
     shootout = {}
     for r in rows_of(ARCH / f"NHL/mecze/nhl_{y}_{str(y + 1)[2:]}_odds.csv.gz"):
         if r["season_type"] == "regular" and r["home_score"] and r["home_team"] in code and r["away_team"] in code:
             shootout[r["date_et"].replace("-", ""), frozenset((code[r["home_team"]], code[r["away_team"]]))] = code[r["home_team"]] if float(r["home_score"]) > float(r["away_score"]) else code[r["away_team"]]
+    shootout = more_shootouts(ARCH / f"NHL/mecze/{y}-{str(y + 1)[2:]}-shootouts.csv.gz", shootout)
     raw = sorted((r for r in rows_of(ARCH / f"NHL/mecze/{y}-{str(y + 1)[2:]}-team-games.csv.gz") if r["situation"] == "all" and r["playoffGame"] == "0"), key=lambda r: (r["gameDate"], r["gameId"]))
     # Mecz rozstrzygnięty w karnych bez znanego zwycięzcy: tabela kończy się dzień wcześniej, zamiast zgadywać punkt.
     unknown = [r["gameDate"] for r in raw if r["goalsFor"] == r["goalsAgainst"] and (r["gameDate"], frozenset((r["team"], r["opposingTeam"]))) not in shootout]
@@ -414,7 +481,8 @@ def cs2(today: date) -> dict:
 
 def main(out: str) -> None:
     today, folder = datetime.now(timezone.utc).date(), Path(out); folder.mkdir(parents=True, exist_ok=True)
-    jobs = [("atp", lambda: tennis("ATP", today)), ("wta", lambda: tennis("WTA", today)), *((k, lambda k=k: football(k, today)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("nhl", lambda: nhl(today)), ("cs2", lambda: cs2(today))]
+    coming = fixtures()
+    jobs = [("atp", lambda: tennis("ATP", today)), ("wta", lambda: tennis("WTA", today)), *((k, lambda k=k: football(k, today, coming)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("nhl", lambda: nhl(today)), ("cs2", lambda: cs2(today))]
     failed = []
     for key, job in jobs:
         try:

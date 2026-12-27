@@ -37,6 +37,8 @@ jobs:
           g /tmp/k/all_teams.csv https://moneypuck.com/moneypuck/playerData/careers/gameByGame/all_teams.csv
           g /tmp/k/g.zip "https://peter-tanner.com/moneypuck/downloads/seasonPlayersSummary/goalies/$season.zip"; unzip -q -o /tmp/k/g.zip -d "/tmp/k/goalies/$season"
           g /tmp/k/nhl_2026_27_odds.csv https://huggingface.co/datasets/minmaxxxer/nhl-odds-2026-27/resolve/main/nhl_2026_27_odds.csv
+          # Zwycięzcy karnych; brak pliku nie zatrzymuje reszty.
+          if g /tmp/k/shots.zip "https://peter-tanner.com/moneypuck/downloads/shots_$season.zip"; then unzip -p /tmp/k/shots.zip '*.csv' > /tmp/k/shots.csv || rm -f /tmp/k/shots.csv; else echo "::warning::NHL: brak pliku strzałów, zwycięzcy karnych bez zmian"; fi
           python -m hockey.archive /tmp/k archiwum/NHL/mecze "$season"
       - name: Commit changed files
         run: |

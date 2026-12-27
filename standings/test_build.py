@@ -68,6 +68,21 @@ class Sources(unittest.TestCase):
         self.assertEqual(deductions("{{#invoke:Sports table|main\n|auto_generate_standings=y\n|name_SHW=[[Sheffield Wednesday F.C.|Sheffield Wednesday]]\n|adjust_points_SHW=−12\n<!--|adjust_points_X=-3-->|name_X=[[X]]\n|adjust_points_X=0\n}}"), {"Sheffield Wednesday": -12})
         self.assertTrue(same_club("Braga", "SC Braga")); self.assertTrue(same_club("Alavés", "Alaves")); self.assertFalse(same_club("Manchester City", "Manchester United"))
 
+    def test_newer_results_from_the_wikipedia_grid(self):
+        clubs = ["Arsenal", "Chelsea", "Liverpool", "Man United"]; art = ["Arsenal F.C.", "Chelsea F.C.", "Liverpool F.C.", "Manchester United F.C."]; codes = ["ARS", "CHE", "LIV", "MUN"]
+        games = [(date(2026, 12, 20), h, a, 1, 0) for h in clubs for a in clubs if h != a][:10]
+        def page(extra="", first="1–0"):
+            cells = "".join(f"|match_{codes[clubs.index(h)]}_{codes[clubs.index(a)]}={first if n == 0 else '1–0'}\n" for n, (_, h, a, *_) in enumerate(games))
+            return "x {{#invoke:Sports results|main\n|update=26 December 2026\n" + "".join(f"|name_{c}=[[{t}|{t[:7]}]]\n" for c, t in zip(codes, art)) + cells + extra + "}} y"
+        new = "|match_MUN_CHE=[https://x.pl 2–2]\n|match_MUN_LIV=\n"
+        day, plan = date(2026, 12, 27), {("Man United", "Chelsea"): date(2026, 12, 26)}; go = lambda p, c=None: build.fresh_games("E0", p, games, c, day)
+        self.assertEqual(go(page(new)), ([(date(2026, 12, 21), "Man United", "Chelsea", 2, 2, False)], False), "bez terminarza nie wiemy, czy to wszystko")
+        self.assertEqual(go(page(new), plan), ([(date(2026, 12, 26), "Man United", "Chelsea", 2, 2, True)], True))
+        self.assertEqual(go(page(), plan), ([], False), "mecz się odbył, wyniku brak"); self.assertEqual(go(page(), {}), ([], True)); self.assertEqual(go("", {}), ([], False))
+        self.assertEqual(go(page(new, "0–5"), plan), ([], False), "niezgodny wynik: Wikipedii nie bierzemy")
+        self.assertEqual(go(page(new.replace("[https://x.pl 2–2]", "[[Rywalizacja klubów|2–2]]")), plan)[0][0][3:5], (2, 2))
+        self.assertEqual(go(page(new).replace("Sports results", "Sports table"), plan)[1], True)
+
     def test_valve_table(self):
         md = "| Standing | Points | Team Name | Roster | |\n| :- | -: | :- | :- | :- |\n| 1        |   1959 | MOUZ                 | PR, Spinx | [details](x.md) |\n"
         self.assertEqual(parse_valve(md), [dict(pos=1, team="MOUZ", pts=1959, roster="PR, Spinx")])

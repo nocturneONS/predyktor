@@ -6,7 +6,7 @@ on:
     paths:
       - ".github/workflows/manual-pipeline-trigger.txt"
   schedule:
-    - cron: "20 14 * * 1,2"
+    - cron: "20 14 * * *"
   workflow_dispatch:
     inputs:
       run_rankings:
@@ -164,7 +164,7 @@ jobs:
           python -m football.daily
 
   weekly-rankings:
-    # Oficjalne rankingi ATP i WTA: poniedziałek i wtorek (gdyby w poniedziałek PDF nie był jeszcze gotowy). Tabele w bazie już są;
+    # Oficjalne rankingi ATP i WTA: codziennie, bo dzień publikacji PDF bywa różny (27.12.2026). Tabele w bazie już są;
     # konto pipeline'u nie może ich zmieniać, tylko zapisywać dane.
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_rankings)
     runs-on: ubuntu-latest
