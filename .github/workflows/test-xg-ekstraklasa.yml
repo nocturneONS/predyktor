@@ -1,0 +1,14 @@
+name: Test xG Ekstraklasa
+on: { push: { branches: [test-xg-ekstraklasa] } }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -q "requests>=2.32,<3" "psycopg[binary]>=3.2,<4"
+      - env: { API_SPORTS_KEY: "${{ secrets.API_SPORTS_KEY }}" }
+        run: python -m football.xg_check
