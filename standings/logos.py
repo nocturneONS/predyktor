@@ -83,12 +83,12 @@ def images(files: list[str]) -> dict[str, dict]:
 
 def probe(teams):
     import time
-    for q in ("BetBoom", "BB Team esports", "The MongolZ", "FUT Esports", "PARIVISION", "Legacy esports Brazil", "BIG esports logo", "B8 esports", "M80 esports", "SINNERS Esports", "9z Team", "TyLoo", "SAW esports", "Betclic Apogee", "BESTIA esports", "Lynn Vision", "Wildcard Gaming logo", "Nemiga Gaming", "1win Team", "Fluxo esports", "Metizport", "Nexus Gaming", "BC.Game", "Eyeballers", "WhiteBIT", "Acend", "Alter Ego esports", "Monte esports", "Movistar KOI"):
+    for q in ("BetBoom", "MongolZ", "FUT Esports", "PARIVISION", "Legacy esports", "BIG Clan logo", "B8 esports", "M80 esports", "SINNERS Esports", "BESTIA esports", "Lynn Vision", "Nemiga", "1win", "Fluxo", "Metizport", "Eyeballers", "Monte esports", "esports team logo", "Counter-Strike team logo", "SAW 2021", "9z Team allmode"):
         try:
-            d = get("https://commons.wikimedia.org/w/api.php", params={"action": "query", "format": "json", "formatversion": "2", "list": "search", "srnamespace": "6", "srsearch": q, "srlimit": "8"}).json()
-            print("C", q, "|", [x["title"][5:] for x in d["query"]["search"]])
+            d = get("https://commons.wikimedia.org/w/api.php", params={"action": "query", "format": "json", "formatversion": "2", "list": "search", "srnamespace": "6", "srsearch": q, "srlimit": "15"}).json()
+            print("C", q, "|", [x["title"][5:] for x in d["query"]["search"]] if "query" in d else d.get("error"))
         except Exception as x: print("C", q, "błąd", type(x).__name__)
-        time.sleep(.3)
+        time.sleep(6)
 
 
 def names() -> dict[str, dict[str, list[str]]]:
