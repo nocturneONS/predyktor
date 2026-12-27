@@ -12,6 +12,7 @@ import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements, type TipEntitlements } from "./tip-entitlements";
 import { recordTime, recordView, siteReport } from "./site-stats";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { findItem, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
@@ -568,7 +569,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       } catch (e) { console.error("waitlist_failed", String(e)); return errorResponse(request, env, 503, "service_unavailable", "Service unavailable"); }
     }
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/list", "/news/tips", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/odds-votes", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/list", "/news/tips", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -963,6 +964,27 @@ async function handle(request: Request, env: Env): Promise<Response> {
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
+      }
+
+      // Kciuki przy kursach (27.12.2026): GET lista, PUT { item, vote: "up"|"down"|null }.
+      if (url.pathname === "/odds-votes" && (request.method === "GET" || request.method === "PUT")) {
+        const { isPremium } = await entitlementOf(sql, user.id, profile.role);
+        if (request.method === "GET") {
+          const response = json(request, env, { votes: await readOddsVotes(sql as any, user.id, isPremium) });
+          response.headers.set("cache-control", "private, no-store"); return response;
+        }
+        const input = await readJson(request) as Record<string, unknown> | null, section = sectionOf(input?.item), vote = input?.vote;
+        if (!section || !(vote === null || vote === "up" || vote === "down")) return errorResponse(request, env, 400, "invalid_vote", "Vote must be up, down or null");
+        if (section === "edge" && !isPremium) return errorResponse(request, env, 403, "premium_required", "Market Edge is available in the Premium plan");
+        const bucket = env.PUBLIC_SNAPSHOTS; if (!bucket) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Odds are unavailable");
+        const lists: Parameters<typeof findItem>[1] = {};
+        if (section === "edge") lists.differences = (await readDifferences(bucket)).items as Record<string, any>[];
+        else if (section === "late") lists.late = (await readLate(bucket)).items as Record<string, any>[];
+        else { const tennis = await readDroppingOddsFromSnapshots(bucket); lists.drops = [...(tennis.ok ? tennis.events.map((e) => ({ ...e, sport: "tennis" })) : []), ...await readFootballDrops(bucket).catch(() => []), ...await readUsDrops(bucket).catch(() => [])] as Record<string, any>[]; }
+        const found = findItem(input!.item as string, lists);
+        if (!found) return errorResponse(request, env, 404, "item_not_found", "This bet is no longer listed");
+        if (!(Date.parse(found.event_start) > Date.now())) return errorResponse(request, env, 409, "voting_closed", "Voting closes when the match starts");
+        return json(request, env, await saveOddsVote(sql as any, user.id, found, vote as "up" | "down" | null));
       }
 
       // OT-01: Zeus strategy picks come from the private bucket, never from a
