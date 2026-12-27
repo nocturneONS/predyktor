@@ -146,7 +146,7 @@ CS2_NAMES = {"G2 Esports": ["G2"], "BB Team": ["BB Team", "BetBoom Team"], "The 
              "PVISION": ["PVISION", "PARIVISION"], "Luminosity Gaming": ["Luminosity"], "SINNERS Esports": ["Sinners"], "FaZe Clan": ["FaZe"], "Imperial Esports": ["Imperial"], "Sangal Esports": ["Sangal"], "Lynn Vision Gaming": ["Lynn Vision"], "BBL Esports": ["BBL"],
              "9z Team": ["9z"], "IC Esports": ["Inner Circle Esports"], "IC Academy": ["Inner Circle Academy"], "Betclic Apogee Esports": ["Apogee Esports"], "KOI": ["Movistar KOI"], "Nexus Gaming": ["Nexus"], "Team Voca": ["Voca"], "Phantom Esports": ["Phantom"],
              "paiN Gaming": ["paiN"], "WhiteBIT Team": ["WBT"], "WhiteBIT Academy": ["WBT Academy"], "33": ["33", "BET-M 33"], "5star eSports": ["5star"], "BARCA esports": ["BARCA"], "Natus Vincere Junior": ["NAVI Junior"], "Life's A Game": ["LAG Gaming"],
-             "Team Spirit Academy": ["Spirit Academy"], "ex-Butterfly": ["Butterfly"]}
+             "Team Spirit Academy": ["Spirit Academy"], "1win": ["1WIN", "THE ONE"], "ex-INOX": ["ex-INOX Division"], "Movistar KOI": ["Movistar KOI", "KOI"]}
 CS2_SQL = """SELECT home, away, home_maps, away_maps, start_at FROM public.cs2_matches
 WHERE status = 'finished' AND NOT coalesce(forfeit, false) AND home_maps IS NOT NULL AND away_maps IS NOT NULL AND start_at > now() - interval '120 days'
   AND (lower(trim(home)) = ANY(%s) OR lower(trim(away)) = ANY(%s)) ORDER BY start_at"""

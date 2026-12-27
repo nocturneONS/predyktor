@@ -4,7 +4,7 @@
 - ATP i WTA: oficjalne zestawienia PDF (scripts/sync_rankings.py -> data/rankings),
 - piłka: wyniki z archiwum (football-data.co.uk, także Ekstraklasa); kary punktowe z tabel Wikipedii (CC BY-SA 4.0),
 - NBA: Kaggle (CC0), NHL: MoneyPuck (zgoda) + zwycięzcy karnych z minmaxxxer (CC BY 4.0),
-- CS2: Valve Regional Standings: nowszy z dwóch zapisów, Liquipedia (CC BY-SA 3.0, przez API) albo oficjalny z GitHuba Valve (raz w miesiącu).
+- CS2: Valve Regional Standings z GitHuba Valve (raz w miesiącu).
 Wyników z API-Sports i PandaScore tu nie używamy: są tylko do użytku wewnętrznego.
 Błąd jednego rankingu nie zatrzymuje reszty; na stronie zostaje wtedy poprzedni plik.
 """
@@ -360,61 +360,25 @@ def parse_valve(md: str) -> list[dict]:
     return out
 
 
-def parse_liquipedia(page: str) -> tuple[str, list[dict]]:
-    """Tabela „Unofficial Global VRS”: data i wiersze."""
-    import html
-    part = page[page.index("Unofficial Global VRS"):]; day = re.search(r"Last updated:\s*(\d{4}-\d\d-\d\d)", part)[1]; body = part[part.index("<table"):part.index("</table>")]
-    text = lambda v: html.unescape(re.sub(r"<[^>]+>", "", v)).strip(); out = []
-    for tr in body.split("<tr")[1:]:
-        td = tr.split("<td")[1:]
-        if len(td) < 5: continue
-        cell = [text("<td" + c) for c in td]; name = re.search(r'data-highlighting-class="([^"]+)"', td[2])
-        out.append(dict(pos=int(cell[0]), team=html.unescape(name[1]) if name else cell[2], pts=round(float(cell[1])), region={"EU": "Europa", "AM": "Ameryki", "AS": "Azja"}.get(cell[3], cell[3] or None),
-                        roster=", ".join(text("<b " + n) for n in re.findall(r'(class="name"[^>]*>[^<]*)<', td[4])),
-                        page=html.unescape(m[1]) if (m := re.search(r'href="/counterstrike/[^"]+" title="([^"]+)"', td[2])) else None, players=re.findall(r'class="flag"><img alt="([^"]+)"', td[4])))
-    return day, out
-
-
 CS2_TOP = 100
-ISO = {"Argentina": "ar", "Armenia": "am", "Australia": "au", "Austria": "at", "Azerbaijan": "az", "Belarus": "by", "Belgium": "be", "Bosnia and Herzegovina": "ba", "Brazil": "br", "Bulgaria": "bg", "Canada": "ca", "Chile": "cl", "China": "cn", "Colombia": "co",
-       "Croatia": "hr", "Cyprus": "cy", "Czechia": "cz", "Czech Republic": "cz", "Denmark": "dk", "Estonia": "ee", "Finland": "fi", "France": "fr", "Georgia": "ge", "Germany": "de", "Greece": "gr", "Hungary": "hu", "Iceland": "is", "India": "in", "Indonesia": "id",
-       "Ireland": "ie", "Israel": "il", "Italy": "it", "Japan": "jp", "Jordan": "jo", "Kazakhstan": "kz", "Kosovo": "xk", "Kyrgyzstan": "kg", "Latvia": "lv", "Lebanon": "lb", "Lithuania": "lt", "Malaysia": "my", "Malta": "mt", "Mexico": "mx", "Moldova": "md", "Mongolia": "mn",
-       "Montenegro": "me", "Netherlands": "nl", "New Zealand": "nz", "North Macedonia": "mk", "Norway": "no", "Pakistan": "pk", "Peru": "pe", "Philippines": "ph", "Poland": "pl", "Portugal": "pt", "Romania": "ro", "Russia": "ru", "Saudi Arabia": "sa", "Serbia": "rs",
-       "Singapore": "sg", "Slovakia": "sk", "Slovenia": "si", "South Africa": "za", "South Korea": "kr", "Spain": "es", "Sweden": "se", "Switzerland": "ch", "Thailand": "th", "Turkey": "tr", "Türkiye": "tr", "Ukraine": "ua", "United Arab Emirates": "ae",
-       "United Kingdom": "gb", "United States": "us", "Uruguay": "uy", "Uzbekistan": "uz", "Venezuela": "ve", "Vietnam": "vn"}
-
-
-def team_country(places: list[str], players: list[str]) -> str | None:
-    """Kraj zespołu: siedziba z Liquipedii. Gdy pierwszy kraj to tylko rejestracja (np. Serbia przy rosyjskim składzie), a drugi zgadza się z większością składu, wygrywa drugi.
-    Bez siedziby decyduje kraj większości składu, a gdy go nie ma, zostaje pusto."""
-    known = [p for p in places if p in ISO]; most = next((c for c in players if players.count(c) >= 3), None)
-    pick = known[1] if len(known) > 1 and known[1] == most else known[0] if known else most
-    return ISO.get(pick)
-
-
-def cs2_countries(rows: list[dict]) -> None:
-    titles = [r["page"] for r in rows if r.get("page")]; pages = {}
-    for i in range(0, len(titles), 50):
-        time.sleep(3)
-        q = get("https://liquipedia.net/counterstrike/api.php", params=dict(action="query", titles="|".join(titles[i:i + 50]), prop="revisions", rvprop="content", rvslots="main", redirects=1, format="json", formatversion=2)).json()["query"]
-        text = {p["title"]: p["revisions"][0]["slots"]["main"]["content"] for p in q["pages"] if p.get("revisions")}; to = {x["from"]: x["to"] for k in ("normalized", "redirects") for x in q.get(k, [])}
-        for t in titles[i:i + 50]:
-            a = to.get(t, t); pages[t] = text.get(to.get(a, a), "")
-    for r in rows:
-        head = pages.get(r.get("page"), "")[:8000]; r["cc"] = team_country([(m[1].strip() if (m := re.search(r"\|\s*" + k + r"\s*=\s*([^\n|]*)", head)) else "") for k in ("location", "location2")], r.get("players", []))
-
-
-def cs2_liquipedia() -> dict:
-    # Regulamin API: własny User-Agent, gzip, najwyżej jedno action=parse na 30 sekund.
-    page = lambda t: get("https://liquipedia.net/counterstrike/api.php", params=dict(action="parse", page=t, prop="text", format="json")).json()["parse"]["text"]["*"]
-    text = page("Valve_Regional_Standings"); day, rows = parse_liquipedia(text)
-    older = sorted({d for d in re.findall(r"Valve_Regional_Standings/(\d{4}-\d\d-\d\d)", text) if d < day}); prev = {}
-    if older:
-        time.sleep(31)
-        try: prev = {r["team"]: r["pos"] for r in parse_liquipedia(page("Valve_Regional_Standings/" + older[-1]))[1]}
-        except Exception as e: print(f"cs2: bez zmian pozycji ({str(e)[:100]})")
-    for r in rows: r["prev"] = prev.get(r["team"])
-    return dict(as_of=day, rows=rows, source="Liquipedia (CC BY-SA 3.0), ranking Valve", source_url="https://liquipedia.net/counterstrike/Valve_Regional_Standings")
+# Nazwa z rankingu Valve -> nazwa u nas i kraj zespołu (flaga). Zespół spoza listy pokazujemy pod nazwą Valve, z flagą neutralną. Uzupełniamy ręcznie, po nowym wydaniu rankingu (raz w miesiącu).
+CS2_TEAMS = {v: (n or v, cc) for v, n, cc in (
+    ("MOUZ", None, "de"), ("FURIA", None, "br"), ("Vitality", "Team Vitality", "fr"), ("BETBOOM", "BB Team", "ru"), ("Spirit", "Team Spirit", "ru"), ("Aurora", "Aurora Gaming", "tr"), ("Natus Vincere", None, "ua"),
+    ("Falcons", "Team Falcons", "sa"), ("The MongolZ", None, "mn"), ("FUT", "FUT Esports", "tr"), ("G2", "G2 Esports", "de"), ("Nemiga", "Nemiga Gaming", "ru"), ("1win", None, "ru"), ("Ninjas in Pyjamas", None, "se"),
+    ("PARIVISION", None, "ru"), ("Legacy", None, "br"), ("Astralis", None, "dk"), ("100 Thieves", None, "us"), ("Liquid", "Team Liquid", "nl"), ("BIG", None, "de"), ("MIBR", None, "br"), ("fnatic", "Fnatic", "ua"),
+    ("B8", None, "ua"), ("HEROIC", None, "se"), ("FlyQuest", None, "au"), ("Eternal Fire", None, "hu"), ("HOTU", None, "ru"), ("M80", None, "us"), ("SINNERS", "SINNERS Esports", "cz"),
+    ("Luminosity", "Luminosity Gaming", "ca"), ("FaZe", "FaZe Clan", "us"), ("magic", None, "ru"), ("Virtus.pro", None, "ru"), ("DENDELE", "DENDELE CS", "br"), ("Sangal", "Sangal Esports", "nl"),
+    ("Imperial", "Imperial Esports", "br"), ("Envy", "ENVY", "fr"), ("JiJieHao", None, "cn"), ("K27", None, "ru"), ("GamerLegion", None, "de"), ("Wildcard", None, "us"), ("BBL", "BBL Esports", "dk"), ("9z", "9z Team", "ar"),
+    ("Lynn Vision", "Lynn Vision Gaming", "cn"), ("Inner Circle", "Inner Circle Esports", "ua"), ("Nemesis", "Team Nemesis", "ru"), ("Betclic", "Betclic Apogee Esports", "pl"), ("BESTIA", None, "ar"),
+    ("Alliance", None, "se"), ("SAW", None, "pt"), ("PRIVATE", None, "ru"), ("Nuclear TigeRES", None, "ru"), ("BC.Game", "BC.Game Esports", None), ("Iberian Soul", None, "es"), ("Metizport", None, "ee"), ("NRG", None, "us"),
+    ("Chinggis Warriors", None, "mn"), ("paiN", "paiN Gaming", "br"), ("Nexus", "Nexus Gaming", "ro"), ("TYLOO", None, "cn"), ("FOKUS", None, "de"), ("Phantom", "Phantom Esports", "pl"), ("UNiTY", "UNiTY esports", "sk"),
+    ("Fluxo", None, "br"), ("Voca", "Team Voca", "us"), ("WBT", "WhiteBIT Team", "ua"), ("NEXVOID", None, "mn"), ("RBLS", "RBLS Gaming", "pt"), ("Hype Tech", None, "rs"), ("FORZE Reload", None, "ru"),
+    ("5star", "5star eSports", "mn"), ("SportsBetExpert", None, "us"), ("33", None, "ru"), ("Galorys", None, "br"), ("BARCA", "BARCA esports", "br"), ("EYEBALLERS", None, "se"), ("INFINITE", None, "ro"),
+    ("NAVI Junior", "Natus Vincere Junior", "ua"), ("Omega", "OMEGA", "kz"), ("BRUTE", None, "cz"), ("BASEMENT BOYS", None, "ua"), ("Inner Circle Academy", None, "ua"), ("QUAZAR", None, "ru"),
+    ("Spirit Academy", "Team Spirit Academy", "rs"), ("Color", None, "ru"), ("Lazer Cats", None, "ua"), ("Alter Ego", None, "id"), ("WBT Academy", "WhiteBIT Academy", "ua"), ("LAG", "Life's A Game", "us"),
+    ("NT", "Nice Try", "ua"), ("Butterfly", None, "ru"), ("Acend", None, "bg"), ("PCIFIC", None, "tr"), ("ShindeN", None, "ar"), ("KOI", "Movistar KOI", "es"), ("GOSH", None, "ae"), ("Team ACES", None, "ru"),
+    ("WOPA Esport", None, "dk"), ("VP.Future", None, "ru"), ("Marsborne", None, "us"),
+)}
 
 
 def cs2_valve(today: date) -> dict:
@@ -427,28 +391,16 @@ def cs2_valve(today: date) -> dict:
         if r.ok: files += [(m[1], y) for f in r.json() if (m := re.fullmatch(r"standings_global_(\d{4}_\d\d_\d\d)\.md", f["name"]))]
     files.sort(reverse=True); read = lambda part, f: parse_valve(get(f"https://raw.githubusercontent.com/{repo}/main/live/{f[1]}/standings_{part}_{f[0]}.md").text)
     rows = read("global", files[0]); prev = {r["team"]: r["pos"] for r in read("global", files[1])}
-    region = {r["team"]: n for part, n in (("europe", "Europa"), ("americas", "Ameryki"), ("asia", "Azja")) for r in read(part, files[0])}
-    for r in rows: r["prev"] = prev.get(r["team"]); r["region"] = region.get(r["team"])
+    for r in rows:
+        r["prev"] = prev.get(r["team"]); r["team"], r["cc"] = CS2_TEAMS.get(r["team"], (r["team"], None))
     return dict(as_of=files[0][0].replace("_", "-"), rows=rows, source="Valve Regional Standings", source_url=f"https://github.com/{repo}")
 
 
 def cs2(today: date) -> dict:
-    found = []
-    for job in (cs2_liquipedia, lambda: cs2_valve(today)):
-        try:
-            d = job()
-            if len(d["rows"]) < CS2_TOP or [r["pos"] for r in d["rows"][:CS2_TOP]] != sorted(r["pos"] for r in d["rows"][:CS2_TOP]): raise ValueError("niepełny ranking")
-            found.append(d)
-        except Exception as e: print(f"::warning::cs2: jedno ze źródeł pominięte ({type(e).__name__}: {str(e)[:150]})")
-    if not found or not found[0]["rows"][0].get("page"): raise ValueError("Liquipedia nie odpowiada")   # sam plik Valve bywa starszy: zostaje poprzedni ranking na stronie
-    best = max(found, key=lambda d: d["as_of"]); rows = best.pop("rows")[:CS2_TOP]
-    if not rows[0].get("page"):  # nowszy jest zapis Valve: strony zespołów bierzemy z Liquipedii po nazwie
-        for r in rows:
-            m = next((x for x in found[0]["rows"] if same_club(x["team"], r["team"])), None)
-            if m: r["page"], r["players"] = m["page"], m["players"]
-    try: cs2_countries(rows)
-    except Exception as e: print(f"::warning::cs2: kraje zespołów niepobrane ({type(e).__name__}: {str(e)[:120]})")
-    rows = [{k: v for k, v in r.items() if k not in ("page", "players", "region")} for r in rows]
+    """Tylko oficjalny ranking z GitHuba Valve, nowy raz w miesiącu (właściciel, 27.12.2026). Regulamin API Liquipedii nie pozwala na nasze zastosowanie."""
+    best = cs2_valve(today); rows = best.pop("rows")[:CS2_TOP]
+    if len(rows) < CS2_TOP or [r["pos"] for r in rows] != sorted(r["pos"] for r in rows): raise ValueError("niepełny ranking")
+    print(f"cs2: ranking Valve z {best['as_of']}, bez kraju: {', '.join(r['team'] for r in rows if not r['cc']) or 'nikt'}")
     try:
         import os
         teams = [r["team"] for r in rows]; form.attach(rows, form.cs2_games(teams, form.cs2_matches(teams, os.environ["NEON_DATABASE_URL"])))
