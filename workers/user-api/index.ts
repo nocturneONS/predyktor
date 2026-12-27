@@ -65,8 +65,6 @@ interface Env extends GateEnv, WaitlistEnv {
   GRAFANA_URL?: string;
   // Klucz tylko do odczytu, dodaje właściciel w Cloudflare.
   GRAFANA_READ_TOKEN?: string;
-  // Token strony Owltips na Facebooku, dodaje właściciel w Cloudflare. Bez niego panel daje kopiowanie.
-  FACEBOOK_PAGE_TOKEN?: string;
   FOOTBALL_PROVIDERS?: string;
   // Płatności (Etap 10): "true" = dla wszystkich, "admin" = tylko dla admina, inaczej trasy /billing nie istnieją. Klucz publiczny konta z portfela „kasa”, nigdy prywatny.
   BILLING_ENABLED?: string;
@@ -824,7 +822,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           error: (status, code, message) => errorResponse(request, env, status, code, message),
           readJson: () => readJson(request),
           bucket: env.PUBLIC_SNAPSHOTS,
-          ai: env.AI_WRITER, facebookToken: env.FACEBOOK_PAGE_TOKEN,
+          ai: env.AI_WRITER,
           news: async () => {
             const posts = await env.NEWS?.publicPosts?.(20) ?? [], en = new Map((await env.AI_WRITER?.translations?.("post", posts.map((p) => String(p.id)), "us") ?? []).map((t) => [t.ref, t.fields]));
             return posts.map((p) => ({ id: String(p.id), slug: String(p.slug), category: p.category ?? null, at: String(p.publish_at ?? p.published_at), en: en.get(String(p.id)) ?? null }));
