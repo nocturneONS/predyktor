@@ -57,7 +57,7 @@ export async function tennisOffers(sql: Sql): Promise<RuleOffer[]> {
 }
 
 async function nbaForm(sql: Sql): Promise<NbaForm> {
-  const rows = await sql`SELECT key, name, team, last_game::text, stats FROM public.nba_form WHERE updated_at > now() - interval '4 days'`;
+  const rows = await sql`SELECT key, name, team, last_game::text, stats - 'view' AS stats FROM public.nba_form WHERE updated_at > now() - interval '4 days'`;
   return { teams: new Map(rows.filter((r) => r.key.startsWith("team:")).map((r) => [r.key.slice(5), { games: Number(r.stats.games), for: Number(r.stats.for), against: Number(r.stats.against) }])),
     players: new Map(rows.filter((r) => r.key.startsWith("player:")).map((r) => [r.key.slice(7), { name: r.name, team: r.team, last_game: r.last_game, pts: (r.stats.pts ?? []).map(Number) }])) };
 }

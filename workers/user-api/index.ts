@@ -30,7 +30,8 @@ import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, 
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
 import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
-import { previewTips } from "./preview-tips";
+import { nbaTipStats } from "./nba-stats";
+import { previewTips, withNbaStats } from "./preview-tips";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
 import { runLate } from "./late-runner";
@@ -1072,7 +1073,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
                 ?? (Array.isArray(snapshot.books) && snapshot.books.length ? frozenOdds(snapshot, row.market_key, row.line_value) : null),
             ...tipVoteFields(row) };
         });
-        const listed = await localizeTips(env.AI_WRITER, url, tips); if (profile.role === "admin") listed.push(...previewTips(listed) as typeof listed); // tymczasowe, patrz preview-tips.ts
+        const listed = await localizeTips(env.AI_WRITER, url, tips); if (profile.role === "admin") listed.push(...await withNbaStats(previewTips(listed), async (offer, market, selection, line) => env.NEON_ADMIN_DATABASE_URL ? nbaTipStats(neon(env.NEON_ADMIN_DATABASE_URL) as any, offer, market, selection, line) : null) as typeof listed); // tymczasowe, patrz preview-tips.ts
         return json(request, env, { tips: listed, entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
           daily_limits: entitlement.dailyLimits,
