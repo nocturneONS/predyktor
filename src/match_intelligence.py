@@ -177,8 +177,11 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
     # Gemy serwisowe i returnowe (21.12.2026): wygrane gemy serwisowe = SvGms - (bpFaced - bpSaved);
     # wygrane gemy returnowe = przełamania rywala / gemy serwisowe rywala. „Lifetime” = całe archiwum
     # (od 2020); „last 5” = 5 ostatnich meczów przed tym meczem, które mają statystyki.
+    # Breakpointy (27.12.2026): wykorzystane = przełamania rywala / breakpointy rywala do obrony (bpFaced);
+    # obronione = bpSaved / bpFaced zawodnika. Sumy z meczów, nie średnia procentów z meczów.
     def games(items):
         sv_won = sv_total = rt_won = rt_total = 0.0
+        bp_chances = bp_converted = bp_faced = bp_saved = 0
         rows = 0
         for match, side in items:
             other = "l" if side == "w" else "w"
@@ -193,14 +196,22 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
             sv_total += own_gms
             rt_won += opp_broken
             rt_total += opp_gms
+            bp_chances += int(opp_faced)
+            bp_converted += int(opp_broken)
+            bp_faced += int(own_faced)
+            bp_saved += int(own_saved)
             rows += 1
-        return pct(sv_won, sv_total), pct(rt_won, rt_total), rows
+        breaks = {
+            "bp_converted_pct": pct(bp_converted, bp_chances), "bp_converted": bp_converted, "bp_chances": bp_chances,
+            "bp_saved_pct": pct(bp_saved, bp_faced), "bp_saved": bp_saved, "bp_faced": bp_faced,
+        }
+        return pct(sv_won, sv_total), pct(rt_won, rt_total), rows, breaks
 
     def game_block(items):
         newest_first = sorted(items, key=lambda item: item[0]["_day"], reverse=True)
         with_games = [item for item in newest_first if number(item[0].get("w_SvGms")) and number(item[0].get("l_SvGms"))]
-        sgw_all, rgw_all, games_all = games(items)
-        sgw_5, rgw_5, games_5 = games(with_games[:5])
+        sgw_all, rgw_all, games_all, breaks_all = games(items)
+        sgw_5, rgw_5, games_5, breaks_5 = games(with_games[:5])
         minutes5 = [number(match.get("minutes")) for match, _ in newest_first[:5]]
         minutes5 = [value for value in minutes5 if value is not None]
         return {
@@ -208,6 +219,8 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
             "service_games_won_pct_last5": sgw_5,
             "return_games_won_pct_lifetime": rgw_all,
             "return_games_won_pct_last5": rgw_5,
+            **{f"{key}_lifetime": value for key, value in breaks_all.items()},
+            **{f"{key}_last5": value for key, value in breaks_5.items()},
             "games_sample_matches_lifetime": games_all,
             "games_sample_matches_last5": games_5,
             "minutes_last5": round(sum(minutes5), 1) if minutes5 else None,
