@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: python -m pip install -q --disable-pip-version-check "requests>=2.32,<3" "psycopg[binary]>=3.2,<4"
+      - run: python -m pip install -q --disable-pip-version-check "requests>=2.32,<3" "psycopg[binary]>=3.2,<4" "pillow>=11,<13"
       - run: python -m unittest -q standings.test_build standings.test_team_form standings.test_logos
       - name: Build
         env: { GITHUB_TOKEN: "${{ github.token }}", NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
