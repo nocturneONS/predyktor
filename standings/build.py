@@ -273,7 +273,9 @@ def football(key: str, today: date, coming: dict | None = None) -> dict:
         day, ref, penalties, page = None, [], {}, ""; print(f"::warning::{key}: Wikipedia niedostępna, kary punktowe niesprawdzone ({str(e)[:120]})")
     games, path, xg = [], ARCH / "Football" / folder, []
     if code == "POL": found = [(r["Date"], r["Home"], r["Away"], r["HG"], r["AG"]) for r in rows_of(path) if r["Season"] == f"{y}/{y + 1}"]
-    else: found = [(r["Date"], r["HomeTeam"], r["AwayTeam"], r["FTHG"], r["FTAG"]) for r in (raw := rows_of(path / f"{y}_{y + 1}.csv"))]; xg = [(r["HomeTeam"].strip(), r["AwayTeam"].strip(), float(r["HxG"]), float(r["AxG"])) for r in raw if (r.get("HxG") or "").strip() and (r.get("AxG") or "").strip()]
+    else:
+        raw = rows_of(path / f"{y}_{y + 1}.csv"); found = [(r["Date"], r["HomeTeam"], r["AwayTeam"], r["FTHG"], r["FTAG"]) for r in raw]
+        xg = [(r["HomeTeam"].strip(), r["AwayTeam"].strip(), float(r["HxG"]), float(r["AxG"])) for r in raw if (r.get("HxG") or "").strip() and (r.get("AxG") or "").strip()]
     for d, h, a, x, z in found:
         if (x or "").strip() and (h or "").strip(): games.append((datetime.strptime(d.strip(), "%d/%m/%Y").date(), h.strip(), a.strip(), int(x), int(z)))
     fresh, current = fresh_games(code, page, games, coming, today); last = max(g[0] for g in games)
