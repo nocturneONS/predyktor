@@ -25,7 +25,10 @@ FILE = re.compile(r"([^\[\]|{}=<>\n:]+\.(?:svg|png|jpe?g|gif|webp))", re.I)
 ARTICLES = {"MOUZ": ["Mousesports", "MOUZ"], "FURIA": ["Furia Esports"], "BB Team": ["BetBoom Team", "BB Team"], "Team Spirit": ["Team Spirit (esports)", "Team Spirit"], "BIG": ["BIG (esports)", "Berlin International Gaming"], "HEROIC": ["Heroic (esports)", "Heroic (esports team)"],
             "MIBR": ["Made in Brazil (esports)", "MIBR"], "Alliance": ["Alliance (esports)"], "ENVY": ["Team Envy", "Envy Gaming"], "NRG": ["NRG Esports"], "Movistar KOI": ["Movistar KOI", "KOI (esports)", "MAD Lions"], "FUT Esports": ["FUT Esports", "Futbolist"],
             "FlyQuest": ["FlyQuest"], "Eternal Fire": ["Eternal Fire (esports)", "Eternal Fire"], "The MongolZ": ["The MongolZ"], "Ninjas in Pyjamas": ["Ninjas in Pyjamas"], "TYLOO": ["TyLoo"], "9z Team": ["9z Team", "9z Globant"], "Aurora Gaming": ["Aurora Gaming", "Aurora (esports)"],
-            "Legacy": [], "SAW": ["SAW (esports)"], "Alter Ego": ["Alter Ego (esports)", "Alter Ego Esports"], "Acend": ["Acend"], "1win": ["1win Team"], "BARCA esports": ["FC Barcelona Esports", "Barça Esports"], "M80": ["M80 (esports)"], "Team Falcons": ["Team Falcons"]}
+            "Legacy": [], "SAW": [], "Alter Ego": ["Alter Ego (esports)", "Alter Ego Esports"], "1win": ["1win Team"], "BARCA esports": ["FC Barcelona Esports", "Barça Esports"], "M80": ["M80 (esports)"], "Team Falcons": ["Team Falcons"]}
+
+# Bez artykułu na angielskiej Wikipedii, ale z logo w Wikimedia Commons (sprawdzone ręcznie 27.12.2026).
+FILES = {"9z Team": "9z Team allmode.svg", "SAW": "SAW 2021.png", "Acend": "Acend logo.png", "EYEBALLERS": "Esports Team EYEBALLERS Logo.png"}
 
 
 def key(name: str) -> str:
@@ -81,16 +84,6 @@ def images(files: list[str]) -> dict[str, dict]:
     return out
 
 
-def probe(teams):
-    import time
-    for q in ("BetBoom", "MongolZ", "FUT Esports", "PARIVISION", "Legacy esports", "BIG Clan logo", "B8 esports", "M80 esports", "SINNERS Esports", "BESTIA esports", "Lynn Vision", "Nemiga", "1win", "Fluxo", "Metizport", "Eyeballers", "Monte esports", "esports team logo", "Counter-Strike team logo", "SAW 2021", "9z Team allmode"):
-        try:
-            d = get("https://commons.wikimedia.org/w/api.php", params={"action": "query", "format": "json", "formatversion": "2", "list": "search", "srnamespace": "6", "srsearch": q, "srlimit": "15"}).json()
-            print("C", q, "|", [x["title"][5:] for x in d["query"]["search"]] if "query" in d else d.get("error"))
-        except Exception as x: print("C", q, "błąd", type(x).__name__)
-        time.sleep(6)
-
-
 def names() -> dict[str, dict[str, list[str]]]:
     """sport -> nazwa drużyny -> możliwe tytuły artykułu."""
     return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()}, "cs2": {n: ARTICLES.get(n, [n]) for n, _ in CS2_TEAMS.values()}}
@@ -99,17 +92,13 @@ def names() -> dict[str, dict[str, list[str]]]:
 def build() -> dict:
     teams = names(); text = texts(sorted({a for t in teams.values() for v in t.values() for a in v}))
     pick = {s: {n: f for n, v in t.items() if (f := next((x for a in v if a in text and (x := logo_file(text[a], s == "cs2"))), None))} for s, t in teams.items()}
+    pick["cs2"] |= {n: f for n, f in FILES.items() if n not in pick["cs2"]}
     found = images(sorted({f for t in pick.values() for f in t.values()})); out: dict = {}
     for s, t in pick.items():
         rows = {n: found[f] for n, f in t.items() if f in found and (found[f]["free"] or not FREE_ONLY)}
         out[s] = {key(n): [r["u"], r["w"], r["h"], int(r["free"]), r["page"]] for n, r in rows.items()}
         print(f"{s}: logo {len(rows)} z {len(teams[s])}, w tym w Commons {sum(r['free'] for r in rows.values())}; bez logo: {', '.join(n for n in teams[s] if n not in rows) or 'żadna'}")
         print("  pliki: " + "; ".join(f"{n} = {t[n]}{'' if rows[n]['free'] else ' *'}" for n in rows))
-    miss = {n: a for n, a in teams["cs2"].items() if key(n) not in out["cs2"]}
-    for n, v in miss.items():
-        for a in v:
-            if a in text: print("A", n, "|", a, "|", re.findall(r"\{\{\s*infobox[^\n|]*", text[a], re.I)[:2], [x[:90] for x in re.findall(r"^\s*\|[^\n]*logo[^\n]*$", text[a], re.I | re.M)][:2], text[a][:60].replace("\n", " "))
-    probe(miss)
     return out
 
 
