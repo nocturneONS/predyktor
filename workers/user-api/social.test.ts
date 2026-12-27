@@ -66,9 +66,9 @@ describe("social: trasy", () => {
     const key = d.items[0].key;
     expect((await run("PATCH", "/admin/social", { key, status: "posted", text: "My text 18+" })).status).toBe(200);
     d = await (await run("GET", "/admin/social")).json();
-    // Opublikowane na X, zostają trzy platformy; materiał znika po ostatniej.
+    // Opublikowane na X, zostają dwie platformy; materiał znika po ostatniej.
     expect(d.items).toHaveLength(3); expect(d.items[0].posts.x).toMatchObject({ status: "posted", text: "My text 18+" }); expect(d.history[0]).toMatchObject({ key, platform: "x", status: "posted" });
-    for (const platform of ["facebook", "tiktok", "youtube"]) await run("PATCH", "/admin/social", { key, platform, status: "posted" });
+    for (const platform of ["tiktok", "youtube"]) await run("PATCH", "/admin/social", { key, platform, status: "posted" });
     d = await (await run("GET", "/admin/social")).json(); expect(d.items).toHaveLength(2);
     await run("PATCH", "/admin/social", { key, status: "pending" });
     d = await (await run("GET", "/admin/social")).json();
@@ -85,11 +85,15 @@ describe("social: trasy", () => {
     expect((await run("PATCH", "/admin/social", { key: "nope", status: "posted" })).status).toBe(404);
     expect((await run("PATCH", "/admin/social", { key, status: "zly" })).status).toBe(400);
   });
-  it("cztery platformy: post na X i Facebooka, scenariusz na TikToka i YouTube, bez nazw bukmacherów (25.12.2026)", async () => {
+  it("trzy platformy: post na X, scenariusz na TikToka i YouTube, bez nazw bukmacherów (25.12.2026)", async () => {
     store.clear(); const d: any = await (await run("GET", "/admin/social")).json();
     for (const i of d.items) for (const p of PLATFORMS) for (const v of i.posts[p].variants) { expect(v).toContain("18+"); expect(v).not.toMatch(/superbet|undefined|null/i); }
     expect(d.items[0].posts.tiktok.text).toMatch(/^0–3 s: .+\n3–18 s: .+\n18–25 s: .+\n\nCaption: /); expect(d.items[0].posts.youtube.text).toMatch(/^Title: .+\n\nDescription: .+\n\nScript:\n/);
     expect((await run("PATCH", "/admin/social", { key: d.items[0].key, platform: "instagram", status: "posted" })).status).toBe(400);
+    // Facebook usunięty (właściciel, 27.12.2026): stare wpisy w stanie nie wracają do historii.
+    expect((await run("PATCH", "/admin/social", { key: d.items[0].key, platform: "facebook", status: "posted" })).status).toBe(400);
+    store.set(SOCIAL_STATE_KEY, JSON.stringify({ [d.items[0].key + "#facebook"]: { status: "posted", kind: "tip", title: "x", at: new Date(now).toISOString() } }));
+    expect(((await (await run("GET", "/admin/social")).json()) as any).history).toEqual([]);
   });
   it("odrzucony cały materiał znika, przywrócony wraca", async () => {
     store.clear(); let d: any = await (await run("GET", "/admin/social")).json(); const key = d.items[0].key;
@@ -104,19 +108,6 @@ describe("social: trasy", () => {
     expect(d.items.filter((i: any) => i.kind === "news").map((i: any) => i.key)).toEqual(["news|n1"]); expect(d.news_waiting).toBe(1);
     expect(d.items[0].posts.x.text).toBe("🎾 USA to host the BJK Cup\n\nThe Finals move from 2027.\n\nhttps://owltips.app/us/news/usa-gospodarzem");
     expect(buildNews(post, now)!.facts).toContain("A deal and  text.");
-  });
-  it("Facebook: post po kliknięciu, tylko raz; błąd i przerwane połączenie nie oznaczają publikacji (26.12.2026)", async () => {
-    store.clear(); const key = buildTip(tip, now)!.key, body = { key, platform: "facebook", text: "My post 18+" }, on = { facebookToken: "tok" }, api = vi.fn(); vi.stubGlobal("fetch", api);
-    const code = async (r: Response) => [r.status, ((await r.json()) as any).code];
-    expect(await code(await run("POST", "/admin/social/publish", body))).toEqual([503, "facebook_not_configured"]); expect(await code(await run("POST", "/admin/social/publish", { ...body, platform: "x" }, on))).toEqual([400, "invalid_input"]);
-    expect(await code(await run("POST", "/admin/social/publish", { ...body, key: "nope" }, on))).toEqual([404, "item_not_found"]); expect(api).not.toHaveBeenCalled();
-    api.mockResolvedValueOnce(Response.json({ error: { code: 190 } }, { status: 400 })); expect(await code(await run("POST", "/admin/social/publish", body, on))).toEqual([502, "facebook_token_expired"]);
-    api.mockRejectedValueOnce(new Error("timeout")); expect(await code(await run("POST", "/admin/social/publish", body, on))).toEqual([504, "facebook_unknown"]);
-    let d: any = await (await run("GET", "/admin/social", undefined, on)).json(); expect(d.facebook).toBe(true); expect(d.items[0].posts.facebook.status).toBe("pending");
-    api.mockResolvedValueOnce(Response.json({ id: "1_2" })); expect(await (await run("POST", "/admin/social/publish", body, on)).json()).toMatchObject({ ok: true, url: "https://www.facebook.com/1_2" });
-    const [url, init] = api.mock.calls.at(-1)!; expect(url).toBe("https://graph.facebook.com/v27.0/me/feed"); expect(url).not.toContain("tok"); expect(init.headers.authorization).toBe("Bearer tok"); expect(JSON.parse(init.body)).toEqual({ message: "My post 18+" });
-    const n = api.mock.calls.length; expect(await code(await run("POST", "/admin/social/publish", body, on))).toEqual([409, "already_posted"]); expect(api.mock.calls.length).toBe(n);
-    d = await (await run("GET", "/admin/social")).json(); expect(d.facebook).toBe(false); expect(d.items[0].posts.facebook).toMatchObject({ status: "posted", text: "My post 18+" }); vi.unstubAllGlobals();
   });
   it("scenariusz AI: układ, liczby i zakazane słowa", () => {
     const ok = "0–3 s: The price is moving.\n3–18 s: From 2.10 to 1.80, a 14% drop.\n18–25 s: What is behind it?\n\nCaption: Boston odds are sliding.", src = "2.10 to 1.80, 14%";
