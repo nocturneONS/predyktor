@@ -53,7 +53,11 @@ def winners() -> pd.DataFrame:
     return pd.concat([odds()[["day", "home", "away", "w"]], k]).dropna().drop_duplicates(["day", "home", "away"])
 
 
-def build(m: pd.DataFrame, g: pd.DataFrame, half: float = 60, carry: float = 0.8, g_half: float = 40, g_reg: float = 900, elo_k: float = 0.02) -> pd.DataFrame:
+def build(m: pd.DataFrame, g: pd.DataFrame, half: float = 60, carry: float = 0.8, g_half: float = 40, g_reg: float = 900, elo_k: float = 0.02,
+          dry: bool = False, fixtures: pd.DataFrame | None = None) -> pd.DataFrame:
+    """dry: bez wiedzy o bramkarzu (właściciel, 27.12.2026): broni ten, kto ostatnio gra najczęściej. fixtures: nadchodzące mecze (gameId, day, team, team_a, season)."""
+    m = m.assign(future=False)
+    if fixtures is not None and len(fixtures): m = pd.concat([m, fixtures.assign(future=True)], ignore_index=True)
     start = {(a, b): (p, x, s, y) for a, b, p, x, s, y in zip(g["gameId"], g["playerTeam"], g["playerId"], g["flurryAdjustedxGoals"], g["ongoal"], g["goals"])}
     dt, dg = 0.5 ** (1 / half), 0.5 ** (1 / g_half)
     # T: xG za, xG przeciw, xG 5na5 za, przeciw, gole za, przeciw, gra w przewadze netto, waga
@@ -71,13 +75,16 @@ def build(m: pd.DataFrame, g: pd.DataFrame, half: float = 60, carry: float = 0.8
         rest = [min((r.day - last[k]).days, 5) if k in last else 5 for k in (r.team, r.team_a)]
         gs = []
         for team in (r.team, r.team_a):
-            s = start.get((r.gameId, team)); fav = max(main[team], key=main[team].get) if main[team] else None
+            s = None if dry else start.get((r.gameId, team)); fav = max(main[team], key=main[team].get) if main[team] else None
             pid = s[0] if s else fav; v = G.get(pid, [0.0, 0.0])
             gs.append((100 * v[0] / (v[1] + g_reg), float(fav is not None and pid != fav)))
         out.append(dict(gameId=r.gameId, season=r.season, day=r.day, home=r.team, away=r.team_a, reg_h=r.reg_h, reg_a=r.reg_a, won=r.won, ot=r.ot, total=r.goalsFor + r.goalsFor_a + (r.goalsFor == r.goalsFor_a),
                         xg=(H[0] - H[1]) - (A[0] - A[1]), xg5=(H[2] - H[3]) - (A[2] - A[3]), goals=(H[4] - H[5]) - (A[4] - A[5]), elo=elo[r.team] - elo[r.team_a], goalie_h=gs[0][0], goalie_a=gs[1][0],
                         backup_h=gs[0][1], backup_a=gs[1][1], att_h=H[0], att_a=A[0], def_h=H[1], def_a=A[1], gf_h=H[4], gf_a=A[4], ga_h=H[5], ga_a=A[5], st_h=H[6], st_a=A[6],
                         b2b_h=float(rest[0] == 1), b2b_a=float(rest[1] == 1), rest=float(rest[0] - rest[1]), playoffs=float(str(r.gameId)[4:6] == "03"), lg=lg[2]))
+        if r.future:
+            last[r.team] = last[r.team_a] = r.day
+            continue
         # --- po meczu ---
         per = 3600 / max(r.iceTime, 3600)
         xh, xa = r.flurryScoreVenueAdjustedxGoalsFor * per, r.flurryScoreVenueAdjustedxGoalsFor_a * per
