@@ -28,6 +28,12 @@ describe("rozbieżności model–bukmacher", () => {
     const quotes = tennisDifferences([t], NOW)[0]!.quotes; expect(quotes.length).toBe(2); expect(quotes[0]).toMatchObject({ provider: "sts", odds: 2.1 }); expect(quotes[0]!.fair_pct).toBeLessThan(100 / 2.1);
     expect(tennisDifferences([{ ...t, checks: [{ id: "prediction_fresh", ok: false }] }], NOW)).toEqual([]);
   });
+  it("kurs otwarcia trafia do kursów bukmacherów, a gdy go nie ma, pole znika", () => {
+    const f = footballDifferences([game("sts", { home: 2.2, draw: 3.5, away: 3.4 }, { opens: { home: 2.05, away: 3.6 } }), game("lvbet", { home: 2.1, draw: 3.5, away: 3.5 })], NOW)[0]!;
+    const q = Object.fromEntries(f.quotes.map((x) => [x.provider, x])); expect(q.sts!.open).toBe(f.selection === "home" ? 2.05 : 3.6); expect(q.lvbet).not.toHaveProperty("open");
+    const g = tennisDifferences([{ ...t, opens: [{ provider: "sts", side: "PARTICIPANT_B", open: 1.95 }, { provider: "sts", side: "PARTICIPANT_A", open: 1.8 }] }], NOW)[0]!;
+    expect(g.quotes.map((x) => x.open)).toEqual([1.95, undefined]);
+  });
   it("różnica poniżej 5 pp nie jest pokazywana, w obie strony", async () => {
     const m = (p_a: number) => tennisDifferences([{ ...t, model: { p_a }, market: { ...t.market, p_a: 0.55 } }], NOW).length;
     expect([0.592, 0.508, 0.61, 0.49].map(m)).toEqual([0, 0, 1, 1]);
