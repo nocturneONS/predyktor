@@ -32,6 +32,7 @@ describe("tłumaczenia", () => {
     expect(checkTranslation(pl, { lead: uk.replace("6:4", "6:2") }).length).toBeGreaterThan(0);
     expect(checkTranslation(pl, { lead: uk.replace("матч", "матч Serena Williams, Venus Williams, Naomi Osaka") }).join()).toContain("nazwy spoza");
     expect(translatePrompt(pl, "uk").system).toContain("Ukrainian");
+    const us = translatePrompt(pl, "us").system; expect(us).toContain("American English"); expect(us).toContain("soccer"); expect(us).toContain("decimal point");
   });
   it("nazwa kraju powtórzona w tekście to nie dopisane nazwisko, nazwisko nadal tak", () => {
     const pl = { title: "Od 2027 USA gospodarzem Billie Jean King Cup", lead: "Stany Zjednoczone będą gospodarzem finałów. Turniej trafi do Stanów Zjednoczonych od 2027 roku." };

@@ -41,7 +41,7 @@ describe("lista oczekujących", () => {
     expect(db.prepare("SELECT email FROM people ORDER BY email").all().map((r: any) => r.email)).toEqual(["c@b.pl", "d@b.pl"]);
   });
   it("wiadomość w 7 językach: te same daty, oba linki", async () => {
-    expect(Object.keys(TEXT).sort()).toEqual(["de", "en", "es", "it", "pl", "pt", "uk"]);
+    expect(Object.keys(TEXT).sort()).toEqual(["de", "en", "es", "it", "pl", "pt", "uk", "us"]);
     for (const l of Object.keys(TEXT)) { const m = await message("s", { id: "0".repeat(24), email: "a@b.pl", lang: l }); expect(m.text + m.html).not.toMatch(/undefined/); expect(m.text).toContain("/privacy/"); expect(m.html).toContain("/privacy/"); expect((m.text.match(/#(confirm|leave)=/g) || []).length).toBe(2); expect(TEXT[l]!.gift.match(/\d+/g)).toEqual(["14", "2027", "14", "20"]); }
   });
   it("trasy: tylko z naszej strony, działa przed otwarciem, po otwarciu zostaje wypisanie, lista tylko dla admina", async () => {
