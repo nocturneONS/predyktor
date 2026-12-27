@@ -44,12 +44,20 @@ def attach_odds(games: pd.DataFrame, odds: pd.DataFrame) -> pd.DataFrame:
     return a
 
 
-def build(players: pd.DataFrame, teams: pd.DataFrame, half: float = 30, carry: float = 0.45, p_half: float = 60, box_reg: float = 120, pm_reg: float = 2000, elo_k: float = 0.035) -> pd.DataFrame:
-    """Jedno przejście po meczach w kolejności czasu; stan drużyn i zawodników aktualizowany dopiero po meczu."""
+def build(players: pd.DataFrame, teams: pd.DataFrame, half: float = 30, carry: float = 0.45, p_half: float = 60, box_reg: float = 120, pm_reg: float = 2000, elo_k: float = 0.035,
+          dry: bool = False, fixtures: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Jedno przejście po meczach w kolejności czasu; stan drużyn i zawodników aktualizowany dopiero po meczu.
+
+    dry: bez wiedzy o składzie (właściciel, 27.12.2026): grają wszyscy, którzy zagrali w drużynie w ostatnich 3 tygodniach.
+    fixtures: nadchodzące mecze (gameId, gameDate, teamId, teamId_a, season, gameType); dostają cechy, ale niczego nie zmieniają poza dniem odpoczynku.
+    """
     poss = teams["fieldGoalsAttempted"] - teams["reboundsOffensive"] + teams["turnovers"] + 0.44 * teams["freeThrowsAttempted"]
     t = teams.assign(poss=poss, mins=teams["numMinutes"].where(teams["numMinutes"] >= 200, 240))
     h = t[t["home"] == 1].drop_duplicates("gameId"); a = t[t["home"] == 0].drop_duplicates("gameId")
     m = h.merge(a, on="gameId", suffixes=("", "_a")).sort_values(["gameDate", "gameId"])
+    m["future"] = False
+    if fixtures is not None and len(fixtures):
+        m = pd.concat([m, fixtures.assign(future=True)], ignore_index=True)  # zawsze na końcu, w kolejności rozpoczęcia
     p = players[players["numMinutes"].fillna(0) > 0]
     # Wkład na mecz: uproszczony wskaźnik z całej linii statystyk, rozliczany na minutę.
     gmsc = (p["points"] + 0.4 * p["fieldGoalsMade"] - 0.7 * p["fieldGoalsAttempted"] - 0.4 * (p["freeThrowsAttempted"] - p["freeThrowsMade"]) + 0.7 * p["reboundsOffensive"]
@@ -75,7 +83,7 @@ def build(players: pd.DataFrame, teams: pd.DataFrame, half: float = 30, carry: f
         rest = [min((day - last[k]).days, 5) if k in last else 5 for k in (r.teamId, r.teamId_a)]
 
         def lineup(team: int) -> tuple[float, float, float]:
-            here = {x[0] for x in box[(r.gameId, team)]}
+            here = set(roster[team]) if dry else {x[0] for x in box[(r.gameId, team)]}
             known = [(v, pid in here) for pid, v in ((q, P[q]) for q in set(roster[team]) | here if q in P)]
             rows = []  # (oczekiwane minuty, wartość na minutę, czy gra)
             for v, plays in known:
@@ -94,6 +102,9 @@ def build(players: pd.DataFrame, teams: pd.DataFrame, half: float = 30, carry: f
                         net=(H[0] - H[1]) - (A[0] - A[1]), off_h=H[0], off_a=A[0], def_h=H[1], def_a=A[1], pace=lg[1] + H[2] + A[2], lg=lg[0], value=vh - va, plus=lh - la, missing=mh - ma, miss_sum=mh + ma,
                         b2b_h=float(rest[0] == 1), b2b_a=float(rest[1] == 1), rest=float(rest[0] - rest[1]),
                         playoffs=float(str(r.gameType) == "Playoffs"), elo=elo[r.teamId] - elo[r.teamId_a], games=float(min(H[4], A[4]))))
+        if r.future:
+            last[r.teamId] = last[r.teamId_a] = day
+            continue
         # --- po meczu ---
         ps = max((r.poss + r.poss_a) / 2, 70); per48 = ps * 240 / r.mins
         oh, oa = 100 * r.teamScore / ps, 100 * r.teamScore_a / ps

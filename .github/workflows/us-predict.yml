@@ -1,0 +1,26 @@
+name: NBA and NHL dry predictions
+
+# Suche predykcje NBA i NHL (bez wiedzy o kontuzjach i bramkarzach): po odświeżeniu statystyk i po głównym pipeline, gdy w ofercie są nowe mecze.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["NBA and NHL stats refresh", "PREDYKTOR production pipeline"]
+    types: [completed]
+  pull_request:
+    paths: ["us/**", "basketball/features.py", "basketball/model.py", "hockey/features.py", "hockey/model.py", ".github/workflows/us-predict.yml"]
+permissions: { contents: read }
+concurrency: { group: "us-predict-${{ github.event_name == 'pull_request' && github.ref || 'main' }}", cancel-in-progress: false }
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -q --disable-pip-version-check "psycopg[binary]>=3.2,<4" "numpy>=2,<3" "pandas>=2.2,<3" "scipy>=1.13,<2" "scikit-learn>=1.5,<2"
+      - run: python -m us.test_daily
+      - name: Predict upcoming games
+        if: github.event_name != 'pull_request'
+        env: { NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
+        run: python -m us.daily
