@@ -199,7 +199,10 @@ def results(text: str) -> tuple[dict[str, tuple[str, str]], dict[tuple[str, str]
 def fresh_games(code: str, text: str, games: list[tuple], coming: dict) -> list[tuple] | None:
     """Mecze, których football-data.co.uk jeszcze nie ma (odświeża się dwa razy w tygodniu). None: macierzy nie ma albo nie zgadza się z archiwum."""
     names, scores = results(text); teams = {t for g in games for t in g[1:3]}
-    if not scores: print(f"{code}: brak macierzy wyników w Wikipedii"); return None
+    if not scores:
+        i = text.lower().find("results"); print(f"{code}: brak macierzy wyników w Wikipedii; szablony: {sorted(set(re.findall(r'[{][{]([^{}|]*(?:[Rr]esults?|[Tt]able|20[0-9]{2})[^{}|]*)[|}]', text)))[:25]}")
+        for m in list(re.finditer(r"^==+ *(?:Results|Positions|League table|Standings)[^=]*==+", text, re.M))[:4]: print("   >>", repr(text[m.start():m.start() + 700]))
+        return None
     ix = index(code, teams); title = lambda v: re.sub(r"[\W_]+", "", v).lower()
     by_article = {title(a): t for t, v in ARTICLES.get(code, {}).items() if t in teams for a in v.split("|")} | {title(CLUBS.get(t, t)): t for t in teams}
     who = {c: by_article.get(title(a)) or by_article.get(title(n)) or match(ix, n) or match(ix, a) for c, (a, n) in names.items()}
