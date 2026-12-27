@@ -107,15 +107,18 @@ def build() -> dict:
     return out
 
 
-def look(im) -> tuple[bool, bool]:
-    """(ma wbudowane tło, jest w jednym ciemnym kolorze). Strona pokazuje loga bez tła (właściciel, 27.12.2026, 15:19), a jednolicie ciemne w ciemnym motywie na biało."""
+def look(im) -> tuple[bool, int]:
+    """(ma wbudowane tło, ton). Loga są bez tła (właściciel, 27.12.2026, 15:19), więc w ciemnym motywie strona zmienia te, które by zginęły.
+    Ton 1: jeden ciemny kolor, pokazywany na biało. Ton 2: czarno-szare, w większości ciemne, z odwróconymi kolorami. 0: bez zmian."""
     im = im.convert("RGBA"); px = [q for q in im.getdata() if q[3] > 128]
-    if not px: return True, False
+    if not px: return True, 0
     lum = sorted(.2126 * r + .7152 * g + .0722 * b for r, g, b, _ in px); n = len(lum)
-    return n / (im.width * im.height) > .98, lum[int(n * .98)] < 60 and lum[int(n * .97)] - lum[int(n * .03)] < 25
+    flat = lum[int(n * .98)] < 60 and lum[int(n * .97)] - lum[int(n * .03)] < 25
+    gray = sum(max(q[:3]) - min(q[:3]) < 40 for q in px) / n > .97 and sum(v < 60 for v in lum) / n > .5
+    return n / (im.width * im.height) > .98, 1 if flat else 2 if gray else 0
 
 
-def inspect(url: str) -> tuple[bool, bool] | None:
+def inspect(url: str) -> tuple[bool, int] | None:
     """Ogląda obraz w pamięci, niczego nie zapisuje. None: adres się nie otwiera."""
     time.sleep(.2)
     try: return look(Image.open(io.BytesIO(get(url).content)))
@@ -129,7 +132,7 @@ def main(folder: str) -> None:
         for team, row in list(teams.items()):
             seen = inspect(row[0]); dead += seen is None
             if seen and seen[0]: boxed.append(team); del teams[team]
-            else: row.append(int(bool(seen and seen[1]))); dark += [team] if row[-1] else []
+            else: row.append(seen[1] if seen else 0); dark += [f"{team} {row[-1]}"] if row[-1] else []
     print(f"nie otwiera się: {dead}; z wbudowanym tłem, więc bez logo: {', '.join(boxed) or 'żadne'}; ciemne: {', '.join(dark) or 'żadne'}")
     # Mniej niż zwykle znaczy, że Wikipedia nie odpowiedziała: zostaje poprzedni plik.
     if not FREE_ONLY and (len(logos["nba"]) < 25 or len(logos["nhl"]) < 27): sys.exit("za mało logo, zostaje poprzedni plik")
