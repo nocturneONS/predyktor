@@ -18,6 +18,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent / "archiwum" / "NBA" / "kaggle"
 LAST = 20
+H2H_SINCE = "2025-01-01"  # bezpośrednie mecze w szczegółach typu (właściciel, 27.12.2026, 14:07)
 CODES = {"ATL", "BOS", "BKN", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GSW", "HOU", "IND", "LAC", "LAL", "MEM", "MIA", "MIL", "MIN", "NOP", "NYK", "OKC", "ORL", "PHI", "PHX", "POR", "SAC", "SAS", "TOR", "UTA", "WAS"}
 
 
@@ -80,6 +81,18 @@ def player_view(g: pd.DataFrame, team_of: dict[int, str]) -> dict:
     return {"n": len(g), "s": block(g), "l5": block(g.tail(5)), "games": games}
 
 
+def head_to_head(root: Path, season: pd.DataFrame, team_of: dict[int, str]) -> dict[str, dict[str, list]]:
+    """drużyna -> rywal -> mecze od H2H_SINCE, najnowszy pierwszy: [data, u siebie, punkty, punkty rywala]. W starszych sezonach mecze pokazowe nie mają rodzaju i odpadają."""
+    old = [pd.read_csv(f) for f in sorted(root.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-team-games.csv.gz")) if int(f.name[:4]) + 1 >= int(H2H_SINCE[:4]) and f.name[:7] != season_files(root, "team-games")[-1].name[:7]]
+    d = pd.concat([x[x["gameType"].notna()] for x in old] + [season], ignore_index=True).drop_duplicates(["gameId", "teamId"])
+    d = d[d["gameDate"].astype(str) >= H2H_SINCE].sort_values(["gameDate", "gameId"], ascending=False)
+    out: dict[str, dict[str, list]] = {}
+    for r in d.itertuples():
+        a, b = team_of.get(int(r.teamId)), team_of.get(int(r.opponentTeamId))
+        if a and b: out.setdefault(a, {}).setdefault(b, []).append([str(r.gameDate)[:10], int(r.home), int(r.teamScore), int(r.opponentScore)])
+    return out
+
+
 def build(root: Path = ROOT) -> list[dict]:
     read = lambda n: pd.concat([pd.read_csv(f) for f in season_files(root, n)], ignore_index=True)
     team_of, rows = codes(root), []
@@ -89,10 +102,11 @@ def build(root: Path = ROOT) -> list[dict]:
     full = teams.merge(side("_o"), left_on=["gameId", "opponentTeamId"], right_on=["gameId", "team_o"]).sort_values(["gameDate", "gameId"])
     full["poss"] = (possessions(full) + possessions(full, "_o")) / 2
     views = {int(t): team_view(g, team_of) for t, g in full.groupby("teamId") if int(t) in team_of}
+    met = head_to_head(root, teams, team_of)
     for tid, g in teams.groupby("teamId"):
         if int(tid) in team_of:
             rows.append({"key": "team:" + team_of[int(tid)], "name": team_of[int(tid)], "team": team_of[int(tid)], "last": str(g["gameDate"].max())[:10],
-                         "stats": {"games": len(g), "for": round(float(g["teamScore"].mean()), 2), "against": round(float(g["opponentScore"].mean()), 2), "view": views.get(int(tid))}})
+                         "stats": {"games": len(g), "for": round(float(g["teamScore"].mean()), 2), "against": round(float(g["opponentScore"].mean()), 2), "view": (views.get(int(tid)) or {}) | {"h2h": met.get(team_of[int(tid)], {})}}})
     p = read("player-games")
     p = p[p["numMinutes"].fillna(0) > 0].sort_values(["gameDate", "gameId"])
     p["name"] = p["firstName"].fillna("").str.strip() + " " + p["lastName"].fillna("").str.strip()
