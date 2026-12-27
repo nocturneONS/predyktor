@@ -84,6 +84,10 @@ def gz(path: Path) -> list[dict]:
     with gzip.open(path, "rt", encoding="utf-8") as f: return list(csv.DictReader(f))
 
 
+# Do 2021/22 MoneyPuck pisał te skróty z kropką.
+OLD = {"L.A": "LAK", "N.J": "NJD", "S.J": "SJS", "T.B": "TBL"}
+
+
 def nhl_shootouts(root: Path, code: dict[str, str]) -> dict[tuple[str, frozenset], str]:
     won = {}
     for r in gz(root / "winners-2013-2025.csv.gz"):
@@ -105,7 +109,7 @@ def nhl(root: Path = ARCH / "NHL" / "mecze") -> list[dict]:
     names = NHL["E"] | NHL["W"]; code = {v: k for k, v in names.items()} | {"Montréal Canadiens": "MTL", "St.Louis Blues": "STL", "Utah Hockey Club": "UTA"}
     won = nhl_shootouts(root, code); files = sorted(root.glob("*-team-games.csv.gz")); every: dict[str, list[dict]] = defaultdict(list); lost = 0
     for path in files:
-        special: dict[tuple, dict] = defaultdict(dict); rows = gz(path)
+        special: dict[tuple, dict] = defaultdict(dict); rows = [r | {k: OLD.get(r[k], r[k]) for k in ("team", "opposingTeam")} for r in gz(path)]
         for r in rows: special[r["team"], r["gameId"]][r["situation"]] = r
         for (team, _), s in special.items():
             r = s.get("all")
