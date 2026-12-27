@@ -1077,7 +1077,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
                 ?? (Array.isArray(snapshot.books) && snapshot.books.length ? frozenOdds(snapshot, row.market_key, row.line_value) : null),
             ...tipVoteFields(row) };
         });
-        const listed = await localizeTips(env.AI_WRITER, url, tips); if (profile.role === "admin") listed.push(...await withStats(previewTips(listed), async (offer, market, selection, line) => env.NEON_ADMIN_DATABASE_URL ? tipStats(adminSql(), offer, market, selection, line) : null, async (offer, market) => env.NEON_ADMIN_DATABASE_URL ? modelPrediction(adminSql(), offer, market, null) : null) as typeof listed); // tymczasowe, patrz preview-tips.ts
+        const listed = await localizeTips(env.AI_WRITER, url, tips); if (profile.role === "admin") listed.push(...await withStats(previewTips(listed), async (offer, market, selection, line) => env.NEON_ADMIN_DATABASE_URL ? tipStats(adminSql(), offer, market, selection, line) : null, async (offer, market, line) => env.NEON_ADMIN_DATABASE_URL ? modelPrediction(adminSql(), offer, market, line) : null) as typeof listed); // tymczasowe, patrz preview-tips.ts
         return json(request, env, { tips: listed, entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
           daily_limits: entitlement.dailyLimits,

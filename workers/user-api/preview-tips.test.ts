@@ -5,7 +5,7 @@ const row = (id: string, sport: string) => ({ id, sport, status: "settled", sche
 describe("typy testowe dla admina (27.12.2026)", () => {
   it("po jednym z tenisa, NBA i NHL, z przyszłą datą i bez zmiany oryginałów", () => {
     const src = [row("fb9ba9f0-e80c-4214-ab74-6d3d7af92d38", "tennis"), row("539a9b2d-4273-4b14-9899-9154290a1d51", "nba")], copy = structuredClone(src), out = previewTips(src, now);
-    expect(out.map((t) => t.sport)).toEqual(["tennis", "nba", "nhl", "football", "cs2", ...Array(6).fill("nba")]); expect(src).toEqual(copy);
+    expect(out.map((t) => t.sport)).toEqual(["tennis", "nba", "nhl", "football", "cs2", "nba", "nba", ...Array(6).fill("nba")]); expect(src).toEqual(copy);
     for (const t of out) { expect(t.preview).toBe(true); expect(t.id).toMatch(/^[0-9a-f-]{36}$/); expect(t.status).toBe("published"); expect(Date.parse(t.scheduled_at)).toBeGreaterThan(now.getTime()); expect(src.some((s) => s.id === t.id)).toBe(false); expect(t.market_odds.frozen).toBe(false); }
     expect(out[0]!.publication_snapshot.statistics.tour).toBe("WTA"); expect(out[2]!.market_odds.books).toHaveLength(6);
   });
