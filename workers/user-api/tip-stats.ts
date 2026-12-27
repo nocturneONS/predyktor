@@ -60,20 +60,42 @@ export async function tipStats(sql: Sql, o: Teams, market: string, selection: st
 }
 export const safeTipStats = (sql: Sql, o: Teams & { sport: Sport }, market: string, selection: string, line: number | null) => tipStats(sql, o, market, selection, line).catch((e) => { console.error("tip_stats_failed", o.sport, String(e)); return null; });
 
-/** Typ opublikowany przed wprowadzeniem statystyk: liczymy je raz, przy pierwszym odczycie, i odkładamy w R2. Opublikowanego typu nie zmieniamy. */
-export const ADDED_KEY = "tips/added-statistics.json";
+// ---------- predykcja naszego modelu (właściciel, 27.12.2026, 14:20) ----------
+/** Szanse w procentach ułamkowych, dla tego samego rynku co typ. Na razie tylko piłka: modele NBA i NHL nie liczą codziennie, a w CS2 modelu nie ma. */
+export type Prediction = { source: "football"; model: string; predicted_at: string; line: number | null; rows: { key: "home" | "draw" | "away" | "over" | "under" | "yes" | "no"; p: number }[] };
+export async function modelPrediction(sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null): Promise<Prediction | null> {
+  const kind = market === "FOOTBALL_1X2" ? "winner" : market === "FOOTBALL_BTTS" ? "btts" : market === "FOOTBALL_TOTAL_GOALS" && line === 2.5 ? "total" : null;
+  if (o.sport !== "football" || !kind) return null;
+  const r = (await sql`SELECT p.model, p.predicted_at, p.p_home::float8, p.p_away::float8, p.p_over25::float8, p.p_under25::float8, p.p_btts_yes::float8, p.p_btts_no::float8
+    FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
+    WHERE p.home_team = ${o.home_key} AND p.away_team = ${o.away_key} AND m.start_at BETWEEN ${o.start_at}::timestamptz - interval '36 hours' AND ${o.start_at}::timestamptz + interval '36 hours' ORDER BY p.predicted_at DESC LIMIT 1`)[0];
+  if (!r) return null; const n = (v: unknown) => Number(Number(v).toFixed(4));
+  const rows: Prediction["rows"] = kind === "winner" ? [{ key: "home", p: n(r.p_home) }, { key: "draw", p: n(1 - r.p_home - r.p_away) }, { key: "away", p: n(r.p_away) }]
+    : kind === "total" ? [{ key: "over", p: n(r.p_over25) }, { key: "under", p: n(r.p_under25) }] : [{ key: "yes", p: n(r.p_btts_yes) }, { key: "no", p: n(r.p_btts_no) }];
+  return rows.every((x) => x.p >= 0 && x.p <= 1) ? { source: "football", model: String(r.model), predicted_at: new Date(r.predicted_at).toISOString(), line: kind === "total" ? line : null, rows } : null;
+}
+export const safePrediction = (sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null) => modelPrediction(sql, o, market, line).catch((e) => { console.error("tip_prediction_failed", o.sport, String(e)); return null; });
+
+/** Typ opublikowany, zanim zapisywaliśmy przy nim statystyki albo predykcję: liczymy je raz, przy pierwszym odczycie, i odkładamy w R2. Opublikowanego typu nie zmieniamy. */
+export const ADDED_KEY = "tips/added-statistics.json", ADDED_PREDICTION_KEY = "tips/added-predictions.json";
 type Store = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> };
 type Added = Record<string, { at: number; stats: Record<string, any> | null }>;
-export async function addedStats(bucket: Store, rows: Record<string, any>[], sql: () => Sql | null, now = Date.now()): Promise<Record<string, Record<string, any>>> {
-  const want = rows.filter((r) => r.match_id && r.status === "published" && !r.publication_snapshot?.statistics && Date.parse(r.scheduled_at) > now); if (!want.length) return {};
-  const file = await bucket.get(ADDED_KEY), known: Added = file ? JSON.parse(await file.text()) : {}, todo = want.filter((r) => !known[r.id] || (!known[r.id]!.stats && now - known[r.id]!.at > 6 * 3600e3)), db = todo.length ? sql() : null;
+async function addOnce(bucket: Store, key: string, want: Record<string, any>[], sql: () => Sql | null, count: (db: Sql, r: Record<string, any>, line: number | null) => Promise<Record<string, any> | null>, now: number): Promise<Record<string, Record<string, any>>> {
+  if (!want.length) return {};
+  const file = await bucket.get(key), known: Added = file ? JSON.parse(await file.text()) : {}, todo = want.filter((r) => !known[r.id] || (!known[r.id]!.stats && now - known[r.id]!.at > 6 * 3600e3)), db = todo.length ? sql() : null;
   if (db) {
-    for (const r of todo) known[r.id] = { at: now, stats: await safeTipStats(db, { sport: r.sport, home: r.player_a, away: r.player_b, home_key: r.home_key, away_key: r.away_key }, r.market_key, r.selection_key, r.line_value == null ? null : Number(r.line_value)) };
+    for (const r of todo) known[r.id] = { at: now, stats: await count(db, r, r.line_value == null ? null : Number(r.line_value)) };
     for (const id of Object.keys(known)) if (now - known[id]!.at > 30 * 864e5) delete known[id];
-    await bucket.put(ADDED_KEY, JSON.stringify(known), { httpMetadata: { contentType: "application/json" } });
+    await bucket.put(key, JSON.stringify(known), { httpMetadata: { contentType: "application/json" } });
   }
   return Object.fromEntries(want.flatMap((r) => (known[r.id]?.stats ? [[r.id, known[r.id]!.stats!]] : [])));
 }
+const waiting = (rows: Record<string, any>[], now: number) => rows.filter((r) => r.match_id && r.status === "published" && Date.parse(r.scheduled_at) > now);
+const teams = (r: Record<string, any>) => ({ sport: r.sport as Sport, home: r.player_a, away: r.player_b, home_key: r.home_key, away_key: r.away_key, start_at: new Date(r.scheduled_at).toISOString() });
+export const addedStats = (bucket: Store, rows: Record<string, any>[], sql: () => Sql | null, now = Date.now()) =>
+  addOnce(bucket, ADDED_KEY, waiting(rows, now).filter((r) => !r.publication_snapshot?.statistics), sql, (db, r, line) => safeTipStats(db, teams(r), r.market_key, r.selection_key, line), now);
+export const addedPredictions = (bucket: Store, rows: Record<string, any>[], sql: () => Sql | null, now = Date.now()) =>
+  addOnce(bucket, ADDED_PREDICTION_KEY, waiting(rows, now).filter((r) => r.sport === "football" && !r.publication_snapshot?.model_event), sql, (db, r, line) => safePrediction(db, teams(r), r.market_key, line), now);
 
 // ---------- fakty dla analizy AI ----------
 const num = (v: number) => String(v).replace(".", ",");

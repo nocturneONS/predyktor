@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { playerMarkets, withPlayerMarkets } from "./player-markets";
 import type { Offer } from "./sport-tips";
-import { ADDED_KEY, addedStats, cs2View, statLines, tipStats } from "./tip-stats";
+import { ADDED_KEY, addedPredictions, addedStats, cs2View, modelPrediction, statLines, tipStats } from "./tip-stats";
 
 const team = (n: number, games: any[], h2h: any, s: any) => ({ n, s, l5: s, games, h2h });
 describe("statystyki do szczegółów typu", () => {
@@ -43,6 +43,22 @@ describe("gole i starsze typy (27.12.2026, 14:07)", () => {
     let calls = 0; const db = () => { calls++; return sql; }, rows = [tip, { ...tip, id: "t2", scheduled_at: "2026-12-20T19:45:00Z" }, { ...tip, id: "t3", publication_snapshot: { statistics: {} } }];
     const got = await addedStats(bucket, rows, db, now); expect(Object.keys(got)).toEqual(["t1"]); expect(got.t1!.rows[3].line).toBe(2.5); expect(files[ADDED_KEY]).toContain("t1");
     expect(await addedStats(bucket, rows, db, now + 1)).toEqual(got); expect(calls).toBe(1);
+  });
+});
+
+describe("predykcja modelu przy typie (27.12.2026, 14:20)", () => {
+  const row = { model: "v1", predicted_at: "2026-12-27T12:02:11Z", p_home: 0.6343, p_away: 0.1232, p_over25: 0.542, p_under25: 0.458, p_btts_yes: 0.518, p_btts_no: 0.482 }, sql = (async () => [row]) as any;
+  const o = { sport: "football", home: "Burnley", away: "Lincoln City", home_key: "Burnley", away_key: "Lincoln", start_at: "2026-12-29T19:45:00Z" };
+  it("rynek typu decyduje, które szanse pokazujemy; remis dopełnia do całości", async () => {
+    const w = (await modelPrediction(sql, o, "FOOTBALL_1X2", null))!; expect(w.rows).toEqual([{ key: "home", p: 0.6343 }, { key: "draw", p: 0.2425 }, { key: "away", p: 0.1232 }]);
+    expect((await modelPrediction(sql, o, "FOOTBALL_TOTAL_GOALS", 2.5))!).toMatchObject({ line: 2.5, rows: [{ key: "over", p: 0.542 }, { key: "under", p: 0.458 }] }); expect((await modelPrediction(sql, o, "FOOTBALL_BTTS", null))!.rows[0]).toEqual({ key: "yes", p: 0.518 });
+    expect(await modelPrediction(sql, o, "FOOTBALL_TOTAL_GOALS", 3.5)).toBeNull(); expect(await modelPrediction((async () => []) as any, o, "FOOTBALL_1X2", null)).toBeNull(); expect(await modelPrediction(sql, { ...o, sport: "nba" }, "NBA_WINNER", null)).toBeNull();
+  });
+  it("starszy typ dostaje ją raz, typ z zapisaną predykcją nie jest liczony", async () => {
+    const files: Record<string, string> = {}, bucket = { get: async (k: string) => (files[k] ? { text: async () => files[k]! } : null), put: async (k: string, v: string) => { files[k] = v; } }, now = Date.parse("2026-12-27T13:00:00Z");
+    const tip = { id: "t1", match_id: "m", status: "published", sport: "football", player_a: "Burnley", player_b: "Lincoln City", home_key: "Burnley", away_key: "Lincoln", market_key: "FOOTBALL_1X2", selection_key: "away", line_value: null, scheduled_at: new Date("2026-12-29T19:45:00Z"), publication_snapshot: {} };
+    const got = await addedPredictions(bucket, [tip, { ...tip, id: "t2", publication_snapshot: { model_event: {} } }], () => sql, now); expect(Object.keys(got)).toEqual(["t1"]);
+    expect(await addedPredictions(bucket, [tip], () => { throw new Error("drugi raz nie liczymy"); }, now + 1)).toEqual(got);
   });
 });
 

@@ -3,7 +3,7 @@
 import { HOME_COUNTRY, type Country } from "../shared/bookmakers";
 import { sameMatch } from "../shared/cs2";
 import { isPlayerMarket, withPlayerMarkets } from "./player-markets";
-import { safeTipStats } from "./tip-stats";
+import { safePrediction, safeTipStats } from "./tip-stats";
 export const SPORTS = ["football", "nba", "nhl", "cs2"] as const;
 export type Sport = (typeof SPORTS)[number];
 export const BOOKS = ["sts", "efortuna", "betclic", "superbet", "lvbet", "betfan"];
@@ -231,7 +231,8 @@ export async function saveSportTip(sql: Sql, offer: Offer, marketKey: string, pi
   const sport = offer.sport, line = pick.line;
   const books = pick.books.length ? pick.books : [{ provider: o.source, open: o.odds, current: o.odds, change_pct: 0, history: [] }];
   const statistics = await safeTipStats(sql, offer, marketKey, pick.selection_key, line);
-  const snapshot = { odds: o.odds, odds_source: o.source, odds_observed_at: new Date().toISOString(), canonical_market_id: marketKey, selection_label: pick.label, source: o.origin ?? "admin_manual", sport, books, ...(statistics ? { statistics } : {}) };
+  const prediction = await safePrediction(sql, offer, marketKey, line);
+  const snapshot = { odds: o.odds, odds_source: o.source, odds_observed_at: new Date().toISOString(), canonical_market_id: marketKey, selection_label: pick.label, source: o.origin ?? "admin_manual", sport, books, ...(statistics ? { statistics } : {}), ...(prediction ? { model_event: prediction } : {}) };
   const key = ["sport", sport, offer.match_key, marketKey, line ?? "", pick.selection_key].join(":").slice(0, 180), status = o.publish ? "published" : "draft";
   const analysis = o.analysis?.trim() || null;
   const rows = await sql`

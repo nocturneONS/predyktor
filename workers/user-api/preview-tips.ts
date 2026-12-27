@@ -44,11 +44,14 @@ export const PREVIEW_PLAYERS: { n: number; market: string; stat: string; sel: st
   { n: 9, market: "NBA_PLAYER_STL", stat: "stl", sel: "daniels dyson|under", line: 2.5, label: "Dyson Daniels poniżej 2,5 przechwytu", home: "ATL", away: "CHA", books: [["sts", 1.75, 1.85], ["lvbet", 2.07, 1.85], ["superbet", 1.78, 1.83], ["betclic", 1.76, 1.81]] },
 ];
 /** Statystyki do podglądu; stats: tipStats na roli panelu admina. Bez nich typ jest pokazany bez statystyk. */
-export async function withStats(tips: Row[], stats: (offer: { sport: string; home: string; away: string; home_key: string; away_key: string }, market: string, selection: string, line: number | null) => Promise<Row | null>): Promise<Row[]> {
+export async function withStats(tips: Row[], stats: (offer: { sport: string; home: string; away: string; home_key: string; away_key: string }, market: string, selection: string, line: number | null) => Promise<Row | null>,
+  predict?: (offer: { sport: string; home: string; away: string; home_key: string; away_key: string; start_at: string }, market: string) => Promise<Row | null>): Promise<Row[]> {
   return Promise.all(tips.map(async (t) => {
     const p = PREVIEW_PLAYERS.find((x) => id(x.n) === t.id); const m = MATCHES.find((x) => id(x.n) === t.id); if (!p && !m) return t;
     const st = p ? await stats({ sport: "nba", home: "", away: "", home_key: p.home, away_key: p.away }, p.market, p.sel, p.line).catch(() => null) : await stats({ sport: m!.sport, home: t.player_a, away: t.player_b, home_key: m!.home, away_key: m!.away }, t.market_key, String(t.selection_key), null).catch(() => null);
-    return st ? { ...t, publication_snapshot: { ...t.publication_snapshot, statistics: st } } : t;
+    // Prawdziwy mecz Kilmarnock – Falkirk jest 30.12.2026, 20:45; data typu testowego się przesuwa.
+    const model = m?.sport === "football" ? await predict?.({ sport: m.sport, home: t.player_a, away: t.player_b, home_key: m.home, away_key: m.away, start_at: "2026-12-30T19:45:00Z" }, t.market_key).catch(() => null) : null;
+    return st || model ? { ...t, publication_snapshot: { ...t.publication_snapshot, ...(st ? { statistics: st } : {}), ...(model ? { model_event: model } : {}) } } : t;
   }));
 }
 
