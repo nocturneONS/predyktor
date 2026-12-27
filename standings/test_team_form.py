@@ -18,6 +18,7 @@ class TeamForm(unittest.TestCase):
         rows = {r["key"]: r["stats"] for r in t.nhl()}
         self.assertEqual(len(rows), 32); self.assertTrue(all(g[3] != g[4] for r in rows.values() for g in r["games"]))
         for r in rows.values(): self.assertTrue(1.5 < r["s"]["gf"] < 5 and 18 < r["s"]["sog"] < 42 and 2 < r["s"]["pp"] < 16, r["s"])
+        self.assertGreater(sum(rows["LAK"]["h2h"]["SJS"][:3]), 40)  # dawne skróty L.A i S.J
         self.assertEqual(rows["BOS"]["h2h"]["TOR"][:3], rows["TOR"]["h2h"]["BOS"][:3][::-1])
 
 
