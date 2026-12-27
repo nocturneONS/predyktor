@@ -23,10 +23,10 @@ describe("treść potwierdzenia", () => {
     expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(m.attachments[0].content)).toBe("\ufeffREGULAMIN\n§1. Żółć\n"); expect(m.attachments[0].filename).toBe("owltips-regulamin-2026-12-25.txt");
     expect(confirmationEmail(id, base, true).subject).toMatch(/^\[TEST\] /);
   });
-  it("w 7 językach, bez pustych pól; nieznany język po angielsku; dożywotni bez liczby dni", () => {
-    expect(EMAIL_LANGS.sort()).toEqual(["de", "en", "es", "it", "pl", "pt", "uk"]);
+  it("w 6 językach, bez pustych pól; nieznany język po angielsku; dożywotni bez liczby dni", () => {
+    expect(EMAIL_LANGS.sort()).toEqual(["de", "en", "es", "it", "pl", "pt"]);
     const subjects = EMAIL_LANGS.map((lang) => { const m = confirmationEmail(id, { ...base, lang }, false); expect(m.text + m.html).not.toMatch(/undefined|null|\{v\}/); return m.subject; });
-    expect(new Set(subjects).size).toBe(7);
+    expect(new Set(subjects).size).toBe(6);
     for (const lang of ["fr", null, "constructor"]) expect(confirmationEmail(id, { ...base, lang }, false).subject).toBe("Premium purchase confirmation");
     const life = confirmationEmail(id, { ...base, period_days: null }, false); expect(life.text).toContain("bez daty końca"); expect(life.text).not.toContain("doliczymy");
   });
