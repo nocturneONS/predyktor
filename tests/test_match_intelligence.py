@@ -49,6 +49,11 @@ class MatchIntelligenceTests(unittest.TestCase):
         self.assertEqual(stats["service_games_won_pct_lifetime"], 91.7)
         self.assertEqual(stats["return_games_won_pct_lifetime"], 33.3)
         self.assertEqual(stats["games_sample_matches_last5"], 5)
+        # breakpointy: last 5: wykorzystane 10 z 20, obronione 5 z 10; lifetime: 20 z 30, 5 z 10
+        self.assertEqual((stats["bp_converted_last5"], stats["bp_chances_last5"], stats["bp_converted_pct_last5"]), (10, 20, 50.0))
+        self.assertEqual((stats["bp_saved_last5"], stats["bp_faced_last5"], stats["bp_saved_pct_last5"]), (5, 10, 50.0))
+        self.assertEqual((stats["bp_converted_lifetime"], stats["bp_chances_lifetime"], stats["bp_converted_pct_lifetime"]), (20, 30, 66.7))
+        self.assertEqual(stats["bp_saved_pct_lifetime"], 50.0)
         self.assertEqual(stats["minutes_last5"], 300.0)
 
     def test_same_metrics_split_by_surface(self):
@@ -70,6 +75,8 @@ class MatchIntelligenceTests(unittest.TestCase):
         self.assertIsNone(stats["service_games_won_pct_lifetime"])
         self.assertIsNone(stats["minutes_last5"])
         self.assertEqual(stats["games_sample_matches_lifetime"], 0)
+        self.assertIsNone(stats["bp_converted_pct_lifetime"])
+        self.assertIsNone(stats["bp_saved_pct_last5"])
 
     def test_match_summary_identifies_result_and_opponent(self):
         match = {
