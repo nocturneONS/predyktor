@@ -184,6 +184,25 @@ def deductions(text: str) -> dict[str, int]:
     return {names.get(c, c): int(v.replace("−", "-")) for c, v in re.findall(r"\|\s*(?:adjust_points|startpoints)_(\w+)\s*=\s*([-−+]?\d+)", text) if int(v.replace("−", "-"))}
 
 
+# Miejsca premiowane (etap 9, 27.12.2026). Kolejność ma znaczenie: pierwsze pasujące wyrażenie wygrywa. Klucz tłumaczy strona (TB_ZONES).
+ZONE_RULES = [("cl", r"champions league.*(league phase|group stage)"), ("clq", r"champions league"), ("el", r"europa league.*(league phase|group stage)"), ("elq", r"europa league"),
+              ("euro", r"(european competition|europa|european|conference league|conference) ?(league )?play-?offs?(?! round)"), ("ecl", r"conference league.*(league phase|group stage)"), ("eclq", r"conference league"),
+              ("title", r"(championship|championship play-?offs?|title) (round|group|play-?offs?)|qualification for the (championship|play-?off) (round|play)"), ("up_po", r"promotion.*play-?off|play-?offs?.*promotion|championship play-?offs?"),
+              ("down_po", r"relegation.*play-?off|play-?offs?.*relegation"), ("down_gr", r"relegation (round|group)"), ("up", r"promotion"), ("down", r"relegation|relegated")]
+
+
+def zones(text: str) -> tuple[dict[int, str], list[str]]:
+    """Miejsce -> strefa z definicji tabeli (result1=…, text_…=…) i opisy, których nie rozpoznaliśmy."""
+    text = re.sub(r"<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>", "", text, flags=re.S)
+    say = {k: plain(v).replace("\n", " ") for k, v in re.findall(r"\|\s*text_(\w+)\s*=\s*((?:\[\[[^\]]*\]\]|\{\{[^{}]*\}\}|[^|{}])*)", text)}
+    out, unknown = {}, []
+    for n, code in re.findall(r"\|\s*result(\d+)\s*=\s*(\w+)", text):
+        words = say.get(code, ""); kind = next((k for k, rule in ZONE_RULES if re.search(rule, words.lower())), None)
+        if kind: out[int(n)] = kind
+        elif words or code: unknown.append(f"{n}: {code} = {words[:120]!r}")
+    return out, unknown
+
+
 def results(text: str) -> tuple[dict[str, tuple[str, str]], dict[tuple[str, str, int], tuple[int, int]]]:
     """Wyniki sezonu z Wikipedii (Module:Sports results albo tabela liczona z meczów): skrót -> (artykuł, nazwa) i (gospodarz, gość, który raz) -> gole."""
     names, games = {}, {}; text = re.sub(r"<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>", "", text, flags=re.S)
@@ -240,7 +259,7 @@ def wiki(title: str) -> tuple[date | None, list[dict], dict[str, int], bool, str
         k = re.search(r"\{\{\s*#invoke:\s*[Ss]ports table\s*\|\s*main", t)
         if k:
             end = re.search(r"\n\}\}", t[k.start():]); block = t[k.start():k.start() + end.end()] if end else t[k.start():]
-            return *parse_wiki(t), deductions(block), True, "\n".join(texts)
+            print("DEFINICJA", title, "|", re.findall(r"result\d+\s*=\s*\w+", block), "|", [x[:260] for x in re.findall(r"text_\w+\s*=[^\n]*", block)], "|", zones(block)); return *parse_wiki(t), deductions(block), True, "\n".join(texts)
     return None, [], {}, False, "\n".join(texts)
 
 
