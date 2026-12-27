@@ -10,7 +10,8 @@ import { isGenericPlayerPlaceholder, normalizePlayerIdentityName } from "../shar
 import { publishOddsSnapshot } from "../odds-orchestrator/snapshot-publisher";
 import { buildLiveOddsSnapshot, buildOddsCatalogue } from "../public-api/index";
 import { resolveTipEntitlements, type TipEntitlements } from "./tip-entitlements";
-import { recordTime, recordView, siteReport } from "./site-stats";
+import { recordSport, recordTime, recordView, reportFilters, reportRange, siteReport } from "./site-stats";
+import { accountStats, activityStats } from "./account-stats";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { findItem, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
@@ -566,7 +567,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       } catch (e) { console.error("waitlist_failed", String(e)); return errorResponse(request, env, 503, "service_unavailable", "Service unavailable"); }
     }
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/odds-votes", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/list", "/news/tips", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/odds-votes", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/list", "/news/tips", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/stats/sport", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -652,10 +653,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return response;
     }
     // Statystyki strony (25.12.2026): bez cookies i bez logowania. Błąd nigdy nie psuje strony, dlatego odpowiedź jest zawsze taka sama.
-    if ((url.pathname === "/stats/view" || url.pathname === "/stats/time") && request.method === "POST") {
+    if ((url.pathname === "/stats/view" || url.pathname === "/stats/time" || url.pathname === "/stats/sport") && request.method === "POST") {
       if (!origin) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
       let view: number | null = null; const input = await readJson(request);
-      if (env.SITE_STATS && input) try { if (url.pathname === "/stats/view") view = await recordView(env.SITE_STATS, request, input); else await recordTime(env.SITE_STATS, input); } catch (e) { console.warn("site_stats_failed", String(e)); }
+      if (env.SITE_STATS && input) try { if (url.pathname === "/stats/view") view = await recordView(env.SITE_STATS, request, input); else if (url.pathname === "/stats/sport") await recordSport(env.SITE_STATS, input); else await recordTime(env.SITE_STATS, input); } catch (e) { console.warn("site_stats_failed", String(e)); }
       return json(request, env, { view });
     }
     // Strony kategorii i działów (26.12.2026): owltips.app/<język>/news/tennis.
@@ -3053,6 +3054,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (profile.role !== "admin") return errorResponse(request, env, 403, "admin_required", "Administrator access required");
         if (request.method !== "GET") return errorResponse(request, env, 405, "method_not_allowed", "Method not allowed");
         const q = String(url.searchParams.get("q") ?? "").trim().toLowerCase().slice(0, 100);
+        const only = String(url.searchParams.get("only") ?? ""), sort = String(url.searchParams.get("sort") ?? "staff");
+        if (!["", "premium", "free", "staff", "new", "suspended"].includes(only) || !["staff", "new", "old", "name", "expires"].includes(sort)) return errorResponse(request, env, 400, "invalid_user_filter", "Unknown filter");
         const rows = await sql`
           SELECT p.auth_user_id::text, p.email, p.display_name, p.role, p.status, p.created_at, p.updated_at, e.plan, e.valid_until,
                  (m.auth_user_id IS NOT NULL) AS moderator, (ed.auth_user_id IS NOT NULL) AS editor, count(*) OVER ()::int AS total
@@ -3060,8 +3063,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
           LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
           LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
           LEFT JOIN app_private.editors ed ON ed.auth_user_id = p.auth_user_id
-          WHERE ${q} = '' OR strpos(lower(p.email), ${q}) > 0 OR strpos(lower(COALESCE(p.display_name, '')), ${q}) > 0
-          ORDER BY (p.role = 'admin' OR m.auth_user_id IS NOT NULL OR ed.auth_user_id IS NOT NULL) DESC, p.created_at DESC
+          WHERE (${q} = '' OR strpos(lower(p.email), ${q}) > 0 OR strpos(lower(COALESCE(p.display_name, '')), ${q}) > 0)
+            AND CASE ${only} WHEN 'premium' THEN p.role <> 'admin' AND m.auth_user_id IS NULL AND ed.auth_user_id IS NULL AND e.plan = 'premium' AND (e.valid_until IS NULL OR e.valid_until > now())
+              WHEN 'free' THEN p.role <> 'admin' AND m.auth_user_id IS NULL AND ed.auth_user_id IS NULL AND NOT COALESCE(e.plan = 'premium' AND (e.valid_until IS NULL OR e.valid_until > now()), false)
+              WHEN 'staff' THEN p.role = 'admin' OR m.auth_user_id IS NOT NULL OR ed.auth_user_id IS NOT NULL
+              WHEN 'new' THEN p.created_at > now() - interval '7 days' WHEN 'suspended' THEN p.status = 'suspended' ELSE true END
+          ORDER BY CASE WHEN ${sort} = 'staff' THEN (p.role = 'admin' OR m.auth_user_id IS NOT NULL OR ed.auth_user_id IS NOT NULL) END DESC NULLS LAST,
+            CASE WHEN ${sort} = 'name' THEN lower(COALESCE(p.display_name, p.email)) END, CASE WHEN ${sort} = 'old' THEN p.created_at END, CASE WHEN ${sort} = 'expires' THEN e.valid_until END NULLS LAST, p.created_at DESC
           LIMIT 250
         `;
         return json(request, env, { total: rows[0]?.total ?? 0, users: rows.map(({ total: _total, ...u }: Record<string, any>) => ({ ...u, plan_active: resolveTipEntitlements({ role: u.role, plan: u.plan ?? null, validUntil: u.valid_until ? new Date(u.valid_until).toISOString() : null }).isPremium })) });
@@ -3100,9 +3108,21 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
       if (url.pathname === "/admin/site-stats" && request.method === "GET") {
         if (!env.SITE_STATS) return errorResponse(request, env, 503, "site_stats_not_configured", "Site statistics are unavailable");
-        const days = Number(url.searchParams.get("days") ?? 7);
-        if (![1, 7, 30, 90, 365].includes(days)) return errorResponse(request, env, 400, "invalid_days", "Invalid range");
-        return json(request, env, await siteReport(env.SITE_STATS, days));
+        const range = reportRange(url.searchParams); if (!range) return errorResponse(request, env, 400, "invalid_range", "Zły zakres dat (najwyżej 366 dni, bez przyszłości)");
+        const d = await siteReport(env.SITE_STATS, range, reportFilters(url.searchParams));
+        // Tytuły zamiast adresów. Usunięty albo wycofany materiał zostaje pod adresem.
+        await Promise.all(d.content.posts.map(async (p: Record<string, any>) => { const slug = String(p.k).split("/").pop()!; try { const f = await env.NEWS?.publicPost(slug); if (f?.ok) p.title = f.post.title; } catch { /* zostaje adres */ } }));
+        const ids = d.content.tips.map((t: Record<string, any>) => String(t.k).split("/").pop()!).filter((id: string) => UUID_PATTERN.test(id));
+        if (ids.length) { const found = new Map((await sql`SELECT p.id::text, COALESCE(pa.display_name, sm.home) AS a, COALESCE(pb.display_name, sm.away) AS b, COALESCE(e.scheduled_at, sm.start_at) AS at FROM public.published_tips p
+            LEFT JOIN public.tennis_events e ON e.id = p.event_id LEFT JOIN public.tennis_players pa ON pa.id = e.player_a_id LEFT JOIN public.tennis_players pb ON pb.id = e.player_b_id LEFT JOIN public.sport_matches sm ON sm.id = p.match_id
+            WHERE p.id = ANY(${ids}::uuid[])`).map((t: Record<string, any>) => [t.id, t])); for (const t of d.content.tips) { const f = found.get(String(t.k).split("/").pop()) as Record<string, any> | undefined; if (f?.a) { t.title = f.a + " – " + f.b; t.at = f.at; } } }
+        return json(request, env, d);
+      }
+
+      if ((url.pathname === "/admin/account-stats" || url.pathname === "/admin/activity-stats") && request.method === "GET") {
+        const range = reportRange(url.searchParams); if (!range) return errorResponse(request, env, 400, "invalid_range", "Zły zakres dat (najwyżej 366 dni, bez przyszłości)");
+        const reader = neon(env.NEON_DATABASE_URL!) as any;
+        return json(request, env, { ...range, ...(url.pathname === "/admin/account-stats" ? await accountStats(sql as any, reader, range) : await activityStats(reader, range)) });
       }
 
       // Owltips OT-15: plans live in app_private.user_entitlements, derived from
