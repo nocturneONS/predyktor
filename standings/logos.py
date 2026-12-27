@@ -9,11 +9,14 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-from standings.build import CS2_TEAMS, NHL, get
+import requests
+
+from standings.build import CS2_TEAMS, NHL, UA, get
 from standings.colors import COLORS
 
 FREE_ONLY = False
@@ -102,8 +105,19 @@ def build() -> dict:
     return out
 
 
+def opens(url: str) -> bool:
+    """Czy adres oddaje obraz. Treści nie zapisujemy."""
+    time.sleep(.2)
+    try:
+        with requests.get(url, headers=UA, timeout=20, stream=True) as r: ok = r.ok and r.headers.get("content-type", "").startswith("image/"); code = r.status_code
+    except requests.RequestException as e: ok, code = False, type(e).__name__
+    if not ok: print(f"nie otwiera się ({code}): {url}")
+    return ok
+
+
 def main(folder: str) -> None:
     logos = build()
+    urls = [r[0] for t in logos.values() for r in t.values()]; print(f"otwiera się {sum(map(opens, urls))} z {len(urls)} adresów")
     # Mniej niż zwykle znaczy, że Wikipedia nie odpowiedziała: zostaje poprzedni plik.
     if not FREE_ONLY and (len(logos["nba"]) < 25 or len(logos["nhl"]) < 27): sys.exit("za mało logo, zostaje poprzedni plik")
     out = Path(folder); out.mkdir(parents=True, exist_ok=True)
