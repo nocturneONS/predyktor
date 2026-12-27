@@ -250,6 +250,18 @@ def same_club(a: str, b: str) -> bool:
     x, y = set(n(a)), set(n(b)); return x == y or (min(len(x), len(y)) > 0 and (x <= y or y <= x))
 
 
+def extras(games: list[tuple], xg: list[tuple]) -> dict[str, dict]:
+    """Dodatkowe kolumny (właściciel, 27.12.2026, 18:29): % meczów powyżej 2,5 gola i z golami obu drużyn, średnie xG i xGA na mecz. xg: (gospodarz, gość, xG, xG); mecze bez xG nie wchodzą do średniej."""
+    out: dict[str, dict] = {}; seen, made = defaultdict(list), defaultdict(list)
+    for _, h, a, x, z in games:
+        for t in (h, a): seen[t].append((x + z > 2, x > 0 and z > 0))
+    for h, a, x, z in xg: made[h].append((x, z)); made[a].append((z, x))
+    for t, g in seen.items():
+        pct = lambda i: int(100 * sum(v[i] for v in g) / len(g) + .5); out[t] = dict(o25=pct(0), btts=pct(1))
+        if made[t]: out[t] |= dict(xg=round(sum(v[0] for v in made[t]) / len(made[t]), 2), xga=round(sum(v[1] for v in made[t]) / len(made[t]), 2))
+    return out
+
+
 def football(key: str, today: date, coming: dict | None = None) -> dict:
     code, folder, name, flag, article, order = FOOTBALL[key]
     y = season_start(today); season = f"{y}/{str(y + 1)[2:]}"; article = article.format(y=f"{y}–{str(y + 1)[2:]}")
@@ -259,9 +271,9 @@ def football(key: str, today: date, coming: dict | None = None) -> dict:
         if not found: print(f"::warning::{key}: nie znaleziono tabeli w Wikipedii, kary punktowe niesprawdzone")
     except Exception as e:  # kontrola i kary punktowe są dodatkiem; tylko Ekstraklasa bez nich nie powstanie
         day, ref, penalties, page = None, [], {}, ""; print(f"::warning::{key}: Wikipedia niedostępna, kary punktowe niesprawdzone ({str(e)[:120]})")
-    games, path = [], ARCH / "Football" / folder
+    games, path, xg = [], ARCH / "Football" / folder, []
     if code == "POL": found = [(r["Date"], r["Home"], r["Away"], r["HG"], r["AG"]) for r in rows_of(path) if r["Season"] == f"{y}/{y + 1}"]
-    else: found = [(r["Date"], r["HomeTeam"], r["AwayTeam"], r["FTHG"], r["FTAG"]) for r in rows_of(path / f"{y}_{y + 1}.csv")]
+    else: found = [(r["Date"], r["HomeTeam"], r["AwayTeam"], r["FTHG"], r["FTAG"]) for r in (raw := rows_of(path / f"{y}_{y + 1}.csv"))]; xg = [(r["HomeTeam"].strip(), r["AwayTeam"].strip(), float(r["HxG"]), float(r["AxG"])) for r in raw if (r.get("HxG") or "").strip() and (r.get("AxG") or "").strip()]
     for d, h, a, x, z in found:
         if (x or "").strip() and (h or "").strip(): games.append((datetime.strptime(d.strip(), "%d/%m/%Y").date(), h.strip(), a.strip(), int(x), int(z)))
     fresh, current = fresh_games(code, page, games, coming, today); last = max(g[0] for g in games)
@@ -281,6 +293,8 @@ def football(key: str, today: date, coming: dict | None = None) -> dict:
     with_moves(rows, {t: max(g[0] for g in games if t in g[1:3]) for t in {r["team"] for r in rows}}, lambda d: table([g for g in games if g[0] < d], order, adjust))
     agree = f", {sum(any(line(r) == line(w) for r in rows) for w in ref)}/{len(rows)} drużyn jak w Wikipedii z {day}" if ref else ""
     print(f"{key}: {len(games)} meczów do {max(g[0] for g in games)}{agree}, kary: {adjust or 'brak'}")
+    more = extras(games, xg)
+    for r in rows: r |= more[r["team"]]
     club = lambda n: CLUBS.get(n, n)
     for r in rows: r["id"], r["team"] = r["team"], club(r["team"])  # id: nazwa ze źródła, po niej analiza typu znajduje drużynę
     form.attach(rows, form.team_games([(d, club(h), club(a), x, z, "") for d, h, a, x, z in sorted(games, key=lambda g: g[0]) if (h, a) not in undated]))

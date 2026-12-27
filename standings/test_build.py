@@ -83,6 +83,11 @@ class Sources(unittest.TestCase):
         self.assertEqual(go(page(new.replace("[https://x.pl 2–2]", "[[Rywalizacja klubów|2–2]]")), plan)[0][0][3:5], (2, 2))
         self.assertEqual(go(page(new).replace("Sports results", "Sports table"), plan)[1], True)
 
+    def test_extra_football_columns(self):
+        g = [(date(2026, 12, 1), "A", "B", 2, 1), (date(2026, 12, 8), "B", "A", 0, 0), (date(2026, 12, 15), "A", "B", 3, 0)]
+        self.assertEqual(build.extras(g, [("A", "B", 1.5, .5), ("B", "A", 1.0, 2.0)])["A"], dict(o25=67, btts=33, xg=1.75, xga=.75))
+        self.assertEqual(build.extras(g, [])["B"], dict(o25=67, btts=33))
+
     def test_valve_table(self):
         md = "| Standing | Points | Team Name | Roster | |\n| :- | -: | :- | :- | :- |\n| 1        |   1959 | MOUZ                 | PR, Spinx | [details](x.md) |\n"
         self.assertEqual(parse_valve(md), [dict(pos=1, team="MOUZ", pts=1959, roster="PR, Spinx")])
