@@ -213,6 +213,10 @@ def fresh_games(code: str, text: str, games: list[tuple], coming: dict | None, t
     if len(both) < .8 * len(known) or same < .97 * len(both) or max((sum(t in p for p in new) for t in teams), default=0) > 6:
         print(f"{code}: Wikipedia pominięta, zgodne {same}/{len(both)} z {len(known)}, nowe {len(new)}"); return [], False
     last = max(g[0] for g in games); day = lambda p: (coming or {}).get(p[:2]); out = [(day(p) if day(p) and last <= day(p) <= today else last + timedelta(days=1), *p[:2], *pairs[p], bool(day(p) and last <= day(p) <= today)) for p in new]
+    lost = [p for p in known if p not in pairs]; back = {v: c for c, v in who.items()}
+    if lost and code in ("E0", "SP1", "N1", "E1"):
+        for p in lost[:2]: print("   ??", p, [repr(x) for x in re.findall(r"[^\n]{0,60}" + re.escape(str(back.get(p[0]))) + "_" + re.escape(str(back.get(p[1]))) + r"[^\n]{0,80}", text)][:3])
+        print("   ??", code, sorted({p[0] for p in lost}), sorted({p[1] for p in lost}))
     # Aktualna na dziś: znamy terminarz i każdy mecz sprzed dzisiejszego dnia ma wynik.
     done = {p[:2] for p in [*known, *pairs]}; missing = sorted(p for p, d in (coming or {}).items() if last < d < today and p[0] in teams and p[1] in teams and p not in done)
     print(f"{code}: Wikipedia zgodna {same}/{len(both)} z {len(known)}, nowe mecze: {len(new)}, brakuje: {missing or 'nic'}")
