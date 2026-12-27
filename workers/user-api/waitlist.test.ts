@@ -42,7 +42,7 @@ describe("lista oczekujących", () => {
   });
   it("wiadomość w 7 językach: te same daty, oba linki", async () => {
     expect(Object.keys(TEXT).sort()).toEqual(["de", "en", "es", "it", "pl", "pt", "us"]);
-    for (const l of Object.keys(TEXT)) { const m = await message("s", { id: "0".repeat(24), email: "a@b.pl", lang: l }); expect(m.text + m.html).not.toMatch(/undefined/); expect(m.text).toContain("/privacy/"); expect(m.html).toContain("/privacy/"); expect((m.text.match(/#(confirm|leave)=/g) || []).length).toBe(2); expect(TEXT[l]!.gift.match(/\d+/g)).toEqual(["14", "2027", "14", "20"]); }
+    for (const l of Object.keys(TEXT)) { const m = await message("s", { id: "0".repeat(24), email: "a@b.pl", lang: l }); expect(m.text + m.html).not.toMatch(/undefined/); expect(m.text).toContain("/privacy/"); expect(m.html).toContain("/privacy/"); expect(m.html).toContain('alt="Owltips"'); expect(m.html.length).toBeLessThan(12000); expect(m.html).toContain("18"); expect(m.html.match(/<table/g)!.length).toBe(m.html.match(/<\/table>/g)!.length); expect((m.text.match(/#(confirm|leave)=/g) || []).length).toBe(2); expect(TEXT[l]!.gift.match(/\d+/g)).toEqual(["14", "2027", "14", "20"]); }
   });
   it("trasy: tylko z naszej strony, działa przed otwarciem, po otwarciu zostaje wypisanie, lista tylko dla admina", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: T });
