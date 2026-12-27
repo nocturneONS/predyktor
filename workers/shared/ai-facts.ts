@@ -103,7 +103,16 @@ export function buildTipFacts(c: TipContext): { header: string[]; facts: string[
     const xa = f(ba, A), xb = f(bb, B);
     if (xa || xb) facts.push(`% wygranych gemów ${key === "service" ? "serwisowych" : "returnowych"} (${ba.label === bb.label ? ba.label : ba.label + " / " + bb.label}): ${[xa, xb].filter(Boolean).join("; ")}.`);
   };
-  if (pa || pb) { gem("service"); gem("return"); }
+  // Breakpointy (właściciel, 27.12.2026): te same liczby co w szczegółach typu. Starsze typy ich nie mają, wtedy faktu nie ma.
+  const breaks = (key: "converted" | "saved") => {
+    const f = (p: { s: any }, n: string) => {
+      const life = pct(p.s[`bp_${key}_pct_lifetime`]), l5 = pct(p.s[`bp_${key}_pct_last5`]), won = p.s[`bp_${key}_last5`], of = p.s[key === "converted" ? "bp_chances_last5" : "bp_faced_last5"];
+      return life || l5 ? `${n} ${[life ? life + " od 2020" : null, l5 ? `${l5} w ostatnich 5 meczach${won != null && of ? ` (${won} z ${of})` : ""}` : null].filter(Boolean).join(" i ")}` : null;
+    };
+    const xa = f(ba, A), xb = f(bb, B);
+    if (xa || xb) facts.push(`% ${key === "converted" ? "wykorzystanych" : "obronionych"} breakpointów (${ba.label === bb.label ? ba.label : ba.label + " / " + bb.label}): ${[xa, xb].filter(Boolean).join("; ")}.`);
+  };
+  if (pa || pb) { gem("service"); gem("return"); breaks("converted"); breaks("saved"); }
   const ma = pa?.stats?.minutes_last5, mb = pb?.stats?.minutes_last5;
   if (ma != null || mb != null) facts.push(`Minuty na korcie w ostatnich 5 meczach: ${A} ${ma ?? "brak danych"}, ${B} ${mb ?? "brak danych"}.`);
   const small = [[A, ba], [B, bb]].filter(([, b]: any) => { const n = b.s?.games_sample_matches_lifetime; return n != null && n > 0 && n < 20; }) as [string, { s: any; label: string }][];
@@ -128,7 +137,7 @@ export const TIP_SYSTEM_PROMPT = [
   "- Używaj WYŁĄCZNIE faktów z listy FAKTY. Niczego nie licz sam i nie dodawaj innych liczb, imion, nazwisk, kontuzji, motywacji ani stylu gry.",
   "- Liczby przepisuj dokładnie tak, jak są zapisane w FAKTACH (przecinek dziesiętny). Liczby zapisuj cyframi.",
   "- Nie używaj słów: pewniak, pewny, gwarancja, gwarantowany, murowany, zakład.",
-  "- Pisz bezosobowo i rzeczowo. Poprawna polszczyzna: „gemy serwisowe”, „gemy returnowe”, odmiana nazwisk.",
+  "- Pisz bezosobowo i rzeczowo. Poprawna polszczyzna: „gemy serwisowe”, „gemy returnowe”, „wykorzystane breakpointy”, „obronione breakpointy”, odmiana nazwisk.",
   "- Wybierz 4–6 najważniejszych faktów, porównaj zawodników i wyjaśnij, co przemawia za typem.",
   "- Ostatnie zdanie: krótko o ryzyku, oparte na FAKTACH.",
   "Zwróć sam tekst analizy.",
