@@ -2,6 +2,7 @@
 // Remis nigdy nie jest typem. Kursy bierze serwer z bazy; w CS2 admin wpisuje kurs tylko wtedy, gdy żaden bukmacher go u nas nie ma.
 import { HOME_COUNTRY, type Country } from "../shared/bookmakers";
 import { sameMatch } from "../shared/cs2";
+import { nbaTipStats } from "./nba-stats";
 export const SPORTS = ["football", "nba", "nhl", "cs2"] as const;
 export type Sport = (typeof SPORTS)[number];
 export const BOOKS = ["sts", "efortuna", "betclic", "superbet", "lvbet", "betfan"];
@@ -225,7 +226,8 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
 export async function saveSportTip(sql: Sql, offer: Offer, marketKey: string, pick: Selection, o: { odds: number; source: string; tier: string; publish: boolean; analysis?: string | null; userId: string; origin?: string }): Promise<{ tip: { id: string; status: string } | null; duplicate: boolean }> {
   const sport = offer.sport, line = pick.line;
   const books = pick.books.length ? pick.books : [{ provider: o.source, open: o.odds, current: o.odds, change_pct: 0, history: [] }];
-  const snapshot = { odds: o.odds, odds_source: o.source, odds_observed_at: new Date().toISOString(), canonical_market_id: marketKey, selection_label: pick.label, source: o.origin ?? "admin_manual", sport, books };
+  const statistics = sport === "nba" ? await nbaTipStats(sql, offer, marketKey, pick.selection_key, line).catch((e) => { console.error("nba_tip_stats_failed", String(e)); return null; }) : null;
+  const snapshot = { odds: o.odds, odds_source: o.source, odds_observed_at: new Date().toISOString(), canonical_market_id: marketKey, selection_label: pick.label, source: o.origin ?? "admin_manual", sport, books, ...(statistics ? { statistics } : {}) };
   const key = ["sport", sport, offer.match_key, marketKey, line ?? "", pick.selection_key].join(":").slice(0, 180), status = o.publish ? "published" : "draft";
   const analysis = o.analysis?.trim() || null;
   const rows = await sql`

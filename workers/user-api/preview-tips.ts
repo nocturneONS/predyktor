@@ -1,6 +1,7 @@
 // TYMCZASOWE (właściciel, 27.12.2026, 10:42): po jednym typie testowym z tenisa, koszykówki i hokeja, żeby dopracować zawartość typów w etapie 7.
 // Nie ma ich w bazie: dokleja je GET /tips tylko adminowi. Dlatego nie wchodzą do statystyk, rankingu, historii, Telegrama, social media ani artykułów,
 // a opublikowanego typu nie dałoby się potem usunąć. Żeby je skasować: usuń ten plik, jego test i jedną linię w index.ts.
+import { TEAM_NAMES } from "./sport-tips";
 type Row = Record<string, any>;
 /** Dawne typy właściciela: mecz, statystyki i kursy są prawdziwe, zmieniona jest tylko data. */
 const TENNIS = "fb9ba9f0-e80c-4214-ab74-6d3d7af92d38", NBA = "539a9b2d-4273-4b14-9899-9154290a1d51";
@@ -27,6 +28,24 @@ function withBreaks(snapshot: Row): Row {
   return { ...snapshot, statistics: { ...st, players: { a: side("a"), b: side("b") } } };
 }
 
+/** Zakłady na zawodników: prawdziwe linie i kursy z 27.12.2026 (public.nba_player_lines), po jednym z każdego rodzaju. */
+export const PREVIEW_PLAYERS: { n: number; market: string; stat: string; sel: string; line: number; label: string; home: string; away: string; books: [string, number, number][] }[] = [
+  { n: 4, market: "NBA_PLAYER_POINTS", stat: "pts", sel: "james lebron|over", line: 19.5, label: "LeBron James powyżej 19,5 punktu", home: "LAL", away: "PHI", books: [["lvbet", 1.9, 1.9], ["betfan", 1.88, 1.88], ["efortuna", 1.86, 1.86], ["superbet", 1.95, 1.85], ["sts", 1.9, 1.85]] },
+  { n: 5, market: "NBA_PLAYER_REB", stat: "reb", sel: "jokic nikola|over", line: 11.5, label: "Nikola Jokić powyżej 11,5 zbiórki", home: "DEN", away: "IND", books: [["superbet", 2.05, 2.05], ["betfan", 2.05, 2.05], ["efortuna", 2.03, 2.03], ["sts", 2, 2]] },
+  { n: 6, market: "NBA_PLAYER_AST", stat: "ast", sel: "jokic nikola|over", line: 9.5, label: "Nikola Jokić powyżej 9,5 asysty", home: "DEN", away: "IND", books: [["superbet", 2.05, 2.05], ["sts", 2, 2], ["betfan", 1.92, 1.95], ["efortuna", 1.9, 1.93]] },
+  { n: 7, market: "NBA_PLAYER_3PT", stat: "3pt", sel: "curry stephen|over", line: 4.5, label: "Stephen Curry powyżej 4,5 trójki", home: "GSW", away: "MIN", books: [["sts", 2.2, 2.2], ["superbet", 2.2, 2.2], ["lvbet", 2.12, 2.17], ["efortuna", 2.15, 2.15], ["betfan", 2.15, 2.15], ["betclic", 2.15, 2.15]] },
+  { n: 8, market: "NBA_PLAYER_BLK", stat: "blk", sel: "victor wembanyama|under", line: 3.5, label: "Victor Wembanyama poniżej 3,5 bloku", home: "NYK", away: "SAS", books: [["lvbet", 1.6, 1.6], ["superbet", 1.58, 1.58], ["betclic", 1.56, 1.56], ["sts", 1.55, 1.55]] },
+  { n: 9, market: "NBA_PLAYER_STL", stat: "stl", sel: "daniels dyson|under", line: 2.5, label: "Dyson Daniels poniżej 2,5 przechwytu", home: "ATL", away: "CHA", books: [["sts", 1.75, 1.85], ["lvbet", 2.07, 1.85], ["superbet", 1.78, 1.83], ["betclic", 1.76, 1.81]] },
+];
+/** Statystyki NBA do podglądu; stats: nbaTipStats na roli panelu admina. Bez nich typ jest pokazany bez statystyk. */
+export async function withNbaStats(tips: Row[], stats: (offer: { home_key: string; away_key: string }, market: string, selection: string, line: number | null) => Promise<Row | null>): Promise<Row[]> {
+  return Promise.all(tips.map(async (t) => {
+    const p = PREVIEW_PLAYERS.find((x) => id(x.n) === t.id); if (!p && t.id !== id(2)) return t;
+    const st = p ? await stats({ home_key: p.home, away_key: p.away }, p.market, p.sel, p.line).catch(() => null) : await stats({ home_key: "MIN", away_key: "OKC" }, "NBA_WINNER", String(t.selection_key), null).catch(() => null);
+    return st ? { ...t, publication_snapshot: { ...t.publication_snapshot, statistics: st } } : t;
+  }));
+}
+
 export function previewTips(tips: Row[], now = new Date()): Row[] {
   const start = (h: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 3, h)).toISOString();
   const common = { status: "published", access_tier: "premium", analysis: NOTE, published_at: "2026-12-27T09:42:00.000Z", votes_up: 0, votes_down: 0, my_vote: null, voting_open: true, trending: false, like_count: 0, liked_by_me: false, preview: true };
@@ -39,5 +58,8 @@ export function previewTips(tips: Row[], now = new Date()): Row[] {
       market_key: "NHL_WINNER", selection_key: "away", line_value: null, player_a: "Columbus Blue Jackets", player_b: "Edmonton Oilers", player_a_country: null, player_b_country: null, scheduled_at: start(23), statistics_available: true, market_odds: NHL_ODDS,
       publication_snapshot: { odds: 1.6, odds_source: "sts", sport: "nhl", source: "preview", selection_label: "Edmonton Oilers wygra", canonical_market_id: "NHL_WINNER", books: NHL_ODDS.books },
       users_choice: { active: false, top_voters_up: 0 } },
+    ...PREVIEW_PLAYERS.map((p): Row => { const o = odds(p.market, p.books); return { ...common, id: id(p.n), event_id: null, match_id: null, author: null, source_model_family: "manual", source_prediction_ref: null, tip_type: "standard", sport: "nba", tournament_name: "NBA", competition_label: null, surface: null, tournament: null, model_prediction: null,
+      market_key: p.market, selection_key: p.sel, line_value: p.line, player_a: TEAM_NAMES.nba[p.home], player_b: TEAM_NAMES.nba[p.away], player_a_country: null, player_b_country: null, scheduled_at: start(22), statistics_available: true, market_odds: { ...o, line: p.line },
+      publication_snapshot: { odds: o.best.odds, odds_source: o.best.provider, sport: "nba", source: "preview", selection_label: p.label, canonical_market_id: p.market, books: o.books }, users_choice: { active: false, top_voters_up: 0 } }; }),
   ];
 }
