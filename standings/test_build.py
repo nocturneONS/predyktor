@@ -80,6 +80,7 @@ class Sources(unittest.TestCase):
         self.assertEqual(go(page(new), plan), ([(date(2026, 12, 26), "Man United", "Chelsea", 2, 2, True)], True))
         self.assertEqual(go(page(), plan), ([], False), "mecz się odbył, wyniku brak"); self.assertEqual(go(page(), {}), ([], True)); self.assertEqual(go("", {}), ([], False))
         self.assertEqual(go(page(new, "0–5"), plan), ([], False), "niezgodny wynik: Wikipedii nie bierzemy")
+        self.assertEqual(go(page(new.replace("[https://x.pl 2–2]", "[[Rywalizacja klubów|2–2]]")), plan)[0][0][3:5], (2, 2))
         self.assertEqual(go(page(new).replace("Sports results", "Sports table"), plan)[1], True)
 
     def test_valve_table(self):
