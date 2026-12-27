@@ -30,6 +30,16 @@ describe("buildTipFacts", () => {
   it("formatuje liczby i odmienia po polsku", () => { expect(plural(1, "a", "b", "c")).toBe("a"); expect(plural(3, "a", "b", "c")).toBe("b"); expect(plural(12, "a", "b", "c")).toBe("c"); expect(plural(22, "a", "b", "c")).toBe("b"); expect(num(71.5)).toBe("71,5"); expect(num(34)).toBe("34"); expect(num(null)).toBeNull(); });
 });
 
+describe("breakpointy w faktach (27.12.2026)", () => {
+  it("są z nawierzchni turnieju, z liczbami z 5 meczów; bez danych nie ma faktu", () => {
+    expect(buildTipFacts(ctx).facts.join("\n")).not.toContain("breakpointów");
+    const st = structuredClone(stats) as any;
+    Object.assign(st.players.a.stats.by_surface.Hard, { bp_converted_pct_lifetime: 46.1, bp_converted_pct_last5: 41, bp_converted_last5: 16, bp_chances_last5: 39, bp_saved_pct_lifetime: 58.6, bp_saved_pct_last5: 64.7, bp_saved_last5: 22, bp_faced_last5: 34 });
+    const all = buildTipFacts({ ...ctx, statistics: st }).facts.join("\n");
+    expect(all).toContain("% wykorzystanych breakpointów (korty twarde): Ekaterina Alexandrova 46,1% od 2020 i 41% w ostatnich 5 meczach (16 z 39).");
+    expect(all).toContain("% obronionych breakpointów (korty twarde): Ekaterina Alexandrova 58,6% od 2020 i 64,7% w ostatnich 5 meczach (22 z 34).");
+  });
+});
 describe("checkDraft", () => {
   const { source } = tipPrompt(ctx);
   it("przepuszcza tekst z liczbami i nazwiskami z faktów", () => {
