@@ -2,7 +2,7 @@ import unittest
 from datetime import date, datetime
 
 from standings import build, form
-from standings.build import deductions, parse_valve, parse_wiki, paint, same_club, streak, table, with_moves
+from standings.build import NHL, deductions, nba_zones, nhl_zones, parse_valve, parse_wiki, paint, same_club, streak, table, with_moves, zones
 
 D = date(2026, 9, 1)
 
@@ -63,6 +63,21 @@ class Sources(unittest.TestCase):
         self.assertEqual(day, date(2026, 12, 17)); self.assertEqual(len(rows), 10)
         self.assertEqual((rows[0]["team"], rows[0]["pts"]), ("Klub 1", 25))
         self.assertEqual(next(r for r in rows if r["team"] == "Klub 0")["adj"], -6)
+
+    def test_places_from_the_table_definition(self):
+        lp = "|text_CL={{nowrap|[[2027–28 UEFA Champions League#League phase|Champions League league phase]]}}\n|text_CQ=Qualification for the {{nowrap|[[2027–28 UEFA Champions League#Play-off round|Champions League play-off  round]]}}\n|text_EC=Qualification for the [[x|Conference League play-off round]]\n"
+        got, odd = zones("{{#invoke:Sports table|main\n|result1=CL|result2=CQ|result3=EC|result4=EU|result5=TI|result6=PO|result7=RG|result8=RP|result9=SP|result10=REL|result11=UP\n<!--|result12=REL-->" + lp
+            + "|text_EU=Qualification for the [[a|Europe play-offs]]\n|text_TI=Qualification for the [[a#b|Championship play-offs]]\n|text_PO=Qualification for {{nowrap|Championship play-off}} quarter-finals\n|text_RG=Qualification for the [[a|Relegation play-outs]]\n"
+            + "|text_RP=Qualification for the [[#Promotion/relegation play-offs|Relegation play-off]]\n|text_SP=Qualification for the [[a|Premiership play-off final]]\n|text_REL={{nowrap|Relegation to [[a|I liga]]}}\n|text_UP=Promotion to the [[Premier League]]}}")
+        self.assertEqual((got, odd), ({1: "cl", 2: "clq", 3: "eclq", 4: "euro", 5: "title", 6: "up_po", 7: "down_gr", 8: "down_po", 9: "down_po", 10: "down", 11: "up"}, []))
+        self.assertEqual(zones("|result1=XX|text_XX=Something new"), ({}, ["1: XX = 'Something new'"]))
+
+    def test_playoff_places(self):
+        rows = [dict(pos=i) for i in range(1, 16)]; nba_zones(rows)
+        self.assertEqual([r.get("zone") for r in rows], ["po"] * 6 + ["playin"] * 4 + [None] * 5)
+        e = NHL["E"]; order = ["BOS", "BUF", "DET", "FLA", "MTL", "OTT", "CAR", "CBJ", "NJD", "NYI", "TBL", "TOR", "NYR", "PHI", "PIT", "WSH"]
+        rows = [dict(pos=i, conf="E", team=e[t]) for i, t in enumerate(order, 1)]; nhl_zones(rows)
+        self.assertEqual({t: r.get("zone") for t, r in zip(order, rows) if r.get("zone")}, dict(BOS="po", BUF="po", DET="po", FLA="wild", MTL="wild", CAR="po", CBJ="po", NJD="po"))
 
     def test_deductions_and_club_names(self):
         self.assertEqual(deductions("{{#invoke:Sports table|main\n|auto_generate_standings=y\n|name_SHW=[[Sheffield Wednesday F.C.|Sheffield Wednesday]]\n|adjust_points_SHW=−12\n<!--|adjust_points_X=-3-->|name_X=[[X]]\n|adjust_points_X=0\n}}"), {"Sheffield Wednesday": -12})

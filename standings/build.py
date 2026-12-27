@@ -186,20 +186,21 @@ def deductions(text: str) -> dict[str, int]:
 
 # Miejsca premiowane (etap 9, 27.12.2026). Kolejność ma znaczenie: pierwsze pasujące wyrażenie wygrywa. Klucz tłumaczy strona (TB_ZONES).
 ZONE_RULES = [("cl", r"champions league.*(league phase|group stage)"), ("clq", r"champions league"), ("el", r"europa league.*(league phase|group stage)"), ("elq", r"europa league"),
-              ("euro", r"(european competition|europa|european|conference league|conference) ?(league )?play-?offs?(?! round)"), ("ecl", r"conference league.*(league phase|group stage)"), ("eclq", r"conference league"),
-              ("title", r"(championship|championship play-?offs?|title) (round|group|play-?offs?)|qualification for the (championship|play-?off) (round|play)"), ("up_po", r"promotion.*play-?off|play-?offs?.*promotion|championship play-?offs?"),
-              ("down_po", r"relegation.*play-?off|play-?offs?.*relegation"), ("down_gr", r"relegation (round|group)"), ("up", r"promotion"), ("down", r"relegation|relegated")]
+              ("ecl", r"conference league.*(league phase|group stage)"), ("eclq", r"conference league"), ("euro", r"(european competition|europe|european) play-?offs?"),
+              ("up_po", r"championship play-?offs?.*(semi|quarter)-?finals?|promotion play-?offs?"), ("title", r"championship (play-?offs?|round|group)"),
+              ("down_gr", r"relegation (play-?outs?|round|group)"), ("down_po", r"(relegation|premiership) play-?offs?"), ("up", r"promotion to"), ("down", r"relegation to")]
 
 
 def zones(text: str) -> tuple[dict[int, str], list[str]]:
     """Miejsce -> strefa z definicji tabeli (result1=…, text_…=…) i opisy, których nie rozpoznaliśmy."""
     text = re.sub(r"<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>", "", text, flags=re.S)
-    say = {k: plain(v).replace("\n", " ") for k, v in re.findall(r"\|\s*text_(\w+)\s*=\s*((?:\[\[[^\]]*\]\]|\{\{[^{}]*\}\}|[^|{}])*)", text)}
+    while (t := re.sub(r"\{\{\s*nowrap\s*\|((?:\[\[[^\]]*\]\]|[^{}\[\]])*)\}\}", r"\1", text)) != text: text = t
+    say = {k: re.sub(r"\s+", " ", plain(v)) for k, v in re.findall(r"\|\s*text_(\w+)\s*=\s*((?:\[\[[^\]]*\]\]|[^|{}\[\]])*)", text)}
     out, unknown = {}, []
     for n, code in re.findall(r"\|\s*result(\d+)\s*=\s*(\w+)", text):
         words = say.get(code, ""); kind = next((k for k, rule in ZONE_RULES if re.search(rule, words.lower())), None)
         if kind: out[int(n)] = kind
-        elif words or code: unknown.append(f"{n}: {code} = {words[:120]!r}")
+        else: unknown.append(f"{n}: {code} = {words[:120]!r}")
     return out, unknown
 
 
@@ -250,8 +251,8 @@ def fixtures() -> dict | None:
     print(f"terminarz: {len(out)} meczów, {min(out.values(), default=None)} do {max(out.values(), default=None)}"); return out
 
 
-def wiki(title: str) -> tuple[date | None, list[dict], dict[str, int], bool, str]:
-    """Data, wiersze (puste, gdy Wikipedia liczy tabelę sama z wyników), kary i informacja, czy definicja tabeli w ogóle się znalazła."""
+def wiki(title: str) -> tuple[date | None, list[dict], dict[str, int], tuple | None, str]:
+    """Data, wiersze (puste, gdy Wikipedia liczy tabelę sama z wyników), kary i miejsca premiowane (None: definicja tabeli się nie znalazła)."""
     raw = lambda t: get("https://en.wikipedia.org/w/index.php", params={"title": t, "action": "raw"}).text
     text = raw(title); texts = [text]
     for t in dict.fromkeys(re.findall(r"\{\{\s*((?:Template:)?20[^{}|\n]*table[^{}|\n]*)", text)): texts.append(raw(t if t.startswith("Template:") else "Template:" + t))
@@ -259,8 +260,8 @@ def wiki(title: str) -> tuple[date | None, list[dict], dict[str, int], bool, str
         k = re.search(r"\{\{\s*#invoke:\s*[Ss]ports table\s*\|\s*main", t)
         if k:
             end = re.search(r"\n\}\}", t[k.start():]); block = t[k.start():k.start() + end.end()] if end else t[k.start():]
-            print("DEFINICJA", title, "|", re.findall(r"result\d+\s*=\s*\w+", block), "|", [x[:260] for x in re.findall(r"text_\w+\s*=[^\n]*", block)], "|", zones(block)); return *parse_wiki(t), deductions(block), True, "\n".join(texts)
-    return None, [], {}, False, "\n".join(texts)
+            return *parse_wiki(t), deductions(block), zones(block), "\n".join(texts)
+    return None, [], {}, None, "\n".join(texts)
 
 
 def same_club(a: str, b: str) -> bool:
@@ -286,10 +287,10 @@ def football(key: str, today: date, coming: dict | None = None) -> dict:
     y = season_start(today); season = f"{y}/{str(y + 1)[2:]}"; article = article.format(y=f"{y}–{str(y + 1)[2:]}")
     base = dict(id=key, sport="football", kind="football", name=name, flag=flag, season=season)
     try:
-        day, ref, penalties, found, page = wiki(article)
-        if not found: print(f"::warning::{key}: nie znaleziono tabeli w Wikipedii, kary punktowe niesprawdzone")
+        day, ref, penalties, marks, page = wiki(article)
+        if marks is None: print(f"::warning::{key}: nie znaleziono tabeli w Wikipedii, kary punktowe niesprawdzone")
     except Exception as e:  # kontrola i kary punktowe są dodatkiem; tylko Ekstraklasa bez nich nie powstanie
-        day, ref, penalties, page = None, [], {}, ""; print(f"::warning::{key}: Wikipedia niedostępna, kary punktowe niesprawdzone ({str(e)[:120]})")
+        day, ref, penalties, marks, page = None, [], {}, None, ""; print(f"::warning::{key}: Wikipedia niedostępna, kary punktowe niesprawdzone ({str(e)[:120]})")
     games, path, xg = [], ARCH / "Football" / folder, []
     if code == "POL": found = [(r["Date"], r["Home"], r["Away"], r["HG"], r["AG"]) for r in rows_of(path) if r["Season"] == f"{y}/{y + 1}"]
     else:
@@ -317,10 +318,16 @@ def football(key: str, today: date, coming: dict | None = None) -> dict:
     more = extras(games, xg)
     for r in rows: r |= more[r["team"]]
     club = lambda n: CLUBS.get(n, n)
+    marks, strange = marks or ({}, [])
+    # Bez spadku na dole definicja jest niepełna albo źle odczytana: lepiej nie oznaczyć niczego niż część miejsc.
+    if strange or not {"down", "down_gr", "down_po"} & set(marks.values()) or max(marks) > len(rows): print(f"::warning::{key}: miejsca premiowane pominięte: {strange or marks}"); marks = {}
+    else: print(f"{key}: miejsca premiowane {marks}")
+    for r in rows:
+        if r["pos"] in marks: r["zone"] = marks[r["pos"]]
     for r in rows: r["id"], r["team"] = r["team"], club(r["team"])  # id: nazwa ze źródła, po niej analiza typu znajduje drużynę
     form.attach(rows, form.team_games([(d, club(h), club(a), x, z, "") for d, h, a, x, z in sorted(games, key=lambda g: g[0]) if (h, a) not in undated]))
     # Zgodność z Wikipedią dziś znaczy, że tabela jest aktualna na dziś, także gdy liga ma przerwę. last: dzień ostatniego meczu, jeśli jest pewny.
-    return base | dict(as_of=(today if current or last is None else last).isoformat(), last=last.isoformat() if last else None, source="football-data.co.uk" + (", Wikipedia (CC BY-SA 4.0)" if fresh else ""), source_url="https://www.football-data.co.uk/", tables=[dict(title=None, rows=rows)])
+    return base | dict(as_of=(today if current or last is None else last).isoformat(), last=last.isoformat() if last else None, source="football-data.co.uk" + (", Wikipedia (CC BY-SA 4.0)" if fresh or marks else ""), source_url="https://www.football-data.co.uk/", tables=[dict(title=None, rows=rows)])
 
 
 # ---------- NBA i NHL ----------
@@ -333,6 +340,27 @@ NHL = {"E": dict(BOS="Boston Bruins", BUF="Buffalo Sabres", DET="Detroit Red Win
        "W": dict(CHI="Chicago Blackhawks", COL="Colorado Avalanche", DAL="Dallas Stars", MIN="Minnesota Wild", NSH="Nashville Predators", STL="St. Louis Blues", UTA="Utah Mammoth", WPG="Winnipeg Jets",
                   ANA="Anaheim Ducks", CGY="Calgary Flames", EDM="Edmonton Oilers", LAK="Los Angeles Kings", SJS="San Jose Sharks", SEA="Seattle Kraken", VAN="Vancouver Canucks", VGK="Vegas Golden Knights")}
 CONF = {"E": "Konferencja Wschodnia", "W": "Konferencja Zachodnia"}
+
+
+# NHL: do play-off wchodzą po trzy najlepsze drużyny z każdej dywizji i dwie kolejne z konferencji (dzikie karty). Pozostałe drużyny konferencji to druga dywizja.
+DIVISION = {"BOS", "BUF", "DET", "FLA", "MTL", "OTT", "TBL", "TOR", "CHI", "COL", "DAL", "MIN", "NSH", "STL", "UTA", "WPG"}
+
+
+def nba_zones(rows: list[dict]) -> None:
+    """Miejsca 1–6 w konferencji: play-off, 7–10: play-in."""
+    for r in rows:
+        if r["pos"] <= 10: r["zone"] = "po" if r["pos"] <= 6 else "playin"
+
+
+def nhl_zones(rows: list[dict]) -> None:
+    code = {v: k for k, v in (NHL["E"] | NHL["W"]).items()}
+    for c in CONF:
+        conf = sorted((r for r in rows if r["conf"] == c), key=lambda r: r["pos"]); count = {True: 0, False: 0}; left = []
+        for r in conf:
+            d = code[r["team"]] in DIVISION; count[d] += 1
+            if count[d] <= 3: r["zone"] = "po"
+            else: left.append(r)
+        for r in left[:2]: r["zone"] = "wild"
 
 
 def streak(seq: str) -> str:
@@ -373,7 +401,7 @@ def nba(today: date) -> dict:
     for r in games.values(): r["ot"] = r["gameId"] in ot
     played = sorted(games.values(), key=lambda r: r["gameDate"]); last = {}
     for r in played: last[(NBA["E"] | NBA["W"]).get(names[r["teamId"]])] = r["gameDate"][:10]
-    rows = with_moves(nba_rows(played, names), last, lambda d: nba_rows([r for r in played if r["gameDate"][:10] < d], names, False))
+    rows = with_moves(nba_rows(played, names), last, lambda d: nba_rows([r for r in played if r["gameDate"][:10] < d], names, False)); nba_zones(rows)
     full = NBA["E"] | NBA["W"]; score = lambda v: int(float(v))
     form.attach(rows, form.team_games([(date.fromisoformat(r["gameDate"][:10]), full[names[r["teamId"]]], full[names[r["opponentTeamId"]]], score(r["teamScore"]), score(r["opponentScore"]), "po dogrywce" if r["ot"] else "") for r in played if float(r["home"])]))
     tables = [dict(title=CONF[c], rows=[{k: v for k, v in r.items() if k != "conf"} for r in rows if r["conf"] == c]) for c in CONF]
@@ -426,7 +454,7 @@ def nhl(today: date) -> dict:
     unknown = [r["gameDate"] for r in raw if r["goalsFor"] == r["goalsAgainst"] and (r["gameDate"], frozenset((r["team"], r["opposingTeam"]))) not in shootout]
     if unknown: raw = [r for r in raw if r["gameDate"] < min(unknown)]; print(f"nhl: nieznany zwycięzca karnych z {min(unknown)}, tabela do dnia wcześniej")
     last = {known[r["team"]]: r["gameDate"] for r in raw}
-    rows = with_moves(nhl_rows(raw, shootout), last, lambda d: nhl_rows([r for r in raw if r["gameDate"] < d], shootout, False))
+    rows = with_moves(nhl_rows(raw, shootout), last, lambda d: nhl_rows([r for r in raw if r["gameDate"] < d], shootout, False)); nhl_zones(rows)
     games = []
     for r in raw:
         if r["home_or_away"] != "HOME": continue
