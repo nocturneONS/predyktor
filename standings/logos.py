@@ -1,4 +1,4 @@
-"""Adresy logo drużyn NBA i NHL na serwerach Wikipedii (właściciel, 27.12.2026, 14:53) i kraje drużyn CS2, które zamiast logo mają flagę (15:57). Obrazów nie pobieramy: strona pokazuje je wprost z serwerów Wikimedia.
+"""Adresy logo drużyn NBA i NHL (właściciel, 27.12.2026, 14:53) i herbów klubów piłkarskich (17:25) na serwerach Wikipedii oraz kraje drużyn CS2, które zamiast logo mają flagę (15:57). Obrazów nie pobieramy: strona pokazuje je wprost z serwerów Wikimedia.
 
 Uruchom: python -m standings.logos <folder>. Zapis: logos.json, obok rankingów. Logo to plik z infoboksu artykułu; codzienne odczytanie naprawia adresy, gdy ktoś zmieni plik.
 free: plik jest w Wikimedia Commons (wolna licencja albo za prosty na ochronę autorską). Pozostałe Wikipedia trzyma u siebie jako chronione (non-free).
@@ -18,7 +18,9 @@ from pathlib import Path
 import requests
 from PIL import Image
 
-from standings.build import CS2_TEAMS, NHL, get
+from football.names import LETTERS, index
+from standings.build import ARCH, CLUBS, CS2_TEAMS, FOOTBALL, NHL, get, rows_of, season_start
+from standings.clubs import ARTICLES
 from standings.colors import COLORS
 
 FREE_ONLY = False
@@ -30,7 +32,7 @@ FILE = re.compile(r"([^\[\]|{}=<>\n:]+\.(?:svg|png|jpe?g|gif|webp))", re.I)
 
 def key(name: str) -> str:
     """Ten sam klucz co logoKey w src/platform-v3.js: bez wielkości liter, znaków i słów, które bukmacherzy pomijają."""
-    n = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode().lower()
+    n = unicodedata.normalize("NFKD", str(name).lower().translate(LETTERS)).encode("ascii", "ignore").decode().lower()
     words = [w for w in re.findall(r"[a-z0-9]+", n) if w not in {"team", "esports", "esport", "gaming", "clan", "cs", "cs2"}]
     return "".join(words) or re.sub(r"[^a-z0-9]", "", n)
 
@@ -81,7 +83,33 @@ def images(files: list[str]) -> dict[str, dict]:
 
 def names() -> dict[str, dict[str, list[str]]]:
     """sport -> nazwa drużyny -> możliwe tytuły artykułu."""
-    return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()}}
+    return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()},
+            "football": {t: a.split("|") for clubs in ARTICLES.values() for t, a in clubs.items()}}
+
+
+# Zapisy bukmacherów, których nie ma w football/names.py (tam trafiają tylko te potrzebne do prognoz).
+MORE = {"Atalanta": "a bergamo", "Inter": "inter m", "Frosinone": "frosinone calcio", "Real Madrid": "real m", "Marseille": "olympique marsylia", "Oud-Heverlee Leuven": "oud heverlee", "Legia": "legia warsaw", "Rakow": "rks rakow czestochowa", "Cracovia": "cracovia krakow",
+        "Jagiellonia": "jagiellonia bialystok", "Wisla": "wisla krakow", "Zaglebie": "zaglebie lubin", "Pogon Szczecin": "pogon", "Radomiak Radom": "radomiak", "Korona Kielce": "korona", "Piast Gliwice": "piast", "Widzew Lodz": "widzew"}
+
+
+def football_keys() -> dict[str, str]:
+    """Klucz każdego znanego zapisu klubu (tabele, bukmacherzy) -> klucz nazwy z archiwum. Zapis pasujący do dwóch klubów wypada."""
+    out: dict[str, str] = {}; clash = set()
+    for code, clubs in ARTICLES.items():
+        forms = [(k, t) for k, t in index(code, clubs).items()] + [(x, t) for t in clubs for x in (t, CLUBS.get(t, t), MORE.get(t, t))]
+        for form, t in forms:
+            if out.setdefault(key(form), key(t)) != key(t): clash.add(key(form))
+    return {k: v for k, v in out.items() if k not in clash}
+
+
+def unlisted(today) -> list[str]:
+    """Kluby z tabel bieżącego sezonu bez wpisu w clubs.py (po awansach)."""
+    y = season_start(today); out = []
+    for code, folder, *_ in FOOTBALL.values():
+        path = ARCH / "Football" / folder
+        teams = {r["Home"] for r in rows_of(path) if r["Season"] == f"{y}/{y + 1}"} if code == "POL" else {r["HomeTeam"] for r in rows_of(path / f"{y}_{y + 1}.csv")}
+        out += sorted(t.strip() for t in teams if t and t.strip() not in ARTICLES[code])
+    return out
 
 
 def build() -> dict:
@@ -109,28 +137,41 @@ def look(im) -> tuple[bool, int]:
     lum = sorted(.2126 * r + .7152 * g + .0722 * b for r, g, b, _ in px); n = len(lum)
     flat = lum[int(n * .98)] < 60 and lum[int(n * .97)] - lum[int(n * .03)] < 25
     gray = sum(max(q[:3]) - min(q[:3]) < 40 for q in px) / n > .97 and sum(v < 60 for v in lum) / n > .5
-    return n / (im.width * im.height) > .98, 1 if flat else 2 if gray else 0
+    a, b = im.width // 12, im.height // 12
+    corners = [im.getpixel(p) for p in ((a, b), (im.width - 1 - a, b), (a, im.height - 1 - b), (im.width - 1 - a, im.height - 1 - b))]  # prostokątny herb z białą obwódką (Hamburger SV) to nie tło
+    return n / (im.width * im.height) > .98 and all(min(q[:3]) > 225 for q in corners), 1 if flat else 2 if gray else 0
 
 
-def inspect(url: str) -> tuple[bool, int] | None:
+def whitish(im) -> bool:
+    """Prawie cały znak jest biały, więc zginąłby na jasnym tle."""
+    px = [q for q in im.convert("RGBA").getdata() if q[3] > 128]
+    return bool(px) and sum(min(q[:3]) > 225 for q in px) / len(px) > .9
+
+
+def inspect(url: str) -> tuple[bool, int, bool] | None:
     """Ogląda obraz w pamięci, niczego nie zapisuje. None: adres się nie otwiera."""
     time.sleep(.2)
-    try: return look(Image.open(io.BytesIO(get(url).content)))
+    try:
+        im = Image.open(io.BytesIO(get(url).content)); return *look(im), whitish(im)
     except (requests.RequestException, OSError) as e: print(f"nie otwiera się ({type(e).__name__}): {url}"); return None
 
 
 def main(folder: str) -> None:
     logos = build()
-    dark, boxed, dead = [], [], 0
+    dark, pale, boxed, dead = [], [], [], 0
     for sport, teams in logos.items():
         for team, row in list(teams.items()):
             seen = inspect(row[0]); dead += seen is None
             if seen and seen[0]: boxed.append(team); del teams[team]
-            else: row.append(seen[1] if seen else 0); dark += [f"{team} {row[-1]}"] if row[-1] else []
-    print(f"nie otwiera się: {dead}; z wbudowanym tłem, więc bez logo: {', '.join(boxed) or 'żadne'}; ciemne: {', '.join(dark) or 'żadne'}")
+            else: row.append(seen[1] if seen else 0); dark += [f"{team} {row[-1]}"] if row[-1] else []; pale += [team] if seen and seen[2] else []
+    print(f"nie otwiera się: {dead}; z wbudowanym tłem, więc bez logo: {', '.join(boxed) or 'żadne'}; ciemne: {', '.join(dark) or 'żadne'}; prawie białe: {', '.join(pale) or 'żadne'}")
     # Mniej niż zwykle znaczy, że Wikipedia nie odpowiedziała: zostaje poprzedni plik.
-    if not FREE_ONLY and (len(logos["nba"]) < 25 or len(logos["nhl"]) < 27): sys.exit("za mało logo, zostaje poprzedni plik")
+    if not FREE_ONLY and (len(logos["nba"]) < 25 or len(logos["nhl"]) < 27 or len(logos["football"]) < 200): sys.exit("za mało logo, zostaje poprzedni plik")
     logos["cs2cc"] = countries()
+    logos["footballkeys"] = {k: v for k, v in football_keys().items() if v in logos["football"]}
+    try: new = unlisted(datetime.now(timezone.utc).date())
+    except (OSError, KeyError) as e: new = [f"nie sprawdzono: {e}"]
+    if new: print(f"::warning::herby: kluby spoza standings/clubs.py: {', '.join(new)}")
     out = Path(folder); out.mkdir(parents=True, exist_ok=True)
     (out / "logos.json").write_text(json.dumps({"id": "logos", "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": "Wikipedia, Wikimedia Commons", "teams": logos}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
