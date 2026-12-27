@@ -19,7 +19,7 @@ import requests
 from PIL import Image
 
 from football.names import LETTERS, index
-from standings.build import ARCH, CLUBS, CS2_TEAMS, FOOTBALL, NHL, get, rows_of, season_start
+from standings.build import ARCH, CLUBS, CS2_TEAMS, FOOTBALL, NHL, UA, get, rows_of, season_start
 from standings.clubs import ARTICLES
 from standings.colors import COLORS
 
@@ -167,6 +167,10 @@ def main(folder: str) -> None:
     print(f"nie otwiera się: {dead}; z wbudowanym tłem, więc bez logo: {', '.join(boxed) or 'żadne'}; ciemne: {', '.join(dark) or 'żadne'}; prawie białe: {', '.join(pale) or 'żadne'}")
     # Mniej niż zwykle znaczy, że Wikipedia nie odpowiedziała: zostaje poprzedni plik.
     if not FREE_ONLY and (len(logos["nba"]) < 25 or len(logos["nhl"]) < 27 or len(logos["football"]) < 200): sys.exit("za mało logo, zostaje poprzedni plik")
+    # Jak długo przeglądarka może trzymać obraz i czy wolno go zapisać w jej pamięci (sw.js w predyktor-www wymaga nagłówka CORS).
+    for host, url in {r[0].split("/")[2]: r[0] for t in logos.values() for r in t.values()}.items():
+        h = requests.get(url, headers=UA | {"Origin": "https://owltips.app"}, timeout=30).headers
+        print(host, {k: h.get(k) for k in ("cache-control", "expires", "last-modified", "access-control-allow-origin", "cross-origin-resource-policy", "timing-allow-origin", "content-length")})
     logos["cs2cc"] = countries()
     logos["footballkeys"] = {k: v for k, v in football_keys().items() if v in logos["football"]}
     try: new = unlisted(datetime.now(timezone.utc).date())
