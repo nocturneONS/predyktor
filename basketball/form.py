@@ -2,6 +2,9 @@
 
 Źródło: archiwum mecz po meczu bieżącego sezonu (Kaggle, CC0), odświeżane codziennie. Zawodnik: ostatnie 20 meczów, w których grał;
 drużyna: średnia punktów zdobytych i straconych w całym sezonie.
+
+Od 27.12.2026 pole "view" ma statystyki do szczegółów typu: średnia z sezonu (s), z ostatnich 5 meczów (l5) i mecze sezonu, najnowszy pierwszy.
+Wskaźniki liczymy z sum, nie jako średnią procentów z meczów. Posiadania: rzuty z gry + 0,44 × wolne − zbiórki w ataku + straty, średnia obu drużyn.
 """
 from __future__ import annotations
 
@@ -42,23 +45,68 @@ def codes(root: Path) -> dict[int, str]:
     return out
 
 
+def div(a, b, k=1.0, d=1):
+    return round(float(a) / float(b) * k, d) if b and float(b) > 0 else None
+
+
+def possessions(t: pd.DataFrame, side: str = "") -> pd.Series:
+    return t["fieldGoalsAttempted" + side] + 0.44 * t["freeThrowsAttempted" + side] - t["reboundsOffensive" + side] + t["turnovers" + side]
+
+
+def team_view(g: pd.DataFrame, team_of: dict[int, str]) -> dict:
+    """g: mecze drużyny od najstarszego, z kolumnami rywala (_o)."""
+    def block(t):
+        x = t.sum(numeric_only=True); n = len(t)
+        reb, opp = x["reboundsOffensive"] + x["reboundsDefensive"], x["reboundsOffensive_o"] + x["reboundsDefensive_o"]
+        miss = x["fieldGoalsAttempted"] - x["fieldGoalsMade"] + x["fieldGoalsAttempted_o"] - x["fieldGoalsMade_o"]
+        return {"ortg": div(x["teamScore"], x["poss"], 100), "drtg": div(x["opponentScore"], x["poss"], 100), "efg": div(x["fieldGoalsMade"] + 0.5 * x["threePointersMade"], x["fieldGoalsAttempted"], 100),
+                "reb": div(reb, reb + opp, 100), "miss": div(miss, n), "fg2a": div(x["fieldGoalsAttempted"] - x["threePointersAttempted"], n), "tov": div(x["turnovers"], n)}
+    games = [[str(r.gameDate)[:10], team_of.get(int(r.opponentTeamId)), int(r.home), int(r.teamScore), int(r.opponentScore)] for r in g.iloc[::-1].itertuples()]
+    return {"n": len(g), "s": block(g), "l5": block(g.tail(5)), "games": games}
+
+
+def player_view(g: pd.DataFrame, team_of: dict[int, str]) -> dict:
+    """g: mecze zawodnika od najstarszego, z sumami jego drużyny (_t) i rywala (_o). Wzory jak w Basketball Reference."""
+    def block(t):
+        x = t.sum(numeric_only=True); n = len(t); share = t["numMinutes"] / t["teamMin"]
+        own = lambda c: (share * c).sum()
+        return {"min": div(x["numMinutes"], n), "pts": div(x["points"], n), "fga": div(x["fieldGoalsAttempted"], n), "reb": div(x["reb"], n), "ast": div(x["assists"], n), "3pt": div(x["threePointersMade"], n), "3pa": div(x["threePointersAttempted"], n),
+                "blk": div(x["blocks"], n), "stl": div(x["steals"], n), "ast36": div(x["assists"], x["numMinutes"], 36), "3pct": div(x["threePointersMade"], x["threePointersAttempted"], 100),
+                "usg": div(x["fieldGoalsAttempted"] + 0.44 * x["freeThrowsAttempted"] + x["turnovers"], own(t["fieldGoalsAttempted_t"] + 0.44 * t["freeThrowsAttempted_t"] + t["turnovers_t"]), 100),
+                "rebp": div(x["reb"], own(t["reboundsOffensive_t"] + t["reboundsDefensive_t"] + t["reboundsOffensive_o"] + t["reboundsDefensive_o"]), 100),
+                "astp": div(x["assists"], own(t["fieldGoalsMade_t"]) - x["fieldGoalsMade"], 100), "stlp": div(x["steals"], own(possessions(t, "_o")), 100), "blkp": div(x["blocks"], own(t["fieldGoalsAttempted_o"] - t["threePointersAttempted_o"]), 100)}
+    # Mecz: data, rywal, u siebie, minuty, punkty, zbiórki, asysty, trójki, bloki, przechwyty.
+    games = [[str(r.gameDate)[:10], team_of.get(int(r.opponentteamId)), int(r.home), round(float(r.numMinutes)), int(r.points), int(r.reb), int(r.assists), int(r.threePointersMade), int(r.blocks), int(r.steals)] for r in g.iloc[::-1].itertuples()]
+    return {"n": len(g), "s": block(g), "l5": block(g.tail(5)), "games": games}
+
+
 def build(root: Path = ROOT) -> list[dict]:
     read = lambda n: pd.concat([pd.read_csv(f) for f in season_files(root, n)], ignore_index=True)
     team_of, rows = codes(root), []
-    teams = read("team-games")
+    teams = read("team-games").drop_duplicates(["gameId", "teamId"])
+    box = ["fieldGoalsAttempted", "fieldGoalsMade", "threePointersAttempted", "threePointersMade", "freeThrowsAttempted", "reboundsOffensive", "reboundsDefensive", "turnovers"]
+    side = lambda s: teams[["gameId", "teamId"] + box].rename(columns={c: c + s for c in box} | {"teamId": "team" + s})
+    full = teams.merge(side("_o"), left_on=["gameId", "opponentTeamId"], right_on=["gameId", "team_o"]).sort_values(["gameDate", "gameId"])
+    full["poss"] = (possessions(full) + possessions(full, "_o")) / 2
+    views = {int(t): team_view(g, team_of) for t, g in full.groupby("teamId") if int(t) in team_of}
     for tid, g in teams.groupby("teamId"):
         if int(tid) in team_of:
             rows.append({"key": "team:" + team_of[int(tid)], "name": team_of[int(tid)], "team": team_of[int(tid)], "last": str(g["gameDate"].max())[:10],
-                         "stats": {"games": len(g), "for": round(float(g["teamScore"].mean()), 2), "against": round(float(g["opponentScore"].mean()), 2)}})
+                         "stats": {"games": len(g), "for": round(float(g["teamScore"].mean()), 2), "against": round(float(g["opponentScore"].mean()), 2), "view": views.get(int(tid))}})
     p = read("player-games")
     p = p[p["numMinutes"].fillna(0) > 0].sort_values(["gameDate", "gameId"])
     p["name"] = p["firstName"].fillna("").str.strip() + " " + p["lastName"].fillna("").str.strip()
+    p["teamMin"] = p.groupby(["gameId", "playerteamId"])["numMinutes"].transform("sum") / 5
+    q = p.drop_duplicates(["gameId", "personId"]).merge(side("_t"), left_on=["gameId", "playerteamId"], right_on=["gameId", "team_t"]).merge(side("_o"), left_on=["gameId", "opponentteamId"], right_on=["gameId", "team_o"]).sort_values(["gameDate", "gameId"])
+    num = ["points", "assists", "blocks", "steals", "fieldGoalsAttempted", "fieldGoalsMade", "threePointersAttempted", "threePointersMade", "freeThrowsAttempted", "reboundsDefensive", "reboundsOffensive", "turnovers"]
+    q[num] = q[num].fillna(0); q["reb"] = q["reboundsOffensive"] + q["reboundsDefensive"]
+    pviews = {i: player_view(g, team_of) for i, g in q.groupby("personId")}
     seen: dict[str, list] = {}
-    for _, g in p.groupby("personId"):
+    for pid, g in p.groupby("personId"):
         t = g.tail(LAST)
         ints = lambda c: [int(x) for x in t[c].fillna(0)]
         row = {"key": "player:" + player_key(t["name"].iloc[-1]), "name": t["name"].iloc[-1], "team": team_of.get(int(t["playerteamId"].iloc[-1])), "last": str(t["gameDate"].iloc[-1])[:10],
-               "stats": {"games": len(g), "min": [round(float(x), 1) for x in t["numMinutes"]], "pts": ints("points")}}
+               "stats": {"games": len(g), "min": [round(float(x), 1) for x in t["numMinutes"]], "pts": ints("points"), "view": pviews.get(pid)}}
         seen.setdefault(row["key"], []).append(row)
     # Dwóch zawodników o tym samym kluczu: nie zgadujemy.
     return rows + [v[0] for v in seen.values() if len(v) == 1 and v[0]["team"]]
