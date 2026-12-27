@@ -137,7 +137,8 @@ def look(im) -> tuple[bool, int]:
     lum = sorted(.2126 * r + .7152 * g + .0722 * b for r, g, b, _ in px); n = len(lum)
     flat = lum[int(n * .98)] < 60 and lum[int(n * .97)] - lum[int(n * .03)] < 25
     gray = sum(max(q[:3]) - min(q[:3]) < 40 for q in px) / n > .97 and sum(v < 60 for v in lum) / n > .5
-    corners = [im.getpixel(p) for p in ((1, 1), (im.width - 2, 1), (1, im.height - 2), (im.width - 2, im.height - 2))]  # prostokątny herb (Hamburger SV) to nie tło
+    a, b = im.width // 12, im.height // 12
+    corners = [im.getpixel(p) for p in ((a, b), (im.width - 1 - a, b), (a, im.height - 1 - b), (im.width - 1 - a, im.height - 1 - b))]  # prostokątny herb z białą obwódką (Hamburger SV) to nie tło
     return n / (im.width * im.height) > .98 and all(min(q[:3]) > 225 for q in corners), 1 if flat else 2 if gray else 0
 
 
