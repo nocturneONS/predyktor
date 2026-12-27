@@ -4,8 +4,8 @@ import { TEAM_NAMES } from "./sport-tips";
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
 type Block = Record<string, number | null>;
 /** Mecz drużyny: data, rywal, u siebie, punkty, punkty rywala. Zawodnika: data, rywal, u siebie, minuty, punkty, zbiórki, asysty, trójki, bloki, przechwyty. */
-type View = { n: number; s: Block; l5: Block; games: any[][] };
-export type Row = { key: string; a: [number | null, number | null]; b?: [number | null, number | null] };
+type View = { n: number; s: Block; l5: Block; games: any[][]; /** Mecze drużyn od 2025 r.: rywal -> [data, u siebie, punkty, punkty rywala]. */ h2h?: Record<string, any[][]> };
+export type Row = { key: string; a: [number | null, number | null]; b?: [number | null, number | null]; /** Tylko liczba goli: linia zakładu i to, czy niższa wartość pasuje do typu. */ line?: number; low?: true };
 export type Game = { date: string; opp: string; home: boolean; win?: boolean; draw?: boolean; score?: string; value?: number; min?: number; hit?: boolean };
 
 const COL: Record<string, number> = { pts: 4, reb: 5, ast: 6, "3pt": 7, blk: 8, stl: 9 };
@@ -20,10 +20,10 @@ const teamGames = (v: View): Game[] => v.games.slice(0, 10).map(([date, opp, hom
 
 export function matchStats(home: { code: string; view: View }, away: { code: string; view: View }) {
   const pair = (v: View, k: string): [number | null, number | null] => [v.s[k] ?? null, v.l5[k] ?? null];
-  const h2h = home.view.games.filter((g) => g[1] === away.code);
+  const h2h = home.view.h2h?.[away.code] ?? home.view.games.filter((g) => g[1] === away.code).map(([date, , at, own, other]) => [date, at, own, other]);
   return { source: "nba_form", kind: "match" as const, sport: "nba", as_of: [home.view.games[0]?.[0], away.view.games[0]?.[0]].filter(Boolean).sort().pop() ?? null,
     a: { code: home.code, name: name(home.code), n: home.view.n, games: teamGames(home.view) }, b: { code: away.code, name: name(away.code), n: away.view.n, games: teamGames(away.view) },
-    h2h: { a: h2h.filter((g) => g[3] > g[4]).length, b: h2h.filter((g) => g[3] < g[4]).length, games: h2h.map(([date, , at, own, other]) => ({ date, home: !!at, score: at ? `${own}:${other}` : `${other}:${own}` })) },
+    h2h: { a: h2h.filter((g) => g[2] > g[3]).length, b: h2h.filter((g) => g[2] < g[3]).length, games: h2h.map(([date, at, own, other]) => ({ date, home: !!at, score: at ? `${own}:${other}` : `${other}:${own}` })) },
     rows: ["ortg", "drtg", "efg", "reb"].map((key): Row => ({ key, a: pair(home.view, key), b: pair(away.view, key) })) };
 }
 
