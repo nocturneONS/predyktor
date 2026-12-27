@@ -1,4 +1,4 @@
-"""Adresy logo drużyn NBA, NHL i CS2 na serwerach Wikipedii (właściciel, 27.12.2026, 14:53). Obrazów nie pobieramy: strona pokazuje je wprost z upload.wikimedia.org.
+"""Adresy logo drużyn NBA, NHL i CS2 na serwerach Wikipedii (właściciel, 27.12.2026, 14:53). Obrazów nie pobieramy: strona pokazuje je wprost z serwerów Wikimedia.
 
 Uruchom: python -m standings.logos <folder>. Zapis: logos.json, obok rankingów. Logo to plik z infoboksu artykułu; codzienne odczytanie naprawia adresy, gdy ktoś zmieni plik.
 free: plik jest w Wikimedia Commons (wolna licencja albo za prosty na ochronę autorską). Pozostałe Wikipedia trzyma u siebie jako chronione (non-free).
@@ -19,6 +19,7 @@ from standings.colors import COLORS
 FREE_ONLY = False
 API = "https://en.wikipedia.org/w/api.php"
 WIDTH = 120  # jedna ze standardowych szerokości miniatur Wikimedia
+HOST = re.compile(r"https://(?:upload|thumb)\.wikimedia\.org/wikipedia/(?:commons|en)/")  # te same dwa hosty dopuszcza strona
 FILE = re.compile(r"([^\[\]|{}=<>\n:]+\.(?:svg|png|jpe?g|gif|webp))", re.I)
 # Drużyny CS2, których artykuł nazywa się inaczej niż w rankingu. Artykuł musi mieć infobox drużyny esportowej, więc pomyłka kończy się brakiem logo.
 ARTICLES = {"MOUZ": ["Mousesports", "MOUZ"], "FURIA": ["Furia Esports"], "BB Team": ["BetBoom Team", "BB Team"], "Team Spirit": ["Team Spirit (esports)", "Team Spirit"], "BIG": ["BIG (esports)", "Berlin International Gaming"], "HEROIC": ["Heroic (esports)", "Heroic (esports team)"],
@@ -72,10 +73,9 @@ def images(files: list[str]) -> dict[str, dict]:
     for i in range(0, len(files), 40):
         part = ["File:" + f for f in files[i:i + 40]]; q = ask(prop="imageinfo", iiprop="url|extmetadata", iiextmetadatafilter="LicenseShortName|NonFree", iiurlwidth=str(WIDTH), titles="|".join(part))
         pages = {p["title"]: p for p in q.get("pages", [])}
-        if not i: print("wzór:", json.dumps(q.get("pages", [])[:2])[:1200])
         for t in part:
-            p = pages.get(follow(q, t)); info = (p or {}).get("imageinfo", [None])[0]; url = (info or {}).get("thumburl") or ""
-            if not url.startswith("https://upload.wikimedia.org/"): continue
+            p = pages.get(follow(q, t)); info = (p or {}).get("imageinfo", [None])[0]; url = ((info or {}).get("thumburl") or "").split("?")[0]
+            if not HOST.match(url): continue
             meta = info.get("extmetadata") or {}; free = p.get("imagerepository") == "shared" and not meta.get("NonFree", {}).get("value")
             out[t[5:]] = {"u": url, "w": info["thumbwidth"], "h": info["thumbheight"], "free": free, "page": info["descriptionurl"], "license": (meta.get("LicenseShortName") or {}).get("value") or ""}
     return out
@@ -88,14 +88,13 @@ def names() -> dict[str, dict[str, list[str]]]:
 
 def build() -> dict:
     teams = names(); text = texts(sorted({a for t in teams.values() for v in t.values() for a in v}))
-    print(f"artykuły: {len(text)}")
-    for t in ("San Antonio Spurs", "Edmonton Oilers", "Team Vitality", "FaZe Clan"): print(t, "|", [x[:120] for x in re.findall(r"^\s*\|[^\n]*(?:logo|image)[^\n]*$", text.get(t, ""), re.I | re.M)][:5], re.findall(r"\{\{\s*infobox[^\n|]*", text.get(t, ""), re.I)[:2])
     pick = {s: {n: f for n, v in t.items() if (f := next((x for a in v if a in text and (x := logo_file(text[a], s == "cs2"))), None))} for s, t in teams.items()}
     found = images(sorted({f for t in pick.values() for f in t.values()})); out: dict = {}
     for s, t in pick.items():
         rows = {n: found[f] for n, f in t.items() if f in found and (found[f]["free"] or not FREE_ONLY)}
         out[s] = {key(n): [r["u"], r["w"], r["h"], int(r["free"]), r["page"]] for n, r in rows.items()}
         print(f"{s}: logo {len(rows)} z {len(teams[s])}, w tym w Commons {sum(r['free'] for r in rows.values())}; bez logo: {', '.join(n for n in teams[s] if n not in rows) or 'żadna'}")
+        print("  pliki: " + "; ".join(f"{n} = {t[n]}{'' if rows[n]['free'] else ' *'}" for n in rows))
     return out
 
 

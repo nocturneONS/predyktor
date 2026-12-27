@@ -18,11 +18,11 @@ class Logos(unittest.TestCase):
 
     def test_free_flag_and_host(self):
         def ask(**p):
-            return {"redirects": [{"from": "File:A.svg", "to": "File:B.svg"}], "pages": [{"title": "File:B.svg", "imagerepository": "shared", "imageinfo": [{"thumburl": "https://upload.wikimedia.org/a.png", "thumbwidth": 120, "thumbheight": 90, "descriptionurl": "d"}]},
-                    {"title": "File:C.svg", "imagerepository": "local", "imageinfo": [{"thumburl": "https://upload.wikimedia.org/c.png", "thumbwidth": 120, "thumbheight": 90, "descriptionurl": "d", "extmetadata": {"NonFree": {"value": "true"}}}]},
+            return {"redirects": [{"from": "File:A.svg", "to": "File:B.svg"}], "pages": [{"title": "File:B.svg", "imagerepository": "shared", "imageinfo": [{"thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a.png?utm_source=x", "thumbwidth": 120, "thumbheight": 90, "descriptionurl": "d"}]},
+                    {"title": "File:C.svg", "imagerepository": "local", "imageinfo": [{"thumburl": "https://upload.wikimedia.org/wikipedia/en/thumb/c.png", "thumbwidth": 120, "thumbheight": 90, "descriptionurl": "d", "extmetadata": {"NonFree": {"value": "true"}}}]},
                     {"title": "File:D.svg", "imagerepository": "shared", "imageinfo": [{"thumburl": "https://example.com/d.png", "thumbwidth": 1, "thumbheight": 1, "descriptionurl": "d"}]}]}
         with mock.patch.object(l, "ask", ask): got = l.images(["A.svg", "C.svg", "D.svg"])
-        self.assertEqual({k: v["free"] for k, v in got.items()}, {"A.svg": True, "C.svg": False})
+        self.assertEqual({k: v["free"] for k, v in got.items()}, {"A.svg": True, "C.svg": False}); self.assertNotIn("?", got["A.svg"]["u"])
 
 
 if __name__ == "__main__":
