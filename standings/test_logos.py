@@ -59,6 +59,7 @@ class Logos(unittest.TestCase):
             im = Image.new("RGBA", (40, 40), back); ImageDraw.Draw(im).ellipse((8, 8, 32, 32), fill=fill); return im
         self.assertEqual(l.look(mark((0, 0, 0, 255))), (False, 1)); self.assertEqual(l.look(mark((220, 30, 40, 255))), (False, 0))
         self.assertEqual(l.look(mark((220, 30, 40, 255), (255, 255, 255, 255))), (True, 0))
+        self.assertEqual(l.look(mark((255, 255, 255, 255), (0, 90, 170, 255))), (False, 0))
         two = mark((0, 0, 0, 255)); ImageDraw.Draw(two).ellipse((15, 15, 24, 24), fill=(196, 206, 212, 255)); self.assertEqual(l.look(two), (False, 2))
         self.assertTrue(l.whitish(mark((255, 255, 255, 255)))); self.assertFalse(l.whitish(mark((220, 30, 40, 255))))
 

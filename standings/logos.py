@@ -84,7 +84,7 @@ def images(files: list[str]) -> dict[str, dict]:
 def names() -> dict[str, dict[str, list[str]]]:
     """sport -> nazwa drużyny -> możliwe tytuły artykułu."""
     return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()},
-            "football": {t: [a] for clubs in ARTICLES.values() for t, a in clubs.items()}}
+            "football": {t: a.split("|") for clubs in ARTICLES.values() for t, a in clubs.items()}}
 
 
 # Zapisy bukmacherów, których nie ma w football/names.py (tam trafiają tylko te potrzebne do prognoz).
@@ -137,7 +137,8 @@ def look(im) -> tuple[bool, int]:
     lum = sorted(.2126 * r + .7152 * g + .0722 * b for r, g, b, _ in px); n = len(lum)
     flat = lum[int(n * .98)] < 60 and lum[int(n * .97)] - lum[int(n * .03)] < 25
     gray = sum(max(q[:3]) - min(q[:3]) < 40 for q in px) / n > .97 and sum(v < 60 for v in lum) / n > .5
-    return n / (im.width * im.height) > .98, 1 if flat else 2 if gray else 0
+    corners = [im.getpixel(p) for p in ((1, 1), (im.width - 2, 1), (1, im.height - 2), (im.width - 2, im.height - 2))]  # prostokątny herb (Hamburger SV) to nie tło
+    return n / (im.width * im.height) > .98 and all(min(q[:3]) > 225 for q in corners), 1 if flat else 2 if gray else 0
 
 
 def whitish(im) -> bool:

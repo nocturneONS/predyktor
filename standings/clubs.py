@@ -1,9 +1,9 @@
 """Kluby 13 lig z tabel: nazwa z archiwum -> artykuł angielskiej Wikipedii, z którego bierzemy adres herbu (właściciel, 27.12.2026, 17:25).
 
-Po awansach i spadkach (lipiec–sierpień) dopisz nowe kluby. Klub bez wpisu ma na stronie sowę, a przebieg wypisuje go w dzienniku.
+Po awansach i spadkach (lipiec–sierpień) dopisz nowe kluby. Kilka możliwych tytułów rozdziela „|”. Klub bez wpisu ma na stronie sowę, a przebieg wypisuje go w dzienniku.
 """
 ARTICLES = {
-    "POL": {"Cracovia": "MKS Cracovia (football)", "GKS Katowice": "GKS Katowice (football)", "Gornik Zabrze": "Górnik Zabrze", "Jagiellonia": "Jagiellonia Białystok", "Korona Kielce": "Korona Kielce", "Lech Poznan": "Lech Poznań",
+    "POL": {"Cracovia": "MKS Cracovia|KS Cracovia|Cracovia (football)|KS Cracovia (football)|Cracovia (football club)", "GKS Katowice": "GKS Katowice|GKS Katowice (men's football)", "Gornik Zabrze": "Górnik Zabrze", "Jagiellonia": "Jagiellonia Białystok", "Korona Kielce": "Korona Kielce", "Lech Poznan": "Lech Poznań",
             "Legia": "Legia Warsaw", "Motor Lublin": "Motor Lublin", "Piast Gliwice": "Piast Gliwice", "Pogon Szczecin": "Pogoń Szczecin", "Radomiak Radom": "Radomiak Radom", "Rakow": "Raków Częstochowa", "Slask Wroclaw": "Śląsk Wrocław",
             "Widzew Lodz": "Widzew Łódź", "Wieczysta Krakow": "Wieczysta Kraków", "Wisla": "Wisła Kraków", "Wisla Plock": "Wisła Płock", "Zaglebie": "Zagłębie Lubin"},
     "E0": {"Arsenal": "Arsenal F.C.", "Aston Villa": "Aston Villa F.C.", "Bournemouth": "AFC Bournemouth", "Brentford": "Brentford F.C.", "Brighton": "Brighton & Hove Albion F.C.", "Chelsea": "Chelsea F.C.", "Coventry": "Coventry City F.C.",
@@ -31,7 +31,7 @@ ARTICLES = {
     "B1": {"Anderlecht": "R.S.C. Anderlecht", "Antwerp": "Royal Antwerp F.C.", "Beveren": "S.K. Beveren", "Cercle Brugge": "Cercle Brugge K.S.V.", "Charleroi": "R. Charleroi S.C.", "Club Brugge": "Club Brugge KV", "Genk": "K.R.C. Genk", "Gent": "K.A.A. Gent",
            "Kortrijk": "K.V. Kortrijk", "Lommel SK": "Lommel S.K.", "Mechelen": "K.V. Mechelen", "Oud-Heverlee Leuven": "Oud-Heverlee Leuven", "RAAL La Louviere": "RAAL La Louvière", "St Truiden": "Sint-Truidense V.V.", "St. Gilloise": "Royale Union Saint-Gilloise",
            "Standard": "Standard Liège", "Waregem": "S.V. Zulte Waregem", "Westerlo": "K.V.C. Westerlo"},
-    "T1": {"Alanyaspor": "Alanyaspor", "Amedspor": "Amedspor", "Besiktas": "Beşiktaş J.K. (football)", "Buyuksehyr": "İstanbul Başakşehir F.K.", "Corum": "Çorum F.K.", "Erzurumspor": "Erzurumspor F.K.", "Eyupspor": "Eyüpspor", "Fenerbahce": "Fenerbahçe S.K. (football)",
+    "T1": {"Alanyaspor": "Alanyaspor", "Amedspor": "Amedspor", "Besiktas": "Beşiktaş J.K.|Beşiktaş JK|Beşiktaş J.K. (men's football)|Beşiktaş (football)", "Buyuksehyr": "İstanbul Başakşehir F.K.", "Corum": "Çorum F.K.", "Erzurumspor": "Erzurumspor F.K.", "Eyupspor": "Eyüpspor", "Fenerbahce": "Fenerbahçe S.K. (football)",
            "Galatasaray": "Galatasaray S.K. (football)", "Gaziantep": "Gaziantep F.K.", "Genclerbirligi": "Gençlerbirliği S.K.", "Goztep": "Göztepe S.K.", "Kasimpasa": "Kasımpaşa S.K.", "Kocaelispor": "Kocaelispor", "Konyaspor": "Konyaspor", "Rizespor": "Çaykur Rizespor",
            "Samsunspor": "Samsunspor", "Trabzonspor": "Trabzonspor"},
     "G1": {"AEK": "AEK Athens F.C.", "Aris": "Aris Thessaloniki F.C.", "Asteras Tripolis": "Asteras Tripolis F.C.", "Atromitos": "Atromitos F.C.", "Iraklis": "Iraklis F.C. (Thessaloniki)", "Kalamata": "Kalamata F.C.", "Kifisia": "Kifisia F.C.", "Levadeiakos": "Levadiakos F.C.",
