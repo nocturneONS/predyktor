@@ -230,10 +230,10 @@ function validTimeZone(value: unknown): boolean {
   if (typeof value !== "string" || value.length > 60 || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$/.test(value)) return false;
   try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
 }
-// 25.12.2026, 21:10 (decyzja właściciela): Dropping odds, Market Edge i Typy (także typy ze strategii i /history) tylko dla Premium i admina.
-// Konto Free: newsy, strategie, Value Bets, rankingi i tabele, Społeczność, czat. Gość: newsy, strategie i Premium.
+// 25.12.2026, 21:10 (decyzja właściciela): Market Edge i Typy (także typy ze strategii i /history) tylko dla Premium i admina.
+// Dropping odds od 27.12.2026, 13:51 dla każdego konta. Konto Free: newsy, strategie, Value Bets, Dropping odds, rankingi i tabele, Społeczność, czat. Gość: newsy, strategie i Premium.
 // Odmawia serwer, więc podmiana kodu strony niczego nie odsłania. Market Edge to pole differences w /value.
-const PREMIUM_ROUTE = /^\/(?:dropping-odds|market-moves|strategy-picks|news\/tips|tips(?:\/.*)?)$/i;
+const PREMIUM_ROUTE = /^\/(?:market-moves|strategy-picks|news\/tips|tips(?:\/.*)?)$/i;
 // 25.12.2026, 22:12 (decyzja właściciela): Moderator i Redaktor mają Premium z samej roli, bez nadawania planu.
 async function staffRoles(sql: any, userId: string): Promise<{ mod: boolean; editor: boolean }> {
   const rows = await sql`SELECT 'mod' AS staff_role FROM app_private.chat_moderators WHERE auth_user_id = ${userId}::uuid UNION ALL SELECT 'editor' FROM app_private.editors WHERE auth_user_id = ${userId}::uuid` as { staff_role: string }[];
