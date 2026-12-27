@@ -1,7 +1,7 @@
 // Trasy panelu admina dla silnika Market-First i ręcznego dodawania typów.
 //   GET  /admin/picks?status=pending|approved|rejected|expired|all   kolejka propozycji
 //   POST /admin/picks/:id/approve {access_tier, analysis_text?}       zatwierdź → opublikowany typ
-//   POST /admin/picks/:id/reject  {note}                              odrzuć z powodem
+//   POST /admin/picks/:id/reject  {note?}                             odrzuć; powód niewymagany (właściciel, 27.12.2026)
 //   GET  /admin/picks/config, PUT /admin/picks/config {config}        progi bez zmian w kodzie
 //   POST /admin/picks/run                                             uruchom silnik teraz
 //   GET  /admin/picks/decisions                                       raport decyzji (ostatnia decyzja dla meczu)
@@ -118,11 +118,11 @@ export async function handlePickAdmin(request: Request, url: URL, sql: Sql, d: P
     const body = await d.readJson();
     if (!UUID.test(id)) return d.error(400, "invalid_proposal", "Invalid proposal id");
     if (action[2] === "reject") {
-      if (!body || Object.keys(body).some((k) => k !== "note") || typeof body.note !== "string" || !body.note.trim() || body.note.length > 500) {
-        return d.error(400, "invalid_rejection", "A rejection needs a reason (up to 500 characters)");
+      if (!body || Object.keys(body).some((k) => k !== "note") || (body.note != null && (typeof body.note !== "string" || body.note.length > 500))) {
+        return d.error(400, "invalid_rejection", "Note can have up to 500 characters");
       }
       const r = await sql`
-        UPDATE app_private.pick_proposals SET status='rejected', reviewed_by=${d.userId}::uuid, reviewed_at=now(), review_note=${body.note.trim()}
+        UPDATE app_private.pick_proposals SET status='rejected', reviewed_by=${d.userId}::uuid, reviewed_at=now(), review_note=${String(body.note ?? "").trim() || null}
         WHERE id=${id}::uuid AND status='pending' RETURNING id::text, status
       `;
       if (!r.length) return d.error(409, "proposal_not_pending", "Proposal is not pending");

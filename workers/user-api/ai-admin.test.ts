@@ -33,6 +33,17 @@ describe("POST /admin/ai/tip-analysis", () => {
     const bad = await handleAiAdmin(new Request("https://x", { method: "POST" }), new URL("https://x/admin/ai/tip-analysis"), sql, deps(ai, { event_id: "x' OR 1=1" }) as any);
     expect(bad!.status).toBe(400);
   });
+  it("propozycja z reguł: zakład, kursy i notatka reguły z bazy, także linia zawodnika", async () => {
+    const start = new Date(Date.now() + 864e5).toISOString(), prices = [{ provider: "sts", pick: "home", line: null, price: 1.6, open_line: null, open_price: 1.7 }];
+    const rule = { sport: "nba", event_id: null, match_key: "", market_key: "NBA_PLAYER_POINTS", selection_key: "derrick jones|over", line: 7.5, label: "Derrick Jones powyżej 7,5 punktu", odds: 1.85, odds_source: "sts", evidence: [{ note: "Pokrył w 14 z ostatnich 20 meczów", books: [{ provider: "sts", open: 1.95, current: 1.85 }, { provider: "betfan", open: 1.9, current: 1.8 }] }] };
+    const { loadOffers } = await import("./sport-tips"), base = async (s: TemplateStringsArray) => { const q = s.join("?"); return q.includes("rule_proposals") ? [rule] : q.includes("nba_matches") ? [{ provider: "sts", id: "1", home_key: "GSW", away_key: "DEN", start_at: start, prices }] : []; };
+    rule.match_key = (await loadOffers(base as any, "nba"))[0]!.match_key;
+    const row = (id: string, team: string) => ({ id, team, pos: 3, w: 20, l: 10, p: 30 }), ai = { generate: vi.fn(async () => ({ ok: true, text: "Szkic." })) };
+    const d = { ...deps(ai, { rule_id: pid }), bucket: { get: async () => ({ text: async () => JSON.stringify({ tables: [{ rows: [row("GSW", "Golden State Warriors"), row("DEN", "Denver Nuggets")] }] }) }) } };
+    const url = new URL("https://x/admin/ai/tip-analysis"), r = await handleAiAdmin(new Request(url, { method: "POST" }), url, base as any, d as any); expect(r!.status).toBe(200);
+    const user = (ai.generate.mock.calls[0] as any)[0].user as string; expect(user).toContain("TYP: Derrick Jones powyżej 7,5 punktu (Punkty zawodnika), kurs 1,85."); expect(user).toContain("- Pokrył w 14 z ostatnich 20 meczów."); expect(user).toContain("u 2 bukmacherów");
+    const gone = await handleAiAdmin(new Request(url, { method: "POST" }), url, (async () => []) as any, d as any); expect(gone!.status).toBe(409);
+  });
   it("503 bez wiązania AI", async () => {
     const r = await handleAiAdmin(new Request("https://x", { method: "GET" }), new URL("https://x/admin/ai/settings"), sql, deps(undefined, null) as any);
     expect(r!.status).toBe(503);
