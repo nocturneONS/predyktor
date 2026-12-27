@@ -9,5 +9,9 @@ describe("typy testowe dla admina (27.12.2026)", () => {
     for (const t of out) { expect(t.preview).toBe(true); expect(t.status).toBe("published"); expect(Date.parse(t.scheduled_at)).toBeGreaterThan(now.getTime()); expect(src.some((s) => s.id === t.id)).toBe(false); expect(t.market_odds.frozen).toBe(false); }
     expect(out[0]!.publication_snapshot.statistics.tour).toBe("WTA"); expect(out[2]!.market_odds.books).toHaveLength(6);
   });
+  it("tenis dostaje breakpointy z archiwum, razem i na nawierzchni", () => {
+    const src = { ...row("fb9ba9f0-e80c-4214-ab74-6d3d7af92d38", "tennis"), publication_snapshot: { statistics: { players: { a: { stats: { service_games_won_pct_last5: 76.5, by_surface: { Hard: {} } } }, b: { stats: {} } } } } }, st = previewTips([src], now)[0]!.publication_snapshot.statistics.players;
+    expect(st.a.stats).toMatchObject({ service_games_won_pct_last5: 76.5, bp_converted_pct_lifetime: 45.9, bp_saved_pct_last5: 64.7, bp_faced_last5: 34 }); expect(st.a.stats.by_surface.Hard.bp_chances_lifetime).toBeGreaterThan(0); expect(st.b.stats.bp_converted_pct_last5).toBe(50);
+  });
   it("bez dawnych typów na liście zostaje sam hokej", () => expect(previewTips([], now).map((t) => t.sport)).toEqual(["nhl"]));
 });
