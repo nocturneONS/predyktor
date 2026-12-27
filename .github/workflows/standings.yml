@@ -52,4 +52,4 @@ jobs:
         run: echo "::error::Statystyki drużyn do szczegółów typu nie zostały zapisane" && exit 1
       - name: Report missing logo addresses
         if: steps.logos.outcome == 'failure'
-        run: echo "::warning::Adresy logo drużyn bez zmian: Wikipedia nie odpowiedziała albo oddała za mało plików"
+        run: echo "::warning::Adresy logo drużyn bez zmian, Wikipedia nie odpowiedziała albo oddała za mało plików"
