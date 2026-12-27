@@ -252,8 +252,8 @@ def streak(seq: str) -> str:
 def nba_rows(played: list[dict], names: dict[str, str], full=True) -> list[dict]:
     st = {}
     for r in played:
-        s = st.setdefault(names[r["teamId"]], dict(w=0, l=0, home=[0, 0], away=[0, 0], diff=0, seq="", vs=defaultdict(int)))
-        win = float(r["win"]) == 1; s["w" if win else "l"] += 1; s["home" if float(r["home"]) else "away"][not win] += 1; s["diff"] += int(float(r["teamScore"])) - int(float(r["opponentScore"]))
+        s = st.setdefault(names[r["teamId"]], dict(w=0, l=0, otw=0, otl=0, home=[0, 0], away=[0, 0], diff=0, seq="", vs=defaultdict(int)))
+        win = float(r["win"]) == 1; s["w" if win else "l"] += 1; s["otw" if win else "otl"] += bool(r.get("ot")); s["home" if float(r["home"]) else "away"][not win] += 1; s["diff"] += int(float(r["teamScore"])) - int(float(r["opponentScore"]))
         s["seq"] += "w" if win else "l"; s["vs"][names[r["opponentTeamId"]]] += 1 if win else -1
     if full and set(st) != set(NBA["E"]) | set(NBA["W"]): raise ValueError(f"nieznane lub brakujące drużyny: {set(st) ^ (set(NBA['E']) | set(NBA['W']))}")
     out = []
@@ -263,7 +263,7 @@ def nba_rows(played: list[dict], names: dict[str, str], full=True) -> list[dict]
         top, rows = st[order[0]], []
         for i, t in enumerate(order, 1):
             s = st[t]; n = s["w"] + s["l"]
-            rows.append(dict(pos=i, team=teams[t], p=n, w=s["w"], l=s["l"], pct=round(pct(t), 3), gb=((top["w"] - s["w"]) + (s["l"] - top["l"])) / 2, home="{}-{}".format(*s["home"]), away="{}-{}".format(*s["away"]),
+            rows.append(dict(pos=i, team=teams[t], p=n, w=s["w"], l=s["l"], otw=s["otw"], otl=s["otl"], pct=round(pct(t), 3), gb=((top["w"] - s["w"]) + (s["l"] - top["l"])) / 2, home="{}-{}".format(*s["home"]), away="{}-{}".format(*s["away"]),
                              diff=round(s["diff"] / n, 1), l10=f"{s['seq'][-10:].count('w')}-{s['seq'][-10:].count('l')}", streak=streak(s["seq"])))
         out += [r | {"conf": c} for r in rows]
     return out
@@ -277,11 +277,14 @@ def nba(today: date) -> dict:
         for r in rows_of(f):
             # Finał NBA Cup (gameType inny niż „Regular Season”) nie liczy się do tabeli.
             if r["gameType"] == "Regular Season" and r["win"] != "": games[r["gameId"], r["teamId"]] = r
+    # Dogrywka: ponad 240 minut drużyny albo punkty zdobyte w dogrywce. Liczy się dla obu stron meczu, nawet gdy ślad jest tylko w jednym wierszu.
+    ot = {g for (g, _), r in games.items() if float(r["numMinutes"] or 240) > 240 or float(r["otAllPoints"] or 0) > 0}
+    for r in games.values(): r["ot"] = r["gameId"] in ot
     played = sorted(games.values(), key=lambda r: r["gameDate"]); last = {}
     for r in played: last[(NBA["E"] | NBA["W"]).get(names[r["teamId"]])] = r["gameDate"][:10]
     rows = with_moves(nba_rows(played, names), last, lambda d: nba_rows([r for r in played if r["gameDate"][:10] < d], names, False))
     full = NBA["E"] | NBA["W"]; score = lambda v: int(float(v))
-    form.attach(rows, form.team_games([(date.fromisoformat(r["gameDate"][:10]), full[names[r["teamId"]]], full[names[r["opponentTeamId"]]], score(r["teamScore"]), score(r["opponentScore"]), "po dogrywce" if float(r["numMinutes"] or 240) > 240 or float(r["otAllPoints"] or 0) > 0 else "") for r in played if float(r["home"])]))
+    form.attach(rows, form.team_games([(date.fromisoformat(r["gameDate"][:10]), full[names[r["teamId"]]], full[names[r["opponentTeamId"]]], score(r["teamScore"]), score(r["opponentScore"]), "po dogrywce" if r["ot"] else "") for r in played if float(r["home"])]))
     tables = [dict(title=CONF[c], rows=[{k: v for k, v in r.items() if k != "conf"} for r in rows if r["conf"] == c]) for c in CONF]
     return dict(id="nba", sport="nba", kind="nba", name="NBA", season=f"{y}/{str(y + 1)[2:]}", as_of=max(r["gameDate"] for r in games.values())[:10], source="Kaggle, Eoin A Moore (CC0)", source_url="https://www.kaggle.com/datasets/eoinamoore/historical-nba-data-and-player-box-scores", tables=tables)
 
