@@ -28,8 +28,9 @@ class Logos(unittest.TestCase):
         from PIL import Image, ImageDraw
         def mark(fill, back=(0, 0, 0, 0)):
             im = Image.new("RGBA", (40, 40), back); ImageDraw.Draw(im).ellipse((8, 8, 32, 32), fill=fill); return im
-        self.assertEqual(l.look(mark((0, 0, 0, 255))), (False, True)); self.assertEqual(l.look(mark((220, 30, 40, 255))), (False, False))
-        self.assertEqual(l.look(mark((220, 30, 40, 255), (255, 255, 255, 255))), (True, False))
+        self.assertEqual(l.look(mark((0, 0, 0, 255))), (False, 1)); self.assertEqual(l.look(mark((220, 30, 40, 255))), (False, 0))
+        self.assertEqual(l.look(mark((220, 30, 40, 255), (255, 255, 255, 255))), (True, 0))
+        two = mark((0, 0, 0, 255)); ImageDraw.Draw(two).ellipse((15, 15, 24, 24), fill=(196, 206, 212, 255)); self.assertEqual(l.look(two), (False, 2))
 
 
 if __name__ == "__main__":
