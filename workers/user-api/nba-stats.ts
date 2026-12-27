@@ -6,7 +6,7 @@ type Block = Record<string, number | null>;
 /** Mecz drużyny: data, rywal, u siebie, punkty, punkty rywala. Zawodnika: data, rywal, u siebie, minuty, punkty, zbiórki, asysty, trójki, bloki, przechwyty. */
 type View = { n: number; s: Block; l5: Block; games: any[][] };
 export type Row = { key: string; a: [number | null, number | null]; b?: [number | null, number | null] };
-export type Game = { date: string; opp: string; home: boolean; win?: boolean; score?: string; value?: number; min?: number; hit?: boolean };
+export type Game = { date: string; opp: string; home: boolean; win?: boolean; draw?: boolean; score?: string; value?: number; min?: number; hit?: boolean };
 
 const COL: Record<string, number> = { pts: 4, reb: 5, ast: 6, "3pt": 7, blk: 8, stl: 9 };
 /** Składniki zakładów łączonych i zestaw wskaźników dla każdego zakładu (lista właściciela, 27.12.2026, 13:03; zamienniki przyjęte 13:15). */

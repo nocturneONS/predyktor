@@ -6,7 +6,7 @@ type Row = Record<string, any>;
 /** Dawne typy właściciela: mecz, statystyki i kursy są prawdziwe, zmieniona jest tylko data. */
 const TENNIS = "fb9ba9f0-e80c-4214-ab74-6d3d7af92d38", NBA = "539a9b2d-4273-4b14-9899-9154290a1d51";
 const NOTE = "Typ testowy. Widzi go tylko administrator, a wynik nie liczy się do statystyk. W tym miejscu będzie analiza.";
-const id = (n: number) => "00000000-0000-4000-8000-00000000000" + n;
+const id = (n: number) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const odds = (market: string, list: [string, number, number][]) => {
   const books = list.map(([provider, open, current]) => ({ provider, open, current, change_pct: Number(((current - open) / open * 100).toFixed(2)), history: [] })).sort((a, b) => b.current - a.current);
   return { market, line: null, side: "A", books, best: { provider: books[0]!.provider, odds: books[0]!.current }, frozen: false, massive_alert: { active: false, dropped: 0, books: books.length, min_books: 3, min_pct: 5 } };
@@ -15,6 +15,12 @@ const odds = (market: string, list: [string, number, number][]) => {
 const TENNIS_ODDS = odds("TENNIS_MATCH_WINNER", [["sts", 1.65, 1.65], ["efortuna", 1.51, 1.51], ["betclic", 1.5, 1.5], ["betfan", 1.48, 1.48], ["lvbet", 1.45, 1.45]]);
 // Columbus – Edmonton: kursy z 27.12.2026, ok. 10:50 (public.nhl_odds).
 const NHL_ODDS = odds("NHL_WINNER", [["sts", 1.67, 1.6], ["efortuna", 1.64, 1.6], ["lvbet", 1.6, 1.6], ["superbet", 1.59, 1.59], ["betfan", 1.63, 1.58], ["betclic", 1.61, 1.56]]);
+
+// Kilmarnock – Falkirk (public.football_odds) i LUNTIKI – Team Nemesis (public.cs2_odds): kursy z 27.12.2026, ok. 13:30.
+const FOOTBALL_ODDS = odds("FOOTBALL_1X2", [["lvbet", 2.02, 1.85], ["superbet", 1.95, 1.83], ["sts", 1.98, 1.82], ["betfan", 1.97, 1.82], ["efortuna", 1.94, 1.79], ["betclic", 1.9, 1.75]]);
+const CS2_ODDS = odds("CS2_WINNER", [["sts", 1.57, 1.5], ["superbet", 1.57, 1.5]]);
+/** Klucze drużyn w meczach testowych: do statystyk. */
+const MATCHES = [{ n: 2, sport: "nba", home: "MIN", away: "OKC" }, { n: 3, sport: "nhl", home: "CBJ", away: "EDM" }, { n: 10, sport: "football", home: "Kilmarnock", away: "Falkirk" }, { n: 11, sport: "cs2", home: "139594", away: "137289" }];
 
 // Breakpointy (27.12.2026): dawny typ ma statystyki zamrożone sprzed tej zmiany, więc na podglądzie dokładamy wynik tego samego liczenia
 // z archiwum na 20.12.2026 (src/match_intelligence.py). Kolejno od 2020 i z 5 ostatnich: wykorzystane, szanse, obronione, do obrony.
@@ -37,11 +43,11 @@ export const PREVIEW_PLAYERS: { n: number; market: string; stat: string; sel: st
   { n: 8, market: "NBA_PLAYER_BLK", stat: "blk", sel: "victor wembanyama|under", line: 3.5, label: "Victor Wembanyama poniżej 3,5 bloku", home: "NYK", away: "SAS", books: [["lvbet", 1.6, 1.6], ["superbet", 1.58, 1.58], ["betclic", 1.56, 1.56], ["sts", 1.55, 1.55]] },
   { n: 9, market: "NBA_PLAYER_STL", stat: "stl", sel: "daniels dyson|under", line: 2.5, label: "Dyson Daniels poniżej 2,5 przechwytu", home: "ATL", away: "CHA", books: [["sts", 1.75, 1.85], ["lvbet", 2.07, 1.85], ["superbet", 1.78, 1.83], ["betclic", 1.76, 1.81]] },
 ];
-/** Statystyki NBA do podglądu; stats: nbaTipStats na roli panelu admina. Bez nich typ jest pokazany bez statystyk. */
-export async function withNbaStats(tips: Row[], stats: (offer: { home_key: string; away_key: string }, market: string, selection: string, line: number | null) => Promise<Row | null>): Promise<Row[]> {
+/** Statystyki do podglądu; stats: tipStats na roli panelu admina. Bez nich typ jest pokazany bez statystyk. */
+export async function withStats(tips: Row[], stats: (offer: { sport: string; home: string; away: string; home_key: string; away_key: string }, market: string, selection: string, line: number | null) => Promise<Row | null>): Promise<Row[]> {
   return Promise.all(tips.map(async (t) => {
-    const p = PREVIEW_PLAYERS.find((x) => id(x.n) === t.id); if (!p && t.id !== id(2)) return t;
-    const st = p ? await stats({ home_key: p.home, away_key: p.away }, p.market, p.sel, p.line).catch(() => null) : await stats({ home_key: "MIN", away_key: "OKC" }, "NBA_WINNER", String(t.selection_key), null).catch(() => null);
+    const p = PREVIEW_PLAYERS.find((x) => id(x.n) === t.id); const m = MATCHES.find((x) => id(x.n) === t.id); if (!p && !m) return t;
+    const st = p ? await stats({ sport: "nba", home: "", away: "", home_key: p.home, away_key: p.away }, p.market, p.sel, p.line).catch(() => null) : await stats({ sport: m!.sport, home: t.player_a, away: t.player_b, home_key: m!.home, away_key: m!.away }, t.market_key, String(t.selection_key), null).catch(() => null);
     return st ? { ...t, publication_snapshot: { ...t.publication_snapshot, statistics: st } } : t;
   }));
 }
@@ -54,10 +60,10 @@ export function previewTips(tips: Row[], now = new Date()): Row[] {
   return [
     ...old(TENNIS, 1, 15, { market_odds: TENNIS_ODDS }).map((t: Row) => ({ ...t, publication_snapshot: withBreaks(t.publication_snapshot) })),
     ...old(NBA, 2, 20, nba ? { market_odds: { ...nba, frozen: false } } : {}),
-    { ...common, id: id(3), event_id: null, match_id: null, author: null, source_model_family: "manual", source_prediction_ref: null, tip_type: "standard", sport: "nhl", tournament_name: "NHL", competition_label: null, surface: null, tournament: null, model_prediction: null,
-      market_key: "NHL_WINNER", selection_key: "away", line_value: null, player_a: "Columbus Blue Jackets", player_b: "Edmonton Oilers", player_a_country: null, player_b_country: null, scheduled_at: start(23), statistics_available: true, market_odds: NHL_ODDS,
-      publication_snapshot: { odds: 1.6, odds_source: "sts", sport: "nhl", source: "preview", selection_label: "Edmonton Oilers wygra", canonical_market_id: "NHL_WINNER", books: NHL_ODDS.books },
-      users_choice: { active: false, top_voters_up: 0 } },
+    ...([[3, "nhl", "NHL", "NHL_WINNER", "away", "Columbus Blue Jackets", "Edmonton Oilers", 23, NHL_ODDS], [10, "football", "Scottish Premiership", "FOOTBALL_1X2", "home", "Kilmarnock", "Falkirk", 19, FOOTBALL_ODDS], [11, "cs2", "Counter-Strike 2", "CS2_WINNER", "away", "LUNTIKI", "Team Nemesis", 13, CS2_ODDS]] as const).map(([n, sport, league, market, side, a, b, h, o]): Row => ({
+      ...common, id: id(n), event_id: null, match_id: null, author: null, source_model_family: "manual", source_prediction_ref: null, tip_type: "standard", sport, tournament_name: league, competition_label: null, surface: null, tournament: null, model_prediction: null,
+      market_key: market, selection_key: side, line_value: null, player_a: a, player_b: b, player_a_country: null, player_b_country: null, scheduled_at: start(h), statistics_available: true, market_odds: o,
+      publication_snapshot: { odds: o.best.odds, odds_source: o.best.provider, sport, source: "preview", selection_label: (side === "home" ? a : b) + " wygra", canonical_market_id: market, books: o.books }, users_choice: { active: false, top_voters_up: 0 } })),
     ...PREVIEW_PLAYERS.map((p): Row => { const o = odds(p.market, p.books); return { ...common, id: id(p.n), event_id: null, match_id: null, author: null, source_model_family: "manual", source_prediction_ref: null, tip_type: "standard", sport: "nba", tournament_name: "NBA", competition_label: null, surface: null, tournament: null, model_prediction: null,
       market_key: p.market, selection_key: p.sel, line_value: p.line, player_a: TEAM_NAMES.nba[p.home], player_b: TEAM_NAMES.nba[p.away], player_a_country: null, player_b_country: null, scheduled_at: start(22), statistics_available: true, market_odds: { ...o, line: p.line },
       publication_snapshot: { odds: o.best.odds, odds_source: o.best.provider, sport: "nba", source: "preview", selection_label: p.label, canonical_market_id: p.market, books: o.books }, users_choice: { active: false, top_voters_up: 0 } }; }),

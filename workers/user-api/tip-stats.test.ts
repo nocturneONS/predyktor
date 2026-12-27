@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { playerMarkets, withPlayerMarkets } from "./player-markets";
+import type { Offer } from "./sport-tips";
+import { cs2View, statLines, tipStats } from "./tip-stats";
+
+const team = (n: number, games: any[], h2h: any, s: any) => ({ n, s, l5: s, games, h2h });
+describe("statystyki do szczegółów typu", () => {
+  it("piłka: remis, bezpośrednie mecze i wynik zapisany od gospodarza", async () => {
+    const s = { xg: 1.53, xga: 1.78, sot: 4.6, conv: null }, sql = (async () => [
+      { key: "Kilmarnock", name: "Kilmarnock", view: team(19, [["2026-12-19", "Falkirk", 0, 2, 2], ["2026-12-12", "Dundee", 1, 3, 1]], { Falkirk: [2, 1, 0, [["2026-12-19", 0, 2, 2]]] }, s) },
+      { key: "Falkirk", name: "Falkirk", view: team(19, [["2026-12-19", "Kilmarnock", 1, 2, 2]], {}, s) }]) as any;
+    const st = (await tipStats(sql, { sport: "football", home: "Kilmarnock", away: "Falkirk", home_key: "Kilmarnock", away_key: "Falkirk" }, "FOOTBALL_1X2", "home", null))!;
+    expect(st).toMatchObject({ kind: "match", sport: "football", as_of: "2026-12-19", h2h: { a: 2, d: 1, b: 0, games: [{ score: "2:2", home: false }] } });
+    expect(st.a.games[0]).toEqual({ date: "2026-12-19", opp: "Falkirk", home: false, win: false, draw: true, score: "2:2" }); expect(st.a.games[1]).not.toHaveProperty("draw");
+    expect(st.rows.map((r: any) => r.key)).toEqual(["xg", "xga", "sot"]);
+    const facts = statLines(st); expect(facts[0]).toBe("Kilmarnock, gole oczekiwane (xG): w sezonie 1,53, w 5 ostatnich meczach 1,53."); expect(facts.at(-1)).toContain("remisy 1");
+  });
+  it("hokej: rywale pełnymi nazwami; brak drużyny = brak statystyk", async () => {
+    const v = team(1, [["2026-12-20", "ANA", 1, 3, 2]], {}, { gf: 3, ga: 2, sog: 30, pp: 7, pk: 6 }), rows = [{ key: "CBJ", name: "Columbus Blue Jackets", view: v }, { key: "ANA", name: "Anaheim Ducks", view: null }], o = { sport: "nhl", home: "a", away: "b", home_key: "CBJ", away_key: "EDM" };
+    expect(await tipStats((async () => rows) as any, o, "NHL_WINNER", "home", null)).toBeNull();
+    const st = (await tipStats((async () => [...rows, { key: "EDM", name: "Edmonton Oilers", view: v }]) as any, o, "NHL_WINNER", "home", null))!; expect(st.a.games[0].opp).toBe("Anaheim Ducks"); expect(st.h2h).toEqual({ a: 0, b: 0, games: [] });
+  });
+  it("CS2: procent meczów i map z obu stron, stare mecze tylko w bezpośrednich", () => {
+    const r = (day: string, home_id: string, away_id: string, home_maps: number, away_maps: number, recent = true) => ({ day, home_id, away_id, home: "D" + home_id, away: "D" + away_id, home_maps, away_maps, recent });
+    const v = cs2View([r("2026-12-02", "1", "3", 2, 0), r("2026-12-01", "2", "1", 2, 1), r("2024-01-01", "1", "2", 2, 0, false)], "1", "2");
+    expect(v).toMatchObject({ n: 2, s: { won: 50, maps: 60 } }); expect(v.h2h["2"]).toEqual([1, 0, 1, [["2026-12-01", 0, 1, 2], ["2024-01-01", 1, 2, 0]]]); expect(v.games[1]).toEqual(["2026-12-01", "D2", 0, 1, 2]);
+  });
+});
+
+describe("zakłady na zawodników w Dodaj typ", () => {
+  const offer = { sport: "nba", match_key: "x", home: "Denver Nuggets", away: "Indiana Pacers", refs: [{ provider: "sts", id: "1" }, { provider: "superbet", id: "2" }], markets: [] } as unknown as Offer;
+  const rows = [{ provider: "sts", id: "1", open: { "jokic nikola|reb": [11.5, 1.9, 1.9], "jokic nikola|pts": [28.5, 1.9, 1.9] }, current: { "jokic nikola|reb": [11.5, 2, 1.8], "jokic nikola|pts": [29.5, 1.85, 1.95], "nieznany gracz|pts": [5.5, 1.9, 1.9], "jokic nikola|td": [0.5, 2.2, null] }, checked_at: "" },
+    { provider: "superbet", id: "2", open: {}, current: { "jokic nikola|reb": [11.5, 2.05, null], "jokic nikola|pts": [28.5, 1.8, 2] }, checked_at: "" }] as any;
+  it("każda linia osobno, najlepszy kurs, kurs otwarcia tylko przy tej samej linii", () => {
+    const m = playerMarkets(offer, rows, new Map([["jokic nikola", "Nikola Jokić"]]));
+    expect(m.map((x) => [x.market_key, x.line, x.selections.length])).toEqual([["NBA_PLAYER_POINTS", 28.5, 2], ["NBA_PLAYER_POINTS", 29.5, 2], ["NBA_PLAYER_REB", 11.5, 2], ["NBA_PLAYER_TD", 0.5, 1]]);
+    expect(m[2]!.selections[0]).toMatchObject({ selection_key: "jokic nikola|over", label: "Nikola Jokić powyżej 11,5 zbiórki", best: { provider: "superbet", odds: 2.05 } }); expect(m[2]!.selections[0]!.books[1]).toMatchObject({ open: 1.9, current: 2 });
+    expect(m[1]!.selections[0]!.books[0]!.open).toBe(1.85); expect(m[3]!.selections[0]!.label).toBe("Nikola Jokić: triple-double");
+  });
+  it("inne dyscypliny bez zapytań do bazy", async () => { const o = [{ ...offer, sport: "nhl" }] as any; expect(await withPlayerMarkets((() => { throw new Error("bez bazy"); }) as any, o)).toBe(o); });
+});

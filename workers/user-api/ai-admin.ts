@@ -6,6 +6,8 @@
 //   POST /admin/ai/cover {title, lead?, body?, category?, hint?, avoid?, quality?, mode?}  zdjęcie główne: Wikimedia Commons albo obraz AI
 //   POST /admin/ai/fields {title, lead?, body, source_ids?}             tytuły, wstęp, pola dla Google, kategoria, tagi
 // AI tylko szkicuje: tekst wraca do panelu z ostrzeżeniami kontroli, publikuje admin (approve / Dodaj typ).
+import { isPlayerMarket, withPlayerMarkets } from "./player-markets";
+import { safeTipStats, statLines } from "./tip-stats";
 import { tipPrompt, checkDraft, newsPrompt, parseNewsDraft, nameCandidates, type TipContext } from "../shared/ai-facts";
 import { withTipStatistics } from "../shared/tip-odds";
 import { EDIT_ACTIONS, FIELDS_SYSTEM, MAX_SELECTION, cleanEdit, editPrompt, parseFields } from "../shared/ai-edit";
@@ -201,16 +203,17 @@ type Rule = { sport: string; event_id: string | null; match_key: string; market_
 async function sportAnalysis(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>, rule?: Rule): Promise<Response> {
   const sport = body.sport as Sport, line = body.line_value == null ? null : Number(body.line_value);
   if (!SPORTS.includes(sport) || typeof body.match_key !== "string" || body.match_key.length > 200 || typeof body.market_key !== "string" || typeof body.selection_key !== "string" || (line !== null && !Number.isFinite(line))) return d.error(400, "invalid_input", "Invalid match or selection");
-  const offer = (await loadOffers(sql, sport)).find((o) => o.match_key === body.match_key);
+  const found = (await loadOffers(sql, sport)).filter((o) => o.match_key === body.match_key), offer = (!rule && isPlayerMarket(body.market_key) ? await withPlayerMarkets(sql, found) : found)[0];
   if (!offer) return d.error(409, "match_not_available", "The match has already started or is not in the offer");
-  // Linie zawodników nie są w zwykłej ofercie: zakład i kursy bierzemy wtedy z samej propozycji.
+  // Propozycja z reguły ma własny zakład na zawodnika i kursy z chwili oceny.
   const books = (rule?.evidence?.[0]?.books ?? []).map((b) => ({ provider: b.provider, open: b.open, current: b.current, change_pct: 0, history: [] as [] }));
-  const own = rule && rule.market_key.startsWith("NBA_PLAYER_") ? { name: "Punkty zawodnika", selections: [{ selection_key: rule.selection_key, line: rule.line, label: rule.label, best: { provider: rule.odds_source, odds: rule.odds }, books }] } : undefined;
+  const own = rule && isPlayerMarket(rule.market_key) ? { name: "Punkty zawodnika", selections: [{ selection_key: rule.selection_key, line: rule.line, label: rule.label, best: { provider: rule.odds_source, odds: rule.odds }, books }] } : undefined;
   const market = own ?? offer.markets.find((m) => m.market_key === body.market_key && m.selections.some((s) => s.selection_key === body.selection_key && s.line === line)), pick = market?.selections.find((s) => s.selection_key === body.selection_key && s.line === line);
   if (!market || !pick) return d.error(409, "selection_not_available", "This selection is no longer in the offer");
-  const id = tableId(offer), file = id ? await d.bucket?.get("standings/" + id + ".json") : null, f = sportFacts(offer, pick, market.name, file ? JSON.parse(await file.text()) : null);
+  const id = tableId(offer), file = id ? await d.bucket?.get("standings/" + id + ".json") : null, stats = await safeTipStats(sql, offer, String(body.market_key), pick.selection_key, line);
+  const f = sportFacts(offer, pick, market.name, file ? JSON.parse(await file.text()) : null, statLines(stats));
   for (const e of rule?.evidence ?? []) if (e.note) f.user += "\n- " + e.note + ".";
-  if (f.missing.length) return d.error(422, "not_enough_data", "Brak tabeli i formy dla: " + f.missing.join(", ") + ". Napisz analizę ręcznie.");
+  if (f.missing.length && !stats) return d.error(422, "not_enough_data", "Brak tabeli i formy dla: " + f.missing.join(", ") + ". Napisz analizę ręcznie.");
   const res = await d.ai!.generate({ task: "tip_analysis", system: SPORT_SYSTEM_PROMPT, user: f.user, max_tokens: 700, temperature: 0.3 });
   if (!res.ok || !res.text) return failed(d, res);
   const out = res.text.replace(/\*\*/g, "").trim().slice(0, 4000);

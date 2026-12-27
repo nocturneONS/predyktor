@@ -1,0 +1,75 @@
+// Statystyki do szczegółów typu poza tenisem (właściciel, 27.12.2026): jeden kształt dla wszystkich dyscyplin, zamrażany przy publikacji.
+// NBA: public.nba_form (nba-stats.ts). Piłka i hokej: public.team_form (standings/team_form.py). CS2: wprost z public.cs2_matches (PandaScore).
+import { nbaTipStats, type Game, type Row } from "./nba-stats";
+import type { Sport } from "./sport-tips";
+
+type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
+type Block = Record<string, number | null>;
+type Teams = { sport: string; home: string; away: string; home_key: string; away_key: string };
+/** games: data, rywal, u siebie, zdobyte, stracone; h2h: rywal -> wygrane, remisy, porażki, [data, u siebie, zdobyte, stracone]. */
+type View = { n: number; s: Block; l5: Block; games: [string, string, number, number, number][]; h2h: Record<string, [number, number, number, [string, number, number, number][]]> };
+const ROWS: Record<string, string[]> = { football: ["xg", "xga", "sot", "conv"], nhl: ["gf", "ga", "sog", "pp", "pk"], cs2: ["won", "maps"] };
+const outcome = (own: number, other: number) => (own === other ? { win: false, draw: true } : { win: own > other });
+const latest = (...d: (string | undefined)[]) => d.filter(Boolean).sort().pop() ?? null;
+
+function match(source: string, o: Teams, home: View, away: View, oppName: (key: string) => string) {
+  const games = (v: View): Game[] => v.games.slice(0, 10).map(([date, opp, at, own, other]) => ({ date, opp: oppName(opp), home: !!at, ...outcome(own, other), score: `${own}:${other}` }));
+  const pair = (v: View, k: string): [number | null, number | null] => [v.s[k] ?? null, v.l5[k] ?? null];
+  const [a = 0, d = 0, b = 0, met = []] = home.h2h[o.away_key] ?? [];
+  return { source, kind: "match" as const, sport: o.sport, as_of: latest(home.games[0]?.[0], away.games[0]?.[0]),
+    a: { code: o.home_key, name: o.home, n: home.n, games: games(home) }, b: { code: o.away_key, name: o.away, n: away.n, games: games(away) },
+    h2h: { a, b, ...(o.sport === "football" ? { d } : {}), games: met.map(([date, at, own, other]) => ({ date, home: !!at, score: at ? `${own}:${other}` : `${other}:${own}` })) },
+    rows: ROWS[o.sport]!.map((key): Row => ({ key, a: pair(home, key), b: pair(away, key) })).filter((r) => r.a[0] !== null && r.b![0] !== null) };
+}
+
+type Cs2 = { day: string; home_id: string; away_id: string; home: string; away: string; home_maps: number; away_maps: number; recent: boolean };
+/** Procent wygranych meczów i map z ostatnich 6 miesięcy i z 5 ostatnich meczów. */
+export function cs2View(rows: Cs2[], id: string, rival: string): View {
+  const all = rows.filter((r) => r.home_id === id || r.away_id === id).map((r) => { const at = r.home_id === id; return { recent: r.recent, opp: at ? r.away_id : r.home_id, g: [r.day, at ? r.away : r.home, at ? 1 : 0, Number(at ? r.home_maps : r.away_maps), Number(at ? r.away_maps : r.home_maps)] as View["games"][number] }; });
+  const now = all.filter((x) => x.recent).map((x) => x.g), met = all.filter((x) => x.opp === rival).map((x) => x.g);
+  const pct = (x: number, y: number) => (y ? Math.round(x / y * 100) : null), won = (l: typeof now) => l.filter((g) => g[3] > g[4]).length;
+  const block = (l: typeof now): Block => { const f = l.reduce((s, g) => s + g[3], 0), a = l.reduce((s, g) => s + g[4], 0); return { won: pct(won(l), l.length), maps: pct(f, f + a) }; };
+  return { n: now.length, s: block(now), l5: block(now.slice(0, 5)), games: now, h2h: { [rival]: [won(met), 0, met.length - won(met), met.slice(0, 5).map((g) => [g[0], g[2], g[3], g[4]])] } };
+}
+
+/** Statystyki jednego typu. Rola panelu admina (tabele nie są dla roli publicznej). Brak danych o którejś stronie: null. */
+export async function tipStats(sql: Sql, o: Teams, market: string, selection: string, line: number | null): Promise<Record<string, any> | null> {
+  if (o.sport === "nba") return nbaTipStats(sql, o, market, selection, line);
+  if (o.sport === "cs2") {
+    const rows = await sql`SELECT start_at::date::text AS day, home_id::text, away_id::text, home, away, home_maps, away_maps, start_at > now() - interval '6 months' AS recent FROM public.cs2_matches
+      WHERE status = 'finished' AND NOT forfeit AND home_maps IS NOT NULL AND away_maps IS NOT NULL AND home_maps <> away_maps AND start_at < now()
+        AND ((start_at > now() - interval '6 months' AND (home_id = ANY(${[o.home_key, o.away_key]}::bigint[]) OR away_id = ANY(${[o.home_key, o.away_key]}::bigint[])))
+          OR (home_id = ${o.home_key}::bigint AND away_id = ${o.away_key}::bigint) OR (home_id = ${o.away_key}::bigint AND away_id = ${o.home_key}::bigint)) ORDER BY start_at DESC LIMIT 1000` as Cs2[];
+    const a = cs2View(rows, o.home_key, o.away_key), b = cs2View(rows, o.away_key, o.home_key);
+    return a.n && b.n ? match("cs2_matches", o, a, b, (x) => x) : null;
+  }
+  // Rywale w hokeju są zapisani skrótami: pełne nazwy bierzemy z tej samej tabeli.
+  const rows = await sql`SELECT key, name, CASE WHEN key IN (${o.home_key}, ${o.away_key}) AND updated_at > now() - interval '4 days' THEN stats END AS view FROM public.team_form WHERE sport = ${o.sport}`;
+  const names = new Map(rows.map((r) => [String(r.key), String(r.name)])), view = (k: string) => rows.find((r) => r.key === k)?.view as View | undefined, a = view(o.home_key), b = view(o.away_key);
+  return a?.n && b?.n ? match("team_form", o, a, b, (k) => names.get(k) ?? k) : null;
+}
+export const safeTipStats = (sql: Sql, o: Teams & { sport: Sport }, market: string, selection: string, line: number | null) => tipStats(sql, o, market, selection, line).catch((e) => { console.error("tip_stats_failed", o.sport, String(e)); return null; });
+
+// ---------- fakty dla analizy AI ----------
+const num = (v: number) => String(v).replace(".", ",");
+const NAMES: Record<string, [name: string, unit?: string]> = {
+  xg: ["gole oczekiwane (xG)"], xga: ["gole oczekiwane rywali (xGA)"], sot: ["strzały celne na mecz"], conv: ["strzały celne zamienione na gole", "%"],
+  gf: ["gole strzelone na mecz"], ga: ["gole stracone na mecz"], sog: ["strzały na bramkę na mecz"], pp: ["gole w przewadze na 60 minut gry w przewadze"], pk: ["gole stracone w osłabieniu na 60 minut gry w osłabieniu"],
+  won: ["wygrane mecze", "%"], maps: ["wygrane mapy", "%"], ortg: ["punkty zdobyte na 100 posiadań"], drtg: ["punkty stracone na 100 posiadań"], efg: ["skuteczność rzutów z uwzględnieniem trójek (eFG)", "%"],
+  min: ["minuty na mecz"], usg: ["udział w akcjach drużyny (usage)", "%"], fga: ["oddane rzuty na mecz"], miss: ["niecelne rzuty na mecz w meczach jego drużyny"], rebp: ["udział w zbiórkach", "%"], ast36: ["asysty na 36 minut"], astp: ["udział asyst w koszach drużyny", "%"],
+  "3pa": ["rzuty za trzy na mecz"], "3pct": ["skuteczność rzutów za trzy", "%"], cover: ["mecze, w których ten typ by wszedł", "%"], blkp: ["udział zablokowanych rzutów rywali", "%"], stlp: ["udział przechwytów w akcjach rywali", "%"], opp_fg2a: ["rzuty za dwa oddawane przez rywala na mecz"], opp_tov: ["straty rywala na mecz"], sum: ["średnia na mecz w tej statystyce"],
+  pts: ["punkty na mecz"], reb: ["zbiórki na mecz"], ast: ["asysty na mecz"], "3pt": ["trafione trójki na mecz"], blk: ["bloki na mecz"], stl: ["przechwyty na mecz"],
+};
+/** Te same liczby, które zobaczy użytkownik w szczegółach typu, zapisane zdaniami. */
+export function statLines(st: Record<string, any> | null): string[] {
+  if (!st?.rows) return [];
+  const season = st.sport === "cs2" ? "z ostatnich 6 miesięcy" : "w sezonie", v = (key: string, x: number) => num(x) + (NAMES[key]?.[1] ?? "");
+  const line = (key: string, p: [number | null, number | null]) => `${NAMES[key]![0]}: ${season} ${v(key, p[0]!)}${p[1] === null ? "" : `, w 5 ostatnich meczach ${v(key, p[1])}`}`;
+  const rows = (st.rows as Row[]).filter((r) => NAMES[r.key]);
+  if (st.kind === "player") return [
+    ...(st.line !== null && st.games.length ? [`${st.player.name}: ten typ wszedłby w ${st.covered} z ${st.games.length} ostatnich meczów zawodnika.`] : []),
+    ...rows.filter((r) => r.a[0] !== null).map((r) => `${st.player.name}, ${line(r.key, r.a)}.`)];
+  const h = st.h2h, met = h.a + h.b + (h.d ?? 0);
+  return [...(["a", "b"] as const).flatMap((k) => rows.filter((r) => r[k]?.[0] != null).map((r) => `${st[k].name}, ${line(r.key, r[k]!)}.`)),
+    ...(met ? [`Bezpośrednie mecze w naszej bazie: wygrane ${st.a.name} ${h.a}, wygrane ${st.b.name} ${h.b}${h.d === undefined ? "" : `, remisy ${h.d}`}.`] : [])];
+}
