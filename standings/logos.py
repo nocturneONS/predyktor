@@ -35,7 +35,10 @@ def key(name: str) -> str:
 
 
 def ask(**params) -> dict:
-    return get(API, params={"action": "query", "format": "json", "formatversion": "2", "redirects": "1", "maxlag": "5", **params}).json().get("query", {})
+    d = get(API, params={"action": "query", "format": "json", "formatversion": "2", "redirects": "1", **params}).json()
+    if "query" not in d: raise ValueError(f"wikipedia: {d.get('error', {}).get('code', 'brak odpowiedzi')}")
+    if d.get("warnings"): print("wikipedia ostrzega:", json.dumps(d["warnings"])[:300])
+    return d["query"]
 
 
 def follow(query: dict, title: str) -> str:
@@ -56,7 +59,7 @@ def logo_file(text: str, esport: bool) -> str | None:
 def texts(titles: list[str]) -> dict[str, str]:
     out = {}
     for i in range(0, len(titles), 40):
-        part = titles[i:i + 40]; q = ask(prop="revisions", rvprop="content", rvslots="main", titles="|".join(part))
+        part = titles[i:i + 40]; q = ask(prop="revisions", rvprop="content", rvslots="main", rvsection="0", titles="|".join(part))
         pages = {p["title"]: p["revisions"][0]["slots"]["main"]["content"] for p in q.get("pages", []) if p.get("revisions")}
         out |= {t: pages[follow(q, t)] for t in part if follow(q, t) in pages}
     return out
@@ -82,6 +85,8 @@ def names() -> dict[str, dict[str, list[str]]]:
 
 def build() -> dict:
     teams = names(); text = texts(sorted({a for t in teams.values() for v in t.values() for a in v}))
+    print(f"artykuły: {len(text)}")
+    for t in ("San Antonio Spurs", "Edmonton Oilers", "Team Vitality", "FaZe Clan"): print(t, "|", [x[:120] for x in re.findall(r"^\s*\|[^\n]*(?:logo|image)[^\n]*$", text.get(t, ""), re.I | re.M)][:5], re.findall(r"\{\{\s*infobox[^\n|]*", text.get(t, ""), re.I)[:2])
     pick = {s: {n: f for n, v in t.items() if (f := next((x for a in v if a in text and (x := logo_file(text[a], s == "cs2"))), None))} for s, t in teams.items()}
     found = images(sorted({f for t in pick.values() for f in t.values()})); out: dict = {}
     for s, t in pick.items():
