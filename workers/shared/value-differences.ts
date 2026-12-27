@@ -7,8 +7,9 @@ export const DIFFERENCES_KEY = "value/differences.json";
 export const MIN_DIFF_PP = 5;
 const MAX_AGE_MS = 12 * 3600e3;
 
-/** Kurs jednego bukmachera i szansa, jaką z niego widać po odjęciu marży (rewers kafelka, od 25.12.2026). */
-export type Quote = { provider: string; odds: number; fair_pct: number };
+/** Kurs jednego bukmachera i szansa, jaką z niego widać po odjęciu marży (rewers kafelka, od 25.12.2026). open: kurs otwarcia, gdy go znamy (27.12.2026). */
+export type Quote = { provider: string; odds: number; fair_pct: number; open?: number };
+const opened = (v: unknown) => (Number(v) > 1 ? { open: Number(v) } : {});
 export type Difference = {
   sport: "football" | "tennis"; event_id: string; event_start: string; home: string; away: string; competition: string;
   market: "winner" | "goals" | "btts"; selection: string; line: number | null;
@@ -40,7 +41,7 @@ function pickSide(sides: Side[]): Side | null {
 }
 
 export type FootballOffer = { id: string; provider: string; league: string; start_at: string; home: string; away: string; home_team: string; away_team: string;
-  p_home: number; p_away: number; p_over25: number; p_under25: number; p_btts_yes: number; p_btts_no: number; odds: Record<string, number> | null };
+  p_home: number; p_away: number; p_over25: number; p_under25: number; p_btts_yes: number; p_btts_no: number; odds: Record<string, number> | null; opens?: Record<string, number> | null };
 const FOOTBALL = [["winner", null, ["home", "draw", "away"]], ["goals", 2.5, ["over25", "under25"]], ["btts", null, ["btts_yes", "btts_no"]]] as const;
 
 /** Ten sam mecz u kilku bukmacherów: liga, nazwy z modelu i dzień. */
@@ -62,7 +63,7 @@ export function footballDifferences(rows: FootballOffer[], now: number): Differe
         if (k === "draw") return [];
         const best = books.reduce((a, b) => (b.r.odds![k] > a.r.odds![k] ? b : a)).r;
         return [{ selection: k, model: Number((main as any)["p_" + k]), market: median(books.map((b) => b.p[i])), odds: best.odds![k], provider: best.provider,
-          quotes: byOdds(books.map((b) => ({ provider: b.r.provider, odds: b.r.odds![k], fair_pct: r1(b.p[i] * 100) }))) }];
+          quotes: byOdds(books.map((b) => ({ provider: b.r.provider, odds: b.r.odds![k], fair_pct: r1(b.p[i] * 100), ...opened(b.r.opens?.[k]) }))) }];
       }));
       return side ? [entry("football", main.id, main.start_at, main.home, main.away, main.league, market, line, side, books.length)] : [];
     });
@@ -70,7 +71,8 @@ export function footballDifferences(rows: FootballOffer[], now: number): Differe
 }
 
 export type TennisDecision = { event_id: string; start_at: string; home: string; away: string; tournament: string | null; model: { p_a: number | null } | null;
-  market: { p_a: number | null; quotes?: Array<{ provider: string; odds_a: number; odds_b: number }> } | null; checks: Array<{ id: string; ok: boolean }> | null };
+  market: { p_a: number | null; quotes?: Array<{ provider: string; odds_a: number; odds_b: number }> } | null; checks: Array<{ id: string; ok: boolean }> | null;
+  opens?: Array<{ provider: string; side: string; open: number }> | null };
 
 export function tennisDifferences(rows: TennisDecision[], now: number): Difference[] {
   return rows.flatMap((r) => {
@@ -79,7 +81,7 @@ export function tennisDifferences(rows: TennisDecision[], now: number): Differen
     if (Date.parse(r.start_at) <= now || !usable || pm == null || pk == null || !quotes.length) return [];
     const best = (k: "odds_a" | "odds_b") => quotes.reduce((a, b) => (b[k] > a[k] ? b : a));
     const a = best("odds_a"), b = best("odds_b");
-    const quoted = (i: 0 | 1) => byOdds(quotes.flatMap((q) => { const p = fairProbs([q.odds_a, q.odds_b]); return p ? [{ provider: q.provider, odds: i ? q.odds_b : q.odds_a, fair_pct: r1(p[i] * 100) }] : []; }));
+    const quoted = (i: 0 | 1) => byOdds(quotes.flatMap((q) => { const p = fairProbs([q.odds_a, q.odds_b]); return p ? [{ provider: q.provider, odds: i ? q.odds_b : q.odds_a, fair_pct: r1(p[i] * 100), ...opened(r.opens?.find((o) => o.provider === q.provider && o.side === (i ? "PARTICIPANT_B" : "PARTICIPANT_A"))?.open) }] : []; }));
     const side = pickSide([{ selection: "player_a", model: pm, market: pk, odds: a.odds_a, provider: a.provider, quotes: quoted(0) }, { selection: "player_b", model: 1 - pm, market: 1 - pk, odds: b.odds_b, provider: b.provider, quotes: quoted(1) }]);
     return side ? [entry("tennis", r.event_id, r.start_at, r.home, r.away, r.tournament ?? "", "winner", null, side, quotes.length)] : [];
   });
@@ -95,11 +97,15 @@ export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Dat
   const [football, tennis, models] = await Promise.all([
     sql`SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team,
         p.p_home::float8, p.p_away::float8, p.p_over25::float8, p.p_under25::float8, p.p_btts_yes::float8, p.p_btts_no::float8,
-        (SELECT json_object_agg(o.pick, o.price::float8) FROM public.football_odds o WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS odds
+        (SELECT json_object_agg(o.pick, o.price::float8) FROM public.football_odds o WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS odds,
+        (SELECT json_object_agg(o.pick, o.open_price::float8) FROM public.football_odds o WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS opens
       FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
       WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.start_at`,
     sql`SELECT DISTINCT ON (d.event_id) d.event_id::text, e.scheduled_at AS start_at, e.tournament_name AS tournament, pa.display_name AS home, pb.display_name AS away,
-        d.decision->'model' AS model, d.decision->'market' AS market, d.decision->'checks' AS checks
+        d.decision->'model' AS model, d.decision->'market' AS market, d.decision->'checks' AS checks,
+        (SELECT json_agg(json_build_object('provider', ep.provider, 'side', o.canonical_selection_id, 'open', f.first_update_odds::float8))
+          FROM public.tennis_event_provider_ids ep JOIN public.tennis_event_markets tm ON tm.event_provider_id = ep.id JOIN public.tennis_event_outcomes o ON o.market_id = tm.id JOIN public.tennis_event_odds_first_update f ON f.outcome_id = o.id
+          WHERE ep.event_id = d.event_id AND tm.canonical_market_id = 'TENNIS_MATCH_WINNER') AS opens
       FROM app_private.pick_engine_decisions d JOIN public.tennis_events e ON e.id = d.event_id
       JOIN public.tennis_players pa ON pa.id = e.player_a_id JOIN public.tennis_players pb ON pb.id = e.player_b_id
       WHERE e.scheduled_at > now() AND d.decided_at > now() - interval '6 hours' ORDER BY d.event_id, d.decided_at DESC, d.id DESC`,
