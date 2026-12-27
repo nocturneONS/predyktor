@@ -30,7 +30,7 @@ import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, 
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
 import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
-import { addedStats, tipStats } from "./tip-stats";
+import { addedPredictions, addedStats, modelPrediction, tipStats } from "./tip-stats";
 import { previewTips, withStats } from "./preview-tips";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
@@ -1053,11 +1053,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
           try { catalogue = await readCatalogueEvents(env.PUBLIC_SNAPSHOTS); } catch (error) { console.error("PREDYKTOR tip odds catalogue failed", error); }
         }
         const live = rows.some((r: any) => r.match_id) && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS).catch(() => ({} as Record<string, any>)) : {} as Record<string, any>;
-        const added = env.PUBLIC_SNAPSHOTS ? await addedStats(env.PUBLIC_SNAPSHOTS as any, rows, () => env.NEON_ADMIN_DATABASE_URL ? neon(env.NEON_ADMIN_DATABASE_URL) as any : null).catch((error) => { console.error("added_tip_stats_failed", String(error)); return {} as Record<string, Record<string, any>>; }) : {};
+        const adminSql = () => env.NEON_ADMIN_DATABASE_URL ? neon(env.NEON_ADMIN_DATABASE_URL) as any : null, missed = (error: unknown) => { console.error("added_tip_data_failed", String(error)); return {} as Record<string, Record<string, any>>; };
+        const [added, foreseen] = env.PUBLIC_SNAPSHOTS ? await Promise.all([addedStats(env.PUBLIC_SNAPSHOTS as any, rows, adminSql).catch(missed), addedPredictions(env.PUBLIC_SNAPSHOTS as any, rows, adminSql).catch(missed)]) : [{}, {}] as Record<string, Record<string, any>>[];
         const tips = rows.map((row: Record<string, any>) => {
           const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
             ? { ...row.publication_snapshot } : {};
-          if (added[row.id]) snapshot.statistics ??= added[row.id];
+          if (added![row.id]) snapshot.statistics ??= added![row.id];
+          if (foreseen![row.id]) snapshot.model_event ??= foreseen![row.id];
           // Starsze typy bez zamrożonych statystyk: dane meczu z bieżącego katalogu (pipeline).
           if (!snapshot.statistics) {
             const live = tipStatisticsFromEvent(catalogue.get(String(row.event_id)));
@@ -1075,7 +1077,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
                 ?? (Array.isArray(snapshot.books) && snapshot.books.length ? frozenOdds(snapshot, row.market_key, row.line_value) : null),
             ...tipVoteFields(row) };
         });
-        const listed = await localizeTips(env.AI_WRITER, url, tips); if (profile.role === "admin") listed.push(...await withStats(previewTips(listed), async (offer, market, selection, line) => env.NEON_ADMIN_DATABASE_URL ? tipStats(neon(env.NEON_ADMIN_DATABASE_URL) as any, offer, market, selection, line) : null) as typeof listed); // tymczasowe, patrz preview-tips.ts
+        const listed = await localizeTips(env.AI_WRITER, url, tips); if (profile.role === "admin") listed.push(...await withStats(previewTips(listed), async (offer, market, selection, line) => env.NEON_ADMIN_DATABASE_URL ? tipStats(adminSql(), offer, market, selection, line) : null, async (offer, market) => env.NEON_ADMIN_DATABASE_URL ? modelPrediction(adminSql(), offer, market, null) : null) as typeof listed); // tymczasowe, patrz preview-tips.ts
         return json(request, env, { tips: listed, entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
           daily_limits: entitlement.dailyLimits,
