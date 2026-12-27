@@ -1,6 +1,8 @@
 // Value Bets: zbiera z bazy wszystkie linie (tenis, piłka, NBA z zawodnikami, NHL, CS2) i szuka spóźnionych bukmacherów po każdej partii kursów.
 import { HOME_COUNTRY } from "../shared/bookmakers";
 import { lateItems, saveLate, type LateBet, type LateItem, type LateQuote } from "../shared/late-odds";
+export type { LinesRow } from "./player-markets";
+import { playerLabel, statName, STATS, type LinesRow } from "./player-markets";
 import { tennisOffers, type RowOffer } from "./rule-runner";
 import { loadOffers, type Offer } from "./sport-tips";
 
@@ -9,9 +11,6 @@ interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>
 const num = (v: number) => String(v).replace(".", ",");
 /** Typowy rozrzut wyniku wokół linii: tylko do ustawienia kolejności kafelków. */
 const SCALE: Record<string, number> = { NBA_TOTAL_POINTS: 18, NBA_HANDICAP: 13.5, NBA_Q1_TOTAL: 8.2, NBA_Q1_HANDICAP: 8.2, NHL_TOTAL_GOALS: 2.4, NHL_TOTAL_GOALS_60: 2.4, NHL_HANDICAP: 2.4 };
-const STATS: Record<string, [name: string, unit: string, scale: number]> = { pts: ["Punkty zawodnika", "punktu", 6.5], reb: ["Zbiórki zawodnika", "zbiórki", 2.7], ast: ["Asysty zawodnika", "asysty", 2.3], "3pt": ["Trójki zawodnika", "trójki", 1.4], stl: ["Przechwyty zawodnika", "przechwytu", 1], blk: ["Bloki zawodnika", "bloku", 1],
-  pr: ["Punkty i zbiórki zawodnika", "pkt i zb.", 7.5], pa: ["Punkty i asysty zawodnika", "pkt i as.", 7.5], ra: ["Zbiórki i asysty zawodnika", "zb. i as.", 3.8], pra: ["Punkty, zbiórki i asysty zawodnika", "pkt, zb. i as.", 8.5] };
-
 /** Zakłady jednego meczu: ten sam rynek i strona na wszystkich liniach razem. */
 export function betsFromOffer(o: RowOffer): LateBet[] {
   const out = new Map<string, LateBet & { labels: Map<number | null, string> }>();
@@ -26,16 +25,14 @@ export function betsFromOffer(o: RowOffer): LateBet[] {
   return [...out.values()];
 }
 
-type Line = [number, number | null, number | null];
-export type LinesRow = { provider: string; id: string; open: Record<string, Line>; current: Record<string, Line>; checked_at: string };
 /** Linie zawodników NBA. Bez pewnego imienia i nazwiska zawodnika nie pokazujemy. */
 export function betsFromPlayers(o: Offer, rows: LinesRow[], names: Map<string, string>): LateBet[] {
   const mine = rows.filter((x) => o.refs.some((f) => f.provider === x.provider && f.id === x.id));
   return [...new Set(mine.flatMap((x) => Object.keys(x.current)))].flatMap((id) => {
     const [key, stat] = id.split("|") as [string, string], name = names.get(key); if (!name) return [];
-    const double = stat === "dd" ? "double-double" : stat === "td" ? "triple-double" : null, def = STATS[stat]; if (!double && !def) return [];
-    return ([[1, "over"], [2, "under"]] as const).map(([i, side]): LateBet => ({ sport: "nba", event_id: "nba:" + o.match_key, event_start: o.start_at, home: o.home, away: o.away, competition: o.league, market: "NBA_PLAYER_" + stat.toUpperCase(), market_name: double ? "Statystyki zawodnika" : def![0], side: key + "|" + side, harder: double ? 0 : side === "over" ? 1 : -1, scale: def?.[2] ?? 1,
-      label: (l) => (double ? `${name}: ${side === "over" ? "" : "bez "}${double}` : `${name} ${side === "over" ? "powyżej" : "poniżej"} ${num(l!)} ${def![1]}`),
+    const double = stat === "dd" || stat === "td", market = statName(stat); if (!market) return [];
+    return ([[1, "over"], [2, "under"]] as const).map(([i, side]): LateBet => ({ sport: "nba", event_id: "nba:" + o.match_key, event_start: o.start_at, home: o.home, away: o.away, competition: o.league, market: "NBA_PLAYER_" + stat.toUpperCase(), market_name: market, side: key + "|" + side, harder: double ? 0 : side === "over" ? 1 : -1, scale: STATS[stat]?.[2] ?? 1,
+      label: (l) => playerLabel(name, stat, side, l),
       quotes: mine.flatMap((x) => { const c = x.current[id], a = x.open[id], odds = c?.[i]; return c && odds ? [{ provider: x.provider, line: c[0], odds, open_line: a?.[0] ?? c[0], open: a?.[i] ?? odds, checked_at: new Date(x.checked_at).toISOString() }] : []; }) }));
   });
 }

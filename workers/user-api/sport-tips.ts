@@ -2,7 +2,8 @@
 // Remis nigdy nie jest typem. Kursy bierze serwer z bazy; w CS2 admin wpisuje kurs tylko wtedy, gdy żaden bukmacher go u nas nie ma.
 import { HOME_COUNTRY, type Country } from "../shared/bookmakers";
 import { sameMatch } from "../shared/cs2";
-import { nbaTipStats } from "./nba-stats";
+import { isPlayerMarket, withPlayerMarkets } from "./player-markets";
+import { safeTipStats } from "./tip-stats";
 export const SPORTS = ["football", "nba", "nhl", "cs2"] as const;
 export type Sport = (typeof SPORTS)[number];
 export const BOOKS = ["sts", "efortuna", "betclic", "superbet", "lvbet", "betfan"];
@@ -177,7 +178,8 @@ export async function refreshLiveTipOdds(sql: Sql, bucket: Bucket, now = new Dat
   const tips = await sql`SELECT p.id::text, m.sport, m.match_key, p.market_key, p.selection_key, p.line_value::float8 AS line FROM public.published_tips p JOIN public.sport_matches m ON m.id = p.match_id WHERE p.status = 'published' AND m.start_at > now()`;
   const live: Record<string, unknown> = {};
   for (const sport of new Set(tips.map((t) => t.sport as Sport))) {
-    const offers = new Map((await loadOffers(sql, sport)).map((o) => [o.match_key, o]));
+    const list = await loadOffers(sql, sport), players = tips.some((t) => t.sport === sport && isPlayerMarket(t.market_key));
+    const offers = new Map((players ? await withPlayerMarkets(sql, list) : list).map((o) => [o.match_key, o]));
     for (const t of tips.filter((x) => x.sport === sport)) {
       const books = offers.get(t.match_key)?.markets.filter((m) => m.market_key === t.market_key).flatMap((m) => m.selections).find((s) => s.selection_key === t.selection_key && s.line === (t.line ?? null))?.books;
       if (books?.length) live[t.id] = { ...frozenOdds({ books }, t.market_key, t.line), frozen: false };
@@ -199,7 +201,9 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
   if (url.pathname === "/admin/tips/sport-matches" && request.method === "GET") {
     const sport = url.searchParams.get("sport") as Sport;
     if (!SPORTS.includes(sport)) return d.error(400, "invalid_sport", "Unknown sport");
-    return d.json({ sport, matches: (await loadOffers(sql, sport)).map(({ draw: _draw, total_moves: _moves, ...o }) => o) });
+    // Jeden mecz (match_key): razem z zakładami na zawodników. Na liście meczów ich nie ma, bo jest ich kilkaset na mecz.
+    const one = url.searchParams.get("match_key"), offers = await loadOffers(sql, sport);
+    return d.json({ sport, matches: (one === null ? offers : await withPlayerMarkets(sql, offers.filter((o) => o.match_key === one))).map(({ draw: _draw, total_moves: _moves, ...o }) => o) });
   }
   if (url.pathname !== "/admin/tips/sport" || request.method !== "POST") return null;
   const b = await d.readJson();
@@ -209,7 +213,7 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
     || (b.line_value != null && (typeof b.line_value !== "number" || !Number.isFinite(b.line_value)))
     || (b.analysis_text != null && (typeof b.analysis_text !== "string" || b.analysis_text.length > 4000))) return d.error(400, "invalid_tip", "Invalid tip payload");
   const sport = b.sport as Sport, line = (b.line_value as number | null | undefined) ?? null;
-  const offer = (await loadOffers(sql, sport)).find((o) => o.match_key === b.match_key);
+  const found = (await loadOffers(sql, sport)).filter((o) => o.match_key === b.match_key), offer = (isPlayerMarket(b.market_key) ? await withPlayerMarkets(sql, found) : found)[0];
   if (!offer) return d.error(409, "match_not_available", "The match has already started or is not in the offer");
   const pick = offer.markets.filter((m) => m.market_key === b.market_key).flatMap((m) => m.selections).find((s) => s.selection_key === b.selection_key && s.line === line);
   if (!pick) return d.error(409, "selection_not_available", "This selection is no longer in the offer");
@@ -226,7 +230,7 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
 export async function saveSportTip(sql: Sql, offer: Offer, marketKey: string, pick: Selection, o: { odds: number; source: string; tier: string; publish: boolean; analysis?: string | null; userId: string; origin?: string }): Promise<{ tip: { id: string; status: string } | null; duplicate: boolean }> {
   const sport = offer.sport, line = pick.line;
   const books = pick.books.length ? pick.books : [{ provider: o.source, open: o.odds, current: o.odds, change_pct: 0, history: [] }];
-  const statistics = sport === "nba" ? await nbaTipStats(sql, offer, marketKey, pick.selection_key, line).catch((e) => { console.error("nba_tip_stats_failed", String(e)); return null; }) : null;
+  const statistics = await safeTipStats(sql, offer, marketKey, pick.selection_key, line);
   const snapshot = { odds: o.odds, odds_source: o.source, odds_observed_at: new Date().toISOString(), canonical_market_id: marketKey, selection_label: pick.label, source: o.origin ?? "admin_manual", sport, books, ...(statistics ? { statistics } : {}) };
   const key = ["sport", sport, offer.match_key, marketKey, line ?? "", pick.selection_key].join(":").slice(0, 180), status = o.publish ? "published" : "draft";
   const analysis = o.analysis?.trim() || null;

@@ -34,7 +34,7 @@ function teamFacts(sport: string, name: string, r: any, table: string | null): s
 }
 
 export interface SportFacts { user: string; used: string[]; missing: string[] }
-export function sportFacts(o: Offer, pick: Selection, marketName: string, table: any | null): SportFacts {
+export function sportFacts(o: Offer, pick: Selection, marketName: string, table: any | null, stats: string[] = []): SportFacts {
   const used: string[] = [], missing: string[] = [], facts: string[] = [];
   const date = new Date(o.start_at).toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw", day: "2-digit", month: "2-digit", year: "numeric" });
   const all: { r: any; title: string | null }[] = (table?.tables ?? []).flatMap((t: any) => (t.rows ?? []).map((r: any) => ({ r, title: t.title ?? null })));
@@ -45,6 +45,7 @@ export function sportFacts(o: Offer, pick: Selection, marketName: string, table:
     found++; facts.push(...teamFacts(o.sport, name, row, all.find((x) => x.r === row)?.title ?? null));
   }
   if (found) used.push(o.sport === "cs2" ? "ranking i forma" : "tabela, bilans i forma");
+  if (stats.length) { facts.push(...stats); used.push("statystyki"); }
   const best = pick.best && pick.books.find((b) => b.provider === pick.best!.provider);
   if (pick.books.length) {
     facts.push(`Kursy na ten typ porównane u ${pick.books.length} ${plural(pick.books.length, "bukmachera", "bukmacherów", "bukmacherów")}; najwyższy ${num(pick.best?.odds, 2)}.`);
