@@ -7,13 +7,13 @@ from standings import logos as l
 
 class Logos(unittest.TestCase):
     def test_infobox(self):
-        self.assertEqual(l.logo_file("{{Infobox basketball club\n| name = X\n| logo = San Antonio Spurs.svg\n}}", False), "San Antonio Spurs.svg")
-        self.assertEqual(l.logo_file("{{Infobox NHL team\n| logo_image = [[File:Boston_Bruins.svg|class=skin-invert|200px]]\n}}", False), "Boston Bruins.svg")
-        self.assertEqual(l.logo_file("{{Infobox sports team\n| logo = \n| sport = [[Esports]]\n| logo = Team Vitality logo.svg<ref>x</ref>\n}}", True), "Team Vitality logo.svg")
-        self.assertIsNone(l.logo_file("{{Infobox album\n| cover = Legacy.jpg\n| logo = Legacy.png\n}}", True)); self.assertIsNone(l.logo_file("{{Infobox esports team\n| image = Photo.jpg\n}}", True))
+        self.assertEqual(l.logo_file("{{Infobox basketball club\n| name = X\n| logo = San Antonio Spurs.svg\n}}"), "San Antonio Spurs.svg")
+        self.assertEqual(l.logo_file("{{Infobox NHL team\n| logo_image = [[File:Boston_Bruins.svg|class=skin-invert|200px]]\n}}"), "Boston Bruins.svg")
+        self.assertIsNone(l.logo_file("{{Infobox NHL team\n| image = Photo.jpg\n}}"))
 
     def test_key(self):
         self.assertEqual(l.key("Team Vitality"), l.key("Vitality")); self.assertEqual(l.key("FaZe Clan"), "faze"); self.assertNotEqual(l.key("Team Spirit Academy"), l.key("Spirit")); self.assertEqual(l.key("St. Louis Blues"), "stlouisblues")
+        cc = l.countries(); self.assertEqual((cc[l.key("Vitality")], cc[l.key("NAVI Junior")], cc[l.key("Betclic")]), ("fr", "ua", "pl"))
         for t in l.names().values(): self.assertEqual(len({l.key(n) for n in t}), len(t), "dwie drużyny mają ten sam klucz")
 
     def test_free_flag_and_host(self):

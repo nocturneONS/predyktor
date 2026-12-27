@@ -1,4 +1,4 @@
-"""Adresy logo drużyn NBA, NHL i CS2 na serwerach Wikipedii (właściciel, 27.12.2026, 14:53). Obrazów nie pobieramy: strona pokazuje je wprost z serwerów Wikimedia.
+"""Adresy logo drużyn NBA i NHL na serwerach Wikipedii (właściciel, 27.12.2026, 14:53) i kraje drużyn CS2, które zamiast logo mają flagę (15:57). Obrazów nie pobieramy: strona pokazuje je wprost z serwerów Wikimedia.
 
 Uruchom: python -m standings.logos <folder>. Zapis: logos.json, obok rankingów. Logo to plik z infoboksu artykułu; codzienne odczytanie naprawia adresy, gdy ktoś zmieni plik.
 free: plik jest w Wikimedia Commons (wolna licencja albo za prosty na ochronę autorską). Pozostałe Wikipedia trzyma u siebie jako chronione (non-free).
@@ -26,14 +26,6 @@ API = "https://en.wikipedia.org/w/api.php"
 WIDTH = 120  # jedna ze standardowych szerokości miniatur Wikimedia
 HOST = re.compile(r"https://(?:upload|thumb)\.wikimedia\.org/wikipedia/(?:commons|en)/")  # te same dwa hosty dopuszcza strona
 FILE = re.compile(r"([^\[\]|{}=<>\n:]+\.(?:svg|png|jpe?g|gif|webp))", re.I)
-# Drużyny CS2, których artykuł nazywa się inaczej niż w rankingu. Artykuł musi mieć infobox drużyny esportowej, więc pomyłka kończy się brakiem logo.
-ARTICLES = {"MOUZ": ["Mousesports", "MOUZ"], "FURIA": ["Furia Esports"], "BB Team": ["BetBoom Team", "BB Team"], "Team Spirit": ["Team Spirit (esports)", "Team Spirit"], "BIG": ["BIG (esports)", "Berlin International Gaming"], "HEROIC": ["Heroic (esports)", "Heroic (esports team)"],
-            "MIBR": ["Made in Brazil (esports)", "MIBR"], "Alliance": ["Alliance (esports)"], "ENVY": ["Team Envy", "Envy Gaming"], "NRG": ["NRG Esports"], "Movistar KOI": ["Movistar KOI", "KOI (esports)", "MAD Lions"], "FUT Esports": ["FUT Esports", "Futbolist"],
-            "FlyQuest": ["FlyQuest"], "Eternal Fire": ["Eternal Fire (esports)", "Eternal Fire"], "The MongolZ": ["The MongolZ"], "Ninjas in Pyjamas": ["Ninjas in Pyjamas"], "TYLOO": ["TyLoo"], "9z Team": ["9z Team", "9z Globant"], "Aurora Gaming": ["Aurora Gaming", "Aurora (esports)"],
-            "Legacy": [], "SAW": [], "Alter Ego": ["Alter Ego (esports)", "Alter Ego Esports"], "1win": ["1win Team"], "BARCA esports": ["FC Barcelona Esports", "Barça Esports"], "M80": ["M80 (esports)"], "Team Falcons": ["Team Falcons"]}
-
-# Bez artykułu na angielskiej Wikipedii, ale z logo w Wikimedia Commons (sprawdzone ręcznie 27.12.2026).
-FILES = {"9z Team": "9z Team allmode.svg", "SAW": "SAW 2021.png", "Acend": "Acend logo.png", "EYEBALLERS": "Esports Team EYEBALLERS Logo.png"}
 
 
 def key(name: str) -> str:
@@ -56,10 +48,8 @@ def follow(query: dict, title: str) -> str:
     return title
 
 
-def logo_file(text: str, esport: bool) -> str | None:
-    """Nazwa pliku z infoboksu. W esporcie artykuł musi być o drużynie esportowej (część nazw drużyn to zwykłe słowa)."""
-    if esport and not re.search(r"\{\{\s*infobox\s+((e-?sports?|sports)\s+(team|organi[sz]ation)|company)\b", text, re.I): return None
-    if esport and not re.search(r"e-?sports?\b", text, re.I): return None
+def logo_file(text: str) -> str | None:
+    """Nazwa pliku z infoboksu."""
     for field in ("logo", "logo_image", "team_logo", "image"):
         for m in re.finditer(r"^[ \t]*\|[ \t]*" + field + r"[ \t]*=[ \t]*(.+)$", text, re.I | re.M):
             f = FILE.search(m.group(1))
@@ -91,13 +81,12 @@ def images(files: list[str]) -> dict[str, dict]:
 
 def names() -> dict[str, dict[str, list[str]]]:
     """sport -> nazwa drużyny -> możliwe tytuły artykułu."""
-    return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()}, "cs2": {n: ARTICLES.get(n, [n]) for n, _ in CS2_TEAMS.values()}}
+    return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()}}
 
 
 def build() -> dict:
     teams = names(); text = texts(sorted({a for t in teams.values() for v in t.values() for a in v}))
-    pick = {s: {n: f for n, v in t.items() if (f := next((x for a in v if a in text and (x := logo_file(text[a], s == "cs2"))), None))} for s, t in teams.items()}
-    pick["cs2"] |= {n: f for n, f in FILES.items() if n not in pick["cs2"]}
+    pick = {s: {n: f for n, v in t.items() if (f := next((x for a in v if a in text and (x := logo_file(text[a]))), None))} for s, t in teams.items()}
     found = images(sorted({f for t in pick.values() for f in t.values()})); out: dict = {}
     for s, t in pick.items():
         rows = {n: found[f] for n, f in t.items() if f in found and (found[f]["free"] or not FREE_ONLY)}
@@ -105,6 +94,11 @@ def build() -> dict:
         print(f"{s}: logo {len(rows)} z {len(teams[s])}, w tym w Commons {sum(r['free'] for r in rows.values())}; bez logo: {', '.join(n for n in teams[s] if n not in rows) or 'żadna'}")
         print("  pliki: " + "; ".join(f"{n} = {t[n]}{'' if rows[n]['free'] else ' *'}" for n in rows))
     return out
+
+
+def countries() -> dict[str, str]:
+    """CS2: klucz nazwy (z rankingu Valve i ze strony) -> kod kraju."""
+    return {key(n): cc for v, (name, cc) in CS2_TEAMS.items() if cc for n in (v, name)}
 
 
 def look(im) -> tuple[bool, int]:
@@ -136,6 +130,7 @@ def main(folder: str) -> None:
     print(f"nie otwiera się: {dead}; z wbudowanym tłem, więc bez logo: {', '.join(boxed) or 'żadne'}; ciemne: {', '.join(dark) or 'żadne'}")
     # Mniej niż zwykle znaczy, że Wikipedia nie odpowiedziała: zostaje poprzedni plik.
     if not FREE_ONLY and (len(logos["nba"]) < 25 or len(logos["nhl"]) < 27): sys.exit("za mało logo, zostaje poprzedni plik")
+    logos["cs2cc"] = countries()
     out = Path(folder); out.mkdir(parents=True, exist_ok=True)
     (out / "logos.json").write_text(json.dumps({"id": "logos", "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": "Wikipedia, Wikimedia Commons", "teams": logos}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
