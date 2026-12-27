@@ -18,9 +18,13 @@ const NHL_ODDS = odds("NHL_WINNER", [["sts", 1.67, 1.6], ["efortuna", 1.64, 1.6]
 
 // Kilmarnock – Falkirk (public.football_odds) i LUNTIKI – Team Nemesis (public.cs2_odds): kursy z 27.12.2026, ok. 13:30.
 const FOOTBALL_ODDS = odds("FOOTBALL_1X2", [["lvbet", 2.02, 1.85], ["superbet", 1.95, 1.83], ["sts", 1.98, 1.82], ["betfan", 1.97, 1.82], ["efortuna", 1.94, 1.79], ["betclic", 1.9, 1.75]]);
+// Houston – Oklahoma City (public.nba_odds): kursy z 27.12.2026, ok. 14:35; kurs na Houston spadł od otwarcia z 1,35 na 1,09.
+const HOU_ODDS = odds("NBA_WINNER", [["lvbet", 1.35, 1.09], ["efortuna", 1.33, 1.09], ["betclic", 1.28, 1.08], ["betfan", 1.32, 1.08], ["sts", 1.33, 1.07], ["superbet", 1.07, 1.06]]);
+const HOU_TOTAL = odds("NBA_TOTAL_POINTS", [["superbet", 1.92, 1.92], ["sts", 1.9, 1.9], ["efortuna", 1.88, 1.88], ["betclic", 1.87, 1.87], ["betfan", 1.87, 1.87]]);
 const CS2_ODDS = odds("CS2_WINNER", [["sts", 1.57, 1.5], ["superbet", 1.57, 1.5]]);
-/** Klucze drużyn w meczach testowych: do statystyk. */
-const MATCHES = [{ n: 2, sport: "nba", home: "MIN", away: "OKC" }, { n: 3, sport: "nhl", home: "CBJ", away: "EDM" }, { n: 10, sport: "football", home: "Kilmarnock", away: "Falkirk" }, { n: 11, sport: "cs2", home: "139594", away: "137289" }];
+/** Klucze drużyn w meczach testowych: do statystyk. at: prawdziwy początek meczu, do predykcji modelu (data typu testowego się przesuwa). */
+const MATCHES: { n: number; sport: string; home: string; away: string; at?: string }[] = [{ n: 2, sport: "nba", home: "MIN", away: "OKC" }, { n: 3, sport: "nhl", home: "CBJ", away: "EDM", at: "2026-12-27T23:00:00Z" }, { n: 10, sport: "football", home: "Kilmarnock", away: "Falkirk", at: "2026-12-30T19:45:00Z" },
+  { n: 12, sport: "nba", home: "HOU", away: "OKC", at: "2026-12-27T20:30:00Z" }, { n: 13, sport: "nba", home: "HOU", away: "OKC", at: "2026-12-27T20:30:00Z" }, { n: 11, sport: "cs2", home: "139594", away: "137289" }];
 
 // Breakpointy (27.12.2026): dawny typ ma statystyki zamrożone sprzed tej zmiany, więc na podglądzie dokładamy wynik tego samego liczenia
 // z archiwum na 20.12.2026 (src/match_intelligence.py). Kolejno od 2020 i z 5 ostatnich: wykorzystane, szanse, obronione, do obrony.
@@ -45,12 +49,11 @@ export const PREVIEW_PLAYERS: { n: number; market: string; stat: string; sel: st
 ];
 /** Statystyki do podglądu; stats: tipStats na roli panelu admina. Bez nich typ jest pokazany bez statystyk. */
 export async function withStats(tips: Row[], stats: (offer: { sport: string; home: string; away: string; home_key: string; away_key: string }, market: string, selection: string, line: number | null) => Promise<Row | null>,
-  predict?: (offer: { sport: string; home: string; away: string; home_key: string; away_key: string; start_at: string }, market: string) => Promise<Row | null>): Promise<Row[]> {
+  predict?: (offer: { sport: string; home: string; away: string; home_key: string; away_key: string; start_at: string }, market: string, line: number | null) => Promise<Row | null>): Promise<Row[]> {
   return Promise.all(tips.map(async (t) => {
     const p = PREVIEW_PLAYERS.find((x) => id(x.n) === t.id); const m = MATCHES.find((x) => id(x.n) === t.id); if (!p && !m) return t;
-    const st = p ? await stats({ sport: "nba", home: "", away: "", home_key: p.home, away_key: p.away }, p.market, p.sel, p.line).catch(() => null) : await stats({ sport: m!.sport, home: t.player_a, away: t.player_b, home_key: m!.home, away_key: m!.away }, t.market_key, String(t.selection_key), null).catch(() => null);
-    // Prawdziwy mecz Kilmarnock – Falkirk jest 30.12.2026, 20:45; data typu testowego się przesuwa.
-    const model = m?.sport === "football" ? await predict?.({ sport: m.sport, home: t.player_a, away: t.player_b, home_key: m.home, away_key: m.away, start_at: "2026-12-30T19:45:00Z" }, t.market_key).catch(() => null) : null;
+    const st = p ? await stats({ sport: "nba", home: "", away: "", home_key: p.home, away_key: p.away }, p.market, p.sel, p.line).catch(() => null) : await stats({ sport: m!.sport, home: t.player_a, away: t.player_b, home_key: m!.home, away_key: m!.away }, t.market_key, String(t.selection_key), t.line_value ?? null).catch(() => null);
+    const model = m?.at ? await predict?.({ sport: m.sport, home: t.player_a, away: t.player_b, home_key: m.home, away_key: m.away, start_at: m.at }, t.market_key, t.line_value ?? null).catch(() => null) : null;
     return st || model ? { ...t, publication_snapshot: { ...t.publication_snapshot, ...(st ? { statistics: st } : {}), ...(model ? { model_event: model } : {}) } } : t;
   }));
 }
@@ -63,10 +66,11 @@ export function previewTips(tips: Row[], now = new Date()): Row[] {
   return [
     ...old(TENNIS, 1, 15, { market_odds: TENNIS_ODDS }).map((t: Row) => ({ ...t, publication_snapshot: withBreaks(t.publication_snapshot) })),
     ...old(NBA, 2, 20, nba ? { market_odds: { ...nba, frozen: false } } : {}),
-    ...([[3, "nhl", "NHL", "NHL_WINNER", "away", "Columbus Blue Jackets", "Edmonton Oilers", 23, NHL_ODDS], [10, "football", "Scottish Premiership", "FOOTBALL_1X2", "home", "Kilmarnock", "Falkirk", 19, FOOTBALL_ODDS], [11, "cs2", "Counter-Strike 2", "CS2_WINNER", "away", "LUNTIKI", "Team Nemesis", 13, CS2_ODDS]] as const).map(([n, sport, league, market, side, a, b, h, o]): Row => ({
+    ...([[3, "nhl", "NHL", "NHL_WINNER", "away", "Columbus Blue Jackets", "Edmonton Oilers", 23, NHL_ODDS], [10, "football", "Scottish Premiership", "FOOTBALL_1X2", "home", "Kilmarnock", "Falkirk", 19, FOOTBALL_ODDS], [11, "cs2", "Counter-Strike 2", "CS2_WINNER", "away", "LUNTIKI", "Team Nemesis", 13, CS2_ODDS],
+      [12, "nba", "NBA", "NBA_WINNER", "home", "Houston Rockets", "Oklahoma City Thunder", 20, HOU_ODDS], [13, "nba", "NBA", "NBA_TOTAL_POINTS", "over", "Houston Rockets", "Oklahoma City Thunder", 20, HOU_TOTAL]] as const).map(([n, sport, league, market, side, a, b, h, o]): Row => ({
       ...common, id: id(n), event_id: null, match_id: null, author: null, source_model_family: "manual", source_prediction_ref: null, tip_type: "standard", sport, tournament_name: league, competition_label: null, surface: null, tournament: null, model_prediction: null,
-      market_key: market, selection_key: side, line_value: null, player_a: a, player_b: b, player_a_country: null, player_b_country: null, scheduled_at: start(h), statistics_available: true, market_odds: o,
-      publication_snapshot: { odds: o.best.odds, odds_source: o.best.provider, sport, source: "preview", selection_label: (side === "home" ? a : b) + " wygra", canonical_market_id: market, books: o.books }, users_choice: { active: false, top_voters_up: 0 } })),
+      market_key: market, selection_key: side, line_value: side === "over" ? 219.5 : null, player_a: a, player_b: b, player_a_country: null, player_b_country: null, scheduled_at: start(h), statistics_available: true, market_odds: o,
+      publication_snapshot: { odds: o.best.odds, odds_source: o.best.provider, sport, source: "preview", selection_label: side === "over" ? "Powyżej 219,5 punktu" : (side === "home" ? a : b) + " wygra", canonical_market_id: market, books: o.books }, users_choice: { active: false, top_voters_up: 0 } })),
     ...PREVIEW_PLAYERS.map((p): Row => { const o = odds(p.market, p.books); return { ...common, id: id(p.n), event_id: null, match_id: null, author: null, source_model_family: "manual", source_prediction_ref: null, tip_type: "standard", sport: "nba", tournament_name: "NBA", competition_label: null, surface: null, tournament: null, model_prediction: null,
       market_key: p.market, selection_key: p.sel, line_value: p.line, player_a: TEAM_NAMES.nba[p.home], player_b: TEAM_NAMES.nba[p.away], player_a_country: null, player_b_country: null, scheduled_at: start(22), statistics_available: true, market_odds: { ...o, line: p.line },
       publication_snapshot: { odds: o.best.odds, odds_source: o.best.provider, sport: "nba", source: "preview", selection_label: p.label, canonical_market_id: p.market, books: o.books }, users_choice: { active: false, top_voters_up: 0 } }; }),

@@ -52,7 +52,13 @@ describe("predykcja modelu przy typie (27.12.2026, 14:20)", () => {
   it("rynek typu decyduje, które szanse pokazujemy; remis dopełnia do całości", async () => {
     const w = (await modelPrediction(sql, o, "FOOTBALL_1X2", null))!; expect(w.rows).toEqual([{ key: "home", p: 0.6343 }, { key: "draw", p: 0.2425 }, { key: "away", p: 0.1232 }]);
     expect((await modelPrediction(sql, o, "FOOTBALL_TOTAL_GOALS", 2.5))!).toMatchObject({ line: 2.5, rows: [{ key: "over", p: 0.542 }, { key: "under", p: 0.458 }] }); expect((await modelPrediction(sql, o, "FOOTBALL_BTTS", null))!.rows[0]).toEqual({ key: "yes", p: 0.518 });
-    expect(await modelPrediction(sql, o, "FOOTBALL_TOTAL_GOALS", 3.5)).toBeNull(); expect(await modelPrediction((async () => []) as any, o, "FOOTBALL_1X2", null)).toBeNull(); expect(await modelPrediction(sql, { ...o, sport: "nba" }, "NBA_WINNER", null)).toBeNull();
+    expect(await modelPrediction(sql, o, "FOOTBALL_TOTAL_GOALS", 3.5)).toBeNull(); expect(await modelPrediction((async () => []) as any, o, "FOOTBALL_1X2", null)).toBeNull(); expect(await modelPrediction(sql, { ...o, sport: "cs2" }, "CS2_WINNER", null)).toBeNull();
+  });
+  it("NBA i NHL: szanse na wygraną, a przy linii przewidywana liczba", async () => {
+    const r = { model: "dry-v1", predicted_at: "2026-12-27T13:35:12Z", p_home: 0.372, p_home60: 0.284, p_draw60: 0.221, margin: -0.68, total: 6.04 }, q = (async () => [r]) as any, h = { sport: "nhl", home: "Columbus Blue Jackets", away: "Edmonton Oilers", home_key: "CBJ", away_key: "EDM", start_at: "2026-12-27T23:00:00Z" }, get = (m: string, l: number | null = null) => modelPrediction(q, h, m, l);
+    expect(await get("NHL_WINNER")).toMatchObject({ source: "us", dry: true, rows: [{ key: "home", p: 0.372 }, { key: "away", p: 0.628 }] }); expect((await get("NHL_WINNER_60"))!.rows.map((x) => x.p)).toEqual([0.284, 0.221, 0.495]);
+    expect((await get("NHL_HANDICAP", 1.5))!).toMatchObject({ line: 1.5, rows: [], expected: { kind: "margin", unit: "goals", value: 0.7, side: "away" } }); expect((await get("NHL_TOTAL_GOALS", 5.5))!.expected).toEqual({ kind: "total", unit: "goals", value: 6 }); expect((await get("NHL_TOTAL_GOALS_60", 5.5))!.expected!.value).toBe(5.8);
+    expect(await get("NBA_WINNER")).toBeNull(); expect(await modelPrediction(q, { ...h, sport: "nba" }, "NBA_PLAYER_POINTS", 19.5)).toBeNull(); expect(await modelPrediction(q, { ...h, sport: "nba" }, "NBA_Q1_WINNER", null)).toBeNull();
   });
   it("starszy typ dostaje ją raz, typ z zapisaną predykcją nie jest liczony", async () => {
     const files: Record<string, string> = {}, bucket = { get: async (k: string) => (files[k] ? { text: async () => files[k]! } : null), put: async (k: string, v: string) => { files[k] = v; } }, now = Date.parse("2026-12-27T13:00:00Z");
