@@ -33,7 +33,7 @@ const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
 const bump = async (db: D1Database, day: string, who: string) => Number((await db.prepare("INSERT INTO tries (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1 RETURNING n").bind(day, who).first<Row>())?.n ?? 0);
 
 export async function message(secret: string, p: { id: string; email: string; lang: string }) {
-  const lang = Object.hasOwn(TEXT, p.lang) ? p.lang : "en", t = TEXT[lang]!, token = await tokenFor(secret, p.id), yes = "https://owltips.app/#confirm=" + token, no = "https://owltips.app/#leave=" + token, policy = "https://owltips.app/" + (lang === "pl" ? "" : lang + "/") + "privacy/";
+  const lang = Object.hasOwn(TEXT, p.lang) ? p.lang : "us", t = TEXT[lang]!, token = await tokenFor(secret, p.id), yes = "https://owltips.app/#confirm=" + token, no = "https://owltips.app/#leave=" + token, policy = "https://owltips.app/" + (lang === "pl" ? "" : lang + "/") + "privacy/";
   return {
     from: { email: "no-reply@owltips.app", name: "Owltips" }, to: p.email, replyTo: "support@owltips.app", subject: t.subject,
     text: [t.hello, t.ask + "\n" + yes, t.gift + " " + t.info, t.ignore, t.leave + ": " + no + "\n" + t.privacy + ": " + policy].join("\n\n") + "\n",
@@ -65,7 +65,7 @@ export async function flush(env: WaitlistEnv, now = Date.now()): Promise<number>
 }
 export async function join(env: WaitlistEnv, ip: string, input: Row | null, now = Date.now()): Promise<Reply> {
   if (!env.WAITLIST || !env.GATE_SECRET) return { status: 503, body: { error: "waitlist_not_configured" } };
-  const email = String(input?.email ?? "").trim().toLowerCase(), lang = Object.hasOwn(TEXT, String(input?.lang)) ? String(input!.lang) : "en";
+  const email = String(input?.email ?? "").trim().toLowerCase(), lang = Object.hasOwn(TEXT, String(input?.lang)) ? String(input!.lang) : "us";
   if (email.length > 200 || email.includes("..") || !EMAIL.test(email)) return { status: 400, body: { error: "invalid_email" } };
   if (input?.website) return { status: 200, body: { ok: true } }; // pole-pułapka: wypełniają je tylko boty
   const db = env.WAITLIST, day = dayOf(now), who = (await sign(env.GATE_SECRET, "ip:" + day + ":" + ip)).slice(0, 20);

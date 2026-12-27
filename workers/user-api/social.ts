@@ -117,7 +117,7 @@ const NEWS_SPORT: Record<string, string> = { tennis: "tennis", football: "footba
 export function buildNews(p: NewsPost, now: number): Built | null {
   const title = p.en?.title?.trim(), lead = p.en?.lead?.trim(), age = now - Date.parse(p.at);
   if (!title || !lead || !(age >= 0 && age < NEWS_DAYS * 86400e3)) return null;
-  const sport = NEWS_SPORT[p.category ?? ""] ?? "", e = EMOJI[sport] ?? "🦉", url = "https://owltips.app/en/news/" + p.slug;
+  const sport = NEWS_SPORT[p.category ?? ""] ?? "", e = EMOJI[sport] ?? "🦉", url = "https://owltips.app/us/news/" + p.slug;
   const body = String(p.en?.body_md ?? "").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^(##|-|>) /gm, "").replace(/\*\*/g, "").trim().slice(0, 2500);
   const blocks = [{ text: `${e} ${title}` }, { text: lead, optional: true }, { text: url }];
   return { key: "news|" + p.id, kind: "news", sport, title, start_at: null, blocks, analysis: null, url, facts: `${title}. ${lead}\n${body}`, story: { hook: title.replace(/[.!?]?$/, "."), body: lead, close: "Full story on Owltips.", title },
