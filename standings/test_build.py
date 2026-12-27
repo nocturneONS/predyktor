@@ -75,10 +75,12 @@ class Sources(unittest.TestCase):
             cells = "".join(f"|match_{codes[clubs.index(h)]}_{codes[clubs.index(a)]}={first if n == 0 else '1–0'}\n" for n, (_, h, a, *_) in enumerate(games))
             return "x {{#invoke:Sports results|main\n|update=26 December 2026\n" + "".join(f"|name_{c}=[[{t}|{t[:7]}]]\n" for c, t in zip(codes, art)) + cells + extra + "}} y"
         new = "|match_MUN_CHE=[https://x.pl 2–2]\n|match_MUN_LIV=\n"
-        self.assertEqual(build.fresh_games("E0", page(new), games, {}), [(date(2026, 12, 21), "Man United", "Chelsea", 2, 2, False)])
-        self.assertEqual(build.fresh_games("E0", page(new), games, {("Man United", "Chelsea"): date(2026, 12, 26)})[0][0], date(2026, 12, 26))
-        self.assertEqual(build.fresh_games("E0", page(), games, {}), []); self.assertIsNone(build.fresh_games("E0", "", games, {}))
-        self.assertIsNone(build.fresh_games("E0", page(new, "0–5"), games, {}), "niezgodny wynik: Wikipedii nie bierzemy")
+        day, plan = date(2026, 12, 27), {("Man United", "Chelsea"): date(2026, 12, 26)}; go = lambda p, c=None: build.fresh_games("E0", p, games, c, day)
+        self.assertEqual(go(page(new)), ([(date(2026, 12, 21), "Man United", "Chelsea", 2, 2, False)], False), "bez terminarza nie wiemy, czy to wszystko")
+        self.assertEqual(go(page(new), plan), ([(date(2026, 12, 26), "Man United", "Chelsea", 2, 2, True)], True))
+        self.assertEqual(go(page(), plan), ([], False), "mecz się odbył, wyniku brak"); self.assertEqual(go(page(), {}), ([], True)); self.assertEqual(go("", {}), ([], False))
+        self.assertEqual(go(page(new, "0–5"), plan), ([], False), "niezgodny wynik: Wikipedii nie bierzemy")
+        self.assertEqual(go(page(new).replace("Sports results", "Sports table"), plan)[1], True)
 
     def test_valve_table(self):
         md = "| Standing | Points | Team Name | Roster | |\n| :- | -: | :- | :- | :- |\n| 1        |   1959 | MOUZ                 | PR, Spinx | [details](x.md) |\n"
