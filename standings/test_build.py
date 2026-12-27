@@ -2,7 +2,7 @@ import unittest
 from datetime import date, datetime
 
 from standings import build, form
-from standings.build import deductions, parse_liquipedia, parse_valve, parse_wiki, paint, same_club, streak, table, team_country, with_moves
+from standings.build import deductions, parse_valve, parse_wiki, paint, same_club, streak, table, with_moves
 
 D = date(2026, 9, 1)
 
@@ -57,12 +57,6 @@ class Sources(unittest.TestCase):
         self.assertEqual(paint(dict(id="atp", tables=[dict(rows=[dict(name="A")])]))["tables"][0]["rows"], [dict(name="A")])
         self.assertEqual(paint(dict(id="ekstraklasa", tables=[dict(rows=[dict(team="Cracovia")])]))["tables"][0]["rows"][0]["k"], ["e30613", "fff", "s"])
 
-    def test_cs2_team_country(self):
-        self.assertEqual(team_country(["France", "Europe"], ["France", "Israel", "United Kingdom", "Estonia", "France"]), "fr")
-        self.assertEqual(team_country(["Serbia", "Russia"], ["Russia"] * 3 + ["Belarus", "Ukraine"]), "ru")
-        self.assertEqual(team_country(["CIS", ""], ["Russia"] * 3), "ru")
-        self.assertIsNone(team_country(["", ""], ["Estonia", "Latvia", "Poland", "Ukraine", "Poland"]))
-
     def test_wikipedia_table(self):
         teams = "".join(f"|win_T{i}={9 - i}|draw_T{i}=1|loss_T{i}={i}|gf_T{i}=20|ga_T{i}=10\n|name_T{i}=[[Klub {i} (piłka)|Klub {i}]]<ref>x|y</ref>\n" for i in range(10))
         day, rows = parse_wiki("tekst {{#invoke:Sports table|main|style=WDL\n|update=17 December 2026<!-- data --> |team_order=" + ", ".join(f"T{i}" for i in range(10)) + "\n" + teams + "|adjust_points_T0=-6\n|res_col_header=QR}} dalej")
@@ -78,10 +72,9 @@ class Sources(unittest.TestCase):
         md = "| Standing | Points | Team Name | Roster | |\n| :- | -: | :- | :- | :- |\n| 1        |   1959 | MOUZ                 | PR, Spinx | [details](x.md) |\n"
         self.assertEqual(parse_valve(md), [dict(pos=1, team="MOUZ", pts=1959, roster="PR, Spinx")])
 
-    def test_liquipedia_table(self):
-        row = '<tr class="b"><td>1</td><td>1993.6</td><td><span data-highlighting-class="A&amp;B"><a>A&amp;B</a> x</span></td><td>AM</td><td><span class="name" style="x">FalleN</span><span class="name">yuurih</span></td></tr>'
-        self.assertEqual(parse_liquipedia('x<b>Unofficial Global VRS</b><span>Last updated: 2026-12-14</span><table><tr><th>Rank</th></tr>' + row + '</table><table></table>'),
-                         ("2026-12-14", [dict(pos=1, team="A&B", pts=1994, region="Ameryki", roster="FalleN, yuurih", page=None, players=[])]))
+    def test_cs2_team_names_and_countries(self):
+        self.assertEqual(build.CS2_TEAMS["Vitality"], ("Team Vitality", "fr")); self.assertEqual(build.CS2_TEAMS["MOUZ"], ("MOUZ", "de"))
+        self.assertTrue(all(cc is None or len(cc) == 2 for _, cc in build.CS2_TEAMS.values()))
 
     def test_nhl_splits_overtime_wins_and_losses(self):
         g = lambda d, t, o, f, a, ice=3600: dict(team=t, opposingTeam=o, goalsFor=str(f), goalsAgainst=str(a), gameDate=d, iceTime=str(ice))
