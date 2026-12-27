@@ -480,10 +480,10 @@ def parse_race(text: str, tour: str) -> tuple[date, list[dict]]:
     day = part and re.search(r"\{\{\s*as of\s*\|\s*(\d{4})\s*\|\s*(\d+)\s*\|\s*(\d+)", part[1], re.I); year = part and re.search(rf"\[\[(\d{{4}}) {tour} Finals", part[1])
     if not day or not year or day[1] != year[1]: raise ValueError("nie znaleziono tabeli albo jej daty")
     rows = []
-    for row in re.split(r"\n\|-[^\n]*", re.sub(r"<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>", "", part[1], flags=re.S))[1:]:
+    for row in re.split(r"\n\|-[^\n]*", re.sub(r"<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>", "", part[1], flags=re.S).split("\n|}")[0])[1:]:
         who, cc = re.search(r"\[\[(?:[^\]|#]*\|)?([^\]|#]+)\]\](?!.*\[\[)", row, re.S), re.search(r"\|\s*([A-Z]{3})\s*\}\}", row)
         cells = [c.strip() for c in re.split(r"\n\s*\||\|\|", row[who.end():])][1:] if who else []
-        if re.match(r"\s*\|\s*\d+\s*\n", row) and not (cells and re.fullmatch(r"[\d,]+", cells[0])): print("NIEODCZYTANY", repr(row[:300]))
+        if re.match(r"\s*\|\s*\d+\s*\n", row) and not (cells and re.fullmatch(r"[\d,]+", cells[0])): raise ValueError(f"nieodczytany wiersz: {row[:120]!r}")
         if cells and re.fullmatch(r"[\d,]+", cells[0]): rows.append(dict(name=re.sub(r" \(.*\)$", "", who[1]).strip(), cc=cc[1] if cc else None, pts=int(cells[0].replace(",", ""))))
     if not 5 <= len(rows) <= 60 or any(a["pts"] < b["pts"] for a, b in zip(rows, rows[1:])): raise ValueError(f"niepełna albo nieuporządkowana tabela ({len(rows)} pozycji)")
     for i, r in enumerate(rows): r["pos"] = rows[i - 1]["pos"] if i and rows[i - 1]["pts"] == r["pts"] else i + 1

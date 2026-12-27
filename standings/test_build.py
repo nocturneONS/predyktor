@@ -76,10 +76,10 @@ class Sources(unittest.TestCase):
         line = lambda i, who, pts: f"|- style=\"background:#ffffcc\"\n|{i}\n|{who} {{{{chk}}}}\n|{pts}\n|19\n"
         def page(day="2027|2|8", players=None):
             return "x<section begin=WTA singles race />{| \n! [[2027 WTA Finals|Singles race rankings]] {{As of|" + day + "|df=UK|lc=y}}<ref name=\"a\">[[b]]</ref>\n|-\n! No.\n" + "".join(line(i, *p) for i, p in enumerate(players or [
-                ("{{flagathlete|[[Iga Świątek]]|POL}}", "2,000"), ("{{noflag}} [[Aryna Sabalenka]]", "1,500"), ("{{flagathlete|''[[Tommy Paul (tennis)|Tommy Paul]]''|USA}}", "900"), ("{{flagathlete|[[Anna Bondar (tennis)|]]|HUN}}", "0") , ("{{flagathlete|[[C D]]|FRA}}", "900"), ("{{flagathlete|[[E F]]|FRA}}", "800"), ("{{flagathlete|[[G H]]|FRA}}", "70")], 1) if p[1] != "0") + "|}<section end=WTA singles race />"
+                ("{{flagathlete|[[Iga Świątek]]|POL}}", "2,000"), ("{{noflag}} [[Aryna Sabalenka]]", "1,500"), ("{{flagathlete|''[[Tommy Paul (tennis)|Tommy Paul]]''|USA}}", "900"), ("{{flagathlete|[[Anna Bondar (tennis)|]]|HUN}}", "0") , ("{{flagathlete|[[C D]]|FRA}}", "900"), ("{{flagathlete|[[E F]]|FRA}}", "800"), ("{{flagathlete|[[G H]]|FRA}}", "70")], 1) if p[1] != "0") + "|}\n{{legend|#ffffcc|text=Qualified for the [[2027 WTA Finals]].}}\n<section end=WTA singles race />"
         day, rows = parse_race(page(), "WTA")
-        self.assertEqual((day, [(r["pos"], r["name"], r["cc"], r["pts"]) for r in rows][:4]), (date(2027, 2, 8), [(1, "Iga Świątek", "POL", 2000), (2, "Aryna Sabalenka", None, 1500), (3, "Tommy Paul", "USA", 900), (3, "C D", "FRA", 900)]))
-        for bad in (page("2026|11|9"), page().replace("2,000", "200"), "nic"):
+        self.assertEqual((day, [(r["pos"], r["name"], r["cc"], r["pts"]) for r in rows][:4]), (date(2027, 2, 8), [(1, "Iga Świątek", "POL", 2000), (2, "Aryna Sabalenka", None, 1500), (3, "Tommy Paul", "USA", 900), (3, "C D", "FRA", 900)])); self.assertEqual(rows[-1]["name"], "G H")
+        for bad in (page("2026|11|9"), page().replace("2,000", "200"), page().replace("\n|70\n", "\n|?\n"), "nic"):
             with self.assertRaises(ValueError): parse_race(bad, "WTA")
 
     def test_playoff_places(self):
