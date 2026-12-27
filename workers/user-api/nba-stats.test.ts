@@ -8,6 +8,8 @@ describe("statystyki NBA do typu (27.12.2026)", () => {
     const s = await nbaTipStats(sql, { home_key: "MIN", away_key: "OKC" }, "NBA_WINNER", "home", null) as any;
     expect(s.kind).toBe("match"); expect(s.rows.map((r: any) => r.key)).toEqual(["ortg", "drtg", "efg", "reb"]); expect(s.rows[0].a).toHaveLength(2); expect(s.a.games).toHaveLength(10);
     expect(s.h2h.a + s.h2h.b).toBe(s.h2h.games.length); expect(s.a.games[0]).toMatchObject({ opp: "OKC", home: true, win: false, score: "107:114" });
+    const old = await nbaTipStats((async (q: any, keys: string[]) => (await sql(q, keys)).map((r: any) => ({ ...r, view: { ...r.view, h2h: { OKC: [["2026-12-25", 1, 107, 114], ["2025-01-05", 0, 105, 113]] } } }))) as any, { home_key: "MIN", away_key: "OKC" }, "NBA_WINNER", "home", null) as any;
+    expect(old.h2h).toEqual({ a: 0, b: 2, games: [{ date: "2026-12-25", home: true, score: "107:114" }, { date: "2025-01-05", home: false, score: "113:105" }] });
   });
   it("zawodnik: pokrycie linii w 10 meczach i wskaźniki dla punktów", async () => {
     const s = await nbaTipStats(sql, { home_key: "LAL", away_key: "PHI" }, "NBA_PLAYER_POINTS", "james lebron|over", 19.5) as any;

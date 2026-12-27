@@ -12,14 +12,24 @@ const ROWS: Record<string, string[]> = { football: ["xg", "xga", "sot", "conv"],
 const outcome = (own: number, other: number) => (own === other ? { win: false, draw: true } : { win: own > other });
 const latest = (...d: (string | undefined)[]) => d.filter(Boolean).sort().pop() ?? null;
 
-function match(source: string, o: Teams, home: View, away: View, oppName: (key: string) => string) {
+/** Typ na liczbę goli albo „obie drużyny strzelą”: zamiast xG i strzałów same gole, z sezonu i z 5 ostatnich meczów (właściciel, 27.12.2026, 14:07). */
+export function goalRows(home: View, away: View, market: string, side: string, line: number | null): Row[] | null {
+  const btts = market === "FOOTBALL_BTTS", totals = /^(FOOTBALL|NHL)_TOTAL_GOALS/.test(market); if (!btts && !(totals && line !== null)) return null;
+  const mean = (l: View["games"], f: (g: View["games"][number]) => number, d = 2) => (l.length ? Number((l.reduce((s, g) => s + f(g), 0) / l.length).toFixed(d)) : null), low = side === "under" || side === "no";
+  const row = (key: string, f: (g: View["games"][number]) => number, more: Partial<Row> = {}, d = 2): Row => { const pair = (v: View): [number | null, number | null] => [mean(v.games, f, d), mean(v.games.slice(0, 5), f, d)]; return { key, a: pair(home), b: pair(away), ...more }; };
+  const sum = (g: View["games"][number]) => g[3] + g[4];
+  return [row("gf", (g) => g[3]), row("ga", (g) => g[4]), row("total", sum, low ? { low: true } : {}),
+    btts ? row("btts", (g) => (g[3] > 0 && g[4] > 0 ? 100 : 0), low ? { low: true } : {}, 0) : low ? row("under", (g) => (sum(g) < line! ? 100 : 0), { line: line! }, 0) : row("over", (g) => (sum(g) > line! ? 100 : 0), { line: line! }, 0)];
+}
+
+function match(source: string, o: Teams, home: View, away: View, oppName: (key: string) => string, goals: Row[] | null = null) {
   const games = (v: View): Game[] => v.games.slice(0, 10).map(([date, opp, at, own, other]) => ({ date, opp: oppName(opp), home: !!at, ...outcome(own, other), score: `${own}:${other}` }));
   const pair = (v: View, k: string): [number | null, number | null] => [v.s[k] ?? null, v.l5[k] ?? null];
   const [a = 0, d = 0, b = 0, met = []] = home.h2h[o.away_key] ?? [];
   return { source, kind: "match" as const, sport: o.sport, as_of: latest(home.games[0]?.[0], away.games[0]?.[0]),
     a: { code: o.home_key, name: o.home, n: home.n, games: games(home) }, b: { code: o.away_key, name: o.away, n: away.n, games: games(away) },
     h2h: { a, b, ...(o.sport === "football" ? { d } : {}), games: met.map(([date, at, own, other]) => ({ date, home: !!at, score: at ? `${own}:${other}` : `${other}:${own}` })) },
-    rows: ROWS[o.sport]!.map((key): Row => ({ key, a: pair(home, key), b: pair(away, key) })).filter((r) => r.a[0] !== null && r.b![0] !== null) };
+    rows: goals ?? ROWS[o.sport]!.map((key): Row => ({ key, a: pair(home, key), b: pair(away, key) })).filter((r) => r.a[0] !== null && r.b![0] !== null) };
 }
 
 type Cs2 = { day: string; home_id: string; away_id: string; home: string; away: string; home_maps: number; away_maps: number; recent: boolean };
@@ -46,15 +56,31 @@ export async function tipStats(sql: Sql, o: Teams, market: string, selection: st
   // Rywale w hokeju są zapisani skrótami: pełne nazwy bierzemy z tej samej tabeli.
   const rows = await sql`SELECT key, name, CASE WHEN key IN (${o.home_key}, ${o.away_key}) AND updated_at > now() - interval '4 days' THEN stats END AS view FROM public.team_form WHERE sport = ${o.sport}`;
   const names = new Map(rows.map((r) => [String(r.key), String(r.name)])), view = (k: string) => rows.find((r) => r.key === k)?.view as View | undefined, a = view(o.home_key), b = view(o.away_key);
-  return a?.n && b?.n ? match("team_form", o, a, b, (k) => names.get(k) ?? k) : null;
+  return a?.n && b?.n ? match("team_form", o, a, b, (k) => names.get(k) ?? k, goalRows(a, b, market, selection, line)) : null;
 }
 export const safeTipStats = (sql: Sql, o: Teams & { sport: Sport }, market: string, selection: string, line: number | null) => tipStats(sql, o, market, selection, line).catch((e) => { console.error("tip_stats_failed", o.sport, String(e)); return null; });
+
+/** Typ opublikowany przed wprowadzeniem statystyk: liczymy je raz, przy pierwszym odczycie, i odkładamy w R2. Opublikowanego typu nie zmieniamy. */
+export const ADDED_KEY = "tips/added-statistics.json";
+type Store = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> };
+type Added = Record<string, { at: number; stats: Record<string, any> | null }>;
+export async function addedStats(bucket: Store, rows: Record<string, any>[], sql: () => Sql | null, now = Date.now()): Promise<Record<string, Record<string, any>>> {
+  const want = rows.filter((r) => r.match_id && r.status === "published" && !r.publication_snapshot?.statistics && Date.parse(r.scheduled_at) > now); if (!want.length) return {};
+  const file = await bucket.get(ADDED_KEY), known: Added = file ? JSON.parse(await file.text()) : {}, todo = want.filter((r) => !known[r.id] || (!known[r.id]!.stats && now - known[r.id]!.at > 6 * 3600e3)), db = todo.length ? sql() : null;
+  if (db) {
+    for (const r of todo) known[r.id] = { at: now, stats: await safeTipStats(db, { sport: r.sport, home: r.player_a, away: r.player_b, home_key: r.home_key, away_key: r.away_key }, r.market_key, r.selection_key, r.line_value == null ? null : Number(r.line_value)) };
+    for (const id of Object.keys(known)) if (now - known[id]!.at > 30 * 864e5) delete known[id];
+    await bucket.put(ADDED_KEY, JSON.stringify(known), { httpMetadata: { contentType: "application/json" } });
+  }
+  return Object.fromEntries(want.flatMap((r) => (known[r.id]?.stats ? [[r.id, known[r.id]!.stats!]] : [])));
+}
 
 // ---------- fakty dla analizy AI ----------
 const num = (v: number) => String(v).replace(".", ",");
 const NAMES: Record<string, [name: string, unit?: string]> = {
   xg: ["gole oczekiwane (xG)"], xga: ["gole oczekiwane rywali (xGA)"], sot: ["strzały celne na mecz"], conv: ["strzały celne zamienione na gole", "%"],
   gf: ["gole strzelone na mecz"], ga: ["gole stracone na mecz"], sog: ["strzały na bramkę na mecz"], pp: ["gole w przewadze na 60 minut gry w przewadze"], pk: ["gole stracone w osłabieniu na 60 minut gry w osłabieniu"],
+  total: ["gole obu drużyn w meczu"], btts: ["mecze, w których strzeliły obie drużyny", "%"],
   won: ["wygrane mecze", "%"], maps: ["wygrane mapy", "%"], ortg: ["punkty zdobyte na 100 posiadań"], drtg: ["punkty stracone na 100 posiadań"], efg: ["skuteczność rzutów z uwzględnieniem trójek (eFG)", "%"],
   min: ["minuty na mecz"], usg: ["udział w akcjach drużyny (usage)", "%"], fga: ["oddane rzuty na mecz"], miss: ["niecelne rzuty na mecz w meczach jego drużyny"], rebp: ["udział w zbiórkach", "%"], ast36: ["asysty na 36 minut"], astp: ["udział asyst w koszach drużyny", "%"],
   "3pa": ["rzuty za trzy na mecz"], "3pct": ["skuteczność rzutów za trzy", "%"], cover: ["mecze, w których ten typ by wszedł", "%"], blkp: ["udział zablokowanych rzutów rywali", "%"], stlp: ["udział przechwytów w akcjach rywali", "%"], opp_fg2a: ["rzuty za dwa oddawane przez rywala na mecz"], opp_tov: ["straty rywala na mecz"], sum: ["średnia na mecz w tej statystyce"],
@@ -64,12 +90,12 @@ const NAMES: Record<string, [name: string, unit?: string]> = {
 export function statLines(st: Record<string, any> | null): string[] {
   if (!st?.rows) return [];
   const season = st.sport === "cs2" ? "z ostatnich 6 miesięcy" : "w sezonie", v = (key: string, x: number) => num(x) + (NAMES[key]?.[1] ?? "");
-  const line = (key: string, p: [number | null, number | null]) => `${NAMES[key]![0]}: ${season} ${v(key, p[0]!)}${p[1] === null ? "" : `, w 5 ostatnich meczach ${v(key, p[1])}`}`;
-  const rows = (st.rows as Row[]).filter((r) => NAMES[r.key]);
+  const line = (key: string, p: [number | null, number | null], limit?: number) => key === "over" || key === "under" ? `mecze ${key === "over" ? "powyżej" : "poniżej"} ${num(limit!)} gola: ${season} ${num(p[0]!)}%${p[1] === null ? "" : `, w 5 ostatnich meczach ${num(p[1])}%`}` : `${NAMES[key]![0]}: ${season} ${v(key, p[0]!)}${p[1] === null ? "" : `, w 5 ostatnich meczach ${v(key, p[1])}`}`;
+  const rows = (st.rows as Row[]).filter((r) => NAMES[r.key] || r.line !== undefined);
   if (st.kind === "player") return [
     ...(st.line !== null && st.games.length ? [`${st.player.name}: ten typ wszedłby w ${st.covered} z ${st.games.length} ostatnich meczów zawodnika.`] : []),
     ...rows.filter((r) => r.a[0] !== null).map((r) => `${st.player.name}, ${line(r.key, r.a)}.`)];
   const h = st.h2h, met = h.a + h.b + (h.d ?? 0);
-  return [...(["a", "b"] as const).flatMap((k) => rows.filter((r) => r[k]?.[0] != null).map((r) => `${st[k].name}, ${line(r.key, r[k]!)}.`)),
+  return [...(["a", "b"] as const).flatMap((k) => rows.filter((r) => r[k]?.[0] != null).map((r) => `${st[k].name}, ${line(r.key, r[k]!, r.line)}.`)),
     ...(met ? [`Bezpośrednie mecze w naszej bazie: wygrane ${st.a.name} ${h.a}, wygrane ${st.b.name} ${h.b}${h.d === undefined ? "" : `, remisy ${h.d}`}.`] : [])];
 }

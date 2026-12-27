@@ -30,7 +30,7 @@ import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, 
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
 import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
-import { tipStats } from "./tip-stats";
+import { addedStats, tipStats } from "./tip-stats";
 import { previewTips, withStats } from "./preview-tips";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
@@ -1025,7 +1025,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
                  p.publication_snapshot,p.analysis_text,p.published_at,p.created_at,
                  COALESCE(sm.sport,'tennis') AS sport,COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at,
                  COALESCE(e.tournament_name,sm.league) AS tournament_name,e.competition_label,e.surface,
-                 COALESCE(pa.display_name,sm.home) AS player_a,pa.country_code AS player_a_country,
+                 sm.home_key,sm.away_key,COALESCE(pa.display_name,sm.home) AS player_a,pa.country_code AS player_a_country,
                  COALESCE(pb.display_name,sm.away) AS player_b,pb.country_code AS player_b_country,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='up') AS votes_up,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='down') AS votes_down,
@@ -1053,9 +1053,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
           try { catalogue = await readCatalogueEvents(env.PUBLIC_SNAPSHOTS); } catch (error) { console.error("PREDYKTOR tip odds catalogue failed", error); }
         }
         const live = rows.some((r: any) => r.match_id) && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS).catch(() => ({} as Record<string, any>)) : {} as Record<string, any>;
+        const added = env.PUBLIC_SNAPSHOTS ? await addedStats(env.PUBLIC_SNAPSHOTS as any, rows, () => env.NEON_ADMIN_DATABASE_URL ? neon(env.NEON_ADMIN_DATABASE_URL) as any : null).catch((error) => { console.error("added_tip_stats_failed", String(error)); return {} as Record<string, Record<string, any>>; }) : {};
         const tips = rows.map((row: Record<string, any>) => {
           const snapshot = row.publication_snapshot && typeof row.publication_snapshot === "object"
             ? { ...row.publication_snapshot } : {};
+          if (added[row.id]) snapshot.statistics ??= added[row.id];
           // Starsze typy bez zamrożonych statystyk: dane meczu z bieżącego katalogu (pipeline).
           if (!snapshot.statistics) {
             const live = tipStatisticsFromEvent(catalogue.get(String(row.event_id)));
@@ -1065,7 +1067,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           delete snapshot.ai_analysis;
           // OT-14: the author's analysis belongs to the tip and is shown with it;
           // AI analysis stays hidden until validated.
-          const { analysis_text: analysisText, ...rest } = row;
+          const { analysis_text: analysisText, home_key: _home, away_key: _away, ...rest } = row;
           return { ...rest, publication_snapshot: snapshot, analysis: analysisText ?? null,
             statistics_available: entitlement.canViewStatistics,
             market_odds: row.match_id ? live[row.id] ?? frozenOdds(snapshot, row.market_key, row.line_value)

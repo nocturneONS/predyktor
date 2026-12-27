@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { playerMarkets, withPlayerMarkets } from "./player-markets";
 import type { Offer } from "./sport-tips";
-import { cs2View, statLines, tipStats } from "./tip-stats";
+import { ADDED_KEY, addedStats, cs2View, statLines, tipStats } from "./tip-stats";
 
 const team = (n: number, games: any[], h2h: any, s: any) => ({ n, s, l5: s, games, h2h });
 describe("statystyki do szczegółów typu", () => {
@@ -24,6 +24,25 @@ describe("statystyki do szczegółów typu", () => {
     const r = (day: string, home_id: string, away_id: string, home_maps: number, away_maps: number, recent = true) => ({ day, home_id, away_id, home: "D" + home_id, away: "D" + away_id, home_maps, away_maps, recent });
     const v = cs2View([r("2026-12-02", "1", "3", 2, 0), r("2026-12-01", "2", "1", 2, 1), r("2024-01-01", "1", "2", 2, 0, false)], "1", "2");
     expect(v).toMatchObject({ n: 2, s: { won: 50, maps: 60 } }); expect(v.h2h["2"]).toEqual([1, 0, 1, [["2026-12-01", 0, 1, 2], ["2024-01-01", 1, 2, 0]]]); expect(v.games[1]).toEqual(["2026-12-01", "D2", 0, 1, 2]);
+  });
+});
+
+describe("gole i starsze typy (27.12.2026, 14:07)", () => {
+  const s = { xg: 1, xga: 1, sot: 4, conv: 30 }, A = team(6, [["2026-12-19", "x", 0, 2, 2], ["2026-12-12", "x", 1, 3, 1], ["2026-12-05", "x", 1, 0, 0], ["2026-12-02", "x", 1, 1, 0], ["2026-12-01", "x", 1, 1, 1], ["2026-11-01", "x", 1, 4, 2]], {}, s), B = team(1, [["2026-12-19", "x", 1, 0, 1]], {}, s);
+  const sql = (async () => [{ key: "Kilmarnock", name: "Kilmarnock", view: A }, { key: "Falkirk", name: "Falkirk", view: B }]) as any, o = { sport: "football", home: "Kilmarnock", away: "Falkirk", home_key: "Kilmarnock", away_key: "Falkirk" };
+  it("liczba goli: same gole z sezonu i 5 ostatnich", async () => {
+    const over = (await tipStats(sql, o, "FOOTBALL_TOTAL_GOALS", "over", 2.5))!;
+    expect(over.rows).toEqual([{ key: "gf", a: [1.83, 1.4], b: [0, 0] }, { key: "ga", a: [1, 0.8], b: [1, 1] }, { key: "total", a: [2.83, 2.2], b: [1, 1] }, { key: "over", line: 2.5, a: [50, 40], b: [0, 0] }]);
+    expect(statLines(over)).toContain("Kilmarnock, mecze powyżej 2,5 gola: w sezonie 50%, w 5 ostatnich meczach 40%.");
+    const under = (await tipStats(sql, o, "FOOTBALL_TOTAL_GOALS", "under", 2.5))!.rows; expect(under[2]).toMatchObject({ key: "total", low: true }); expect(under[3]).toMatchObject({ key: "under", a: [50, 60] });
+    expect((await tipStats(sql, o, "FOOTBALL_BTTS", "yes", null))!.rows[3]).toEqual({ key: "btts", a: [67, 60], b: [0, 0] }); expect((await tipStats(sql, o, "FOOTBALL_1X2", "home", null))!.rows[0].key).toBe("xg");
+  });
+  it("typ sprzed statystyk: liczone raz, zapis w R2, rozpoczęte i już zamrożone pomijane", async () => {
+    const files: Record<string, string> = {}, bucket = { get: async (k: string) => (files[k] ? { text: async () => files[k]! } : null), put: async (k: string, v: string) => { files[k] = v; } }, now = Date.parse("2026-12-27T13:00:00Z");
+    const tip = { id: "t1", match_id: "m", status: "published", sport: "football", player_a: "Kilmarnock", player_b: "Falkirk", home_key: "Kilmarnock", away_key: "Falkirk", market_key: "FOOTBALL_TOTAL_GOALS", selection_key: "over", line_value: "2.5000", scheduled_at: "2026-12-30T19:45:00Z", publication_snapshot: {} };
+    let calls = 0; const db = () => { calls++; return sql; }, rows = [tip, { ...tip, id: "t2", scheduled_at: "2026-12-20T19:45:00Z" }, { ...tip, id: "t3", publication_snapshot: { statistics: {} } }];
+    const got = await addedStats(bucket, rows, db, now); expect(Object.keys(got)).toEqual(["t1"]); expect(got.t1!.rows[3].line).toBe(2.5); expect(files[ADDED_KEY]).toContain("t1");
+    expect(await addedStats(bucket, rows, db, now + 1)).toEqual(got); expect(calls).toBe(1);
   });
 });
 
