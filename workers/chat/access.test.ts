@@ -5,8 +5,9 @@ class Socket { sent: any[] = []; closed: number | null = null; private a: any = 
 const { ChatRoom, Feed } = await import("./index");
 let sockets: Socket[];
 const env = { AUTH: { profile: vi.fn(async (t: string) => t === "dobry" || t === "premium" ? { ok: true, id: "u1", nickname: "Sowa", role: "user", vip: t === "premium" } : { ok: false }) } } as any;
+env.FEED = { idFromName: (n: string) => n, get: () => ({ chatMessage: async () => {} }) };
 const row = { id: 1, ts: 1, nick: "Ala", badge: null, text: "tajne" };
-const ctx = () => ({ storage: { sql: { exec: (q: string) => ({ toArray: () => q.startsWith("SELECT id, ts") ? [row] : [], one: () => ({ id: 2 }), rowsWritten: 1 }) } }, getWebSockets: () => sockets, acceptWebSocket() {}, setWebSocketAutoResponse() {} }) as any;
+const ctx = () => ({ storage: { sql: { exec: (q: string) => ({ toArray: () => q.startsWith("SELECT id, ts") ? [row] : [], one: () => ({ id: 2 }), rowsWritten: 1 }) } }, getWebSockets: () => sockets, acceptWebSocket() {}, setWebSocketAutoResponse() {}, waitUntil() {} }) as any;
 vi.stubGlobal("WebSocketRequestResponsePair", class {});
 beforeEach(() => { sockets = [new Socket(), new Socket()]; });
 
@@ -28,7 +29,7 @@ describe("dostęp bez logowania (24.12.2026)", () => {
     await feed.webSocketMessage(free as any, JSON.stringify({ type: "auth", token: "dobry" }));
     await feed.webSocketMessage(premium as any, JSON.stringify({ type: "auth", token: "premium" }));
     await feed.publish({ type: "vote", nick: "Ala", tip_id: "t", key: "k" }); await feed.publish({ type: "tips" }); await feed.publish({ type: "drops", items: [] }); await feed.publish({ type: "odds" });
-    expect(guest.sent).toEqual([]); expect(free.sent.map((m) => m.type)).toEqual(["odds"]); expect(premium.sent.map((m) => m.type)).toEqual(["vote", "tips", "drops", "odds"]);
+    expect(guest.sent).toEqual([]); expect(free.sent.map((m) => m.type)).toEqual(["chat", "odds"]); expect(premium.sent.map((m) => m.type)).toEqual(["chat", "vote", "tips", "drops", "odds"]);
     await feed.webSocketMessage(guest as any, JSON.stringify({ type: "auth", token: "zly" })); expect(guest.closed).toBe(4001);
   });
   it("awatar: zmiana trafia do otwartych połączeń, cudzy usuwa tylko moderacja", async () => {
@@ -40,5 +41,24 @@ describe("dostęp bez logowania (24.12.2026)", () => {
     await room.webSocketMessage(user as any, JSON.stringify({ type: "msg", text: "dzien dobry" })); expect(admin.sent.at(-1).message.avatar).toBe("x.webp");
     await room.webSocketMessage(user as any, JSON.stringify({ type: "avatar_remove", id: 1 })); expect(user.sent.at(-1)).toEqual({ type: "error", error: "admin_only" });
     await room.webSocketMessage(admin as any, JSON.stringify({ type: "avatar_remove", id: 1 })); expect(user.sent.at(-1)).toEqual({ type: "avatar", nick: "Ala", avatar: null });
+  });
+});
+
+describe("nieprzeczytane wpisy na czacie (27.12.2026)", () => {
+  // Prawdziwy SQLite, żeby sprawdzić też zapytania.
+  const real = async () => { const { DatabaseSync } = await import("node:sqlite"); const db = new DatabaseSync(":memory:");
+    return { ...ctx(), storage: { sql: { exec: (q: string, ...v: any[]) => { const st = db.prepare(q); if (/^\s*SELECT/i.test(q)) { const rows = st.all(...v); return { toArray: () => rows }; } return { toArray: () => [], rowsWritten: Number(st.run(...v).changes) }; } } } } as any; };
+  const who: Record<string, any> = { ala: { ok: true, id: "ala", role: "user", vip: false }, vip: { ok: true, id: "vip", role: "user", vip: true } }, auth = { ...env, AUTH: { profile: async (t: string) => who[t] ?? { ok: false } } };
+  const login = async (feed: any, t: string) => { const s = new Socket(); sockets.push(s); await feed.webSocketMessage(s, JSON.stringify({ type: "auth", token: t })); return s; };
+  it("numer wpisu bez treści, VIP tylko dla Premium, przeczytane pamiętane na koncie", async () => {
+    sockets = []; const feed = new Feed(await real(), auth) as any, ala = await login(feed, "ala"), vip = await login(feed, "vip"), guest = new Socket(); sockets.push(guest);
+    expect(ala.sent).toEqual([{ type: "chat", last: {}, read: {} }]);
+    await feed.chatMessage("general", 7, "vip"); await feed.chatMessage("vip", 3, "x");
+    expect(ala.sent.slice(1)).toEqual([{ type: "chat", last: { general: 7 } }]); expect(vip.sent.slice(1)).toEqual([{ type: "chat", read: { general: 7 } }, { type: "chat", last: { vip: 3 } }]); expect(guest.sent).toEqual([]);
+    await feed.webSocketMessage(ala, JSON.stringify({ type: "read", channel: "vip", id: 3 })); expect(ala.closed).toBe(1008);
+    const again = await login(feed, "ala"); await feed.webSocketMessage(again, JSON.stringify({ type: "read", channel: "general", id: 999 })); expect(again.sent.at(-1)).toEqual({ type: "chat", read: { general: 7 } });
+    const n = again.sent.length; await feed.webSocketMessage(again, JSON.stringify({ type: "read", channel: "general", id: 5 })); expect(again.sent).toHaveLength(n);
+    expect((await login(feed, "ala")).sent[0]).toEqual({ type: "chat", last: { general: 7 }, read: { general: 7 } });
+    await feed.forget("ala"); expect((await login(feed, "ala")).sent[0].read).toEqual({});
   });
 });

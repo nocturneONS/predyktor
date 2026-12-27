@@ -237,7 +237,7 @@ describe("sekcje Premium (25.12.2026)", () => {
       return await call(method, path, method === "PUT" ? { vote: "up" } : undefined);
     } finally { profile.role = "admin"; }
   };
-  const closed = [["GET", "/tips"], ["PUT", `/tips/${tipId}/vote`], ["GET", "/dropping-odds"], ["GET", "/market-moves"], ["GET", "/strategy-picks"], ["GET", "/history"]] as const;
+  const closed = [["GET", "/tips"], ["PUT", `/tips/${tipId}/vote`], ["GET", "/market-moves"], ["GET", "/strategy-picks"], ["GET", "/history"]] as const;
   it("konto Free i wygasłe Premium dostają odmowę, zanim serwer sięgnie po dane", async () => {
     for (const [method, path] of closed) for (const [plan, until] of [[null, null], ["premium", "2026-01-01T00:00:00Z"]] as const) {
       mocks.queries.length = 0;

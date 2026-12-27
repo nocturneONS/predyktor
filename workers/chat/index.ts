@@ -17,6 +17,8 @@ interface Env {
 }
 /** Zdarzenie na stronie. key służy tylko do pominięcia powtórki i nie wychodzi do przeglądarek. */
 export type FeedEvent = { type: "vote"; nick: string; tip_id: string; key: string } | { type: "tips" } | { type: "odds" } | { type: "drops"; items: unknown[] };
+/** Karta słuchająca powiadomień i licznika nieprzeczytanych wpisów na czacie. */
+interface Listener { member?: boolean; premium?: boolean; user?: ChatUser }
 interface Attachment { channel: Channel; user?: ChatUser; bannedUntil?: number }
 
 const send = (ws: WebSocket, data: unknown) => { try { ws.send(JSON.stringify(data)); } catch { /* zamknięty */ } };
@@ -165,6 +167,8 @@ export class ChatRoom extends DurableObject<Env> {
       const row = this.ctx.storage.sql.exec("INSERT INTO messages(ts, uid, nick, badge, text, avatar) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
         now, user.uid, user.nick, badge, clean.text, user.avatar ?? null).one() as any;
       this.prune();
+      // Kropka „nowe wpisy” u osób z zamkniętym czatem; błąd nie może zatrzymać wiadomości.
+      this.ctx.waitUntil(this.env.FEED.get(this.env.FEED.idFromName("site")).chatMessage(att.channel, Number(row.id), user.uid).catch((error: unknown) => console.error("PREDYKTOR chat unread failed", error)));
       this.broadcast({ type: "msg", message: { id: Number(row.id), ts: now, nick: user.nick, badge, text: clean.text, avatar: user.avatar ?? null } satisfies ChatMessage });
       return;
     }
@@ -236,11 +240,14 @@ export class ChatRoom extends DurableObject<Env> {
 
 // Powiadomienia na stronie (23.12.2026): jeden obiekt, wszystkie otwarte karty słuchają. Od 25.12.2026 spadki, głosy i nowe typy
 // wychodzą wyłącznie do kart z sesją Premium albo admina; zwykłe konto dostaje tylko sygnał o nowych kursach, gość nic. Dzięki temu strona nie odpytuje bazy co chwilę.
-const FEED_MAX = 2000;
+// Od 27.12.2026 słucha każdy zalogowany: przychodzi tu też numer ostatniego wpisu na czacie (bez treści), a karta odsyła numer przeczytanego.
+const FEED_MAX = 5000;
 export class Feed extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS seen(key TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS chat_last(channel TEXT PRIMARY KEY, id INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS chat_read(uid TEXT NOT NULL, channel TEXT NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (uid, channel))");
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
   async fetch(): Promise<Response> {
@@ -256,13 +263,34 @@ export class Feed extends DurableObject<Env> {
       if (!this.ctx.storage.sql.exec("INSERT OR IGNORE INTO seen(key, ts) VALUES (?, ?)", event.key, now).rowsWritten) return 0;
       out = { type: "vote", nick: event.nick, tip_id: event.tip_id };
     }
-    const to = this.ctx.getWebSockets().filter((ws) => { const a = ws.deserializeAttachment() as { member?: boolean; premium?: boolean } | null; return event.type === "odds" ? a?.member : a?.premium; }); for (const ws of to) send(ws, out); return to.length;
+    const to = this.ctx.getWebSockets().filter((ws) => { const a = ws.deserializeAttachment() as Listener | null; return event.type === "odds" ? a?.member : a?.premium; }); for (const ws of to) send(ws, out); return to.length;
   }
+  private listeners(ok: (user: ChatUser) => boolean): WebSocket[] { return this.ctx.getWebSockets().filter((ws) => { const u = (ws.deserializeAttachment() as Listener | null)?.user; return !!u && ok(u); }); }
+  private last(channel: Channel): number { return Number((this.ctx.storage.sql.exec("SELECT id FROM chat_last WHERE channel = ?", channel).toArray()[0] as any)?.id ?? 0); }
+  /** Numer przeczytanego wpisu tylko rośnie i nie przekracza ostatniego; trafia też do innych kart tej osoby. */
+  private markRead(uid: string, channel: Channel, id: number) {
+    const to = Math.min(id, this.last(channel)); if (!(to > 0)) return;
+    if (this.ctx.storage.sql.exec("INSERT INTO chat_read(uid, channel, id) VALUES (?, ?, ?) ON CONFLICT(uid, channel) DO UPDATE SET id = excluded.id WHERE excluded.id > chat_read.id", uid, channel, to).rowsWritten)
+      for (const ws of this.listeners((u) => u.uid === uid)) send(ws, { type: "chat", read: { [channel]: to } });
+  }
+  /** Nowy wpis na czacie: sam kanał i numer, tylko do osób, które mogą ten kanał czytać. Autor ma swój wpis od razu przeczytany. */
+  async chatMessage(channel: Channel, id: number, uid: string): Promise<void> {
+    this.ctx.storage.sql.exec("INSERT INTO chat_last(channel, id) VALUES (?, ?) ON CONFLICT(channel) DO UPDATE SET id = MAX(id, excluded.id)", channel, id);
+    this.markRead(uid, channel, id);
+    for (const ws of this.listeners((u) => u.uid !== uid && canJoin(u, channel))) send(ws, { type: "chat", last: { [channel]: id } });
+  }
+  async forget(uid: string): Promise<void> { this.ctx.storage.sql.exec("DELETE FROM chat_read WHERE uid = ?", uid); }
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     let msg: any = null; try { msg = typeof raw === "string" && raw.length <= 4096 ? JSON.parse(raw) : null; } catch { /* zły JSON */ }
-    if (msg?.type !== "auth" || (ws.deserializeAttachment() as { member?: boolean } | null)?.member) { try { ws.close(1008, "read_only"); } catch { /* zamknięty */ } return; }
-    const res = await this.env.AUTH.profile(String(msg.token ?? "")).catch(() => ({ ok: false } as { ok: boolean; role?: string; vip?: boolean }));
-    if (res.ok) ws.serializeAttachment({ member: true, premium: !!res.vip || res.role === "admin" }); else { try { ws.close(4001, "unauthorized"); } catch { /* zamknięty */ } }
+    const known = ws.deserializeAttachment() as Listener | null;
+    if (msg?.type === "read" && known?.user && isChannel(msg.channel) && Number.isSafeInteger(msg.id) && canJoin(known.user, msg.channel)) { this.markRead(known.user.uid, msg.channel, msg.id); return; }
+    if (msg?.type !== "auth" || known?.member) { try { ws.close(1008, "read_only"); } catch { /* zamknięty */ } return; }
+    const res = await this.env.AUTH.profile(String(msg.token ?? "")).catch(() => ({ ok: false } as Awaited<ReturnType<AuthRpc["profile"]>>));
+    if (!res.ok || !res.id) { try { ws.close(4001, "unauthorized"); } catch { /* zamknięty */ } return; }
+    const user: ChatUser = { uid: res.id, nick: null, role: String(res.role ?? "user"), vip: Boolean(res.vip), mod: Boolean(res.mod) };
+    ws.serializeAttachment({ member: true, premium: user.vip || user.role === "admin", user } satisfies Listener);
+    const own = (rows: any[]) => Object.fromEntries(rows.filter((r) => isChannel(r.channel) && canJoin(user, r.channel)).map((r) => [r.channel, Number(r.id)]));
+    send(ws, { type: "chat", last: own(this.ctx.storage.sql.exec("SELECT channel, id FROM chat_last").toArray()), read: own(this.ctx.storage.sql.exec("SELECT channel, id FROM chat_read WHERE uid = ?", user.uid).toArray()) });
   }
   async webSocketClose(ws: WebSocket) { try { ws.close(); } catch { /* już zamknięty */ } }
 }
@@ -290,6 +318,7 @@ export class ChatAdminRpc extends WorkerEntrypoint<Env> {
       const res = await this.env.ROOMS.get(this.env.ROOMS.idFromName(channel)).fetch("https://chat.internal/internal/purge", { method: "POST", body: JSON.stringify({ uid }) });
       removed += Number(((await res.json()) as { removed?: number }).removed ?? 0);
     }
+    await this.env.FEED.get(this.env.FEED.idFromName("site")).forget(uid);
     return { ok: true, removed };
   }
 }
