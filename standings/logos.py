@@ -117,6 +117,14 @@ def opens(url: str) -> bool:
 
 def main(folder: str) -> None:
     logos = build()
+    import io
+    from PIL import Image
+    for sp, t in logos.items():
+        for n, r in t.items():
+            im = Image.open(io.BytesIO(requests.get(r[0], headers=UA, timeout=20).content)).convert("RGBA"); time.sleep(.2); w, h = im.size
+            edge = [im.getpixel((x, y))[3] for x in range(w) for y in (0, h - 1)] + [im.getpixel((x, y))[3] for y in range(h) for x in (0, w - 1)]
+            px = [q for q in im.getdata() if q[3] > 128]; lum = [(.2126 * a + .7152 * b + .0722 * c) for a, b, c, _ in px]
+            print("T", sp, n, "krawedz", round(sum(a > 200 for a in edge) / len(edge), 2), "pokrycie", round(len(px) / (w * h), 2), "ciemne", round(sum(v < 60 for v in lum) / len(lum), 2), "jasne", round(sum(v > 225 for v in lum) / len(lum), 2))
     urls = [r[0] for t in logos.values() for r in t.values()]; print(f"otwiera się {sum(map(opens, urls))} z {len(urls)} adresów")
     # Mniej niż zwykle znaczy, że Wikipedia nie odpowiedziała: zostaje poprzedni plik.
     if not FREE_ONLY and (len(logos["nba"]) < 25 or len(logos["nhl"]) < 27): sys.exit("za mało logo, zostaje poprzedni plik")
