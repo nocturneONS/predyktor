@@ -24,6 +24,13 @@ class Logos(unittest.TestCase):
         with mock.patch.object(l, "ask", ask): got = l.images(["A.svg", "C.svg", "D.svg"])
         self.assertEqual({k: v["free"] for k, v in got.items()}, {"A.svg": True, "C.svg": False}); self.assertNotIn("?", got["A.svg"]["u"])
 
+    def test_background_and_dark(self):
+        from PIL import Image, ImageDraw
+        def mark(fill, back=(0, 0, 0, 0)):
+            im = Image.new("RGBA", (40, 40), back); ImageDraw.Draw(im).ellipse((8, 8, 32, 32), fill=fill); return im
+        self.assertEqual(l.look(mark((0, 0, 0, 255))), (False, True)); self.assertEqual(l.look(mark((220, 30, 40, 255))), (False, False))
+        self.assertEqual(l.look(mark((220, 30, 40, 255), (255, 255, 255, 255))), (True, False))
+
 
 if __name__ == "__main__":
     unittest.main()
