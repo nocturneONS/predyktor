@@ -38,7 +38,7 @@ export function picksPart(r: any): Pick<BatchEntry, "picks" | "value" | "models"
   if (!r) return { picks: null, value: null, models: null };
   const d = r.differences;
   return { picks: { ok: r.ok !== false, evaluated: num(r.evaluated) ?? 0, proposals: num(r.proposals_new) ?? 0, error: cut(r.error) },
-    value: d ? { ok: !d.error, count: (num(d.football) ?? 0) + (num(d.tennis) ?? 0), error: cut(d.error) } : null,
+    value: d ? { ok: !d.error, count: (num(d.football) ?? 0) + (num(d.tennis) ?? 0) + (num(d.us) ?? 0), error: cut(d.error) } : null,
     models: d && !d.error ? { football_at: d.football_model_at ?? null, tennis_at: d.tennis_model_at ?? null } : null };
 }
 
