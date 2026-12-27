@@ -24,6 +24,15 @@ def write(d: pd.DataFrame, out: Path, name: str) -> None:
         print(path.name, len(g), "mecze", g["gameId"].nunique(), g["gameDate"].min(), g["gameDate"].max(), path.stat().st_size)
 
 
+def shootouts(shots: Path, teams: pd.DataFrame, out: Path) -> None:
+    """Zwycięzcy meczów z remisem w bramkach, czyli rozstrzygniętych w karnych: kolumna homeTeamWon z pliku strzałów MoneyPuck (codziennie, 27.12.2026)."""
+    s = pd.read_csv(shots, usecols=["season", "game_id", "homeTeamWon"]).drop_duplicates(["season", "game_id"])
+    s["gameId"] = s["season"] * 1_000_000 + s["game_id"] % 1_000_000
+    d = teams[(teams["situation"] == "all") & (teams["home_or_away"] == "HOME") & (teams["goalsFor"] == teams["goalsAgainst"])].drop_duplicates("gameId").merge(s[["gameId", "homeTeamWon"]], on="gameId")
+    d["winner"] = d["team"].where(d["homeTeamWon"] == 1, d["opposingTeam"])
+    write(d.rename(columns={"team": "home", "opposingTeam": "away"})[["season", "gameId", "gameDate", "home", "away", "winner"]], out, "shootouts")
+
+
 def main(src: Path, out: Path, first: int = FIRST) -> None:
     out.mkdir(parents=True, exist_ok=True)
     head = pd.read_csv(src / "all_teams.csv", nrows=1).columns
@@ -37,6 +46,7 @@ def main(src: Path, out: Path, first: int = FIRST) -> None:
         frames.append(d[[c for c in GOALIE if c in d]])
     g = pd.concat(frames)
     write(g.drop_duplicates(["gameId", "playerId"]), out, "goalie-games")
+    if (src / "shots.csv").exists(): shootouts(src / "shots.csv", t, out)
     for name in ("nhl_2025_26_closing_odds", "nhl_2026_27_odds"):
         if not (src / f"{name}.csv").exists():
             continue
