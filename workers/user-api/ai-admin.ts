@@ -1,7 +1,7 @@
 // Panel admina — silnik AI (22.12.2026). Szkice analiz typów z Workers AI (predyktor-ai, RPC AiRpc).
 //   GET  /admin/ai/settings                 model, dostępne modele, zużycie
 //   PUT  /admin/ai/settings {model}         zmiana modelu (gemma | mistral)
-//   POST /admin/ai/tip-analysis {proposal_id} | {event_id, market_key, selection_key, line_value?, odds?, provider?}
+//   POST /admin/ai/tip-analysis {proposal_id} | {rule_id} (propozycja z reguł spadków) | {event_id, market_key, selection_key, line_value?, odds?, provider?}
 //   POST /admin/ai/edit {action, text, title?, body?, source_ids?}      zaznaczony tekst: popraw, skróć, rozwiń, zmień ton
 //   POST /admin/ai/cover {title, lead?, body?, category?, hint?, avoid?, quality?, mode?}  zdjęcie główne: Wikimedia Commons albo obraz AI
 //   POST /admin/ai/fields {title, lead?, body, source_ids?}             tytuły, wstęp, pola dla Google, kategoria, tagi
@@ -130,8 +130,14 @@ export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiA
   if (p === "/admin/ai/news-draft") return newsDraft(sql, d, body);
   if (p === "/admin/ai/cover") return cover(d, body);
   if (p === "/admin/ai/edit" || p === "/admin/ai/fields") return assist(p.endsWith("/fields"), d, body);
-  if (body.sport !== undefined && body.sport !== "tennis") return sportAnalysis(sql, d, body);
-  const ctx = await buildTipContext(sql, d, body);
+  let input = body, rule: Rule | undefined;
+  if (body.rule_id !== undefined) {
+    rule = typeof body.rule_id === "string" && UUID.test(body.rule_id) ? (await sql`SELECT sport, event_id::text, match_key, market_key, selection_key, line::float8 AS line, label, odds::float8 AS odds, odds_source, evidence FROM app_private.rule_proposals WHERE id = ${body.rule_id}::uuid AND status = 'pending'`)[0] as Rule | undefined : undefined;
+    if (!rule) return d.error(409, "proposal_not_pending", "Propozycja nie czeka już na decyzję. Odśwież listę.");
+    input = { sport: rule.sport, event_id: rule.event_id, match_key: rule.match_key, market_key: rule.market_key, selection_key: rule.selection_key, line_value: rule.line, odds: rule.odds, provider: rule.odds_source };
+  }
+  if (input.sport !== undefined && input.sport !== "tennis") return sportAnalysis(sql, d, input, rule);
+  const ctx = await buildTipContext(sql, d, input);
   if ("error" in ctx) return d.error(ctx.error.endsWith("not_found") ? 404 : 400, ctx.error, "Cannot build tip context");
   if (!ctx.statistics && !ctx.model) return d.error(422, "not_enough_data", "No statistics or model prediction for this match");
   const prompt = tipPrompt(ctx);
@@ -191,14 +197,19 @@ async function assist(fields: boolean, d: AiAdminDeps, body: Record<string, unkn
 }
 
 /** Analiza typu poza tenisem: mecz i kursy z oferty, reszta z publicznych tabel. Bez danych o obu drużynach AI nie pisze. */
-async function sportAnalysis(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>): Promise<Response> {
+type Rule = { sport: string; event_id: string | null; match_key: string; market_key: string; selection_key: string; line: number | null; label: string; odds: number; odds_source: string; evidence: { note?: string | null; books?: { provider: string; open: number; current: number }[] }[] };
+async function sportAnalysis(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>, rule?: Rule): Promise<Response> {
   const sport = body.sport as Sport, line = body.line_value == null ? null : Number(body.line_value);
   if (!SPORTS.includes(sport) || typeof body.match_key !== "string" || body.match_key.length > 200 || typeof body.market_key !== "string" || typeof body.selection_key !== "string" || (line !== null && !Number.isFinite(line))) return d.error(400, "invalid_input", "Invalid match or selection");
   const offer = (await loadOffers(sql, sport)).find((o) => o.match_key === body.match_key);
   if (!offer) return d.error(409, "match_not_available", "The match has already started or is not in the offer");
-  const market = offer.markets.find((m) => m.market_key === body.market_key && m.selections.some((s) => s.selection_key === body.selection_key && s.line === line)), pick = market?.selections.find((s) => s.selection_key === body.selection_key && s.line === line);
+  // Linie zawodników nie są w zwykłej ofercie: zakład i kursy bierzemy wtedy z samej propozycji.
+  const books = (rule?.evidence?.[0]?.books ?? []).map((b) => ({ provider: b.provider, open: b.open, current: b.current, change_pct: 0, history: [] as [] }));
+  const own = rule && rule.market_key.startsWith("NBA_PLAYER_") ? { name: "Punkty zawodnika", selections: [{ selection_key: rule.selection_key, line: rule.line, label: rule.label, best: { provider: rule.odds_source, odds: rule.odds }, books }] } : undefined;
+  const market = own ?? offer.markets.find((m) => m.market_key === body.market_key && m.selections.some((s) => s.selection_key === body.selection_key && s.line === line)), pick = market?.selections.find((s) => s.selection_key === body.selection_key && s.line === line);
   if (!market || !pick) return d.error(409, "selection_not_available", "This selection is no longer in the offer");
   const id = tableId(offer), file = id ? await d.bucket?.get("standings/" + id + ".json") : null, f = sportFacts(offer, pick, market.name, file ? JSON.parse(await file.text()) : null);
+  for (const e of rule?.evidence ?? []) if (e.note) f.user += "\n- " + e.note + ".";
   if (f.missing.length) return d.error(422, "not_enough_data", "Brak tabeli i formy dla: " + f.missing.join(", ") + ". Napisz analizę ręcznie.");
   const res = await d.ai!.generate({ task: "tip_analysis", system: SPORT_SYSTEM_PROMPT, user: f.user, max_tokens: 700, temperature: 0.3 });
   if (!res.ok || !res.text) return failed(d, res);
