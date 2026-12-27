@@ -25,13 +25,9 @@ describe("tłumaczenia", () => {
     expect(overlay({ id: 1, ...src }, { ...src, title: "Inny" }, stored).title).toBe(src.title);
     expect([isLang("en"), isLang("pl"), isLang("constructor")]).toEqual([true, false, false]);
   });
-  it("ukraiński: cyrylica przechodzi kontrolę, zmienione liczby i dopisane nazwiska nie (25.12.2026)", () => {
-    const pl = { lead: "W ćwierćfinale Australian Open Iga Świątek pokonała Coco Gauff 6:3, 6:4, a w Nowym Jorku i Wielkiej Brytanii oglądano mecz do 3:00." };
-    const uk = "У чвертьфіналі Australian Open Iga Świątek перемогла Coco Gauff 6:3, 6:4, а в Нью Йорку та Великій Британії матч дивилися до 3:00.";
-    expect(isLang("uk")).toBe(true); expect(checkTranslation(pl, { lead: uk })).toEqual([]);
-    expect(checkTranslation(pl, { lead: uk.replace("6:4", "6:2") }).length).toBeGreaterThan(0);
-    expect(checkTranslation(pl, { lead: uk.replace("матч", "матч Serena Williams, Venus Williams, Naomi Osaka") }).join()).toContain("nazwy spoza");
-    expect(translatePrompt(pl, "uk").system).toContain("Ukrainian");
+  it("amerykański angielski ma własne słownictwo; ukraińskiego nie ma (właściciel, 27.12.2026)", () => {
+    const pl = { lead: "W ćwierćfinale Australian Open Iga Świątek pokonała Coco Gauff 6:3, 6:4." };
+    expect(isLang("uk")).toBe(false);
     const us = translatePrompt(pl, "us").system; expect(us).toContain("American English"); expect(us).toContain("soccer"); expect(us).toContain("decimal point");
   });
   it("nazwa kraju powtórzona w tekście to nie dopisane nazwisko, nazwisko nadal tak", () => {
