@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIFFERENCES_KEY, fairProbs, footballDifferences, readDifferences, refreshDifferences, tennisDifferences } from "./value-differences";
+import { DIFFERENCES_KEY, fairProbs, footballDifferences, readDifferences, refreshDifferences, tennisDifferences, usDifferences } from "./value-differences";
 
 const NOW = Date.parse("2026-12-23T12:00:00Z"), at = "2026-12-26T12:30:00Z";
 const game = (provider: string, odds: Record<string, number>, over = {}) => ({ id: provider + "1", provider, league: "E1", start_at: at, home: "Bolton", away: "Burnley", home_team: "Bolton", away_team: "Burnley",
@@ -34,6 +34,16 @@ describe("rozbieżności model–bukmacher", () => {
     const g = tennisDifferences([{ ...t, opens: [{ provider: "sts", side: "PARTICIPANT_B", open: 1.95 }, { provider: "sts", side: "PARTICIPANT_A", open: 1.8 }] }], NOW)[0]!;
     expect(g.quotes.map((x) => x.open)).toEqual([1.95, undefined]);
   });
+  const hou = (provider: string, home: number, away: number, over = {}) => ({ sport: "nba" as const, id: "1", provider, start_at: "2026-12-28T02:00:00Z", home: "HOU", away: "OKC", p_home: 0.658, odds: { home, away }, opens: { home: 1.35, away: 3.2 }, ...over });
+  it("NBA i NHL: zwycięzca meczu, minus po reakcji bukmacherów, jeden mecz mimo różnych godzin", () => {
+    const d = usDifferences([hou("superbet", 1.06, 7.9), hou("lvbet", 1.09, 7.5, { start_at: "2026-12-28T02:07:00Z" })], NOW); expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ sport: "nba", event_id: "nba:superbet:1", home: "Houston Rockets", away: "Oklahoma City Thunder", competition: "NBA", market: "winner", selection: "home", model_pct: 65.8, odds: 1.09, provider: "lvbet", books: 2 }); expect(d[0]!.diff_pp).toBeLessThan(-20); expect(d[0]!.quotes[0]!.open).toBe(1.35);
+    expect(usDifferences([hou("sts", 1.5, 2.6)], NOW)).toEqual([]); expect(usDifferences([hou("sts", 1.07, 8, { start_at: "2026-12-23T11:00:00Z" })], NOW)).toEqual([]);
+  });
+  it("błąd w NBA i NHL nie zabiera piłki i tenisa", async () => {
+    let saved = ""; const sql = async (q: TemplateStringsArray) => { const text = q.join(""); if (text.includes("us_predictions")) throw new Error("brak tabeli"); return text.includes("max(predicted_at)") ? [{}] : text.includes("football_predictions") ? [game("sts", { home: 2.2, draw: 3.5, away: 3.4 })] : [t]; };
+    expect(await refreshDifferences(sql, { get: async () => null, put: async (_k, v) => { saved = v; } }, new Date(NOW))).toMatchObject({ football: 1, tennis: 1, us: 0 }); expect(JSON.parse(saved).items).toHaveLength(2);
+  });
   it("różnica poniżej 5 pp nie jest pokazywana, w obie strony", async () => {
     const m = (p_a: number) => tennisDifferences([{ ...t, model: { p_a }, market: { ...t.market, p_a: 0.55 } }], NOW).length;
     expect([0.592, 0.508, 0.61, 0.49].map(m)).toEqual([0, 0, 1, 1]);
@@ -42,11 +52,11 @@ describe("rozbieżności model–bukmacher", () => {
   });
   it("zapis i odczyt; stary plik nie jest pokazywany", async () => {
     const files = new Map<string, string>(); const bucket = { get: async (k: string) => files.has(k) ? { text: async () => files.get(k)! } : null, put: async (k: string, v: string) => { files.set(k, v); } };
-    const sql = async (s: TemplateStringsArray) => s.join("").includes("max(predicted_at)") ? [{ football: at, tennis: null }] : s.join("").includes("football_predictions") ? [game("sts", { home: 2.2, draw: 3.5, away: 3.4 })] : [t];
+    const sql = async (s: TemplateStringsArray) => s.join("").includes("max(predicted_at)") ? [{ football: at, tennis: null }] : s.join("").includes("us_predictions") ? [hou("sts", 1.07, 8)] : s.join("").includes("football_predictions") ? [game("sts", { home: 2.2, draw: 3.5, away: 3.4 })] : [t];
     expect((await readDifferences(bucket, NOW)).items).toEqual([]);
-    expect(await refreshDifferences(sql, bucket, new Date(NOW))).toMatchObject({ football: 1, tennis: 1 });
+    expect(await refreshDifferences(sql, bucket, new Date(NOW))).toMatchObject({ football: 1, tennis: 1, us: 1 });
     expect([...files.keys()]).toEqual([DIFFERENCES_KEY]);
-    expect((await readDifferences(bucket, NOW)).items).toHaveLength(2);
+    expect((await readDifferences(bucket, NOW)).items).toHaveLength(3);
     expect((await readDifferences(bucket, NOW + 13 * 3600e3)).items).toEqual([]);
   });
 });
