@@ -9,7 +9,7 @@ class Logos(unittest.TestCase):
     def test_infobox(self):
         self.assertEqual(l.logo_file("{{Infobox basketball club\n| name = X\n| logo = San Antonio Spurs.svg\n}}", False), "San Antonio Spurs.svg")
         self.assertEqual(l.logo_file("{{Infobox NHL team\n| logo_image = [[File:Boston_Bruins.svg|class=skin-invert|200px]]\n}}", False), "Boston Bruins.svg")
-        self.assertEqual(l.logo_file("{{Infobox esports team\n| logo = Team Vitality logo.svg<ref>x</ref>\n}}", True), "Team Vitality logo.svg")
+        self.assertEqual(l.logo_file("{{Infobox sports team\n| logo = \n| sport = [[Esports]]\n| logo = Team Vitality logo.svg<ref>x</ref>\n}}", True), "Team Vitality logo.svg")
         self.assertIsNone(l.logo_file("{{Infobox album\n| cover = Legacy.jpg\n| logo = Legacy.png\n}}", True)); self.assertIsNone(l.logo_file("{{Infobox esports team\n| image = Photo.jpg\n}}", True))
 
     def test_key(self):

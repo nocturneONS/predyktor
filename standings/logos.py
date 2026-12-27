@@ -48,11 +48,13 @@ def follow(query: dict, title: str) -> str:
 
 
 def logo_file(text: str, esport: bool) -> str | None:
-    """Nazwa pliku z infoboksu. W esporcie infobox musi być drużyny esportowej."""
-    if esport and not re.search(r"\{\{\s*infobox\s+e-?sports?\b", text, re.I): return None
+    """Nazwa pliku z infoboksu. W esporcie artykuł musi być o drużynie esportowej (część nazw drużyn to zwykłe słowa)."""
+    if esport and not re.search(r"\{\{\s*infobox\s+(e-?sports?|sports)\s+(team|organi[sz]ation)\b", text, re.I): return None
+    if esport and not re.search(r"e-?sports?\b", text, re.I): return None
     for field in ("logo", "logo_image", "team_logo", "image"):
-        m = re.search(r"^\s*\|\s*" + field + r"\s*=\s*(.+)$", text, re.I | re.M); f = m and FILE.search(m.group(1))
-        if f and not re.search(r"\.jpe?g$", f.group(1), re.I): return f.group(1).strip().replace("_", " ")
+        for m in re.finditer(r"^[ \t]*\|[ \t]*" + field + r"[ \t]*=[ \t]*(.+)$", text, re.I | re.M):
+            f = FILE.search(m.group(1))
+            if f and not re.search(r"\.jpe?g$", f.group(1), re.I): return f.group(1).strip().replace("_", " ")
     return None
 
 
@@ -70,6 +72,7 @@ def images(files: list[str]) -> dict[str, dict]:
     for i in range(0, len(files), 40):
         part = ["File:" + f for f in files[i:i + 40]]; q = ask(prop="imageinfo", iiprop="url|extmetadata", iiextmetadatafilter="LicenseShortName|NonFree", iiurlwidth=str(WIDTH), titles="|".join(part))
         pages = {p["title"]: p for p in q.get("pages", [])}
+        if not i: print("wzór:", json.dumps(q.get("pages", [])[:2])[:1200])
         for t in part:
             p = pages.get(follow(q, t)); info = (p or {}).get("imageinfo", [None])[0]; url = (info or {}).get("thumburl") or ""
             if not url.startswith("https://upload.wikimedia.org/"): continue
