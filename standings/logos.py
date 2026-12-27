@@ -25,7 +25,7 @@ FILE = re.compile(r"([^\[\]|{}=<>\n:]+\.(?:svg|png|jpe?g|gif|webp))", re.I)
 ARTICLES = {"MOUZ": ["Mousesports", "MOUZ"], "FURIA": ["Furia Esports"], "BB Team": ["BetBoom Team", "BB Team"], "Team Spirit": ["Team Spirit (esports)", "Team Spirit"], "BIG": ["BIG (esports)", "Berlin International Gaming"], "HEROIC": ["Heroic (esports)", "Heroic (esports team)"],
             "MIBR": ["Made in Brazil (esports)", "MIBR"], "Alliance": ["Alliance (esports)"], "ENVY": ["Team Envy", "Envy Gaming"], "NRG": ["NRG Esports"], "Movistar KOI": ["Movistar KOI", "KOI (esports)", "MAD Lions"], "FUT Esports": ["FUT Esports", "Futbolist"],
             "FlyQuest": ["FlyQuest"], "Eternal Fire": ["Eternal Fire (esports)", "Eternal Fire"], "The MongolZ": ["The MongolZ"], "Ninjas in Pyjamas": ["Ninjas in Pyjamas"], "TYLOO": ["TyLoo"], "9z Team": ["9z Team", "9z Globant"], "Aurora Gaming": ["Aurora Gaming", "Aurora (esports)"],
-            "Legacy": ["Legacy Esports", "Legacy (esports)"], "SAW": ["SAW (esports)"], "Alter Ego": ["Alter Ego (esports)", "Alter Ego Esports"], "Acend": ["Acend"], "1win": ["1win Team"], "BARCA esports": ["FC Barcelona Esports", "Barça Esports"], "M80": ["M80 (esports)"], "Team Falcons": ["Team Falcons"]}
+            "Legacy": [], "SAW": ["SAW (esports)"], "Alter Ego": ["Alter Ego (esports)", "Alter Ego Esports"], "Acend": ["Acend"], "1win": ["1win Team"], "BARCA esports": ["FC Barcelona Esports", "Barça Esports"], "M80": ["M80 (esports)"], "Team Falcons": ["Team Falcons"]}
 
 
 def key(name: str) -> str:
@@ -81,6 +81,20 @@ def images(files: list[str]) -> dict[str, dict]:
     return out
 
 
+def probe(teams):
+    import time
+    W = "https://www.wikidata.org/w/api.php"
+    for n, src in teams.items():
+        try:
+            f = get(W, params={"action": "wbsearchentities", "format": "json", "search": n, "language": "en", "uselang": "en", "type": "item", "limit": "10"}).json().get("search", [])
+            c = [x for x in f if re.search(r"e-?sport|gaming|counter", x.get("description", ""), re.I)]
+            if c:
+                e = get(W, params={"action": "wbgetentities", "format": "json", "ids": "|".join(x["id"] for x in c), "props": "claims|sitelinks", "sitefilter": "enwiki"}).json()["entities"]
+                for x in c: print("P", n, "|", x["label"], "|", x.get("description"), "|", [q["mainsnak"].get("datavalue", {}).get("value") for q in e[x["id"]].get("claims", {}).get("P154", [])], e[x["id"]].get("sitelinks", {}).get("enwiki", {}).get("title"))
+        except Exception as x: print("P", n, "błąd", type(x).__name__)
+        time.sleep(.3)
+
+
 def names() -> dict[str, dict[str, list[str]]]:
     """sport -> nazwa drużyny -> możliwe tytuły artykułu."""
     return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()}, "cs2": {n: ARTICLES.get(n, [n]) for n, _ in CS2_TEAMS.values()}}
@@ -95,6 +109,11 @@ def build() -> dict:
         out[s] = {key(n): [r["u"], r["w"], r["h"], int(r["free"]), r["page"]] for n, r in rows.items()}
         print(f"{s}: logo {len(rows)} z {len(teams[s])}, w tym w Commons {sum(r['free'] for r in rows.values())}; bez logo: {', '.join(n for n in teams[s] if n not in rows) or 'żadna'}")
         print("  pliki: " + "; ".join(f"{n} = {t[n]}{'' if rows[n]['free'] else ' *'}" for n in rows))
+    miss = {n: a for n, a in teams["cs2"].items() if key(n) not in out["cs2"]}
+    for n, v in miss.items():
+        for a in v:
+            if a in text: print("A", n, "|", a, "|", re.findall(r"\{\{\s*infobox[^\n|]*", text[a], re.I)[:2], [x[:90] for x in re.findall(r"^\s*\|[^\n]*logo[^\n]*$", text[a], re.I | re.M)][:2], text[a][:60].replace("\n", " "))
+    probe(miss)
     return out
 
 
