@@ -13,7 +13,7 @@ import { resolveTipEntitlements, type TipEntitlements } from "./tip-entitlements
 import { recordSport, recordTime, recordView, reportFilters, reportRange, siteReport } from "./site-stats";
 import { accountStats, activityStats } from "./account-stats";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
-import { findItem, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
+import { findItem, readMyOdds, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
@@ -962,12 +962,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (url.pathname === "/odds-votes" && (request.method === "GET" || request.method === "PUT")) {
         const { isPremium } = await entitlementOf(sql, user.id, profile.role);
         if (request.method === "GET") {
-          const response = json(request, env, { votes: await readOddsVotes(sql as any, user.id, isPremium) });
+          const response = json(request, env, await Promise.all([readOddsVotes(sql as any, user.id, isPremium), readMyOdds(sql as any, user.id, isPremium)]).then(([votes, mine]) => ({ votes, mine })));
           response.headers.set("cache-control", "private, no-store"); return response;
         }
         const input = await readJson(request) as Record<string, unknown> | null, section = sectionOf(input?.item), vote = input?.vote;
         if (!section || !(vote === null || vote === "up" || vote === "down")) return errorResponse(request, env, 400, "invalid_vote", "Vote must be up, down or null");
         if (section === "edge" && !isPremium) return errorResponse(request, env, 403, "premium_required", "Market Edge is available in the Premium plan");
+        // Cofnięcie głosu działa też wtedy, gdy pozycja zeszła już z listy („Twoje typy”, 28.12.2026).
+        if (vote === null) return json(request, env, await saveOddsVote(sql as any, user.id, { item: input!.item as string }, null));
         const bucket = env.PUBLIC_SNAPSHOTS; if (!bucket) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Odds are unavailable");
         const lists: Parameters<typeof findItem>[1] = {};
         if (section === "edge") lists.differences = (await readDifferences(bucket)).items as Record<string, any>[];
@@ -976,7 +978,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const found = findItem(input!.item as string, lists);
         if (!found) return errorResponse(request, env, 404, "item_not_found", "This bet is no longer listed");
         if (!(Date.parse(found.event_start) > Date.now())) return errorResponse(request, env, 409, "voting_closed", "Voting closes when the match starts");
-        return json(request, env, await saveOddsVote(sql as any, user.id, found, vote as "up" | "down" | null));
+        return json(request, env, await saveOddsVote(sql as any, user.id, found, vote as "up" | "down"));
       }
 
       // OT-01: Zeus strategy picks come from the private bucket, never from a
