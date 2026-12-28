@@ -1,5 +1,5 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
-import { CHANNELS, MAX_MESSAGES, badgeFor, canModerate, parseBanHours, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
+import { CHANNELS, RETIRED, MAX_MESSAGES, badgeFor, canModerate, parseBanHours, canJoin, cleanText, isChannel, rateCheck, type Channel, type ChatMessage, type ChatUser } from "./lib";
 
 // Czat live Owltips (Etap 14). Jeden Durable Object na kanał; WebSocket z hibernacją.
 // Sesję sprawdza User API (ChatAuthRpc) — czat nie zna e-maili ani haseł.
@@ -314,7 +314,7 @@ export class ChatAdminRpc extends WorkerEntrypoint<Env> {
   async purgeUser(uid: string): Promise<{ ok: boolean; removed?: number }> {
     if (typeof uid !== "string" || !/^[0-9a-f-]{36}$/i.test(uid)) return { ok: false };
     let removed = 0;
-    for (const channel of CHANNELS) {
+    for (const channel of [...CHANNELS, ...RETIRED]) {
       const res = await this.env.ROOMS.get(this.env.ROOMS.idFromName(channel)).fetch("https://chat.internal/internal/purge", { method: "POST", body: JSON.stringify({ uid }) });
       removed += Number(((await res.json()) as { removed?: number }).removed ?? 0);
     }

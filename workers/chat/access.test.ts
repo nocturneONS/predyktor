@@ -50,11 +50,11 @@ describe("nieprzeczytane wpisy na czacie (27.12.2026)", () => {
     return { ...ctx(), storage: { sql: { exec: (q: string, ...v: any[]) => { const st = db.prepare(q); if (/^\s*SELECT/i.test(q)) { const rows = st.all(...v); return { toArray: () => rows }; } return { toArray: () => [], rowsWritten: Number(st.run(...v).changes) }; } } } } as any; };
   const who: Record<string, any> = { ala: { ok: true, id: "ala", role: "user", vip: false }, vip: { ok: true, id: "vip", role: "user", vip: true } }, auth = { ...env, AUTH: { profile: async (t: string) => who[t] ?? { ok: false } } };
   const login = async (feed: any, t: string) => { const s = new Socket(); sockets.push(s); await feed.webSocketMessage(s, JSON.stringify({ type: "auth", token: t })); return s; };
-  it("numer wpisu bez treści, VIP tylko dla Premium, przeczytane pamiętane na koncie", async () => {
+  it("numer wpisu bez treści, usunięty kanał VIP milczy, przeczytane pamiętane na koncie", async () => {
     sockets = []; const feed = new Feed(await real(), auth) as any, ala = await login(feed, "ala"), vip = await login(feed, "vip"), guest = new Socket(); sockets.push(guest);
     expect(ala.sent).toEqual([{ type: "chat", last: {}, read: {} }]);
     await feed.chatMessage("general", 7, "vip"); await feed.chatMessage("vip", 3, "x");
-    expect(ala.sent.slice(1)).toEqual([{ type: "chat", last: { general: 7 } }]); expect(vip.sent.slice(1)).toEqual([{ type: "chat", read: { general: 7 } }, { type: "chat", last: { vip: 3 } }]); expect(guest.sent).toEqual([]);
+    expect(ala.sent.slice(1)).toEqual([{ type: "chat", last: { general: 7 } }]); expect(vip.sent.slice(1)).toEqual([{ type: "chat", read: { general: 7 } }]); expect(guest.sent).toEqual([]);
     await feed.webSocketMessage(ala, JSON.stringify({ type: "read", channel: "vip", id: 3 })); expect(ala.closed).toBe(1008);
     const again = await login(feed, "ala"); await feed.webSocketMessage(again, JSON.stringify({ type: "read", channel: "general", id: 999 })); expect(again.sent.at(-1)).toEqual({ type: "chat", read: { general: 7 } });
     const n = again.sent.length; await feed.webSocketMessage(again, JSON.stringify({ type: "read", channel: "general", id: 5 })); expect(again.sent).toHaveLength(n);

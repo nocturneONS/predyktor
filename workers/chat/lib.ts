@@ -3,8 +3,11 @@
 // 20 ostatnich wiadomości — 21. usuwa najstarszą od razu (bez limitu czasu, nic nie archiwizujemy);
 // maks. 100 znaków na wiadomość.
 // 22.12.2026: trzeci kanał „Mod” — tylko Moderatorzy i admin.
+// 28.12.2026, 11:34: kanał VIP usunięty (właściciel). Złoty pseudonim konta Premium zostaje.
 // 24.12.2026: kanał języka strony (czwarta karta); te same kody co LANGS w src/platform-v3.js.
-export const CHANNELS = ["general", "vip", "mod", "lang-de", "lang-en", "lang-es", "lang-it", "lang-pl", "lang-pt", "lang-us"] as const;
+export const CHANNELS = ["general", "mod", "lang-de", "lang-en", "lang-es", "lang-it", "lang-pl", "lang-pt", "lang-us"] as const;
+/** Usunięte kanały: nikt tam nie wejdzie, ale skasowanie konta czyści też ich ostatnie wpisy. */
+export const RETIRED = ["vip"] as const;
 export type Channel = typeof CHANNELS[number];
 export const MAX_CHARS = 100;
 export const MAX_MESSAGES = 20;
@@ -18,11 +21,9 @@ export function isChannel(v: unknown): v is Channel {
   return typeof v === "string" && (CHANNELS as readonly string[]).includes(v);
 }
 
-/** Kanał ogólny i językowe: każdy zalogowany; VIP: Premium i admin (Moderator i Redaktor mają Premium z roli, liczy to User API); Mod: Moderator i admin. */
+/** Kanał ogólny i językowe: każdy zalogowany; Mod: Moderator i admin. */
 export function canJoin(user: ChatUser, channel: Channel): boolean {
-  if (channel === "general" || channel.startsWith("lang-")) return true;
-  if (channel === "mod") return !!user.mod || user.role === "admin";
-  return user.vip || user.role === "admin";
+  return channel === "mod" ? !!user.mod || user.role === "admin" : isChannel(channel);
 }
 
 /** Moderacja (usuwanie, ban): admin i Moderator. Nadawanie roli Moderator: tylko admin. */

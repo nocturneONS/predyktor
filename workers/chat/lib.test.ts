@@ -6,13 +6,13 @@ const vip = { ...free, vip: true };
 const admin = { ...free, role: "admin" };
 
 describe("chat rules", () => {
-  it("lets only VIP and admin into the VIP channel", () => {
+  it("kanał VIP usunięty (28.12.2026), ogólny i językowe dla każdego", () => {
     expect(canJoin(free, "general")).toBe(true);
-    expect(canJoin(free, "vip")).toBe(false);
+    expect(isChannel("vip")).toBe(false);
     for (const c of ["lang-pl", "lang-it"]) { expect(isChannel(c)).toBe(true); expect(canJoin(free, c as never)).toBe(true); }
     expect(isChannel("lang-xx")).toBe(false);
-    expect(canJoin(vip, "vip")).toBe(true);
-    expect(canJoin(admin, "vip")).toBe(true);
+    expect(canJoin(vip, "vip" as any)).toBe(false);
+    expect(canJoin(admin, "vip" as any)).toBe(false);
   });
   it("limits messages to 100 characters and strips control characters", () => {
     expect(cleanText("  hej\n\n  sowy\u200b ")).toEqual({ ok: true, text: "hej sowy" });
@@ -71,11 +71,10 @@ describe("blokada linków i kodu", () => {
 describe("rola Moderator (22.12.2026)", () => {
   const mod = { uid: "m", nick: "Mod1", role: "user", vip: false, mod: true };
   const plain = { uid: "u", nick: "U1", role: "user", vip: true };
-  it("kanał Mod tylko dla Moderatora i admina; VIP nadal tylko z planem", () => {
+  it("kanał Mod tylko dla Moderatora i admina", () => {
     expect(canJoin(mod, "mod")).toBe(true);
     expect(canJoin({ ...plain }, "mod")).toBe(false);
     expect(canJoin({ uid: "a", nick: "A", role: "admin", vip: false }, "mod")).toBe(true);
-    expect(canJoin(mod, "vip")).toBe(false);
   });
   it("moderuje admin i Moderator, plakietka mod przed VIP", () => {
     expect(canModerate(mod)).toBe(true);
