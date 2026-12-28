@@ -17,6 +17,7 @@ import { findItem, readMyOdds, readOddsVotes, saveOddsVote, sectionOf } from "./
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
+import { TOPICS, isTopic } from "../news/posts";
 import { tipOfTheDay, voteStats, type VoteRow, type TipOfDayRow, parseHistoryRange, summariseTipHistory, tipStatistics } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
 import { runPickEngine } from "./pick-runner";
@@ -3259,7 +3260,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
       if (url.pathname === "/me" && request.method === "GET") {
         const settings = await sql`
-          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes
+          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes, news_tiles
           FROM app_private.user_settings
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
@@ -3376,11 +3377,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (url.pathname === "/settings" && request.method === "PATCH") {
         // 22.12.2026: preferencje interfejsu (format kursów, motyw, strefa czasowa) zapisywane na koncie.
         const body = await readJson(request);
-        if (!body || Object.keys(body).some((key) => !["locale", "timezone", "email_notifications", "odds_format", "theme", "show_votes"].includes(key))) {
+        if (!body || Object.keys(body).some((key) => !["locale", "timezone", "email_notifications", "odds_format", "theme", "show_votes", "news_tiles"].includes(key))) {
           return errorResponse(request, env, 400, "invalid_body", "Invalid settings data");
         }
         const existing = await sql`
-          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes
+          SELECT locale, timezone, email_notifications, odds_format, theme, show_votes, news_tiles
           FROM app_private.user_settings
           WHERE auth_user_id = ${user.id}::uuid
           LIMIT 1
@@ -3390,18 +3391,20 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const timezone = body.timezone === undefined ? existing[0]?.timezone : body.timezone;
         const notifications = body.email_notifications === undefined ? existing[0]?.email_notifications : body.email_notifications;
         const oddsFormat = body.odds_format === undefined ? (existing[0]?.odds_format ?? "dec") : body.odds_format;
+        // Kategorie newsów na Dashboardzie (28.12.2026, 17:01), w kolejności wybranej przez użytkownika.
+        const newsTiles = body.news_tiles === undefined ? (existing[0]?.news_tiles ?? []) : body.news_tiles;
         const theme = body.theme === undefined ? (existing[0]?.theme ?? null) : body.theme;
         if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean" || typeof showVotes !== "boolean"
           || !["dec", "frac", "american"].includes(String(oddsFormat)) || !(theme === null || theme === "light" || theme === "dark")
-          || (body.timezone !== undefined && !validTimeZone(timezone))) {
+          || (body.timezone !== undefined && !validTimeZone(timezone)) || !Array.isArray(newsTiles) || newsTiles.length > TOPICS.length || !newsTiles.every(isTopic)) {
           return errorResponse(request, env, 400, "invalid_settings", "Invalid settings data");
         }
         const rows = await sql`
           UPDATE app_private.user_settings
           SET locale = ${locale}, timezone = ${timezone},
-              email_notifications = ${notifications}, odds_format = ${oddsFormat}, theme = ${theme}, show_votes = ${showVotes}, updated_at = now()
+              email_notifications = ${notifications}, odds_format = ${oddsFormat}, theme = ${theme}, show_votes = ${showVotes}, news_tiles = ${`{${[...new Set(newsTiles)].join(",")}}`}::text[], updated_at = now()
           WHERE auth_user_id = ${user.id}::uuid
-          RETURNING locale, timezone, email_notifications, odds_format, theme, show_votes
+          RETURNING locale, timezone, email_notifications, odds_format, theme, show_votes, news_tiles
         `;
         return json(request, env, { settings: rows[0] });
       }

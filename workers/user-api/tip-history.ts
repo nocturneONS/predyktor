@@ -86,16 +86,17 @@ export function tipOfTheDay(rows: TipOfDayRow[]): TipOfDayRow | null {
 }
 
 export interface VoteRow { vote: string; start_at: string | Date | null; result: string | null }
-/** Moje statystyki: trafiony kciuk to w górę przy wygranym zakładzie albo w dół przy przegranym. Miesiąc liczy się od startu meczu, w strefie czytelnika.
- *  waiting: mecz przed nami albo świeżo po (do 4 dni); unsettled: zwroty, typy wycofane i zakłady, których nie umiemy rozliczyć. */
+/** Moja skuteczność: trafiony kciuk to w górę przy wygranym zakładzie albo w dół przy przegranym. Dzień liczy się od startu meczu, w strefie czytelnika.
+ *  days: dzień → [trafione, nietrafione], do wykresu. waiting: mecz przed nami albo świeżo po (do 4 dni);
+ *  unsettled: zwroty, typy wycofane i zakłady, których nie umiemy rozliczyć. */
 export function voteStats(rows: VoteRow[], tz: string, now = new Date()) {
-  const month = new Intl.DateTimeFormat("sv-SE", { timeZone: tz, year: "numeric", month: "2-digit" }), current = month.format(now);
-  const out = { votes: 0, hits: 0, waiting: 0, unsettled: 0, month: { votes: 0, hits: 0 } };
+  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+  const out = { votes: 0, hits: 0, waiting: 0, unsettled: 0, days: {} as Record<string, [number, number]> };
   for (const r of rows) {
     const start = r.start_at ? new Date(r.start_at) : null;
     if (r.result === "won" || r.result === "lost") {
-      const hit = Number((r.vote === "up") === (r.result === "won")); out.votes += 1; out.hits += hit;
-      if (start && month.format(start) === current) { out.month.votes += 1; out.month.hits += hit; }
+      const hit = (r.vote === "up") === (r.result === "won"); out.votes += 1; out.hits += Number(hit);
+      if (start) (out.days[day.format(start)] ??= [0, 0])[hit ? 0 : 1] += 1;
     } else if (!r.result && start && +start > +now - 4 * DAY_MS) out.waiting += 1; else out.unsettled += 1;
   }
   return out;
