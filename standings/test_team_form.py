@@ -9,6 +9,9 @@ class TeamForm(unittest.TestCase):
         rows = {r["key"]: r["stats"] for r in t.football()}
         self.assertGreater(len(rows), 200); self.assertEqual(len(rows), len(t.football()))  # nazwy drużyn nie powtarzają się między ligami
         a = rows["Arsenal"]; self.assertEqual(a["n"], len(a["games"])); self.assertTrue(0.3 < a["s"]["xg"] < 4 and 1 < a["s"]["sot"] < 12 and 5 < a["s"]["conv"] < 80)
+        # Kartki to suma obu drużyn, więc ten sam mecz ma u obu stron te same liczby.
+        self.assertTrue(all(len(g) in (5, 7) for r in rows.values() for g in r["games"])); self.assertGreater(sum(len(g) == 7 for g in a["games"]), 10)
+        same = [(g, o) for g in a["games"] for o in rows[g[1]]["games"] if o[0] == g[0]]; self.assertTrue(same and all(g[5:] == o[5:] for g, o in same))
         # xG strzelone i stracone w całej lidze to te same gole.
         e0 = [r for r in rows.values() if r["league"] == "E0"]; self.assertAlmostEqual(sum(r["s"]["xg"] * r["n"] for r in e0), sum(r["s"]["xga"] * r["n"] for r in e0), delta=2)
         for k, r in rows.items():
