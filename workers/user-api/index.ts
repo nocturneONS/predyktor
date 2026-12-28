@@ -37,7 +37,6 @@ import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshL
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
 import { runLate } from "./late-runner";
 import { readLate } from "../shared/late-odds";
-import { refreshDropNews } from "../shared/drop-news";
 import { localizeNews, localizePost, localizeTips, postTranslation, refreshTranslations, touchesTranslations, type TranslateBinding } from "./translations";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
@@ -343,15 +342,10 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     // Reguły spadków: propozycje do poczekalni w panelu (nic się samo nie publikuje).
     try { console.log(JSON.stringify({ event: "drop_rules", ...await runDropRules(sql) })); }
     catch (e) { console.error(JSON.stringify({ event: "drop_rules_failed", message: e instanceof Error ? e.message : String(e) })); }
-    // Powiadomienia na stronie: spadki od poprzedniej partii i bieżące kursy typów.
+    // Bieżące kursy typów.
     try { console.log(JSON.stringify({ event: "live_tip_odds", tips: await refreshLiveTipOdds(sql, this.env.PUBLIC_SNAPSHOTS) })); }
     catch (e) { console.error(JSON.stringify({ event: "live_tip_odds_failed", message: e instanceof Error ? e.message : String(e) })); }
-    try {
-      const b = this.env.PUBLIC_SNAPSHOTS, tennis = await readDroppingOddsFromSnapshots(b);
-      const items = await refreshDropNews(b, [...(tennis.ok ? tennis.events : []), ...await readFootballDrops(b).catch(() => []), ...await readUsDrops(b).catch(() => [])] as any);
-      console.log(JSON.stringify({ event: "drop_news", items: items.length }));
-      if (items.length) await notifySite(this.env, { type: "drops", items });
-    } catch (e) { console.error(JSON.stringify({ event: "drop_news_failed", message: e instanceof Error ? e.message : String(e) })); }
+    // Od 28.12.2026, 10:39 strona pokazuje tylko zmiany obserwowanych kursów i liczy je sama; dostaje sam sygnał o nowych kursach.
     await notifySite(this.env, { type: "odds" });
     await translateNew(this.env);
     return { ...result, differences };
@@ -1180,11 +1174,6 @@ async function handle(request: Request, env: Env): Promise<Response> {
           FROM app_private.published_tip_reactions WHERE tip_id=${tipId}::uuid
         `;
         const up = Number(counts[0]?.votes_up ?? 0), down = Number(counts[0]?.votes_down ?? 0);
-        // „Ktoś dał kciuk w górę”: tylko pseudonim i typ; kto wyłączył to w Ustawieniach, nie jest pokazywany.
-        if (vote === "up" && profile.display_name) {
-          const show = await sql`SELECT show_votes FROM app_private.user_settings WHERE auth_user_id=${user.id}::uuid`;
-          if (show[0]?.show_votes !== false) await notifySite(env, { type: "vote", nick: profile.display_name, tip_id: tipId, key: user.id + ":" + tipId });
-        }
         return json(request, env, { tip_id: tipId, my_vote: vote, votes_up: up, votes_down: down,
           liked: vote === "up", like_count: up });
       }

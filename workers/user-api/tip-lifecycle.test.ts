@@ -265,15 +265,12 @@ describe("Dashboard (28.12.2026)", () => {
   it("zła strefa i brak sesji", async () => { expect((await ask(null, "/dashboard?tz=auto")).status).toBe(400); expect((await ask(null, "/dashboard?tz=Zły")).status).toBe(400); expect((await userApi.fetch(new Request("https://api.example/dashboard", { headers: { Origin: origin } }), env())).status).toBe(401); });
 });
 
-describe("powiadomienie o oddanej sowie (23.12.2026)", () => {
-  const run = async (show: boolean, vote: string) => {
-    const notify = vi.fn(async () => ({ ok: true }));
-    responder = (text) => text.includes("show_votes") ? [{ show_votes: show }] : text.includes("SELECT p.id FROM public.published_tips") ? [{ id: tipId }] : [{ votes_up: 1, votes_down: 0 }];
-    const r = await userApi.fetch(new Request(`https://api.example/tips/${tipId}/vote`, { method: "PUT", headers: { Authorization: "Bearer t", Origin: origin, "content-type": "application/json" }, body: JSON.stringify({ vote }) }), { ...env(), CHAT_ADMIN: { notify, purgeUser: vi.fn() } } as any);
-    expect(r.status).toBe(200); return notify.mock.calls as unknown[][];
-  };
-  it("pokazuje pseudonim i typ, bez identyfikatora w treści dla przeglądarek", async () => { expect(await run(true, "up")).toEqual([[{ type: "vote", nick: "A", tip_id: tipId, key: adminId + ":" + tipId }]]); });
-  it("milczy, gdy użytkownik to wyłączył albo głos nie jest sową", async () => { expect(await run(false, "up")).toEqual([]); expect(await run(true, "down")).toEqual([]); });
+describe("kciuk nie wysyła niczego innym użytkownikom (28.12.2026)", () => {
+  it("bez powiadomienia o głosie", async () => {
+    const notify = vi.fn(async () => ({ ok: true })); responder = (text) => text.includes("SELECT p.id FROM public.published_tips") ? [{ id: tipId }] : [{ votes_up: 1, votes_down: 0 }];
+    const r = await userApi.fetch(new Request(`https://api.example/tips/${tipId}/vote`, { method: "PUT", headers: { Authorization: "Bearer t", Origin: origin, "content-type": "application/json" }, body: JSON.stringify({ vote: "up" }) }), { ...env(), CHAT_ADMIN: { notify, purgeUser: vi.fn() } } as any);
+    expect(r.status).toBe(200); expect(notify).not.toHaveBeenCalled();
+  });
 });
 
 describe("rankingi i tabele", () => {
