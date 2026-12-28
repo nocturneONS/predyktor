@@ -17,7 +17,7 @@ import { findItem, readMyOdds, readOddsVotes, saveOddsVote, sectionOf } from "./
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
-import { tipOfTheDay, type TipOfDayRow, parseHistoryRange, summariseTipHistory, tipStatistics } from "./tip-history";
+import { tipOfTheDay, voteStats, type VoteRow, type TipOfDayRow, parseHistoryRange, summariseTipHistory, tipStatistics } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
 import { runPickEngine } from "./pick-runner";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -1036,14 +1036,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const { isPremium } = await entitlementOf(sql, user.id, profile.role);
         const [today, yesterday, waiting, thisMonth, months, mine] = await Promise.all([
           isPremium ? sql`
-            SELECT p.id::text, COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at, count(r.*) FILTER (WHERE r.reaction='up')::int AS up, count(r.*) FILTER (WHERE r.reaction='down')::int AS down,
+            SELECT p.id::text, COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at, (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date AS today,
+                   count(r.*) FILTER (WHERE r.reaction='up')::int AS up, count(r.*) FILTER (WHERE r.reaction='down')::int AS down,
                    (SELECT s.result FROM public.published_tip_settlements s WHERE s.tip_id=p.id ORDER BY s.revision DESC LIMIT 1) AS result
             FROM public.published_tips p
             LEFT JOIN public.tennis_events e ON e.id=p.event_id
             LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
             LEFT JOIN app_private.published_tip_reactions r ON r.tip_id=p.id
             WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
-              AND (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date
+              AND (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date BETWEEN (now() AT TIME ZONE ${tz}::text)::date AND (now() AT TIME ZONE ${tz}::text)::date + 14
               AND NOT (p.status='published' AND p.publication_snapshot->>'source'='drop_rules'
                 AND EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL))
             GROUP BY p.id, e.scheduled_at, sm.start_at` : [],
@@ -1057,16 +1058,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
           monthTips,
           sql`SELECT DISTINCT to_char(scheduled_at AT TIME ZONE ${tz}::text, 'YYYY-MM') AS key FROM public.published_tip_history WHERE scheduled_at <= now()
               UNION SELECT to_char(now() AT TIME ZONE ${tz}::text, 'YYYY-MM') ORDER BY 1 DESC LIMIT 60`,
-          // Moja statystyka: trafiony kciuk to w górę przy wygranej albo w dół przy przegranej (tak liczy app_private.tip_vote_ranking). Zysk: stawka 1 na każdy typ z kciukiem w górę.
-          isPremium ? sql`SELECT count(*) FILTER (WHERE h.result IN ('won','lost'))::int AS votes, count(*) FILTER (WHERE (r.reaction='up' AND h.result='won') OR (r.reaction='down' AND h.result='lost'))::int AS hits,
-                count(*) FILTER (WHERE r.reaction='up' AND h.result IN ('won','lost'))::int AS backed,
-                COALESCE(sum(CASE WHEN r.reaction='up' AND h.result='won' THEN GREATEST(h.publication_odds - 1, 0) WHEN r.reaction='up' AND h.result='lost' THEN -1 END), 0)::float8 AS profit_units,
-                (SELECT count(*)::int FROM app_private.published_tip_reactions w JOIN public.published_tips p ON p.id=w.tip_id WHERE w.auth_user_id=${user.id}::uuid AND p.status='published') AS waiting
-              FROM app_private.published_tip_reactions r JOIN public.published_tip_history h ON h.id=r.tip_id WHERE r.auth_user_id=${user.id}::uuid AND h.status <> 'withdrawn'` : [],
-        ]) as [TipOfDayRow[], Record<string, any>[], { n: number }[], Record<string, any>[], { key: string }[], Record<string, any>[]];
-        const pick = tipOfTheDay(today), { counts, hit_rate, profit_units, yield: roi } = summariseTipHistory(yesterday as any[]);
+          // Moje statystyki (28.12.2026, 12:05): wszystkie kciuki tej osoby, także z Market Edge, Value Bets i Dropping odds. Same liczby, więc także dla konta Free.
+          sql`SELECT vote, start_at, result FROM app_private.vote_results(${user.id}::uuid)`,
+        ]) as [(TipOfDayRow & { today: boolean })[], Record<string, any>[], { n: number }[], Record<string, any>[], { key: string }[], VoteRow[]];
+        // Bez typu na dziś: najlepiej oceniany z najbliższych, żeby kafelek nie był pusty, gdy w Typach coś jest (12:05).
+        const pick = tipOfTheDay(today.filter((t) => t.today)) ?? tipOfTheDay(today.filter((t) => !t.today)), { counts, hit_rate, profit_units, yield: roi } = summariseTipHistory(yesterday as any[]);
         const response = json(request, env, { premium: isPremium, tip: pick && { id: pick.id, score: pick.up - pick.down, up: pick.up, down: pick.down, result: pick.result },
-          mine: isPremium ? { votes: Number(mine[0]?.votes ?? 0), hits: Number(mine[0]?.hits ?? 0), backed: Number(mine[0]?.backed ?? 0), waiting: Number(mine[0]?.waiting ?? 0), profit_units: Math.round(Number(mine[0]?.profit_units ?? 0) * 100) / 100 } : null,
+          mine: voteStats(mine, tz),
           months: months.map((m) => m.key), month: { key: months[0]?.key ?? null, ...monthOf(thisMonth) },
           yesterday: { ...counts, waiting: Number(waiting[0]?.n ?? 0), hit_rate, profit_units, roi,
             tips: isPremium ? yesterday.filter((t) => t.status !== "withdrawn") : [] } });
