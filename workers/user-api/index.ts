@@ -41,6 +41,7 @@ import { localizeNews, localizePost, localizeTips, postTranslation, refreshTrans
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 import { type GateEnv, isStaff, OPEN_WHEN_CLOSED, siteClosed, validPass } from "./site-gate";
+import { contact } from "./contact";
 import { confirm as confirmWaitlist, flush as flushWaitlist, join as joinWaitlist, leave as leaveWaitlist, report as waitlistReport, type WaitlistEnv } from "./waitlist";
 
 interface Env extends GateEnv, WaitlistEnv {
@@ -550,6 +551,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return json(request, env, { service: "predyktor-user-api", status: "ok", probe: true });
     }
     if (origin && !origins.has(origin)) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
+    if (request.method === "POST" && url.pathname === "/contact") {
+      if (!origin) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
+      try { const out = await contact(env, request.headers.get("cf-connecting-ip") ?? "", await readJson(request)); return json(request, env, out.body, out.status); }
+      catch (e) { console.error("contact_failed", String(e)); return errorResponse(request, env, 503, "service_unavailable", "Service unavailable"); }
+    }
     // Lista oczekujących (26.12.2026): tylko z naszej strony i tylko do otwarcia; wypisać można się zawsze.
     if (request.method === "POST" && /^\/waitlist(?:\/(?:confirm|leave))?$/.test(url.pathname)) {
       if (!origin) return errorResponse(request, env, 403, "origin_not_allowed", "Origin not allowed");
@@ -1019,8 +1025,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
       // Dashboard (właściciel, 28.12.2026, 09:32): typ dnia i wczorajsze typy w strefie czasowej czytelnika. Konto Free dostaje tylko zbiorcze liczby, bez nazw i bez typu dnia.
       if (url.pathname === "/dashboard" && request.method === "GET") {
         const tz = url.searchParams.get("tz") ?? "Europe/Warsaw"; if (tz === "auto" || !validTimeZone(tz)) return errorResponse(request, env, 400, "invalid_time_zone", "Invalid time zone");
+        // Podsumowanie miesiąca (28.12.2026, 11:18): te same zasady liczenia co wczoraj, dla każdego konta same zbiorcze liczby.
+        const wanted = url.searchParams.get("month"); if (wanted !== null && !/^20\d\d-(0[1-9]|1[0-2])$/.test(wanted)) return errorResponse(request, env, 400, "invalid_month", "Month must be YYYY-MM");
+        const monthTips = sql`SELECT status, result, publication_odds, sport
+              FROM public.published_tip_history WHERE to_char(scheduled_at AT TIME ZONE ${tz}::text, 'YYYY-MM') = COALESCE(${wanted}::text, to_char(now() AT TIME ZONE ${tz}::text, 'YYYY-MM'))`;
+        const monthOf = (rows: Record<string, any>[]) => { const { counts, hit_rate, profit_units, yield: roi } = summariseTipHistory(rows as any[]);
+          return { ...counts, hit_rate, profit_units, roi, sports: [...new Set(rows.map((x) => String(x.sport)))].map((sport) => { const x = summariseTipHistory(rows.filter((t) => String(t.sport) === sport) as any[]); return { sport, won: x.counts.won, lost: x.counts.lost, void: x.counts.void, profit_units: x.profit_units }; })
+              .filter((x) => x.won + x.lost + x.void).sort((a, b) => b.won + b.lost + b.void - a.won - a.lost - a.void) }; };
+        if (wanted !== null) { const response = json(request, env, { month: { key: wanted, ...monthOf(await monthTips as any) } }); response.headers.set("cache-control", "private, no-store"); return response; }
         const { isPremium } = await entitlementOf(sql, user.id, profile.role);
-        const [today, yesterday, waiting] = await Promise.all([
+        const [today, yesterday, waiting, thisMonth, months, mine] = await Promise.all([
           isPremium ? sql`
             SELECT p.id::text, COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at, count(r.*) FILTER (WHERE r.reaction='up')::int AS up, count(r.*) FILTER (WHERE r.reaction='down')::int AS down,
                    (SELECT s.result FROM public.published_tip_settlements s WHERE s.tip_id=p.id ORDER BY s.revision DESC LIMIT 1) AS result
@@ -1040,9 +1054,20 @@ async function handle(request: Request, env: Env): Promise<Response> {
               LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
               WHERE p.status='published' AND p.tip_type <> 'strategic_value'
                 AND (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date - 1`,
-        ]) as [TipOfDayRow[], Record<string, any>[], { n: number }[]];
+          monthTips,
+          sql`SELECT DISTINCT to_char(scheduled_at AT TIME ZONE ${tz}::text, 'YYYY-MM') AS key FROM public.published_tip_history WHERE scheduled_at <= now()
+              UNION SELECT to_char(now() AT TIME ZONE ${tz}::text, 'YYYY-MM') ORDER BY 1 DESC LIMIT 60`,
+          // Moja statystyka: trafiony kciuk to w górę przy wygranej albo w dół przy przegranej (tak liczy app_private.tip_vote_ranking). Zysk: stawka 1 na każdy typ z kciukiem w górę.
+          isPremium ? sql`SELECT count(*) FILTER (WHERE h.result IN ('won','lost'))::int AS votes, count(*) FILTER (WHERE (r.reaction='up' AND h.result='won') OR (r.reaction='down' AND h.result='lost'))::int AS hits,
+                count(*) FILTER (WHERE r.reaction='up' AND h.result IN ('won','lost'))::int AS backed,
+                COALESCE(sum(CASE WHEN r.reaction='up' AND h.result='won' THEN GREATEST(h.publication_odds - 1, 0) WHEN r.reaction='up' AND h.result='lost' THEN -1 END), 0)::float8 AS profit_units,
+                (SELECT count(*)::int FROM app_private.published_tip_reactions w JOIN public.published_tips p ON p.id=w.tip_id WHERE w.auth_user_id=${user.id}::uuid AND p.status='published') AS waiting
+              FROM app_private.published_tip_reactions r JOIN public.published_tip_history h ON h.id=r.tip_id WHERE r.auth_user_id=${user.id}::uuid AND h.status <> 'withdrawn'` : [],
+        ]) as [TipOfDayRow[], Record<string, any>[], { n: number }[], Record<string, any>[], { key: string }[], Record<string, any>[]];
         const pick = tipOfTheDay(today), { counts, hit_rate, profit_units, yield: roi } = summariseTipHistory(yesterday as any[]);
         const response = json(request, env, { premium: isPremium, tip: pick && { id: pick.id, score: pick.up - pick.down, up: pick.up, down: pick.down, result: pick.result },
+          mine: isPremium ? { votes: Number(mine[0]?.votes ?? 0), hits: Number(mine[0]?.hits ?? 0), backed: Number(mine[0]?.backed ?? 0), waiting: Number(mine[0]?.waiting ?? 0), profit_units: Math.round(Number(mine[0]?.profit_units ?? 0) * 100) / 100 } : null,
+          months: months.map((m) => m.key), month: { key: months[0]?.key ?? null, ...monthOf(thisMonth) },
           yesterday: { ...counts, waiting: Number(waiting[0]?.n ?? 0), hit_rate, profit_units, roi,
             tips: isPremium ? yesterday.filter((t) => t.status !== "withdrawn") : [] } });
         response.headers.set("cache-control", "private, no-store");
