@@ -279,7 +279,7 @@ describe("Dashboard (28.12.2026)", () => {
   it("Premium: typ dnia i lista wczorajszych typów bez wycofanych", async () => { const d = (await (await ask("premium")).json()) as any; expect(d.tip).toEqual({ id: tipId, score: 3, up: 4, down: 1, result: null }); expect(d.yesterday.tips.map((t: any) => t.result)).toEqual(["won", "lost"]); });
   it("moje statystyki i miesiąc dla każdego konta (28.12.2026, 12:05)", async () => {
     const free = (await (await ask(null)).json()) as any, d = (await (await ask("premium")).json()) as any; expect(free.mine).toEqual(d.mine); expect(free.months).toEqual(["2026-12", "2026-11"]); expect(free.month).toMatchObject({ key: "2026-12", won: 1, lost: 1 });
-    expect(d.mine).toEqual({ votes: 2, hits: 1, waiting: 1, unsettled: 0, days: { "2020-05-01": [1, 0], "2020-05-02": [0, 1] } });
+    expect(d.mine).toEqual({ votes: 2, hits: 1, waiting: 1, unsettled: 0, days: { "2020-05-01": [1, 0], "2020-05-02": [0, 1] }, sports: {} });
     const m = await (await ask(null, "/dashboard?tz=Europe/Warsaw&month=2026-11")).text(); expect(JSON.parse(m)).toMatchObject({ month: { key: "2026-11", won: 1, lost: 1, withdrawn: 1, sports: [{ won: 1, lost: 1 }] } }); expect(m).not.toMatch(/Tajna/);
     expect((await ask(null, "/dashboard?tz=Europe/Warsaw&month=2026-13")).status).toBe(400);
   });
