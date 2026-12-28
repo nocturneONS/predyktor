@@ -33,7 +33,8 @@ import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, 
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
 import { footballSummary, type FootballRow } from "./football-admin";
 import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
-import { addedPredictions, addedStats } from "./tip-stats";
+import { addedPredictions, addedStats, modelPrediction, tipStats } from "./tip-stats";
+import { previewTips, withStats } from "./preview-tips";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
 import { runLate } from "./late-runner";
@@ -1190,6 +1191,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         });
         const shown = entitlement.isPremium ? tips : tips.map(withoutDetails);
         const [listed, community] = await Promise.all([localizeTips(env.AI_WRITER, url, shown as any), communityStats(sql as any)]);
+        if (profile.role === "admin") listed.push(...await withStats(previewTips(listed), async (offer, market, selection, line) => env.NEON_ADMIN_DATABASE_URL ? tipStats(adminSql(), offer, market, selection, line) : null, async (offer, market, line) => env.NEON_ADMIN_DATABASE_URL ? modelPrediction(adminSql(), offer, market, line) : null) as typeof listed); // tymczasowe, patrz preview-tips.ts
         return json(request, env, { tips: listed, community, entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
           daily_limits: entitlement.dailyLimits,
