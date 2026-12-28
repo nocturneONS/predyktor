@@ -5,6 +5,11 @@ import { ADDED_KEY, addedPredictions, addedStats, cs2View, modelPrediction, stat
 
 const team = (n: number, games: any[], h2h: any, s: any) => ({ n, s, l5: s, games, h2h });
 describe("statystyki do szczegółów typu", () => {
+  it("kartki z meczów piłki: razem w formie i w bezpośrednich, a bez danych w źródle ich nie ma (28.12.2026)", async () => {
+    const o = { sport: "football", home: "Burnley", away: "Lincoln City", home_key: "Burnley", away_key: "Lincoln" }, v = (h2h: any) => team(1, [["2026-12-19", "Stoke", 1, 3, 3, 1, 0], ["2016-01-01", "Stoke", 0, 1, 0]], h2h, { xg: 1, xga: 1, sot: 1, conv: 1 });
+    const st = (await tipStats((async () => [{ key: "Burnley", name: "Burnley", view: v({ Lincoln: [0, 0, 1, [["2026-10-24", 0, 1, 4, 2, 0]]] }) }, { key: "Lincoln", name: "Lincoln", view: v({}) }]) as any, o as any, "FOOTBALL_1X2", "home", null))!;
+    expect(st.a.games[0].cards).toEqual([1, 0]); expect(st.a.games[1]).not.toHaveProperty("cards"); expect(st.h2h.games[0]).toEqual({ date: "2026-10-24", home: false, score: "4:1", cards: [2, 0] });
+  });
   it("piłka: remis, bezpośrednie mecze i wynik zapisany od gospodarza", async () => {
     const s = { xg: 1.53, xga: 1.78, sot: 4.6, conv: null }, sql = (async () => [
       { key: "Kilmarnock", name: "Kilmarnock", view: team(19, [["2026-12-19", "Falkirk", 0, 2, 2], ["2026-12-12", "Dundee", 1, 3, 1]], { Falkirk: [2, 1, 0, [["2026-12-19", 0, 2, 2]]] }, s) },
