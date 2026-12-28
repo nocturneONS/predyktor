@@ -19,11 +19,12 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: id(1), email: "u@example.invalid" }), { status: 200 })));
 });
 
-describe("alerty Telegram tylko w Premium", () => {
-  it.each([["bez planu", []], ["po wygaśnięciu", [{ plan: "premium", valid_until: past }]]])("Free %s: odmowa wszędzie poza odłączeniem", async (_n, rows) => {
+describe("alerty Telegram dla każdego konta (28.12.2026)", () => {
+  it.each([["bez planu", []], ["po wygaśnięciu", [{ plan: "premium", valid_until: past }]]])("Free %s: ma alerty, a plan idzie z serwera", async (_n, rows) => {
     plan = rows;
-    for (const [m, p] of [["GET", ""], ["POST", "/link"], ["PATCH", ""], ["POST", "/test"]]) expect((await call(m, p)).status, m + p).toBe(403);
-    expect(alerts.createLinkCode).not.toHaveBeenCalled(); expect(alerts.updatePrefs).not.toHaveBeenCalled();
+    for (const [m, p] of [["GET", ""], ["POST", "/link"], ["PATCH", ""], ["POST", "/test"]]) expect((await call(m, p)).status, m + p).toBe(200);
+    expect(alerts.createLinkCode).toHaveBeenCalledWith(id(1), "free", false); expect(alerts.updatePrefs).toHaveBeenCalledWith(id(1), {}, "free", false, undefined);
+    expect(await (await call("GET")).json()).toMatchObject({ premium: false });
     expect((await call("DELETE")).status).toBe(200); expect(alerts.unlink).toHaveBeenCalledWith(id(1));
   });
   it("Premium i admin mają dostęp", async () => {

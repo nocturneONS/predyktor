@@ -77,7 +77,7 @@ describe("GET /tips bez logowania (22.12.2026, 01:23)", () => {
   });
 });
 
-describe("GET /value: Value Bets dla konta, Market Edge tylko w Premium (25.12.2026)", () => {
+describe("GET /value: Value Bets i Market Edge dla każdego konta (28.12.2026)", () => {
   const soon = new Date(Date.now() + 3600_000).toISOString(), at = new Date().toISOString();
   const files: Record<string, unknown> = { "current/manifest.json": { files: { catalogue: "snapshots/x.json" }, published_at: at }, "snapshots/x.json": { events: [] },
     "value/differences.json": { generated_at: at, min_diff_pp: 5, items: [{ sport: "football", event_id: "m1", event_start: soon, diff_pp: 9, home: "TajnyEdge" }] },
@@ -90,9 +90,9 @@ describe("GET /value: Value Bets dla konta, Market Edge tylko w Premium (25.12.2
   beforeEach(() => { profile.role = "user"; });
   afterEach(() => { profile.role = "admin"; });
   it("gość: 401", async () => { expect((await value(null, false)).status).toBe(401); });
-  it("Free: Value Bets bez śladu Market Edge", async () => {
+  it("Free: obie części", async () => {
     const r = await value(null), text = await r.text();
-    expect(r.status).toBe(200); expect(text).toContain("Spozniony"); expect(text).not.toContain("TajnyEdge"); expect(JSON.parse(text)).not.toHaveProperty("differences");
+    expect(r.status).toBe(200); expect(text).toContain("Spozniony"); expect(text).toContain("TajnyEdge");
   });
   it("Premium: obie części", async () => {
     const text = await (await value("premium")).text(); expect(text).toContain("Spozniony"); expect(text).toContain("TajnyEdge");

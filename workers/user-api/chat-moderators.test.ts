@@ -89,7 +89,7 @@ describe("Redaktor i Moderator (25.12.2026)", () => {
       expect((await as(roles, "GET", "/tips")).status).toBe(200);
       expect(((await (await as(roles, "GET", "/me")).json()) as any).profile).toMatchObject({ plan: "premium", vip: true, premium_until: null, premium_by_role: true, chat_mod: roles[0] === "mod", editor: roles[0] === "editor" });
     }
-    expect((await as([], "GET", "/tips")).status).toBe(403);
+    expect((await as([], "GET", "/strategy-picks")).status).toBe(403);
     // Typy testowe usunięte po etapie 7 (27.12.2026): nikt ich nie dostaje, admin też nie.
     expect(((await (await as(["editor"], "GET", "/tips")).json()) as any).tips).toEqual([]);
     responder = () => []; expect(((await (await call("GET", "/tips")).json()) as any).tips).toEqual([]);

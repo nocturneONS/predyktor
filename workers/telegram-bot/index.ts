@@ -10,7 +10,7 @@ import { readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { trackRows, trackValue } from "./value-track";
 import {
   DEFAULT_PREFS, dropCandidates, dropDigest, inQuietHours, MAX_PER_DIGEST, newLinkCode, normalizePrefs,
-  prefsSummary, valueCandidates, valueDigest, webhookSecret, type AlertPrefs,
+  prefsSummary, tipCandidates, tipDigest, valueCandidates, valueDigest, webhookSecret, type AlertPrefs, type NewTip,
 } from "./lib";
 
 export interface Env {
@@ -22,7 +22,7 @@ export interface Env {
   // Informacje prasowe: pobieranie kanałów po każdej partii kursów (RPC do predyktor-news).
   NEWS?: { collect(): Promise<Record<string, unknown>> };
   // Kto ma teraz Premium (RPC do user-api). Plan z chwili połączenia nie wystarcza: Premium może wygasnąć.
-  ACCESS?: { premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[] }> };
+  ACCESS?: { premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[] }>; newTips?(): Promise<{ ok: boolean; tips: NewTip[] }> };
 }
 
 const LINK_TTL_MS = 15 * 60e3;
@@ -62,6 +62,37 @@ async function premiumOf(env: Env, ids: string[]): Promise<Set<string> | null> {
   catch (e) { console.error(JSON.stringify({ event: "telegram_access_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return null; }
 }
 
+type Summary = Record<string, number | boolean>;
+type Job = { kind: "value" | "dropping" | "tips" | "community"; list: Array<{ key: string }>; text: (items: any[], more: number) => string };
+async function newTips(env: Env): Promise<NewTip[]> {
+  try { const r = await env.ACCESS?.newTips?.(); return r?.ok ? r.tips : []; }
+  catch (e) { console.error(JSON.stringify({ event: "telegram_new_tips_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return []; }
+}
+/** Typy redakcji idą tylko do Premium (właściciel, 28.12.2026). */
+const tipJobs = (tips: NewTip[], prefs: AlertPrefs, paid: boolean): Job[] => [
+  ...(paid && prefs.tips.enabled ? [{ kind: "tips" as const, list: tipCandidates(tips, false), text: tipDigest }] : []),
+  ...(prefs.community.enabled ? [{ kind: "community" as const, list: tipCandidates(tips, true), text: tipDigest }] : []),
+];
+/** Jedna wiadomość jednego rodzaju; pomija wysłane wcześniej. false: bot zablokowany, subskrypcja wyłączona. */
+async function deliver(env: Env, sub: SubRow, { kind, list, text }: Job, summary: Summary): Promise<boolean> {
+  if (!list.length) return true;
+  const add = (k: string, n = 1) => { summary[k] = Number(summary[k] ?? 0) + n; }, keys = list.map((c) => c.key), already = new Set<string>();
+  for (let i = 0; i < keys.length; i += 50) {
+    const part = keys.slice(i, i + 50);
+    const rows = (await env.DB.prepare(`SELECT dedupe_key FROM sent WHERE auth_user_id = ? AND dedupe_key IN (${part.map(() => "?").join(",")})`)
+      .bind(sub.auth_user_id, ...part).all<{ dedupe_key: string }>()).results ?? [];
+    rows.forEach((r) => already.add(r.dedupe_key));
+  }
+  const fresh = list.filter((c) => !already.has(c.key)); if (!fresh.length) return true;
+  const batch = fresh.slice(0, MAX_PER_DIGEST), r = await send(env, sub.chat_id!, text(batch, fresh.length - batch.length));
+  if (!r.ok) {
+    if (r.status === 403) { await env.DB.prepare("UPDATE subscriptions SET active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), sub.auth_user_id).run(); add("deactivated"); return false; }
+    add("errors"); return true;
+  }
+  await env.DB.batch(batch.map((c) => env.DB.prepare("INSERT OR IGNORE INTO sent (auth_user_id, dedupe_key, kind, sent_at) VALUES (?, ?, ?, ?)").bind(sub.auth_user_id, c.key, kind, Date.now())));
+  add(kind + "_sent", batch.length); return true;
+}
+
 type SubRow = { auth_user_id: string; chat_id: string | null; plan: string; is_owner: number; prefs: string; active: number; linked_at: number | null };
 const prefsOf = (row: SubRow | null) => normalizePrefs(row ? JSON.parse(row.prefs) : DEFAULT_PREFS);
 const planOf = (p: unknown) => (p === "premium" ? "premium" : "free");
@@ -95,7 +126,7 @@ async function handleUpdate(env: Env, update: any): Promise<void> {
           active = 1, linked_at = excluded.linked_at, updated_at = excluded.updated_at`)
         .bind(code.auth_user_id, chat, planOf(code.plan), code.is_owner ? 1 : 0, JSON.stringify(prefs), now, now),
     ]);
-    await send(env, chat, `<b>Połączono z kontem Owltips.</b>\n\n${prefsSummary(prefs)}\n\nUstawienia zmienisz na stronie Owltips: Ustawienia → Powiadomienia na Telegramie. /stop wyłącza alerty.`);
+    await send(env, chat, `<b>Połączono z kontem Owltips.</b>\n\n${prefsSummary(prefs, planOf(code.plan) === "premium" || Boolean(code.is_owner))}\n\nUstawienia zmienisz na stronie Owltips: Ustawienia → Powiadomienia na Telegramie. /stop wyłącza alerty.`);
     return;
   }
   const sub = await env.DB.prepare("SELECT * FROM subscriptions WHERE chat_id = ?").bind(chat).first<SubRow>();
@@ -106,8 +137,7 @@ async function handleUpdate(env: Env, update: any): Promise<void> {
   }
   if (cmd === "/status" && sub) {
     const premium = await premiumOf(env, [sub.auth_user_id]);
-    if (premium && !premium.has(sub.auth_user_id)) { await send(env, chat, "<b>Alerty są w planie Premium.</b>\n\nTwoje konto nie ma teraz Premium, więc ich nie wysyłamy. Ustawienia zostają zapisane."); return; }
-    await send(env, chat, `${sub.active ? "<b>Alerty włączone.</b>" : "<b>Alerty wyłączone.</b>"}\n\n${prefsSummary(prefsOf(sub))}`);
+    await send(env, chat, `${sub.active ? "<b>Alerty włączone.</b>" : "<b>Alerty wyłączone.</b>"}\n\n${prefsSummary(prefsOf(sub), !premium || premium.has(sub.auth_user_id))}`);
     return;
   }
   await send(env, chat, HELP);
@@ -186,8 +216,21 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
   async sendTest(authUserId: string) {
     const row = await this.env.DB.prepare("SELECT * FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<SubRow>();
     if (!row?.chat_id || !this.env.TELEGRAM_BOT_TOKEN) return { ok: false, error: "not_linked" };
-    const r = await send(this.env, row.chat_id, `<b>Test alertów Owltips</b>\n\nPołączenie działa.\n\n${prefsSummary(prefsOf(row))}`);
+    const premium = await premiumOf(this.env, [authUserId]);
+    const r = await send(this.env, row.chat_id, `<b>Test alertów Owltips</b>\n\nPołączenie działa.\n\n${prefsSummary(prefsOf(row), !premium || premium.has(authUserId))}`);
     return { ok: r.ok, error: r.ok ? undefined : `telegram_${r.status}` };
+  }
+
+  /** Wywoływane przez user-api zaraz po publikacji typu. W ciszy nocnej typ czeka na najbliższą partię kursów po jej końcu. */
+  async sendTips() {
+    const env = this.env; if (!env.TELEGRAM_BOT_TOKEN) return { ok: true, skipped: "token_missing" };
+    const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
+    const tips = subs.length ? await newTips(env) : []; if (!tips.length) return { ok: true, subscribers: subs.length };
+    const premium = await premiumOf(env, subs.map((x) => x.auth_user_id)); if (!premium) return { ok: false, error: "access_unavailable" };
+    const summary: Summary = { ok: true, subscribers: subs.length, tips_sent: 0, community_sent: 0 }, now = new Date();
+    for (const sub of subs) { const prefs = prefsOf(sub); if (inQuietHours(prefs, now)) continue;
+      for (const job of tipJobs(tips, prefs, premium.has(sub.auth_user_id))) if (!(await deliver(env, sub, job, summary))) break; }
+    console.log(JSON.stringify({ event: "telegram_tips_sent", ...summary })); return summary;
   }
 
   /** Wywoływane przez odds-orchestrator po opublikowaniu nowej partii kursów. */
@@ -207,35 +250,14 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const [valueSnap, dropSnap] = await Promise.all([readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS, now), readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now)]);
     const valueEvents = valueSnap.ok ? valueSnap.events : [];
     const dropEvents = dropSnap.ok ? dropSnap.events : [];
-    const summary = { ok: true, subscribers: subs.length, quiet: 0, value_sent: 0, dropping_sent: 0, no_premium: 0, deactivated: 0, errors: 0 };
+    const summary = { ok: true, subscribers: subs.length, quiet: 0, value_sent: 0, dropping_sent: 0, tips_sent: 0, community_sent: 0, deactivated: 0, errors: 0 };
+    const tips = await newTips(env);
     for (const sub of subs) {
-      if (!premium.has(sub.auth_user_id)) { summary.no_premium += 1; continue; }
-      const prefs = prefsOf(sub);
+      const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id);
       if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
-      for (const kind of ["value", "dropping"] as const) {
-        const candidates: Array<{ key: string }> = kind === "value" ? valueCandidates(valueEvents, prefs) : dropCandidates(dropEvents, prefs);
-        if (!candidates.length) continue;
-        const keys = candidates.map((c) => c.key);
-        const already = new Set<string>();
-        for (let i = 0; i < keys.length; i += 50) {
-          const part = keys.slice(i, i + 50);
-          const rows = (await env.DB.prepare(`SELECT dedupe_key FROM sent WHERE auth_user_id = ? AND dedupe_key IN (${part.map(() => "?").join(",")})`)
-            .bind(sub.auth_user_id, ...part).all<{ dedupe_key: string }>()).results ?? [];
-          rows.forEach((r) => already.add(r.dedupe_key));
-        }
-        const fresh = candidates.filter((c) => !already.has(c.key));
-        if (!fresh.length) continue;
-        const batch = fresh.slice(0, MAX_PER_DIGEST);
-        const more = fresh.length - batch.length;
-        const text = kind === "value" ? valueDigest(batch as any, more) : dropDigest(batch as any, more);
-        const r = await send(env, sub.chat_id!, text);
-        if (!r.ok) {
-          if (r.status === 403) { await env.DB.prepare("UPDATE subscriptions SET active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), sub.auth_user_id).run(); summary.deactivated += 1; break; }
-          summary.errors += 1; continue;
-        }
-        await env.DB.batch(batch.map((c) => env.DB.prepare("INSERT OR IGNORE INTO sent (auth_user_id, dedupe_key, kind, sent_at) VALUES (?, ?, ?, ?)").bind(sub.auth_user_id, c.key, kind, Date.now())));
-        if (kind === "value") summary.value_sent += batch.length; else summary.dropping_sent += batch.length;
-      }
+      const jobs = [...tipJobs(tips, prefs, paid), { kind: "value", list: valueCandidates(valueEvents, prefs), text: valueDigest },
+        ...(paid ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];
+      for (const job of jobs) if (!(await deliver(env, sub, job, summary))) break;
     }
     await env.DB.prepare("DELETE FROM sent WHERE sent_at < ?").bind(Date.now() - 14 * DAY_MS).run();
     console.log(JSON.stringify({ event: "telegram_alerts_dispatched", ...summary }));

@@ -24,17 +24,17 @@ export function findItem(item: string, lists: { differences?: Row[]; late?: Row[
   return null;
 }
 
-/** Głosy na mecze, które się nie zaczęły: { klucz: [w górę, w dół, mój] }. Bez Premium nie ma tu pozycji Market Edge, bo sam klucz zdradza typ. */
-export async function readOddsVotes(sql: Sql, userId: string, premium: boolean) {
+/** Głosy na mecze, które się nie zaczęły: { klucz: [w górę, w dół, mój] }. Od 28.12.2026 (17:11) Market Edge jest dla każdego konta, więc jego głosy też. */
+export async function readOddsVotes(sql: Sql, userId: string) {
   const rows = await sql`SELECT item, count(*) FILTER (WHERE vote = 'up')::int AS up, count(*) FILTER (WHERE vote = 'down')::int AS down,
       max(vote) FILTER (WHERE auth_user_id = ${userId}::uuid) AS my
-    FROM app_private.odds_votes WHERE event_start > now() AND (${premium} OR section <> 'edge') GROUP BY item LIMIT 5000`;
+    FROM app_private.odds_votes WHERE event_start > now() GROUP BY item LIMIT 5000`;
   return Object.fromEntries(rows.map((r) => [r.item, [Number(r.up) || 0, Number(r.down) || 0, r.my ?? null]]));
 }
 /** Moje głosy na mecze przed startem razem z danymi z chwili głosu, do sekcji „Twoje typy”: pozycja może już zejść z listy. */
-export async function readMyOdds(sql: Sql, userId: string, premium: boolean) {
+export async function readMyOdds(sql: Sql, userId: string) {
   const rows = await sql`SELECT item, event_start, snapshot FROM app_private.odds_votes
-    WHERE auth_user_id = ${userId}::uuid AND event_start > now() AND (${premium} OR section <> 'edge') ORDER BY event_start, item LIMIT 200`;
+    WHERE auth_user_id = ${userId}::uuid AND event_start > now() ORDER BY event_start, item LIMIT 200`;
   return rows.map((r) => ({ ...r.snapshot, id: r.item, start: r.event_start }));
 }
 export async function saveOddsVote(sql: Sql, userId: string, found: OddsItem | Pick<OddsItem, "item">, vote: "up" | "down" | null) {
@@ -44,4 +44,10 @@ export async function saveOddsVote(sql: Sql, userId: string, found: OddsItem | P
     ON CONFLICT (item, auth_user_id) DO UPDATE SET vote = EXCLUDED.vote, updated_at = now()`;
   const [n] = await sql`SELECT count(*) FILTER (WHERE vote = 'up')::int AS up, count(*) FILTER (WHERE vote = 'down')::int AS down FROM app_private.odds_votes WHERE item = ${found.item}`;
   return { item: found.item, my_vote: vote, votes_up: Number(n?.up ?? 0), votes_down: Number(n?.down ?? 0) };
+}
+/** Zakład, który jest już typem społeczności, a zszedł z listy kursów: głosować można dalej, do startu meczu. */
+export async function findCommunityItem(sql: Sql, item: string): Promise<OddsItem | null> {
+  const [r] = await sql`SELECT v.section, v.event_start, v.snapshot FROM app_private.odds_votes v WHERE v.item = ${item}
+    AND EXISTS (SELECT 1 FROM public.published_tips p WHERE p.status = 'published' AND p.publication_snapshot->>'source' = 'community' AND p.publication_snapshot->>'vote_item' = v.item) LIMIT 1`;
+  return r ? { item, section: r.section, event_start: new Date(r.event_start).toISOString(), snapshot: r.snapshot } : null;
 }
