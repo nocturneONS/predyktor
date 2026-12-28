@@ -1038,7 +1038,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           isPremium ? sql`
             SELECT p.id::text, COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at, (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date AS today,
                    count(r.*) FILTER (WHERE r.reaction='up')::int AS up, count(r.*) FILTER (WHERE r.reaction='down')::int AS down,
-                   (SELECT s.result FROM public.published_tip_settlements s WHERE s.tip_id=p.id ORDER BY s.revision DESC LIMIT 1) AS result
+                   (SELECT h.result FROM public.published_tip_history h WHERE h.id=p.id) AS result
             FROM public.published_tips p
             LEFT JOIN public.tennis_events e ON e.id=p.event_id
             LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
