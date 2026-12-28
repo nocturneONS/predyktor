@@ -4,6 +4,7 @@ Uruchom: python -m standings.team_form (po standings.build, workflow standings.y
 - piłka: archiwum/Football (football-data.co.uk), bieżący sezon; bezpośrednie mecze od 2015 r.;
 - hokej: archiwum/NHL/mecze (MoneyPuck, za zgodą), zwycięzcy karnych z minmaxxxer (CC BY 4.0) i Kaggle (CC0).
 view: n meczów, s = średnia z sezonu, l5 = z 5 ostatnich, games = [data, rywal, u siebie, zdobyte, stracone] od najnowszego, h2h = {rywal: [wygrane, remisy, porażki, do 5 ostatnich]}.
+Piłka: na końcu każdego meczu (games i h2h) żółte i czerwone kartki obu drużyn razem; bez danych w źródle ich nie ma.
 """
 from __future__ import annotations
 
@@ -32,11 +33,12 @@ def mean(values, d=2):
 
 def view(games: list[dict], block, rivals: set[str], history: list[dict]) -> dict:
     """games: mecze sezonu od najstarszego; history: wszystkie mecze drużyny od najstarszego."""
-    row = lambda g: [g["day"], g["opp"], int(g["home"]), g["f"], g["a"]]
+    cards = lambda g: list(g.get("cards") or ())
+    row = lambda g: [g["day"], g["opp"], int(g["home"]), g["f"], g["a"], *cards(g)]
     h2h: dict[str, list] = {}
     for g in history:
         if g["opp"] not in rivals: continue
-        x = h2h.setdefault(g["opp"], [0, 0, 0, []]); x[0 if g["f"] > g["a"] else 1 if g["f"] == g["a"] else 2] += 1; x[3].append([g["day"], int(g["home"]), g["f"], g["a"]])
+        x = h2h.setdefault(g["opp"], [0, 0, 0, []]); x[0 if g["f"] > g["a"] else 1 if g["f"] == g["a"] else 2] += 1; x[3].append([g["day"], int(g["home"]), g["f"], g["a"], *cards(g)])
     return {"n": len(games), "s": block(games), "l5": block(games[-5:]), "games": [row(g) for g in reversed(games)], "h2h": {k: v[:3] + [v[3][::-1][:5]] for k, v in h2h.items()}}
 
 
@@ -57,9 +59,10 @@ def football_matches(root: Path) -> dict[tuple[str, str], list[dict]]:
         for r in csv.DictReader(text.splitlines()):
             r = {str(k).strip(): v for k, v in r.items()}; div = (r.get("Div") or "").strip(); day = football_day(r.get("Date") or ""); hg, ag = num(r.get("FTHG")), num(r.get("FTAG"))
             if div not in LEAGUES or not day or hg is None or ag is None: continue
-            h, a = r["HomeTeam"].strip(), r["AwayTeam"].strip()
+            h, a = r["HomeTeam"].strip(), r["AwayTeam"].strip(); shown = [num(r.get(c)) for c in ("HY", "AY", "HR", "AR")]
+            cards = None if None in shown else (int(shown[0] + shown[1]), int(shown[2] + shown[3]))
             for me, opp, home, f, g, x, y in ((h, a, True, hg, ag, "H", "A"), (a, h, False, ag, hg, "A", "H")):
-                out[div, me].append(dict(day=day, season=path.stem, opp=opp, home=home, f=int(f), a=int(g), xg=num(r.get(x + "xG")), xga=num(r.get(y + "xG")), sot=num(r.get(x + "ST"))))
+                out[div, me].append(dict(day=day, season=path.stem, opp=opp, home=home, f=int(f), a=int(g), xg=num(r.get(x + "xG")), xga=num(r.get(y + "xG")), sot=num(r.get(x + "ST")), cards=cards))
     for v in out.values(): v.sort(key=lambda g: g["day"])
     return out
 
