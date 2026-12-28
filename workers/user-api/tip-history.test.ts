@@ -50,10 +50,11 @@ describe("moje statystyki (28.12.2026, 12:05)", () => {
   const now = new Date("2026-12-28T12:00:00Z"), v = (vote: string, start_at: string, result: string | null) => ({ vote, start_at, result });
   it("kciuk w dół przy przegranym zakładzie jest trafiony; dni w strefie czytelnika", () => {
     const rows = [v("up", "2026-12-10T12:00:00Z", "won"), v("down", "2026-12-11T12:00:00Z", "lost"), v("down", "2026-12-12T12:00:00Z", "won"), v("up", "2026-11-30T23:30:00Z", "won"), v("up", "2026-10-01T12:00:00Z", "lost")];
-    expect(voteStats(rows, "Europe/Warsaw", now)).toEqual({ votes: 5, hits: 3, waiting: 0, unsettled: 0, days: { "2026-12-10": [1, 0], "2026-12-11": [1, 0], "2026-12-12": [0, 1], "2026-12-01": [1, 0], "2026-10-01": [0, 1] } });
+    expect(voteStats(rows, "Europe/Warsaw", now)).toEqual({ votes: 5, hits: 3, waiting: 0, unsettled: 0, days: { "2026-12-10": [1, 0], "2026-12-11": [1, 0], "2026-12-12": [0, 1], "2026-12-01": [1, 0], "2026-10-01": [0, 1] }, sports: {} });
+    expect(voteStats([{ ...rows[0]!, sport: "nba" }, { ...rows[0]!, sport: "tennis" }], "Europe/Warsaw", now)).toMatchObject({ votes: 2, sports: { nba: { "2026-12-10": [1, 0] }, tennis: { "2026-12-10": [1, 0] } } });
     expect(voteStats(rows, "UTC", now).days["2026-11-30"]).toEqual([1, 0]);
   });
   it("zwroty i stare mecze bez wyniku nie wchodzą do sumy", () => {
-    expect(voteStats([v("up", "2026-12-20T12:00:00Z", "void"), v("up", "2026-12-20T12:00:00Z", null), v("up", "2026-12-27T12:00:00Z", null), v("up", "2026-12-29T12:00:00Z", null)], "UTC", now)).toEqual({ votes: 0, hits: 0, waiting: 2, unsettled: 2, days: {} });
+    expect(voteStats([v("up", "2026-12-20T12:00:00Z", "void"), v("up", "2026-12-20T12:00:00Z", null), v("up", "2026-12-27T12:00:00Z", null), v("up", "2026-12-29T12:00:00Z", null)], "UTC", now)).toEqual({ votes: 0, hits: 0, waiting: 2, unsettled: 2, days: {}, sports: {} });
   });
 });

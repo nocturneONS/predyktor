@@ -1096,7 +1096,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
           sql`SELECT DISTINCT to_char(scheduled_at AT TIME ZONE ${tz}::text, 'YYYY-MM') AS key FROM public.published_tip_history WHERE scheduled_at <= now()
               UNION SELECT to_char(now() AT TIME ZONE ${tz}::text, 'YYYY-MM') ORDER BY 1 DESC LIMIT 60`,
           // Moje statystyki (28.12.2026, 12:05): wszystkie kciuki tej osoby, także z Market Edge, Value Bets i Dropping odds. Same liczby, więc także dla konta Free.
-          sql`SELECT vote, start_at, result FROM app_private.vote_results(${user.id}::uuid)`,
+          sql`SELECT sport, vote, start_at, result FROM app_private.vote_results_sport(${user.id}::uuid)`,
           // Wczorajsze typy społeczności (28.12.2026, 17:36): osobne liczby, a listę widzi każde konto, tak jak same typy.
           sql`SELECT id::text, status, result, publication_odds, scheduled_at, sport, tournament_name, player_a, player_b, market, selection_key, selection_label, line_value
               FROM public.community_tip_history
