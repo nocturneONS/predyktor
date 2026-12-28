@@ -256,6 +256,15 @@ describe("sekcje Premium (25.12.2026)", () => {
   });
 });
 
+describe("Dashboard (28.12.2026)", () => {
+  const rows = [{ id: tipId, status: "settled", result: "won", publication_odds: 2.5, player_a: "Tajna A" }, { id: targetId, status: "settled", result: "lost", publication_odds: 1.8, player_a: "Tajna B" }, { id: adminId, status: "withdrawn", result: null, publication_odds: 2, player_a: "Tajna C" }];
+  const ask = async (plan: string | null, path = "/dashboard?tz=Europe/Warsaw") => { profile.role = "user"; mocks.queries.length = 0;
+    try { responder = (text) => text.includes("user_entitlements") ? (plan ? [{ plan, valid_until: new Date(Date.now() + 3600_000).toISOString() }] : []) : text.includes("published_tip_history") ? rows : text.includes("published_tip_reactions") ? [{ id: tipId, up: 4, down: 1, scheduled_at: "2026-12-28T18:00:00Z", result: null }] : text.includes("count(*)::int AS n") ? [{ n: 2 }] : []; return await call("GET", path); } finally { profile.role = "admin"; } };
+  it("Free: same liczby, bez typu dnia i bez nazw", async () => { const r = await ask(null), text = await r.text(), d = JSON.parse(text); expect(r.status).toBe(200); expect(d).toMatchObject({ premium: false, tip: null, yesterday: { won: 1, lost: 1, withdrawn: 1, waiting: 2, hit_rate: 0.5, profit_units: 0.5, roi: 0.25, tips: [] } }); expect(text).not.toMatch(/Tajna|0000000000aa/); expect(mocks.queries.some((q) => q.text.includes("published_tip_reactions"))).toBe(false); });
+  it("Premium: typ dnia i lista wczorajszych typów bez wycofanych", async () => { const d = (await (await ask("premium")).json()) as any; expect(d.tip).toEqual({ id: tipId, score: 3, up: 4, down: 1, result: null }); expect(d.yesterday.tips.map((t: any) => t.result)).toEqual(["won", "lost"]); });
+  it("zła strefa i brak sesji", async () => { expect((await ask(null, "/dashboard?tz=auto")).status).toBe(400); expect((await ask(null, "/dashboard?tz=Zły")).status).toBe(400); expect((await userApi.fetch(new Request("https://api.example/dashboard", { headers: { Origin: origin } }), env())).status).toBe(401); });
+});
+
 describe("powiadomienie o oddanej sowie (23.12.2026)", () => {
   const run = async (show: boolean, vote: string) => {
     const notify = vi.fn(async () => ({ ok: true }));

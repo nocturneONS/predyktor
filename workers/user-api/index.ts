@@ -17,7 +17,7 @@ import { findItem, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
-import { parseHistoryRange, summariseTipHistory, tipStatistics } from "./tip-history";
+import { tipOfTheDay, type TipOfDayRow, parseHistoryRange, summariseTipHistory, tipStatistics } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
 import { runPickEngine } from "./pick-runner";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -567,7 +567,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       } catch (e) { console.error("waitlist_failed", String(e)); return errorResponse(request, env, 503, "service_unavailable", "Service unavailable"); }
     }
     const isAdminRoute = url.pathname.startsWith("/admin/");
-    if (!["/me", "/settings", "/tips", "/dropping-odds", "/value", "/odds-votes", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/list", "/news/tips", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/stats/sport", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
+    if (!["/me", "/settings", "/dashboard", "/tips", "/dropping-odds", "/value", "/odds-votes", "/market-moves", "/alerts/telegram", "/alerts/telegram/link", "/alerts/telegram/test", "/strategy-picks", "/history", "/history/stats", "/news", "/news/post", "/news/feed", "/news/list", "/news/tips", "/news/read", "/news/slugs", "/stats/view", "/stats/time", "/stats/sport", "/community/ranking", "/tip-statistics", "/standings", "/nickname-available", "/referrals", "/referrals/claim"].includes(url.pathname) && !NEWS_COVER_PATH.test(url.pathname) && url.pathname !== "/me/avatar" && !(billingMode(env) !== "off" && isBillingRoute(url.pathname)) && !AVATAR_PATH.test(url.pathname) && !new RegExp("^/tips/[0-9a-f-]{36}/(reaction|vote)$", "i").test(url.pathname) && !isAdminRoute) {
       return errorResponse(request, env, 404, "not_found", "Not found");
     }
     try {
@@ -1016,6 +1016,39 @@ async function handle(request: Request, env: Env): Promise<Response> {
           FROM public.published_tips p LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.tennis_players pa ON pa.id=e.player_a_id LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
           WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND COALESCE(e.scheduled_at,sm.start_at) > now() ORDER BY COALESCE(e.scheduled_at,sm.start_at), p.id LIMIT 200` as TipRow[];
         const p = found.post, response = json(request, env, { tips: matchTips({ title: p.title, lead: p.lead ?? "", body: p.body_md ?? "", tags: p.tags ?? [], category: p.category ?? null, event_id: p.event_id ?? null }, rows) });
+        response.headers.set("cache-control", "private, no-store");
+        return response;
+      }
+
+      // Dashboard (właściciel, 28.12.2026, 09:32): typ dnia i wczorajsze typy w strefie czasowej czytelnika. Konto Free dostaje tylko zbiorcze liczby, bez nazw i bez typu dnia.
+      if (url.pathname === "/dashboard" && request.method === "GET") {
+        const tz = url.searchParams.get("tz") ?? "Europe/Warsaw"; if (tz === "auto" || !validTimeZone(tz)) return errorResponse(request, env, 400, "invalid_time_zone", "Invalid time zone");
+        const { isPremium } = await entitlementOf(sql, user.id, profile.role);
+        const [today, yesterday, waiting] = await Promise.all([
+          isPremium ? sql`
+            SELECT p.id::text, COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at, count(r.*) FILTER (WHERE r.reaction='up')::int AS up, count(r.*) FILTER (WHERE r.reaction='down')::int AS down,
+                   (SELECT s.result FROM public.published_tip_settlements s WHERE s.tip_id=p.id ORDER BY s.revision DESC LIMIT 1) AS result
+            FROM public.published_tips p
+            LEFT JOIN public.tennis_events e ON e.id=p.event_id
+            LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
+            LEFT JOIN app_private.published_tip_reactions r ON r.tip_id=p.id
+            WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
+              AND (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date
+              AND NOT (p.status='published' AND p.publication_snapshot->>'source'='drop_rules'
+                AND EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL))
+            GROUP BY p.id, e.scheduled_at, sm.start_at` : [],
+          sql`SELECT id::text, status, result, publication_odds, scheduled_at, sport, tournament_name, player_a, player_b, market, selection_key, selection_label, line_value
+              FROM public.published_tip_history
+              WHERE (scheduled_at AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date - 1 ORDER BY scheduled_at, id`,
+          sql`SELECT count(*)::int AS n FROM public.published_tips p
+              LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
+              WHERE p.status='published' AND p.tip_type <> 'strategic_value'
+                AND (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date - 1`,
+        ]) as [TipOfDayRow[], Record<string, any>[], { n: number }[]];
+        const pick = tipOfTheDay(today), { counts, hit_rate, profit_units, yield: roi } = summariseTipHistory(yesterday as any[]);
+        const response = json(request, env, { premium: isPremium, tip: pick && { id: pick.id, score: pick.up - pick.down, up: pick.up, down: pick.down, result: pick.result },
+          yesterday: { ...counts, waiting: Number(waiting[0]?.n ?? 0), hit_rate, profit_units, roi,
+            tips: isPremium ? yesterday.filter((t) => t.status !== "withdrawn") : [] } });
         response.headers.set("cache-control", "private, no-store");
         return response;
       }

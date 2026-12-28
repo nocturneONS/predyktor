@@ -78,3 +78,9 @@ export function tipStatistics(rows: StatsRow[], now = new Date()) {
     odds: group((r) => { const o = Number(r.publication_odds); return o > 1 ? ODDS_BANDS.find(([max]) => o <= max)![1] : null; }).sort((a, b) => ODDS_BANDS.findIndex((x) => x[1] === a.key) - ODDS_BANDS.findIndex((x) => x[1] === b.key)),
     months: group((r) => warsaw.format(new Date(r.at)).slice(0, 7)).sort((a, b) => a.key < b.key ? 1 : -1) };
 }
+
+export interface TipOfDayRow { id: string; scheduled_at: string | Date; up: number; down: number; result: string | null }
+/** Typ dnia (właściciel, 28.12.2026): najwięcej kciuków w górę po odjęciu kciuków w dół. Remis: więcej głosów w górę, potem wcześniejszy mecz. */
+export function tipOfTheDay(rows: TipOfDayRow[]): TipOfDayRow | null {
+  return [...rows].sort((a, b) => (b.up - b.down) - (a.up - a.down) || b.up - a.up || +new Date(a.scheduled_at) - +new Date(b.scheduled_at) || (a.id < b.id ? -1 : 1))[0] ?? null;
+}

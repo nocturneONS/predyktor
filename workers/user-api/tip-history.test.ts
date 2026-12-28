@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseHistoryRange, summariseTipHistory, marketKind, tipStatistics } from "./tip-history";
+import { tipOfTheDay, parseHistoryRange, summariseTipHistory, marketKind, tipStatistics } from "./tip-history";
 
 describe("tip history summary", () => {
   it("counts losses and voids and computes flat-stake profit on publication odds", () => {
@@ -38,4 +38,10 @@ describe("tipStatistics (25.12.2026)", () => {
     expect(tipStatistics([]).total).toMatchObject({ won: 0, hit_rate: null, yield: null, average_odds: null });
     expect(["TENNIS_MATCH_TOTAL_GAMES", "TENNIS_MATCH_SET_SCORE", "FOOTBALL_BTTS", "NHL_REGULATION", "FOOTBALL_GOALS", "match_winner", null].map(marketKind)).toEqual(["total", "score", "btts", "winner", "total", "winner", "other"]);
   });
+});
+
+describe("typ dnia (28.12.2026)", () => {
+  const t = (id: string, up: number, down: number, at = "2026-12-28T18:00:00Z") => ({ id, up, down, scheduled_at: at, result: null });
+  it("każdy kciuk w dół znosi jeden w górę", () => { expect(tipOfTheDay([t("a", 9, 6), t("b", 5, 1), t("c", 0, 0)])!.id).toBe("b"); expect(tipOfTheDay([t("a", 0, 2), t("b", 0, 1)])!.id).toBe("b"); });
+  it("przy remisie więcej głosów w górę, potem wcześniejszy mecz; bez typów pusto", () => { expect(tipOfTheDay([t("a", 3, 1), t("b", 5, 3)])!.id).toBe("b"); expect(tipOfTheDay([t("a", 1, 0), t("b", 1, 0, "2026-12-28T12:00:00Z")])!.id).toBe("b"); expect(tipOfTheDay([])).toBeNull(); });
 });
