@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { dropKey, edgeKey, findItem, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
+import { dropKey, edgeKey, findItem, readMyOdds, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
 
 const start = "2027-01-02T20:00:00.000Z";
 const diff = { sport: "nba", event_id: "1", market: "winner", selection: "home", home: "A", away: "B", event_start: start, odds: 1.9, provider: "sts", diff_pp: 7.1, quotes: [] };
@@ -25,5 +25,11 @@ describe("kciuki przy kursach", () => {
     const found = findItem("late|" + late.id, { late: [late] })!;
     expect(await saveOddsVote(sql as any, "u", found, "up")).toEqual({ item: found.item, my_vote: "up", votes_up: 4, votes_down: 1 });
     await saveOddsVote(sql as any, "u", found, null); expect(sql.mock.calls.some(([s]) => s.join("").startsWith("DELETE") && s.join("").includes("event_start > now()"))).toBe(true);
+  });
+  it("moje głosy z danymi z chwili głosu; bez Premium bez Market Edge; cofnięcie bez pozycji na liście", async () => {
+    const sql = vi.fn(async (_s: TemplateStringsArray, ..._v: unknown[]) => [{ item: "late|1", event_start: start, snapshot: { label: "A wygra", odds: 1.9 } }] as any[]);
+    expect(await readMyOdds(sql as any, "u", false)).toEqual([{ id: "late|1", start, label: "A wygra", odds: 1.9 }]);
+    expect(sql.mock.calls[0].slice(1)).toEqual(["u", false]); expect(sql.mock.calls[0][0].join("")).toContain("section <> 'edge'");
+    await saveOddsVote(sql as any, "u", { item: "late|1" }, null); expect(sql.mock.calls[1][0].join("")).toContain("DELETE");
   });
 });
