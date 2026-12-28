@@ -13,7 +13,7 @@ import { resolveTipEntitlements, type TipEntitlements } from "./tip-entitlements
 import { recordSport, recordTime, recordView, reportFilters, reportRange, siteReport } from "./site-stats";
 import { accountStats, activityStats } from "./account-stats";
 import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
-import { findItem, readMyOdds, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
+import { findCommunityItem, findItem, readMyOdds, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
@@ -37,6 +37,7 @@ import { addedPredictions, addedStats } from "./tip-stats";
 import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
 import { runLate } from "./late-runner";
+import { COMMUNITY, communityStats, handleCommunity, isCommunityRoute, promoteCommunity, withoutDetails } from "./community";
 import { readLate } from "../shared/late-odds";
 import { localizeNews, localizePost, localizeTips, postTranslation, refreshTranslations, touchesTranslations, type TranslateBinding } from "./translations";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
@@ -89,6 +90,7 @@ interface AlertsBinding {
   unlink(authUserId: string): Promise<{ ok: boolean }>;
   sendTest(authUserId: string): Promise<{ ok: boolean; error?: string }>;
   forgetUser?(authUserId: string): Promise<{ ok: boolean }>;
+  sendTips?(): Promise<Record<string, unknown>>;
   valueTrackRows?(sinceMs: number, limit: number): Promise<{ ok: boolean; rows: TrackRow[] }>;
 }
 
@@ -230,10 +232,10 @@ function validTimeZone(value: unknown): boolean {
   if (typeof value !== "string" || value.length > 60 || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$/.test(value)) return false;
   try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
 }
-// 25.12.2026, 21:10 (decyzja właściciela): Market Edge i Typy (także typy ze strategii i /history) tylko dla Premium i admina.
+// 28.12.2026, 17:11 (decyzja właściciela): w Premium zostają typy redakcji (/tips oddaje je tylko Premium, tak samo /history) i szczegóły typów; Market Edge i typy społeczności ma każde konto.
 // Dropping odds od 27.12.2026, 13:51 dla każdego konta. Konto Free: newsy, strategie, Value Bets, Dropping odds, rankingi i tabele, Społeczność, czat. Gość: newsy, strategie i Premium.
 // Odmawia serwer, więc podmiana kodu strony niczego nie odsłania. Market Edge to pole differences w /value.
-const PREMIUM_ROUTE = /^\/(?:market-moves|strategy-picks|news\/tips|tips(?:\/.*)?)$/i;
+const PREMIUM_ROUTE = /^\/(?:market-moves|strategy-picks|news\/tips|tips\/.+)$/i;
 // 25.12.2026, 22:12 (decyzja właściciela): Moderator i Redaktor mają Premium z samej roli, bez nadawania planu.
 async function staffRoles(sql: any, userId: string): Promise<{ mod: boolean; editor: boolean }> {
   const rows = await sql`SELECT 'mod' AS staff_role FROM app_private.chat_moderators WHERE auth_user_id = ${userId}::uuid UNION ALL SELECT 'editor' FROM app_private.editors WHERE auth_user_id = ${userId}::uuid` as { staff_role: string }[];
@@ -324,6 +326,20 @@ async function notifySite(env: Env, event: Record<string, unknown>) {
 
 // RPC dla orkiestratora kursów: silnik Market-First po każdej opublikowanej partii kursów.
 // Działa na roli panelu admina (tabele silnika są tylko dla niej). Niczego nie publikuje.
+/** Nowe typy społeczności; strona i bot dostają sygnał tylko wtedy, gdy coś doszło. */
+async function addCommunity(env: Env, item: string | null = null) {
+  if (!env.NEON_ADMIN_DATABASE_URL) return { ready: 0, added: [], skipped: [] };
+  const r = await promoteCommunity(neon(env.NEON_ADMIN_DATABASE_URL) as any, env.PUBLIC_SNAPSHOTS, item);
+  if (r.ready) console.log(JSON.stringify({ event: "community_tips", ...r }));
+  if (r.added.length) await newTips(env);
+  return r;
+}
+/** Nowy typ: sygnał dla otwartych stron i wiadomość z bota. Błąd bota nie psuje publikacji. */
+async function newTips(env: Env) {
+  await notifySite(env, { type: "tips" });
+  try { await env.ALERTS?.sendTips?.(); } catch (error) { console.error(JSON.stringify({ event: "telegram_tips_failed", message: String(error).slice(0, 160) })); }
+}
+
 export class PickEngineRpc extends WorkerEntrypoint<Env> {
   async run(source: "batch" | "manual" = "batch") {
     if (!this.env.NEON_ADMIN_DATABASE_URL || !this.env.PUBLIC_SNAPSHOTS) return { ok: false, error: "not_configured" };
@@ -344,6 +360,8 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     // Reguły spadków: propozycje do poczekalni w panelu (nic się samo nie publikuje).
     try { console.log(JSON.stringify({ event: "drop_rules", ...await runDropRules(sql) })); }
     catch (e) { console.error(JSON.stringify({ event: "drop_rules_failed", message: e instanceof Error ? e.message : String(e) })); }
+    // Typy społeczności: pozycje z progiem kciuków, których nie dało się dodać w chwili głosu.
+    try { await addCommunity(this.env); } catch (e) { console.error(JSON.stringify({ event: "community_tips_failed", message: e instanceof Error ? e.message : String(e) })); }
     // Bieżące kursy typów.
     try { console.log(JSON.stringify({ event: "live_tip_odds", tips: await refreshLiveTipOdds(sql, this.env.PUBLIC_SNAPSHOTS) })); }
     catch (e) { console.error(JSON.stringify({ event: "live_tip_odds_failed", message: e instanceof Error ? e.message : String(e) })); }
@@ -384,6 +402,20 @@ export class AccessRpc extends WorkerEntrypoint<Env> {
       return { ok: true, ids: rows.filter((r) => resolveTipEntitlements({ role: r.role, plan: r.plan ?? null, staff: Boolean(r.staff),
         validUntil: r.valid_until ? new Date(r.valid_until as string).toISOString() : null }).isPremium).map((r) => String(r.id)) };
     } catch (error) { console.error("PREDYKTOR premium users failed", error); return { ok: false, ids: [] }; }
+  }
+  /** Nowe typy dla bota: opublikowane w ostatnich 12 godzinach, przed startem meczu. Kto dostaje typy redakcji, decyduje bot po sprawdzeniu Premium. */
+  async newTips(): Promise<{ ok: boolean; tips: Array<Record<string, unknown>> }> {
+    try {
+      const sql = neon(this.env.NEON_DATABASE_URL!);
+      return { ok: true, tips: await sql`
+        SELECT p.id::text, (p.publication_snapshot->>'source' IS NOT DISTINCT FROM 'community') AS community, p.publication_snapshot->>'selection_label' AS label, p.selection_key, p.market_key, p.line_value::float8 AS line,
+          (p.publication_snapshot->>'odds')::float8 AS odds, p.publication_snapshot->>'odds_source' AS provider, COALESCE(e.tournament_name,sm.league) AS tournament_name,
+          COALESCE(e.scheduled_at,sm.start_at) AS event_start, COALESCE(pa.display_name,sm.home) AS home_player, COALESCE(pb.display_name,sm.away) AS away_player
+        FROM public.published_tips p LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.tennis_players pa ON pa.id=e.player_a_id LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
+        WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND p.published_at > now() - interval '12 hours' AND COALESCE(e.scheduled_at,sm.start_at) > now()
+          AND NOT EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL)
+        ORDER BY p.published_at DESC LIMIT 60` as Array<Record<string, unknown>> };
+    } catch (error) { console.error("PREDYKTOR new tips failed", error); return { ok: false, tips: [] }; }
   }
 }
 
@@ -527,14 +559,14 @@ async function translateNew(env: Env): Promise<void> {
 
 export default {
   async fetch(request: Request, env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
-    const response = await handle(request, env);
+    const response = await handle(request, env, ctx);
     if (response.ok && ctx && touchesTranslations(request.method, new URL(request.url).pathname)) ctx.waitUntil(translateNew(env));
     if (response.ok && ctx && /^\/(?:admin\/)?waitlist$/.test(new URL(request.url).pathname)) ctx.waitUntil(flushWaitlist(env).catch((e) => console.error("waitlist_flush_failed", String(e))));
     return response;
   },
 };
 
-async function handle(request: Request, env: Env): Promise<Response> {
+async function handle(request: Request, env: Env, context?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
     const origins = allowedOrigins(env);
@@ -845,7 +877,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
           readJson: () => readJson(request),
           userId: user.id,
         });
-        if (handled) { if (handled.status === 201) await notifySite(env, { type: "tips" }); return handled; }
+        if (handled) { if (handled.status === 201) await newTips(env); return handled; }
+      }
+
+      // Typy społeczności: próg kciuków i skuteczność.
+      if (isAdminRoute && isCommunityRoute(url.pathname)) {
+        return await handleCommunity(request, sql as any, { json: (body, status = 200) => json(request, env, body, status), error: (status, code, message) => errorResponse(request, env, status, code, message),
+          readJson: () => readJson(request), userId: user.id, promote: () => addCommunity(env) });
       }
 
       // Reguły spadków: poczekalnia w panelu (zatwierdź albo odrzuć).
@@ -859,7 +897,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         });
         // „Policz teraz” odświeża też Value Bets z tych samych kursów.
         if (handled && url.pathname === "/admin/rules/run" && env.PUBLIC_SNAPSHOTS) try { await runLate(sql as any, env.PUBLIC_SNAPSHOTS as any); } catch (e) { console.error(JSON.stringify({ event: "late_odds_failed", message: e instanceof Error ? e.message : String(e) })); }
-        if (handled) { if (handled.status === 201) await notifySite(env, { type: "tips" }); return handled; }
+        if (handled) { if (handled.status === 201) await newTips(env); return handled; }
       }
 
       // Silnik typów Market-First i ręczne dodawanie typów (panel admina).
@@ -871,7 +909,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           bucket: env.PUBLIC_SNAPSHOTS,
           userId: user.id,
         });
-        if (handled) { if (handled.status === 201) await notifySite(env, { type: "tips" }); return handled; }
+        if (handled) { if (handled.status === 201) await newTips(env); return handled; }
       }
 
       if (url.pathname === "/dropping-odds" && request.method === "GET") {
@@ -893,16 +931,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return response;
       }
 
-      // Alerty Telegram (@owltipsbot): tylko Premium (właściciel, 26.12.2026). Plan i rola idą do bota z serwera.
-      // Odłączyć Telegram można zawsze, także po wygaśnięciu Premium.
+      // Alerty Telegram (@owltipsbot) ma każde konto (właściciel, 28.12.2026). Spadki kursów i typy redakcji wysyła bot tylko do Premium; plan sprawdza przy każdej wysyłce.
       if (url.pathname.startsWith("/alerts/telegram")) {
         if (!env.ALERTS) return errorResponse(request, env, 503, "alerts_not_configured", "Telegram alerts are unavailable");
         const isOwner = profile.role === "admin";
         const { plan, isPremium } = await entitlementOf(sql, user.id, profile.role);
-        const unlinking = url.pathname === "/alerts/telegram" && request.method === "DELETE";
-        if (!isPremium && !unlinking) return errorResponse(request, env, 403, "alerts_vip_only", "Telegram alerts are available in the Premium plan");
         let body: unknown;
-        if (url.pathname === "/alerts/telegram" && request.method === "GET") body = await env.ALERTS.getStatus(user.id);
+        if (url.pathname === "/alerts/telegram" && request.method === "GET") body = { ...await env.ALERTS.getStatus(user.id), premium: isPremium };
         else if (url.pathname === "/alerts/telegram/link" && request.method === "POST") {
           const result = await env.ALERTS.createLinkCode(user.id, plan, isOwner);
           if (!result.ok) return errorResponse(request, env, 503, result.error ?? "alerts_link_failed", "Telegram bot is not ready");
@@ -948,16 +983,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
         }
         const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
-        const differences = entitlement.isPremium ? await readDifferences(env.PUBLIC_SNAPSHOTS) : null;
+        const differences = await readDifferences(env.PUBLIC_SNAPSHOTS);
         const limit = entitlement.dailyLimits.value, late = await readLate(env.PUBLIC_SNAPSHOTS);
         const bets = await withTournaments(sql, limitMarketValue(late.items as Record<string, any>[], limit));
         // Domyślny filtr strony to „tylko spóźniony bukmacher”, dlatego te sygnały idą pierwsze.
         const events = await withTournaments(sql, limitMarketValue(snapshot.events as unknown as Record<string, any>[], limit));
-        // Market Edge jest w Premium: konto Free nie dostaje ani pozycji, ani ich liczby.
-        const items = differences ? await withTournaments(sql, limitMarketValue(differences.items as Record<string, any>[], limit)) : [];
+        // Market Edge od 28.12.2026 (17:11) dla każdego konta.
+        const items = await withTournaments(sql, limitMarketValue(differences.items as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
           market: { total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
-          ...(differences ? { differences: { ...differences, total_count: differences.items.length, items } } : {}),
+          differences: { ...differences, total_count: differences.items.length, items },
           // Value Bets (24.12.2026): spóźnieni bukmacherzy; differences to sekcja Market Edge.
           late: { generated_at: late.generated_at, total_count: late.items.length, items: bets } });
         response.headers.set("cache-control", "private, no-store");
@@ -967,14 +1002,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
       // Kciuki przy kursach (27.12.2026): GET lista, PUT { item, vote: "up"|"down"|null }.
       if (url.pathname === "/odds-votes" && (request.method === "GET" || request.method === "PUT")) {
-        const { isPremium } = await entitlementOf(sql, user.id, profile.role);
         if (request.method === "GET") {
-          const response = json(request, env, await Promise.all([readOddsVotes(sql as any, user.id, isPremium), readMyOdds(sql as any, user.id, isPremium)]).then(([votes, mine]) => ({ votes, mine })));
+          const response = json(request, env, await Promise.all([readOddsVotes(sql as any, user.id), readMyOdds(sql as any, user.id)]).then(([votes, mine]) => ({ votes, mine })));
           response.headers.set("cache-control", "private, no-store"); return response;
         }
         const input = await readJson(request) as Record<string, unknown> | null, section = sectionOf(input?.item), vote = input?.vote;
         if (!section || !(vote === null || vote === "up" || vote === "down")) return errorResponse(request, env, 400, "invalid_vote", "Vote must be up, down or null");
-        if (section === "edge" && !isPremium) return errorResponse(request, env, 403, "premium_required", "Market Edge is available in the Premium plan");
         // Cofnięcie głosu działa też wtedy, gdy pozycja zeszła już z listy („Twoje typy”, 28.12.2026).
         if (vote === null) return json(request, env, await saveOddsVote(sql as any, user.id, { item: input!.item as string }, null));
         const bucket = env.PUBLIC_SNAPSHOTS; if (!bucket) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Odds are unavailable");
@@ -982,10 +1015,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (section === "edge") lists.differences = (await readDifferences(bucket)).items as Record<string, any>[];
         else if (section === "late") lists.late = (await readLate(bucket)).items as Record<string, any>[];
         else { const tennis = await readDroppingOddsFromSnapshots(bucket); lists.drops = [...(tennis.ok ? tennis.events.map((e) => ({ ...e, sport: "tennis" })) : []), ...await readFootballDrops(bucket).catch(() => []), ...await readUsDrops(bucket).catch(() => [])] as Record<string, any>[]; }
-        const found = findItem(input!.item as string, lists);
+        const found = findItem(input!.item as string, lists) ?? await findCommunityItem(sql as any, input!.item as string);
         if (!found) return errorResponse(request, env, 404, "item_not_found", "This bet is no longer listed");
         if (!(Date.parse(found.event_start) > Date.now())) return errorResponse(request, env, 409, "voting_closed", "Voting closes when the match starts");
-        return json(request, env, await saveOddsVote(sql as any, user.id, found, vote as "up" | "down"));
+        const saved = await saveOddsVote(sql as any, user.id, found, vote as "up" | "down");
+        // Próg sprawdza baza; tu tylko dajemy znać, że doszedł kciuk w górę. Głosujący nie czeka na dodanie typu.
+        if (vote === "up") context?.waitUntil(addCommunity(env, found.item).catch((e) => console.error(JSON.stringify({ event: "community_tips_failed", message: e instanceof Error ? e.message : String(e) }))));
+        return json(request, env, saved);
       }
 
       // OT-01: Zeus strategy picks come from the private bucket, never from a
@@ -1017,7 +1053,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const rows = await sql`SELECT p.id::text, p.event_id::text, COALESCE(sm.sport,'tennis') AS sport, COALESCE(pa.display_name,sm.home,'') AS home, COALESCE(pb.display_name,sm.away,'') AS away,
             p.market_key, p.selection_key, p.publication_snapshot->>'selection_label' AS label
           FROM public.published_tips p LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.tennis_players pa ON pa.id=e.player_a_id LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
-          WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND COALESCE(e.scheduled_at,sm.start_at) > now() ORDER BY COALESCE(e.scheduled_at,sm.start_at), p.id LIMIT 200` as TipRow[];
+          WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND p.publication_snapshot->>'source' IS DISTINCT FROM 'community' AND COALESCE(e.scheduled_at,sm.start_at) > now() ORDER BY COALESCE(e.scheduled_at,sm.start_at), p.id LIMIT 200` as TipRow[];
         const p = found.post, response = json(request, env, { tips: matchTips({ title: p.title, lead: p.lead ?? "", body: p.body_md ?? "", tags: p.tags ?? [], category: p.category ?? null, event_id: p.event_id ?? null }, rows) });
         response.headers.set("cache-control", "private, no-store");
         return response;
@@ -1044,7 +1080,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
             LEFT JOIN public.tennis_events e ON e.id=p.event_id
             LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
             LEFT JOIN app_private.published_tip_reactions r ON r.tip_id=p.id
-            WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
+            WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value' AND p.publication_snapshot->>'source' IS DISTINCT FROM 'community'
               AND (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date BETWEEN (now() AT TIME ZONE ${tz}::text)::date AND (now() AT TIME ZONE ${tz}::text)::date + 14
               AND NOT (p.status='published' AND p.publication_snapshot->>'source'='drop_rules'
                 AND EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL))
@@ -1054,7 +1090,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
               WHERE (scheduled_at AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date - 1 ORDER BY scheduled_at, id`,
           sql`SELECT count(*)::int AS n FROM public.published_tips p
               LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
-              WHERE p.status='published' AND p.tip_type <> 'strategic_value'
+              WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND p.publication_snapshot->>'source' IS DISTINCT FROM 'community'
                 AND (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date - 1`,
           monthTips,
           sql`SELECT DISTINCT to_char(scheduled_at AT TIME ZONE ${tz}::text, 'YYYY-MM') AS key FROM public.published_tip_history WHERE scheduled_at <= now()
@@ -1084,10 +1120,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
           WITH top_voters AS (
             SELECT auth_user_id FROM app_private.tip_vote_ranking(30, ${USERS_CHOICE_TOP})
           ), visible AS (
-            SELECT p.* FROM public.published_tips p
+            SELECT p.*, p.publication_snapshot->>'vote_item' AS vote_item FROM public.published_tips p
             WHERE p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
               AND (${requestedType ?? null}::text IS NULL OR p.tip_type=${requestedType ?? null})
-              AND (${entitlement.isPremium} OR p.access_tier='free')
+              -- Typy redakcji są w Premium, typy społeczności widzi każde konto (właściciel, 28.12.2026, 17:11).
+              AND (${entitlement.isPremium} OR p.publication_snapshot->>'source'='community')
               -- Typ z reguły jest na liście, dopóki spełnia warunki; po meczu i tak trafia rozliczony do Historii.
               AND NOT (p.status='published' AND p.publication_snapshot->>'source'='drop_rules'
                 AND EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL))
@@ -1100,10 +1137,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
                  COALESCE(e.tournament_name,sm.league) AS tournament_name,e.competition_label,e.surface,
                  sm.home_key,sm.away_key,COALESCE(pa.display_name,sm.home) AS player_a,pa.country_code AS player_a_country,
                  COALESCE(pb.display_name,sm.away) AS player_b,pb.country_code AS player_b_country,
-                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='up') AS votes_up,
-                 (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='down') AS votes_down,
-                 (SELECT r.reaction FROM app_private.published_tip_reactions r
-                   WHERE r.tip_id=p.id AND r.auth_user_id=${user.id}::uuid) AS my_vote,
+                 -- Typ społeczności ma głosy swojej pozycji z Market Edge, Value Bets albo Dropping odds.
+                 CASE WHEN p.vote_item IS NULL THEN (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='up')
+                   ELSE (SELECT count(*)::int FROM app_private.odds_votes o WHERE o.item=p.vote_item AND o.vote='up') END AS votes_up,
+                 CASE WHEN p.vote_item IS NULL THEN (SELECT count(*)::int FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND r.reaction='down')
+                   ELSE (SELECT count(*)::int FROM app_private.odds_votes o WHERE o.item=p.vote_item AND o.vote='down') END AS votes_down,
+                 CASE WHEN p.vote_item IS NULL THEN (SELECT r.reaction FROM app_private.published_tip_reactions r
+                   WHERE r.tip_id=p.id AND r.auth_user_id=${user.id}::uuid)
+                   ELSE (SELECT o.vote FROM app_private.odds_votes o WHERE o.item=p.vote_item AND o.auth_user_id=${user.id}::uuid) END AS my_vote,
                  (SELECT count(*)::int FROM app_private.published_tip_reactions r
                    JOIN top_voters t ON t.auth_user_id=r.auth_user_id
                    WHERE r.tip_id=p.id AND r.reaction='up') AS top_voters_up,
@@ -1143,15 +1184,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
           // OT-14: the author's analysis belongs to the tip and is shown with it;
           // AI analysis stays hidden until validated.
           const { analysis_text: analysisText, home_key: _home, away_key: _away, ...rest } = row;
-          return { ...rest, publication_snapshot: snapshot, analysis: analysisText ?? null,
+          return { ...rest, community: snapshot.source === COMMUNITY, publication_snapshot: snapshot, analysis: analysisText ?? null,
             statistics_available: entitlement.canViewStatistics,
             market_odds: row.match_id ? live[row.id] ?? frozenOdds(snapshot, row.market_key, row.line_value)
               : buildTipOdds(catalogue.get(String(row.event_id)), row.market_key, row.selection_key, row.line_value)
                 ?? (Array.isArray(snapshot.books) && snapshot.books.length ? frozenOdds(snapshot, row.market_key, row.line_value) : null),
             ...tipVoteFields(row) };
         });
-        const listed = await localizeTips(env.AI_WRITER, url, tips);
-        return json(request, env, { tips: listed, entitlements: {
+        const shown = entitlement.isPremium ? tips : tips.map(withoutDetails);
+        const [listed, community] = await Promise.all([localizeTips(env.AI_WRITER, url, shown as any), communityStats(sql as any)]);
+        return json(request, env, { tips: listed, community, entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
           daily_limits: entitlement.dailyLimits,
         }});
@@ -1163,7 +1205,6 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const legacyReaction = tipVote?.[2].toLowerCase() === "reaction";
       if (tipVote && (legacyReaction ? ["POST","DELETE"] : ["PUT","DELETE"]).includes(request.method)) {
         const tipId = tipVote[1];
-        const entitlement = await entitlementOf(sql, user.id, profile.role);
         let vote: Vote | null = null;
         if (request.method !== "DELETE") {
           vote = legacyReaction ? "up" : parseVote(await readJson(request));
@@ -1172,7 +1213,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const eligible = await sql`
           SELECT p.id FROM public.published_tips p
           WHERE p.id=${tipId}::uuid AND p.status IN ('published','settled') AND p.tip_type <> 'strategic_value'
-            AND (${entitlement.isPremium} OR p.access_tier='free')
+            AND p.publication_snapshot->>'source' IS DISTINCT FROM 'community'
           LIMIT 1
         `;
         if (!eligible.length) return errorResponse(request, env, 404, "tip_not_found", "Tip is not available");
@@ -1424,7 +1465,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           throw error;
         }
         if (!rows.length) return errorResponse(request, env, 409, "tip_not_publishable", "Tip does not exist or is not a draft");
-        await notifySite(env, { type: "tips" });
+        await newTips(env);
         return json(request, env, { tip: rows[0] });
       }
 

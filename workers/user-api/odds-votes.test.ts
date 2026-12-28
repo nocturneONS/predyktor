@@ -21,15 +21,15 @@ describe("kciuki przy kursach", () => {
   });
   it("lista głosów i zapis", async () => {
     const sql = vi.fn(async (s: TemplateStringsArray) => (s.join("").includes("GROUP BY") ? [{ item: "late|1", up: 3, down: 1, my: "up" }] : [{ up: 4, down: 1 }]));
-    expect(await readOddsVotes(sql as any, "u", false)).toEqual({ "late|1": [3, 1, "up"] });
+    expect(await readOddsVotes(sql as any, "u")).toEqual({ "late|1": [3, 1, "up"] });
     const found = findItem("late|" + late.id, { late: [late] })!;
     expect(await saveOddsVote(sql as any, "u", found, "up")).toEqual({ item: found.item, my_vote: "up", votes_up: 4, votes_down: 1 });
     await saveOddsVote(sql as any, "u", found, null); expect(sql.mock.calls.some(([s]) => s.join("").startsWith("DELETE") && s.join("").includes("event_start > now()"))).toBe(true);
   });
-  it("moje głosy z danymi z chwili głosu; bez Premium bez Market Edge; cofnięcie bez pozycji na liście", async () => {
+  it("moje głosy z danymi z chwili głosu; każde konto widzi też Market Edge; cofnięcie bez pozycji na liście", async () => {
     const sql = vi.fn(async (_s: TemplateStringsArray, ..._v: unknown[]) => [{ item: "late|1", event_start: start, snapshot: { label: "A wygra", odds: 1.9 } }] as any[]);
-    expect(await readMyOdds(sql as any, "u", false)).toEqual([{ id: "late|1", start, label: "A wygra", odds: 1.9 }]);
-    expect(sql.mock.calls[0].slice(1)).toEqual(["u", false]); expect(sql.mock.calls[0][0].join("")).toContain("section <> 'edge'");
+    expect(await readMyOdds(sql as any, "u")).toEqual([{ id: "late|1", start, label: "A wygra", odds: 1.9 }]);
+    expect(sql.mock.calls[0].slice(1)).toEqual(["u"]); expect(sql.mock.calls[0][0].join("")).not.toContain("section <>");
     await saveOddsVote(sql as any, "u", { item: "late|1" }, null); expect(sql.mock.calls[1][0].join("")).toContain("DELETE");
   });
 });

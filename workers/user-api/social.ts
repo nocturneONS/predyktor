@@ -152,7 +152,7 @@ async function collect(sql: Sql, d: SocialDeps, now: number): Promise<{ items: B
     LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id
     LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
     LEFT JOIN LATERAL (SELECT x.result, x.revision, x.official_result, x.settled_at FROM public.published_tip_settlements x WHERE x.tip_id=p.id ORDER BY x.revision DESC LIMIT 1) s ON true
-    WHERE p.tip_type <> 'strategic_value' AND ((p.status='published' AND COALESCE(e.scheduled_at,sm.start_at) > now())
+    WHERE p.tip_type <> 'strategic_value' AND p.publication_snapshot->>'source' IS DISTINCT FROM 'community' AND ((p.status='published' AND COALESCE(e.scheduled_at,sm.start_at) > now())
        OR (p.status='settled' AND s.settled_at > now() - make_interval(hours => ${RESULT_HOURS})))
     ORDER BY COALESCE(s.settled_at, p.published_at) DESC LIMIT 60`;
   const own = rows.map((r) => r.status === "settled" ? buildResult(r) : buildTip(r, now)).filter((x): x is Built => !!x);
