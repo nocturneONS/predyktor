@@ -1071,7 +1071,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
               .filter((x) => x.won + x.lost + x.void).sort((a, b) => b.won + b.lost + b.void - a.won - a.lost - a.void) }; };
         if (wanted !== null) { const response = json(request, env, { month: { key: wanted, ...monthOf(await monthTips as any) } }); response.headers.set("cache-control", "private, no-store"); return response; }
         const { isPremium } = await entitlementOf(sql, user.id, profile.role);
-        const [today, yesterday, waiting, thisMonth, months, mine] = await Promise.all([
+        const [today, yesterday, waiting, thisMonth, months, mine, crowd] = await Promise.all([
           isPremium ? sql`
             SELECT p.id::text, COALESCE(e.scheduled_at,sm.start_at) AS scheduled_at, (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date AS today,
                    count(r.*) FILTER (WHERE r.reaction='up')::int AS up, count(r.*) FILTER (WHERE r.reaction='down')::int AS down,
@@ -1088,23 +1088,29 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
           sql`SELECT id::text, status, result, publication_odds, scheduled_at, sport, tournament_name, player_a, player_b, market, selection_key, selection_label, line_value
               FROM public.published_tip_history
               WHERE (scheduled_at AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date - 1 ORDER BY scheduled_at, id`,
-          sql`SELECT count(*)::int AS n FROM public.published_tips p
+          sql`SELECT count(*) FILTER (WHERE p.publication_snapshot->>'source' IS DISTINCT FROM 'community')::int AS n, count(*) FILTER (WHERE p.publication_snapshot->>'source' = 'community')::int AS crowd FROM public.published_tips p
               LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
-              WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND p.publication_snapshot->>'source' IS DISTINCT FROM 'community'
+              WHERE p.status='published' AND p.tip_type <> 'strategic_value'
                 AND (COALESCE(e.scheduled_at,sm.start_at) AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date - 1`,
           monthTips,
           sql`SELECT DISTINCT to_char(scheduled_at AT TIME ZONE ${tz}::text, 'YYYY-MM') AS key FROM public.published_tip_history WHERE scheduled_at <= now()
               UNION SELECT to_char(now() AT TIME ZONE ${tz}::text, 'YYYY-MM') ORDER BY 1 DESC LIMIT 60`,
           // Moje statystyki (28.12.2026, 12:05): wszystkie kciuki tej osoby, także z Market Edge, Value Bets i Dropping odds. Same liczby, więc także dla konta Free.
           sql`SELECT vote, start_at, result FROM app_private.vote_results(${user.id}::uuid)`,
-        ]) as [(TipOfDayRow & { today: boolean })[], Record<string, any>[], { n: number }[], Record<string, any>[], { key: string }[], VoteRow[]];
+          // Wczorajsze typy społeczności (28.12.2026, 17:36): osobne liczby, a listę widzi każde konto, tak jak same typy.
+          sql`SELECT id::text, status, result, publication_odds, scheduled_at, sport, tournament_name, player_a, player_b, market, selection_key, selection_label, line_value
+              FROM public.community_tip_history
+              WHERE (scheduled_at AT TIME ZONE ${tz}::text)::date = (now() AT TIME ZONE ${tz}::text)::date - 1 ORDER BY scheduled_at, id`,
+        ]) as [(TipOfDayRow & { today: boolean })[], Record<string, any>[], { n: number; crowd: number }[], Record<string, any>[], { key: string }[], VoteRow[], Record<string, any>[]];
         // Bez typu na dziś: najlepiej oceniany z najbliższych, żeby kafelek nie był pusty, gdy w Typach coś jest (12:05).
         const pick = tipOfTheDay(today.filter((t) => t.today)) ?? tipOfTheDay(today.filter((t) => !t.today)), { counts, hit_rate, profit_units, yield: roi } = summariseTipHistory(yesterday as any[]);
+        const of = (rows: Record<string, any>[]) => { const x = summariseTipHistory(rows as any[]); return { ...x.counts, hit_rate: x.hit_rate, profit_units: x.profit_units, roi: x.yield }; };
         const response = json(request, env, { premium: isPremium, tip: pick && { id: pick.id, score: pick.up - pick.down, up: pick.up, down: pick.down, result: pick.result },
           mine: voteStats(mine, tz),
           months: months.map((m) => m.key), month: { key: months[0]?.key ?? null, ...monthOf(thisMonth) },
           yesterday: { ...counts, waiting: Number(waiting[0]?.n ?? 0), hit_rate, profit_units, roi,
-            tips: isPremium ? yesterday.filter((t) => t.status !== "withdrawn") : [] } });
+            tips: isPremium ? yesterday.filter((t) => t.status !== "withdrawn") : [] },
+          community: { ...of(crowd), waiting: Number(waiting[0]?.crowd ?? 0), tips: crowd.filter((t) => t.status !== "withdrawn") } });
         response.headers.set("cache-control", "private, no-store");
         return response;
       }
