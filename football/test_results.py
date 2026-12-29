@@ -1,4 +1,6 @@
 """Pobieranie wyników: wybór meczów, statystyki, limit, brak powtórek, łączenie z archiwum. Bez sieci."""
+from datetime import date
+
 from football.data import load
 from football.results import LEAGUES, Api, ApiError, collect, merge
 
@@ -39,6 +41,13 @@ def main():
     m, unknown = merge(d, api)
     assert len(m) == len(d) + 1 and unknown == ["E0: Nieznany"]
     added = m[(m["date"] == "2026-12-22") & (m["Home"] == "Man United")]; assert [(r.Away, r.HG, r.AST) for r in added.itertuples()] == [("Leeds", 2, 3)]   # archiwum bywa już nowsze niż ten dzień
+    # Wikipedia: bez powtórek z CSV i API, ale wolno jej dodać mecz z ostatniego dnia archiwum.
+    last = d[(d["Div"] == "E0")]["date"].max(); done = d[(d["Div"] == "E0") & (d["date"] == last)].iloc[0]; w = lambda h, a, day: {"source": "wikipedia", "league": "E0", "date": day, "home": h, "away": a, "hg": 4, "ag": 4, "hs": None, "as": None, "hst": None, "ast": None}
+    m, unknown = merge(d, [w("Man United", "Leeds", "2026-12-23"), api[0], w(done["Home"], done["Away"], str(last.date())), w("Hull", "Everton", str(last.date()))]); added = m[m["HG"].eq(4) & m["AG"].eq(4) & m["src"].eq("wikipedia")]
+    assert not unknown and len(m) == len(d) + 2 and [(r.Home, r.Away) for r in added.itertuples()] == [("Hull", "Everton")], added
+    from football.wiki import rows
+    t = date(2026, 12, 29); fresh = [(date(2026, 12, 29), "Hull", "Leeds", 1, 2, True), (date(2026, 12, 22), "Everton", "Arsenal", 0, 0, False), (date(2026, 12, 28), "Fulham", "Chelsea", 3, 1, True), (date(2026, 12, 22), "Leeds", "Hull", 1, 1, False)]
+    got = rows("E0", 2026, fresh, {("E0", "Hull", "Leeds"): (t, True), ("E0", "Leeds", "Hull"): (t, False)}, t); assert [(r["home"], r["date"], r["hg"], r["ag"]) for r in got] == [("Hull", "2026-12-29", 1, 2), ("Fulham", "2026-12-28", 3, 1)], got   # bez daty i niedokończony: pominięte
     assert len(set(LEAGUES.values())) == 12 == len(LEAGUES)
     print("results: OK")
 

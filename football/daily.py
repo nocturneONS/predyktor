@@ -35,11 +35,13 @@ OPEN = """SELECT p.provider, p.provider_match_id, p.model, m.league, m.start_at,
   FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id) WHERE p.hg IS NULL AND m.start_at < now() - interval '2 hours'"""
 
 # Mecze z opublikowanymi typami (sport_matches): nazwy ujednolicone jak w prognozach.
-TIPPED = """SELECT 'tip', id::text, 'tip', split_part(match_key, '|', 1), start_at, home_key, away_key FROM public.sport_matches WHERE sport = 'football' AND result IS NULL AND start_at < now() - interval '2 hours'"""
+TIPPED = """SELECT 'tip', id::text, 'tip', split_part(match_key, '|', 1), start_at, home_key, away_key FROM public.sport_matches WHERE sport = 'football' AND start_at < now() - interval '2 hours'
+  AND (result IS NULL OR (result->>'source' = 'wikipedia' AND start_at > now() - interval '21 days'))"""
 MOVE_TIPPED = """UPDATE public.sport_matches s SET start_at = m.start_at, updated_at = now() FROM public.football_matches m
   WHERE s.sport = 'football' AND s.result IS NULL AND s.start_at > now() AND m.provider = s.refs->0->>'provider' AND m.provider_match_id = s.refs->0->>'id' AND m.start_at <> s.start_at"""
-SETTLE_TIPPED = """UPDATE public.sport_matches SET result = jsonb_build_object('status', 'final', 'home', %(hg)s::int, 'away', %(ag)s::int, 'source', 'football'), result_at = now(), updated_at = now()
-  WHERE id = %(match_id)s::uuid AND result IS NULL"""
+SETTLE_TIPPED = """UPDATE public.sport_matches SET result = jsonb_build_object('status', 'final', 'home', %(hg)s::int, 'away', %(ag)s::int, 'source', %(src)s::text), result_at = now(), updated_at = now()
+  -- Wynik z Wikipedii poprawiamy, gdy plik CSV poda inny.
+  WHERE id = %(match_id)s::uuid AND (result IS NULL OR (result->>'source' = 'wikipedia' AND %(src)s = 'football' AND ((result->>'home')::int, (result->>'away')::int) IS DISTINCT FROM (%(hg)s::int, %(ag)s::int)))"""
 
 
 def settle(archive: pd.DataFrame, waiting: list[tuple]) -> list[dict]:
@@ -50,7 +52,7 @@ def settle(archive: pd.DataFrame, waiting: list[tuple]) -> list[dict]:
         day = pd.Timestamp(start).tz_convert("Europe/London").tz_localize(None).normalize()
         g = recent[(recent["Div"] == league) & (recent["Home"] == home) & (recent["Away"] == away) & ((recent["date"] - day).abs() <= pd.Timedelta(days=1))]
         if len(g) == 1:
-            out.append({"provider": provider, "match_id": match_id, "model": model, "hg": int(g["HG"].iloc[0]), "ag": int(g["AG"].iloc[0])})
+            out.append({"provider": provider, "match_id": match_id, "model": model, "hg": int(g["HG"].iloc[0]), "ag": int(g["AG"].iloc[0]), "src": g["src"].iloc[0] if "src" in g else "football"})
     return out
 
 
@@ -88,8 +90,8 @@ def main():
         fixtures = c.execute(FIXTURES).fetchall()
         waiting = c.execute(OPEN).fetchall()
         tipped = c.execute(TIPPED).fetchall()
-        api = [dict(zip(("league", "date", "home", "away", "hg", "ag", "hs", "as", "hst", "ast"), r)) for r in c.execute(
-            """SELECT league, match_date::text, home, away, hg, ag, hs, "as", hst, ast FROM public.football_results""").fetchall()]
+        api = [dict(zip(("source", "league", "date", "home", "away", "hg", "ag", "hs", "as", "hst", "ast"), r)) for r in c.execute(
+            """SELECT source, league, match_date::text, home, away, hg, ag, hs, "as", hst, ast FROM public.football_results""").fetchall()]
     archive, unknown = merge(load(), api)   # bez otwartego połączenia: baza może w tym czasie spać
     games, members, strangers = group(fixtures, team_names(archive))
     result = predict(games, archive)
