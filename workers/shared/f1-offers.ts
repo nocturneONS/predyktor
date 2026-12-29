@@ -14,7 +14,7 @@ const title = (id: string) => TEAM[id] ?? id.split("-").filter((w) => w !== "jr"
 export const runnerName = (runner: string) => title(runner);
 const DEFS: Array<{ m: F1Market; key: string; name: string; label: (r: string) => string }> = [
   { m: "winner", key: "F1_WINNER", name: "Zwycięzca wyścigu", label: (r) => r + " wygra wyścig" }, { m: "podium", key: "F1_PODIUM", name: "Miejsce na podium", label: (r) => r + " na podium" },
-  { m: "top6", key: "F1_TOP6", name: "Miejsce w pierwszej szóstce", label: (r) => r + " w pierwszej szóstce" }, { m: "top10", key: "F1_TOP10", name: "Miejsce w pierwszej dziesiątce", label: (r) => r + " w pierwszej dziesiątce" },
+  { m: "top6", key: "F1_TOP6", name: "Miejsce w top 6", label: (r) => r + " w pierwszej szóstce" }, { m: "top10", key: "F1_TOP10", name: "Miejsce w top 10", label: (r) => r + " w pierwszej dziesiątce" },
   { m: "pole", key: "F1_POLE", name: "Pole position", label: (r) => r + " z pole position" }, { m: "fastest_lap", key: "F1_FASTEST_LAP", name: "Najszybsze okrążenie", label: (r) => r + " z najszybszym okrążeniem" },
   { m: "car", key: "F1_CAR", name: "Zwycięski zespół", label: (r) => r + " wygra wyścig" }, { m: "duel", key: "F1_DUEL", name: "Pojedynek kierowców", label: (r) => r },
   { m: "champion", key: "F1_CHAMPION", name: "Mistrz świata kierowców", label: (r) => r + " mistrzem świata" }, { m: "team_champion", key: "F1_TEAM_CHAMPION", name: "Mistrz świata konstruktorów", label: (r) => r + " mistrzem świata" },
