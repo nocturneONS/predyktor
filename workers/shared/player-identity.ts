@@ -222,7 +222,7 @@ export async function resolveCanonicalPlayer(
     const exactTokenIds = [...new Set(exactTokenProfiles.rows.map((row: Row) => String(row.id)))];
     if (exactTokenIds.length > 1) {
       const mergeFunction = await client.query(
-        "SELECT to_regprocedure('public.merge_exact_name_player_duplicates(uuid[])') IS NOT NULL AS available",
+        "SELECT to_regprocedure('public.merge_exact_name_player_duplicates_for_provider(uuid[],text)') IS NOT NULL AS available",
       );
       if (!mergeFunction.rows[0]?.available) {
         await client.query(
@@ -245,8 +245,8 @@ export async function resolveCanonicalPlayer(
         );
       }
       const merged = await client.query(
-        "SELECT public.merge_exact_name_player_duplicates($1::uuid[]) AS player_id",
-        [exactTokenIds],
+        "SELECT public.merge_exact_name_player_duplicates_for_provider($1::uuid[],$2::text) AS player_id",
+        [exactTokenIds, provider],
       );
       if (!merged.rows[0]?.player_id) {
         await client.query(

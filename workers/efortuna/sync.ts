@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { upsertProviderEventMappingGuarded } from "../shared/provider-event-mapping";
 import { resolveCanonicalEventByParticipantNames, reopenChangedProviderEventReview } from "../shared/canonical-event-db";
 import { isGenericPlayerPlaceholder, tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
@@ -120,24 +121,30 @@ const marketDiagnostics = summarizeMarketCatalogue(markets, fixtureOptions);
   const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
-  const providerEvent = await client.query(
-    `INSERT INTO tennis_event_provider_ids(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,provider_slug,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at)
-     VALUES($1,'efortuna',$2,$3,$4,$5,$6,$7,1.0,false,$8::jsonb,now())
-     ON CONFLICT(provider,provider_event_id) DO UPDATE SET
-       last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id,
-       provider_tournament_id=EXCLUDED.provider_tournament_id,provider_slug=EXCLUDED.provider_slug,
-       source_url=EXCLUDED.source_url,raw_payload=EXCLUDED.raw_payload
-     RETURNING id`,
-    [eventId, String(fixture.id), fixture.categoryId == null ? null : String(fixture.categoryId),
-      fixture.tournamentId == null ? null : String(fixture.tournamentId), fixture.seoName ?? null,
-      `https://www.efortuna.pl/zaklady-bukmacherskie/tenis`, resolvedEvent.method, JSON.stringify(fixture)],
-  );
-  const providerEventId = String(providerEvent.rows[0].id);
+  const guardedMapping = await upsertProviderEventMappingGuarded(client, {
+    eventId,
+    providerEventId: String(fixture.id),
+    playerIds: resolvedEvent.playerIds,
+    scheduledAt,
+    providerCategoryId: fixture.categoryId,
+    providerTournamentId: fixture.tournamentId,
+    providerSlug: fixture.seoName ?? null,
+    sourceUrl: "https://www.efortuna.pl/zaklady-bukmacherskie/tenis",
+    mappingMethod: resolvedEvent.method,
+    confidence: 1,
+    isVerified: false,
+    rawPayload: fixture,
+  });
+  if (guardedMapping.rejected) {
+    return { provider: "efortuna", provider_event_id: String(fixture.id), event_id: eventId,
+      status: "canonical_mapping_conflict", reason: guardedMapping.rejected,
+      markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+  }
+  const providerEventId = guardedMapping.id;
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
   await client.query(
-    `UPDATE tennis_events SET tournament_name=COALESCE($1,tournament_name),
-     competition_label=COALESCE($2,competition_label),updated_at=now() WHERE id=$3`,
-    [fixture.tournamentSeoName ?? null, fixture.categorySeoName ?? null, eventId],
+    "SELECT public.update_provider_event_metadata($1,$2,$3,$4)",
+    [eventId, scheduledAt, fixture.tournamentSeoName ?? fixture.tournamentName ?? null, fixture.categorySeoName ?? fixture.categoryName ?? null],
   );
 
   await client.query("UPDATE tennis_event_markets SET approved_market_kind=NULL WHERE event_provider_id=$1", [providerEventId]);

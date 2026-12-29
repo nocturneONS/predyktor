@@ -1,4 +1,13 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { nbaRoutes } from "../shared/nba-routes";
+import { cs2Routes } from "../shared/cs2-routes";
+import { f1Routes } from "../shared/f1-routes";
+import { stsF1 } from "./f1";
+import { stsCs2 } from "./cs2";
+import { stsNba } from "./nba";
+import { stsFootball } from "./football";
 import {
   classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
   type Row, type StsFixture, type StsMarket,
@@ -9,6 +18,8 @@ import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   PROVIDER_MODE?: string;
   WRITE_ENABLED?: string;
@@ -145,6 +156,14 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, stsFootball((subscription, idleMs) => socketCapture(env, subscription, idleMs)));
+    if (football) return football;
+    const nba = await nbaRoutes(request, url, env, (league) => stsNba((s, idle) => socketCapture(env, s, idle), league));
+    if (nba) return nba;
+    const cs2 = await cs2Routes(request, url, env, stsCs2((s, idle) => socketCapture(env, s, idle)));
+    if (cs2) return cs2;
+    const f1 = await f1Routes(request, url, "sts", stsF1((s, idle) => socketCapture(env, s, idle)));
+    if (f1) return f1;
     if (url.pathname === "/health") {
       return json({ service: SERVICE, provider: "sts", status: "ok", enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", write_enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", gateway_vpc_configured: Boolean(env.EGRESS), database_configured: Boolean(env.HYPERDRIVE?.connectionString), sync_token_configured: Boolean(env.SYNC_TOKEN), categories: { "2": "ATP", "5": "WTA", "70": "CHALLENGER", "868": "WTA_125" } });
     }
@@ -152,6 +171,15 @@ export default {
       try {
         const events = await discover(env, Number(url.searchParams.get("horizon_hours") ?? "168"));
         return json({ provider: "sts", discovered: events.length, events: events.map(f => ({ event_id: f.id, start: f.startDatetime, name: f.name, home: f.home, away: f.away, category_id: f.categoryId, category_name: f.categoryName, tournament_id: f.tournamentId, tournament_name: f.tournamentName })) });
+      } catch (error) { return json({ error: error instanceof Error ? error.message : String(error) }, 502); }
+    }
+    // Słownik rynków STS z ramki indeksu (tylko odczyt): które numery wyników oznaczają które wyniki.
+    if (url.pathname === "/definitions" && request.method === "GET") {
+      const ids = (url.searchParams.get("ids") ?? "").split(",").filter(x => /^\d{1,6}$/.test(x)).slice(0, 12); const sport = /^\d{1,3}$/.test(url.searchParams.get("sport") ?? "") ? url.searchParams.get("sport")! : "3";
+      try {
+        const { frames } = await socketCapture(env, { t: 1, u: [{ s: "i_pl", n: 0 }] }, 1200);
+        const all = Object.assign({}, ...frames.map(f => obj(obj(obj(obj(f.B).S)[sport]).m)));
+        return json({ provider: "sts", sport, count: Object.keys(all).length, definitions: Object.fromEntries(ids.map(id => [id, all[id] ?? null])) });
       } catch (error) { return json({ error: error instanceof Error ? error.message : String(error) }, 502); }
     }
     if ((url.pathname === "/preview" && (request.method === "GET" || request.method === "POST")) || (url.pathname === "/sync" && request.method === "POST")) {
@@ -173,7 +201,7 @@ export default {
         if (url.pathname === "/preview") return json({ provider: "sts", preview_only: true, events: preview, writes_performed: false });
         if (!details.length) return json({ provider: "sts", skipped: "no_valid_match_details", events_saved: 0, markets_saved: 0, outcomes_saved: 0 });
         const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-        await client.connect();
+        await connectProviderDatabase(client, env, "predyktor_sts_ingest");
         try {
           let results: Awaited<ReturnType<typeof syncFixtures>>;
           try {

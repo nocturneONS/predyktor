@@ -1,9 +1,20 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { nbaRoutes } from "../shared/nba-routes";
+import { cs2Routes } from "../shared/cs2-routes";
+import { f1Routes } from "../shared/f1-routes";
+import { betfanF1 } from "./f1";
+import { betfanCs2 } from "./cs2";
+import { betfanNba } from "./nba";
+import { betfanFootball } from "./football";
 import { syncFixtures, type BetfanSyncRow } from "./sync";
 import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
@@ -313,7 +324,7 @@ async function fetchDetails(discovered: any[]) {
 async function databaseHealth(env: Env) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_betfan_ingest");
     const result = await client.query("SELECT current_database() AS database, now() AS server_time");
     return { connected: true, ...result.rows[0] };
   } finally { await client.end(); }
@@ -322,7 +333,7 @@ async function databaseHealth(env: Env) {
 async function persistCatalog(env: Env, rows: any[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_betfan_ingest");
     const fixtures: BetfanSyncRow[] = rows.map((row) => ({
       eventId: row.eventId,
       categoryId: row.categoryId,
@@ -367,6 +378,14 @@ export async function run(env: Env, write: boolean) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, betfanFootball(providerJson, { events: collectEvents, names: participants, start: eventStart, live: isLive }));
+    if (football) return football;
+    const nba = await nbaRoutes(request, url, env, (league) => betfanNba(providerJson, { events: collectEvents, names: participants, start: eventStart, live: isLive }, league));
+    if (nba) return nba;
+    const cs2 = await cs2Routes(request, url, env, betfanCs2(providerJson, { events: collectEvents, names: participants, start: eventStart, live: isLive }));
+    if (cs2) return cs2;
+    const f1 = await f1Routes(request, url, "betfan", betfanF1(providerJson, collectEvents));
+    if (f1) return f1;
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
       if (url.pathname === "/health") return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, database: await databaseHealth(env) });

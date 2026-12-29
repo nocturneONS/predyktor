@@ -14,9 +14,11 @@ remote = true
 
 [[hyperdrive]]
 binding = "HYPERDRIVE"
-id = "16702b5fd9fa453693895cdb3b3e0a29"
+id = "9222d64951cb4b61b71bc1c475c88a8f"
 
 [vars]
+DEPLOYMENT_ENV = "production"
+PROVIDER_DB_ROLE = "predyktor_efortuna_ingest"
 PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
 

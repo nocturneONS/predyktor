@@ -697,51 +697,14 @@ def is_completed_match_score(score_a: object, score_b: object, best_of: object =
 
 
 def cleanup_expired_predictions(conn) -> dict[str, int]:
-    """Retain unresolved fixtures for 14 days and void classifications for 30 days.
-
-    Historical settled predictions remain available; unresolved fixtures expire after 14 days.
-    """
+    """Apply the database-enforced expiry policy through its guarded function."""
     with conn.cursor() as cur:
-        cur.execute(
-            """SELECT p.id
-               FROM predictions p
-               WHERE (p.status='void' AND p.kickoff_utc < now() - interval '30 days')
-                  OR (
-                    p.status <> 'void'
-                    AND p.kickoff_utc < now() - interval '14 days'
-                    AND NOT (
-                      p.status='settled'
-                      AND p.result_type='regular'
-                      AND (
-                        (p.best_of=3 AND (
-                          (p.set_score_a=2 AND p.set_score_b IN (0,1))
-                          OR (p.set_score_b=2 AND p.set_score_a IN (0,1))
-                        ))
-                        OR
-                        (p.best_of=5 AND (
-                          (p.set_score_a=3 AND p.set_score_b IN (0,1,2))
-                          OR (p.set_score_b=3 AND p.set_score_a IN (0,1,2))
-                        ))
-                      )
-                    )
-                  )
-               ORDER BY p.id
-               FOR UPDATE"""
-        )
-        expired_ids = [int(row["id"]) for row in cur.fetchall()]
-        if not expired_ids:
-            conn.commit()
-            return {"expired_deleted": 0}
-
-        cur.execute("DELETE FROM predictions WHERE id = ANY(%s)", (expired_ids,))
-        deleted = max(0, cur.rowcount)
+        cur.execute("SELECT public.cleanup_expired_predictions_for_pipeline() AS deleted")
+        row = cur.fetchone()
+        deleted = int(row["deleted"] if isinstance(row, dict) else row[0])
     conn.commit()
-    LOG.info(
-        "Prediction cleanup: deleted=%d (unresolved expire after 14d; void after 30d)",
-        deleted,
-    )
+    LOG.info("Prediction cleanup: deleted=%d (unresolved expire after 14d; void after 30d)", deleted)
     return {"expired_deleted": deleted}
-
 
 def brier(rows: list[dict], probability_key: str, outcome_key: str) -> float | None:
     if not rows:

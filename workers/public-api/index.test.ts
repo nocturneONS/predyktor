@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import publicApi, { buildDroppingOddsSnapshot, buildLiveOddsSnapshot, buildOddsCatalogue, normalizeSuperbetWinnerOutcomeName, orientOddsToCanonicalPlayers } from "./index";
+import publicApi, { buildLiveOddsSnapshot, buildOddsCatalogue, normalizeSuperbetWinnerOutcomeName, orientOddsToCanonicalPlayers } from "./index";
 
 const odds = {
   "1": { odds: 1.8, previous_odds: 1.9, updated_at: "2026-12-05T10:00:00Z", history: [] },
@@ -193,10 +193,12 @@ it("does not expose historical player-specific totals as match Total Games", () 
 
 
 describe("public API data boundary", () => {
-  it("retires direct database-backed odds endpoints and points to JSON snapshots", async () => {
+  it("does not serve full odds data publicly (Stage 3)", async () => {
     for (const [path, replacement] of [
-      ["/odds", "/snapshot/odds"],
-      ["/odds/catalogue", "/snapshot/odds/catalogue"],
+      ["/odds", null],
+      ["/odds/catalogue", null],
+      ["/snapshot/odds", null],
+      ["/snapshot/odds/catalogue", null],
     ]) {
       const response = await publicApi.fetch(
         new Request("https://worker.test" + path),
@@ -284,35 +286,5 @@ describe("live match-winner odds snapshot", () => {
       },
     }]);
     expect(snapshot).toEqual({ count: 0, events: [] });
-  });
-});
-
-
-describe("dropping odds qualification", () => {
-  const now = new Date("2026-12-15T12:00:00Z");
-  const event = {
-    event_id: "drop-match", event_start: "2026-12-16T10:00:00Z", event_status: "scheduled",
-    home_player: "Player A", away_player: "Player B", tournament_name: "ATP Example",
-    bookmakers: Object.fromEntries(["sts","betclic","superbet"].map((provider,index)=>[provider,{markets:[{
-      kind:"total_games", name:"Total Games", specifiers:{line:"22.5"},
-      outcomes:[{name:"Over 22.5",first_update_odds:2.15,current_odds:1.95-index*0.02,odds:1.95-index*0.02,updated_at:"2026-12-15T11:00:00Z"}]
-    }]}]))
-  };
-  it("qualifies the same selection and line only after three bookmakers each drop at least five percent", () => {
-    const result=buildDroppingOddsSnapshot([event],now);
-    expect(result.count).toBe(1);
-    expect(result.events[0].drops[0].bookmaker_count).toBe(3);
-    expect(result.events[0].drops[0].best_drop.provider).toBe("superbet");
-  });
-  it("does not combine different lines, different selections, or non-qualifying drops", () => {
-    const changed=structuredClone(event);
-    changed.bookmakers.superbet.markets[0].specifiers.line="23.5";
-    changed.bookmakers.betclic.markets[0].outcomes[0].odds=2.10;
-    changed.bookmakers.betclic.markets[0].outcomes[0].current_odds=2.10;
-    expect(buildDroppingOddsSnapshot([changed],now).count).toBe(0);
-  });
-  it("excludes started matches", () => {
-    const started={...event,event_start:"2026-12-15T11:59:00Z"};
-    expect(buildDroppingOddsSnapshot([started],now).count).toBe(0);
   });
 });

@@ -7,11 +7,22 @@ workers_dev = true
 binding = "PUBLIC_SNAPSHOTS"
 bucket_name = "predyktor-public-snapshots"
 
+# Alerty Telegram po każdej opublikowanej partii kursów (RPC do bota).
+[[services]]
+binding = "ALERTS"
+service = "predyktor-telegram-bot"
+entrypoint = "AlertsRpc"
+
+[[services]]
+binding = "PICKS"
+service = "predyktor-user-api"
+entrypoint = "PickEngineRpc"
+
 [triggers]
-crons = ["7,12,23,34,41,52 * * * *"]
+crons = ["23 * * * *"]
 
 # The legacy bookmaker trigger is paused. This Worker now owns only bookmaker odds aggregation.
-# The handler checks the same Europe/Warsaw dispatch slots as the legacy trigger.
+# Cron co godzinę; handler uruchamia partię w nieparzyste godziny czasu warszawskiego (co 2 h).
 
 [[workflows]]
 name = "predyktor-odds-batch"
@@ -77,7 +88,24 @@ EFORTUNA_WORKER_URL = "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.d
 LVBET_WORKER_URL = "https://predyktor-lvbet-ingest-prod.psz3ola4.workers.dev"
 SUPERBET_WORKER_URL = "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
 SUPERBET_ENABLED = "true"
+# Piłka nożna we wspólnej partii. BETFAN ogranicza liczbę zapytań (błąd 1015), stąd 3 s przerwy między nimi.
+FOOTBALL_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
+NBA_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
+NHL_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
+CS2_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
 STS_WORKER_URL = "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
 BETCLIC_WORKER_URL = "https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev"
 PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
-MATCH_INTELLIGENCE_URL = "https://nocturneons.github.io/predyktor-www/data/match-intelligence.json"
+# Etap 12: Grafana Cloud OTLP (token w sekrecie GRAFANA_OTLP_AUTHORIZATION).
+GRAFANA_OTLP_ENDPOINT = "https://otlp-gateway-prod-eu-west-4.grafana.net/otlp"
+ENVIRONMENT = "production"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true

@@ -1,0 +1,129 @@
+name: Database migration CI
+
+on:
+  pull_request:
+    paths:
+      - "migrations/20261216_admin_test_rls_visibility.sql"
+      - "tests/test_admin_test_rls_visibility_migration.py"
+      - "migrations/20261216_canonical_market_dictionary.sql"
+      - "migrations/20261217_canonical_market_dictionary_reconcile.sql"
+      - "tests/test_canonical_market_dictionary_migrations.py"
+      - "migrations/20261218_canonical_market_aliases_and_resolution.sql"
+      - "tests/test_canonical_market_resolution_migration.py"
+      - "migrations/20261218_canonical_alias_efortuna_nbsp.sql"
+      - "migrations/20261218_canonical_winner_selections.sql"
+      - "migrations/20261218_published_tips_immutability_and_entitlements.sql"
+      - "db/migrations/20261215_published_tips_foundation.sql"
+      - "tests/test_published_tips_immutability_migration.py"
+      - "migrations/20261218_owltips_phase1_history_contract_grants.sql"
+      - "migrations/20261223_auto_settle_tips*.sql"
+      - "migrations/20261223_football_odds*.sql"
+      - "migrations/20261223_football_predictions*.sql"
+      - "tests/test_football_odds_migration.py"
+      - "migrations/20261223_data_retention*.sql"
+      - "tests/test_data_retention_migration.py"
+      - "tests/test_auto_settle_tips_migration.py"
+      - "tests/test_owltips_phase1_migration.py"
+      - "tests/test_billing_core_migration.py"
+      - "scripts/billing_ledger_restore.py"
+      - "migrations/20261225_billing_*.sql"
+      - "migrations/20261225_referral_reward_concurrency*.sql"
+      - ".github/workflows/database-migrations-ci.yml"
+  push:
+    branches: [architecture-v2]
+    paths:
+      - "migrations/20261216_admin_test_rls_visibility.sql"
+      - "tests/test_admin_test_rls_visibility_migration.py"
+      - "migrations/20261216_canonical_market_dictionary.sql"
+      - "migrations/20261217_canonical_market_dictionary_reconcile.sql"
+      - "tests/test_canonical_market_dictionary_migrations.py"
+      - "migrations/20261218_canonical_market_aliases_and_resolution.sql"
+      - "tests/test_canonical_market_resolution_migration.py"
+      - "migrations/20261218_canonical_alias_efortuna_nbsp.sql"
+      - "migrations/20261218_canonical_winner_selections.sql"
+      - "migrations/20261218_published_tips_immutability_and_entitlements.sql"
+      - "db/migrations/20261215_published_tips_foundation.sql"
+      - "tests/test_published_tips_immutability_migration.py"
+      - "migrations/20261218_owltips_phase1_history_contract_grants.sql"
+      - "migrations/20261223_auto_settle_tips*.sql"
+      - "migrations/20261223_football_odds*.sql"
+      - "migrations/20261223_football_predictions*.sql"
+      - "tests/test_football_odds_migration.py"
+      - "migrations/20261223_data_retention*.sql"
+      - "tests/test_data_retention_migration.py"
+      - "tests/test_auto_settle_tips_migration.py"
+      - "tests/test_owltips_phase1_migration.py"
+      - "tests/test_billing_core_migration.py"
+      - "scripts/billing_ledger_restore.py"
+      - "migrations/20261225_billing_*.sql"
+      - "migrations/20261225_referral_reward_concurrency*.sql"
+      - ".github/workflows/database-migrations-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrations-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  admin-test-rls-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: predyktor_migration_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d predyktor_migration_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL test driver
+        run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
+      - name: Test admin test RLS visibility migration
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_admin_test_rls_visibility_migration.py
+      - name: Test canonical market dictionary fresh install and upgrade
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_canonical_market_dictionary_migrations.py
+      - name: Test canonical market aliases and automatic resolution
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_canonical_market_resolution_migration.py
+      - name: Test published tips immutability, corrections and entitlements
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_published_tips_immutability_migration.py
+      - name: Test OwlTips phase 1 (snapshot contract, void reasons, history, grants)
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_owltips_phase1_migration.py
+      - name: Billing core migration
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_billing_core_migration.py
+      - name: Test automatic tip settlement
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_auto_settle_tips_migration.py
+      - name: Test football odds tables and roles
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_football_odds_migration.py
+      - name: Test data retention
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/predyktor_migration_test
+        run: python tests/test_data_retention_migration.py

@@ -380,46 +380,21 @@ def process_zeus_strategy(conn) -> dict:
     return counts
 
 
-# Zeus usunięty z produktu (decyzja właściciela 20.12.2026): pipeline nie liczy już nowych typów
-# Zeusa i eksportuje pusty strategies.json (plik zostaje, bo sprawdza go workflow publikacji).
-ZEUS_ENABLED = False
-
-
 def export_strategy_data(conn, mto_alerts: dict[str, int] | None = None) -> dict:
     """Export only persistent, published Zeus picks; never calculate settlement stats."""
-    if not ZEUS_ENABLED:
-        return {
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "strategies": [],
-            "allocations": {},
-            "processing": {"disabled": "zeus_removed_2026-12-20"},
-        }
     processing = process_zeus_strategy(conn)
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT sp.prediction_id,sp.pick_type,sp.selection_side,sp.selection,sp.odds,
-                      sp.bookmaker,sp.price_observed_at,p.player_a,p.player_b,p.tour,
-                      p.tourney_name,p.kickoff_utc,p.surface,p.status,p.best_of
-               FROM zeus_strategy_picks sp
-               JOIN predictions p ON p.id=sp.prediction_id
-               ORDER BY sp.prediction_id,sp.pick_type"""
+            """SELECT prediction_id,pick_type,selection_side,selection,odds,bookmaker,
+                      price_observed_at
+               FROM zeus_strategy_picks
+               ORDER BY prediction_id,pick_type"""
         )
         rows = cur.fetchall()
     allocations: dict[str, dict] = {}
     for row in rows:
         key = str(row["prediction_id"])
         allocation = allocations.setdefault(key, {})
-        allocation["match"] = {
-            "predictionId": int(row["prediction_id"]),
-            "playerA": row["player_a"],
-            "playerB": row["player_b"],
-            "tour": row["tour"],
-            "tournament": row["tourney_name"],
-            "kickoffUtc": row["kickoff_utc"].isoformat() if hasattr(row["kickoff_utc"], "isoformat") else row["kickoff_utc"],
-            "surface": row["surface"],
-            "status": row["status"],
-            "bestOf": row["best_of"],
-        }
         pick_key = "zeus" if row["pick_type"] == "winner" else "zeus_score"
         allocation[pick_key] = {
             "odds": float(row["odds"]),

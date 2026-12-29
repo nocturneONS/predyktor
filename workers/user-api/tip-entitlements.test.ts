@@ -8,13 +8,15 @@ import {
 describe("PREDYKTOR tip entitlements", () => {
   const now = new Date("2026-12-15T12:00:00.000Z");
 
-  it("applies the agreed Free daily limits", () => {
+  it("gives Free everything except PREMIUM tips (decision 21.12.2026)", () => {
     const entitlements = resolveTipEntitlements({ role: "user" }, now);
-    expect(dailyTipLimit(entitlements, "standard")).toBe(3);
-    expect(dailyTipLimit(entitlements, "value")).toBe(3);
-    expect(dailyTipLimit(entitlements, "dropping_odds")).toBe(3);
+    expect(dailyTipLimit(entitlements, "standard")).toBeNull();
+    expect(dailyTipLimit(entitlements, "value")).toBeNull();
+    expect(dailyTipLimit(entitlements, "dropping_odds")).toBeNull();
     expect(dailyTipLimit(entitlements, "strategic_value")).toBe(0);
-    expect(entitlements.canViewStatistics).toBe(false);
+    expect(entitlements.canViewStatistics).toBe(true);
+    expect(canAccessTip(entitlements, "premium")).toBe(false);
+    expect(canAccessTip(entitlements, "free")).toBe(true);
     expect(entitlements.canViewAiAnalysis).toBe(false);
   });
 

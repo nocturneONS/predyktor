@@ -1,0 +1,24 @@
+# Rozliczanie wpłat. Bez publicznego adresu.
+# Sekret: BILLING_SETTLER_DATABASE_URL (login z rolą predyktor_billing_settler; na produkcji predyktor_billing_settler_login_prod).
+name = "predyktor-billing-settler"
+main = "workers/billing/settler.ts"
+compatibility_date = "2026-12-04"
+workers_dev = false
+preview_urls = false
+
+# Kopia księgi poza bazą, 4 razy na dobę.
+[[r2_buckets]]
+binding = "LEDGER_BACKUP"
+bucket_name = "predyktor-billing-ledger"
+
+# Potwierdzenia zakupu. Ten Worker wyśle tylko z tego adresu.
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["no-reply@owltips.app"]
+
+[vars]
+DEPLOYMENT_ENV = "production"
+
+[observability]
+enabled = true
+head_sampling_rate = 1

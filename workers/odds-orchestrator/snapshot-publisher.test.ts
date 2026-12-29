@@ -151,4 +151,30 @@ describe("public odds snapshot publisher", () => {
     })).rejects.toThrow("match intelligence returned HTTP 404");
     expect(writes).toHaveLength(0);
   });
+
+  it("prefers the private match-intelligence object and never calls the public URL when it exists", async () => {
+    const writes: string[] = [];
+    const intelligence = { generated_at: "2026-12-18T12:00:00.000Z", count: 1, events: { "match-1": { head_to_head: { player_a_wins: 1, player_b_wins: 0 } } } };
+    const bucket: SnapshotBucket = {
+      async get(key) { return key === "dashboard/latest/match-intelligence.json" ? { text: async () => JSON.stringify(intelligence) } : null; },
+      async put(key) { writes.push(key); },
+    };
+    const fetcher = (async () => { throw new Error("public URL must not be used"); }) as typeof fetch;
+    await publishOddsSnapshot({
+      bucket, fetcher, runKey: "r1",
+      matchIntelligenceUrl: "https://site.example.test/data/match-intelligence.json",
+      matchIntelligenceKey: "dashboard/latest/match-intelligence.json",
+      cataloguePayload: { count: 1, events: [{ event_id: "match-1", bookmakers: {} }] },
+      oddsPayload: { count: 1, events: [{ event_id: "match-1", bookmakers: {} }] },
+    });
+    expect(writes).toContain("current/manifest.json");
+  });
+
+  it("fails instead of publishing without intelligence when neither source exists", async () => {
+    const bucket: SnapshotBucket = { async get() { return null; }, async put() {} };
+    await expect(publishOddsSnapshot({
+      bucket, runKey: "r2", matchIntelligenceKey: "dashboard/latest/match-intelligence.json",
+      cataloguePayload: { count: 0, events: [] }, oddsPayload: { count: 0, events: [] },
+    })).rejects.toThrow("missing from the private bucket");
+  });
 });

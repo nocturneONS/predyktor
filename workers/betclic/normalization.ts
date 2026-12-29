@@ -167,7 +167,7 @@ function parseSelection(data: Uint8Array, context = "selection"): BetclicSelecti
   return { id: slug(name), name, odds, status: odds === null ? "suspended_or_unavailable" : "active", raw: { name, odds: rawOdds } };
 }
 
-function extractSelections(marketData: Uint8Array, depth = 0, context = "market"): BetclicSelection[] {
+function extractSelections(marketData: Uint8Array, depth = 0, context = "market", signed = false): BetclicSelection[] {
   if (depth > 4) return [];
   const fields = decodeAt(marketData, context + ".fields");
   const result: BetclicSelection[] = [];
@@ -197,9 +197,10 @@ function extractSelections(marketData: Uint8Array, depth = 0, context = "market"
   }
 
   if (!result.length) {
-    for (const subMarket of nested(fields, 13)) result.push(...extractSelections(subMarket, depth + 1, context + ".submarket"));
+    for (const subMarket of nested(fields, 13)) result.push(...extractSelections(subMarket, depth + 1, context + ".submarket", signed));
   }
-  return [...new Map(result.map(selection => [selection.id, selection])).values()];
+  // Identyfikator z nazwy gubi znak ("+2,5" i "-2,5"). signed zachowuje obie strony handicapu (NBA).
+  return [...new Map(result.map(selection => [signed ? selection.id + "|" + selection.name : selection.id, selection])).values()];
 }
 
 function marketIdentity(name: string, outcomes: BetclicSelection[]): { id: string; kind: string; specifiers: Row } {
@@ -312,7 +313,7 @@ export function normalizeBetclicMarkets(results: BetclicMarketQueryResult[]): Be
   return [...merged.values()];
 }
 
-export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCode: string): BetclicMarket[] {
+export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCode: string, signed = false): BetclicMarket[] {
   const markets = new Map<string, BetclicMarket>();
   let firstDecodeError: string | null = null;
   for (const frame of frames) {
@@ -343,7 +344,7 @@ export function parseMatchDetailResponse(frames: GrpcFrame[], requestedMarketCod
             if (!name) continue;
             let selections: BetclicSelection[];
             try {
-              selections = extractSelections(marketData, 0, "response.market[" + name + "]");
+              selections = extractSelections(marketData, 0, "response.market[" + name + "]", signed);
             } catch (error) {
               if (!firstDecodeError) firstDecodeError = error instanceof Error ? error.message : String(error);
               continue;

@@ -1,0 +1,38 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const drop = { event_id: "e1", event_start: "2026-12-27T15:00:00Z", home_player: "Iga", away_player: "Coco", tournament_name: "WTA",
+  drops: [{ market: { canonical_market_id: "TENNIS_MATCH_WINNER", canonical_line: null }, selection: "player_a", bookmaker_count: 3, best_drop: { provider: "sts", opening_odds: 2, current_odds: 1.8, drop_pct: 10 } }] };
+vi.mock("../shared/market-value", () => ({ readMarketValueFromSnapshots: async () => ({ ok: true, events: [] }) }));
+vi.mock("../shared/dropping-odds", () => ({ readDroppingOddsFromSnapshots: async () => ({ ok: true, events: [drop] }) }));
+vi.mock("./value-track", () => ({ trackValue: async () => ({ ok: true }), trackRows: async () => [] }));
+import { AlertsRpc } from "./index";
+
+const sub = (id: string) => ({ auth_user_id: id, chat_id: "chat-" + id, plan: "premium", is_owner: 0, active: 1, linked_at: 1,
+  prefs: JSON.stringify({ quiet: { enabled: false }, move: { enabled: true }, news: { enabled: true } }) });
+const DB = { batch: async () => [], prepare: (q: string) => { const st: any = { bind: () => st, run: async () => ({}), first: async () => null,
+  all: async () => ({ results: q.includes("FROM subscriptions") ? [sub("ma"), sub("wygaslo")] : [] }) }; return st; } };
+const sent: Array<{ chat: string; text: string }> = [];
+beforeEach(() => {
+  sent.length = 0;
+  vi.stubGlobal("fetch", vi.fn(async (u: string, o: any) => { if (String(u).endsWith("/sendMessage")) { const b = JSON.parse(o.body); sent.push({ chat: b.chat_id, text: b.text }); } return new Response(JSON.stringify({ ok: true })); }));
+});
+const tip = (id: string, community: boolean) => ({ id, community, label: (community ? "SPOLECZNOSC" : "REDAKCJA") + " wygra", market_key: "FOOTBALL_1X2", odds: 2.1, provider: "sts", tournament_name: "L", event_start: "2099-01-01T00:00:00Z", home_player: "A", away_player: "B" });
+const bot = (premiumUsers: any) => new (AlertsRpc as any)({}, { DB, TELEGRAM_BOT_TOKEN: "1:a", BOT_USERNAME: "b", WEBHOOK_URL: "https://x.invalid", ACCESS: premiumUsers && { premiumUsers, newTips: async () => ({ ok: true, tips: [tip("1", false), tip("2", true)] }) } }) as AlertsRpc;
+const run = (premiumUsers: any) => bot(premiumUsers).dispatch();
+const kinds = (who: string) => sent.filter((x) => x.chat === "chat-" + who).map((x) => /REDAKCJA/.test(x.text) ? "redakcja" : /SPOLECZNOSC/.test(x.text) ? "spolecznosc" : /Dropping/.test(x.text) ? "spadki" : "?");
+
+describe("wysyłka alertów", () => {
+  it("spadki i typy redakcji tylko do Premium, reszta do każdego (28.12.2026)", async () => {
+    const ask = vi.fn(async () => ({ ok: true, ids: ["ma"] }));
+    expect(await run(ask)).toMatchObject({ ok: true, subscribers: 2, dropping_sent: 1, tips_sent: 1, community_sent: 2 });
+    expect(ask).toHaveBeenCalledWith(["ma", "wygaslo"]); expect(kinds("ma").sort()).toEqual(["redakcja", "spadki", "spolecznosc"]); expect(kinds("wygaslo")).toEqual(["spolecznosc"]);
+  });
+  it("zaraz po publikacji: tylko typy, z tym samym podziałem", async () => {
+    expect(await bot(async () => ({ ok: true, ids: ["ma"] })).sendTips()).toMatchObject({ tips_sent: 1, community_sent: 2 }); expect(kinds("ma")).toEqual(["redakcja", "spolecznosc"]); expect(kinds("wygaslo")).toEqual(["spolecznosc"]);
+    expect(sent[0]!.text).toContain("Typy nie są gwarancją wygranej. Pamiętaj i graj odpowiedzialnie, 18+.");
+  });
+  it("gdy nie da się sprawdzić planu, nie wysyła nic", async () => {
+    for (const ask of [async () => ({ ok: false, ids: [] }), async () => { throw new Error("down"); }, null]) expect(await run(ask)).toMatchObject({ ok: false, error: "access_unavailable" });
+    expect(sent).toEqual([]);
+  });
+});

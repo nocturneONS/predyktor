@@ -1,10 +1,21 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { nbaRoutes } from "../shared/nba-routes";
+import { cs2Routes } from "../shared/cs2-routes";
+import { f1Routes } from "../shared/f1-routes";
+import { efortunaF1 } from "./f1";
+import { efortunaCs2 } from "./cs2";
+import { efortunaNba } from "./nba";
+import { efortunaFootball } from "./football";
 import { startDate, syncFixtures } from "./sync";
 import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   EGRESS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
@@ -90,6 +101,22 @@ async function providerJson(env: Env, path: string, stage: string): Promise<any>
   }
 }
 
+// eFortuna zwraca 404 "Structure with id <sport> not found", gdy w danym oknie (np. jutro) nie ma
+// w ofercie żadnego turnieju tej dyscypliny (np. przerwa między sezonami). To pusty katalog, nie awaria.
+export function isEmptyCatalogueError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /eFortuna HTTP 404 at stage=catalogue:/.test(message) && /Structure with id \S+ not found/.test(message);
+}
+
+async function catalogueOrEmpty(env: Env, path: string, stage: string): Promise<{ tournaments: any[]; empty?: boolean }> {
+  try { return await providerJson(env, path, stage); }
+  catch (error) {
+    if (!isEmptyCatalogueError(error)) throw error;
+    console.warn(JSON.stringify({ event: "efortuna_empty_catalogue", stage }));
+    return { tournaments: [], empty: true };
+  }
+}
+
 export function isFuturePrematchFixture(fixture: Record<string, any>, now = Date.now()): boolean {
   try {
     const start = startDate(fixture.startDatetime).getTime();
@@ -147,7 +174,7 @@ async function discover(env: Env, timeFilters: string[], offset = 0, limit = 10)
       tournaments_seen: 0, tournaments_queried: 0, fixtures_seen: 0, fixtures_eligible: 0,
       total_tournaments: 0, offset: safeOffset, limit: safeLimit, has_more: false,
     };
-    const catalogue = await providerJson(env,
+    const catalogue = await catalogueOrEmpty(env,
       `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`,
       `catalogue:${filter}`,
     );
@@ -259,7 +286,7 @@ function authorized(request: Request, env: Env): boolean {
 async function databaseHealth(env: Env) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_efortuna_ingest");
     const result = await client.query("SELECT current_database() AS database, now() AS server_time");
     return { connected: true, ...result.rows[0] };
   } finally {
@@ -298,7 +325,7 @@ async function syncBatch(env: Env, fixtures: any[]) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   const persisted: any[] = [];
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_efortuna_ingest");
     for (const fixture of fixturesToSync) {
       try {
         persisted.push(...await syncFixtures(client, [fixture], marketsByFixture, marketCatalogueOptionsFromEnv(env)));
@@ -351,6 +378,14 @@ export default {
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, efortunaFootball((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
+    if (football) return football;
+    const nba = await nbaRoutes(request, url, env, (league) => efortunaNba((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id), league));
+    if (nba) return nba;
+    const cs2 = await cs2Routes(request, url, env, efortunaCs2((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
+    if (cs2) return cs2;
+    const f1 = await f1Routes(request, url, "efortuna", efortunaF1((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
+    if (f1) return f1;
     try {
       if (url.pathname === "/health") {
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, database_writes: env.WRITE_ENABLED === "true", database: await databaseHealth(env) });
@@ -386,7 +421,7 @@ export default {
         const catalogues = [];
         for (const filter of filters) {
           const path = `/offer/structure/api/v1_0/sport/${SPORT_ID}/tournaments?categories=true&timeFilter=${encodeURIComponent(filter)}`;
-          const payload = await providerJson(env,path, `catalogue:${filter}`);
+          const payload = await catalogueOrEmpty(env,path, `catalogue:${filter}`);
           catalogues.push({ time_filter: filter, tournaments: payload.tournaments ?? [] });
         }
         return json({ service: "predyktor-efortuna-ingest", mode: env.PROVIDER_MODE, write_enabled: env.WRITE_ENABLED === "true", catalogues });

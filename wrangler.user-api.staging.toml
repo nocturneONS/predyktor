@@ -4,6 +4,29 @@ compatibility_date = "2026-12-04"
 workers_dev = true
 
 [vars]
-SUPABASE_URL = "https://aruivojpzsotaenoppti.supabase.co"
-SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Zhx_fahmjbsnlyHbQsCcrg_9BMeEDpq"
-ALLOWED_ORIGINS = "https://staging.predyktor-admin-staging.pages.dev"
+SUPABASE_URL = "https://ywuhdfisrrhpepxweggt.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_VxEjohQTnw8cHcDZ8YS4HA_uPHAnp_k"
+# sklep.* to testowa kopia strony dla klientów (zakup Premium na sieciach testowych).
+ALLOWED_ORIGINS = "https://staging.predyktor-admin-staging.pages.dev,https://sklep.predyktor-admin-staging.pages.dev"
+DEPLOYMENT_ENV = "staging"
+STAGING_DATABASE_ISOLATED = "true"
+STAGING_NEON_EXPECTED_BRANCH_ID = "br-green-river-bhcbm40k"
+STAGING_NEON_EXPECTED_ENDPOINT_ID = "ep-small-scene-bhlepvzc"
+# Płatności na sieciach testowych. Klucz publiczny z losowego seeda, którego nikt nie zapisał: wysłanych tu środków NIE da się odzyskać.
+BILLING_ENABLED = "true"
+BILLING_DEPOSIT_XPUB = "xpub6C4R9xWJ97v1dQpDvPDutADXtAkhVHKP2t6Lx2w3pRJzfT7wEGZrLan2CjS6fXDWtsJN49Xh5XSswJzKcFW6PbbqRhGy1AjDKE4ihCv5Ujk"
+
+[[services]]
+binding = "BILLING_MONITOR"
+service = "predyktor-billing-monitor-staging"
+entrypoint = "BillingWatchRpc"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true

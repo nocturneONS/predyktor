@@ -501,10 +501,11 @@ class ResultsArchiveTests(unittest.TestCase):
         self.assertEqual(result["marked_finished"], 1)
         self.assertEqual(result["results_attached"], 1)
         update_sql = conn.queries[1].casefold()
-        self.assertIn("set status='finished'", update_sql)
+        self.assertIn("set status=case when %s = 'cancelled' then 'cancelled' else 'finished' end", update_sql)
         self.assertIn("metadata=jsonb_set", update_sql)
         self.assertIn("result_review", update_sql)
-        self.assertIn("official-1", conn.params[1][0])
+        self.assertEqual(conn.params[1][0], "regular")
+        self.assertIn("official-1", conn.params[1][1])
         self.assertEqual(conn.commits, 1)
 
     def test_mark_finished_does_not_attach_one_set_regular_result_to_best_of_three(self):

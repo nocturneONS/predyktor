@@ -53,6 +53,10 @@ def doubles_match():
 
 
 class WTAArchiveTests(unittest.TestCase):
+    def test_api_session_uses_required_wta_account_header(self):
+        from scripts.archive_wta_results_api import SESSION
+        self.assertEqual(SESSION.headers.get("account"), "wta")
+
     def test_singles_match_kept_and_doubles_rejected(self):
         self.assertTrue(is_singles_match(singles_match()))
         self.assertFalse(is_singles_match(doubles_match()))

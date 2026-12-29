@@ -1,4 +1,13 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { nbaRoutes } from "../shared/nba-routes";
+import { cs2Routes } from "../shared/cs2-routes";
+import { f1Routes } from "../shared/f1-routes";
+import { superbetF1 } from "./f1";
+import { superbetCs2 } from "./cs2";
+import { superbetNba } from "./nba";
+import { superbetFootball } from "./football";
 import {
   normalizeFixture,
   isValidSyncEventRef,
@@ -18,6 +27,8 @@ import { marketCatalogueOptionsFromEnv } from "../shared/market-catalogue";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   PROVIDER_MODE: string;
   WRITE_ENABLED?: string;
   SYNC_TOKEN?: string;
@@ -198,7 +209,7 @@ async function databaseHealth(env: Env) {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   let stage = "connect";
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_superbet_ingest");
     stage = "query";
     const result = await client.query("SELECT current_database() AS database, now() AS server_time");
     return { connected: true, ...result.rows[0] };
@@ -254,7 +265,7 @@ async function syncBatch(env: Env, refs: Row[]) {
 
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   try {
-    await client.connect();
+    await connectProviderDatabase(client, env, "predyktor_superbet_ingest");
     let synced: Row[];
     try {
       synced = await syncFixtures(client, details, [20261204, 44], marketCatalogueOptionsFromEnv(env));
@@ -296,6 +307,14 @@ export default {
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, superbetFootball((path, stage) => providerJson(env, path, stage)));
+    if (football) return football;
+    const nba = await nbaRoutes(request, url, env, (league) => superbetNba((path, stage) => providerJson(env, path, stage), league));
+    if (nba) return nba;
+    const cs2 = await cs2Routes(request, url, env, superbetCs2((path, stage) => providerJson(env, path, stage)));
+    if (cs2) return cs2;
+    const f1 = await f1Routes(request, url, "superbet", superbetF1((path, stage) => providerJson(env, path, stage)));
+    if (f1) return f1;
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
       if (url.pathname === "/health") {
@@ -375,7 +394,7 @@ export default {
         return json({ service: "predyktor-superbet-ingest", mode: "write", ...result }, "skipped" in result && result.skipped ? 409 : 200);
       }
       return json({ service: "predyktor-superbet-ingest", error: "not_found",
-        endpoints: ["/health", "/discover", "/preview", "POST /sync"] }, 404);
+        endpoints: ["/health", "/discover", "/preview", "POST /sync", "/football/discover", "POST /football/sync"] }, 404);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(JSON.stringify({ event: "superbet_request_failed", request_id: requestId, path: url.pathname, error: message }));

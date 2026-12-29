@@ -1,4 +1,14 @@
+import { connectProviderDatabase } from "../shared/provider-db-role";
 import { Client } from "pg";
+import { footballRoutes } from "../shared/football-routes";
+import { nbaRoutes } from "../shared/nba-routes";
+import { cs2Routes } from "../shared/cs2-routes";
+import { f1Routes } from "../shared/f1-routes";
+import { betclicF1 } from "./f1";
+import { betclicCs2 } from "./cs2";
+import { betclicNba } from "./nba";
+import { betclicFootball } from "./football";
+import { cs2Page, sportPage, leaguePage, FOOTBALL_PAGE, footballDetail, footballPage } from "./client";
 import {
   discoverMatches, fetchMatchMarkets, type BetclicEnv,
 } from "./client";
@@ -15,6 +25,8 @@ import { mergeMarketCatalogueSummaries } from "../shared/market-catalogue";
 
 interface Env extends BetclicEnv {
   HYPERDRIVE?: { connectionString: string };
+  DEPLOYMENT_ENV?: string;
+  PROVIDER_DB_ROLE?: string;
   PROVIDER_MODE?: string;
   WRITE_ENABLED?: string;
   BETCLIC_DIAGNOSTICS?: string;
@@ -126,6 +138,14 @@ async function fetchSyncFixtures(env: Env, fixtures: BetclicMatch[]): Promise<{ 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const football = await footballRoutes(request, url, env, betclicFootball((offset) => footballPage(env, offset), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code)));
+    if (football) return football;
+    const nba = await nbaRoutes(request, url, env, (league) => betclicNba((offset) => leaguePage(env, offset, league), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code, true), league));
+    if (nba) return nba;
+    const cs2 = await cs2Routes(request, url, env, betclicCs2((offset) => cs2Page(env, offset), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code, true)));
+    if (cs2) return cs2;
+    const f1 = await f1Routes(request, url, "betclic", betclicF1((sport, offset) => sportPage(env, sport, offset), (id, code) => footballDetail(env, id, code, true)));
+    if (f1) return f1;
 
     if (url.pathname === "/health" && request.method === "GET") {
       const writesEnabled = env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
@@ -262,7 +282,7 @@ export default {
 
       const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
       try {
-        await client.connect();
+        await connectProviderDatabase(client, env, "predyktor_betclic_ingest");
         const discovered = await discoverMatches(env, 168);
         const fixtures = eventIds.map(id => discovered.matches.find(fixture => fixture.id === id)).filter((fixture): fixture is BetclicMatch => Boolean(fixture));
         if (fixtures.length !== eventIds.length) {

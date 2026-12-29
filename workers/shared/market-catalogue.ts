@@ -30,7 +30,7 @@ export type MarketLike = {
   raw?: unknown;
 };
 
-export type ApprovedMarketKind = "match_winner" | "total_sets" | "correct_score" | "total_games";
+export type ApprovedMarketKind = "match_winner" | "total_sets" | "correct_score" | "total_games" | "set_handicap";
 
 /** Keep market-level source metadata only; never duplicate an unfiltered selection array in raw_payload. */
 export function marketStoragePayload(market: MarketLike): Record<string, unknown> {
@@ -125,11 +125,18 @@ function classify(market: MarketLike): ApprovedMarketKind | null {
     || ["gracz 1", "gracz 2", "player 1", "player 2", "zawodnik 1", "zawodnik 2"].some(part => normalizedLabel.includes(part) || rawLabel.includes(part))
     || specifiers.player != null;
   if (playerSpecific) return null;
-  if (/(?:set\s*[1-5]|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|set winner|winner of set|zwyciezca seta|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
+  if (/(?:set\s*[1-5]|(?:^| )[1-5]\.? ?set(?: |$)|first set|second set|third set|fourth set|fifth set|set score|score in set|score of set|set winner|winner of set|zwyciezca seta|wynik seta|wynik w secie|dokladny wynik seta)/.test(label)) return null;
+  // Settlement variants are different contracts, not the standard market
+  // (e.g. eFortuna "Zwycięzca meczu (zwrot jeżeli przegra 1:2 w setach)").
+  // They stay unapproved until the canonical dictionary models settlement rules.
+  if (/(?:zwrot (?:jezeli|jesli|gdy|w przypadku) (?:przegra|porazki)|refund if|money back if|void if .*los|stake back)/.test(label)) return null;
   if (!label && !normalizedKind) return null;
   // Betclic normalizes the source market taxonomy to this explicit kind even when its Polish label is "Wynik w setach".
   if (normalizedKind === "correct score") return "correct_score";
   if (/(correct score|exact score|dokladny wynik meczu|dokladny rezultat meczu|wynik dokladny meczu)/.test(label)) return "correct_score";
+  // Sam "Dokładny wynik" (STS, Superbet, BETFAN) i "Mecz: dokładny wynik" (eFortuna) to wynik meczu w setach; wynik jednego seta odpadł wyżej.
+  if (/^(?:mecz )?dokladny wynik(?: |$)/.test(label) && !/\b(?:gem\w*|tie ?break\w*|punkt\w*)\b/.test(label)) return "correct_score";
+  if (/(?:handicap setowy|sety handicap|set handicap)/.test(label)) return "set_handicap";
   if (/(total games|games total|liczba gemow|suma gemow|gemow lacznie|laczna liczba gemow|gem total)/.test(label)) return "total_games";
   if (/(total sets|total number of sets|sets total|sets over under|sets o u|liczba setow|suma setow|setow lacznie|laczna liczba setow|set total)/.test(label)) return "total_sets";
   if (/(match winner|match result|moneyline|1x2|to win the match|to win match|zwyciezca meczu|zwyciezca spotkania|wynik meczu|winner of match)/.test(label)) return "match_winner";
@@ -231,6 +238,19 @@ function hasValidMatchWinnerPair(market: MarketLike): boolean {
   });
 }
 
+/** Handicap ze znakiem na końcu nazwy wyniku: "Jan Kowalski (+1,5)", "1 (-1.5)". */
+function signedLine(outcome: MarketOutcomeLike): number | null {
+  const match = String(outcome.name ?? outcome.outcome_name ?? outcome.outcomeName ?? outcome.longName ?? "").match(/([+\-\u2212]?\d(?:[.,]\d+)?)\s*\)?\s*$/);
+  return match ? Number(match[1].replace("\u2212", "-").replace(",", ".")) : null;
+}
+/** Dokładnie dwie strony z przeciwnym znakiem tej samej linii: 1,5 seta, a w meczu do trzech wygranych także 2,5. */
+function hasValidSetHandicapPair(market: MarketLike, bestOf?: number): boolean {
+  const outcomes = Array.isArray(market.outcomes) ? market.outcomes : [];
+  if (outcomes.length !== 2) return false;
+  const [a, b] = outcomes.map(signedLine);
+  return a !== null && b !== null && a === -b && (Math.abs(a) === 1.5 || (bestOf === 5 && Math.abs(a) === 2.5));
+}
+
 function hasValidTotalSetsPair(market: MarketLike): boolean {
   const pair = overUnderPair(market);
   if (!pair) return false;
@@ -270,6 +290,7 @@ export function classifyApprovedMarket(market: MarketLike, options: MarketCatalo
   if (kind === "total_sets" && !hasValidTotalSetsPair(market)) return null;
   if (kind === "total_games" && !totalGamesLineValue(market)) return null;
   if (kind === "total_games" && !hasValidTotalGamesPair(market, minOdds, maxOdds)) return null;
+  if (kind === "set_handicap" && !hasValidSetHandicapPair(market, bestOfFor(market, options))) return null;
   if (kind === "correct_score" && !possibleCorrectScoreOutcomes(market, bestOfFor(market, options)).length) return null;
   return kind;
 }
@@ -337,6 +358,7 @@ const MARKET_KINDS: ApprovedMarketKind[] = [
   "total_sets",
   "correct_score",
   "total_games",
+  "set_handicap",
 ];
 
 function emptyKindSummary(): MarketCatalogueKindSummary {
@@ -363,6 +385,7 @@ export function emptyMarketCatalogueSummary(options: MarketCatalogueOptions = {}
       total_sets: emptyKindSummary(),
       correct_score: emptyKindSummary(),
       total_games: emptyKindSummary(),
+      set_handicap: emptyKindSummary(),
     },
   };
 }
@@ -415,6 +438,7 @@ export function summarizeMarketCatalogue(
         ? (!totalGamesLineValue(market) ? "total_games_line_missing" : "total_games_pair_outside_band_or_incomplete")
         : kind === "correct_score"
           ? "correct_score_no_possible_selections"
+          : kind === "set_handicap" ? "set_handicap_pair_incomplete"
           : "invalid_catalogue_configuration";
     summary.rejected_by_reason[reason] = (summary.rejected_by_reason[reason] ?? 0) + 1;
   }

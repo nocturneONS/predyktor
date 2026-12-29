@@ -4,22 +4,7 @@ The Cloudflare Worker `predyktor-odds-orchestrator` is the only scheduled entry 
 
 ## Central schedule
 
-Cloudflare Cron Triggers are UTC-based. The orchestrator is invoked at these UTC minutes every hour:
-
-```text
-7,12,23,34,41,52 * * * *
-```
-
-The Worker converts each scheduled timestamp to `Europe/Warsaw` and starts the provider batch only at these matching local slots:
-
-- 01:07
-- 05:23
-- 09:41
-- 13:12
-- 17:34
-- 21:52
-
-This preserves six runs per day, spaced four hours apart in Warsaw local time, including daylight-saving changes. Other hourly invocations are skipped without calling provider APIs or NeonDB.
+Since 2026-12-23 (owner decision) one shared batch for all sports runs every two hours: at minute 23 of every odd hour in `Europe/Warsaw` (01:23, 03:23 … 23:23), twelve runs per day. The Cron Trigger is hourly (`23 * * * *`, UTC); the Worker skips the other hours without calling provider APIs or NeonDB. On the two daylight-saving change days one gap is an hour shorter or longer.
 
 ## Provider execution
 

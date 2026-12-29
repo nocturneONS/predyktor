@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -76,6 +76,13 @@ jobs:
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" -o /tmp/superbet-discovery.json
           jq -e '.service == "predyktor-superbet-ingest" and (.events | type == "array") and (.eligible_singles == (.events | length)) and (.categories | all(. == "atp" or . == "wta" or . == "wta 125" or . == "challenger"))' /tmp/superbet-discovery.json
           jq '{categories,tournaments,eligible_singles,rejected_events,horizon_hours}' /tmp/superbet-discovery.json
+      - name: Verify football discovery
+        run: |
+          set -euo pipefail
+          URL="https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
+          curl --retry 3 --retry-delay 3 --retry-all-errors -fsS "$URL/football/discover?horizon_hours=168" -o /tmp/superbet-football.json
+          jq '{leagues,ambiguous,raw_events,matches,seen}' /tmp/superbet-football.json
+          jq -e '.sport == "football" and (.leagues | length) > 0' /tmp/superbet-football.json
       - name: Verify Worker health and NeonDB connectivity
         run: |
           set -euo pipefail
@@ -99,9 +106,40 @@ jobs:
           set -euo pipefail
           URL="https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
           jq '{events: ([.events[] | select((.category_name | ascii_downcase) == "atp" or (.category_name | ascii_downcase) == "wta" or (.category_name | ascii_downcase) == "challenger") | {event_id,category_id,category_name,tournament_id,tournament_name}] | .[0:1])}' /tmp/superbet-discovery.json > /tmp/superbet-sync-body.json
+          if jq -e '.events | length == 0' /tmp/superbet-sync-body.json; then echo "No tennis events on offer (off-season); sync check skipped"; exit 0; fi
           jq -e '.events | length == 1' /tmp/superbet-sync-body.json
           HTTP_STATUS="$(curl -sS -w '%{http_code}' -X POST "$URL/sync" -H "Authorization: Bearer $SUPERBET_SYNC_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/superbet-sync-body.json -o /tmp/superbet-sync-result.json)"
           echo "Superbet controlled sync: HTTP $HTTP_STATUS"
           jq '{provider,batch,market_fetch,persistence,elapsed_ms,error}' /tmp/superbet-sync-result.json
           test "$HTTP_STATUS" = "200"
           jq -e '.provider == "superbet" and .persistence.events_saved == 1 and .market_fetch.fixtures_succeeded == 1' /tmp/superbet-sync-result.json
+      - name: Controlled football sync
+        env:
+          SUPERBET_SYNC_TOKEN: ${{ secrets.SUPERBET_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          URL="https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
+          jq '{matches: (.events | group_by(.league) | map(.[0]) | .[0:5])}' /tmp/superbet-football.json > /tmp/football-body.json
+          if jq -e '.matches | length == 0' /tmp/football-body.json; then echo "No football matches on offer; sync check skipped"; exit 0; fi
+          curl -sS -X POST "$URL/football/sync" -H "Authorization: Bearer $SUPERBET_SYNC_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/football-body.json -o /tmp/football-sync.json
+          jq '{error,requested,read,matches,prices,changed,incomplete,ambiguous,errors,missing_markets}' /tmp/football-sync.json
+          jq -e '.read > 0 and .matches == .read and (.errors | length) == 0' /tmp/football-sync.json
+      - name: NBA NHL offer preview (read-only)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
+        continue-on-error: true
+        run: |
+          sleep 90
+          curl -sS -m 200 "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev/nba/preview" -o /tmp/nba-preview.json
+          jq . /tmp/nba-preview.json || head -c 2000 /tmp/nba-preview.json
+          curl -sS -m 200 "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev/nhl/preview" -o /tmp/nhl-preview.json
+          jq . /tmp/nhl-preview.json || head -c 2000 /tmp/nhl-preview.json
+          curl -sS -m 200 "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev/nba/players" -o /tmp/players.json
+          jq . /tmp/players.json || head -c 2000 /tmp/players.json
+      - name: CS2 offer preview (read-only)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
+        continue-on-error: true
+        run: |
+          for x in preview probe; do
+            curl -sS -m 200 "https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev/cs2/$x" -o /tmp/cs2.json
+            jq . /tmp/cs2.json || head -c 2000 /tmp/cs2.json
+          done

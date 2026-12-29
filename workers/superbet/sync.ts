@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { upsertProviderEventMappingGuarded } from "../shared/provider-event-mapping";
 import { resolveCanonicalEventByParticipantNames } from "../shared/canonical-event-db";
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { normalizeName, type SuperbetFixture, type SuperbetMarket } from "./normalization";
@@ -46,6 +47,10 @@ const UPSERT_MARKETS_SQL = [
   "SELECT id,provider_market_id FROM upserted",
 ].join("\n");
 
+// Provider RLS policies verify ownership of odds rows by joining the persisted
+// outcome. Rows inserted earlier in the same statement are invisible to those
+// policy subqueries, so outcomes, first odds and odds history are written in
+// separate statements inside the fixture transaction.
 const UPSERT_OUTCOMES_SQL = [
   "WITH input AS (",
   "  SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(",
@@ -67,22 +72,27 @@ const UPSERT_OUTCOMES_SQL = [
   "    approved_selection=EXCLUDED.approved_selection,outcome_name=EXCLUDED.outcome_name,odds=EXCLUDED.odds,previous_odds=EXCLUDED.previous_odds,",
   "    display_status=EXCLUDED.display_status,raw_payload=EXCLUDED.raw_payload,updated_at=now()",
   "  RETURNING id,market_id,provider_outcome_id,odds",
-  "), first_saved AS (",
-  "  INSERT INTO tennis_event_odds_first_update",
-  "    (outcome_id,first_update_odds,first_update_at,first_update_display_status,first_update_approved_selection)",
-  "  SELECT u.id,u.odds,now(),i.display_status,i.approved_selection",
-  "  FROM upserted u JOIN input i ON i.market_id=u.market_id AND i.provider_outcome_id=u.provider_outcome_id",
-  "  WHERE u.odds > 1",
-  "  ON CONFLICT(outcome_id) DO NOTHING",
-  "  RETURNING outcome_id",
-  "), changed AS (",
-  "  SELECT u.id,u.odds",
-  "  FROM upserted u",
-  "  JOIN existing e ON e.market_id=u.market_id AND e.provider_outcome_id=u.provider_outcome_id",
-  "  WHERE u.odds > 1 AND (e.old_odds IS NULL OR e.old_odds <> u.odds)",
   ")",
+  "SELECT u.id,u.odds,e.old_odds,i.display_status,i.approved_selection",
+  "FROM upserted u",
+  "JOIN existing e ON e.market_id=u.market_id AND e.provider_outcome_id=u.provider_outcome_id",
+  "JOIN input i ON i.market_id=u.market_id AND i.provider_outcome_id=u.provider_outcome_id",
+].join("\n");
+
+const INSERT_FIRST_ODDS_SQL = [
+  "INSERT INTO tennis_event_odds_first_update",
+  "  (outcome_id,first_update_odds,first_update_at,first_update_display_status,first_update_approved_selection)",
+  "SELECT x.id,x.odds,now(),x.display_status,x.approved_selection",
+  "FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, odds numeric, display_status text, approved_selection boolean)",
+  "WHERE x.odds > 1",
+  "ON CONFLICT(outcome_id) DO NOTHING",
+].join("\n");
+
+const INSERT_ODDS_HISTORY_SQL = [
   "INSERT INTO tennis_event_odds_history(outcome_id,odds,observed_at)",
-  "SELECT c.id,c.odds,now() FROM changed c",
+  "SELECT x.id,x.odds,now()",
+  "FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, odds numeric, old_odds numeric)",
+  "WHERE x.odds > 1 AND (x.old_odds IS NULL OR x.old_odds <> x.odds)",
   "RETURNING outcome_id",
 ].join("\n");
 
@@ -118,23 +128,30 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const resolvedEvent = contextualEvent;
   const eventId = resolvedEvent.eventId;
 
-  const providerEvent = await client.query(
-    "INSERT INTO tennis_event_provider_ids " +
-    "(event_id,provider,provider_event_id,provider_category_id,provider_tournament_id,source_url,mapping_method,confidence,is_verified,raw_payload,last_seen_at) " +
-    "VALUES($1,'superbet',$2,$3,$4,'https://superbet.pl/',$6,1.0,false,$5::jsonb,now()) " +
-    "ON CONFLICT(provider,provider_event_id) DO UPDATE SET " +
-    "last_seen_at=now(),provider_category_id=EXCLUDED.provider_category_id," +
-    "provider_tournament_id=EXCLUDED.provider_tournament_id,source_url=EXCLUDED.source_url," +
-    "raw_payload=EXCLUDED.raw_payload RETURNING id",
-    [eventId, fixture.id, fixture.categoryId, fixture.tournamentId, JSON.stringify(fixture.raw), resolvedEvent.method],
-  );
-  const providerEventId = String(providerEvent.rows[0].id);
+  const guardedMapping = await upsertProviderEventMappingGuarded(client, {
+    eventId,
+    providerEventId: String(fixture.id),
+    playerIds: resolvedEvent.playerIds,
+    scheduledAt,
+    providerCategoryId: fixture.categoryId,
+    providerTournamentId: fixture.tournamentId,
+    sourceUrl: "https://superbet.pl/",
+    mappingMethod: resolvedEvent.method,
+    confidence: 1,
+    isVerified: false,
+    rawPayload: fixture.raw,
+  });
+  if (guardedMapping.rejected) {
+    return { provider: "superbet", provider_event_id: String(fixture.id), event_id: eventId,
+      status: "canonical_mapping_conflict", reason: guardedMapping.rejected,
+      markets_saved: 0, outcomes_saved: 0, odds_changed: 0 };
+  }
+  const providerEventId = guardedMapping.id;
   await client.query("UPDATE tennis_event_outcomes SET approved_selection=false WHERE market_id IN (SELECT id FROM tennis_event_markets WHERE event_provider_id=$1)", [providerEventId]);
 
   await client.query(
-    "UPDATE tennis_events SET tournament_name=COALESCE($1,tournament_name)," +
-    "competition_label=COALESCE($2,competition_label),updated_at=now() WHERE id=$3",
-    [fixture.tournamentName, fixture.categoryName, eventId],
+    "SELECT public.update_provider_event_metadata($1,$2,$3,$4)",
+    [eventId, scheduledAt, fixture.tournamentName ?? null, fixture.categoryName ?? null],
   );
 
   await client.query("UPDATE tennis_event_markets SET approved_market_kind=NULL WHERE event_provider_id=$1", [providerEventId]);
@@ -177,9 +194,14 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   const uniqueOutcomes = [...new Map(
     outcomeRows.map((row) => [String(row.market_id) + ":" + String(row.provider_outcome_id), row]),
   ).values()];
-  const history = uniqueOutcomes.length
-    ? await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)])
-    : { rowCount: 0 };
+  let oddsChanged = 0;
+  if (uniqueOutcomes.length) {
+    const saved = await client.query(UPSERT_OUTCOMES_SQL, [JSON.stringify(uniqueOutcomes)]);
+    const savedRows = JSON.stringify(saved.rows ?? []);
+    await client.query(INSERT_FIRST_ODDS_SQL, [savedRows]);
+    const history = await client.query(INSERT_ODDS_HISTORY_SQL, [savedRows]);
+    oddsChanged = Number(history.rowCount ?? 0);
+  }
 
   return {
     provider: "superbet",
@@ -189,7 +211,7 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
 
     markets_saved: marketRows.length,
     outcomes_saved: uniqueOutcomes.length,
-    odds_changed: Number(history.rowCount ?? 0),
+    odds_changed: oddsChanged,
   };
 }
 

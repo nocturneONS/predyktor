@@ -1,0 +1,34 @@
+# Czat live Owltips (Etap 14): kanały Ogólny i VIP, WebSocket + Durable Objects (SQLite).
+# Tylko 20 ostatnich wiadomości na kanał (21. usuwa najstarszą), maks. 100 znaków; bez archiwum. Sesja: User API (ChatAuthRpc).
+name = "predyktor-chat"
+main = "workers/chat/index.ts"
+compatibility_date = "2026-12-04"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGINS = "https://owltips.app,https://www.owltips.app"
+
+[[services]]
+binding = "AUTH"
+service = "predyktor-user-api"
+entrypoint = "ChatAuthRpc"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "ChatRoom"
+
+[[durable_objects.bindings]]
+name = "FEED"
+class_name = "Feed"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ChatRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Feed"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1

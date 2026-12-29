@@ -6,14 +6,77 @@ workers_dev = true
 [vars]
 SUPABASE_URL = "https://aruivojpzsotaenoppti.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Zhx_fahmjbsnlyHbQsCcrg_9BMeEDpq"
-ALLOWED_ORIGINS = "https://nocturneons.github.io"
+ALLOWED_ORIGINS = "https://nocturneons.github.io,https://owltips.app,https://www.owltips.app,https://owltips.pages.dev"
+DEPLOYMENT_ENV = "production"
+# Otwarcie platformy: 14.01.2027, 00:00:01 czasu polskiego. Ta sama data jest w functions/_start.js (predyktor-www). Sekret GATE_SECRET jest wspólny ze stroną.
+SITE_OPEN_AT = "2027-01-13T23:00:01Z"
 PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"
-MATCH_INTELLIGENCE_URL = "https://nocturneons.github.io/predyktor-www/data/match-intelligence.json"
+# Panel „Stan systemu”: klucz tylko do odczytu w sekrecie GRAFANA_READ_TOKEN.
+GRAFANA_URL = "https://vibrantcow2449.grafana.net"
+# Ta sama lista co w wrangler.odds-orchestrator.toml (pilnuje tego test).
+FOOTBALL_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
+# Płatności widzi tylko admin (próba na produkcji). "true" = sprzedaż dla wszystkich, tylko za zgodą właściciela. Klucz publiczny kasy: sekret BILLING_DEPOSIT_XPUB.
+BILLING_ENABLED = "admin"
 
 [[r2_buckets]]
 binding = "PUBLIC_SNAPSHOTS"
 bucket_name = "predyktor-public-snapshots"
 
+# Statystyki strony: własne, bez cookies (workers/user-api/site-stats.ts).
+[[d1_databases]]
+binding = "SITE_STATS"
+database_name = "predyktor-site-stats"
+database_id = "3533876e-e459-4290-a2ad-f3df9310e3a8"
+
+# Lista oczekujących (workers/user-api/waitlist.ts). Ten Worker wyśle tylko z tego adresu.
+[[d1_databases]]
+binding = "WAITLIST"
+database_name = "predyktor-waitlist"
+database_id = "8f902621-d3b1-4cf9-8d97-2e455f0ea9d1"
+
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["no-reply@owltips.app"]
+
 [[services]]
 binding = "PUBLIC_API"
 service = "predyktor-public-api"
+
+# Informacje prasowe: publiczna lista i kolejka admina.
+[[services]]
+binding = "NEWS"
+service = "predyktor-news"
+entrypoint = "NewsRpc"
+
+# Alerty Telegram: RPC do bota (bez publicznego adresu dla tych operacji).
+[[services]]
+binding = "AI_WRITER"
+service = "predyktor-ai"
+entrypoint = "AiRpc"
+
+# Czat: usuwanie wiadomości przy usunięciu konta (22.12.2026).
+[[services]]
+binding = "CHAT_ADMIN"
+service = "predyktor-chat"
+entrypoint = "ChatAdminRpc"
+
+[[services]]
+binding = "ALERTS"
+service = "predyktor-telegram-bot"
+entrypoint = "AlertsRpc"
+
+# Płatności: monitor wpłat (wrangler.billing-monitor.toml).
+[[services]]
+binding = "BILLING_MONITOR"
+service = "predyktor-billing-monitor"
+entrypoint = "BillingWatchRpc"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true

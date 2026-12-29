@@ -14,9 +14,11 @@ remote = true
 
 [[hyperdrive]]
 binding = "HYPERDRIVE"
-id = "747aeb10892449f79e984851868076a7"
+id = "f6e96b50de204c37926600cb1f81a04d"
 
 [vars]
+DEPLOYMENT_ENV = "staging"
+PROVIDER_DB_ROLE = "predyktor_sts_ingest"
 PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
 

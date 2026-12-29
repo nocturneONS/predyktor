@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -81,3 +81,29 @@ jobs:
           done
           echo "::error::Production eFortuna Worker did not converge to writable mode with a healthy Hyperdrive connection within 60 seconds"
           exit 1
+      - name: Football offer preview (read-only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
+        run: |
+          sleep 90  # rozesłanie nowej wersji
+          curl -sS -m 200 "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev/football/preview" -o /tmp/football-preview.json
+          jq . /tmp/football-preview.json || head -c 2000 /tmp/football-preview.json
+          jq -e '.sport == "football" and .matches > 0 and (.sample | length) > 0' /tmp/football-preview.json
+      - name: NBA NHL offer preview (read-only)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
+        continue-on-error: true
+        run: |
+          sleep 5
+          curl -sS -m 200 "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev/nba/preview" -o /tmp/nba-preview.json
+          jq . /tmp/nba-preview.json || head -c 2000 /tmp/nba-preview.json
+          curl -sS -m 200 "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev/nhl/preview" -o /tmp/nhl-preview.json
+          jq . /tmp/nhl-preview.json || head -c 2000 /tmp/nhl-preview.json
+          curl -sS -m 200 "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev/nba/players" -o /tmp/players.json
+          jq . /tmp/players.json || head -c 2000 /tmp/players.json
+      - name: CS2 offer preview (read-only)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirm_production == true }}
+        continue-on-error: true
+        run: |
+          for x in preview probe; do
+            curl -sS -m 200 "https://predyktor-efortuna-ingest-prod.psz3ola4.workers.dev/cs2/$x" -o /tmp/cs2.json
+            jq . /tmp/cs2.json || head -c 2000 /tmp/cs2.json
+          done

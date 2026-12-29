@@ -1,3 +1,6 @@
+import { DROPPING_ODDS_FREE_LIMIT, limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { MARKET_VALUE_FREE_LIMIT, MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
+import { MARKET_MOVE_FREE_LIMIT, limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { filterApprovedMarkets, marketCatalogueOptionsFromEnv, type MarketCatalogueOptions } from "../shared/market-catalogue";
 
 interface Env {
@@ -224,9 +227,12 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
         market_type_id: row.market_type_id == null ? null : String(row.market_type_id),
         name: String(row.market_name ?? row.market_type_name ?? 'Market'),
         label: row.market_type_name == null ? null : String(row.market_type_name),
-        kind: row.approved_market_kind == null ? (row.market_kind == null ? null : String(row.market_kind)) : String(row.approved_market_kind),
+        kind: row.market_kind == null ? null : String(row.market_kind),
         source_market_kind: row.source_market_kind == null ? null : String(row.source_market_kind),
         specifiers: row.specifiers && typeof row.specifiers === 'object' ? row.specifiers : {},
+        // Stage 2 canonical dictionary (null = not tagged; consumers must not guess).
+        canonical_market_id: row.canonical_market_id == null ? null : String(row.canonical_market_id),
+        canonical_line: row.canonical_line == null ? null : Number(row.canonical_line),
         outcomes: [],
       };
       bookmaker.markets.push(market);
@@ -241,6 +247,8 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
         status: row.display_status == null ? null : String(row.display_status),
         updated_at: row.updated_at ?? null,
         quote_name: row.outcome_long_name == null ? null : String(row.outcome_long_name),
+        canonical_selection: row.canonical_selection_id == null ? null : String(row.canonical_selection_id),
+        canonical_selection_value: row.canonical_selection_value == null ? null : String(row.canonical_selection_value),
         history: Array.isArray(row.history) ? row.history : [],
       });
     }
@@ -261,55 +269,6 @@ export function buildOddsCatalogue(rows: Array<Record<string, any>>, options: Ma
  * the same canonical Neon rows as the market catalogue, never fetched back
  * from the retired /odds endpoint.
  */
-function stableLine(value: unknown): string {
-  if (value == null || typeof value !== "object" || Array.isArray(value)) return "";
-  const spec = value as Record<string, unknown>;
-  const keys = ["line", "total", "points", "handicap", "special_bet_value", "line_value"];
-  return JSON.stringify(Object.fromEntries(keys.filter(key => spec[key] != null).map(key => [key, String(spec[key]).replace(",", ".").trim()])));
-}
-function stableSelection(value: unknown): string {
-  return String(value ?? "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
-}
-export function buildDroppingOddsSnapshot(catalogueEvents: Array<Record<string, any>>, now = new Date()): { count: number; events: any[] } {
-  const events: any[] = [];
-  for (const event of catalogueEvents) {
-    const start = Date.parse(String(event.event_start ?? ""));
-    if (!Number.isFinite(start) || start <= now.getTime() || String(event.status ?? "scheduled").toLowerCase() !== "scheduled") continue;
-    const groups = new Map<string, { market: any; selection: string; providers: any[] }>();
-    for (const [provider, bookmaker] of Object.entries(event.bookmakers ?? {}) as Array<[string, any]>) {
-      for (const market of Array.isArray(bookmaker?.markets) ? bookmaker.markets : []) {
-        const kind = String(market.kind ?? market.source_market_kind ?? "").trim().toLowerCase();
-        if (!kind) continue;
-        const line = stableLine(market.specifiers ?? {});
-        for (const outcome of Array.isArray(market.outcomes) ? market.outcomes : []) {
-          const opening = Number(outcome.first_update_odds), current = Number(outcome.odds);
-          if (!Number.isFinite(opening) || !Number.isFinite(current) || opening <= 1 || current <= 1 || current >= opening) continue;
-          const drop = (opening-current)/opening*100;
-          if (drop < 5) continue;
-          let selection = stableSelection(outcome.quote_name ?? outcome.name);
-          const rawSelection = String(outcome.quote_name ?? outcome.name ?? "").toLowerCase();
-          if (/^(over|o|powyzej|ponad)\\b/.test(rawSelection)) selection = "over";
-          else if (/^(under|u|ponizej|poniżej)\\b/.test(rawSelection)) selection = "under";
-          else if (sameCanonicalPlayer(outcome.quote_name ?? outcome.name, event.home_player)) selection = "player_a";
-          else if (sameCanonicalPlayer(outcome.quote_name ?? outcome.name, event.away_player)) selection = "player_b";
-          else selection = selection.replace(/\\s*[:–-]\\s*/g, ":");
-          if (!selection) continue;
-          const key = [kind,line,selection].join("|");
-          const group = groups.get(key) ?? { market:{kind,name:market.label||market.name||kind,specifiers:market.specifiers??{}},selection,providers:[] };
-          if (group.providers.some(item=>item.provider===provider)) continue;
-          group.providers.push({provider,opening_odds:opening,current_odds:current,drop_pct:Number(drop.toFixed(2)),updated_at:outcome.updated_at??null});
-          groups.set(key,group);
-        }
-      }
-    }
-    const qualifying=[...groups.values()].filter(g=>g.providers.length>=3).map(g=>({...g,providers:g.providers.sort((a,b)=>b.drop_pct-a.drop_pct)})).sort((a,b)=>b.providers[0].drop_pct-a.providers[0].drop_pct);
-    if (!qualifying.length) continue;
-    events.push({event_id:String(event.event_id),event_start:event.event_start,event_name:event.event_name,home_player:event.home_player,away_player:event.away_player,tournament_name:event.tournament_name,tour:event.tour,category_name:event.category_name,drops:qualifying.map(g=>({market:g.market,selection:g.selection,bookmaker_count:g.providers.length,best_drop:g.providers[0],bookmakers:g.providers}))});
-  }
-  return {count:events.length,events};
-}
-
 export function buildLiveOddsSnapshot(catalogueEvents: Array<Record<string, any>>): { count: number; events: any[] } {
   const events: any[] = [];
   for (const event of catalogueEvents) {
@@ -378,40 +337,37 @@ export default {
       });
     }
 
-    if (request.method === "GET" && [
-      "/snapshot/manifest",
-      "/snapshot/odds",
-      "/snapshot/odds/catalogue",
-    ].includes(url.pathname)) {
+    if (request.method === "GET" && url.pathname === "/snapshot/manifest") {
       return servePublicSnapshot(request, env, url.pathname);
     }
 
-    if (request.method === "GET" && url.pathname === "/snapshot/dropping-odds") {
-      const bucket=env.PUBLIC_SNAPSHOTS;
-      if(!bucket)return json({error:"snapshot_storage_not_configured"},503);
-      try {
-        const mo=await bucket.get("current/manifest.json");
-        if(!mo)return json({error:"snapshot_not_published"},503);
-        const manifest=JSON.parse(await mo.text()) as {files?:{catalogue?:string};published_at?:string};
-        const key=manifest.files?.catalogue;
-        if(!key||!key.startsWith("snapshots/")||key.includes(".."))return json({error:"snapshot_manifest_invalid"},502);
-        const object=await bucket.get(key);
-        if(!object)return json({error:"snapshot_object_missing"},503);
-        const catalogue=JSON.parse(await object.text()) as {events?:Array<Record<string,any>>};
-        const result=buildDroppingOddsSnapshot(Array.isArray(catalogue.events)?catalogue.events:[]);
-        return json({generated_at:manifest.published_at??null,count:result.count,events:result.events});
-      } catch(error) {
-        console.error("PREDYKTOR dropping odds snapshot failed",error);
-        return json({error:"dropping_odds_snapshot_failed"},503);
-      }
+    // The full odds catalogue carries opening and current prices for every
+    // bookmaker, from which the Premium Dropping Odds list can be derived.
+    // It is no longer public (Stage 3); plan-scoped data is served by the
+    // authenticated User API.
+    if (request.method === "GET" && ["/snapshot/odds", "/snapshot/odds/catalogue"].includes(url.pathname)) {
+      return json({
+        error: "endpoint_retired",
+        message: "Full odds snapshots are not public. Use the authenticated User API.",
+        replacement: null,
+      }, 410);
+    }
+
+    // 21.12.2026 (decyzja właściciela): żadne dane bez logowania. Spadki kursów, ruch rynku
+    // i valuebety są dostępne tylko w User API (GET /dropping-odds, /market-moves, /value).
+    if (request.method === "GET" && ["/snapshot/dropping-odds", "/snapshot/market-moves", "/snapshot/value"].includes(url.pathname)) {
+      return json({
+        error: "endpoint_retired",
+        message: "Data is available to signed-in users only. Use the authenticated User API.",
+        replacement: null,
+      }, 410);
     }
 
     if (request.method === "GET" && ["/odds", "/odds/catalogue"].includes(url.pathname)) {
-      const replacement = url.pathname === "/odds" ? "/snapshot/odds" : "/snapshot/odds/catalogue";
       return json({
         error: "endpoint_retired",
-        message: "Public API serves prepared JSON snapshots only.",
-        replacement,
+        message: "Full odds data is not public. Use the authenticated User API.",
+        replacement: null,
       }, 410);
     }
 

@@ -5,8 +5,6 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/manual-pipeline-trigger.txt"
-  schedule:
-    - cron: "20 14 * * *"
   workflow_dispatch:
     inputs:
       run_rankings:
@@ -50,12 +48,6 @@ jobs:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           PREDYKTOR_EXPORT_DIR: ${{ runner.temp }}/predyktor-export/data
         run: python scripts/run_pipeline.py
-      # Tryb próbny: osobna tabela, czyta ją tylko panel admina. Błąd nie zatrzymuje głównego pipeline'u.
-      - name: Simple tennis model (admin preview)
-        continue-on-error: true
-        env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: python -m src.prediction.simple_daily
       - name: Commit annual ATP/WTA result archives
         if: success()
         run: |
@@ -123,50 +115,8 @@ jobs:
           done
           echo "Dashboard data published privately (dashboard/latest/*.json)."
 
-  # Wyniki i statystyki piłkarskie do modelu (API-Football, plan Free). Osobne zadanie: błąd nie wpływa na tenis.
-  football-results:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.run_rankings)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    continue-on-error: true
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install dependencies
-        run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "numpy>=2,<3" "pandas>=2.2,<4" "scipy>=1.13,<2" "scikit-learn>=1.5,<2"
-      - name: Save yesterday's finished matches
-        continue-on-error: true
-        env:
-          API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: python -m football.results
-      - name: Save finished NBA and NHL games
-        continue-on-error: true
-        env:
-          API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: python -m basketball.results
-      - name: Save CS2 matches and results
-        continue-on-error: true
-        env:
-          PANDASCORE_API_KEY: ${{ secrets.PANDASCORE_API_KEY }}
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: python -m cs2.results
-      - name: Predict upcoming matches, record signals, settle finished ones
-        env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: |
-          python -m football.test_daily
-          python -m football.daily
-
   weekly-rankings:
-    # Oficjalne rankingi ATP i WTA: codziennie, bo dzień publikacji PDF bywa różny (27.12.2026). Tabele w bazie już są;
-    # konto pipeline'u nie może ich zmieniać, tylko zapisywać dane.
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_rankings)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_rankings
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -182,11 +132,43 @@ jobs:
           cache-dependency-path: requirements.txt
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Run only at 20:00 Europe/Warsaw unless manually requested
+        id: local-time
+        env:
+          MANUAL_RANKING_SYNC: ${{ inputs.run_rankings }}
+        run: |
+          python - <<'PY'
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          import os
+          now = datetime.now(ZoneInfo('Europe/Warsaw'))
+          print(f'Warsaw local time: {now.isoformat()}')
+          manual = os.environ.get('MANUAL_RANKING_SYNC', '').lower() == 'true'
+          skip = not manual and (now.weekday() != 0 or now.hour != 20)
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'skip={str(skip).lower()}\n')
+          PY
+      - name: Apply idempotent ranking schema migration
+        if: steps.local-time.outputs.skip != 'true'
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+          migration = Path('db/migrations/20261208_weekly_rankings.sql').read_text(encoding='utf-8')
+          with psycopg.connect(os.environ['NEON_DATABASE_URL']) as conn:
+              psycopg.ClientCursor(conn).execute(migration)
+          print('Ranking schema migration applied.')
+          PY
       - name: Download, parse and reconcile ATP/WTA rankings
+        if: steps.local-time.outputs.skip != 'true'
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python scripts/sync_rankings.py
       - name: Commit ranking JSON snapshots
+        if: steps.local-time.outputs.skip != 'true'
         run: |
           if [ -n "$(git status --porcelain -- data/rankings)" ]; then
             git config user.name "github-actions[bot]"
@@ -210,6 +192,7 @@ jobs:
             fi
           fi
       - name: Publish latest ranking JSON to public dashboard repository
+        if: steps.local-time.outputs.skip != 'true'
         env:
           PREDYKTOR_WWW_TOKEN: ${{ secrets.PREDYKTOR_WWW_TOKEN }}
         run: |

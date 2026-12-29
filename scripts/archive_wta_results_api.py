@@ -32,8 +32,12 @@ BASE_FIELDS = [
 META_STATS_KEYS = {"eventyear", "eventid", "matchid", "setnum", "settime", "scorea", "scoreb", "scoretb"}
 SESSION = requests.Session()
 SESSION.headers.update({
-    "Accept": "*/*", "Origin": SITE_ROOT, "Referer": SITE_ROOT + "/",
+    "Accept": "*/*",
+    "Origin": SITE_ROOT,
+    "Referer": SITE_ROOT + "/",
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
+    # The official WTA site's API client sends this required account selector.
+    "account": "wta",
 })
 
 
