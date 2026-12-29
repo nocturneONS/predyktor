@@ -48,6 +48,7 @@ import { contact } from "./contact";
 import { confirm as confirmWaitlist, flush as flushWaitlist, join as joinWaitlist, leave as leaveWaitlist, report as waitlistReport, type WaitlistEnv } from "./waitlist";
 
 interface Env extends GateEnv, WaitlistEnv {
+  TURNSTILE_SECRET?: string;
   NEON_DATABASE_URL?: string;
   NEON_ADMIN_DATABASE_URL?: string;
   SUPABASE_URL?: string;
