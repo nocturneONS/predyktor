@@ -471,40 +471,6 @@ def nhl(today: date) -> dict:
 
 
 # ---------- tenis i CS2 ----------
-RACE_DAYS = 30
-
-
-def parse_race(text: str, tour: str) -> tuple[date, list[dict]]:
-    """Pierwsza dwudziestka ATP Race albo WTA Race z artykułu „Current tennis rankings” (właściciel, 27.12.2026, 23:03: źródłem jest Wikipedia, nie strony ATP i WTA)."""
-    part = re.search(rf"<section begin=\"?{tour} singles race\"?\s*/>(.*?)<section end=\"?{tour} singles race", text, re.S)
-    day = part and re.search(r"\{\{\s*as of\s*\|\s*(\d{4})\s*\|\s*(\d+)\s*\|\s*(\d+)", part[1], re.I); year = part and re.search(rf"\[\[(\d{{4}}) {tour} Finals", part[1])
-    if not day or not year or day[1] != year[1]: raise ValueError("nie znaleziono tabeli albo jej daty")
-    rows = []
-    for row in re.split(r"\n\|-[^\n]*", re.sub(r"<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>", "", part[1], flags=re.S).split("\n|}")[0])[1:]:
-        who, cc = re.search(r"\[\[(?:[^\]|#]*\|)?([^\]|#]+)\]\](?!.*\[\[)", row, re.S), re.search(r"\|\s*([A-Z]{3})\s*\}\}", row)
-        cells = [c.strip() for c in re.split(r"\n\s*\||\|\|", row[who.end():])][1:] if who else []
-        if re.match(r"\s*\|\s*\d+\s*\n", row) and not (cells and re.fullmatch(r"[\d,]+", cells[0])): raise ValueError(f"nieodczytany wiersz: {row[:120]!r}")
-        if cells and re.fullmatch(r"[\d,]+", cells[0]): rows.append(dict(name=re.sub(r" \(.*\)$", "", who[1]).strip(), cc=cc[1] if cc else None, pts=int(cells[0].replace(",", ""))))
-    if not 5 <= len(rows) <= 60 or any(a["pts"] < b["pts"] for a, b in zip(rows, rows[1:])): raise ValueError(f"niepełna albo nieuporządkowana tabela ({len(rows)} pozycji)")
-    for i, r in enumerate(rows): r["pos"] = rows[i - 1]["pos"] if i and rows[i - 1]["pts"] == r["pts"] else i + 1
-    return date(*map(int, day.groups())), rows
-
-
-def race(tour: str, ranking: list[dict], today: date) -> dict | None:
-    """Race dla strony: tylko z ostatnich 30 dni, więc zakończony sezon znika, a nowy pojawia się sam. Nazwisko, kraj, wiek i forma z naszego rankingu."""
-    try:
-        day, rows = parse_race(get("https://en.wikipedia.org/w/index.php", params={"title": "Current tennis rankings", "action": "raw"}).text, tour)
-    except Exception as e: print(f"::warning::{tour.lower()}: Race niedostępny ({str(e)[:120]})"); return None
-    missing = []
-    for r in rows:
-        mine = [x for x in ranking if same_club(x["name"], r["name"])]
-        if len(mine) == 1: r |= {k: mine[0][k] for k in ("name", "cc", "age", "form", "m", "x") if k in mine[0]}
-        else: missing.append(r["name"])
-    show = timedelta(0) <= today - day <= timedelta(days=RACE_DAYS)
-    print(f"{tour.lower()}: Race z {day}, {len(rows)} pozycji, bez pary w rankingu: {missing or 'nikt'}, {'na stronie' if show else 'ukryty'}")
-    return dict(as_of=day.isoformat(), rows=rows) if show else None
-
-
 def tennis(tour: str, today: date) -> dict:
     d = json.loads((ROOT / "data/rankings" / tour.lower() / "latest.json").read_text(encoding="utf-8"))
     rows = [dict(pos=p["rank"], prev=p.get("previous_ranking"), name=p["name"], cc=p.get("country_code"), pts=p["points"]) for p in d["players"][:500]]
@@ -517,8 +483,7 @@ def tennis(tour: str, today: date) -> dict:
     for r in rows:
         if r["name"] in born and 12 < (n := form.age(born[r["name"]], today)) < 55: r["age"] = n
     print(f"{tour.lower()}: wiek dla {sum('age' in r for r in rows)}/{len(rows)}, z Wikidata {sum(n in born for n in missing)}")
-    now = race(tour, rows, today)
-    return dict(id=tour.lower(), sport="tennis", kind="tennis", name=f"Ranking {tour}", season=None, as_of=d["ranking_date"], source=f"{tour}, oficjalny ranking" + (", Wikipedia (CC BY-SA 4.0)" if now else ""), source_url=d["source_url"], tables=[dict(title=None, rows=rows)], **(dict(race=now) if now else {}))
+    return dict(id=tour.lower(), sport="tennis", kind="tennis", name=f"Ranking {tour}", season=None, as_of=d["ranking_date"], source=f"{tour}, oficjalny ranking", source_url=d["source_url"], tables=[dict(title=None, rows=rows)])
 
 
 def parse_valve(md: str) -> list[dict]:

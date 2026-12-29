@@ -2,7 +2,7 @@ import unittest
 from datetime import date, datetime
 
 from standings import build, form
-from standings.build import NHL, deductions, nba_zones, nhl_zones, parse_race, parse_valve, parse_wiki, paint, same_club, streak, table, with_moves, zones
+from standings.build import NHL, deductions, nba_zones, nhl_zones, parse_valve, parse_wiki, paint, same_club, streak, table, with_moves, zones
 
 D = date(2026, 9, 1)
 
@@ -71,16 +71,6 @@ class Sources(unittest.TestCase):
             + "|text_RP=Qualification for the [[#Promotion/relegation play-offs|Relegation play-off]]\n|text_SP=Qualification for the [[a|Premiership play-off final]]\n|text_REL={{nowrap|Relegation to [[a|I liga]]}}\n|text_UP=Promotion to the [[Premier League]]}}")
         self.assertEqual((got, odd), ({1: "cl", 2: "clq", 3: "eclq", 4: "euro", 5: "title", 6: "up_po", 7: "down_gr", 8: "down_po", 9: "down_po", 10: "down", 11: "up"}, []))
         self.assertEqual(zones("|result1=XX|text_XX=Something new"), ({}, ["1: XX = 'Something new'"]))
-
-    def test_race_from_wikipedia(self):
-        line = lambda i, who, pts: f"|- style=\"background:#ffffcc\"\n|{i}\n|{who} {{{{chk}}}}\n|{pts}\n|19\n"
-        def page(day="2027|2|8", players=None):
-            return "x<section begin=WTA singles race />{| \n! [[2027 WTA Finals|Singles race rankings]] {{As of|" + day + "|df=UK|lc=y}}<ref name=\"a\">[[b]]</ref>\n|-\n! No.\n" + "".join(line(i, *p) for i, p in enumerate(players or [
-                ("{{flagathlete|[[Iga Świątek]]|POL}}", "2,000"), ("{{noflag}} [[Aryna Sabalenka]]", "1,500"), ("{{flagathlete|''[[Tommy Paul (tennis)|Tommy Paul]]''|USA}}", "900"), ("{{flagathlete|[[Anna Bondar (tennis)|]]|HUN}}", "0") , ("{{flagathlete|[[C D]]|FRA}}", "900"), ("{{flagathlete|[[E F]]|FRA}}", "800"), ("{{flagathlete|[[G H]]|FRA}}", "70")], 1) if p[1] != "0") + "|}\n{{legend|#ffffcc|text=Qualified for the [[2027 WTA Finals]].}}\n<section end=WTA singles race />"
-        day, rows = parse_race(page(), "WTA")
-        self.assertEqual((day, [(r["pos"], r["name"], r["cc"], r["pts"]) for r in rows][:4]), (date(2027, 2, 8), [(1, "Iga Świątek", "POL", 2000), (2, "Aryna Sabalenka", None, 1500), (3, "Tommy Paul", "USA", 900), (3, "C D", "FRA", 900)])); self.assertEqual(rows[-1]["name"], "G H")
-        for bad in (page("2026|11|9"), page().replace("2,000", "200"), page().replace("\n|70\n", "\n|?\n"), "nic"):
-            with self.assertRaises(ValueError): parse_race(bad, "WTA")
 
     def test_playoff_places(self):
         rows = [dict(pos=i) for i in range(1, 16)]; nba_zones(rows)
