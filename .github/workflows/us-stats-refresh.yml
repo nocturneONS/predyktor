@@ -60,3 +60,9 @@ jobs:
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: pip install -q "psycopg[binary]" && python -m basketball.form
+      # Wyniki, których API-Sports nie podało, uzupełniamy z archiwum i rozliczamy nimi typy.
+      - name: Fill in missing results
+        if: ${{ !cancelled() }}
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: pip install -q "psycopg[binary]" "requests>=2.32,<3" && python -m us.backup ${{ matrix.league }}

@@ -22,3 +22,14 @@ for run, home, away, back, lo, hi in ((nba, "OKC", "WAS", ("WAS", "OKC"), 200, 2
     if run is nhl: assert (first["p_home60"] + first["p_draw60"]).between(0.2, 0.95).all()
     assert (results["hs"] != results["as_"]).all() and len(results) > 400
 print("ok: suche predykcje")
+
+# Zapasowe wyniki (us/backup.py): ten sam zapis co z API-Sports.
+from us import backup
+
+old = pd.Timestamp("2026-12-01")
+for f, n in ((backup.nba, 150), (backup.nhl, 120)):
+    rows = f(old); json.dumps(rows, allow_nan=False); assert len(rows) > n and len({r["id"] for r in rows}) == len(rows), len(rows)
+    assert all(r["hs"] != r["as_"] and r["finish"] in ("FT", "AOT", "AP") for r in rows)
+    if f is backup.nba: assert sum(r["q1h"] is not None for r in rows) > .9 * len(rows) and .01 < sum(r["finish"] == "AOT" for r in rows) / len(rows) < .15
+    else: assert all((r["finish"] == "FT") == (r["h60"] != r["a60"]) for r in rows) and .1 < sum(r["finish"] != "FT" for r in rows) / len(rows) < .4
+print("ok: zapasowe wyniki")
