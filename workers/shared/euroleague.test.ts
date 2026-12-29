@@ -4,7 +4,7 @@ import { readNfl } from "./nfl";
 const e = (n: string) => teamCode(n, "euroleague");
 describe("Euroliga (29.12.2026)", () => {
   it("klub poznajemy mimo sponsora, miasta i polskiej nazwy", () => {
-    const names: Record<string, string> = { "LDLC ASVEL Villeurbanne": "ASV", "FC Barcelona": "BAR", "Kosner Baskonia": "BAS", "Saski Baskonia Vitoria": "BAS", "Bayern Monachium": "BAY", "Beşiktaş Fuzul": "BES", "Crvena zvezda Meridianbet": "CZV", "KK Crvena Zvezda Belgrad": "CZV", "Dubai Basketball": "DUB", "Anadolu Efes Stambuł": "EFS", "Fenerbahçe Tarfin": "FEN", "Hapoel IBI Tel Aviv": "HTA", "Hapoel Tel Awiw": "HTA",
+    const names: Record<string, string> = { "LDLC ASVEL Villeurbanne": "ASV", "FC Barcelona": "BAR", "Kosner Baskonia": "BAS", "Saski Baskonia Vitoria": "BAS", "Bayern Monachium": "BAY", "Beşiktaş Fuzul": "BES", "Crvena zvezda Meridianbet": "CZV", "KK Crvena Zvezda Belgrad": "CZV", "C. Zvezda": "CZV", "Dubai Basketball": "DUB", "Anadolu Efes Stambuł": "EFS", "Fenerbahçe Tarfin": "FEN", "Hapoel IBI Tel Aviv": "HTA", "Hapoel Tel Awiw": "HTA",
       "EA7 Emporio Armani Milano": "MIL", "Olimpia Mediolan": "MIL", "Armani Olimpia Milan": "MIL", "Maccabi Rapyd Tel Aviv": "MTA", "Olympiacos Pireus": "OLY", "Olympiakos BC": "OLY", "Panathinaikos AKTOR Ateny": "PAO", "Paris Basketball": "PRS", "Partizan Mozzart Bet": "PTZ", "Real Madryt": "RMA", "Valencia Basket": "VAL", "Virtus Bologna": "VIR", "Virtus Segafredo Bologna": "VIR", "Žalgiris Kaunas": "ZAL", "Zalgiris Kowno": "ZAL" };
     for (const [n, c] of Object.entries(names)) expect([n, e(n)]).toEqual([n, c]);
     expect(new Set(Object.values(names))).toEqual(CODES.euroleague); expect(CODES.euroleague.size).toBe(20);
