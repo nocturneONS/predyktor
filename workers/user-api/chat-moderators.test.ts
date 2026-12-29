@@ -90,9 +90,8 @@ describe("Redaktor i Moderator (25.12.2026)", () => {
       expect(((await (await as(roles, "GET", "/me")).json()) as any).profile).toMatchObject({ plan: "premium", vip: true, premium_until: null, premium_by_role: true, chat_mod: roles[0] === "mod", editor: roles[0] === "editor" });
     }
     expect((await as([], "GET", "/strategy-picks")).status).toBe(403);
-    // Typy testowe (preview-tips.ts) dostaje tylko admin.
     expect(((await (await as(["editor"], "GET", "/tips")).json()) as any).tips).toEqual([]);
-    responder = () => []; expect(((await (await call("GET", "/tips")).json()) as any).tips.every((t: any) => t.preview)).toBe(true);
+    responder = () => []; expect(((await (await call("GET", "/tips")).json()) as any).tips).toEqual([]);
     responder = (text) => text.includes("FROM app_private.user_profiles p") ? [{ display_name: "M", role: "user", status: "active", mod: false, editor: true }] : [{ 1: 1 }];
     expect(await rpc().profile("a".repeat(30))).toMatchObject({ ok: true, vip: true, mod: false });
   });
