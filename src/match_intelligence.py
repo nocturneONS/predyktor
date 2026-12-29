@@ -12,6 +12,7 @@ import unicodedata
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from standings.form import lead, resolver, turn
 
@@ -176,8 +177,6 @@ def add_daily(tour: str, matches: list[dict], folder: Path | None = None) -> lis
                     continue
                 names = (winner, b if winner == a else a)
                 full = [who(name) for name in names]
-                if not any(full):
-                    continue
                 keys = [next(iter(ids[name])) if name else f"?{short}" for name, short in zip(full, names)]
                 minutes = _clock(raw.get("duration"))
                 stats = _daily_stats(raw, *(("w", "l") if winner == a else ("l", "w")), score)
@@ -201,6 +200,35 @@ def add_daily(tour: str, matches: list[dict], folder: Path | None = None) -> lis
                 result.append(item)
                 pairs[frozenset(keys)].append(item)
     return sorted(result, key=lambda row: (row["_day"], row["_source"]))
+
+
+def recent_minutes(matches: list[dict], today: date) -> dict[str, list]:
+    """Mecze z ostatnich tygodni: id zawodnika -> [[dzień, minuty]]. Dzień None: znamy tylko początek turnieju.
+
+    Z tego serwer liczy minuty na korcie z 7 dni wstecz od dnia, w którym ktoś patrzy (właściciel, 29.12.2026, 15:18).
+    Zawodnik, którego nie rozpoznaliśmy, jest pod „?nazwisko”.
+    """
+    found: dict[str, list] = defaultdict(list)
+    for match in matches:
+        if match["_day"] < today - timedelta(days=21):
+            continue
+        minutes = number(match.get("minutes"))
+        row = [match["_day"].isoformat() if match.get("_exact") else None, round(minutes) if minutes else None]
+        for side in ("winner", "loser"):
+            found[match[f"_{side}_id"]].append(row)
+    return dict(found)
+
+
+def week_minutes(recent: dict[str, list], player_id: str, name: str, today: date) -> int | None:
+    """Ta sama reguła co weekMinutes w workers/shared/tip-odds.ts. None: brakuje dnia albo czasu któregoś meczu."""
+    words = {word for word in normalize_name(name).split() if len(word) > 1}
+    if any(key.startswith("?") and words & set(normalize_name(key).split()) for key in recent):
+        return None
+    rows, first = recent.get(player_id, []), (today - timedelta(days=7)).isoformat()
+    if any(day is None for day, _ in rows):
+        return None
+    week = [minutes for day, minutes in rows if first < day <= today.isoformat()]
+    return None if None in week else sum(week)
 
 
 def _rank_index(tour: str) -> tuple[dict[str, dict], str | None]:
@@ -243,15 +271,6 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
         values = [number(match.get("minutes")) for match, _ in items]
         values = [value for value in values if value is not None]
         return round(sum(values), 1) if values else None
-
-    def week_minutes():
-        """Suma minut z 7 dni przed meczem. None, gdy nie znamy żadnego meczu albo czasu lub dnia któregoś z nich."""
-        week = [match for match, _ in within(7) if match.get("_exact")]
-        # Turniej z ostatnich trzech tygodni bez dnia meczu: nie wiadomo, czy mecz mieści się w tych 7 dniach.
-        if any(not match.get("_exact") for match, _ in within(21)):
-            return None
-        values = [number(match.get("minutes")) for match in week]
-        return round(sum(values)) if values and None not in values else None
 
     month = within(30)
     first_in = first_won = second_won = service_points = 0.0
@@ -337,7 +356,6 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
     return {
         **game_block(own),
         "by_surface": by_surface,
-        "minutes_7d": week_minutes(),
         "court_minutes_7d": court_minutes(within(7)),
         "court_minutes_30d": court_minutes(month),
         "matches_7d": len(within(7)),
@@ -411,6 +429,8 @@ def build_match_intelligence(
 
     atp_matches = add_daily("ATP", load_matches("ATP"))
     wta_matches = add_daily("WTA", load_matches("WTA"))
+    today = datetime.now(ZoneInfo("Europe/Warsaw")).date()
+    recent = {"ATP": recent_minutes(atp_matches, today), "WTA": recent_minutes(wta_matches, today)}
     atp_ranks, atp_rank_date = _rank_index("ATP")
     wta_ranks, wta_rank_date = _rank_index("WTA")
     output: dict[str, dict] = {}
@@ -478,7 +498,8 @@ def build_match_intelligence(
             return {
                 "name": name,
                 "ranking": ranking,
-                "stats": _player_stats(matches, archive_id, match_day),
+                "stats": {**_player_stats(matches, archive_id, match_day), "archive_id": archive_id,
+                          "minutes_7d": week_minutes(recent[tour], archive_id, name, today)},
                 "form": form,
             }
 
@@ -502,6 +523,7 @@ def build_match_intelligence(
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "count": len(output),
         "events": output,
+        "recent_minutes": recent,
         "sources": {
             "match_history": "ATP/WTA/Challenger/Qualifying CSV archives",
             "ranking_atp_date": atp_rank_date,

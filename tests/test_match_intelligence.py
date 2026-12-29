@@ -3,7 +3,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from src.match_intelligence import _match_summary, _player_stats, add_daily
+from src.match_intelligence import _match_summary, _player_stats, add_daily, recent_minutes, week_minutes
 
 
 class MatchIntelligenceTests(unittest.TestCase):
@@ -21,17 +21,18 @@ class MatchIntelligenceTests(unittest.TestCase):
                           "2026-12-12,X,IH,TDI,J.Kowalski,M.Obcy,J.Kowalski,6-3 6-2,regular,61.10,9,8,3,5,3,1"])
         self.assertEqual([(m["_day"], m["_exact"], m["minutes"]) for m in out], [(date(2026, 12, 10), True, "96"), (date(2026, 12, 12), True, "61")])
         self.assertEqual((out[1]["_loser_name"], out[1]["surface"], out[1]["w_SvGms"], out[1]["w_bpSaved"], out[1]["l_bpSaved"]), ("M. Obcy", "Hard", "9", "2", "2"))
-        stats = _player_stats(out, "p1", date(2026, 12, 14))
-        self.assertEqual(stats["minutes_7d"], 157)
-        self.assertEqual(_player_stats(out, "p1", date(2026, 12, 19))["minutes_7d"], 61)
-        self.assertIsNone(_player_stats(out, "p1", date(2027, 1, 5))["minutes_7d"])
+        def week(today, player="p1", name="Jan Kowalski"):
+            return week_minutes(recent_minutes(out, today), player, name, today)
+        # Zawsze 7 dni wstecz od dnia, w którym ktoś patrzy.
+        self.assertEqual([week(date(2026, 12, d)) for d in (11, 14, 16, 17, 18, 19)], [96, 157, 157, 61, 61, 0])
+        self.assertIsNone(week(date(2026, 12, 14), "p9", "Marek Obcy"))  # grał ktoś o tym nazwisku, ale nie wiemy, czy to on
         summary = _match_summary(out[1], "p1")
         self.assertEqual((summary["date"], summary["exact"], summary["score"]), ("2026-12-12", True, "6-3 6-2"))
 
     def test_week_minutes_need_every_match(self):
         out = self.daily(["2026-12-12,X,,TNS,J.Kowalski,M.Obcy,M.Obcy,3-6 2-6,regular,,4,4,1,1,1,1"])
         self.assertNotIn("w_SvGms", out[1])  # urwane statystyki: 8 gemów zamiast 17
-        self.assertIsNone(_player_stats(out, "p1", date(2026, 12, 14))["minutes_7d"])  # brak czasu, a dnia meczu z archiwum nie znamy
+        self.assertIsNone(week_minutes(recent_minutes(out, date(2026, 12, 14)), "p1", "Jan Kowalski", date(2026, 12, 14)))  # brak czasu, a dnia meczu z archiwum nie znamy
         self.assertFalse(_match_summary(out[0], "p1")["exact"])
 
     def test_service_percentages_are_weighted_by_points(self):
