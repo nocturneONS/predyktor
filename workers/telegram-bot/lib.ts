@@ -105,7 +105,7 @@ function selectionLabel(sel: string, line: unknown, e: { home_player: unknown; a
   return esc(sel);
 }
 const header = (e: { home_player: unknown; away_player: unknown; tournament_name: unknown; event_start: unknown }) =>
-  `<b>${esc(e.home_player)} – ${esc(e.away_player)}</b>\n${esc(e.tournament_name)} · ${when(e.event_start)}`;
+  `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(e.tournament_name)} · ${when(e.event_start)}`;
 
 export const FOOTER = "\n\n<i>18+ · Graj odpowiedzialnie. Sygnał to informacja o kursach, nie gwarancja wyniku.</i>";
 
@@ -125,7 +125,7 @@ export function dropDigest(items: DropCandidate[], more: number): string {
   const blocks = items.map(({ event: e, drop: d }) => {
     const b = d.best_drop ?? {};
     const marketName = MARKETS[d.market?.canonical_market_id] ?? d.market?.name ?? d.market?.kind;
-    return `${header(e)}\n${esc(marketName)}: ${selectionLabel(String(d.selection), d.market?.canonical_line, e)}\n`
+    return `${header(e)}\n${esc(marketName)}: ${d.market?.label ? esc(d.market.label) : selectionLabel(String(d.selection), d.market?.canonical_line, e)}\n`
       + `${book(b.provider)} ${odds(b.opening_odds)} → <b>${odds(b.current_odds)}</b> (−${Number(b.drop_pct).toFixed(1)}%) · spada u ${d.bookmaker_count} bukmacherów`;
   });
   return `<b>Dropping Odds (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}${FOOTER}`;

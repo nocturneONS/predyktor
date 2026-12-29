@@ -28,6 +28,7 @@ import { buildStatus, readLocalDatabase } from "./system-status";
 import { readDifferences, refreshDifferences } from "../shared/value-differences";
 import { readFootballDrops, refreshFootballDrops } from "../shared/football-drops";
 import { readUsDrops, refreshUsDrops } from "../shared/us-drops";
+import { buildF1Drops } from "../shared/f1-offers";
 import { USERS_CHOICE_TOP, buildVoteRanking, isVotingClosedError, parseVote, tipVoteFields, type Vote } from "./tip-votes";
 import { MATCH_INTELLIGENCE_KEY, STRATEGY_PICKS_FREE_LIMIT, limitStrategyPicks, readStrategyPicks } from "../shared/strategy-picks";
 import { ARCHIVE_IDENTITY_PROVIDER_SCOPES } from "./archive-identity";
@@ -35,7 +36,7 @@ import { footballSummary, type FootballRow } from "./football-admin";
 import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
 import { addedPredictions, addedStats, modelPrediction, tipStats } from "./tip-stats";
 import { previewTips, withStats } from "./preview-tips";
-import { frozenOdds, handleSportTips, isSportTipRoute, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
+import { frozenOdds, handleSportTips, isSportTipRoute, loadOffers, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
 import { runLate } from "./late-runner";
 import { COMMUNITY, communityStats, handleCommunity, isCommunityRoute, promoteCommunity, withoutDetails } from "./community";
@@ -355,7 +356,7 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     // Dropping odds: spadki w piłce. Osobno, żeby błąd nie zabrał Value Bets.
     try { console.log(JSON.stringify({ event: "football_drops", ...await refreshFootballDrops(sql, this.env.PUBLIC_SNAPSHOTS) })); }
     catch (e) { console.error(JSON.stringify({ event: "football_drops_failed", message: e instanceof Error ? e.message : String(e) })); }
-    try { console.log(JSON.stringify({ event: "us_drops", ...await refreshUsDrops(sql, this.env.PUBLIC_SNAPSHOTS) })); }
+    try { console.log(JSON.stringify({ event: "us_drops", ...await refreshUsDrops(sql, this.env.PUBLIC_SNAPSHOTS, new Date(), undefined, await loadOffers(sql, "f1", true).then((o) => buildF1Drops(o, Date.now()) as any[], (e) => { console.error(JSON.stringify({ event: "f1_drops_failed", message: e instanceof Error ? e.message : String(e) })); return []; })) })); }
     catch (e) { console.error(JSON.stringify({ event: "us_drops_failed", message: e instanceof Error ? e.message : String(e) })); }
     // Value Bets: bukmacherzy spóźnieni względem reszty.
     try { console.log(JSON.stringify({ event: "late_odds", ...await runLate(sql, this.env.PUBLIC_SNAPSHOTS) })); }

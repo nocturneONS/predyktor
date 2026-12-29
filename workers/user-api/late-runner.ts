@@ -10,13 +10,13 @@ type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[
 interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> }
 const num = (v: number) => String(v).replace(".", ",");
 /** Typowy rozrzut wyniku wokół linii: tylko do ustawienia kolejności kafelków. */
-const SCALE: Record<string, number> = { NBA_TOTAL_POINTS: 18, NBA_HANDICAP: 13.5, NBA_Q1_TOTAL: 8.2, NBA_Q1_HANDICAP: 8.2, NHL_TOTAL_GOALS: 2.4, NHL_TOTAL_GOALS_60: 2.4, NHL_HANDICAP: 2.4 };
+const SCALE: Record<string, number> = { NBA_TOTAL_POINTS: 18, NBA_HANDICAP: 13.5, NBA_Q1_TOTAL: 8.2, NBA_Q1_HANDICAP: 8.2, NHL_TOTAL_GOALS: 2.4, NHL_TOTAL_GOALS_60: 2.4, NHL_HANDICAP: 2.4, NFL_TOTAL_POINTS: 13, NFL_HANDICAP: 13 };
 /** Zakłady jednego meczu: ten sam rynek i strona na wszystkich liniach razem. */
 export function betsFromOffer(o: RowOffer): LateBet[] {
   const out = new Map<string, LateBet & { labels: Map<number | null, string> }>();
   for (const m of o.markets) for (const s of m.selections) {
     // Tenis ma wiele linii gemów naraz, a zakład łączony kilka warunków: porównujemy tylko tę samą linię.
-    const own = o.sport === "tennis" || o.sport === "cs2" || m.market_key === "NBA_WINNER_TOTAL" || !(m.market_key in SCALE), key = [m.market_key, s.selection_key, own ? s.line ?? "" : ""].join("|");
+    const own = o.sport === "tennis" || o.sport === "cs2" || o.sport === "f1" || m.market_key === "NBA_WINNER_TOTAL" || !(m.market_key in SCALE), key = [m.market_key, s.selection_key, own ? s.line ?? "" : ""].join("|");
     const b = out.get(key) ?? { sport: o.sport, event_id: o.event_id ?? o.sport + ":" + o.match_key, event_start: o.start_at, home: o.home, away: o.away, competition: o.league, market: m.market_key, market_name: m.name, side: s.selection_key,
       harder: own ? 0 : s.selection_key === "over" ? 1 : -1, scale: SCALE[m.market_key] ?? 1, labels: new Map<number | null, string>(), label: (l: number | null) => b.labels.get(l) ?? s.label, quotes: [] as LateQuote[] } as LateBet & { labels: Map<number | null, string> };
     out.set(key, b); b.labels.set(s.line, s.label);
@@ -39,7 +39,7 @@ export function betsFromPlayers(o: Offer, rows: LinesRow[], names: Map<string, s
 
 export async function runLate(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ bets: number; items: number; by_sport: Record<string, number>; errors: string[] }> {
   const items: LateItem[] = [], errors: string[] = [], by_sport: Record<string, number> = {}; let bets = 0;
-  for (const sport of ["tennis", "football", "nba", "nhl", "cs2"] as const) try {
+  for (const sport of ["tennis", "football", "nba", "nhl", "cs2", "nfl", "f1"] as const) try {
     const offers: RowOffer[] = sport === "tennis" ? await tennisOffers(sql) : await loadOffers(sql, sport, true), list = offers.flatMap(betsFromOffer);
     if (sport === "nba" && offers.length) {
       const rows = await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)` as LinesRow[];
@@ -49,6 +49,6 @@ export async function runLate(sql: Sql, bucket: Bucket, now = new Date()): Promi
     const got = lateItems(list); bets += list.length; items.push(...got); by_sport[sport] = got.length;
   } catch (e) { errors.push(sport + ": " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
   // Gdy nie dało się policzyć niczego, zostaje poprzednia lista (starsza niż 12 godzin i tak znika).
-  if (errors.length < 5) await saveLate(bucket, items.sort((a, b) => b.score - a.score), now);
+  if (errors.length < 7) await saveLate(bucket, items.sort((a, b) => b.score - a.score), now);
   return { bets, items: items.length, by_sport, errors };
 }

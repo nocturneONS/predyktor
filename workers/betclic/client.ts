@@ -3,7 +3,7 @@ import {
   type GrpcFrame,
 } from "./protobuf";
 import {
-  parseMatchDetailResponse, parseMatchesResponse, filterPrematch, isAllowedTour,
+  parseMatchDetailResponse, parseMatchesResponse, parseOutrightsResponse, filterPrematch, isAllowedTour,
   type BetclicMatch, type BetclicMarket,
 } from "./normalization";
 
@@ -287,6 +287,11 @@ export async function leaguePage(env: BetclicEnv, offset: number, league: "nba" 
 export async function sportPage(env: BetclicEnv, sport: string, offset: number) {
   const payload = new Uint8Array([...encodeFieldString(1, sport), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"), ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
+}
+/** Wydarzenia bez dwóch stron (Formuła 1): ta sama lista, samo inne czytanie. */
+export async function outrightPage(env: BetclicEnv, sport: string, offset: number) {
+  const payload = new Uint8Array([...encodeFieldString(1, sport), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"), ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
+  return parseOutrightsResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }
 /** CS2 ma własny kod dyscypliny. */
 export const cs2Page = (env: BetclicEnv, offset: number) => sportPage(env, "cs2", offset);

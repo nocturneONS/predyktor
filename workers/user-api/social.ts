@@ -21,7 +21,7 @@ export type SocialState = Record<string, Saved>;
 type Story = { hook: string; body: string; close: string; title: string };
 type Built = Omit<SocialItem, "text" | "edited" | "posts"> & { blocks: Block[]; facts: string; analysis: string | null; story: Story; url?: string };
 
-const EMOJI: Record<string, string> = { tennis: "🎾", football: "⚽", nba: "🏀", nhl: "🏒", cs2: "🎮" };
+const EMOJI: Record<string, string> = { tennis: "🎾", football: "⚽", nba: "🏀", nhl: "🏒", cs2: "🎮", nfl: "🏈", f1: "🏎️" };
 const LEAGUES: Record<string, string> = { E0: "Premier League", E1: "Championship", SC0: "Scottish Premiership", D1: "Bundesliga", I1: "Serie A", SP1: "La Liga", F1: "Ligue 1", N1: "Eredivisie", B1: "Belgian Pro League", P1: "Liga Portugal", T1: "Süper Lig", G1: "Super League Greece" };
 // Nazwy drużyn piłkarskich mamy od polskich bukmacherów, więc miasta bywają po polsku.
 const CITIES: Record<string, string> = { Monachium: "Munich", Mediolan: "Milan", Madryt: "Madrid", Turyn: "Turin", Neapol: "Napoli", Marsylia: "Marseille", Lizbona: "Lisbon", Kolonia: "Cologne", Sewilla: "Seville", Genua: "Genoa", Moguncja: "Mainz", Brugia: "Brugge", Paryż: "Paris", Ateny: "Athens", Pireus: "Piraeus", Walencja: "Valencia", Stambuł: "Istanbul", Werona: "Verona", Bolonia: "Bologna", Lipsk: "Leipzig", Brema: "Bremen", Strasburg: "Strasbourg", Nicea: "Nice", Fryburg: "Freiburg", Saloniki: "Thessaloniki", Bruksela: "Brussels", Antwerpia: "Antwerp", Rzym: "Rome", Rotterdam: "Rotterdam" };

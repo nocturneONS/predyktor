@@ -2,9 +2,11 @@
 // Remis nigdy nie jest typem. Kursy bierze serwer z bazy; w CS2 admin wpisuje kurs tylko wtedy, gdy żaden bukmacher go u nas nie ma.
 import { HOME_COUNTRY, type Country } from "../shared/bookmakers";
 import { sameMatch } from "../shared/cs2";
+import { buildF1Offers, type F1Row, type RaceRow } from "../shared/f1-offers";
+import { TEAM_NAMES as US_NAMES } from "../shared/us-drops";
 import { isPlayerMarket, withPlayerMarkets } from "./player-markets";
 import { safePrediction, safeTipStats } from "./tip-stats";
-export const SPORTS = ["football", "nba", "nhl", "cs2"] as const;
+export const SPORTS = ["football", "nba", "nhl", "cs2", "nfl", "f1"] as const;
 export type Sport = (typeof SPORTS)[number];
 export const BOOKS = ["sts", "efortuna", "betclic", "superbet", "lvbet", "betfan"];
 export type Book = { provider: string; open: number; current: number; change_pct: number; history: [];
@@ -21,7 +23,8 @@ export type Cs2Row = { id: string; league: string; tournament: string; home: str
 export type Cs2BookRow = { provider: string; home: string; away: string; start_at: string; prices: Price[] | null };
 
 export const FOOTBALL_LEAGUES: Record<string, string> = { E0: "Premier League", E1: "Championship", SC0: "Scottish Premiership", D1: "Bundesliga", I1: "Serie A", SP1: "La Liga", F1: "Ligue 1", N1: "Eredivisie", B1: "Jupiler Pro League", P1: "Liga Portugal", T1: "Süper Lig", G1: "Super League (Grecja)" };
-export const TEAM_NAMES: Record<"nba" | "nhl", Record<string, string>> = {
+export const TEAM_NAMES: Record<"nba" | "nhl" | "nfl", Record<string, string>> = {
+  nfl: US_NAMES.nfl,
   nba: { ATL: "Atlanta Hawks", BOS: "Boston Celtics", BKN: "Brooklyn Nets", CHA: "Charlotte Hornets", CHI: "Chicago Bulls", CLE: "Cleveland Cavaliers", DAL: "Dallas Mavericks", DEN: "Denver Nuggets", DET: "Detroit Pistons", GSW: "Golden State Warriors",
     HOU: "Houston Rockets", IND: "Indiana Pacers", LAC: "Los Angeles Clippers", LAL: "Los Angeles Lakers", MEM: "Memphis Grizzlies", MIA: "Miami Heat", MIL: "Milwaukee Bucks", MIN: "Minnesota Timberwolves", NOP: "New Orleans Pelicans", NYK: "New York Knicks",
     OKC: "Oklahoma City Thunder", ORL: "Orlando Magic", PHI: "Philadelphia 76ers", PHX: "Phoenix Suns", POR: "Portland Trail Blazers", SAC: "Sacramento Kings", SAS: "San Antonio Spurs", TOR: "Toronto Raptors", UTA: "Utah Jazz", WAS: "Washington Wizards" },
@@ -37,7 +40,12 @@ const pct = (open: number, current: number) => Number(((current - open) / open *
 
 /** Rynki każdej dyscypliny: [klucz, nazwa, rodzaj, typy w kursach -> strona]. */
 type Def = { key: string; name: string; kind: "winner" | "handicap" | "total" | "btts" | "combo"; unit?: string; suffix?: string; picks: Record<string, string>; fixed?: number };
-const DEFS: Record<"football" | "nba" | "nhl", Def[]> = {
+const DEFS: Record<"football" | "nba" | "nhl" | "nfl", Def[]> = {
+  nfl: [
+    { key: "NFL_WINNER", name: "Zwycięzca meczu (z dogrywką)", kind: "winner", picks: { home: "home", away: "away" } },
+    { key: "NFL_HANDICAP", name: "Handicap (z dogrywką)", kind: "handicap", picks: { hcp_home: "home", hcp_away: "away" } },
+    { key: "NFL_TOTAL_POINTS", name: "Suma punktów (z dogrywką)", kind: "total", unit: "punktu", picks: { over: "over", under: "under" } },
+  ],
   football: [
     { key: "FOOTBALL_1X2", name: "Zwycięzca meczu", kind: "winner", picks: { home: "home", away: "away" } },
     { key: "FOOTBALL_TOTAL_GOALS", name: "Liczba goli", kind: "total", unit: "gola", fixed: 2.5, picks: { over25: "over", under25: "under" } },
@@ -71,7 +79,7 @@ function label(d: Def, side: string, line: number | null, home: string, away: st
 }
 
 /** Ten sam mecz u kilku bukmacherów -> jedna oferta. Mecze zaczynające się w odstępie do 12 h to ten sam mecz. */
-export function buildOffers(sport: "football" | "nba" | "nhl", rows: OddsRow[], detail = false): Offer[] {
+export function buildOffers(sport: "football" | "nba" | "nhl" | "nfl", rows: OddsRow[], detail = false): Offer[] {
   const groups: OddsRow[][] = [];
   for (const r of rows) {
     const g = groups.find((x) => x[0]!.league === r.league && x[0]!.home_key === r.home_key && x[0]!.away_key === r.away_key && Math.abs(Date.parse(x[0]!.start_at) - Date.parse(r.start_at)) < 12 * 3600e3);
@@ -146,6 +154,20 @@ export async function loadOffers(sql: Sql, sport: Sport, detail = false, country
     SELECT id::text, league, tournament, home, away, home_id::text, away_id::text, start_at, best_of FROM public.cs2_matches
     WHERE start_at > now() AND start_at < now() + interval '14 days' AND status = 'not_started' ORDER BY start_at LIMIT 300`, books as Cs2BookRow[], detail);
   }
+  if (sport === "f1") {
+    const [rows, races] = await Promise.all([sql`
+      SELECT m.provider, m.provider_match_id AS id, m.kind, m.name, m.start_at,
+        (SELECT json_agg(json_build_object('market', o.market, 'runner', o.runner, 'price', o.price::float8, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.f1_odds o
+          WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
+      FROM public.f1_events m WHERE m.start_at > now() AND m.last_seen > now() - interval '12 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id`,
+      sql`SELECT season, race, start_at FROM public.f1_races WHERE start_at > now() - interval '7 days'`]);
+    return buildF1Offers(rows as F1Row[], races as RaceRow[], detail);
+  }
+  if (sport === "nfl") return buildOffers("nfl", await sql`
+      SELECT m.provider, m.provider_match_id AS id, m.home AS home_key, m.away AS away_key, m.start_at,
+        (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.open_line::float8, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.nfl_odds o
+          WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
+      FROM public.nfl_matches m WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id` as OddsRow[], detail);
   const rows = sport === "football" ? await sql`
       SELECT DISTINCT ON (m.provider, m.provider_match_id) m.provider, m.provider_match_id AS id, m.league, p.home_team AS home_key, p.away_team AS away_key, m.home, m.away, m.start_at,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', null, 'price', o.price::float8, 'open_line', null, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.football_odds o

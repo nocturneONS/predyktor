@@ -1,11 +1,20 @@
-// Formuła 1: podgląd oferty (tylko odczyt).
-import { clip, type F1Probe } from "../shared/f1-routes";
+// LVBet: Formuła 1 to grupa 25; wydarzenie ma jedną stronę („Grand Prix Bahrajnu”).
+import type { F1Adapter } from "../shared/f1-routes";
+import { F1_HORIZON, type RawF1Event } from "../shared/f1";
+import { oneByOne } from "../shared/football-routes";
 import { rawMarkets } from "./football";
 type Row = Record<string, any>;
-export const lvbetF1 = (get: (path: string, stage: string) => Promise<any>): F1Probe => async (q) => {
-  const sport = /^\d{1,6}$/.test(q.get("sport") ?? "") ? q.get("sport")! : "25", p = await get("/client-api/v5/sports-groups/?lang=pl", "f1_groups"), rows: Row[] = Array.isArray(p) ? p : p?.sports_groups ?? [];
-  const own = new Set([sport]); for (let i = 0; i < 4; i++) for (const g of rows) if (own.has(String(g.parent_id))) own.add(String(g.sports_group_id));
-  const raw = await get("/client-api/v5/matches/?" + new URLSearchParams({ is_live: "false", date_to: new Date(Date.now() + 360 * 86400e3).toISOString(), sports_groups_ids: sport, lang: "pl" }), "f1_list"), list: Row[] = Array.isArray(raw) ? raw : raw?.matches ?? raw?.primary_column_markets ?? [];
-  const markets: Row[] = []; for (const m of list.slice(Number(q.get("n")) || 0).slice(0, 2)) markets.push({ id: m.match_id, list: rawMarkets(await get("/client-api/v5/markets/search/?" + new URLSearchParams({ matches_ids: String(m.match_id), lang: "pl" }), "f1_markets"), String(m.match_id)).slice(0, 40).map((x) => clip(x, 900)) });
-  return { groups: rows.filter((g) => own.has(String(g.sports_group_id))).map((g) => g.sports_group_id + "=" + g.name), keys: Array.isArray(raw) ? "array" : Object.keys(raw ?? {}), events: list.slice(0, 25).map((m) => clip(m, 500)), markets };
-};
+const SPORT = "25";
+const name = (v: unknown) => { const x = Array.isArray(v) && v.length === 1 ? v[0] : null; return typeof x === "string" ? x : String((x as Row)?.name ?? ""); };
+export function lvbetF1(get: (path: string, stage: string) => Promise<any>): F1Adapter {
+  return {
+    provider: "lvbet", role: "predyktor_lvbet_ingest",
+    async discover() {
+      const p = await get("/client-api/v5/sports-groups/?lang=pl", "f1_groups"), names = new Map(((Array.isArray(p) ? p : p?.sports_groups ?? []) as Row[]).map((g) => [String(g.sports_group_id), String(g.name)]));
+      const raw = await get("/client-api/v5/matches/?" + new URLSearchParams({ is_live: "false", date_to: new Date(Date.now() + F1_HORIZON).toISOString(), sports_groups_ids: SPORT, lang: "pl" }), "f1_list"), list: Row[] = Array.isArray(raw) ? raw : raw?.matches ?? [];
+      const events = list.flatMap((m): RawF1Event[] => { const ids = (m.sports_groups_ids ?? []).map(String), n = name(m.home); return ids[0] !== SPORT || m.away != null || m.state?.is_pre !== true || m.state?.is_live === true || !n ? [] : [{ id: String(m.match_id), text: (names.get(ids[ids.length - 1]) ?? "") + " / " + n, name: n, start: m.date }]; });
+      return { events, seen: events.map((e) => e.text) };
+    },
+    markets: (list) => oneByOne(list, async (e) => rawMarkets(await get("/client-api/v5/markets/search/?" + new URLSearchParams({ matches_ids: e.id, lang: "pl" }), "f1_markets"), e.id)),
+  };
+}

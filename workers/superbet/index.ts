@@ -313,7 +313,7 @@ export default {
     if (nba) return nba;
     const cs2 = await cs2Routes(request, url, env, superbetCs2((path, stage) => providerJson(env, path, stage)));
     if (cs2) return cs2;
-    const f1 = await f1Routes(request, url, "superbet", superbetF1((path, stage) => providerJson(env, path, stage)));
+    const f1 = await f1Routes(request, url, env, superbetF1((path, stage) => providerJson(env, path, stage)));
     if (f1) return f1;
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {

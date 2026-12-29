@@ -10,7 +10,7 @@ const without = /wylacz|bez dogrywki|regulaminow|60 min/;
 export function nflKind(name: string): "winner" | "handicap" | "total" | null {
   if (without.test(norm(name))) return null;
   const core = norm(name.replace(/\([^)]*\)/g, " ").replace(/\s[+-]?\d+(?:[.,]\d+)?(?=\s|$)/g, "")).replace(/ (z|wlacznie z|lacznie z|razem z) dogrywka$/, "").replace(/^mecz (?=.)/, "");
-  if (/^(zwyciezca( meczu)?|wygrana|mecz|wynik meczu)$/.test(core)) return "winner";
+  if (/^(zwyciezca( meczu)?|zwyciestwo|wygrana|mecz|wynik meczu)$/.test(core)) return "winner";
   if (/^(wynik )?handicap( (punktowy|meczu))?$/.test(core)) return "handicap";
   if (/^(laczna |calkowita )?(liczba|suma|ilosc) punktow( w meczu)?$/.test(core)) return "total";
   return null;

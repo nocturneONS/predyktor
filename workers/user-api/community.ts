@@ -11,7 +11,7 @@ type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Row[
 export const COMMUNITY = "community", MIN_VOTES = 10;
 
 const MARKET: Record<string, string> = { FOOTBALL_WINNER: "FOOTBALL_1X2", goals: "FOOTBALL_TOTAL_GOALS", FOOTBALL_GOALS: "FOOTBALL_TOTAL_GOALS", btts: "FOOTBALL_BTTS",
-  NBA_TOTAL: "NBA_TOTAL_POINTS", NHL_TOTAL: "NHL_TOTAL_GOALS", NHL_TOTAL60: "NHL_TOTAL_GOALS_60", NHL_REGULATION: "NHL_WINNER_60" };
+  NBA_TOTAL: "NBA_TOTAL_POINTS", NFL_TOTAL: "NFL_TOTAL_POINTS", NHL_TOTAL: "NHL_TOTAL_GOALS", NHL_TOTAL60: "NHL_TOTAL_GOALS_60", NHL_REGULATION: "NHL_WINNER_60" };
 /** Zakład z głosu w nazwach używanych przez typy (tak samo sprowadza je odds_vote_result w bazie). */
 export function betOf(item: string, section: string, s: Row): { market: string; pick: string; line: number | null } {
   let pick = String(s.selection ?? ""); const sport = String(s.sport);
@@ -25,7 +25,7 @@ export function betOf(item: string, section: string, s: Row): { market: string; 
 export function offerOf<T extends Offer | RuleOffer>(offers: T[], section: string, s: Row): T | undefined {
   const ev = String(s.event_id ?? ""), sport = String(s.sport);
   if (sport === "tennis") return offers.find((o) => (o as RuleOffer).event_id === ev);
-  if (section === "late" || sport === "cs2") return offers.find((o) => sport + ":" + o.match_key === ev);
+  if (section === "late" || sport === "cs2" || sport === "f1") return offers.find((o) => sport + ":" + o.match_key === ev);
   if (sport === "football") return offers.find((o) => o.refs.some((r) => r.id === ev) && o.home === s.home && o.away === s.away) ?? offers.find((o) => o.refs.some((r) => r.provider === "superbet" && r.id === ev));
   const [, provider, ...id] = ev.split(":"); return offers.find((o) => o.refs.some((r) => r.provider === provider && r.id === id.join(":")));
 }
