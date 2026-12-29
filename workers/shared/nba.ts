@@ -2,18 +2,20 @@
 // Czego nie rozpoznamy jednoznacznie, tego nie zapisujemy. Wszystkie rynki liczą się razem z dogrywką.
 import { norm, type RawMarket, type RawMatch } from "./football";
 
-export type League = "nba" | "nhl";
+export type League = "nba" | "nhl" | "nfl";
 const TEAMS: Record<League, Record<string, string>> = { nba: {
   ATL: "hawks", BOS: "celtics", BKN: "nets", CHA: "hornets", CHI: "bulls", CLE: "cavaliers|cavs", DAL: "mavericks|mavs", DEN: "nuggets", DET: "pistons", GSW: "warriors",
   HOU: "rockets", IND: "pacers", LAC: "clippers", LAL: "lakers", MEM: "grizzlies", MIA: "heat", MIL: "bucks", MIN: "timberwolves|wolves", NOP: "pelicans", NYK: "knicks",
   OKC: "thunder", ORL: "magic", PHI: "76ers|sixers", PHX: "suns", POR: "blazers", SAC: "kings", SAS: "spurs", TOR: "raptors", UTA: "jazz", WAS: "wizards" }, nhl: {
   ANA: "ducks", BOS: "bruins", BUF: "sabres", CAR: "hurricanes", CBJ: "blue jackets", CGY: "flames", CHI: "blackhawks", COL: "avalanche", DAL: "stars", DET: "red wings", EDM: "oilers",
   FLA: "panthers", LAK: "kings", MIN: "wild", MTL: "canadiens", NJD: "devils", NSH: "predators", NYI: "islanders", NYR: "rangers", OTT: "senators", PHI: "flyers", PIT: "penguins",
-  SEA: "kraken", SJS: "sharks", STL: "blues", TBL: "lightning", TOR: "maple leafs", UTA: "mammoth|hockey club", VAN: "canucks", VGK: "golden knights|knights", WPG: "jets", WSH: "capitals" } };
-export const CODES = { nba: new Set(Object.keys(TEAMS.nba)), nhl: new Set(Object.keys(TEAMS.nhl)) };
+  SEA: "kraken", SJS: "sharks", STL: "blues", TBL: "lightning", TOR: "maple leafs", UTA: "mammoth|hockey club", VAN: "canucks", VGK: "golden knights|knights", WPG: "jets", WSH: "capitals" },
+  // NFL (właściciel, 29.12.2026, 20:15): skróty jak w nflverse, bo stamtąd przychodzą wyniki.
+  nfl: { ARI: "cardinals", ATL: "falcons", BAL: "ravens", BUF: "bills", CAR: "panthers", CHI: "bears", CIN: "bengals", CLE: "browns", DAL: "cowboys", DEN: "broncos", DET: "lions", GB: "packers", HOU: "texans", IND: "colts", JAX: "jaguars", KC: "chiefs", LA: "rams", LAC: "chargers", LV: "raiders", MIA: "dolphins", MIN: "vikings", NE: "patriots", NO: "saints", NYG: "giants", NYJ: "jets", PHI: "eagles", PIT: "steelers", SEA: "seahawks", SF: "49ers", TB: "buccaneers|bucs", TEN: "titans", WAS: "commanders" } };
+export const CODES = { nba: new Set(Object.keys(TEAMS.nba)), nhl: new Set(Object.keys(TEAMS.nhl)), nfl: new Set(Object.keys(TEAMS.nfl)) };
 export const NBA_BATCH = 5;
 /** NBA co dzień, NHL z zapasem na dni bez meczów. */
-export const HORIZON: Record<League, number> = { nba: 3 * 86400e3, nhl: 5 * 86400e3 };
+export const HORIZON: Record<League, number> = { nba: 3 * 86400e3, nhl: 5 * 86400e3, nfl: 8 * 86400e3 };
 export type NbaPick = "home" | "away" | "hcp_home" | "hcp_away" | "over" | "under" | NbaExtraPick;
 /** Pierwsza kwarta (remis kwarty przegrywa typ na zwycięzcę) oraz zwycięzca meczu razem z sumą punktów; linia sumy przy zakładzie łączonym. */
 export type NbaExtraPick = "q1_home" | "q1_away" | "q1_hcp_home" | "q1_hcp_away" | "q1_over" | "q1_under" | "home_over" | "home_under" | "away_over" | "away_under";
@@ -25,7 +27,7 @@ export function teamCode(name: unknown, league: League = "nba"): string | null {
   return hits.length === 1 ? hits[0]![0] : null;
 }
 /** Dokładnie liga NBA: bez e-sportu (eNBA, Esports Battle NBA), Meczu Gwiazd i zakładów długoterminowych. */
-export const isLeague = (name: unknown, league: League) => (league === "nba" ? /^(usa |koszykowka )?nba( usa| cup)?$/ : /^(usa |hokej )?nhl( usa)?$/).test(norm(String(name ?? "").replace(/\(ogl[^)]*\)/i, "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, "")));
+export const isLeague = (name: unknown, league: League) => (league === "nba" ? /^(usa |koszykowka )?nba( usa| cup)?$/ : league === "nhl" ? /^(usa |hokej )?nhl( usa)?$/ : /^(usa |futbol amerykanski )?nfl( usa| play ?offs?| playoff)?$/).test(norm(String(name ?? "").replace(/\(ogl[^)]*\)/i, "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, "")));
 
 export function nbaMatch(raw: RawMatch, now: number, league: League = "nba", horizonMs = HORIZON[league]): NbaMatch | null {
   const text = String(raw.start ?? "").trim();

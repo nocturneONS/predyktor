@@ -1,8 +1,9 @@
-// Trasy NBA i NHL wspólne dla wszystkich bukmacherów: /nba|nhl/discover, /preview (tylko odczyt), POST /sync.
+// Trasy NBA, NHL i NFL wspólne dla wszystkich bukmacherów: /nba|nhl|nfl/discover, /preview (tylko odczyt), POST /sync.
 import { Client } from "pg";
 import { connectProviderDatabase, type ProviderDbRole, type ProviderDbRoleEnv } from "./provider-db-role";
 import type { RawMarket, RawMatch } from "./football";
 import { readNhl, type NhlPrice } from "./nhl";
+import { readNfl, type NflPrice } from "./nfl";
 import { playerLines, type PlayerLines } from "./players";
 import { nbaMatch, readNba, type League, validNbaRefs, type NbaMatch, type NbaPrice } from "./nba";
 
@@ -27,15 +28,15 @@ async function discover(a: NbaAdapter, league: League) {
   return { stats: { provider: a.provider, raw_events: matches.length, matches: events.length }, seen, events };
 }
 async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {
-  const got = await a.markets(matches); const reads: Array<{ match: NbaMatch; prices: Array<NbaPrice | NhlPrice> }> = []; const errors: string[] = []; const missing: string[] = []; const players = new Map<string, PlayerLines>();
+  const got = await a.markets(matches); const reads: Array<{ match: NbaMatch; prices: Array<NbaPrice | NhlPrice | NflPrice> }> = []; const errors: string[] = []; const missing: string[] = []; const players = new Map<string, PlayerLines>();
   for (const match of matches) {
     const markets = got.get(match.id) ?? new Error("not_read");
     if (markets instanceof Error) { errors.push(match.id + ": " + text(markets)); continue; }
-    const r = league === "nba" ? readNba(markets, match) : readNhl(markets, match); reads.push({ match, prices: r.prices });
+    const r = league === "nba" ? readNba(markets, match) : league === "nfl" ? readNfl(markets, match) : readNhl(markets, match); reads.push({ match, prices: r.prices });
     // Linie zawodników są dodatkiem: ich błąd nie może zabrać kursów meczu.
     if (league === "nba") try { const lines = playerLines([...markets, ...(a.players ? await a.players(match) : [])]); if (Object.keys(lines).length) players.set(match.id, lines); }
     catch (e) { console.warn(JSON.stringify({ event: "nba_players_failed", provider: a.provider, match: match.id, error: text(e) })); }
-    const full = league === "nba" ? 6 : 9;
+    const full = league === "nhl" ? 9 : 6;
     if (r.prices.filter((p) => !/_(over|under)$|^q1_/.test(p.pick)).length < full) missing.push(`${match.id} ${match.home} - ${match.away} (${r.prices.length}/${full}, rynki ${markets.length}): ${r.hints.join(" ;; ").slice(0, 2500)}`);
   }
   if (missing.length) console.warn(JSON.stringify({ event: league + "_markets_missing", provider: a.provider, missing: missing.map((m) => m.slice(0, 500)) }));
@@ -43,7 +44,7 @@ async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {
 }
 
 export async function nbaRoutes(request: Request, url: URL, env: Env, adapter: (league: League) => NbaAdapter): Promise<Response | null> {
-  const [, first, action] = url.pathname.split("/"); if (first !== "nba" && first !== "nhl") return null;
+  const [, first, action] = url.pathname.split("/"); if (first !== "nba" && first !== "nhl" && first !== "nfl") return null;
   const league: League = first, a = adapter(league);
   try {
     if (action === "discover" && request.method === "GET") { const r = await discover(a, league); return json({ sport: league, ...r.stats, events: r.events }); }

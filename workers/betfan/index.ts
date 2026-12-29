@@ -3,6 +3,8 @@ import { Client } from "pg";
 import { footballRoutes } from "../shared/football-routes";
 import { nbaRoutes } from "../shared/nba-routes";
 import { cs2Routes } from "../shared/cs2-routes";
+import { f1Routes } from "../shared/f1-routes";
+import { betfanF1 } from "./f1";
 import { betfanCs2 } from "./cs2";
 import { betfanNba } from "./nba";
 import { betfanFootball } from "./football";
@@ -382,6 +384,8 @@ export default {
     if (nba) return nba;
     const cs2 = await cs2Routes(request, url, env, betfanCs2(providerJson, { events: collectEvents, names: participants, start: eventStart, live: isLive }));
     if (cs2) return cs2;
+    const f1 = await f1Routes(request, url, "betfan", betfanF1(providerJson, collectEvents));
+    if (f1) return f1;
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
       if (url.pathname === "/health") return json({ service: "predyktor-betfan-ingest", mode: env.PROVIDER_MODE, database: await databaseHealth(env) });

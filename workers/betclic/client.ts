@@ -277,16 +277,19 @@ export async function footballPage(env: BetclicEnv, offset: number) {
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }
-export async function leaguePage(env: BetclicEnv, offset: number, league: "nba" | "nhl") {
+export async function leaguePage(env: BetclicEnv, offset: number, league: "nba" | "nhl" | "nfl") {
+  if (league === "nfl") return sportPage(env, "american_football", offset);
   const payload = new Uint8Array([...encodeFieldString(1, league === "nba" ? "basketball" : "ice_hockey"), ...encodeFieldString(2, league === "nba" ? "bkb_mwi" : "ihk_mr3"), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"),
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }
-/** CS2 ma własny kod dyscypliny; kod głównego rynku nie jest potrzebny. */
-export async function cs2Page(env: BetclicEnv, offset: number) {
-  const payload = new Uint8Array([...encodeFieldString(1, "cs2"), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"), ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
+/** Kod głównego rynku nie jest potrzebny. */
+export async function sportPage(env: BetclicEnv, sport: string, offset: number) {
+  const payload = new Uint8Array([...encodeFieldString(1, sport), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"), ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }
+/** CS2 ma własny kod dyscypliny. */
+export const cs2Page = (env: BetclicEnv, offset: number) => sportPage(env, "cs2", offset);
 export async function footballDetail(env: BetclicEnv, matchId: string, code: string | null, signed = false) {
   if (!/^\d{6,20}$/.test(matchId)) throw new Error("Invalid Betclic match ID");
   const payload = new Uint8Array([...encodeFieldVarint(1, BigInt(matchId)), ...encodeFieldString(2, env.BETCLIC_LOCALE || "pl"), ...(code ? [...encodeFieldString(3, code)] : [])]);

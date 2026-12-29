@@ -6,7 +6,7 @@ import type { NbaAdapter } from "../shared/nba-routes";
 import { rawMarkets } from "./football";
 import { parseMatches, type Row } from "./normalization";
 
-const SPORT: Record<League, string> = { nba: "3", nhl: "2" };
+const SPORT: Record<League, string> = { nba: "3", nhl: "2", nfl: "6" };
 const name = (v: unknown) => { const x = Array.isArray(v) && v.length === 1 ? v[0] : null; return typeof x === "string" ? x : String((x as Row)?.name ?? ""); };
 export function lvbetNba(get: (path: string, stage: string) => Promise<any>, league: League): NbaAdapter {
   return {
@@ -15,7 +15,7 @@ export function lvbetNba(get: (path: string, stage: string) => Promise<any>, lea
       const p = await get("/client-api/v5/sports-groups/?lang=pl", "nba_groups"); const rows: Row[] = Array.isArray(p) ? p : p?.sports_groups ?? [];
       const names = new Map(rows.map((g) => [String(g.sports_group_id), String(g.name)]));
       const list = parseMatches(await get("/client-api/v5/matches/?" + new URLSearchParams({ is_live: "false", date_to: new Date(Date.now() + HORIZON[league]).toISOString(), sports_groups_ids: SPORT[league], lang: "pl" }), "nba_list"));
-      return { seen: [...names.values()].filter((n) => /^n[bh][al]/i.test(n)), matches: list.flatMap((m): RawMatch[] => {
+      return { seen: [...names.values()].filter((n) => /^n[bhf][al]/i.test(n)), matches: list.flatMap((m): RawMatch[] => {
         const ids = (m.sports_groups_ids ?? []).map(String);
         if (ids[0] !== SPORT[league] || m.state?.is_pre !== true || m.state?.is_live === true || m.teams_reversed === true) return [];
         return [{ id: String(m.match_id), country: "USA", tournament: names.get(ids[ids.length - 1]) ?? "", start: m.date, home: name(m.home), away: name(m.away) }];

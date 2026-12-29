@@ -7,7 +7,7 @@ import { rawMarkets } from "./football";
 
 type Row = Record<string, any>;
 const pause = (ms = 3000) => new Promise((r) => setTimeout(r, ms));
-const SPORT: Record<League, number> = { nba: 2, nhl: 4 };
+const SPORT: Record<League, number> = { nba: 2, nhl: 4, nfl: -1 };
 export const usa = (tree: Row, league: League = "nba"): Row | undefined => (tree?.data?.categories ?? []).find((c: Row) => Number(c.sportId) === SPORT[league] && Number(c.level) === 1)?.children?.find((c: Row) => ["usa", league].includes(norm(c.categoryName)));
 const label = (e: Row) => String(e.categoryName ?? e.tournamentName ?? e.leagueName ?? e.competitionName ?? "");
 export function betfanNba(get: (path: string, stage: string) => Promise<any>, tools: { events: (p: any) => Row[]; names: (e: Row) => string[]; start: (e: Row) => Date | null; live: (e: Row) => boolean }, league: League): NbaAdapter {
