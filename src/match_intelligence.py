@@ -13,10 +13,13 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from standings.form import lead, resolver, turn
+
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = ROOT / "archiwum"
 RANKINGS = ROOT / "data" / "rankings"
+DAILY = ROOT / "data" / "archives"
 
 
 def normalize_name(value: object) -> str:
@@ -111,6 +114,95 @@ def load_matches(tour: str) -> list[dict]:
     return sorted(rows.values(), key=lambda row: (row["_day"], row["_source"]))
 
 
+def _games(score: str) -> tuple:
+    """Same gemy w setach; tie-breaki archiwa zapisują różnie."""
+    return tuple(re.findall(r"(\d+)-(\d+)", re.sub(r"\([^)]*\)", "", score)))
+
+
+def _clock(value: object) -> str:
+    """Czas z bieżących wyników: „131.08” to 131 minut i 8 sekund."""
+    found = re.fullmatch(r"(\d+)(?:\.(\d{1,2}))?", str(value or "").strip())
+    minutes = int(found[1]) + (int(found[2] or 0) >= 30) if found else 0
+    return str(minutes) if minutes else ""
+
+
+def _daily_stats(raw: dict, a_side: str, b_side: str, score: str) -> dict:
+    """Gemy serwisowe i breakpointy z bieżących wyników. Tylko gdy liczba gemów zgadza się z wynikiem; dane ATP są często urwane."""
+    held = [number(raw.get(f"stat_servgamesplayed_{x}") or raw.get(f"stat_service_games_played_{x}")) for x in "ab"]
+    faced = [number(raw.get(f"stat_breakptsplayed_{y}") or raw.get(f"stat_break_points_faced_{x}")) for x, y in ("ab", "ba")]
+    lost = [number(raw.get(f"stat_breakptsconv_{y}") or raw.get(f"stat_break_points_won_{y}")) for y in "ba"]
+    played = sum(int(x) + int(y) - ({x, y} == {"7", "6"}) for x, y in _games(score))
+    if None in held + faced + lost or sum(held) != played:
+        return {}
+    return {
+        f"{side}_{key}": str(int(value))
+        for side, n in ((a_side, 0), (b_side, 1))
+        for key, value in (("SvGms", held[n]), ("bpFaced", faced[n]), ("bpSaved", faced[n] - lost[n]))
+    }
+
+
+def add_daily(tour: str, matches: list[dict], folder: Path | None = None) -> list[dict]:
+    """Dokłada bieżące wyniki (data/archives), jedyne z prawdziwym dniem meczu (29.12.2026).
+
+    Archiwa roczne znają tylko początek turnieju. Mecz, który jest w obu miejscach, dostaje z
+    bieżących wyników dzień i czas; pozostałe dochodzą jako nowe. `_exact` = znamy dzień meczu.
+    """
+    ids: dict[str, set[str]] = defaultdict(set)
+    recent = max((match["_day"] for match in matches), default=date.today()) - timedelta(days=1100)
+    for match in matches:
+        if match["_day"] >= recent:
+            for side in ("winner", "loser"):
+                ids[match[f"_{side}_name"]].add(match[f"_{side}_id"])
+    who = resolver([name for name, found in ids.items() if name and len(found) == 1])
+    pairs: dict[frozenset, list[dict]] = defaultdict(list)
+    result = [dict(match) for match in matches]
+    for match in result:
+        pairs[frozenset((match["_winner_id"], match["_loser_id"]))].append(match)
+    surfaces = {"H": "Hard", "C": "Clay", "G": "Grass"}
+    for path in sorted((folder or DAILY).glob(f"{tour.lower()}-20[0-9][0-9].csv")):
+        with path.open("r", encoding="utf-8-sig", newline="") as handle:
+            for raw in csv.DictReader(handle):
+                day = parse_day(raw.get("match_date"))
+                kind = (raw.get("result_type") or "regular").lower()
+                a, b, winner = raw["player_a"], raw["player_b"], raw["winner"]
+                if not day or kind not in ("regular", "retirement") or winner not in (a, b) or a == b:
+                    continue
+                # Wynik od strony zawodnika A, tylko w wierszach ze strony ATP od strony zwycięzcy.
+                score = re.sub(r"\((\d+)-(\d+)\)", lambda m: f"({min(int(m[1]), int(m[2]))})", raw["score"])
+                score = " ".join(re.sub(r"(?<!\d)0-0\b", "", score).split())
+                if winner == b and raw.get("source_provider") != "ATP":
+                    score = turn(score)
+                if kind == "regular" and lead(score) <= 0:
+                    continue
+                names = (winner, b if winner == a else a)
+                full = [who(name) for name in names]
+                if not any(full):
+                    continue
+                keys = [next(iter(ids[name])) if name else f"?{short}" for name, short in zip(full, names)]
+                minutes = _clock(raw.get("duration"))
+                stats = _daily_stats(raw, *(("w", "l") if winner == a else ("l", "w")), score)
+                twin = next((m for m in pairs[frozenset(keys)] if not m.get("_exact") and 0 <= (day - m["_day"]).days <= 16
+                             and _games(str(m.get("score") or "")) == _games(score)), None)
+                if twin:
+                    twin.update(_day=day, _exact=True, minutes=twin.get("minutes") or minutes)
+                    continue
+                if any(m.get("_exact") and m["_day"] == day for m in pairs[frozenset(keys)]):
+                    continue
+                if kind == "retirement" and not re.search("ret", score, re.I):
+                    score += " RET"
+                code = str(raw.get("surface") or "").strip().upper()
+                item = {
+                    "score": score, "minutes": minutes, "tourney_name": raw.get("tournament") or None,
+                    "surface": surfaces.get(code[-1:], raw.get("surface") or None), **stats,
+                    "_day": day, "_exact": True, "_winner_id": keys[0], "_loser_id": keys[1],
+                    "_winner_name": full[0] or re.sub(r"\.(?=\S)", ". ", names[0]), "_loser_name": full[1] or re.sub(r"\.(?=\S)", ". ", names[1]),
+                    "_folder": "daily", "_source": path.name,
+                }
+                result.append(item)
+                pairs[frozenset(keys)].append(item)
+    return sorted(result, key=lambda row: (row["_day"], row["_source"]))
+
+
 def _rank_index(tour: str) -> tuple[dict[str, dict], str | None]:
     path = RANKINGS / tour.lower() / "latest.json"
     try:
@@ -151,6 +243,15 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
         values = [number(match.get("minutes")) for match, _ in items]
         values = [value for value in values if value is not None]
         return round(sum(values), 1) if values else None
+
+    def week_minutes():
+        """Suma minut z 7 dni przed meczem. None, gdy nie znamy żadnego meczu albo czasu lub dnia któregoś z nich."""
+        week = [match for match, _ in within(7) if match.get("_exact")]
+        # Turniej z ostatnich trzech tygodni bez dnia meczu: nie wiadomo, czy mecz mieści się w tych 7 dniach.
+        if any(not match.get("_exact") for match, _ in within(21)):
+            return None
+        values = [number(match.get("minutes")) for match in week]
+        return round(sum(values)) if values and None not in values else None
 
     month = within(30)
     first_in = first_won = second_won = service_points = 0.0
@@ -236,6 +337,7 @@ def _player_stats(matches: list[dict], player_id: str, before: date) -> dict:
     return {
         **game_block(own),
         "by_surface": by_surface,
+        "minutes_7d": week_minutes(),
         "court_minutes_7d": court_minutes(within(7)),
         "court_minutes_30d": court_minutes(month),
         "matches_7d": len(within(7)),
@@ -259,6 +361,7 @@ def _match_summary(match: dict, player_id: str) -> dict:
         )
     return {
         "date": match["_day"].isoformat(),
+        "exact": bool(match.get("_exact")),  # False: data to początek turnieju
         "opponent": opponent or None,
         "result": "W" if won else "L",
         "score": score or None,
@@ -306,8 +409,8 @@ def build_match_intelligence(
         )
         events = cur.fetchall()
 
-    atp_matches = load_matches("ATP")
-    wta_matches = load_matches("WTA")
+    atp_matches = add_daily("ATP", load_matches("ATP"))
+    wta_matches = add_daily("WTA", load_matches("WTA"))
     atp_ranks, atp_rank_date = _rank_index("ATP")
     wta_ranks, wta_rank_date = _rank_index("WTA")
     output: dict[str, dict] = {}

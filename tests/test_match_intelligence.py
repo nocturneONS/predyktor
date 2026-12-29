@@ -1,10 +1,39 @@
+import tempfile
 import unittest
 from datetime import date
+from pathlib import Path
 
-from src.match_intelligence import _match_summary, _player_stats
+from src.match_intelligence import _match_summary, _player_stats, add_daily
 
 
 class MatchIntelligenceTests(unittest.TestCase):
+    def daily(self, rows, tour="ATP"):
+        base = [{"_day": date(2026, 12, 7), "_winner_id": "p1", "_loser_id": "p2", "_winner_name": "Jan Kowalski", "_loser_name": "Adam Nowak",
+                 "_source": "2026.csv", "_folder": "ATP", "score": "6-4 7-6(5)", "minutes": ""}]
+        with tempfile.TemporaryDirectory() as folder:
+            head = "match_date,tournament,surface,source_provider,player_a,player_b,winner,score,result_type,duration,stat_service_games_played_a,stat_service_games_played_b,stat_break_points_faced_a,stat_break_points_faced_b,stat_break_points_won_a,stat_break_points_won_b"
+            Path(folder, f"{tour.lower()}-2026.csv").write_text("\n".join([head, *rows]) + "\n", encoding="utf-8")
+            return add_daily(tour, base, Path(folder))
+
+    def test_daily_results_give_the_real_day_and_length(self):
+        # Ten sam mecz co w archiwum (wynik od strony przegranego), potem nowy, którego archiwum jeszcze nie ma.
+        out = self.daily(["2026-12-10,X,,TDI,A.Nowak,J.Kowalski,J.Kowalski,4-6 6-7(5-7),regular,95.40,,,,,,",
+                          "2026-12-12,X,IH,TDI,J.Kowalski,M.Obcy,J.Kowalski,6-3 6-2,regular,61.10,9,8,3,5,3,1"])
+        self.assertEqual([(m["_day"], m["_exact"], m["minutes"]) for m in out], [(date(2026, 12, 10), True, "96"), (date(2026, 12, 12), True, "61")])
+        self.assertEqual((out[1]["_loser_name"], out[1]["surface"], out[1]["w_SvGms"], out[1]["w_bpSaved"], out[1]["l_bpSaved"]), ("M. Obcy", "Hard", "9", "2", "2"))
+        stats = _player_stats(out, "p1", date(2026, 12, 14))
+        self.assertEqual(stats["minutes_7d"], 157)
+        self.assertEqual(_player_stats(out, "p1", date(2026, 12, 19))["minutes_7d"], 61)
+        self.assertIsNone(_player_stats(out, "p1", date(2027, 1, 5))["minutes_7d"])
+        summary = _match_summary(out[1], "p1")
+        self.assertEqual((summary["date"], summary["exact"], summary["score"]), ("2026-12-12", True, "6-3 6-2"))
+
+    def test_week_minutes_need_every_match(self):
+        out = self.daily(["2026-12-12,X,,TNS,J.Kowalski,M.Obcy,M.Obcy,3-6 2-6,regular,,4,4,1,1,1,1"])
+        self.assertNotIn("w_SvGms", out[1])  # urwane statystyki: 8 gemów zamiast 17
+        self.assertIsNone(_player_stats(out, "p1", date(2026, 12, 14))["minutes_7d"])  # brak czasu, a dnia meczu z archiwum nie znamy
+        self.assertFalse(_match_summary(out[0], "p1")["exact"])
+
     def test_service_percentages_are_weighted_by_points(self):
         matches = [
             {
