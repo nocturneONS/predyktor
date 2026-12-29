@@ -32,7 +32,7 @@ def main():
         raise AssertionError("błąd planu nie może wyglądać jak dzień bez meczów")
     except ApiError:
         pass
-    d = load()
+    d = load(); d = d[d["date"] < "2026-12-15"].reset_index(drop=True)  # dopisywane co dzień prawdziwe mecze nie mogą psuć testu
     api = [{"league": "E0", "date": "2026-12-22", "home": "Manchester United", "away": "Leeds", "hg": 2, "ag": 1, "hs": 15, "as": 9, "hst": 6, "ast": 3},
            {"league": "E0", "date": "2026-09-01", "home": "Arsenal", "away": "Leeds", "hg": 2, "ag": 1, "hs": 1, "as": 1, "hst": 1, "ast": 1},
            {"league": "E0", "date": "2026-12-22", "home": "Nieznany", "away": "Leeds", "hg": 2, "ag": 1, "hs": 1, "as": 1, "hst": 1, "ast": 1}]

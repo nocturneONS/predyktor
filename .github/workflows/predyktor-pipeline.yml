@@ -137,7 +137,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install dependencies
-        run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "numpy>=2,<3" "pandas>=2.2,<4" "scipy>=1.13,<2" "scikit-learn>=1.5,<2"
+        run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "numpy>=2,<3" "pandas>=2.2,<4" "scipy>=1.13,<2" "scikit-learn>=1.5,<2" "pyyaml>=6,<7"
       - name: Save yesterday's finished matches
         continue-on-error: true
         env:
@@ -150,6 +150,16 @@ jobs:
           API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python -m basketball.results
+      - name: Save finished NFL games
+        continue-on-error: true
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python -m nfl.results
+      - name: Save Formula 1 calendar and results
+        continue-on-error: true
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python -m f1.results
       - name: Save CS2 matches and results
         continue-on-error: true
         env:
