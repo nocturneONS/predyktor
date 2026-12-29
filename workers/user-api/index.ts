@@ -16,7 +16,7 @@ import { limitDroppingOdds, readDroppingOddsFromSnapshots } from "../shared/drop
 import { findCommunityItem, findItem, readMyOdds, readOddsVotes, saveOddsVote, sectionOf } from "./odds-votes";
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
-import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
+import { buildTipOdds, readCatalogueEvents, readRecentMinutes, tipStatisticsFromEvent, withTipStatistics, withWeekMinutes } from "../shared/tip-odds";
 import { NEWS_TILES } from "../news/posts";
 import { tipOfTheDay, voteStats, type VoteRow, type TipOfDayRow, parseHistoryRange, summariseTipHistory, tipStatistics } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
@@ -1202,7 +1202,8 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const shown = entitlement.isPremium ? tips : tips.map(withoutDetails);
         const [listed, community] = await Promise.all([localizeTips(env.AI_WRITER, url, shown as any), communityStats(sql as any)]);
         if (profile.role === "admin") listed.push(...await withStats(previewTips(listed), async (offer, market, selection, line) => env.NEON_ADMIN_DATABASE_URL ? tipStats(adminSql(), offer, market, selection, line) : null, async (offer, market, line) => env.NEON_ADMIN_DATABASE_URL ? modelPrediction(adminSql(), offer, market, line) : null) as typeof listed); // tymczasowe, patrz preview-tips.ts
-        return json(request, env, { tips: listed, community, entitlements: {
+        const recent = env.PUBLIC_SNAPSHOTS && listed.some((t: any) => t.publication_snapshot?.statistics?.players) ? await readRecentMinutes(env.PUBLIC_SNAPSHOTS as any).catch((error) => { console.error("recent_minutes_failed", String(error)); return null; }) : null;
+        return json(request, env, { tips: listed.map((t: any) => withWeekMinutes(t, recent)), community, entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
           daily_limits: entitlement.dailyLimits,
         }});
