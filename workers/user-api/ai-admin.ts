@@ -156,7 +156,8 @@ async function newsDraft(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>
   const r = await d.news.itemsByIds(ids);
   const items = r?.items ?? [];
   if (!items.length) return d.error(404, "news_not_found", "News items not found");
-  const sources = items.map((i: any) => ({ source: String(i.source), title: String(i.title), description: i.description ?? "" }));
+  // Ta sama wiadomość w kilku źródłach: pozostałe tytuły też są danymi dla AI.
+  const sources = items.flatMap((i: any) => [{ source: String(i.source), title: String(i.title), description: i.description ?? "", unconfirmed: i.trust === "unconfirmed" }, ...(i.mentions ?? []).filter((m: any) => m.id !== i.id).map((m: any) => ({ source: String(m.source), title: String(m.title), description: "", unconfirmed: m.c === "rumour" }))]);
   const players: string[] = [];
   // Baza ma tylko tenisistów: przy innych dyscyplinach podpowiadałaby obce nazwiska.
   for (const w of items.every((i: any) => (i.sport ?? "tennis") === "tennis") ? nameCandidates(sources) : []) {

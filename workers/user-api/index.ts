@@ -18,6 +18,7 @@ import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } fr
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, readRecentMinutes, tipStatisticsFromEvent, withTipStatistics, withWeekMinutes } from "../shared/tip-odds";
 import { NEWS_TILES } from "../news/posts";
+import { saveUpcoming } from "./news-upcoming";
 import { tipOfTheDay, voteStats, type VoteRow, type TipOfDayRow, parseHistoryRange, summariseTipHistory, tipStatistics } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
 import { runPickEngine } from "./pick-runner";
@@ -365,6 +366,9 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     // Reguły spadków: propozycje do poczekalni w panelu (nic się samo nie publikuje).
     try { console.log(JSON.stringify({ event: "drop_rules", ...await runDropRules(sql) })); }
     catch (e) { console.error(JSON.stringify({ event: "drop_rules_failed", message: e instanceof Error ? e.message : String(e) })); }
+    // Mecze z najbliższych dwóch dni dla sieci informatorów.
+    try { console.log(JSON.stringify({ event: "news_upcoming", matches: await saveUpcoming(sql, this.env.PUBLIC_SNAPSHOTS) })); }
+    catch (e) { console.error(JSON.stringify({ event: "news_upcoming_failed", message: e instanceof Error ? e.message : String(e) })); }
     // Typy społeczności: pozycje z progiem kciuków, których nie dało się dodać w chwili głosu.
     try { await addCommunity(this.env); } catch (e) { console.error(JSON.stringify({ event: "community_tips_failed", message: e instanceof Error ? e.message : String(e) })); }
     // Bieżące kursy typów.

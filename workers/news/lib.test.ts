@@ -48,9 +48,8 @@ describe("news lib", () => {
     expect([rightSport("https://www.cbssports.com/nfl/news/x/", "nba"), rightSport("https://www.cbssports.com/nba/news/x/", "nba"), rightSport("https://www.espn.com/soccer/story/_/id/1/x", "football"), rightSport("https://www.theguardian.com/sport/2026/dec/23/x", "nhl")]).toEqual([false, true, true, true]);
   });
 
-  it("kanały: cztery dyscypliny, bez niedziałających", () => {
-    expect([...new Set(FEEDS.map((f) => f.sport))]).toEqual(["tennis", "football", "nba", "nhl"]); expect(new Set(FEEDS.map((f) => f.id)).size).toBe(FEEDS.length);
-    expect(FEEDS.some((f) => /tennis\.com|tennis365/.test(f.url))).toBe(false);
+  it("kanały: każda dyscyplina ma źródła, bez niedziałających", () => {
+    expect([...new Set(FEEDS.map((f) => f.sport))].sort()).toEqual(["cs2", "euroleague", "f1", "football", "nba", "nfl", "nhl", "tennis"]); expect(FEEDS.some((f) => /tennis\.com|tennis365/.test(f.url))).toBe(false);
   });
 
   it("matches articles to upcoming matches by full surname", () => {

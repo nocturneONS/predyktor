@@ -1,0 +1,57 @@
+// Kanały RSS sieci informatorów (właściciel, 29.12.2026, 23:17). Sprawdzone 29.12: odpowiadają, są świeże, robots.txt pozwala je czytać.
+// Bez kanałów, których regulamin zabrania użytku komercyjnego albo automatycznego odczytu: CBS Sports, NBC Sports (ProFootballTalk), Autosport, Motorsport.com, RotoWire, Football Italia, Przegląd Sportowy (Onet).
+// Bierzemy tylko nagłówek i zajawkę, tylko dla redakcji; na stronę trafia własny tekst z linkiem do źródła.
+export type Sport = "tennis" | "football" | "nba" | "euroleague" | "nhl" | "f1" | "nfl" | "cs2";
+export const SPORTS: readonly Sport[] = ["football", "tennis", "nba", "euroleague", "nhl", "f1", "nfl", "cs2"];
+/** every: co ile minut. 5 = źródła szybkich wiadomości, 15 = rzadziej piszące. */
+export interface Feed { id: string; name: string; url: string; sport: Sport; every: 5 | 15 }
+const f = (sport: Sport, every: 5 | 15, id: string, name: string, url: string): Feed => ({ id, name, url, sport, every });
+export const FEEDS: Feed[] = [
+  f("tennis", 15, "bbc", "BBC Sport", "https://feeds.bbci.co.uk/sport/tennis/rss.xml"),
+  f("tennis", 5, "espn", "ESPN", "https://www.espn.com/espn/rss/tennis/news"),
+  f("tennis", 15, "guardian", "The Guardian", "https://www.theguardian.com/sport/tennis/rss"),
+  f("tennis", 5, "tennismajors", "Tennis Majors", "https://www.tennismajors.com/feed"),
+  f("tennis", 15, "ubitennis", "Ubitennis", "https://www.ubitennis.net/feed/"),
+  f("football", 5, "bbc-football", "BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml"),
+  f("football", 5, "sky-football", "Sky Sports", "https://www.skysports.com/rss/11095"),
+  f("football", 5, "espn-football", "ESPN", "https://www.espn.com/espn/rss/soccer/news"),
+  f("football", 15, "guardian-football", "The Guardian", "https://www.theguardian.com/football/rss"),
+  f("football", 15, "bbc-scotland", "BBC Sport", "https://feeds.bbci.co.uk/sport/football/scottish-premiership/rss.xml"),
+  f("football", 15, "dailyrecord", "Daily Record", "https://www.dailyrecord.co.uk/sport/football/?service=rss"),
+  f("football", 5, "footmercato", "Foot Mercato", "https://www.footmercato.net/flux-rss"),
+  f("football", 5, "rmc", "RMC Sport", "https://rmcsport.bfmtv.com/rss/football/"),
+  f("football", 5, "lequipe", "L’Équipe", "https://dwh.lequipe.fr/api/edito/rss?path=/Football/"),
+  f("football", 5, "as", "AS", "https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/portada/"),
+  f("football", 15, "gfn-spain", "Get Football News Spain", "https://www.getfootballnewsspain.com/feed/"),
+  f("football", 15, "gfn-germany", "Get Football News Germany", "https://www.getfootballnewsgermany.com/feed/"),
+  f("football", 15, "gfn-france", "Get Football News France", "https://www.getfootballnewsfrance.com/feed/"),
+  f("football", 5, "kicker", "Kicker", "https://newsfeed.kicker.de/news/bundesliga"),
+  f("football", 5, "weszlo", "Weszło", "https://weszlo.com/feed/"),
+  f("football", 5, "record", "Record", "https://www.record.pt/rss"),
+  f("football", 5, "vi", "Voetbal International", "https://www.vi.nl/feed/news.xml"),
+  f("football", 15, "sabah", "Sabah", "https://www.sabah.com.tr/rss/spor.xml"),
+  f("football", 5, "gazzetta-gr", "Gazzetta.gr", "https://www.gazzetta.gr/rss"),
+  f("nba", 5, "espn-nba", "ESPN", "https://www.espn.com/espn/rss/nba/news"),
+  f("nba", 5, "hoopsrumors", "Hoops Rumors", "https://www.hoopsrumors.com/feed"),
+  f("nba", 5, "realgm", "RealGM", "https://basketball.realgm.com/rss/wiretap/0/0.xml"),
+  f("nba", 15, "guardian-nba", "The Guardian", "https://www.theguardian.com/sport/nba/rss"),
+  f("euroleague", 5, "basketnews", "BasketNews", "https://basketnews.com/rss.xml"),
+  f("euroleague", 5, "eurohoops", "Eurohoops", "https://www.eurohoops.net/en/feed/"),
+  f("euroleague", 5, "sportando", "Sportando", "https://sportando.basketball/en/feed/"),
+  f("nhl", 5, "espn-nhl", "ESPN", "https://www.espn.com/espn/rss/nhl/news"),
+  f("nhl", 5, "prohockeyrumors", "Pro Hockey Rumors", "https://www.prohockeyrumors.com/feed"),
+  f("nhl", 5, "dailyfaceoff", "Daily Faceoff", "https://www.dailyfaceoff.com/feed"),
+  f("nhl", 15, "sportsnet", "Sportsnet", "https://www.sportsnet.ca/hockey/nhl/feed/"),
+  f("nhl", 15, "guardian-nhl", "The Guardian", "https://www.theguardian.com/sport/nhl/rss"),
+  f("nfl", 5, "espn-nfl", "ESPN", "https://www.espn.com/espn/rss/nfl/news"),
+  f("nfl", 5, "profootballrumors", "Pro Football Rumors", "https://www.profootballrumors.com/feed"),
+  f("nfl", 15, "guardian-nfl", "The Guardian", "https://www.theguardian.com/sport/nfl/rss"),
+  f("f1", 15, "bbc-f1", "BBC Sport", "https://feeds.bbci.co.uk/sport/formula1/rss.xml"),
+  f("f1", 5, "the-race", "The Race", "https://www.the-race.com/rss/"),
+  f("f1", 5, "racefans", "RaceFans", "https://www.racefans.net/feed/"),
+  f("f1", 5, "planetf1", "PlanetF1", "https://www.planetf1.com/feed"),
+  f("f1", 15, "guardian-f1", "The Guardian", "https://www.theguardian.com/sport/formulaone/rss"),
+  f("cs2", 5, "hltv", "HLTV", "https://www.hltv.org/rss/news"),
+  f("cs2", 5, "dust2us", "Dust2.us", "https://www.dust2.us/rss"),
+  f("cs2", 5, "dust2br", "Dust2 Brasil", "https://www.dust2.com.br/rss"),
+];

@@ -1,5 +1,5 @@
 # Informacje prasowe Owltips (6.B.5). Brak publicznego adresu: RPC NewsRpc dla user-api i bota.
-# Pobieranie kanałów wyzwala bot po każdej partii kursów (bez własnego crona) albo admin.
+# Kanały czyta co minutę NewsClock (alarm obiektu, bez crona); bot po każdej partii kursów i przycisk w panelu robią porządki i odczyt od razu.
 name = "predyktor-news"
 main = "workers/news/index.ts"
 compatibility_date = "2026-12-04"
@@ -13,6 +13,19 @@ database_id = "42660948-79f3-4f12-8ce6-527cbcb92505"
 [[r2_buckets]]
 binding = "PUBLIC_SNAPSHOTS"
 bucket_name = "predyktor-public-snapshots"
+
+[[services]]
+binding = "AI"
+service = "predyktor-ai"
+entrypoint = "AiRpc"
+
+[[durable_objects.bindings]]
+name = "CLOCK"
+class_name = "NewsClock"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["NewsClock"]
 
 [observability]
 enabled = true

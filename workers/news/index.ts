@@ -1,44 +1,41 @@
 // predyktor-news — informacje prasowe Owltips (6.B.5).
 // Brak publicznego adresu: wszystko przez RPC (NewsRpc) z user-api i bota.
 // Kolejka: pending → published (admin, własne streszczenie) | rejected.
-import { WorkerEntrypoint } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { cleanPost, checkPublishable, publishPlan, COVER_KEY, type PostInput, CATEGORIES, TOPICS, isTopic, topicOf, type Topic } from "./posts";
-import { classify, FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType, type Sport } from "./lib";
+import { FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType } from "./lib";
+import { SPORTS, type Sport } from "./feeds";
+import { afterFail, byRules, due, fresh, nextMatch, overflow, parseSort, PER_TICK, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
 
-export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket }
+interface Ai { generate(i: { task: "news_sort"; system: string; user: string; max_tokens?: number; temperature?: number }): Promise<{ ok: boolean; text?: string; error?: string }> }
+export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock> }
 
-// Sugestie starsze niż 2 dni znikają (decyzja właściciela 23.12.2026). Odrzucone i wykorzystane zostają 10 dni,
-// żeby ten sam wpis z kanału nie wrócił do kolejki. Opublikowane zostają.
+// Propozycje znikają same (właściciel, 30.12.2026, 0:00: poczekalnia nie może zasypać redakcji): o zawodnikach i terminach po dobie, reszta po 2 dniach (network.ts, TTL_HOURS).
+// Odrzucone i wykorzystane zostają 10 dni, żeby ta sama wiadomość nie wróciła do kolejki. Opublikowane zostają.
 export const SUGGESTION_DAYS = 2;
-const KEEP_REVIEWED_DAYS = 10;
+const KEEP_REVIEWED_DAYS = 10, ONE_DAY = ["injury", "withdrawal", "walkover", "schedule"].map((t) => `'${t}'`).join(", ");
 export async function expireSuggestions(db: D1Database, now = Date.now()) {
-  const cut = now - SUGGESTION_DAYS * 86400e3;
+  const cut = now - SUGGESTION_DAYS * 86400e3, iso = new Date(now).toISOString();
   await db.batch([
-    db.prepare("DELETE FROM news_items WHERE status = 'pending' AND julianday(published_at) < julianday(?)").bind(new Date(cut).toISOString()),
+    db.prepare(`DELETE FROM news_items WHERE status = 'pending' AND julianday(published_at) < julianday(?) - CASE WHEN suggested_type IN (${ONE_DAY}) THEN 1 ELSE ${SUGGESTION_DAYS} END`).bind(iso),
     // Bez daty w kanale liczy się dzień pobrania; ślad zostaje, bo inaczej wpis wróciłby jako nowy.
     db.prepare("UPDATE news_items SET status = 'expired' WHERE status = 'pending' AND julianday(published_at) IS NULL AND fetched_at < ?").bind(cut),
-    db.prepare("DELETE FROM news_items WHERE status NOT IN ('published', 'pending') AND fetched_at < ?").bind(now - KEEP_REVIEWED_DAYS * 86400e3),
+    // Nieprzeczytane przez AI w 3 godziny i odsiane.
+    db.prepare("DELETE FROM news_items WHERE (status = 'new' AND fetched_at < ?) OR (status = 'skip' AND fetched_at < ?)").bind(now - 3 * 3600e3, now - 86400e3),
+    db.prepare("DELETE FROM news_items WHERE status NOT IN ('published', 'pending', 'new', 'skip') AND fetched_at < ?").bind(now - KEEP_REVIEWED_DAYS * 86400e3),
   ]);
 }
 
-// 25.12.2026, 22:03 (decyzja właściciela): opublikowane newsy zostają na stałe, razem ze zdjęciami. Wcześniejsze usuwanie po 14 dniach jest wyłączone.
-// Po zmianie filtra czekające sugestie sportów drużynowych przechodzą przez niego jeszcze raz.
-export async function refilterPending(db: D1Database) {
-  const rows = (await db.prepare("SELECT id, title, description, url, sport, suggested_type FROM news_items WHERE status = 'pending' AND sport <> ?").bind("tennis").all<Row>()).results ?? [];
-  let removed = 0;
-  for (const r of rows) {
-    const type = rightSport(String(r.url), r.sport as Sport) ? classify(String(r.title), String(r.description ?? ""), r.sport as Sport) : "other";
-    if (type === "other") { await db.prepare("DELETE FROM news_items WHERE id = ? AND status = 'pending'").bind(r.id).run(); removed++; }
-    else if (type !== r.suggested_type) await db.prepare("UPDATE news_items SET suggested_type = ? WHERE id = ?").bind(type, r.id).run();
-  }
-  return removed;
-}
 // Dyscyplina sugestii (23.12.2026); dawne wiersze to tenis.
 let sportReady = false;
 async function ensureSport(db: D1Database) {
   if (sportReady) return;
   const cols = (await db.prepare("PRAGMA table_info(news_items)").all<Row>()).results ?? [];
   if (!cols.some((c) => c.name === "sport")) await db.prepare("ALTER TABLE news_items ADD COLUMN sport TEXT NOT NULL DEFAULT 'tennis'").run();
+  // Sieć informatorów (30.12.2026): polski tytuł, waga, klucz wiadomości, lista źródeł, najbliższy mecz i miejsce w kolejce.
+  for (const [name, type] of [["title_pl", "TEXT"], ["weight", "INTEGER NOT NULL DEFAULT 1"], ["story", "TEXT"], ["mentions", "TEXT NOT NULL DEFAULT '[]'"], ["soon", "TEXT"], ["score", "INTEGER NOT NULL DEFAULT 0"]] as const)
+    if (!cols.some((c) => c.name === name)) await db.prepare(`ALTER TABLE news_items ADD COLUMN ${name} ${type}`).run();
+  if (!cols.some((c) => c.name === "story")) await db.prepare("CREATE INDEX IF NOT EXISTS news_story ON news_items(story, fetched_at)").run();
   sportReady = true;
 }
 
@@ -61,6 +58,94 @@ const publicView = (r: Row) => ({
   source: r.source_name, url: r.url, title: r.title, published_at: r.published_at, reviewed_at: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
   event_id: r.event_id, match_label: r.match_label, event_start: r.event_start,
 });
+
+/** Propozycja w panelu: polski tytuł, wszystkie źródła, wiarygodność, najbliższy mecz i kiedy zniknie. */
+const queueView = (r: Row) => { const m = JSON.parse(r.mentions || "[]") as Mention[], at = Date.parse(r.published_at ?? "") || Number(r.fetched_at);
+  return { title_pl: r.title_pl ?? null, weight: r.weight ?? 1, mentions: m.map(({ source, url, title, by, c }) => ({ source, url, title, by, c })), trust: m.length ? trust(m) : null, soon: r.soon ? JSON.parse(r.soon) : null, expires_at: new Date(at + ttlHours(r.suggested_type) * 3600e3).toISOString() }; };
+
+type Tick = { feeds: number; items: number; new: number; sorted: number; kept: number; merged: number; errors: string[] };
+/**
+ * Zegar sieci informatorów: co minutę czyta najwyżej 8 kanałów, które czekają najdłużej, więc każdy szybki kanał wypada co ok. 5–6 minut.
+ * Alarm obiektu zamiast crona: darmowy plan ma limit cronów na konto. Stan kanałów jest w jednym wpisie obiektu, a nie w D1, żeby nie zużywać dziennego limitu zapisów.
+ */
+export class NewsClock extends DurableObject<Env> {
+  async start() { if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 1000); }
+  async alarm() {
+    await this.ctx.storage.setAlarm(Date.now() + 60e3); // najpierw następny termin: błąd odczytu nie zatrzyma zegara
+    try { const r = await this.tick(); if (r.new || r.sorted || r.errors.length) console.log(JSON.stringify({ event: "news_tick", ...r })); } catch (e) { console.error(JSON.stringify({ event: "news_tick_failed", message: String((e as Error)?.message ?? e).slice(0, 200) })); }
+  }
+  async pull(): Promise<Tick> { await this.start(); return this.tick(40, true); }
+
+  private busy = false;
+  private async tick(limit = PER_TICK, force = false): Promise<Tick> {
+    const out: Tick = { feeds: 0, items: 0, new: 0, sorted: 0, kept: 0, merged: 0, errors: [] };
+    if (this.busy) return { ...out, errors: ["busy"] }; this.busy = true; // przycisk w panelu w chwili, gdy działa alarm
+    try { return await this.read(out, limit, force); } finally { this.busy = false; }
+  }
+  private async read(out: Tick, limit: number, force: boolean): Promise<Tick> {
+    const db = this.env.DB, now = Date.now(); await ensureSport(db);
+    const states = (await this.ctx.storage.get<States>("feeds")) ?? {}, feeds = due(states, now, limit, force), rows: D1PreparedStatement[] = [];
+    await Promise.all(feeds.map(async (feed) => {
+      const s = states[feed.id];
+      try {
+        const r = await fetch(feed.url, { signal: AbortSignal.timeout(12e3), headers: { accept: "application/rss+xml, application/xml, text/xml", "user-agent": "OwltipsNews/1 (+https://owltips.app)", ...(s?.etag ? { "if-none-match": s.etag } : {}), ...(s?.modified ? { "if-modified-since": s.modified } : {}) } });
+        if (r.status !== 200 && r.status !== 304) { out.errors.push(`${feed.id}:${r.status}`); states[feed.id] = afterFail(s, r.status, now); await r.body?.cancel(); return; }
+        out.feeds++; const next = now + feed.every * 60e3;
+        if (r.status === 304) { states[feed.id] = { ...s!, next, fails: 0, ok: now }; return; }
+        const all = parseFeed((await r.text()).slice(0, 900_000)), n = fresh(all.filter((i) => rightSport(i.link, feed.sport)), s, now); out.items += all.length;
+        states[feed.id] = { next, fails: 0, ok: now, seen: n.seen, ...(r.headers.get("etag") ? { etag: r.headers.get("etag")! } : {}), ...(r.headers.get("last-modified") ? { modified: r.headers.get("last-modified")! } : {}) };
+        for (const i of n.items) rows.push(db.prepare("INSERT OR IGNORE INTO news_items (id, source_id, source_name, url, title, description, published_at, fetched_at, status, suggested_type, candidates, sport) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', NULL, '[]', ?)")
+          .bind(await itemId(i.link), feed.id, feed.name, i.link, i.title, i.description, i.published_at, now, feed.sport));
+      } catch (e) { out.errors.push(`${feed.id}:${String((e as Error)?.name ?? e).slice(0, 40)}`); states[feed.id] = afterFail(s, 0, now); }
+    }));
+    if (feeds.length) await this.ctx.storage.put("feeds", states);
+    if (rows.length) out.new = (await db.batch(rows)).reduce((n, x) => n + (x.meta?.changes ?? 0), 0);
+    for (let i = 0; i < (force ? 3 : 1); i++) if (!(await this.sort(out, now, force))) break;
+    return out;
+  }
+
+  /** Jedna porcja nieprzeczytanych nagłówków. Czekamy, aż uzbiera się 6 albo minie 4 minuty: jedno zapytanie na porcję kosztuje mniej niż osobne. */
+  private async sort(out: Tick, now: number, force: boolean): Promise<boolean> {
+    const db = this.env.DB, rows = (await db.prepare("SELECT * FROM news_items WHERE status = 'new' ORDER BY fetched_at LIMIT ?").bind(SORT_BATCH).all<Row>()).results ?? [];
+    if (!rows.length || (!force && rows.length < 6 && Number(rows[0]!.fetched_at) > now - 4 * 60e3)) return false;
+    const raw = rows.map((r): Raw & { source_id: string } => ({ id: r.id, source_id: r.source_id, sport: r.sport, source: r.source_name, title: r.title, description: r.description }));
+    const answer = await this.env.AI?.generate({ task: "news_sort", system: SORT_SYSTEM, user: sortPrompt(raw), max_tokens: 2000, temperature: 0.1 }).catch((e) => ({ ok: false, text: undefined, error: String(e).slice(0, 80) }));
+    let read = answer?.ok && answer.text ? parseSort(answer.text, raw) : null;
+    if (!read) { // AI nie odpowiada albo skończył się jej dzienny limit: po 20 minutach dawne reguły, a czego nie rozumieją, przepada po 3 godzinach
+      out.errors.push("ai:" + (answer?.error ?? "bad_format")); const late = raw.filter((_, i) => Number(rows[i]!.fetched_at) < now - 20 * 60e3), keep = late.flatMap((r) => { const x = byRules(r); return x ? [x] : []; });
+      if (!keep.length) return false; read = { keep, drop: [] };
+    }
+    out.sorted += read.keep.length + read.drop.length; if (!read.keep.length && !read.drop.length) return false;
+    if (read.drop.length) await db.prepare(`UPDATE news_items SET status = 'skip' WHERE id IN (${read.drop.map(() => "?").join(",")})`).bind(...read.drop).run();
+    if (read.keep.length) { const [soon, events] = await Promise.all([this.soon(), read.keep.some((x) => x.sport === "tennis") ? upcoming(this.env) : []]); for (const s of read.keep) await this.place(s, rows.find((r) => r.id === s.id)!, soon, events, out, now); await this.trim(); }
+    return true;
+  }
+  private async soon(): Promise<Soon[]> { try { const o = await this.env.PUBLIC_SNAPSHOTS.get("news/upcoming.json"); return o ? (JSON.parse(await o.text()) as { items: Soon[] }).items ?? [] : []; } catch { return []; } }
+
+  /** Nowa wiadomość albo kolejne źródło tej, która już czeka. */
+  private async place(s: Sorted, r: Row, soon: Soon[], events: Awaited<ReturnType<typeof upcoming>>, out: Tick, now: number) {
+    const db = this.env.DB, key = storyKey(s), me: Mention = { id: r.id, source: r.source_name, url: r.url, title: r.title, by: s.by, at: r.published_at, c: s.certainty };
+    const old = key ? await db.prepare("SELECT * FROM news_items WHERE story = ? AND id <> ? AND fetched_at > ? AND status IN ('pending', 'used', 'published', 'rejected') ORDER BY status = 'pending' DESC, fetched_at DESC LIMIT 1").bind(key, r.id, now - 48 * 3600e3).first<Row>() : null;
+    if (old) {
+      const had = JSON.parse(old.mentions || "[]") as Mention[];
+      if (old.status === "pending") {
+        const m = [...had, me].slice(-8), weight = Math.max(Number(old.weight) || 1, s.weight), better = trust(m) !== trust(had) && s.certainty !== "rumour", near = old.soon ? JSON.parse(old.soon) : nextMatch(s, soon, now); // drużynę mogło podać dopiero drugie źródło
+        await db.batch([db.prepare("UPDATE news_items SET mentions = ?, weight = ?, soon = ?, score = ?, title_pl = ?, published_at = ? WHERE id = ?").bind(JSON.stringify(m), weight, near && JSON.stringify(near), score(weight, m, Boolean(near || (old.candidates && old.candidates !== "[]"))), better && s.title_pl ? s.title_pl : old.title_pl, better ? r.published_at ?? old.published_at : old.published_at, old.id),
+          db.prepare("UPDATE news_items SET status = 'skip' WHERE id = ?").bind(r.id)]);
+        out.merged++; return;
+      }
+      // Odrzucona albo wykorzystana wiadomość nie wraca. Wyjątek: była plotką, a teraz jest potwierdzona.
+      if (s.certainty === "rumour" || trust(had) !== "unconfirmed") { await db.prepare("UPDATE news_items SET status = 'skip' WHERE id = ?").bind(r.id).run(); out.merged++; return; }
+    }
+    const match = nextMatch(s, soon, now), found = s.sport === "tennis" ? matchEvents({ title: r.title, description: r.description ?? "" }, events) : [];
+    await db.prepare("UPDATE news_items SET status = 'pending', suggested_type = ?, sport = ?, title_pl = ?, weight = ?, story = ?, mentions = ?, soon = ?, score = ?, candidates = ? WHERE id = ?")
+      .bind(s.type, s.sport, s.title_pl, s.weight, key, JSON.stringify([me]), match && JSON.stringify(match), score(s.weight, [me], Boolean(match || found.length)), JSON.stringify(found), r.id).run(); out.kept++;
+  }
+  private async trim() {
+    const rows = (await this.env.DB.prepare("SELECT id, sport, score, fetched_at FROM news_items WHERE status = 'pending'").all<Row>()).results ?? [], over = overflow(rows.map((r) => ({ id: r.id, sport: r.sport, score: Number(r.score), at: Number(r.fetched_at) })));
+    if (over.length) await this.env.DB.prepare(`UPDATE news_items SET status = 'skip' WHERE id IN (${over.slice(0, 90).map(() => "?").join(",")})`).bind(...over.slice(0, 90)).run();
+  }
+}
 
 export default { async fetch(): Promise<Response> { return new Response("not found", { status: 404 }); } };
 
@@ -100,13 +185,13 @@ export function newsFeed(items: Row[], popular: Row[], limit: number, before: st
 const postView = (r: Row, full = true) => ({
   id: r.id, slug: r.slug, title: r.title, lead: r.lead, seo_title: r.seo_title, meta_description: r.meta_description,
   tags: JSON.parse(r.tags || "[]"), cover_key: r.cover_key, cover_alt: r.cover_alt, event_id: r.event_id, match_label: r.match_label,
-  source_items: JSON.parse(r.source_items || "[]"), status: r.status, category: r.category ?? null, topic: isTopic(r.topic) ? r.topic : "general", cover_credit: r.cover_credit ? JSON.parse(r.cover_credit) : null,
+  source_items: JSON.parse(r.source_items || "[]"), status: r.status, category: r.category ?? null, topic: isTopic(r.topic) ? r.topic : "general", unconfirmed: r.unconfirmed === 1, cover_credit: r.cover_credit ? JSON.parse(r.cover_credit) : null,
   publish_at: r.publish_at ? new Date(r.publish_at).toISOString() : null, published_at: r.published_at ? new Date(r.published_at).toISOString() : null,
   updated_at: new Date(r.updated_at).toISOString(), read_min: readMinutes(r.body_md), ...(full ? { body_md: r.body_md, ai_model: r.ai_model } : {}),
 });
 const postItem = (r: Row): Row => { const p = postView(r, false); return {
   id: p.id, kind: "post", slug: p.slug, type: "post", type_label: "News", title: p.title, summary: p.lead, lead: p.lead,
-  cover_key: p.cover_key, cover_alt: p.cover_alt, category: p.category, topic: p.topic, tags: p.tags, read_min: p.read_min, source: p.source_items[0]?.source ?? "Owltips", url: p.source_items[0]?.url ?? null,
+  cover_key: p.cover_key, cover_alt: p.cover_alt, category: p.category, topic: p.topic, unconfirmed: p.unconfirmed, tags: p.tags, read_min: p.read_min, source: p.source_items[0]?.source ?? "Owltips", url: p.source_items[0]?.url ?? null,
   published_at: p.publish_at ?? p.published_at, reviewed_at: p.publish_at ?? p.published_at, event_id: p.event_id, match_label: p.match_label, event_start: null,
 }; };
 // Zaplanowane wpisy, których czas minął, są opublikowane (sprawdzane przy każdym odczycie — bez osobnego crona).
@@ -128,6 +213,8 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
       const rows = (await this.env.DB.prepare("SELECT p.id, i.suggested_type AS type FROM news_posts p JOIN news_items i ON i.id = json_extract(p.source_items, '$[0].id')").all<Row>()).results ?? [];
       for (const r of rows) if (topicOf(r.type) !== "general") await this.env.DB.prepare("UPDATE news_posts SET topic = ? WHERE id = ?").bind(topicOf(r.type), r.id).run();
     }
+    // Oznaczenie „Niepotwierdzone” (30.12.2026). Cofnięcie: ALTER TABLE news_posts DROP COLUMN unconfirmed.
+    if (!cols.some((c) => c.name === "unconfirmed")) await this.env.DB.prepare("ALTER TABLE news_posts ADD COLUMN unconfirmed INTEGER NOT NULL DEFAULT 0").run();
     this.postsReady = true;
   }
 
@@ -135,7 +222,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const list = (Array.isArray(ids) ? ids : []).filter((x) => /^[0-9a-f]{24}$/.test(String(x))).slice(0, 5);
     if (!list.length) return { ok: true, items: [] };
     const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE id IN (${list.map(() => "?").join(",")})`).bind(...list).all<Row>()).results ?? [];
-    return { ok: true, items: rows.map((r) => ({ id: r.id, sport: r.sport ?? "tennis", source: r.source_name, url: r.url, title: r.title, description: r.description, published_at: r.published_at, candidates: JSON.parse(r.candidates || "[]") })) };
+    return { ok: true, items: rows.map((r) => ({ id: r.id, sport: r.sport ?? "tennis", source: r.source_name, url: r.url, title: r.title, description: r.description, published_at: r.published_at, candidates: JSON.parse(r.candidates || "[]"), mentions: JSON.parse(r.mentions || "[]"), trust: r.mentions && r.mentions !== "[]" ? trust(JSON.parse(r.mentions)) : null })) };
   }
 
   async listPosts(status = "all", limit = 50) {
@@ -167,13 +254,13 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
       if (ex.status === "archived") return { ok: false, error: "archived" };
       if (ex.status !== "draft") { const missing = checkPublishable({ ...p, cover_key: ex.cover_key }); if (missing.length) return { ok: false, error: "incomplete", missing }; }
       if (ex.published_at && Number(ex.published_at) <= now) p.slug = String(ex.slug);
-      await this.env.DB.prepare(`UPDATE news_posts SET slug=?, title=?, lead=?, body_md=?, seo_title=?, meta_description=?, tags=?, cover_alt=?, event_id=?, match_label=?, source_items=?, ai_model=COALESCE(?, ai_model), category=?, topic=?, cover_credit=?, updated_at=? WHERE id=?`)
-        .bind(p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.topic, p.cover_credit && JSON.stringify(p.cover_credit), now, id).run();
+      await this.env.DB.prepare(`UPDATE news_posts SET slug=?, title=?, lead=?, body_md=?, seo_title=?, meta_description=?, tags=?, cover_alt=?, event_id=?, match_label=?, source_items=?, ai_model=COALESCE(?, ai_model), category=?, topic=?, unconfirmed=?, cover_credit=?, updated_at=? WHERE id=?`)
+        .bind(p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.topic, Number(p.unconfirmed), p.cover_credit && JSON.stringify(p.cover_credit), now, id).run();
     } else {
       id = crypto.randomUUID();
-      await this.env.DB.prepare(`INSERT INTO news_posts (id, slug, title, lead, body_md, seo_title, meta_description, tags, cover_alt, event_id, match_label, source_items, ai_model, category, topic, cover_credit, status, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`)
-        .bind(id, p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.topic, p.cover_credit && JSON.stringify(p.cover_credit), actor, now, now).run();
+      await this.env.DB.prepare(`INSERT INTO news_posts (id, slug, title, lead, body_md, seo_title, meta_description, tags, cover_alt, event_id, match_label, source_items, ai_model, category, topic, unconfirmed, cover_credit, status, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`)
+        .bind(id, p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.topic, Number(p.unconfirmed), p.cover_credit && JSON.stringify(p.cover_credit), actor, now, now).run();
       // Źródła wykorzystane we wpisie znikają z kolejki („used”).
       const ids = p.source_items.map((s) => s.id).filter((x) => /^[0-9a-f]{24}$/.test(x));
       if (ids.length) await this.env.DB.prepare(`UPDATE news_items SET status = 'used', reviewed_by = ?, reviewed_at = ? WHERE status = 'pending' AND id IN (${ids.map(() => "?").join(",")})`).bind(actor, now, ...ids).run();
@@ -264,54 +351,23 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     return { ok: true, posts: (found.results ?? []).map((r) => ({ slug: r.slug, category: r.category ?? null, topic: r.topic, published_at: new Date(r.at).toISOString(), updated_at: new Date(Math.max(Number(r.at), Number(r.updated_at))).toISOString(), langs: ["pl", ...(langs.get(String(r.id)) ?? [])] })) };
   }
 
-  /** Pobiera kanały i dodaje nowe wpisy do kolejki. Wywoływane przez bota po każdej partii kursów i przez admina. */
+  private clock() { return this.env.CLOCK?.get(this.env.CLOCK.idFromName("main")); }
+  /** Porządki i odczyt kanałów od razu. Wywoływane przez bota po każdej partii kursów i przyciskiem w panelu; na co dzień kanały czyta NewsClock. */
   async collect() {
-    const env = this.env;
-    await this.posts(); await ensureSport(env.DB);
-    const events = await upcoming(env);
-    const summary: Record<string, unknown> = { feeds: 0, items: 0, new: 0, matched: 0, errors: [] as string[] };
-    for (const feed of FEEDS) {
-      try {
-        const r = await fetch(feed.url, { headers: { accept: "application/rss+xml, application/xml, text/xml", "user-agent": "OwltipsNews/1 (+https://owltips.app)" }, cf: { cacheTtl: 300 } } as RequestInit);
-        if (!r.ok) { (summary.errors as string[]).push(`${feed.id}:${r.status}`); continue; }
-        const items = parseFeed(await r.text());
-        summary.feeds = Number(summary.feeds) + 1;
-        summary.items = Number(summary.items) + items.length;
-        const stmts: D1PreparedStatement[] = [];
-        for (const it of items) {
-          if (it.published_at && Date.parse(it.published_at) < Date.now() - SUGGESTION_DAYS * 86400e3) continue;
-          if (!rightSport(it.link, feed.sport)) continue;
-          const candidates = feed.sport === "tennis" ? matchEvents(it, events) : [];
-          // Do kolejki trafia tylko to, co dotyczy meczów z naszej oferty albo ma typ istotny dla meczu.
-          const type = classify(it.title, it.description, feed.sport);
-          if (!candidates.length && type === "other") continue;
-          if (candidates.length) summary.matched = Number(summary.matched) + 1;
-          const id = await itemId(it.link);
-          stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO news_items (id, source_id, source_name, url, title, description, published_at, fetched_at, status, suggested_type, candidates, sport)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`).bind(id, feed.id, feed.name, it.link, it.title, it.description, it.published_at, Date.now(), type, JSON.stringify(candidates), feed.sport));
-        }
-        if (stmts.length) {
-          const res = await env.DB.batch(stmts);
-          summary.new = Number(summary.new) + res.reduce((n, x) => n + (x.meta?.changes ?? 0), 0);
-        }
-      } catch (e) { (summary.errors as string[]).push(`${feed.id}:${String((e as Error)?.message ?? e).slice(0, 60)}`); }
-    }
-    await expireSuggestions(env.DB);
-    try { summary.refiltered = await refilterPending(env.DB); }
-    catch (e) { (summary.errors as string[]).push("filter:" + String((e as Error)?.message ?? e).slice(0, 60)); }
-    await env.DB.prepare("DELETE FROM news_reads WHERE day < ?").bind(new Date(Date.now() - 60 * 86400e3).toISOString().slice(0, 10)).run();
-    console.log(JSON.stringify({ event: "news_collected", ...summary }));
-    return summary;
+    await this.posts(); await ensureSport(this.env.DB); await expireSuggestions(this.env.DB);
+    await this.env.DB.prepare("DELETE FROM news_reads WHERE day < ?").bind(new Date(Date.now() - 60 * 86400e3).toISOString().slice(0, 10)).run();
+    const summary = (await this.clock()?.pull()) ?? { feeds: 0, items: 0, new: 0, errors: ["clock_missing"] };
+    console.log(JSON.stringify({ event: "news_collected", ...summary })); return summary;
   }
 
   async listQueue(status = "pending", limit = 50, sport: string | null = null) {
     const st = ["pending", "published", "rejected"].includes(status) ? status : "pending";
     await ensureSport(this.env.DB);
-    if (st === "pending") await expireSuggestions(this.env.DB);
-    const only = (["tennis", "football", "nba", "nhl"] as Sport[]).find((x) => x === sport) ?? null;
-    const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = ? AND (? IS NULL OR sport = ?) ORDER BY COALESCE(published_at, '') DESC, fetched_at DESC LIMIT ?`).bind(st, only, only, Math.min(200, Math.max(1, limit))).all<Row>()).results ?? [];
+    if (st === "pending") { await expireSuggestions(this.env.DB); await this.clock()?.start().catch(() => null); }
+    const only = SPORTS.find((x) => x === sport) ?? null;
+    const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = ? AND (? IS NULL OR sport = ?) ORDER BY score DESC, COALESCE(published_at, '') DESC, fetched_at DESC LIMIT ?`).bind(st, only, only, Math.min(200, Math.max(1, limit))).all<Row>()).results ?? [];
     const counts = Object.fromEntries(((await this.env.DB.prepare("SELECT sport, COUNT(*) AS n FROM news_items WHERE status = ? GROUP BY sport").bind(st).all<Row>()).results ?? []).map((r) => [r.sport, r.n]));
-    return { ok: true, counts, items: rows.map((r) => ({ ...publicView(r), sport: r.sport ?? "tennis", status: r.status, description: r.description, suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]") })) };
+    return { ok: true, counts, items: rows.map((r) => ({ ...publicView(r), sport: r.sport ?? "tennis", status: r.status, description: r.description, suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]"), ...queueView(r) })) };
   }
 
   async review(id: string, input: Record<string, any>, reviewer: string) {
