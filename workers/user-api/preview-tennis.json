@@ -89,7 +89,6 @@
      "minutes_sample_last5": 2
     }
    },
-   "minutes_7d": null,
    "court_minutes_7d": null,
    "court_minutes_30d": 459.0,
    "matches_7d": 0,
@@ -97,7 +96,8 @@
    "serve_sample_matches_30d": 0,
    "first_serve_in_pct_30d": null,
    "first_serve_points_won_pct_30d": null,
-   "second_serve_points_won_pct_30d": null
+   "second_serve_points_won_pct_30d": null,
+   "archive_id": "206420"
   },
   "form": [
    {
@@ -282,7 +282,6 @@
      "minutes_sample_last5": 1
     }
    },
-   "minutes_7d": null,
    "court_minutes_7d": null,
    "court_minutes_30d": 469.0,
    "matches_7d": 0,
@@ -290,7 +289,8 @@
    "serve_sample_matches_30d": 0,
    "first_serve_in_pct_30d": null,
    "first_serve_points_won_pct_30d": null,
-   "second_serve_points_won_pct_30d": null
+   "second_serve_points_won_pct_30d": null,
+   "archive_id": "220466"
   },
   "form": [
    {

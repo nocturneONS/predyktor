@@ -1,3 +1,4 @@
+import { MATCH_INTELLIGENCE_KEY } from "./strategy-picks";
 // Kursy dla opublikowanego typu (ekran Typy i szczegóły typu, UI v3):
 // dla rynku i selekcji typu — kurs na otwarciu, aktualny i historia u każdego
 // bukmachera, najwyższy aktualny kurs oraz alert „Massive” (decyzja właściciela 23.12.2026):
@@ -120,6 +121,32 @@ export function tipStatisticsFromEvent(event: Record<string, any> | undefined | 
     head_to_head: mi.head_to_head ?? null,
     players: { a: player(mi.players?.a), b: player(mi.players?.b) },
   };
+}
+
+type Recent = Record<string, [string | null, number | null][]>;
+const words = (v: unknown) => String(v ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/ł/g, "l").replace(/ø/g, "o").replace(/đ/g, "d").split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+/**
+ * Minuty na korcie: zawsze 7 dni wstecz od dnia, w którym ktoś patrzy (właściciel, 29.12.2026, 15:18), nie od publikacji typu.
+ * null: nie znamy dnia albo czasu któregoś meczu, albo grał ktoś o tym nazwisku, kogo pipeline nie rozpoznał. Ta sama reguła co week_minutes w src/match_intelligence.py.
+ */
+export function weekMinutes(recent: Recent | undefined, player: any, now = new Date()): number | null {
+  const id = player?.stats?.archive_id; if (!recent || !id) return null;
+  const name = new Set(words(player.name)); if (Object.keys(recent).some((k) => k.startsWith("?") && words(k).some((w) => name.has(w)))) return null;
+  const day = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Warsaw" }), today = day(now), first = new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10), rows = recent[id] ?? [];
+  if (rows.some(([d]) => !d)) return null;
+  const week = rows.filter(([d]) => d! > first && d! <= today).map(([, m]) => m);
+  return week.includes(null) ? null : week.reduce<number>((sum, m) => sum + m!, 0);
+}
+/** Mecze z ostatnich tygodni z eksportu pipeline'u. Starszy niż 36 godzin nie pokaże ostatnich meczów, więc go nie używamy. */
+export async function readRecentMinutes(bucket: SnapshotBucket, now = new Date()): Promise<Record<string, Recent> | null> {
+  const o = await bucket.get(MATCH_INTELLIGENCE_KEY); if (!o) return null;
+  const d = JSON.parse(await o.text()) as { generated_at?: string; recent_minutes?: Record<string, Recent> };
+  return d.recent_minutes && now.getTime() - Date.parse(String(d.generated_at)) < 36 * 36e5 ? d.recent_minutes : null;
+}
+export function withWeekMinutes<T extends Record<string, any>>(tip: T, recent: Record<string, Recent> | null, now = new Date()): T {
+  const st = tip.publication_snapshot?.statistics; if (!st?.players) return tip;
+  const side = (p: any) => (p?.stats ? { ...p, stats: { ...p.stats, minutes_7d: weekMinutes(recent?.[String(st.tour)], p, now) } } : p);
+  return { ...tip, publication_snapshot: { ...tip.publication_snapshot, statistics: { ...st, players: { a: side(st.players.a), b: side(st.players.b) } } } };
 }
 
 /** Dokłada statistics do snapshotu, jeśli ich nie ma; nie nadpisuje danych podanych przy publikacji. */
