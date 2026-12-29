@@ -54,4 +54,15 @@ class Session:
 
 rows, _ = collect(Api("k", Session(), 0, URLS["nba"]), "nba", datetime(2026, 12, 23, 6, tzinfo=timezone.utc))   # błąd jednego dnia nie zatrzymuje drugiego
 assert len(rows) == 1 and Session.calls == [("https://v1.basketball.api-sports.io/games", d, "k") for d in ("2026-12-22", "2026-12-23")]
-print("nba/nhl results: OK")
+# Euroliga z tej samej odpowiedzi; Euroliga kobiet i EuroCup nie wchodzą.
+class Euro(Session):
+    def get(self, url, params, headers, timeout):
+        games = [nba(1, "Boston Celtics", "Miami Heat", 118, 112), nba(7, "Real Madrid", "Partizan Belgrade", 86, 76, league="Euroleague"), nba(8, "Fenerbahce", "Real Madrid", 86, 76, league="Euroleague Women"), nba(9, "Real Madrid", "Nieznany", 86, 76, league="Euroleague")]
+        return type("R", (), {"raise_for_status": lambda s: None, "headers": {}, "json": lambda s: {"errors": [], "response": games}})()
+
+
+also = {"euroleague": ({}, set())}
+rows, _ = collect(Api("k", Euro(), 0, URLS["nba"]), "nba", datetime(2026, 12, 23, 6, tzinfo=timezone.utc), also)
+assert [r["home"] for r in rows] == ["BOS"] and also["euroleague"][1] == {"Nieznany"}
+assert [(r["league"], r["home"], r["away"], r["hs"], r["as"]) for r in also["euroleague"][0].values()] == [("euroleague", "RMA", "PTZ", 86, 76)]
+print("nba/nhl/euroliga results: OK")

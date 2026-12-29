@@ -81,9 +81,16 @@ def images(files: list[str]) -> dict[str, dict]:
     return out
 
 
+# Euroliga: nazwa z tabeli -> możliwe artykuły sekcji koszykówki (właściciel, 29.12.2026, 22:16).
+EUROLEAGUE = {t: a.split("|") for t, a in {"ASVEL": "ASVEL Basket", "Barcelona": "FC Barcelona Bàsquet|FC Barcelona Basquet", "Baskonia": "Saski Baskonia", "Bayern": "FC Bayern Munich (basketball)|FC Bayern Munich Basketball", "Beşiktaş": "Beşiktaş (men's basketball)|Beşiktaş J.K. (basketball)|Beşiktaş men's basketball",
+              "Crvena zvezda": "KK Crvena zvezda", "Dubai Basketball": "Dubai Basketball", "Anadolu Efes": "Anadolu Efes S.K.|Anadolu Efes S.K. (basketball)", "Fenerbahçe": "Fenerbahçe S.K. (basketball)|Fenerbahçe men's basketball|Fenerbahçe (men's basketball)", "Hapoel Tel Aviv": "Hapoel Tel Aviv B.C.", "Olimpia Milano": "Olimpia Milano",
+              "Maccabi Tel Aviv": "Maccabi Tel Aviv B.C.", "Olympiacos": "Olympiacos B.C.", "Panathinaikos": "Panathinaikos B.C.", "Paris Basketball": "Paris Basketball", "Partizan": "KK Partizan", "Real Madrid": "Real Madrid Baloncesto", "Valencia Basket": "Valencia Basket", "Virtus Bologna": "Virtus Bologna",
+              "Žalgiris": "BC Žalgiris"}.items()}
+
+
 def names() -> dict[str, dict[str, list[str]]]:
     """sport -> nazwa drużyny -> możliwe tytuły artykułu."""
-    return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()}, "nfl": {t: [t] for t in COLORS["nfl"]},
+    return {"euroleague": EUROLEAGUE, "nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()}, "nfl": {t: [t] for t in COLORS["nfl"]},
             "football": {t: a.split("|") for clubs in ARTICLES.values() for t, a in clubs.items()}}
 
 
