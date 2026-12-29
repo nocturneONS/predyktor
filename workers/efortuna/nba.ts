@@ -6,7 +6,7 @@ import type { NbaAdapter } from "../shared/nba-routes";
 import { rawMarkets, sides } from "./football";
 
 type Row = Record<string, any>;
-const SPORT: Record<League, string> = { nba: "0i", nhl: "0w" };
+const SPORT: Record<League, string> = { nba: "0i", nhl: "0w", nfl: "0g" };
 const PATH = "/offer/structure/api/v1_0/";
 export function efortunaNba(get: (path: string, stage: string) => Promise<any>, markets: (fixtureId: string) => Promise<Row[]>, league: League): NbaAdapter {
   return {
@@ -18,7 +18,7 @@ export function efortunaNba(get: (path: string, stage: string) => Promise<any>, 
         const p = f.participants?.length === 2 ? sides(f) : null;
         if (p && f.kind === "PREMATCH" && f.status === "ACTIVE") matches.push({ id: String(f.id), country: "USA", tournament: String(t.name), start: f.startDatetime, home: p[0], away: p[1] });
       }
-      return { matches, seen: all.map((t) => String(t.name)).filter((n) => /nba|nhl/i.test(n)) };
+      return { matches, seen: all.map((t) => String(t.name)).filter((n) => /nba|nhl|nfl/i.test(n)) };
     },
     markets: (list) => oneByOne(list, async (m) => rawMarkets(await markets(m.id))),
   };

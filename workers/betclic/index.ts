@@ -3,10 +3,12 @@ import { Client } from "pg";
 import { footballRoutes } from "../shared/football-routes";
 import { nbaRoutes } from "../shared/nba-routes";
 import { cs2Routes } from "../shared/cs2-routes";
+import { f1Routes } from "../shared/f1-routes";
+import { betclicF1 } from "./f1";
 import { betclicCs2 } from "./cs2";
 import { betclicNba } from "./nba";
 import { betclicFootball } from "./football";
-import { cs2Page, leaguePage, FOOTBALL_PAGE, footballDetail, footballPage } from "./client";
+import { cs2Page, sportPage, leaguePage, FOOTBALL_PAGE, footballDetail, footballPage } from "./client";
 import {
   discoverMatches, fetchMatchMarkets, type BetclicEnv,
 } from "./client";
@@ -142,6 +144,8 @@ export default {
     if (nba) return nba;
     const cs2 = await cs2Routes(request, url, env, betclicCs2((offset) => cs2Page(env, offset), FOOTBALL_PAGE, (id, code) => footballDetail(env, id, code, true)));
     if (cs2) return cs2;
+    const f1 = await f1Routes(request, url, "betclic", betclicF1((sport, offset) => sportPage(env, sport, offset), (id, code) => footballDetail(env, id, code, true)));
+    if (f1) return f1;
 
     if (url.pathname === "/health" && request.method === "GET") {
       const writesEnabled = env.PROVIDER_MODE === "write" && env.WRITE_ENABLED === "true";
