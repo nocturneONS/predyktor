@@ -23,6 +23,9 @@ jobs:
       - name: NBA, NHL
         if: always()
         run: python -m basketball.results
+      - name: Euroleague
+        if: always()
+        run: python -m standings.euroleague
       - name: NFL
         if: always()
         run: python -m nfl.results
