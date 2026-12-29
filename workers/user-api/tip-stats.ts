@@ -63,22 +63,34 @@ export const safeTipStats = (sql: Sql, o: Teams & { sport: Sport }, market: stri
 
 // ---------- predykcja naszego modelu (właściciel, 27.12.2026, 14:20) ----------
 /** Szanse (0–1) dla tego samego rynku co typ. NBA i NHL (14:29): sucha predykcja bez wiedzy o kontuzjach i bramkarzach (us/daily.py); przy linii (suma, handicap)
- *  przewidywana liczba zamiast szansy, bo szanse względem linii bukmachera nie sprawdzały się w teście na dawnych meczach. W CS2 modelu nie ma. */
-export type Prediction = { source: "football" | "us"; model: string; predicted_at: string; line: number | null; dry?: true; rows: { key: "home" | "draw" | "away" | "over" | "under" | "yes" | "no"; p: number }[];
+ *  przewidywana liczba zamiast szansy, bo szanse względem linii bukmachera nie sprawdzały się w teście na dawnych meczach. CS2 i Formuła 1 od 30.12.2026. */
+export type Prediction = { source: "football" | "us" | "cs2" | "f1"; /** Czego model nie wie (zdanie pod predykcją). */ limits?: "nfl" | "cs2" | "f1"; model: string; predicted_at: string; line: number | null; dry?: true; rows: { key: "home" | "draw" | "away" | "over" | "under" | "yes" | "no"; p: number }[];
   /** total: przewidywana suma; margin: przewidywana przewaga (side: kto prowadzi). */ expected?: { kind: "total" | "margin"; unit: "points" | "goals"; value: number; side?: "home" | "away" } };
 async function usPrediction(sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null): Promise<Prediction | null> {
-  const m = /^(NBA_WINNER|NBA_HANDICAP|NBA_TOTAL_POINTS|NHL_WINNER|NHL_WINNER_60|NHL_HANDICAP|NHL_TOTAL_GOALS|NHL_TOTAL_GOALS_60)$/.exec(market)?.[1]; if (!m || !m.toLowerCase().startsWith(o.sport + "_")) return null;
+  const m = /^(NFL_WINNER|NFL_HANDICAP|NFL_TOTAL_POINTS|NBA_WINNER|NBA_HANDICAP|NBA_TOTAL_POINTS|NHL_WINNER|NHL_WINNER_60|NHL_HANDICAP|NHL_TOTAL_GOALS|NHL_TOTAL_GOALS_60)$/.exec(market)?.[1]; if (!m || !m.toLowerCase().startsWith(o.sport + "_")) return null;
   const r = (await sql`SELECT model, predicted_at, p_home::float8, p_home60::float8, p_draw60::float8, margin::float8, total::float8 FROM public.us_predictions
     WHERE sport = ${o.sport} AND home = ${o.home_key} AND away = ${o.away_key} AND start_at BETWEEN ${o.start_at}::timestamptz - interval '12 hours' AND ${o.start_at}::timestamptz + interval '12 hours' ORDER BY predicted_at DESC LIMIT 1`)[0];
   if (!r) return null; const n = (v: unknown) => Number(Number(v).toFixed(4)), d1 = (v: number) => Number(v.toFixed(1));
-  const base = { source: "us" as const, model: String(r.model), predicted_at: new Date(r.predicted_at).toISOString(), line, dry: true as const, rows: [] as Prediction["rows"] }, unit = o.sport === "nba" ? "points" as const : "goals" as const;
+  const base = { source: "us" as const, model: String(r.model), predicted_at: new Date(r.predicted_at).toISOString(), line, ...(o.sport === "nfl" ? { limits: "nfl" as const } : { dry: true as const }), rows: [] as Prediction["rows"] }, unit = o.sport !== "nhl" ? "points" as const : "goals" as const;
   if (m === "NHL_WINNER_60") return r.p_home60 == null || r.p_draw60 == null ? null : { ...base, rows: [{ key: "home", p: n(r.p_home60) }, { key: "draw", p: n(r.p_draw60) }, { key: "away", p: n(1 - r.p_home60 - r.p_draw60) }] };
   if (m.endsWith("_WINNER")) return { ...base, rows: [{ key: "home", p: n(r.p_home) }, { key: "away", p: n(1 - r.p_home) }] };
   if (m.endsWith("_HANDICAP")) return { ...base, expected: { kind: "margin", unit, value: d1(Math.abs(r.margin)), side: r.margin >= 0 ? "home" : "away" } };
   return { ...base, expected: { kind: "total", unit, value: d1(m.endsWith("_60") ? r.total - (r.p_draw60 ?? 0) : r.total) } };  // gol z dogrywki albo karnych nie liczy się do 60 minut
 }
-export async function modelPrediction(sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null): Promise<Prediction | null> {
-  if (o.sport === "nba" || o.sport === "nhl") return usPrediction(sql, o, market, line);
+export async function modelPrediction(sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null, selection?: string): Promise<Prediction | null> {
+  if (o.sport === "nba" || o.sport === "nhl" || o.sport === "nfl") return usPrediction(sql, o, market, line);
+  if (o.sport === "cs2") {
+    if (market !== "CS2_WINNER") return null;
+    const r = (await sql`SELECT p.model, p.predicted_at, CASE WHEN m.home_id::text = ${o.home_key} THEN p.p_home ELSE 1 - p.p_home END::float8 AS p FROM public.cs2_predictions p JOIN public.cs2_matches m ON m.id = p.match_id
+      WHERE ((m.home_id::text = ${o.home_key} AND m.away_id::text = ${o.away_key}) OR (m.home_id::text = ${o.away_key} AND m.away_id::text = ${o.home_key})) AND p.start_at BETWEEN ${o.start_at}::timestamptz - interval '12 hours' AND ${o.start_at}::timestamptz + interval '12 hours'
+      ORDER BY abs(extract(epoch FROM p.start_at - ${o.start_at}::timestamptz)), p.predicted_at DESC LIMIT 1`)[0];
+    return r ? { source: "cs2", limits: "cs2", model: String(r.model), predicted_at: new Date(r.predicted_at).toISOString(), line: null, rows: [{ key: "home", p: Number(r.p.toFixed(4)) }, { key: "away", p: Number((1 - r.p).toFixed(4)) }] } : null;
+  }
+  if (o.sport === "f1") {
+    const kind = ({ F1_PODIUM: "podium", F1_TOP6: "top6", F1_TOP10: "top10", F1_DUEL: "duel" } as Record<string, string>)[market]; if (!kind || !selection) return null;
+    const r = (await sql`SELECT model, predicted_at, p::float8 AS p FROM public.f1_predictions WHERE season = ${Number(o.away_key)} AND race = ${o.home_key} AND market = ${kind} AND runner = ${selection} ORDER BY predicted_at DESC LIMIT 1`)[0];
+    return r ? { source: "f1", limits: "f1", model: String(r.model), predicted_at: new Date(r.predicted_at).toISOString(), line: null, rows: [{ key: "yes", p: Number(r.p.toFixed(4)) }, { key: "no", p: Number((1 - r.p).toFixed(4)) }] } : null;
+  }
   const kind = market === "FOOTBALL_1X2" ? "winner" : market === "FOOTBALL_BTTS" ? "btts" : market === "FOOTBALL_TOTAL_GOALS" && line === 2.5 ? "total" : null;
   if (o.sport !== "football" || !kind) return null;
   const r = (await sql`SELECT p.model, p.predicted_at, p.p_home::float8, p.p_away::float8, p.p_over25::float8, p.p_under25::float8, p.p_btts_yes::float8, p.p_btts_no::float8
@@ -89,7 +101,7 @@ export async function modelPrediction(sql: Sql, o: Teams & { start_at: string },
     : kind === "total" ? [{ key: "over", p: n(r.p_over25) }, { key: "under", p: n(r.p_under25) }] : [{ key: "yes", p: n(r.p_btts_yes) }, { key: "no", p: n(r.p_btts_no) }];
   return rows.every((x) => x.p >= 0 && x.p <= 1) ? { source: "football", model: String(r.model), predicted_at: new Date(r.predicted_at).toISOString(), line: kind === "total" ? line : null, rows } : null;
 }
-export const safePrediction = (sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null) => modelPrediction(sql, o, market, line).catch((e) => { console.error("tip_prediction_failed", o.sport, String(e)); return null; });
+export const safePrediction = (sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null, selection?: string) => modelPrediction(sql, o, market, line, selection).catch((e) => { console.error("tip_prediction_failed", o.sport, String(e)); return null; });
 
 /** Typ opublikowany, zanim zapisywaliśmy przy nim statystyki albo predykcję: liczymy je raz, przy pierwszym odczycie, i odkładamy w R2. Opublikowanego typu nie zmieniamy. */
 export const ADDED_KEY = "tips/added-statistics-2.json", ADDED_PREDICTION_KEY = "tips/added-predictions.json";
@@ -110,7 +122,7 @@ const teams = (r: Record<string, any>) => ({ sport: r.sport as Sport, home: r.pl
 export const addedStats = (bucket: Store, rows: Record<string, any>[], sql: () => Sql | null, now = Date.now()) =>
   addOnce(bucket, ADDED_KEY, waiting(rows, now).filter((r) => !r.publication_snapshot?.statistics), sql, (db, r, line) => safeTipStats(db, teams(r), r.market_key, r.selection_key, line), now);
 export const addedPredictions = (bucket: Store, rows: Record<string, any>[], sql: () => Sql | null, now = Date.now()) =>
-  addOnce(bucket, ADDED_PREDICTION_KEY, waiting(rows, now).filter((r) => r.sport !== "cs2" && !r.publication_snapshot?.model_event), sql, (db, r, line) => safePrediction(db, teams(r), r.market_key, line), now);
+  addOnce(bucket, ADDED_PREDICTION_KEY, waiting(rows, now).filter((r) => !r.publication_snapshot?.model_event), sql, (db, r, line) => safePrediction(db, teams(r), r.market_key, line, r.selection_key), now);
 
 // ---------- fakty dla analizy AI ----------
 const num = (v: number) => String(v).replace(".", ",");

@@ -38,6 +38,7 @@ import { addedPredictions, addedStats, modelPrediction, tipStats } from "./tip-s
 import { previewTips, withStats } from "./preview-tips";
 import { frozenOdds, handleSportTips, isSportTipRoute, loadOffers, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
+import { handleModels, isModelRoute, modelDifferences } from "./model-runner";
 import { runLate } from "./late-runner";
 import { COMMUNITY, communityStats, handleCommunity, isCommunityRoute, promoteCommunity, withoutDetails } from "./community";
 import { readLate } from "../shared/late-odds";
@@ -351,7 +352,7 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     const result = await runPickEngine(sql, this.env.PUBLIC_SNAPSHOTS, source === "manual" ? "manual" : "batch");
     // Market Edge (do 24.12.2026 Value Bets): rozbieżności model–bukmacher. Błąd tutaj nie psuje silnika typów.
     let differences: Record<string, unknown>;
-    try { differences = await refreshDifferences(sql, this.env.PUBLIC_SNAPSHOTS); console.log(JSON.stringify({ event: "value_differences", ...differences })); }
+    try { differences = await refreshDifferences(sql, this.env.PUBLIC_SNAPSHOTS, new Date(), undefined, await modelDifferences(sql)); console.log(JSON.stringify({ event: "value_differences", ...differences })); }
     catch (e) { differences = { error: e instanceof Error ? e.message : String(e) }; console.error(JSON.stringify({ event: "value_differences_failed", ...differences })); }
     // Dropping odds: spadki w piłce. Osobno, żeby błąd nie zabrał Value Bets.
     try { console.log(JSON.stringify({ event: "football_drops", ...await refreshFootballDrops(sql, this.env.PUBLIC_SNAPSHOTS) })); }
@@ -899,6 +900,11 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
           readJson: () => readJson(request), userId: user.id, promote: () => addCommunity(env) });
       }
 
+      // Silniki predykcji: egzaminy, próba na żywo i włącznik propozycji.
+      if (isAdminRoute && isModelRoute(url.pathname)) {
+        const handled = await handleModels(request, url, sql as any, { json: (body, status = 200) => json(request, env, body, status), error: (status, code, message) => errorResponse(request, env, status, code, message), readJson: () => readJson(request), userId: user.id });
+        if (handled) return handled;
+      }
       // Reguły spadków: poczekalnia w panelu (zatwierdź albo odrzuć).
       if (isAdminRoute && isRuleRoute(url.pathname)) {
         const handled = await handleRules(request, url, sql as any, {
@@ -1690,7 +1696,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       }
       if (url.pathname === "/admin/value-differences/refresh" && request.method === "POST") {
         if (!env.PUBLIC_SNAPSHOTS) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Value data is unavailable");
-        return json(request, env, await refreshDifferences(sql as any, env.PUBLIC_SNAPSHOTS));
+        return json(request, env, await refreshDifferences(sql as any, env.PUBLIC_SNAPSHOTS, new Date(), undefined, await modelDifferences(sql as any)));
       }
       // Piłka (tryb próbny): prognozy modelu, sygnały kursowe i skuteczność z ostatnich 90 dni.
       if (url.pathname === "/admin/football" && request.method === "GET") {

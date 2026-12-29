@@ -12,15 +12,15 @@ const MAX_AGE_MS = 12 * 3600e3;
 export type Quote = { provider: string; odds: number; fair_pct: number; open?: number };
 const opened = (v: unknown) => (Number(v) > 1 ? { open: Number(v) } : {});
 export type Difference = {
-  sport: "football" | "tennis" | "nba" | "nhl"; event_id: string; event_start: string; home: string; away: string; competition: string;
-  market: "winner" | "goals" | "btts"; selection: string; line: number | null;
+  sport: "football" | "tennis" | "nba" | "nhl" | "nfl" | "cs2" | "f1"; event_id: string; event_start: string; home: string; away: string; competition: string;
+  /** Formuła 1: pełny klucz rynku (F1_PODIUM) i nazwa wyboru w label. */ market: string; selection: string; label?: string; line: number | null;
   model_pct: number; market_pct: number; diff_pp: number; books: number; odds: number; provider: string; quotes: Quote[];
 };
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
 interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> }
 
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-const r1 = (v: number) => Math.round(v * 10) / 10;
+export const r1 = (v: number) => Math.round(v * 10) / 10;
 
 /** Szanse z kursów bez marży (metoda potęgowa, jak w modelu). Niepełny lub niemożliwy zestaw kursów = null. */
 export function fairProbs(odds: Array<number | undefined>): number[] | null {
@@ -115,7 +115,7 @@ function entry(sport: Difference["sport"], id: string, start: string, home: stri
 }
 
 /** Po partii kursów: policz i zapisz. Tylko tryb admina (uprawnienia do prognoz), użytkownik czyta gotowy plik. */
-export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY): Promise<{ football: number; tennis: number; us: number; football_model_at: string | null; tennis_model_at: string | null }> {
+export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY, more: Difference[] = []): Promise<{ football: number; tennis: number; us: number; football_model_at: string | null; tennis_model_at: string | null }> {
   const [football, tennis, models, us] = await Promise.all([
     sql`SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team,
         p.p_home::float8, p.p_away::float8, p.p_over25::float8, p.p_under25::float8, p.p_btts_yes::float8, p.p_btts_no::float8,
@@ -134,7 +134,7 @@ export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Dat
     // Świeżość modeli dla panelu „Stan systemu”.
     sql`SELECT (SELECT max(predicted_at) FROM public.football_predictions) AS football, (SELECT max(predicted_at) FROM public.ml_v2_predictions) AS tennis`,
     // Błąd w NBA lub NHL nie zabiera piłki i tenisa.
-    sql`WITH u AS (SELECT DISTINCT ON (sport, home, away, game_day) sport, home, away, start_at, p_home::float8 AS p_home FROM public.us_predictions WHERE start_at > now() ORDER BY sport, home, away, game_day, predicted_at DESC)
+    sql`WITH u AS (SELECT DISTINCT ON (sport, home, away, game_day) sport, home, away, start_at, p_home::float8 AS p_home FROM public.us_predictions WHERE sport IN ('nba','nhl') AND start_at > now() ORDER BY sport, home, away, game_day, predicted_at DESC)
       SELECT 'nba' AS sport, m.provider_match_id AS id, m.provider, m.start_at, m.home, m.away, u.p_home, json_object_agg(o.pick, o.price::float8) AS odds, json_object_agg(o.pick, o.open_price::float8) AS opens
         FROM u JOIN public.nba_matches m ON u.sport = 'nba' AND m.home = u.home AND m.away = u.away AND m.start_at BETWEEN u.start_at - interval '12 hours' AND u.start_at + interval '12 hours' JOIN public.nba_odds o USING (provider, provider_match_id)
         WHERE m.start_at > now() AND o.active AND o.pick IN ('home','away') AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) GROUP BY 2, 3, 4, 5, 6, 7
@@ -144,8 +144,8 @@ export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Dat
   ]);
   const stamp = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
   const f = footballDifferences(football as unknown as FootballOffer[], now.getTime()), t = tennisDifferences(tennis as unknown as TennisDecision[], now.getTime()), u = usDifferences(us as unknown as UsOffer[], now.getTime());
-  await bucket.put(DIFFERENCES_KEY, JSON.stringify({ generated_at: now.toISOString(), min_diff_pp: MIN_DIFF_PP, items: [...f, ...t, ...u] }), { httpMetadata: { contentType: "application/json" } });
-  return { football: f.length, tennis: t.length, us: u.length, football_model_at: stamp(models[0]?.football), tennis_model_at: stamp(models[0]?.tennis) };
+  await bucket.put(DIFFERENCES_KEY, JSON.stringify({ generated_at: now.toISOString(), min_diff_pp: MIN_DIFF_PP, items: [...f, ...t, ...u, ...more] }), { httpMetadata: { contentType: "application/json" } });
+  return { football: f.length, tennis: t.length, us: u.length + more.length, football_model_at: stamp(models[0]?.football), tennis_model_at: stamp(models[0]?.tennis) };
 }
 
 export async function readDifferences(bucket: Pick<Bucket, "get">, now = Date.now()): Promise<{ generated_at: string | null; min_diff_pp: number; items: Difference[] }> {

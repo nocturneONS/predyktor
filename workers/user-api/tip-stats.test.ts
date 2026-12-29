@@ -57,7 +57,16 @@ describe("predykcja modelu przy typie (27.12.2026, 14:20)", () => {
   it("rynek typu decyduje, które szanse pokazujemy; remis dopełnia do całości", async () => {
     const w = (await modelPrediction(sql, o, "FOOTBALL_1X2", null))!; expect(w.rows).toEqual([{ key: "home", p: 0.6343 }, { key: "draw", p: 0.2425 }, { key: "away", p: 0.1232 }]);
     expect((await modelPrediction(sql, o, "FOOTBALL_TOTAL_GOALS", 2.5))!).toMatchObject({ line: 2.5, rows: [{ key: "over", p: 0.542 }, { key: "under", p: 0.458 }] }); expect((await modelPrediction(sql, o, "FOOTBALL_BTTS", null))!.rows[0]).toEqual({ key: "yes", p: 0.518 });
-    expect(await modelPrediction(sql, o, "FOOTBALL_TOTAL_GOALS", 3.5)).toBeNull(); expect(await modelPrediction((async () => []) as any, o, "FOOTBALL_1X2", null)).toBeNull(); expect(await modelPrediction(sql, { ...o, sport: "cs2" }, "CS2_WINNER", null)).toBeNull();
+    expect(await modelPrediction(sql, o, "FOOTBALL_TOTAL_GOALS", 3.5)).toBeNull(); expect(await modelPrediction((async () => []) as any, o, "FOOTBALL_1X2", null)).toBeNull();
+    expect(await modelPrediction(sql, { ...o, sport: "cs2" }, "CS2_TOTAL_MAPS", 2.5)).toBeNull();
+  });
+  it("NFL, CS2 i Formuła 1 (29.12.2026): szanse i zdanie, czego model nie wie", async () => {
+    const q = (r: any) => (async () => [r]) as any, base = { model: "m", predicted_at: "2026-12-30T01:00:00Z" }, m = { home: "A", away: "B", start_at: "2027-01-03T18:00:00Z" };
+    const nfl = await modelPrediction(q({ ...base, p_home: 0.6, p_home60: null, p_draw60: null, margin: 3.24, total: 44.2 }), { ...m, sport: "nfl", home_key: "KC", away_key: "BUF" }, "NFL_HANDICAP", -2.5);
+    expect(nfl).toMatchObject({ limits: "nfl", expected: { kind: "margin", unit: "points", value: 3.2, side: "home" } }); expect(nfl!.dry).toBeUndefined();
+    expect(await modelPrediction(q({ ...base, p: 0.71 }), { ...m, sport: "cs2", home_key: "1", away_key: "2" }, "CS2_WINNER", null)).toMatchObject({ source: "cs2", limits: "cs2", rows: [{ key: "home", p: 0.71 }, { key: "away", p: 0.29 }] });
+    const f1 = { ...m, sport: "f1", home_key: "bahrain", away_key: "2027" }; expect(await modelPrediction(q({ ...base, p: 0.58 }), f1, "F1_PODIUM", null, "kimi-antonelli")).toMatchObject({ rows: [{ key: "yes", p: 0.58 }, { key: "no", p: 0.42 }] });
+    expect(await modelPrediction(q({ ...base, p: 0.58 }), f1, "F1_WINNER", null, "kimi-antonelli")).toBeNull();
   });
   it("NBA i NHL: szanse na wygraną, a przy linii przewidywana liczba", async () => {
     const r = { model: "dry-v1", predicted_at: "2026-12-27T13:35:12Z", p_home: 0.372, p_home60: 0.284, p_draw60: 0.221, margin: -0.68, total: 6.04 }, q = (async () => [r]) as any, h = { sport: "nhl", home: "Columbus Blue Jackets", away: "Edmonton Oilers", home_key: "CBJ", away_key: "EDM", start_at: "2026-12-27T23:00:00Z" }, get = (m: string, l: number | null = null) => modelPrediction(q, h, m, l);
