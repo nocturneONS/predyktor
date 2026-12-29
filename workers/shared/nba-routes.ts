@@ -5,7 +5,7 @@ import type { RawMarket, RawMatch } from "./football";
 import { readNhl, type NhlPrice } from "./nhl";
 import { readNfl, type NflPrice } from "./nfl";
 import { playerLines, type PlayerLines } from "./players";
-import { nbaMatch, readNba, type League, validNbaRefs, type NbaMatch, type NbaPrice } from "./nba";
+import { isLeague, nbaMatch, readNba, teamCode, type League, validNbaRefs, type NbaMatch, type NbaPrice } from "./nba";
 
 export type NbaAdapter = {
   provider: string; role: ProviderDbRole;
@@ -25,7 +25,9 @@ async function discover(a: NbaAdapter, league: League) {
   const events: NbaMatch[] = []; const pairs = new Set<string>();
   for (const raw of matches) { const m = nbaMatch(raw, now, league); if (!m) continue; const k = [m.home_code, m.away_code, m.start.slice(0, 10)].join("|"); if (!pairs.has(k)) { pairs.add(k); events.push(m); } }
   events.sort((x, y) => x.start.localeCompare(y.start));
-  return { stats: { provider: a.provider, raw_events: matches.length, matches: events.length }, seen, events };
+  // Mecze właściwej ligi z nazwą, której nie znamy: widać je w podglądzie, żeby nie znikały po cichu.
+  const unknown = matches.filter((m) => isLeague(m.tournament, league) && (!teamCode(m.home, league) || !teamCode(m.away, league))).map((m) => `${m.home} - ${m.away}`).slice(0, 10);
+  return { stats: { provider: a.provider, raw_events: matches.length, matches: events.length, ...(unknown.length ? { unknown } : {}) }, seen, events };
 }
 async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {
   const got = await a.markets(matches); const reads: Array<{ match: NbaMatch; prices: Array<NbaPrice | NhlPrice | NflPrice> }> = []; const errors: string[] = []; const missing: string[] = []; const players = new Map<string, PlayerLines>();
