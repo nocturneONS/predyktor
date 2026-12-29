@@ -83,7 +83,7 @@ def images(files: list[str]) -> dict[str, dict]:
 
 def names() -> dict[str, dict[str, list[str]]]:
     """sport -> nazwa drużyny -> możliwe tytuły artykułu."""
-    return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()},
+    return {"nba": {t: [t] for t in COLORS["nba"]}, "nhl": {t: [t] for t in (NHL["E"] | NHL["W"]).values()}, "nfl": {t: [t] for t in COLORS["nfl"]},
             "football": {t: a.split("|") for clubs in ARTICLES.values() for t, a in clubs.items()}}
 
 

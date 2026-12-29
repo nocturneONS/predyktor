@@ -1,6 +1,6 @@
 name: Standings (rankings and tables)
 
-# Rankingi i tabele na stronie. Liczone po statystykach NBA/NHL (ok. 13:00) i po głównym pipeline (rankingi ATP i WTA).
+# Rankingi i tabele na stronie. Liczone po każdym głównym pipeline (ok. 1:00 i 13:00) i po każdym odświeżeniu wyników piłki, NBA i NHL, które od 29.12.2026 też ruszają po pipeline.
 # Każdy ranking to jeden plik w prywatnym R2 (standings/<id>.json), nadpisywany; User API podaje go stronie.
 on:
   workflow_dispatch:
@@ -19,8 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: python -m pip install -q --disable-pip-version-check "requests>=2.32,<3" "psycopg[binary]>=3.2,<4" "pillow>=11,<13"
-      - run: python -m unittest -q standings.test_build standings.test_team_form standings.test_logos
+      - run: python -m pip install -q --disable-pip-version-check "requests>=2.32,<3" "psycopg[binary]>=3.2,<4" "pillow>=11,<13" "pyyaml>=6,<7"
+      - run: python -m unittest -q standings.test_build standings.test_nfl_f1 standings.test_team_form standings.test_logos
       - name: Build
         env: { GITHUB_TOKEN: "${{ github.token }}", NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
         run: python -m standings.build out
