@@ -14,7 +14,7 @@ from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .features import STATS_URL, build, load, odds
+from .features import ARCHIVE, KEEP, STATS_URL, build, load, odds
 
 FIRST, EXAM = 2001, 2022  # wcześniejsze sezony tylko rozgrzewają oceny; EXAM: pierwszy sezon, którego nie widziało strojenie
 WIN = ["pas", "rush", "pts", "field", "rest", "bye"]
@@ -33,11 +33,15 @@ def predict(m: dict, d: pd.DataFrame) -> pd.DataFrame:
 
 
 def fetch(season: int) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Terminarz z wynikami i statystyki drużyn z trwającego sezonu."""
+    """Terminarz z wynikami i statystyki drużyn z sezonów, których nie ma w archiwum (zwykle tylko trwający)."""
     import requests
     from standings.nfl import download
-    r = requests.get(STATS_URL.format(season), timeout=60); r.raise_for_status()
-    return load(download(), pd.read_csv(io.StringIO(r.text)))
+    known = pd.read_csv(ARCHIVE / "team-week.csv.gz", usecols=["game_id"])["game_id"].str[:4].astype(int).max(); new = []
+    for year in range(known + 1, season + 1):
+        r = requests.get(STATS_URL.format(year), timeout=60)
+        if r.status_code == 404 and year == season: continue  # przed pierwszą kolejką pliku jeszcze nie ma
+        r.raise_for_status(); new.append(pd.read_csv(io.StringIO(r.text))[KEEP])
+    return load(download(), pd.concat(new) if new else None)
 
 
 def scores(p: np.ndarray, y: np.ndarray) -> dict:
