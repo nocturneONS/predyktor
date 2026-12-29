@@ -18,7 +18,7 @@ export function efortunaF1(get: (path: string, stage: string) => Promise<any>, m
     markets: (list) => oneByOne(list, async (e) => rawMarkets(await markets(e.id))),
     async probe(q) {
       const all = await tours(/^[0-9a-z]{2}$/.test(q.get("sport") ?? "") ? q.get("sport")! : "2a"), out: Row = { tournaments: all.map((t) => clip(t, 500)) };
-      for (const t of all.slice(0, 2)) for (const path of [`tournament/${t.id}/matches?timeFilter=all`, `tournament/${t.id}/outrights?timeFilter=all`, `tournament/${t.id}/outrights`, `tournament/${t.id}`, `tournament/${t.id}/antepost`]) { try { out[path] = clip(await get(PATH + path, "f1_probe"), 1500); } catch (e) { out[path] = clip(e instanceof Error ? e.message : String(e), 200); } }
+      for (const t of all.slice(0, 2)) for (const path of (q.get("kinds") ?? "races").split(",").filter((k) => /^[a-z-]{3,24}$/i.test(k)).slice(0, 12).map((k) => `tournament/${t.id}/${k}?timeFilter=all`)) { try { out[path] = clip(await get(PATH + path, "f1_probe"), 1500); } catch (e) { out[path] = clip(e instanceof Error ? e.message : String(e), 200); } }
       return out;
     },
   };

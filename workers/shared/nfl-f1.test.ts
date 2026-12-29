@@ -36,13 +36,13 @@ describe("NFL", () => {
 describe("Formuła 1", () => {
   const D = (n: number) => DRIVERS.slice(0, n).map((d, i): [string, number] => [d.replace("-jr", "").replace("-", " "), 3 + i]);
   it("kierowcy i zespoły w pisowni bukmacherów", () => {
-    expect(["Max Verstappen (NED)", "M. Verstappen", "Verstappen Max", "Verstappen", "Andrea Kimi Antonelli", "Nico Hülkenberg", "Carlos Sainz Jr.", "Jos Verstappen", "Mick Schumacher"].map(driverId)).toEqual(["max-verstappen", "max-verstappen", "max-verstappen", "max-verstappen", "kimi-antonelli", "nico-hulkenberg", "carlos-sainz-jr", null, null]);
+    expect(["Max Verstappen (NED)", "M. Verstappen", "Verstappen Max", "Verstappen", "Andrea Kimi Antonelli", "Nico Hülkenberg", "Carlos Sainz Jr.", "Jos Verstappen", "Mick Schumacher", "Alex Albon"].map(driverId)).toEqual(["max-verstappen", "max-verstappen", "max-verstappen", "max-verstappen", "kimi-antonelli", "nico-hulkenberg", "carlos-sainz-jr", null, null, "alexander-albon"]);
     expect(["Red Bull", "Racing Bulls", "Haas Ferrari", "Aston Martin", "Lewis Hamilton", "Lotus"].map(teamId)).toEqual(["red-bull", "racing-bulls", "haas", "aston-martin", null, null]);
     for (const d of DRIVERS) expect(driverId(d.replace(/-/g, " "))).toBe(d);
   });
   it("wyścig, sezon i to, czego nie bierzemy", () => {
     const now = Date.parse("2026-12-29T12:00:00Z"), k = (text: string, start = "2027-03-14T15:00:00Z") => f1Event({ id: "1", text, name: text, start }, now)?.kind ?? null;
-    expect([k("Mistrzostwa Świata F1 / Grand Prix Bahrajnu"), k("Mistrzostwa Świata / Zakłady sezonowe / 2027"), k("Drivers Championship 2027"), k("F1 MS 2027"), k("Grand Prix Chin - Sprint"), k("W Series / x"), k("Grand Prix Bahrajnu", "2026-12-01T00:00:00Z")]).toEqual(["race", "season", "season", "season", null, null, null]);
+    expect([k("Mistrzostwa Świata F1 / Grand Prix Bahrajnu"), k("Mistrzostwa Świata / Zakłady sezonowe / 2027"), k("Drivers Championship 2027"), k("F1 MS 2027"), k("Grand Prix Chin - Sprint"), k("W Series / x"), k("Grand Prix Bahrajnu", "2026-12-01T00:00:00Z"), k("Grand Prix / Grand Prix 2027"), k("GP Bahrajnu / GP Bahrajnu")]).toEqual(["race", "season", "season", "season", null, null, null, "season", "race"]);
   });
   it("LVBet: podium, zwycięski samochód i zwycięzca; nieznany rynek trafia do dziennika", () => {
     const r = readF1([m("Top 3", ...D(20)), m("Zwycięski samochód", ["Mercedes", 2.65], ["Red Bull", 2.9], ["McLaren", 5]), m("Zwycięzca", ...D(20)), m("Wygra  3 lub więcej wyścigów", ...D(9))], { kind: "race" });
