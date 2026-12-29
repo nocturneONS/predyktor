@@ -28,11 +28,11 @@ const CS2_ODDS = odds("CS2_WINNER", [["sts", 1.57, 1.5], ["superbet", 1.57, 1.5]
 const MATCHES: { n: number; sport: string; home: string; away: string; at?: string }[] = [{ n: 2, sport: "nba", home: "MIN", away: "OKC" }, { n: 3, sport: "nhl", home: "CBJ", away: "EDM", at: "2026-12-27T23:00:00Z" }, { n: 10, sport: "football", home: "Kilmarnock", away: "Falkirk", at: "2026-12-30T19:45:00Z" },
   { n: 12, sport: "nba", home: "HOU", away: "OKC", at: "2026-12-27T20:30:00Z" }, { n: 13, sport: "nba", home: "HOU", away: "OKC", at: "2026-12-27T20:30:00Z" }, { n: 11, sport: "cs2", home: "139594", away: "137289" }];
 
-// Dawny typ ma zamrożone statystyki. Na podglądzie dokładamy wynik obecnego liczenia (src/match_intelligence.py) na 20.12.2026: dni meczów i minuty z 7 dni.
+// Dawny typ ma zamrożone statystyki. Na podglądzie dokładamy wynik obecnego liczenia (src/match_intelligence.py) na 1.01.2027, czyli na datę widoczną przy typie testowym (właściciel, 29.12.2026, 15:17): z finałem z 20.12 w formie i H2H, bez minut, bo w ostatnich 7 dniach żadna nie grała.
 function withFresh(snapshot: Row): Row {
   const st = snapshot?.statistics; if (!st?.players) return snapshot;
   const side = (k: "a" | "b") => (st.players[k] ? { ...st.players[k], ...TENNIS_NOW[k] } : st.players[k]);
-  return { ...snapshot, statistics: { ...st, players: { a: side("a"), b: side("b") } } };
+  return { ...snapshot, statistics: { ...st, head_to_head: TENNIS_NOW.h2h, players: { a: side("a"), b: side("b") } } };
 }
 
 /** Zakłady na zawodników: prawdziwe linie i kursy z 27.12.2026 (public.nba_player_lines), po jednym z każdego rodzaju. */
