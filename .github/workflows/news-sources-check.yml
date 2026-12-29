@@ -1,0 +1,18 @@
+name: News sources check
+
+# Które kanały RSS z listy kandydatów odpowiadają i jak są świeże. Tylko odczyt, tylko liczby w logu. Uruchamiane ręcznie.
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: news-sources-check
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q "requests>=2.32,<3"
+      - run: python -m unittest -q news.test_check_sources
+      - run: python -m news.check_sources
