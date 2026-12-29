@@ -77,7 +77,7 @@ const POSTS_DDL = [
 // Lista newsów (26.12.2026, 22:14): na pierwszej stronie duży news, dwa mniejsze i 12 jednakowych, na następnych po 12.
 export const FIRST_PAGE = 15, NEXT_PAGE = 12;
 /** Strona Wiadomości (właściciel, 29.12.2026, 9:15): 3 najnowsze, pod nimi kafelki działów i dyscyplin, w każdym 3 najnowsze. Dalsze strony zaczynają się od czwartego newsa, więc nic nie ginie. */
-export const HOME_TOP = 3, BOX_SIZE = 3, BOX_TOPICS = ["injury", "general"] as const;
+export const HOME_TOP = 3, BOX_SIZE = 3, BOX_TOPICS = ["injury", "general", "transfer", "interview"] as const;
 // Wiadomości (26.12.2026): działy po 4 najnowsze, najczęściej czytane z ostatnich 7 dni i reszta po kawałku.
 export const TOPIC_SIZE = 4, TRENDING = 5, TRENDING_DAYS = 7, SHOWN = TOPICS.length * TOPIC_SIZE + TRENDING;
 export type Topics = Record<Topic, Row[]>;
