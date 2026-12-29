@@ -1,6 +1,6 @@
 {
  "tuned_on": "2018/19-2023/24",
- "last_game": "2026-05-24",
+ "last_game": "2026-12-23",
  "tuning": {
   "model": {
    "n": 1798,
@@ -51,49 +51,49 @@
  },
  "exam": {
   "model": {
-   "n": 732,
-   "accuracy": 0.639,
-   "logloss": 0.6228
+   "n": 922,
+   "accuracy": 0.634,
+   "logloss": 0.6273
   },
-  "home_wins": 0.628,
-  "home_logloss": 0.6598,
-  "margin_error": 9.14,
-  "total_error": 13.44,
+  "home_wins": 0.611,
+  "home_logloss": 0.6685,
+  "margin_error": 9.23,
+  "total_error": 13.84,
   "calibration": [
    {
     "said": 0.525,
-    "happened": 0.518,
-    "n": 112
+    "happened": 0.528,
+    "n": 144
    },
    {
-    "said": 0.577,
-    "happened": 0.508,
-    "n": 120
+    "said": 0.576,
+    "happened": 0.5,
+    "n": 148
    },
    {
     "said": 0.626,
-    "happened": 0.615,
-    "n": 130
+    "happened": 0.6,
+    "n": 155
    },
    {
     "said": 0.673,
-    "happened": 0.592,
-    "n": 103
+    "happened": 0.574,
+    "n": 136
    },
    {
     "said": 0.725,
-    "happened": 0.744,
-    "n": 90
+    "happened": 0.752,
+    "n": 121
    },
    {
     "said": 0.774,
     "happened": 0.752,
-    "n": 101
+    "n": 121
    },
    {
-    "said": 0.851,
-    "happened": 0.855,
-    "n": 76
+    "said": 0.849,
+    "happened": 0.845,
+    "n": 97
    }
   ]
  }
