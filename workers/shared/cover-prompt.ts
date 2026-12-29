@@ -21,6 +21,12 @@ export const FALLBACK: Record<string, Scene[]> = {
   hockey: [
     { scene: "Ice hockey stick and black puck on scratched ice in an empty arena, cold light, fine ice shavings", alt: "Kij hokejowy i krążek na lodzie" },
     { scene: "Goaltender mask and leg pads lying beside an empty hockey net on the ice", alt: "Maska i parkany bramkarza obok bramki" }],
+  f1: [
+    { scene: "Empty Formula 1 starting grid at dawn, painted grid boxes, tyre marks on the asphalt, low sun over the main straight", alt: "Pusta prosta startowa toru wyścigowego o świcie" },
+    { scene: "Racing helmet and gloves on a stack of slick tyres in a dark pit garage, one strip of light", alt: "Kask i rękawice kierowcy na stosie opon w garażu" }],
+  nfl: [
+    { scene: "American football on the painted yard line of an empty floodlit stadium field, light rain in the beams", alt: "Piłka do futbolu amerykańskiego na linii pustego boiska" },
+    { scene: "Football helmet and shoulder pads on a wooden bench in an empty dressing room, soft side light", alt: "Kask i ochraniacze futbolisty na ławce w szatni" }],
   esport: [
     { scene: "Gaming headset, keyboard and mouse on a desk on an empty tournament stage, coloured stage lights, blank dark monitors", alt: "Stanowisko gracza na pustej scenie turniejowej" },
     { scene: "Rows of empty seats facing a large dark stage with beams of light and smoke before a tournament", alt: "Pusta sala przed turniejem e-sportowym" }],

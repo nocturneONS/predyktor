@@ -4,8 +4,8 @@ export interface TipRow { id: string; event_id: string | null; sport: string; ho
 export interface PostText { title: string; lead: string; body: string; tags: string[]; category: string | null; event_id: string | null }
 export type Reason = "event" | "player" | "team";
 
-const SPORT_OF: Record<string, string> = { tennis: "tennis", football: "football", basketball: "nba", hockey: "nhl", esport: "cs2" };
-export const sportOf = (category: string | null) => SPORT_OF[category ?? ""] ?? null;
+const SPORTS_OF: Record<string, string[]> = { tennis: ["tennis"], football: ["football"], basketball: ["nba", "euroleague"], hockey: ["nhl"], f1: ["f1"], nfl: ["nfl"], esport: ["cs2"] };
+export const sportsOf = (category: string | null): string[] => SPORTS_OF[category ?? ""] ?? [];
 const fold = (v: string) => v.replace(/ł/g, "l").replace(/Ł/g, "L").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[’'`]/g, "");
 /** Słowa z zachowaniem wielkich liter; „. ” i przecinki rozdzielają, żeby nie łączyć nazw z dwóch zdań. */
 const tokens = (v: string) => fold(v).match(/[A-Za-z0-9]+|[.,;:!?()\n]/g) ?? [];
@@ -29,7 +29,7 @@ const proper = (w: string | undefined) => !!w && /^[A-Z0-9]/.test(w);
 /** Czy tekst mówi o drużynie. W NBA i NHL wystarcza przydomek („Lakers”), w reszcie cała nazwa. */
 export function mentionsTeam(text: string, name: string, sport: string): boolean {
   const t = tokens(text), list = variants(name);
-  if (sport === "nba" || sport === "nhl") { const w = list[0]!, nick = /^(blazers|jackets|wings|leafs|knights)$/.test(w[w.length - 1]!) ? w.slice(-2) : w.slice(-1); list.push(nick); }
+  if (sport === "nba" || sport === "nhl" || sport === "nfl") { const w = list[0]!, nick = /^(blazers|jackets|wings|leafs|knights)$/.test(w[w.length - 1]!) ? w.slice(-2) : w.slice(-1); list.push(nick); }
   return list.some((v) => t.some((w, i) => proper(w) && wordsAt(t, i, v)));
 }
 /** Czy tekst mówi o zawodniku: nazwisko, a gdy stoi przed nim inne imię, to nie ta osoba (Mirra i Erika Andreeva). */
@@ -49,10 +49,10 @@ const playerOf = (t: TipRow) => (/_PLAYER_/.test(t.market_key) ? (t.label ?? "")
 
 /** Najwyżej 3 typy: ten sam mecz, linia zawodnika, mecz drużyny. */
 export function matchTips(post: PostText, tips: TipRow[]): { id: string; reason: Reason }[] {
-  const sport = sportOf(post.category), about = [post.title, post.lead, ...post.tags].join(" . "), near = about + " . " + (post.body.split(/\n{2,}/).find((p) => p.trim() && !/^(#|!\[)/.test(p.trim())) ?? ""), out: { id: string; reason: Reason; rank: number }[] = [];
+  const sports = sportsOf(post.category), about = [post.title, post.lead, ...post.tags].join(" . "), near = about + " . " + (post.body.split(/\n{2,}/).find((p) => p.trim() && !/^(#|!\[)/.test(p.trim())) ?? ""), out: { id: string; reason: Reason; rank: number }[] = [];
   for (const t of tips) {
     if (post.event_id && t.event_id === post.event_id) { out.push({ id: t.id, reason: "event", rank: 0 }); continue; }
-    if (!sport || t.sport !== sport) continue;
+    const sport = t.sport; if (!sports.includes(sport)) continue;
     const player = playerOf(t);
     if (player && mentionsPerson(about, player)) { out.push({ id: t.id, reason: "player", rank: 1 }); continue; }
     if (sport === "tennis") { if ([t.home, t.away].some((n) => mentionsPerson(about, n))) out.push({ id: t.id, reason: "player", rank: 1 }); continue; }

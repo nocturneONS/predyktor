@@ -16,7 +16,7 @@ describe("zdjęcie główne z AI", () => {
     for (const [n, t] of [["Lionel Messi", "person"], [null, null], ["null", "person"], ["Richarlison", "event"], ["Richarlison<script>", "person"]]) expect(s(n, t)).toBeNull();
   });
   it("zapasowe sceny: pięć dyscyplin, bez powtórki, przechodzą własną kontrolę", () => {
-    expect(Object.keys(FALLBACK).sort()).toEqual(["basketball", "esport", "football", "hockey", "tennis"]);
+    expect(Object.keys(FALLBACK).sort()).toEqual(["basketball", "esport", "f1", "football", "hockey", "nfl", "tennis"]);
     for (const l of Object.values(FALLBACK)) for (const s of l) expect(parseScene(J(s.scene, { alt: s.alt }), "").scene, s.scene).not.toBeNull();
     const first = fallbackScene("tennis", [], 0); expect(fallbackScene("tennis", [first.scene], 0).scene).not.toBe(first.scene); expect(fallbackScene("???", [], .99).scene).toBeTruthy();
   });
