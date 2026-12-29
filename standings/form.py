@@ -1,5 +1,6 @@
 """Forma: 5 ostatnich meczów z wynikiem i przeciwnikiem (24.12.2026). W wierszu tabeli: form = litery w/d/l/o, m = opisy do dymka, x = „1” przy meczu
-rozstrzygniętym po remisie (dogrywka, karne), np. „00100”; najnowszy na końcu."""
+rozstrzygniętym po remisie (dogrywka, karne), np. „00100”, dt = dni meczów; najnowszy na końcu (strona pokazuje go z lewej).
+W starszych meczach tenisa znamy tylko początek turnieju; taki dzień ma na początku „*”."""
 from __future__ import annotations
 
 import csv
@@ -9,6 +10,7 @@ from collections import defaultdict
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 LAST = 5
 
@@ -16,18 +18,19 @@ LAST = 5
 def attach(rows: list[dict], games: list[tuple], key="team") -> None:
     """games chronologicznie: (drużyna, litera wyniku, opis, czy po remisie; to ostatnie tylko w grach zespołowych)."""
     last = defaultdict(list)
-    for who, res, text, *extra in games: last[who].append((res, text, bool(extra and extra[0])))
+    for who, res, text, *extra in games: last[who].append((res, text, bool(extra and extra[0]), str(extra[1]) if len(extra) > 1 else ""))
     for r in rows:
         mine = last[r[key]][-LAST:]
         if mine: r["form"] = "".join(x[0] for x in mine); r["m"] = [x[1] for x in mine]
+        if any(x[3] for x in mine): r["dt"] = [x[3] for x in mine]
         if any(x[2] for x in mine): r["x"] = "".join("01"[x[2]] for x in mine)
 
 
-def team_games(games: list[tuple]) -> list[tuple[str, str, str, bool]]:
+def team_games(games: list[tuple]) -> list[tuple[str, str, str, bool, date]]:
     """(dzień, gospodarz, gość, wynik, wynik, dopisek): opis „1:0 GKS Katowice” zawsze od strony drużyny z wiersza. Dopisek (dogrywka, karne) zmienia porażkę w „o”."""
     out = []
     for d, h, a, x, y, note in games:
-        for t, o, p, q in ((h, a, x, y), (a, h, y, x)): out.append((t, "w" if p > q else "d" if p == q else "o" if note else "l", f"{p}:{q} {o}", bool(note)))
+        for t, o, p, q in ((h, a, x, y), (a, h, y, x)): out.append((t, "w" if p > q else "d" if p == q else "o" if note else "l", f"{p}:{q} {o}", bool(note), d))
     return out
 
 
@@ -106,8 +109,9 @@ def tennis_games(tour: str, root: Path, names: list[str], today: date) -> list[t
         pw, pl = who(w), who(l)
         twin = seen.get((frozenset((pw or w, pl or l)), score(raw, False)))
         if rnd and twin and 0 <= (twin - d).days <= 16: continue   # ten sam mecz jest też w bieżących wynikach
-        if pw: out.append((pw, "w", f"{score(raw, False)} {pl or tidy(l)}"))
-        if pl: out.append((pl, "l", f"{score(raw, True)} {pw or tidy(w)}"))
+        day = ("*" if rnd else "") + d.isoformat()
+        if pw: out.append((pw, "w", f"{score(raw, False)} {pl or tidy(l)}", False, day))
+        if pl: out.append((pl, "l", f"{score(raw, True)} {pw or tidy(w)}", False, day))
     return out
 
 
@@ -154,9 +158,9 @@ WHERE status = 'finished' AND NOT coalesce(forfeit, false) AND home_maps IS NOT 
 
 def cs2_games(teams: list[str], matches: list[tuple]) -> list[tuple[str, str, str]]:
     ours = {n.lower(): t for t in teams for n in CS2_NAMES.get(t, [t])}; name = lambda n: ours.get(n.strip().lower(), n.strip()); out = []
-    for h, a, x, y, *_ in matches:
+    for h, a, x, y, at in matches:
         for t, o, p, q in ((h, a, x, y), (a, h, y, x)):
-            if t.strip().lower() in ours: out.append((name(t), "w" if p > q else "d" if p == q else "l", f"{p}:{q} {name(o)}"))
+            if t.strip().lower() in ours: out.append((name(t), "w" if p > q else "d" if p == q else "l", f"{p}:{q} {name(o)}", False, at.astimezone(ZoneInfo("Europe/Warsaw")).date()))
     return out
 
 
