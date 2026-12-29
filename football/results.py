@@ -15,6 +15,9 @@ import requests
 URL = "https://v3.football.api-sports.io"
 LEAGUES = {39: "E0", 40: "E1", 179: "SC0", 78: "D1", 135: "I1", 140: "SP1", 61: "F1", 88: "N1", 144: "B1", 94: "P1", 203: "T1", 197: "G1"}
 RESERVE = 10          # zapas dziennego limitu
+# Konto zawieszone od 29.12.2026 (między 21:33 a 22:31). Póki serwis go nie odwiesi, nie wysyłamy żadnych zapytań: ponawianie z serwerów GitHuba może tylko zaszkodzić.
+# Wyniki idą z zapasu: piłka z CSV, NBA i NHL z us/backup.py, Euroliga z Wikipedii. Po odwieszeniu ustawić False.
+PAUSED = True
 PAUSE = 6.5           # sekund między zapytaniami (limit 10 na minutę)
 
 
@@ -113,6 +116,9 @@ def main():
     key = os.environ.get("API_SPORTS_KEY")
     if not key:
         print("::notice::Brak sekretu API_SPORTS_KEY — wyniki piłkarskie nie są pobierane.")
+        return
+    if PAUSED:
+        print("::notice::API-Sports wstrzymane (konto zawieszone): wyniki piłkarskie przyjdą z CSV football-data.co.uk.")
         return
     import psycopg
     day = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
