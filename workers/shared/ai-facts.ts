@@ -113,8 +113,8 @@ export function buildTipFacts(c: TipContext): { header: string[]; facts: string[
     if (xa || xb) facts.push(`% ${key === "converted" ? "wykorzystanych" : "obronionych"} breakpointów (${ba.label === bb.label ? ba.label : ba.label + " / " + bb.label}): ${[xa, xb].filter(Boolean).join("; ")}.`);
   };
   if (pa || pb) { gem("service"); gem("return"); breaks("converted"); breaks("saved"); }
-  const ma = pa?.stats?.minutes_last5, mb = pb?.stats?.minutes_last5;
-  if (ma != null || mb != null) facts.push(`Minuty na korcie w ostatnich 5 meczach: ${A} ${ma ?? "brak danych"}, ${B} ${mb ?? "brak danych"}.`);
+  const ma = pa?.stats?.minutes_7d, mb = pb?.stats?.minutes_7d; // 7 dni przed meczem (właściciel, 29.12.2026, 14:15)
+  if (ma != null || mb != null) facts.push(`Minuty na korcie w ostatnich 7 dniach: ${A} ${ma ?? "brak danych"}, ${B} ${mb ?? "brak danych"}.`);
   const small = [[A, ba], [B, bb]].filter(([, b]: any) => { const n = b.s?.games_sample_matches_lifetime; return n != null && n > 0 && n < 20; }) as [string, { s: any; label: string }][];
   for (const [n, b] of small) facts.push(`Uwaga: archiwum ${n} to tylko ${b.s.games_sample_matches_lifetime} ${plural(Number(b.s.games_sample_matches_lifetime), "mecz", "mecze", "meczów")} (${b.label}) od 2020 — mała próbka.`);
   const pm = c.model;

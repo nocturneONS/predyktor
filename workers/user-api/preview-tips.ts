@@ -3,6 +3,7 @@
 // Nie ma ich w bazie: dokleja je GET /tips tylko adminowi. Dlatego nie wchodzą do statystyk, rankingu, historii, Telegrama, social media ani artykułów,
 // a opublikowanego typu nie dałoby się potem usunąć. Żeby je skasować: usuń ten plik, jego test i jedną linię w index.ts.
 import { TEAM_NAMES } from "./sport-tips";
+import TENNIS_NOW from "./preview-tennis.json";
 type Row = Record<string, any>;
 /** Dawne typy właściciela: mecz, statystyki i kursy są prawdziwe, zmieniona jest tylko data. */
 const TENNIS = "fb9ba9f0-e80c-4214-ab74-6d3d7af92d38", NBA = "539a9b2d-4273-4b14-9899-9154290a1d51";
@@ -27,15 +28,10 @@ const CS2_ODDS = odds("CS2_WINNER", [["sts", 1.57, 1.5], ["superbet", 1.57, 1.5]
 const MATCHES: { n: number; sport: string; home: string; away: string; at?: string }[] = [{ n: 2, sport: "nba", home: "MIN", away: "OKC" }, { n: 3, sport: "nhl", home: "CBJ", away: "EDM", at: "2026-12-27T23:00:00Z" }, { n: 10, sport: "football", home: "Kilmarnock", away: "Falkirk", at: "2026-12-30T19:45:00Z" },
   { n: 12, sport: "nba", home: "HOU", away: "OKC", at: "2026-12-27T20:30:00Z" }, { n: 13, sport: "nba", home: "HOU", away: "OKC", at: "2026-12-27T20:30:00Z" }, { n: 11, sport: "cs2", home: "139594", away: "137289" }];
 
-// Breakpointy (27.12.2026): dawny typ ma statystyki zamrożone sprzed tej zmiany, więc na podglądzie dokładamy wynik tego samego liczenia
-// z archiwum na 20.12.2026 (src/match_intelligence.py). Kolejno od 2020 i z 5 ostatnich: wykorzystane, szanse, obronione, do obrony.
-const BREAKS: Record<"a" | "b", Record<string, number[]>> = {a: {all: [1324, 2887, 1498, 2591, 16, 39, 22, 34], Hard: [849, 1840, 1016, 1733, 16, 39, 22, 34], Clay: [290, 653, 291, 546, 15, 50, 19, 43], Grass: [185, 394, 191, 312, 21, 58, 20, 31]}, b: {all: [42, 90, 64, 109, 20, 40, 14, 30], Hard: [34, 70, 40, 73, 20, 40, 14, 30], Clay: [8, 20, 20, 28, 8, 20, 20, 28], Grass: [0, 0, 4, 8, 0, 0, 4, 8]}};
-const breaks = (v: number[]) => Object.fromEntries((["lifetime", "last5"] as const).flatMap((s, i) => { const [won, chances, saved, faced] = v.slice(i * 4) as [number, number, number, number], pct = (x: number, y: number) => (y ? Number((x / y * 100).toFixed(1)) : null);
-  return [["bp_converted_pct_" + s, pct(won, chances)], ["bp_converted_" + s, won], ["bp_chances_" + s, chances], ["bp_saved_pct_" + s, pct(saved, faced)], ["bp_saved_" + s, saved], ["bp_faced_" + s, faced]]; }));
-function withBreaks(snapshot: Row): Row {
+// Dawny typ ma zamrożone statystyki. Na podglądzie dokładamy wynik obecnego liczenia (src/match_intelligence.py) na 20.12.2026: dni meczów i minuty z 7 dni.
+function withFresh(snapshot: Row): Row {
   const st = snapshot?.statistics; if (!st?.players) return snapshot;
-  const side = (k: "a" | "b") => { const p = st.players[k]; if (!p?.stats) return p; const by = p.stats.by_surface;
-    return { ...p, stats: { ...p.stats, ...breaks(BREAKS[k].all!), ...(by ? { by_surface: Object.fromEntries(Object.entries(by).map(([n, x]) => [n, { ...(x as Row), ...(BREAKS[k][n] ? breaks(BREAKS[k][n]!) : {}) }])) } : {}) } }; };
+  const side = (k: "a" | "b") => (st.players[k] ? { ...st.players[k], ...TENNIS_NOW[k] } : st.players[k]);
   return { ...snapshot, statistics: { ...st, players: { a: side("a"), b: side("b") } } };
 }
 
@@ -67,7 +63,7 @@ function allPreviews(tips: Row[], now: Date): Row[] {
   const old = (from: string, n: number, h: number, extra: Row) => tips.filter((t) => t.id === from).map((t) => ({ ...t, ...common, ...extra, id: id(n), scheduled_at: start(h) }));
   const nba = tips.find((t) => t.id === NBA)?.market_odds;
   return [
-    ...old(TENNIS, 1, 15, { market_odds: TENNIS_ODDS }).map((t: Row) => ({ ...t, publication_snapshot: withBreaks(t.publication_snapshot) })),
+    ...old(TENNIS, 1, 15, { market_odds: TENNIS_ODDS }).map((t: Row) => ({ ...t, publication_snapshot: withFresh(t.publication_snapshot) })),
     ...old(NBA, 2, 20, nba ? { market_odds: { ...nba, frozen: false } } : {}),
     ...([[3, "nhl", "NHL", "NHL_WINNER", "away", "Columbus Blue Jackets", "Edmonton Oilers", 23, NHL_ODDS], [10, "football", "Scottish Premiership", "FOOTBALL_1X2", "home", "Kilmarnock", "Falkirk", 19, FOOTBALL_ODDS], [11, "cs2", "Counter-Strike 2", "CS2_WINNER", "away", "LUNTIKI", "Team Nemesis", 13, CS2_ODDS],
       [12, "nba", "NBA", "NBA_WINNER", "home", "Houston Rockets", "Oklahoma City Thunder", 20, HOU_ODDS], [13, "nba", "NBA", "NBA_TOTAL_POINTS", "over", "Houston Rockets", "Oklahoma City Thunder", 20, HOU_TOTAL]] as const).map(([n, sport, league, market, side, a, b, h, o]): Row => ({
