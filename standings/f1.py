@@ -43,7 +43,7 @@ def f1(data: Path, today_year: int) -> dict:
             out.append(row)
         return out
 
-    tables = [dict(title="Kierowcy", rows=rows("driver")), dict(title="Konstruktorzy", rows=rows("constructor"))]
+    tables = [dict(title="Kierowcy", rows=rows("driver")), dict(title="Zespoły", rows=rows("constructor"))]
     if len(tables[0]["rows"]) < 18 or len(tables[1]["rows"]) < 9: raise ValueError("niepełna klasyfikacja")
     return dict(id="f1", sport="f1", kind="f1", name="Formuła 1", season=season.name, as_of=last["date"], source="F1DB (CC BY 4.0)", source_url=REPO, tables=tables)
 
