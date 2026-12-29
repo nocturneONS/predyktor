@@ -113,6 +113,7 @@ interface NewsBinding {
   publicPost(slug: string): Promise<Record<string, any>>;
   feed(limit: number, before: string | null, skip: string[]): Promise<Record<string, any>>;
   listPage(category: string | null, topic: string | null, page: number): Promise<Record<string, any>>;
+  homePage(page: number): Promise<{ items: any[]; boxes: Record<string, any[]>; page: number; pages: number }>;
   around?(post: Record<string, any>): Promise<{ latest: any[]; related: any[] }>;
   postLanguages?(id: string): Promise<string[]>;
   countRead(slug: string): Promise<{ ok: boolean }>;
@@ -697,6 +698,15 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
     if (url.pathname === "/news/list" && request.method === "GET") {
       if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
       const response = json(request, env, await localizeNews(env.AI_WRITER, url, await env.NEWS.listPage(url.searchParams.get("category"), url.searchParams.get("topic"), Number(url.searchParams.get("page") ?? 1))));
+      response.headers.set("cache-control", "public, max-age=60");
+      return response;
+    }
+    // Strona Wiadomości: 3 najnowsze i kafelki działów i dyscyplin (29.12.2026, 9:15).
+    if (url.pathname === "/news/home" && request.method === "GET") {
+      if (!env.NEWS) return errorResponse(request, env, 503, "news_not_configured", "News are unavailable");
+      const { items: top, boxes, page, pages } = await env.NEWS.homePage(Number(url.searchParams.get("page") ?? 1)), names = Object.keys(boxes), parts = [top, ...names.map((k) => boxes[k]!)];
+      const { items } = await localizeNews(env.AI_WRITER, url, { items: parts.flat() }); let at = 0; const cut = parts.map((p) => items.slice(at, at += p.length));
+      const response = json(request, env, { items: cut[0], boxes: Object.fromEntries(names.map((k, i) => [k, cut[i + 1]])), page, pages });
       response.headers.set("cache-control", "public, max-age=60");
       return response;
     }

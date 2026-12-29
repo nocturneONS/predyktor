@@ -76,6 +76,8 @@ const POSTS_DDL = [
 ];
 // Lista newsów (26.12.2026, 22:14): na pierwszej stronie duży news, dwa mniejsze i 12 jednakowych, na następnych po 12.
 export const FIRST_PAGE = 15, NEXT_PAGE = 12;
+/** Strona Wiadomości (właściciel, 29.12.2026, 9:15): 3 najnowsze, pod nimi kafelki działów i dyscyplin, w każdym 3 najnowsze. Dalsze strony zaczynają się od czwartego newsa, więc nic nie ginie. */
+export const HOME_TOP = 3, BOX_SIZE = 3, BOX_TOPICS = ["injury", "general"] as const;
 // Wiadomości (26.12.2026): działy po 4 najnowsze, najczęściej czytane z ostatnich 7 dni i reszta po kawałku.
 export const TOPIC_SIZE = 4, TRENDING = 5, TRENDING_DAYS = 7, SHOWN = TOPICS.length * TOPIC_SIZE + TRENDING;
 export type Topics = Record<Topic, Row[]>;
@@ -352,6 +354,13 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const only = { category: cat, topic: top }, [rows, total] = await Promise.all([n === 1 ? this.visibleRows(FIRST_PAGE, null, null, only) : this.visibleRows(NEXT_PAGE, null, null, only, FIRST_PAGE + (n - 2) * NEXT_PAGE), this.countVisible(only)]);
     const pages = 1 + Math.ceil(Math.max(0, total - FIRST_PAGE) / NEXT_PAGE);
     return { ok: true, items: rows.map(postItem), page: n, pages, more: n < pages };
+  }
+
+  async homePage(page: number) {
+    const n = Math.min(500, Math.max(1, Math.trunc(page) || 1)), total = this.countVisible({}), pages = async () => 1 + Math.ceil(Math.max(0, (await total) - HOME_TOP) / NEXT_PAGE);
+    if (n > 1) { const rows = await this.visibleRows(NEXT_PAGE, null, null, {}, HOME_TOP + (n - 2) * NEXT_PAGE); return { ok: true, items: rows.map(postItem), boxes: {} as Record<string, Row[]>, page: n, pages: await pages() }; }
+    const keys = [...BOX_TOPICS, ...CATEGORIES], [top, ...boxes] = await Promise.all([this.visibleRows(HOME_TOP, null), ...keys.map((k) => this.visibleRows(BOX_SIZE, null, null, isTopic(k) ? { topic: k } : { category: k }))]);
+    return { ok: true, items: (top ?? []).map(postItem), boxes: Object.fromEntries(keys.map((k, i) => [k, (boxes[i] ?? []).map(postItem)])) as Record<string, Row[]>, page: n, pages: await pages() };
   }
 
   /** Pod artykułem: „Najnowsze” (5) i „Zobacz też” (4): najpierw wspólne tagi, potem ta sama kategoria. Bez powtórek. */
