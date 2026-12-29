@@ -338,7 +338,7 @@ export default {
     if (nba) return nba;
     const cs2 = await cs2Routes(request, url, env, lvbetCs2(providerJson));
     if (cs2) return cs2;
-    const f1 = await f1Routes(request, url, "lvbet", lvbetF1(providerJson));
+    const f1 = await f1Routes(request, url, env, lvbetF1(providerJson));
     if (f1) return f1;
     try {
       if (url.pathname === "/health") {

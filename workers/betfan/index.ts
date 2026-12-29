@@ -384,7 +384,7 @@ export default {
     if (nba) return nba;
     const cs2 = await cs2Routes(request, url, env, betfanCs2(providerJson, { events: collectEvents, names: participants, start: eventStart, live: isLive }));
     if (cs2) return cs2;
-    const f1 = await f1Routes(request, url, "betfan", betfanF1(providerJson, collectEvents));
+    const f1 = await f1Routes(request, url, env, betfanF1(providerJson, { events: collectEvents, start: eventStart, live: isLive }));
     if (f1) return f1;
     const requestId = request.headers.get("cf-ray") ?? crypto.randomUUID();
     try {

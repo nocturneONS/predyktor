@@ -19,7 +19,7 @@ export function findItem(item: string, lists: { differences?: Row[]; late?: Row[
   if (section === "edge") { const d = lists.differences?.find((x) => edgeKey(x) === item); return d ? { item, section, event_start: d.event_start, snapshot: cut(d, ["sport", "event_id", "home", "away", "competition", "market", "selection", "line", "odds", "provider", "diff_pp"]) } : null; }
   if (section === "late") { const i = lists.late?.find((x) => lateKey(x) === item); return i ? { item, section, event_start: i.event_start, snapshot: cut(i, ["sport", "event_id", "home", "away", "competition", "market", "market_name", "label", "line", "odds", "provider", "gap_pct"]) } : null; }
   for (const e of lists.drops ?? []) for (const d of e.drops ?? []) if (dropKey(e, d) === item) {
-    return { item, section: "drop", event_start: e.event_start, snapshot: { sport: e.sport, event_id: e.event_id, home: e.home_player, away: e.away_player, competition: e.tournament_name, market: d.market?.canonical_market_id, line: d.market?.canonical_line, selection: d.selection, odds: d.best_drop?.current_odds, was: d.best_drop?.opening_odds, provider: d.best_drop?.provider } };
+    return { item, section: "drop", event_start: e.event_start, snapshot: { sport: e.sport, event_id: e.event_id, home: e.home_player, away: e.away_player, competition: e.tournament_name, market: d.market?.canonical_market_id, line: d.market?.canonical_line, selection: d.selection, ...(d.market?.label ? { label: d.market.label } : {}), odds: d.best_drop?.current_odds, was: d.best_drop?.opening_odds, provider: d.best_drop?.provider } };
   }
   return null;
 }

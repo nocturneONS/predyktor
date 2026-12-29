@@ -22,8 +22,10 @@ export type NbaExtraPick = "q1_home" | "q1_away" | "q1_hcp_home" | "q1_hcp_away"
 export type NbaPrice = { pick: NbaPick; line: number | null; price: number };
 export type NbaMatch = { id: string; start: string; home: string; away: string; home_code: string; away_code: string };
 
+/** Fortuna i BETFAN piszą w NFL samo miasto. Nowy Jork i Los Angeles mają po dwie drużyny, więc bez przydomka odpadają. */
+const NFL_CITY: Record<string, string> = { "arizona": "ARI", "atlanta": "ATL", "baltimore": "BAL", "buffalo": "BUF", "carolina": "CAR", "chicago": "CHI", "cincinnati": "CIN", "cleveland": "CLE", "dallas": "DAL", "denver": "DEN", "detroit": "DET", "green bay": "GB", "houston": "HOU", "indianapolis": "IND", "jacksonville": "JAX", "kansas city": "KC", "kansas": "KC", "las vegas": "LV", "miami": "MIA", "minnesota": "MIN", "new england": "NE", "new orleans": "NO", "philadelphia": "PHI", "pittsburgh": "PIT", "seattle": "SEA", "san francisco": "SF", "tampa bay": "TB", "tampa": "TB", "tennessee": "TEN", "washington": "WAS" };
 export function teamCode(name: unknown, league: League = "nba"): string | null {
-  const n = norm(name); const hits = Object.entries(TEAMS[league]).filter(([, r]) => new RegExp("(^| )(" + r + ")$").test(n));
+  const n = norm(name); if (league === "nfl" && NFL_CITY[n]) return NFL_CITY[n]!; const hits = Object.entries(TEAMS[league]).filter(([, r]) => new RegExp("(^| )(" + r + ")$").test(n));
   return hits.length === 1 ? hits[0]![0] : null;
 }
 /** Dokładnie liga NBA: bez e-sportu (eNBA, Esports Battle NBA), Meczu Gwiazd i zakładów długoterminowych. */

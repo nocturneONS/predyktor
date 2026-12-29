@@ -11,7 +11,7 @@ import { loadOffers, saveSportTip, type Book, type Market, type Offer, type Sele
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
 interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null> }
-export const RULE_SPORTS: RuleSport[] = ["tennis", "football", "nba", "nhl", "cs2"];
+export const RULE_SPORTS: RuleSport[] = ["tennis", "football", "nba", "nhl", "cs2", "nfl", "f1"];
 const num = (v: number) => String(v).replace(".", ",");
 
 export type TennisRow = { event_id: string; start_at: string; league: string; player_a: string; player_b: string; player_a_id: string; provider: string; market: string; line: number | null; selection: string; value: string | null; subject: string | null; odds: number; open: number; checked_at?: string | null };

@@ -146,6 +146,20 @@ export function parseMatchesResponse(frames: GrpcFrame[]): { matches: BetclicMat
   return { matches: [...matches.values()], total, rawCount };
 }
 
+export type BetclicOutright = { id: string; name: string; startDatetime: string; competitionName: string };
+/** Ta sama odpowiedź co lista meczów, ale bez wymagania dwóch stron. */
+export function parseOutrightsResponse(frames: GrpcFrame[]): { events: BetclicOutright[]; rawCount: number } {
+  const events: BetclicOutright[] = []; let rawCount = 0;
+  for (const frame of frames) {
+    if ((frame.flags & 0x80) !== 0) continue;
+    for (const w of nested(decodeAt(frame.data, "response.root"), 1)) for (const m of nested(decodeAt(w, "response.wrapper.field1"), 3)) {
+      rawCount++; const f = decodeProtobuf(m), id = idString(f, 1), start = parseDate(text(f, [3])), c = nested(f, 8)[0], competition = c ? text(decodeProtobuf(c), [2, 3]) : null;
+      if (id && start) events.push({ id, name: (text(f, [2]) ?? "").trim(), startDatetime: start, competitionName: competition ?? "" });
+    }
+  }
+  return { events, rawCount };
+}
+
 function decodeAt(data: Uint8Array, context: string): ProtoFields {
   try {
     return decodeProtobuf(data);

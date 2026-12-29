@@ -162,7 +162,7 @@ export default {
     if (nba) return nba;
     const cs2 = await cs2Routes(request, url, env, stsCs2((s, idle) => socketCapture(env, s, idle)));
     if (cs2) return cs2;
-    const f1 = await f1Routes(request, url, "sts", stsF1((s, idle) => socketCapture(env, s, idle)));
+    const f1 = await f1Routes(request, url, env, stsF1((s, idle) => socketCapture(env, s, idle)));
     if (f1) return f1;
     if (url.pathname === "/health") {
       return json({ service: SERVICE, provider: "sts", status: "ok", enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", write_enabled: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write", gateway_vpc_configured: Boolean(env.EGRESS), database_configured: Boolean(env.HYPERDRIVE?.connectionString), sync_token_configured: Boolean(env.SYNC_TOKEN), categories: { "2": "ATP", "5": "WTA", "70": "CHALLENGER", "868": "WTA_125" } });

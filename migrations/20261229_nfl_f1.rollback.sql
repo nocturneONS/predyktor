@@ -1,0 +1,100 @@
+-- Wycofanie 20261229_nfl_f1.sql: dawne funkcje. Tabele i szersze listy zostają (są nieszkodliwe, a mogą mieć dane).
+CREATE OR REPLACE FUNCTION app_private.sport_tip_outcome(p_market text, p_selection text, p_line numeric, p_result jsonb)
+ RETURNS TABLE(result text, void_reason text)
+ LANGUAGE plpgsql IMMUTABLE SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE
+  v_status text := p_result->>'status'; v_reg boolean := p_market LIKE '%\_60'; v_q1 boolean := p_market LIKE 'NBA\_Q1\_%'; v_kind text;
+  h int; a int; d numeric;
+BEGIN
+  IF v_status IN ('cancelled','walkover') THEN RETURN QUERY SELECT 'void'::text, v_status; RETURN; END IF;
+  IF v_status IS DISTINCT FROM 'final' THEN RETURN; END IF;
+  h := (p_result->>CASE WHEN v_reg THEN 'home60' WHEN v_q1 THEN 'home_q1' ELSE 'home' END)::int;
+  a := (p_result->>CASE WHEN v_reg THEN 'away60' WHEN v_q1 THEN 'away_q1' ELSE 'away' END)::int;
+  IF h IS NULL OR a IS NULL THEN RETURN; END IF;
+  -- Zwycięzca meczu razem z sumą punktów: oba warunki naraz; suma równa linii = zwrot.
+  IF p_market = 'NBA_WINNER_TOTAL' THEN
+    IF p_selection !~ '^(home|away)_(over|under)$' OR p_line IS NULL OR h = a THEN RETURN; END IF;
+    IF h + a = p_line THEN RETURN QUERY SELECT 'void'::text, 'other'::text; RETURN; END IF;
+    RETURN QUERY SELECT CASE WHEN (h > a) = (p_selection LIKE 'home%') AND (h + a > p_line) = (p_selection LIKE '%over') THEN 'won' ELSE 'lost' END, NULL::text; RETURN;
+  END IF;
+  v_kind := CASE regexp_replace(p_market, '_60$', '')
+    WHEN 'FOOTBALL_1X2' THEN 'winner' WHEN 'NBA_WINNER' THEN 'winner' WHEN 'NHL_WINNER' THEN 'winner' WHEN 'NBA_Q1_WINNER' THEN 'winner' WHEN 'CS2_WINNER' THEN 'winner'
+    WHEN 'NBA_HANDICAP' THEN 'handicap' WHEN 'NHL_HANDICAP' THEN 'handicap' WHEN 'NBA_Q1_HANDICAP' THEN 'handicap' WHEN 'CS2_HANDICAP_MAPS' THEN 'handicap'
+    WHEN 'FOOTBALL_TOTAL_GOALS' THEN 'total' WHEN 'NBA_TOTAL_POINTS' THEN 'total' WHEN 'NHL_TOTAL_GOALS' THEN 'total' WHEN 'NBA_Q1_TOTAL' THEN 'total' WHEN 'CS2_TOTAL_MAPS' THEN 'total'
+    WHEN 'FOOTBALL_BTTS' THEN 'btts' END;
+  IF v_kind = 'winner' AND p_selection IN ('home','away') THEN
+    -- Remis przegrywa typ tylko tam, gdzie remis był osobnym wynikiem w ofercie.
+    IF h = a AND NOT (p_market = 'FOOTBALL_1X2' OR v_reg OR v_q1) THEN RETURN; END IF;
+    RETURN QUERY SELECT CASE WHEN h <> a AND (h > a) = (p_selection = 'home') THEN 'won' ELSE 'lost' END, NULL::text;
+  ELSIF v_kind = 'btts' AND p_selection IN ('yes','no') THEN
+    RETURN QUERY SELECT CASE WHEN (h > 0 AND a > 0) = (p_selection = 'yes') THEN 'won' ELSE 'lost' END, NULL::text;
+  ELSIF p_line IS NOT NULL AND ((v_kind = 'handicap' AND p_selection IN ('home','away')) OR (v_kind = 'total' AND p_selection IN ('over','under'))) THEN
+    d := CASE p_selection WHEN 'home' THEN h - a + p_line WHEN 'away' THEN a - h + p_line WHEN 'over' THEN h + a - p_line ELSE p_line - h - a END;
+    RETURN QUERY SELECT CASE WHEN d > 0 THEN 'won' WHEN d < 0 THEN 'lost' ELSE 'void' END, CASE WHEN d = 0 THEN 'other' END;
+  END IF;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app_private.odds_vote_match(p_section text, p_start timestamptz, s jsonb)
+ RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE v_sport text := s->>'sport'; v_ev text := s->>'event_id'; v_key text; v_league text; v_lg text; v_hk text; v_ak text; v_refs jsonb := '[]'; v_provider text; v_ref text; v_id uuid;
+BEGIN
+  IF v_sport IS NULL OR v_sport NOT IN ('football','nba','nhl','cs2') OR v_ev IS NULL THEN RETURN NULL; END IF;
+  IF v_sport = 'cs2' THEN
+    IF v_ev !~ '^cs2:\d{1,18}$' THEN RETURN NULL; END IF;
+    SELECT m.id::text, left(concat_ws(' · ', nullif(m.league,''), nullif(m.tournament,'')), 160), m.home_id::text, m.away_id::text INTO v_key, v_league, v_hk, v_ak FROM public.cs2_matches m WHERE m.id = split_part(v_ev, ':', 2)::bigint;
+    v_refs := jsonb_build_array(jsonb_build_object('provider', 'pandascore', 'id', v_key));
+  ELSIF p_section = 'late' THEN
+    -- „football:E1|Burnley|Lincoln|2026-12-29”, „nba:DEN|IND|2026-12-28”
+    v_key := substr(v_ev, length(v_sport) + 2);
+    IF v_sport = 'football' THEN v_lg := split_part(v_key, '|', 1); v_hk := split_part(v_key, '|', 2); v_ak := split_part(v_key, '|', 3);
+    ELSE v_hk := split_part(v_key, '|', 1); v_ak := split_part(v_key, '|', 2); END IF;
+  ELSIF v_sport = 'football' THEN
+    SELECT m.league, p.home_team, p.away_team, m.provider, m.provider_match_id INTO v_lg, v_hk, v_ak, v_provider, v_ref
+    FROM public.football_matches m JOIN public.football_predictions p USING (provider, provider_match_id)
+    WHERE m.provider_match_id = v_ev AND m.home = s->>'home' AND m.away = s->>'away' ORDER BY (m.provider = 'superbet') DESC, p.predicted_at DESC LIMIT 1;
+    v_key := concat_ws('|', v_lg, v_hk, v_ak, to_char(p_start AT TIME ZONE 'UTC', 'YYYY-MM-DD'));
+  ELSE
+    v_provider := split_part(v_ev, ':', 2); v_ref := substr(v_ev, length(v_sport) + length(v_provider) + 3);  -- numer meczu może mieć w sobie dwukropek
+    IF v_sport = 'nba' THEN SELECT m.home, m.away INTO v_hk, v_ak FROM public.nba_matches m WHERE m.provider = v_provider AND m.provider_match_id = v_ref;
+    ELSE SELECT m.home, m.away INTO v_hk, v_ak FROM public.nhl_matches m WHERE m.provider = v_provider AND m.provider_match_id = v_ref; END IF;
+    v_key := concat_ws('|', v_hk, v_ak, to_char((p_start - interval '10 hours') AT TIME ZONE 'UTC', 'YYYY-MM-DD'));
+  END IF;
+  IF coalesce(v_hk, '') = '' OR coalesce(v_ak, '') = '' OR v_hk = v_ak OR v_key IS NULL THEN RETURN NULL; END IF;
+  IF v_ref IS NOT NULL THEN v_refs := jsonb_build_array(jsonb_build_object('provider', v_provider, 'id', v_ref)); END IF;
+  v_league := coalesce(v_league, CASE v_lg WHEN 'E0' THEN 'Premier League' WHEN 'E1' THEN 'Championship' WHEN 'SC0' THEN 'Scottish Premiership' WHEN 'D1' THEN 'Bundesliga' WHEN 'I1' THEN 'Serie A' WHEN 'SP1' THEN 'La Liga'
+    WHEN 'F1' THEN 'Ligue 1' WHEN 'N1' THEN 'Eredivisie' WHEN 'B1' THEN 'Jupiler Pro League' WHEN 'P1' THEN 'Liga Portugal' WHEN 'T1' THEN 'Süper Lig' WHEN 'G1' THEN 'Super League (Grecja)' ELSE v_lg END, upper(v_sport));
+  INSERT INTO public.sport_matches (sport, match_key, league, home, away, home_key, away_key, start_at, refs)
+  VALUES (v_sport, v_key, v_league, s->>'home', s->>'away', v_hk, v_ak, p_start, v_refs) ON CONFLICT (sport, match_key) DO NOTHING;
+  SELECT m.id INTO v_id FROM public.sport_matches m WHERE m.sport = v_sport AND m.match_key = v_key;
+  RETURN v_id;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app_private.odds_vote_result(p_item text, p_section text, s jsonb, p_match uuid)
+ RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE v_sport text := s->>'sport'; v_market text := s->>'market'; v_pick text := s->>'selection'; v_line numeric := (s->>'line')::numeric; v_res jsonb; v_a text; v_b text; v_out text;
+BEGIN
+  IF p_section = 'late' THEN
+    v_pick := regexp_replace(substr(p_item, length(concat_ws(':', 'late|' || v_sport, s->>'event_id', v_market)) + 2), ':[^:]*$', '');
+  END IF;
+  v_market := CASE WHEN v_market = 'winner' THEN CASE v_sport WHEN 'football' THEN 'FOOTBALL_1X2' WHEN 'tennis' THEN 'TENNIS_MATCH_WINNER' ELSE upper(v_sport) || '_WINNER' END
+    WHEN v_market = 'FOOTBALL_WINNER' THEN 'FOOTBALL_1X2' WHEN v_market IN ('goals','FOOTBALL_GOALS') THEN 'FOOTBALL_TOTAL_GOALS' WHEN v_market = 'btts' THEN 'FOOTBALL_BTTS'
+    WHEN v_market = 'NBA_TOTAL' THEN 'NBA_TOTAL_POINTS' WHEN v_market = 'NHL_TOTAL' THEN 'NHL_TOTAL_GOALS' WHEN v_market = 'NHL_TOTAL60' THEN 'NHL_TOTAL_GOALS_60' WHEN v_market = 'NHL_REGULATION' THEN 'NHL_WINNER_60' ELSE v_market END;
+  IF v_sport = 'tennis' THEN
+    IF coalesce(s->>'event_id', '') !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN RETURN NULL; END IF;
+    SELECT e.metadata->'result', pa.display_name, pb.display_name INTO v_res, v_a, v_b FROM public.tennis_events e JOIN public.tennis_players pa ON pa.id = e.player_a_id JOIN public.tennis_players pb ON pb.id = e.player_b_id WHERE e.id = (s->>'event_id')::uuid;
+    IF jsonb_typeof(v_res) IS DISTINCT FROM 'object' THEN RETURN NULL; END IF;
+    SELECT x.result INTO v_out FROM app_private.tip_outcome(v_market, v_pick, v_line, v_res, v_a, v_b) x;
+  ELSE
+    SELECT m.result INTO v_res FROM public.sport_matches m WHERE m.id = p_match;
+    IF v_res IS NULL THEN RETURN NULL; END IF;
+    v_pick := regexp_replace(v_pick, '^(hcp_|btts_)|(25|60)$', '', 'g');
+    IF v_market = 'FOOTBALL_TOTAL_GOALS' THEN v_line := coalesce(v_line, 2.5); END IF;
+    SELECT x.result INTO v_out FROM app_private.sport_tip_outcome(v_market, v_pick, v_line, v_res) x;
+  END IF;
+  RETURN v_out;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'odds_vote_result_failed item=% %', p_item, SQLERRM; RETURN NULL;
+END $function$;

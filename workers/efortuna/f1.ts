@@ -1,10 +1,25 @@
-// Formuła 1: podgląd oferty (tylko odczyt).
-import { clip, type F1Probe } from "../shared/f1-routes";
+// eFortuna: Formuła 1 to sport 2a. Wydarzenia bez dwóch stron.
+import { clip, type F1Adapter } from "../shared/f1-routes";
+import type { RawF1Event } from "../shared/f1";
+import { oneByOne } from "../shared/football-routes";
+import { rawMarkets } from "./football";
 type Row = Record<string, any>;
 const PATH = "/offer/structure/api/v1_0/";
-export const efortunaF1 = (get: (path: string, stage: string) => Promise<any>, markets: (fixtureId: string) => Promise<Row[]>): F1Probe => async (q) => {
-  const sport = /^[0-9a-z]{2}$/.test(q.get("sport") ?? "") ? q.get("sport")! : "2a", all: Row[] = (await get(PATH + `sport/ufo:sprt:${sport}/tournaments?categories=true&timeFilter=all`, "f1_catalogue")).tournaments ?? [], events: Row[] = [], ids: string[] = [];
-  for (const t of all.slice(0, 12)) for (const f of (await get(`${PATH}tournament/${t.id}/matches?timeFilter=all`, "f1_matches")).fixtures ?? []) { ids.push(String(f.id)); if (events.length < 25) events.push({ tournament: t.name, event: clip(f, 700) }); }
-  const out: Row[] = []; for (const id of ids.slice(Number(q.get("n")) || 0).slice(0, 2)) out.push({ id, list: (await markets(id)).slice(0, 40).map((m) => clip(m, 900)) });
-  return { tournaments: all.map((t) => t.name), events, markets: out };
-};
+export function efortunaF1(get: (path: string, stage: string) => Promise<any>, markets: (fixtureId: string) => Promise<Row[]>): F1Adapter {
+  const tours = async (sport = "2a"): Promise<Row[]> => (await get(PATH + `sport/ufo:sprt:${sport}/tournaments?categories=true&timeFilter=all`, "f1_catalogue")).tournaments ?? [];
+  return {
+    provider: "efortuna", role: "predyktor_efortuna_ingest",
+    async discover() {
+      const all = await tours(), events: RawF1Event[] = [];
+      for (const t of all.slice(0, 20)) { const p = await get(`${PATH}tournament/${t.id}/matches?timeFilter=all`, "f1_matches");
+        for (const f of [...(p.fixtures ?? []), ...(p.outrights ?? [])] as Row[]) if (/PREMATCH|OUTRIGHT|ANTEPOST/.test(String(f.kind ?? "PREMATCH")) && String(f.status ?? "ACTIVE") === "ACTIVE") events.push({ id: String(f.id), text: t.name + " / " + (f.name ?? ""), name: [t.name, f.name].filter(Boolean).join(" "), start: f.startDatetime }); }
+      return { events, seen: all.map((t) => String(t.name)) };
+    },
+    markets: (list) => oneByOne(list, async (e) => rawMarkets(await markets(e.id))),
+    async probe(q) {
+      const all = await tours(/^[0-9a-z]{2}$/.test(q.get("sport") ?? "") ? q.get("sport")! : "2a"), out: Row = { tournaments: all.map((t) => clip(t, 500)) };
+      for (const t of all.slice(0, 2)) for (const path of [`tournament/${t.id}/matches?timeFilter=all`, `tournament/${t.id}/outrights?timeFilter=all`, `tournament/${t.id}/outrights`, `tournament/${t.id}`, `tournament/${t.id}/antepost`]) { try { out[path] = clip(await get(PATH + path, "f1_probe"), 1500); } catch (e) { out[path] = clip(e instanceof Error ? e.message : String(e), 200); } }
+      return out;
+    },
+  };
+}

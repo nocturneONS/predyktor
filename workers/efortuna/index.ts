@@ -384,7 +384,7 @@ export default {
     if (nba) return nba;
     const cs2 = await cs2Routes(request, url, env, efortunaCs2((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
     if (cs2) return cs2;
-    const f1 = await f1Routes(request, url, "efortuna", efortunaF1((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
+    const f1 = await f1Routes(request, url, env, efortunaF1((path, stage) => providerJson(env, path, stage), (id) => fetchMarkets(env, id)));
     if (f1) return f1;
     try {
       if (url.pathname === "/health") {

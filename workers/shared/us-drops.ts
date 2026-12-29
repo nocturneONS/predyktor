@@ -1,4 +1,4 @@
-// Dropping odds: NBA i NHL. Zasada wspólna: co najmniej 3 bukmacherów obniżyło kurs o min. 5% od pierwszego zapisanego u nich kursu.
+// Dropping odds: NBA, NHL, NFL i Formuła 1. Zasada wspólna: co najmniej 3 bukmacherów obniżyło kurs o min. 5% od pierwszego zapisanego u nich kursu.
 // Handicap i suma tylko wtedy, gdy linia się nie zmieniła i jest ta sama u wszystkich liczonych bukmacherów: kurs na −3,5 i na −5,5 to różne zakłady.
 // Remis po 60 minutach pominięty, jak w piłce. Nie wpływa na Value Bets ani na wybór typów.
 import { HOME_COUNTRY, type Country } from "./bookmakers";
@@ -16,7 +16,7 @@ export const TEAM_NAMES: Record<League, Record<string, string>> = {
 const MARKET: Record<string, [id: string, name: string]> = { home: ["WINNER", "Zwycięzca meczu"], away: ["WINNER", "Zwycięzca meczu"], home60: ["REGULATION", "Wynik po 60 minutach"], away60: ["REGULATION", "Wynik po 60 minutach"],
   hcp_home: ["HANDICAP", "Handicap"], hcp_away: ["HANDICAP", "Handicap"], over: ["TOTAL", "Suma"], under: ["TOTAL", "Suma"], over60: ["TOTAL60", "Suma po 60 minutach"], under60: ["TOTAL60", "Suma po 60 minutach"] };
 export type UsDropRow = { league: League; id: string; provider: string; start_at: string; home: string; away: string; pick: string; line: number | null; open_line: number | null; price: number; open_price: number; changed_at: string };
-export type UsDropEvent = DroppingOddsEvent & { sport: League };
+export type UsDropEvent = DroppingOddsEvent & { sport: League | "f1" };
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
 interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> }
 
@@ -44,12 +44,15 @@ export function buildUsDrops(rows: UsDropRow[], now: number): UsDropEvent[] {
   }).sort((x, y) => y.drops[0]!.best_drop.drop_pct - x.drops[0]!.best_drop.drop_pct);
 }
 
-export async function refreshUsDrops(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY): Promise<{ matches: number; drops: number }> {
+/** f1: spadki Formuły 1 policzone z tych samych ofert co typy (f1-offers.ts). */
+export async function refreshUsDrops(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY, f1: UsDropEvent[] = []): Promise<{ matches: number; drops: number }> {
   const rows = await sql`SELECT 'nba' AS league, m.provider_match_id AS id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
       FROM public.nba_matches m JOIN public.nba_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)
     UNION ALL SELECT 'nhl', m.provider_match_id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
-      FROM public.nhl_matches m JOIN public.nhl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)`;
-  const events = buildUsDrops(rows as unknown as UsDropRow[], now.getTime());
+      FROM public.nhl_matches m JOIN public.nhl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)
+    UNION ALL SELECT 'nfl', m.provider_match_id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
+      FROM public.nfl_matches m JOIN public.nfl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)`;
+  const events = [...buildUsDrops(rows as unknown as UsDropRow[], now.getTime()), ...f1].sort((x, y) => y.drops[0]!.best_drop.drop_pct - x.drops[0]!.best_drop.drop_pct);
   await bucket.put(US_DROPS_KEY, JSON.stringify({ generated_at: now.toISOString(), events }), { httpMetadata: { contentType: "application/json" } });
   return { matches: events.length, drops: events.reduce((s, e) => s + e.drops.length, 0) };
 }
