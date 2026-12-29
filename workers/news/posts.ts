@@ -4,18 +4,18 @@
 import { cleanCredit, type Credit } from "../shared/commons";
 
 export type PostStatus = "draft" | "scheduled" | "published" | "archived";
-/** Kategorie newsów (decyzja właściciela 25.12.2026, 22:50). */
-export const CATEGORIES = ["tennis", "football", "basketball", "hockey", "esport"] as const;
+/** Dyscypliny newsów (25.12.2026, 22:50; Formuła 1 i NFL od 29.12.2026, 23:40). */
+export const CATEGORIES = ["tennis", "football", "basketball", "hockey", "f1", "nfl", "esport"] as const;
 /** Dyscyplina sugestii z kanałów → kategoria newsa. */
-export const SPORT_CATEGORY: Record<string, string> = { tennis: "tennis", football: "football", nba: "basketball", nhl: "hockey", cs2: "esport" };
-/** Kategorie widoczne na stronie (właściciel, 26.12.2026, 22:14): ogólne, transfery, wywiady, kontuzje. Dyscyplina (CATEGORIES) służy tylko do dopasowania typów. */
-export const TOPICS = ["general", "transfer", "interview", "injury"] as const;
+export const SPORT_CATEGORY: Record<string, string> = { tennis: "tennis", football: "football", nba: "basketball", euroleague: "basketball", nhl: "hockey", f1: "f1", nfl: "nfl", cs2: "esport" };
+/** Kategorie widoczne na stronie (właściciel, 29.12.2026, 23:40): Zawodnicy (injury), Transfery, Trenerzy, Ruchy kursów (odds), Wydarzenia (general). Wywiady usunięte. Dyscyplina (CATEGORIES) służy tylko do dopasowania typów. */
+export const TOPICS = ["general", "transfer", "coach", "odds", "injury"] as const;
 export type Topic = (typeof TOPICS)[number];
 /** Kafelki wiadomości na Dashboardzie (właściciel, 29.12.2026, 9:27): działy i dyscypliny. „noall” znaczy, że użytkownik usunął „Wszystkie wiadomości”; bez niego kafelek jest, także na dawnych kontach. */
 export const NEWS_TILES: readonly string[] = [...TOPICS, ...CATEGORIES, "noall"];
 export const isTopic = (v: unknown): v is Topic => TOPICS.includes(v as Topic);
-/** Rodzaj propozycji z kanałów → dział. Wycofanie i walkower to dla typera to samo co kontuzja: ktoś nie zagra. */
-export const topicOf = (type: unknown): Topic => (type === "injury" || type === "withdrawal" || type === "walkover" ? "injury" : type === "transfer" ? "transfer" : "general");
+/** Rodzaj propozycji z kanałów → dział. Kontuzja, wycofanie, walkower i zawieszenie to dla typera to samo: ktoś nie zagra. */
+export const topicOf = (type: unknown): Topic => (type === "injury" || type === "withdrawal" || type === "walkover" || type === "suspension" ? "injury" : type === "transfer" ? "transfer" : type === "coach" ? "coach" : "general");
 export interface PostInput {
   topic?: unknown;
   title?: unknown; slug?: unknown; lead?: unknown; body_md?: unknown; seo_title?: unknown; meta_description?: unknown;

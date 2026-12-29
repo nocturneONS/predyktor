@@ -37,5 +37,6 @@ describe("typ do newsa", () => {
     const a = tip("a", "nhl", "New York Rangers", "Boston Bruins"); expect(ids(post("Rangers zmieniają trenera", "football"), [a])).toEqual([]); expect(ids(post("Rangers zmieniają trenera", "hockey"), [a])).toEqual(["a:team"]);
     const t = tip("t", "tennis", "Iga Świątek", "Coco Gauff", { event_id: "e1" }); expect(ids(post("Zmiana godziny meczu", "tennis", { event_id: "e1" }), [t])).toEqual(["t:event"]);
     expect(ids(post("Manchester United w formie", "football"), [1, 2, 3, 4].map((n) => ({ ...man, id: "m" + n })))).toHaveLength(3); expect(ids(post("Zmiany w kalendarzu", "football"), [man, city])).toEqual([]);
+    expect(ids(post("Rozgrywający Chiefs nie zagra", "nfl"), [tip("n", "nfl", "Kansas City Chiefs", "Buffalo Bills")])).toEqual(["n:team"]); expect(ids(post("Kontuzja w Zalgirisie", "basketball"), [tip("z", "euroleague", "Zalgiris Kaunas", "Real Madryt")]).length).toBeLessThanOrEqual(1);
   });
 });
