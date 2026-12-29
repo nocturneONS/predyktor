@@ -23,7 +23,7 @@ from pathlib import Path
 
 from standings.colors import COLORS
 from football.names import index, match
-from standings import f1, form, nfl
+from standings import euroleague, f1, form, nfl
 from standings.clubs import ARTICLES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -545,14 +545,14 @@ def cs2(today: date) -> dict:
 def main(out: str) -> None:
     today, folder = datetime.now(timezone.utc).date(), Path(out); folder.mkdir(parents=True, exist_ok=True)
     coming = fixtures()
-    jobs = [("atp", lambda: tennis("ATP", today)), ("wta", lambda: tennis("WTA", today)), *((k, lambda k=k: football(k, today, coming)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("nhl", lambda: nhl(today)), ("nfl", lambda: nfl.nfl(nfl.download())), ("f1", lambda: f1.download(today.year)), ("cs2", lambda: cs2(today))]
+    jobs = [("atp", lambda: tennis("ATP", today)), ("wta", lambda: tennis("WTA", today)), *((k, lambda k=k: football(k, today, coming)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("euroleague", lambda: euroleague.euroleague(today)), ("nhl", lambda: nhl(today)), ("nfl", lambda: nfl.nfl(nfl.download())), ("f1", lambda: f1.download(today.year)), ("cs2", lambda: cs2(today))]
     failed = []
     for key, job in jobs:
         try:
             d = paint(job()); d["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             (folder / f"{key}.json").write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             print(f"{key}: ok, {sum(len(t['rows']) for t in d['tables'])} pozycji, stan na {d['as_of']}")
-            limit = {"tennis": 21, "cs2": 45, "nba": 3, "nhl": 3}.get(d["sport"])
+            limit = {"tennis": 21, "cs2": 45, "nba": 3, "euroleague": 16, "nhl": 3}.get(d["sport"])
             if limit and today - date.fromisoformat(d["as_of"]) > timedelta(days=limit): print(f"::warning::{key}: dane z {d['as_of']}, starsze niż {limit} dni")
         except Exception as e:
             failed.append(key); print(f"::warning::{key}: bez zmian ({type(e).__name__}: {str(e)[:200]})")

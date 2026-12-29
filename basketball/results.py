@@ -1,6 +1,7 @@
-"""Wyniki NBA i NHL z API-Sports (ten sam klucz co piłka, osobne adresy i osobny limit 100 zapytań na dobę dla każdej dyscypliny).
+"""Wyniki NBA, Euroligi i NHL z API-Sports (ten sam klucz co piłka, osobne adresy i osobny limit 100 zapytań na dobę dla każdej dyscypliny).
 
 Dwa zapytania na ligę: wczoraj i dziś według UTC, bo mecze w USA kończą się po północy. Zapisujemy tylko zakończone mecze.
+Euroliga (29.12.2026, 22:16) jest w tej samej odpowiedzi co NBA, więc nie kosztuje dodatkowych zapytań.
 Wynik końcowy liczy się z dogrywką i karnymi; w NHL osobno wynik po 60 minutach, bo część zakładów kończy się wtedy.
 """
 from __future__ import annotations
@@ -13,9 +14,11 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 from football.results import Api, ApiError
+from standings import euroleague
 
 URLS = {"nba": "https://v1.basketball.api-sports.io", "nhl": "https://v1.hockey.api-sports.io"}
-DONE = {"nba": {"FT", "AOT"}, "nhl": {"FT", "AOT", "AP"}}
+ALSO = {"nba": ("euroleague",)}  # ligi z tej samej odpowiedzi
+DONE = {"nba": {"FT", "AOT"}, "euroleague": {"FT", "AOT"}, "nhl": {"FT", "AOT", "AP"}}
 # Te same skróty co w kursach (workers/shared/nba.ts).
 TEAMS = {"nba": {
     "ATL": "hawks", "BOS": "celtics", "BKN": "nets", "CHA": "hornets", "CHI": "bulls", "CLE": "cavaliers", "DAL": "mavericks", "DEN": "nuggets", "DET": "pistons", "GSW": "warriors",
@@ -28,6 +31,7 @@ TEAMS = {"nba": {
 
 
 def code(name: str, league: str) -> str | None:
+    if league == "euroleague": return euroleague.code(name)
     n = re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode().lower()).strip()
     hits = [c for c, r in TEAMS[league].items() if re.search(rf"(^| )({r})$", n)]
     return hits[0] if len(hits) == 1 else None
@@ -47,7 +51,7 @@ def parse(g: dict, league: str, unknown: set[str] | None = None) -> dict | None:
             unknown |= {g["teams"][s]["name"] for s, c in (("home", h), ("away", a)) if not c}
         return None
     sc, h60, a60, q1h, q1a = g["scores"], None, None, None, None
-    hs, as_ = (sc[s]["total"] if league == "nba" else sc[s] for s in ("home", "away"))
+    hs, as_ = (sc[s]["total"] if league != "nhl" else sc[s] for s in ("home", "away"))
     if hs is None or as_ is None:
         return None
     if league == "nba":  # pierwsza kwarta: rozliczanie typów na 1. kwartę
@@ -70,7 +74,8 @@ def parse(g: dict, league: str, unknown: set[str] | None = None) -> dict | None:
     return {"league": league, "id": str(g["id"]), "start": g["date"], "home": h, "away": a, "hs": hs, "as": as_, "h60": h60, "a60": a60, "q1h": q1h, "q1a": q1a, "finish": g["status"]["short"]}
 
 
-def collect(api: Api, league: str, now: datetime) -> tuple[list[dict], set[str]]:
+def collect(api: Api, league: str, now: datetime, also: dict | None = None) -> tuple[list[dict], set[str]]:
+    """also: liga z tej samej odpowiedzi -> (mecze, nieznane drużyny); uzupełniane w miejscu."""
     rows, unknown = {}, set()
     for back in (1, 0):
         day = (now - timedelta(days=back)).date().isoformat()
@@ -80,6 +85,7 @@ def collect(api: Api, league: str, now: datetime) -> tuple[list[dict], set[str]]
             print(f"::warning::{league.upper()} {day}: {e}")
             continue
         rows |= {r["id"]: r for r in (parse(g, league, unknown) for g in games) if r}
+        for other, (found, odd) in (also or {}).items(): found |= {r["id"]: r for r in (parse(g, other, odd) for g in games) if r}
     return list(rows.values()), unknown
 
 
@@ -105,19 +111,20 @@ def main():
     import psycopg
     now = datetime.now(timezone.utc)
     for league, url in URLS.items():
-        api = Api(key, url=url)
-        rows, unknown = collect(api, league, now)
-        with psycopg.connect(os.environ["NEON_DATABASE_URL"]) as c, c.cursor() as cur:
-            if rows:
-                cur.executemany(SAVE, rows)
-            cur.execute(MOVE.format(league))
-            settled = cur.execute(SETTLE.format(league)).rowcount
-            missing = cur.execute(MISSING.format(league)).fetchall()
-        print(f"{league.upper()}: zapisane {len(rows)}, mecze z typami rozliczone {settled}, zapytania {api.used}, zostało {api.left}")
-        if unknown:
-            print(f"::warning::{league.upper()}: nieznane drużyny {sorted(unknown)}")
-        if missing:
-            print(f"::warning::{league.upper()}: bez wyniku {[f'{a}@{h}' for h, a in missing]}")
+        api, also = Api(key, url=url), {x: ({}, set()) for x in ALSO.get(league, ())}
+        rows, unknown = collect(api, league, now, also)
+        for name, found, odd in ((league, rows, unknown), *((x, list(r.values()), u) for x, (r, u) in also.items())):
+            with psycopg.connect(os.environ["NEON_DATABASE_URL"]) as c, c.cursor() as cur:
+                if found:
+                    cur.executemany(SAVE, found)
+                cur.execute(MOVE.format(name))
+                settled = cur.execute(SETTLE.format(name)).rowcount
+                missing = cur.execute(MISSING.format(name)).fetchall()
+            print(f"{name.upper()}: zapisane {len(found)}, mecze z typami rozliczone {settled}, zapytania {api.used}, zostało {api.left}")
+            if odd:
+                print(f"::warning::{name.upper()}: nieznane drużyny {sorted(odd)}")
+            if missing:
+                print(f"::warning::{name.upper()}: bez wyniku {[f'{a}@{h}' for h, a in missing]}")
 
 
 if __name__ == "__main__":
