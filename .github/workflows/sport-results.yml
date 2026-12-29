@@ -1,6 +1,6 @@
 name: Sport results (on demand)
 
-# Wyniki piłki, NBA, NHL i CS2 na żądanie; te same kroki robi dwa razy na dobę główny pipeline.
+# Wyniki piłki, NBA, NHL, NFL, Formuły 1 i CS2 na żądanie; te same kroki robi dwa razy na dobę główny pipeline.
 on:
   workflow_dispatch:
 permissions: { contents: read }
@@ -17,12 +17,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: python -m pip install -q --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "pandas>=2.2,<4" "numpy>=2,<3"
+      - run: python -m pip install -q --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "pandas>=2.2,<4" "numpy>=2,<3" "pyyaml>=6,<7"
       - name: CS2
         run: python -m cs2.results
       - name: NBA, NHL
         if: always()
         run: python -m basketball.results
+      - name: NFL
+        if: always()
+        run: python -m nfl.results
+      - name: Formula 1
+        if: always()
+        run: python -m f1.results
       - name: Football
         if: always()
         run: python -m football.results
