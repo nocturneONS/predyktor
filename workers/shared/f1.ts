@@ -19,7 +19,7 @@ export function driverId(label: unknown): string | null {
   const words = norm(String(label ?? "").replace(/\([^)]*\)/g, " ")).split(" ").filter((w) => w && w !== "jr");
   const hits = DRIVERS.filter((id) => {
     const [first, last] = id.split("-") as [string, string]; if (!words.includes(last)) return false;
-    const rest = words.filter((w) => w !== last); return rest.length <= 3 && (!rest.length || rest.some((w) => w === first || (w.length === 1 && w === first[0])));
+    const rest = words.filter((w) => w !== last); return rest.length <= 3 && (!rest.length || rest.some((w) => w === first || (w.length === 1 && w === first[0]) || (w.length > 3 && first.startsWith(w))));
   });
   return hits.length === 1 ? hits[0]! : null;
 }
@@ -34,7 +34,8 @@ const when = (v: unknown): number => { const s = String(v ?? "").trim(); return 
 export function f1Event(raw: RawF1Event, now: number): F1Event | null {
   const start = when(raw.start), n = norm(raw.text); if (!raw.id || !(start > now && start <= now + F1_HORIZON)) return null;
   if (/sprint|trening|practice|w series|esport|wirtualn|formula [23e]\b|\bf[23]\b|specjaln|boost/.test(n)) return null;
-  const race = /grand prix|\bgp\b/.test(n), season = /sezonow|championship|konstruktor|mistrz|\bms\b/.test(n);
+  // „Grand Prix 2027” bez nazwy kraju (Betclic) to cały sezon, nie wyścig.
+  const place = n.replace(/grand prix|\bgp\b|\bf1\b|formula 1|mistrzostwa swiata|\bms\b|\b20\d\d\b|zwyciezca|zaklady/g, " ").trim(), race = /grand prix|\bgp\b/.test(n) && place.length > 2, season = /sezonow|championship|konstruktor|mistrz|\bms\b|grand prix 20\d\d/.test(n);
   return race || season ? { id: String(raw.id), kind: race ? "race" : "season", name: String(raw.name || raw.text).trim().slice(0, 160), start: new Date(start).toISOString() } : null;
 }
 
