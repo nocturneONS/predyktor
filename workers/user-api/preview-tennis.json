@@ -2,46 +2,46 @@
  "a": {
   "stats": {
    "service_games_won_pct_lifetime": 71.6,
-   "service_games_won_pct_last5": 85.4,
-   "return_games_won_pct_lifetime": 34.7,
-   "return_games_won_pct_last5": 42.9,
-   "bp_converted_pct_lifetime": 45.7,
-   "bp_converted_lifetime": 1343,
-   "bp_chances_lifetime": 2937,
-   "bp_saved_pct_lifetime": 58.0,
-   "bp_saved_lifetime": 1517,
-   "bp_faced_lifetime": 2617,
-   "bp_converted_pct_last5": 38.9,
-   "bp_converted_last5": 21,
-   "bp_chances_last5": 54,
-   "bp_saved_pct_last5": 78.1,
-   "bp_saved_last5": 25,
-   "bp_faced_last5": 32,
-   "games_sample_matches_lifetime": 355,
+   "service_games_won_pct_last5": 81.5,
+   "return_games_won_pct_lifetime": 34.6,
+   "return_games_won_pct_last5": 40.7,
+   "bp_converted_pct_lifetime": 45.6,
+   "bp_converted_lifetime": 1346,
+   "bp_chances_lifetime": 2951,
+   "bp_saved_pct_lifetime": 57.9,
+   "bp_saved_lifetime": 1518,
+   "bp_faced_lifetime": 2621,
+   "bp_converted_pct_last5": 34.4,
+   "bp_converted_last5": 22,
+   "bp_chances_last5": 64,
+   "bp_saved_pct_last5": 66.7,
+   "bp_saved_last5": 20,
+   "bp_faced_last5": 30,
+   "games_sample_matches_lifetime": 356,
    "games_sample_matches_last5": 5,
-   "minutes_last5": 398.0,
+   "minutes_last5": 459.0,
    "minutes_sample_last5": 5,
    "by_surface": {
     "Hard": {
-     "service_games_won_pct_lifetime": 71.3,
-     "service_games_won_pct_last5": 85.4,
-     "return_games_won_pct_lifetime": 34.2,
-     "return_games_won_pct_last5": 42.9,
-     "bp_converted_pct_lifetime": 45.9,
-     "bp_converted_lifetime": 868,
-     "bp_chances_lifetime": 1890,
+     "service_games_won_pct_lifetime": 71.4,
+     "service_games_won_pct_last5": 81.5,
+     "return_games_won_pct_lifetime": 34.1,
+     "return_games_won_pct_last5": 40.7,
+     "bp_converted_pct_lifetime": 45.7,
+     "bp_converted_lifetime": 871,
+     "bp_chances_lifetime": 1904,
      "bp_saved_pct_lifetime": 58.8,
-     "bp_saved_lifetime": 1035,
-     "bp_faced_lifetime": 1759,
-     "bp_converted_pct_last5": 38.9,
-     "bp_converted_last5": 21,
-     "bp_chances_last5": 54,
-     "bp_saved_pct_last5": 78.1,
-     "bp_saved_last5": 25,
-     "bp_faced_last5": 32,
-     "games_sample_matches_lifetime": 226,
+     "bp_saved_lifetime": 1036,
+     "bp_faced_lifetime": 1763,
+     "bp_converted_pct_last5": 34.4,
+     "bp_converted_last5": 22,
+     "bp_chances_last5": 64,
+     "bp_saved_pct_last5": 66.7,
+     "bp_saved_last5": 20,
+     "bp_faced_last5": 30,
+     "games_sample_matches_lifetime": 227,
      "games_sample_matches_last5": 5,
-     "minutes_last5": 398.0,
+     "minutes_last5": 459.0,
      "minutes_sample_last5": 5
     },
     "Clay": {
@@ -89,11 +89,11 @@
      "minutes_sample_last5": 2
     }
    },
-   "minutes_7d": 316,
-   "court_minutes_7d": 316.0,
-   "court_minutes_30d": 316.0,
-   "matches_7d": 4,
-   "matches_30d": 4,
+   "minutes_7d": null,
+   "court_minutes_7d": null,
+   "court_minutes_30d": 459.0,
+   "matches_7d": 0,
+   "matches_30d": 5,
    "serve_sample_matches_30d": 0,
    "first_serve_in_pct_30d": null,
    "first_serve_points_won_pct_30d": null,
@@ -101,12 +101,21 @@
   },
   "form": [
    {
+    "date": "2026-12-20",
+    "exact": true,
+    "opponent": "Joanna Garland",
+    "result": "W",
+    "score": "7-6(5) 4-6 6-3",
+    "tournament": "Open BLS de Limoges",
+    "surface": "Hard"
+   },
+   {
     "date": "2026-12-19",
     "exact": true,
     "opponent": "Shuai Zhang",
     "result": "W",
     "score": "7-5 6-3",
-    "tournament": "Open BLS de Limoges - Limoges, FRA",
+    "tournament": "Open BLS de Limoges",
     "surface": "Hard"
    },
    {
@@ -115,7 +124,7 @@
     "opponent": "Alice Tubello",
     "result": "W",
     "score": "6-4 6-2",
-    "tournament": "Open BLS de Limoges - Limoges, FRA",
+    "tournament": "Open BLS de Limoges",
     "surface": "Hard"
    },
    {
@@ -124,7 +133,7 @@
     "opponent": "Mia Ristic",
     "result": "W",
     "score": "7-5 6-2",
-    "tournament": "Open BLS de Limoges - Limoges, FRA",
+    "tournament": "Open BLS de Limoges",
     "surface": "Hard"
    },
    {
@@ -133,7 +142,7 @@
     "opponent": "Weronika Falkowska",
     "result": "W",
     "score": "6-3 6-3",
-    "tournament": "Open BLS de Limoges - Limoges, FRA",
+    "tournament": "Open BLS de Limoges",
     "surface": "Hard"
    },
    {
@@ -180,61 +189,52 @@
     "score": "6-4 2-6 1-6",
     "tournament": "Ningbo",
     "surface": "Hard"
-   },
-   {
-    "date": "2026-10-12",
-    "exact": false,
-    "opponent": "Leylah Fernandez",
-    "result": "L",
-    "score": "4-6 6-3 3-6",
-    "tournament": "Wuhan",
-    "surface": "Hard"
    }
   ]
  },
  "b": {
   "stats": {
-   "service_games_won_pct_lifetime": 73.3,
-   "service_games_won_pct_last5": 91.8,
-   "return_games_won_pct_lifetime": 31.5,
-   "return_games_won_pct_last5": 38.3,
-   "bp_converted_pct_lifetime": 48.7,
-   "bp_converted_lifetime": 56,
-   "bp_chances_lifetime": 115,
-   "bp_saved_pct_lifetime": 59.5,
-   "bp_saved_lifetime": 69,
-   "bp_faced_lifetime": 116,
-   "bp_converted_pct_last5": 52.9,
-   "bp_converted_last5": 18,
-   "bp_chances_last5": 34,
-   "bp_saved_pct_last5": 66.7,
-   "bp_saved_last5": 8,
-   "bp_faced_last5": 12,
-   "games_sample_matches_lifetime": 16,
+   "service_games_won_pct_lifetime": 73.8,
+   "service_games_won_pct_last5": 90.7,
+   "return_games_won_pct_lifetime": 30.4,
+   "return_games_won_pct_last5": 31.5,
+   "bp_converted_pct_lifetime": 49.6,
+   "bp_converted_lifetime": 59,
+   "bp_chances_lifetime": 119,
+   "bp_saved_pct_lifetime": 61.5,
+   "bp_saved_lifetime": 80,
+   "bp_faced_lifetime": 130,
+   "bp_converted_pct_last5": 58.6,
+   "bp_converted_last5": 17,
+   "bp_chances_last5": 29,
+   "bp_saved_pct_last5": 76.2,
+   "bp_saved_last5": 16,
+   "bp_faced_last5": 21,
+   "games_sample_matches_lifetime": 17,
    "games_sample_matches_last5": 5,
-   "minutes_last5": 433.0,
+   "minutes_last5": 469.0,
    "minutes_sample_last5": 5,
    "by_surface": {
     "Hard": {
-     "service_games_won_pct_lifetime": 75.7,
-     "service_games_won_pct_last5": 91.8,
-     "return_games_won_pct_lifetime": 33.1,
-     "return_games_won_pct_last5": 38.3,
-     "bp_converted_pct_lifetime": 50.5,
-     "bp_converted_lifetime": 48,
-     "bp_chances_lifetime": 95,
-     "bp_saved_pct_lifetime": 56.2,
-     "bp_saved_lifetime": 45,
-     "bp_faced_lifetime": 80,
-     "bp_converted_pct_last5": 52.9,
-     "bp_converted_last5": 18,
-     "bp_chances_last5": 34,
-     "bp_saved_pct_last5": 66.7,
-     "bp_saved_last5": 8,
-     "bp_faced_last5": 12,
-     "games_sample_matches_lifetime": 13,
+     "service_games_won_pct_lifetime": 76.1,
+     "service_games_won_pct_last5": 90.7,
+     "return_games_won_pct_lifetime": 31.7,
+     "return_games_won_pct_last5": 31.5,
+     "bp_converted_pct_lifetime": 51.5,
+     "bp_converted_lifetime": 51,
+     "bp_chances_lifetime": 99,
+     "bp_saved_pct_lifetime": 59.6,
+     "bp_saved_lifetime": 56,
+     "bp_faced_lifetime": 94,
+     "bp_converted_pct_last5": 58.6,
+     "bp_converted_last5": 17,
+     "bp_chances_last5": 29,
+     "bp_saved_pct_last5": 76.2,
+     "bp_saved_last5": 16,
+     "bp_faced_last5": 21,
+     "games_sample_matches_lifetime": 14,
      "games_sample_matches_last5": 5,
-     "minutes_last5": 433.0,
+     "minutes_last5": 469.0,
      "minutes_sample_last5": 5
     },
     "Clay": {
@@ -282,11 +282,11 @@
      "minutes_sample_last5": 1
     }
    },
-   "minutes_7d": 326,
-   "court_minutes_7d": 326.0,
-   "court_minutes_30d": 326.0,
-   "matches_7d": 4,
-   "matches_30d": 4,
+   "minutes_7d": null,
+   "court_minutes_7d": null,
+   "court_minutes_30d": 469.0,
+   "matches_7d": 0,
+   "matches_30d": 5,
    "serve_sample_matches_30d": 0,
    "first_serve_in_pct_30d": null,
    "first_serve_points_won_pct_30d": null,
@@ -294,12 +294,21 @@
   },
   "form": [
    {
+    "date": "2026-12-20",
+    "exact": true,
+    "opponent": "Ekaterina Alexandrova",
+    "result": "L",
+    "score": "6-7(5) 6-4 3-6",
+    "tournament": "Open BLS de Limoges",
+    "surface": "Hard"
+   },
+   {
     "date": "2026-12-19",
     "exact": true,
     "opponent": "Greet Minnen",
     "result": "W",
     "score": "7-5 7-5",
-    "tournament": "Open BLS de Limoges - Limoges, FRA",
+    "tournament": "Open BLS de Limoges",
     "surface": "Hard"
    },
    {
@@ -308,7 +317,7 @@
     "opponent": "Jessika Ponchet",
     "result": "W",
     "score": "6-4 6-2",
-    "tournament": "Open BLS de Limoges - Limoges, FRA",
+    "tournament": "Open BLS de Limoges",
     "surface": "Hard"
    },
    {
@@ -317,7 +326,7 @@
     "opponent": "Ekaterine Gorgodze",
     "result": "W",
     "score": "6-3 7-5",
-    "tournament": "Open BLS de Limoges - Limoges, FRA",
+    "tournament": "Open BLS de Limoges",
     "surface": "Hard"
    },
    {
@@ -326,7 +335,7 @@
     "opponent": "Lucie Nguyen Tan",
     "result": "W",
     "score": "6-1 6-1",
-    "tournament": "Open BLS de Limoges - Limoges, FRA",
+    "tournament": "Open BLS de Limoges",
     "surface": "Hard"
    },
    {
@@ -373,15 +382,25 @@
     "score": "6-4 6-3",
     "tournament": "Chennai",
     "surface": "Hard"
-   },
+   }
+  ]
+ },
+ "h2h": {
+  "player_a_wins": 1,
+  "player_b_wins": 0,
+  "total_matches": 1,
+  "available": true,
+  "matches": [
    {
-    "date": "2025-10-27",
-    "exact": false,
-    "opponent": "Mei Yamaguchi",
+    "date": "2026-12-20",
+    "exact": true,
+    "opponent": "Joanna Garland",
     "result": "W",
-    "score": "5-7 7-5 7-5",
-    "tournament": "Chennai",
-    "surface": "Hard"
+    "score": "7-6(5) 4-6 6-3",
+    "tournament": "Open BLS de Limoges",
+    "surface": "Hard",
+    "winner": "Ekaterina Alexandrova",
+    "player_a_won": true
    }
   ]
  }
