@@ -30,6 +30,12 @@ class Nfl(unittest.TestCase):
         self.assertEqual(next(r for r in afc if r["team"] == "Buffalo Bills")["p"], 3)       # trwający mecz bez pola result się nie liczy
         kc = next(r for r in afc if r["team"] == "Kansas City Chiefs"); self.assertEqual((kc["form"][-1], kc["x"][-1]), ("o", "1"))
 
+    def test_download_waits_for_the_file(self):
+        from types import SimpleNamespace as R
+        from unittest.mock import patch
+        gone, ok = R(ok=False, text=""), R(ok=True, text="game_id,season")
+        with patch("requests.get", side_effect=[gone, gone, ok]) as get: self.assertEqual(nfl.download(0), "game_id,season"); self.assertEqual(get.call_count, 3)
+
     def test_tie_goes_to_head_to_head(self):
         s = nfl.Season([("2026-09-10", "MIA", "BUF", 10, 7), ("2026-09-17", "BUF", "NE", 40, 0), ("2026-09-17", "NE", "MIA", 3, 0)])
         self.assertEqual(s.ranked(["BUF", "MIA"]), ["MIA", "BUF"])

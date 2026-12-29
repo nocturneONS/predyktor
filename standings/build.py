@@ -545,7 +545,7 @@ def cs2(today: date) -> dict:
 def main(out: str) -> None:
     today, folder = datetime.now(timezone.utc).date(), Path(out); folder.mkdir(parents=True, exist_ok=True)
     coming = fixtures()
-    jobs = [("atp", lambda: tennis("ATP", today)), ("wta", lambda: tennis("WTA", today)), *((k, lambda k=k: football(k, today, coming)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("nhl", lambda: nhl(today)), ("nfl", lambda: nfl.nfl(get(nfl.URL).text)), ("f1", lambda: f1.download(today.year)), ("cs2", lambda: cs2(today))]
+    jobs = [("atp", lambda: tennis("ATP", today)), ("wta", lambda: tennis("WTA", today)), *((k, lambda k=k: football(k, today, coming)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("nhl", lambda: nhl(today)), ("nfl", lambda: nfl.nfl(nfl.download())), ("f1", lambda: f1.download(today.year)), ("cs2", lambda: cs2(today))]
     failed = []
     for key, job in jobs:
         try:
