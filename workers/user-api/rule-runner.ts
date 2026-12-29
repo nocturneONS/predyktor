@@ -6,7 +6,9 @@
 //   POST /admin/rules/:id/reject  {note?}                   odrzuć (ta sama propozycja już nie wróci)
 import { HOME_COUNTRY } from "../shared/bookmakers";
 import { evaluateOffer, evaluatePlayers, judged, type NbaForm, type PlayerRow, type Proposal, type RuleOffer, type RuleSport } from "../shared/drop-rules";
+import { isModelSport, mergeProposals, MODEL_RULE } from "../shared/model-rule";
 import { withTipStatistics } from "../shared/tip-odds";
+import { modelPicks, modelProposals, recordTrials } from "./model-runner";
 import { loadOffers, saveSportTip, type Book, type Market, type Offer, type Selection } from "./sport-tips";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
@@ -63,7 +65,7 @@ async function nbaForm(sql: Sql): Promise<NbaForm> {
 }
 
 /** Propozycje jednej dyscypliny i mecze, które dało się ocenić. */
-export async function evaluateSport(sql: Sql, sport: RuleSport, now = Date.now()): Promise<{ matches: number; judged: string[]; proposals: Proposal[] }> {
+export async function evaluateSport(sql: Sql, sport: RuleSport, now = Date.now(), trials = false): Promise<{ matches: number; judged: string[]; proposals: Proposal[]; trials: number }> {
   const offers: RuleOffer[] = sport === "tennis" ? await tennisOffers(sql) : await loadOffers(sql, sport);
   const form = sport === "nba" ? await nbaForm(sql) : undefined;
   const proposals = offers.flatMap((o) => evaluateOffer(o, form));
@@ -71,15 +73,21 @@ export async function evaluateSport(sql: Sql, sport: RuleSport, now = Date.now()
     const lines = await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND p.checked_at > now() - interval '8 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)` as PlayerRow[];
     for (const o of offers) proposals.push(...evaluatePlayers(o, lines, form, now));
   }
-  return { matches: offers.length, judged: offers.filter(judged).map((o) => o.match_key), proposals };
+  // Silniki predykcji (29.12.2026): próba na żywo zawsze, propozycje tylko z włączonych dyscyplin.
+  let added = 0, all = proposals; const ready = new Set(offers.filter(judged).map((o) => o.match_key));
+  if (isModelSport(sport)) {
+    const r = await modelPicks(sql, sport, offers as Offer[]); if (trials) added = await recordTrials(sql, sport, r);
+    all = mergeProposals(proposals, await modelProposals(sql, sport, r.picks)); for (const c of r.all) ready.add(c.offer.match_key);
+  }
+  return { matches: offers.length, judged: [...ready], proposals: all, trials: added };
 }
 
-export type RuleRunResult = { ok: boolean; matches: number; proposals: number; created: number; expired: number; lapsed: number; errors: string[]; by_rule: Record<string, number> };
+export type RuleRunResult = { ok: boolean; matches: number; proposals: number; created: number; expired: number; lapsed: number; trials: number; settled: number; errors: string[]; by_rule: Record<string, number> };
 export async function runDropRules(sql: Sql, now = new Date()): Promise<RuleRunResult> {
-  const out: RuleRunResult = { ok: true, matches: 0, proposals: 0, created: 0, expired: 0, lapsed: 0, errors: [], by_rule: {} };
+  const out: RuleRunResult = { ok: true, matches: 0, proposals: 0, created: 0, expired: 0, lapsed: 0, trials: 0, settled: 0, errors: [], by_rule: {} };
   for (const sport of RULE_SPORTS) {
     try {
-      const r = await evaluateSport(sql, sport, now.getTime()); out.matches += r.matches; out.proposals += r.proposals.length;
+      const r = await evaluateSport(sql, sport, now.getTime(), true); out.trials += r.trials; out.matches += r.matches; out.proposals += r.proposals.length;
       for (const p of r.proposals) for (const k of p.rules) out.by_rule[k] = (out.by_rule[k] ?? 0) + 1;
       const rows = r.proposals.map((p) => ({ bet_key: p.bet_key, sport, rules: p.rules, event_id: p.offer.event_id ?? null, match_key: p.offer.match_key, league: p.offer.league, home: p.offer.home, away: p.offer.away, start_at: p.offer.start_at,
         market_key: p.market_key, selection_key: p.selection.selection_key, line: p.selection.line, label: p.selection.label, odds: p.selection.best!.odds, odds_source: p.selection.best!.provider, evidence: p.evidence }));
@@ -99,14 +107,15 @@ export async function runDropRules(sql: Sql, now = new Date()): Promise<RuleRunR
         UPDATE app_private.rule_proposals SET status = 'expired', last_seen_at = ${at}::timestamptz, expired_reason = CASE WHEN start_at <= ${at}::timestamptz THEN 'mecz się rozpoczął' ELSE 'warunki reguły przestały być spełnione' END
         WHERE sport = ${sport} AND status = 'pending' AND (start_at <= ${at}::timestamptz OR (match_key IN (SELECT jsonb_array_elements_text(${seen}::jsonb)) AND bet_key NOT IN (SELECT jsonb_array_elements_text(${keys}::jsonb)))) RETURNING id`;
       out.expired += expired.length;
-      // Typ jest na liście, dopóki spełnia warunki. Bez odczytu kursów nic nie zmieniamy.
+      // Typ z reguły spadków jest na liście, dopóki spełnia warunki. Typ z samego modelu zostaje: zmiana kursu po publikacji go nie unieważnia. Bez odczytu kursów nic nie zmieniamy.
       const lapsed = await sql`
         UPDATE app_private.rule_proposals SET lapsed_at = CASE WHEN bet_key IN (SELECT jsonb_array_elements_text(${keys}::jsonb)) THEN NULL ELSE COALESCE(lapsed_at, ${at}::timestamptz) END
-        WHERE sport = ${sport} AND status = 'approved' AND start_at > ${at}::timestamptz AND match_key IN (SELECT jsonb_array_elements_text(${seen}::jsonb))
+        WHERE sport = ${sport} AND status = 'approved' AND rules <> ARRAY[${MODEL_RULE}::text] AND start_at > ${at}::timestamptz AND match_key IN (SELECT jsonb_array_elements_text(${seen}::jsonb))
           AND (lapsed_at IS NULL) <> (bet_key IN (SELECT jsonb_array_elements_text(${keys}::jsonb))) RETURNING lapsed_at`;
       out.lapsed += lapsed.filter((x) => x.lapsed_at).length;
     } catch (e) { out.ok = false; out.errors.push(sport + ": " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
   }
+  try { out.settled = Number((await sql`SELECT app_private.settle_model_trials() AS n`)[0]?.n ?? 0); } catch (e) { out.ok = false; out.errors.push("model_trials: " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
   return out;
 }
 

@@ -253,7 +253,7 @@ export async function saveSportTip(sql: Sql, offer: Offer, marketKey: string, pi
   const sport = offer.sport, line = pick.line;
   const books = pick.books.length ? pick.books : [{ provider: o.source, open: o.odds, current: o.odds, change_pct: 0, history: [] }];
   const statistics = await safeTipStats(sql, offer, marketKey, pick.selection_key, line);
-  const prediction = await safePrediction(sql, offer, marketKey, line);
+  const prediction = await safePrediction(sql, offer, marketKey, line, pick.selection_key);
   const snapshot = { odds: o.odds, odds_source: o.source, odds_observed_at: new Date().toISOString(), canonical_market_id: marketKey, selection_label: pick.label, source: o.origin ?? "admin_manual", sport, books, ...(statistics ? { statistics } : {}), ...(prediction ? { model_event: prediction } : {}), ...o.extra };
   const key = [o.origin === "community" ? "community" : "sport", sport, offer.match_key, marketKey, line ?? "", pick.selection_key].join(":").slice(0, 180), status = o.publish ? "published" : "draft";
   const analysis = o.analysis?.trim() || null;
