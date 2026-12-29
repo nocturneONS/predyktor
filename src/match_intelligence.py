@@ -192,7 +192,7 @@ def add_daily(tour: str, matches: list[dict], folder: Path | None = None) -> lis
                     score += " RET"
                 code = str(raw.get("surface") or "").strip().upper()
                 item = {
-                    "score": score, "minutes": minutes, "tourney_name": raw.get("tournament") or None,
+                    "score": score, "minutes": minutes, "tourney_name": str(raw.get("tournament") or "").split(" - ")[0].strip() or None,  # bez dopisku „- Limoges, FRA”
                     "surface": surfaces.get(code[-1:], raw.get("surface") or None), **stats,
                     "_day": day, "_exact": True, "_winner_id": keys[0], "_loser_id": keys[1],
                     "_winner_name": full[0] or re.sub(r"\.(?=\S)", ". ", names[0]), "_loser_name": full[1] or re.sub(r"\.(?=\S)", ". ", names[1]),
