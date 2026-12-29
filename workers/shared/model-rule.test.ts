@@ -31,6 +31,8 @@ describe("propozycje z modelu", () => {
   it("Market Edge: jeden wpis na mecz, od strony faworyta modelu, z numerem meczu bukmachera", () => {
     const d = offerDifferences(compare(offer("nfl", winner([2], [1.85])), probs(0.6), 1));
     expect(d).toHaveLength(1); expect(d[0]).toMatchObject({ sport: "nfl", event_id: "nfl:superbet:77", market: "winner", selection: "home", model_pct: 60, books: 1 }); expect(d[0]!.diff_pp).toBeGreaterThan(5); expect(d[0]!.label).toBeUndefined();
+    const e = compare(offer("euroleague", winner([2, 2, 2.05], [1.85, 1.85, 1.8], "EUROLEAGUE_WINNER")), { model: "euroleague-v1", p: new Map([["EUROLEAGUE_WINNER:home", 0.6], ["EUROLEAGUE_WINNER:away", 0.4]]) });
+    expect(offerDifferences(e)[0]).toMatchObject({ sport: "euroleague", event_id: "euroleague:superbet:77", market: "winner" }); expect(modelProposal(topPick(e)!).evidence[0]!.note).toBe("Model nie zna kontuzji ani składu.");
   });
   it("ten sam zakład z reguły i z modelu to jedna propozycja", () => {
     const m = modelProposal(topPick(compare(offer("nfl", winner([2, 2, 2], [1.85, 1.85, 1.85])), probs(0.6)))!), drop = { ...m, rules: ["NHL 1"], evidence: [] };

@@ -12,7 +12,7 @@ const MAX_AGE_MS = 12 * 3600e3;
 export type Quote = { provider: string; odds: number; fair_pct: number; open?: number };
 const opened = (v: unknown) => (Number(v) > 1 ? { open: Number(v) } : {});
 export type Difference = {
-  sport: "football" | "tennis" | "nba" | "nhl" | "nfl" | "cs2" | "f1"; event_id: string; event_start: string; home: string; away: string; competition: string;
+  sport: "football" | "tennis" | "nba" | "euroleague" | "nhl" | "nfl" | "cs2" | "f1"; event_id: string; event_start: string; home: string; away: string; competition: string;
   /** Formuła 1: pełny klucz rynku (F1_PODIUM) i nazwa wyboru w label. */ market: string; selection: string; label?: string; line: number | null;
   model_pct: number; market_pct: number; diff_pp: number; books: number; odds: number; provider: string; quotes: Quote[];
 };
