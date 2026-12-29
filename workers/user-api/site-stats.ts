@@ -3,7 +3,7 @@
 // ani połączyć między dniami. Adresu IP nie zapisujemy. Ruch redakcji (admin, moderator, redaktor) pomija strona.
 export const SECTIONS = ["news", "post", "statistics", "strategies", "calculators", "rankings", "community", "market-edge", "value", "dropping", "dashboard", "tips", "premium", "settings", "help", "login", "start"] as const;
 /** Dyscypliny liczymy od 27.12.2026: sport otwartego typu, rankingu albo wybrany w filtrze. */
-export const SPORTS = ["tennis", "football", "nba", "nhl", "cs2", "nfl", "f1"] as const;
+export const SPORTS = ["tennis", "football", "nba", "euroleague", "nhl", "cs2", "nfl", "f1"] as const;
 const PLANS = ["guest", "free", "premium"], VISIT_GAP = 30 * 60e3, KEEP_DAYS = 365, DAILY_CAP = 15000, MAX_VIEW_MS = 60 * 60e3;
 const BOT = /bot|crawl|spider|slurp|headless|lighthouse|preview|synthetic|monitor|curl|wget|python|axios|node-fetch|go-http/i;
 type Row = Record<string, any>;

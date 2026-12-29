@@ -29,7 +29,7 @@ describe("poczekalnia reguł", () => {
     const { sql, log } = fakeSql([[/FROM public\.tennis_events/, rows], [/INSERT INTO app_private\.rule_proposals/, [{ inserted: true }]]]);
     expect(await runDropRules(sql)).toMatchObject({ ok: true, matches: 1, proposals: 1, created: 1, by_rule: { "Tenis 2": 1 } });
     const expire = log.filter((q) => /status = 'expired', last_seen_at/.test(q.text));
-    expect(expire).toHaveLength(7); expect(JSON.stringify(expire[0]!.values)).toContain(ev); expect(expire[1]!.values).toContain("[]");
+    expect(expire).toHaveLength(8); expect(JSON.stringify(expire[0]!.values)).toContain(ev); expect(expire[1]!.values).toContain("[]");
     expect(log.some((q) => /published_tips/.test(q.text) && /INSERT/.test(q.text))).toBe(false);
   });
   it("zatwierdzenie publikuje z aktualnym kursem; gdy warunki minęły, typ nie powstaje", async () => {

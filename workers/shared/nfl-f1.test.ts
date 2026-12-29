@@ -63,6 +63,6 @@ describe("Formuła 1", () => {
     const [e] = buildF1Drops(offers, Date.parse("2027-03-10T00:00:00Z")); expect(e).toMatchObject({ event_id: "f1:2027|bahrain", away_player: "" }); expect(e!.drops[0]).toMatchObject({ bookmaker_count: 3, selection: "max-verstappen", others: [{ provider: "superbet" }] });
   });
   it("kolejność kursów bukmacherów i partia: te same listy co NBA", () => {
-    const t = readFileSync("wrangler.odds-orchestrator.toml", "utf8"), f = (k: string) => new RegExp(k + ' = "(.*)"').exec(t)![1]; expect([f("NFL_PROVIDERS"), f("F1_PROVIDERS")]).toEqual([f("NBA_PROVIDERS"), f("NBA_PROVIDERS")]);
+    const t = readFileSync("wrangler.odds-orchestrator.toml", "utf8"), f = (k: string) => new RegExp("\\n" + k + ' = "(.*)"').exec(t)![1]; expect([f("NFL_PROVIDERS"), f("EUROLEAGUE_PROVIDERS"), f("F1_PROVIDERS")]).toEqual([f("NBA_PROVIDERS"), f("NBA_PROVIDERS"), f("NBA_PROVIDERS")]);
   });
 });

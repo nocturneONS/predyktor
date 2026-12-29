@@ -10,7 +10,7 @@ type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[
 interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> }
 const num = (v: number) => String(v).replace(".", ",");
 /** Typowy rozrzut wyniku wokół linii: tylko do ustawienia kolejności kafelków. */
-const SCALE: Record<string, number> = { NBA_TOTAL_POINTS: 18, NBA_HANDICAP: 13.5, NBA_Q1_TOTAL: 8.2, NBA_Q1_HANDICAP: 8.2, NHL_TOTAL_GOALS: 2.4, NHL_TOTAL_GOALS_60: 2.4, NHL_HANDICAP: 2.4, NFL_TOTAL_POINTS: 13, NFL_HANDICAP: 13 };
+const SCALE: Record<string, number> = { NBA_TOTAL_POINTS: 18, NBA_HANDICAP: 13.5, NBA_Q1_TOTAL: 8.2, NBA_Q1_HANDICAP: 8.2, NHL_TOTAL_GOALS: 2.4, NHL_TOTAL_GOALS_60: 2.4, NHL_HANDICAP: 2.4, NFL_TOTAL_POINTS: 13, NFL_HANDICAP: 13, EUROLEAGUE_TOTAL_POINTS: 16, EUROLEAGUE_HANDICAP: 12 };
 /** Zakłady jednego meczu: ten sam rynek i strona na wszystkich liniach razem. */
 export function betsFromOffer(o: RowOffer): LateBet[] {
   const out = new Map<string, LateBet & { labels: Map<number | null, string> }>();
@@ -39,7 +39,7 @@ export function betsFromPlayers(o: Offer, rows: LinesRow[], names: Map<string, s
 
 export async function runLate(sql: Sql, bucket: Bucket, now = new Date()): Promise<{ bets: number; items: number; by_sport: Record<string, number>; errors: string[] }> {
   const items: LateItem[] = [], errors: string[] = [], by_sport: Record<string, number> = {}; let bets = 0;
-  for (const sport of ["tennis", "football", "nba", "nhl", "cs2", "nfl", "f1"] as const) try {
+  for (const sport of ["tennis", "football", "nba", "euroleague", "nhl", "cs2", "nfl", "f1"] as const) try {
     const offers: RowOffer[] = sport === "tennis" ? await tennisOffers(sql) : await loadOffers(sql, sport, true), list = offers.flatMap(betsFromOffer);
     if (sport === "nba" && offers.length) {
       const rows = await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)` as LinesRow[];

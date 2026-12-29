@@ -15,6 +15,7 @@ interface Env {
   NHL_PROVIDERS?: string;
   CS2_PROVIDERS?: string;
   NFL_PROVIDERS?: string;
+  EUROLEAGUE_PROVIDERS?: string;
   F1_PROVIDERS?: string;
   BETFAN_SYNC_TOKEN: string;
   EFORTUNA_SYNC_TOKEN: string;
@@ -224,6 +225,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     let nhl: FootballSummary | null = null;
     let cs2: FootballSummary | null = null;
     let nfl: FootballSummary | null = null;
+    let euroleague: FootballSummary | null = null;
     let f1: FootballSummary | null = null;
 
     if (event.payload?.provider === "betclic") {
@@ -620,8 +622,9 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
     if ((this.env.NHL_PROVIDERS ?? "").split(",").includes(provider) && source[1] && !refused && !nba?.errors.some((e) => /\b(403|429)\b/.test(e))) nhl = await collectFootball(step, provider, source[0]!, source[1], { read: readJson, write: writeJson }, "nhl");
     if ((this.env.CS2_PROVIDERS ?? "").split(",").includes(provider) && source[1] && !refused && ![nba, nhl].some((s) => s?.errors.some((e) => /\b(403|429)\b/.test(e)))) cs2 = await collectFootball(step, provider, source[0]!, source[1], { read: readJson, write: writeJson }, "cs2");
     // NFL i Formuła 1 (właściciel, 29.12.2026, 20:15): na końcu, z tą samą zasadą: po odmowie serwisu nie dokładamy zapytań.
-    const denied = () => refused || [nba, nhl, cs2, nfl].some((s) => s?.errors.some((e) => /\b(403|429)\b/.test(e)));
+    const denied = () => refused || [nba, nhl, cs2, nfl, euroleague].some((s) => s?.errors.some((e) => /\b(403|429)\b/.test(e)));
     if ((this.env.NFL_PROVIDERS ?? "").split(",").includes(provider) && source[1] && !denied()) nfl = await collectFootball(step, provider, source[0]!, source[1], { read: readJson, write: writeJson }, "nfl");
+    if ((this.env.EUROLEAGUE_PROVIDERS ?? "").split(",").includes(provider) && source[1] && !denied()) euroleague = await collectFootball(step, provider, source[0]!, source[1], { read: readJson, write: writeJson }, "euroleague");
     if ((this.env.F1_PROVIDERS ?? "").split(",").includes(provider) && source[1] && !denied()) f1 = await collectFootball(step, provider, source[0]!, source[1], { read: readJson, write: writeJson }, "f1");
 
     for (const item of results) {
@@ -643,6 +646,7 @@ export class OddsAggregationWorkflow extends WorkflowEntrypoint<Env, { source?: 
       nhl,
       cs2,
       nfl,
+      euroleague,
       f1,
       providers_succeeded: results.filter((item) => item.errors.length === 0 && !item.skipped).length,
       providers_failed: results.filter((item) => item.errors.length > 0).length,
