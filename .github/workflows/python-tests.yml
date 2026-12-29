@@ -78,7 +78,7 @@ jobs:
           python -m basketball.test_form
           python -m cs2.test_results
           python -m pip install -q --disable-pip-version-check "pyyaml>=6,<7" "requests>=2.32,<3"
-          python -m unittest nfl.test_results
+          python -m unittest nfl.test_results euroleague.test_archive
           python -m hockey.test_model
       - name: Smoke test official result source access
         continue-on-error: true

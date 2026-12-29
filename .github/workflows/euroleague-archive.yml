@@ -1,0 +1,22 @@
+name: Euroleague archive
+
+# Mecze Euroligi z zakończonych sezonów (Wikipedia, CC BY-SA 4.0) do uczenia modelu. Uruchamiane ręcznie, raz w roku po sezonie.
+on:
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: euroleague-archive
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q "requests>=2.32,<3" "pyyaml>=6,<7"
+      - run: python -m unittest -q euroleague.test_archive
+      - run: python -m euroleague.archive
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add archiwum/Euroliga && (git diff --cached --quiet || (git commit -qm "Archiwum Euroligi: mecze" && git pull -q --rebase && git push))
