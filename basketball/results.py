@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from football.results import Api, ApiError
+from football.results import PAUSED, Api, ApiError
 from standings import euroleague
 
 URLS = {"nba": "https://v1.basketball.api-sports.io", "nhl": "https://v1.hockey.api-sports.io"}
@@ -114,7 +114,7 @@ def main():
     now = datetime.now(timezone.utc)
     for league, url in URLS.items():
         api, also = Api(key, url=url), {x: ({}, set()) for x in ALSO.get(league, ())}
-        rows, unknown = collect(api, league, now, also)
+        rows, unknown = ([], set()) if PAUSED else collect(api, league, now, also)  # wstrzymane: samo rozliczanie z zapisanych wyników
         for name, found, odd in ((league, rows, unknown), *((x, list(r.values()), u) for x, (r, u) in also.items())):
             with psycopg.connect(os.environ["NEON_DATABASE_URL"]) as c, c.cursor() as cur:
                 if found:
