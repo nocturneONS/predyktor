@@ -49,7 +49,7 @@ function page(code: string, t: Text, yes: string, no: string, policy: string): s
     + cell("padding:24px 4px 0;font-size:13px;line-height:1.55;color:#8b97a3", `${t.alt}<br><a href="${yes}" style="color:#a3adb7;word-break:break-all">${yes}</a>`)
     + cell("padding:16px 4px 0;font-size:13px;line-height:1.55;color:#8b97a3", t.ignore)
     + cell("padding:16px 4px 0;font-size:13px;line-height:1.55;color:#8b97a3", t.adult)
-    + cell("padding:16px 4px 0;font-size:13px;line-height:1.9;color:#8b97a3", [a(no, t.leave), a(policy, t.privacy), a("https://www.youtube.com/@owltips", "YouTube"), a("https://x.com/owltipsapp", "X"), a("https://tiktok.com/@owltipsapp", "TikTok")].join(" &nbsp;·&nbsp; "))
+    + cell("padding:16px 4px 0;font-size:13px;line-height:1.9;color:#8b97a3", [a(no, t.leave), a(policy, t.privacy), a("https://x.com/owltipsapp", "X"), a("https://www.youtube.com/@owltips", "YouTube")].join(" &nbsp;·&nbsp; "))
     + `</table></td></tr></table></body></html>`;
 }
 export async function message(secret: string, p: { id: string; email: string; lang: string }) {
