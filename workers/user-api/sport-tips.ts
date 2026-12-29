@@ -160,7 +160,7 @@ export async function loadOffers(sql: Sql, sport: Sport, detail = false, country
         (SELECT json_agg(json_build_object('market', o.market, 'runner', o.runner, 'price', o.price::float8, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.f1_odds o
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
       FROM public.f1_events m WHERE m.start_at > now() AND m.last_seen > now() - interval '12 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id`,
-      sql`SELECT season, race, start_at FROM public.f1_races WHERE start_at > now() - interval '7 days'`]);
+      sql`SELECT season, race, start_at FROM public.f1_races WHERE race <> 'championship' AND start_at > now() - interval '7 days'`]);
     return buildF1Offers(rows as F1Row[], races as RaceRow[], detail);
   }
   if (sport === "nfl") return buildOffers("nfl", await sql`
