@@ -61,7 +61,8 @@ describe("PATCH /settings — preferencje na koncie (22.12.2026)", () => {
     responder = (text) => text.includes("FROM app_private.user_settings") ? [{ locale: "pl-PL", timezone: "Europe/Warsaw", email_notifications: true, odds_format: "dec", theme: null }] : [];
     // Kategorie newsów na Dashboardzie (28.12.2026, 17:01).
     expect((await call("PATCH", "/settings", { news_tiles: ["injury", "general"] })).status).toBe(200);
-    for (const news_tiles of [["tennis"], "injury", ["injury}'"], Array(9).fill("injury")]) expect((await call("PATCH", "/settings", { news_tiles })).status).toBe(400);
+    expect((await call("PATCH", "/settings", { news_tiles: ["noall", "tennis", "injury"] })).status).toBe(200);
+    for (const news_tiles of [["golf"], "injury", ["injury}'"], Array(11).fill("injury")]) expect((await call("PATCH", "/settings", { news_tiles })).status).toBe(400);
     expect((await call("PATCH", "/settings", { odds_format: "hex" })).status).toBe(400);
     expect((await call("PATCH", "/settings", { theme: "neon" })).status).toBe(400);
     expect((await call("PATCH", "/settings", { timezone: "Mars/Base" })).status).toBe(400);
