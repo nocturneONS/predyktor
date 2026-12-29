@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import time
 from collections import defaultdict
 from datetime import date
 
@@ -84,6 +85,17 @@ class Season:
             while any(part):
                 t = self.best([v[0] for v in part if v], True); out.append(t); next(v for v in part if v and v[0] == t).pop(0)
         return out
+
+
+def download(wait: int = 30) -> str:
+    """nflverse podmienia plik co kilka minut i przez chwilę go nie ma (404, 29.12.2026, 19:46), więc próbujemy do 8 razy."""
+    import requests
+    from standings.build import UA
+    for attempt in range(8):
+        if attempt: time.sleep(wait)
+        r = requests.get(URL, headers=UA, timeout=60)
+        if r.ok and r.text.startswith("game_id,"): return r.text
+    r.raise_for_status(); raise ValueError("plik meczów nie wygląda jak zwykle")
 
 
 def read(text: str, season: int | None = None) -> tuple[int, list[dict]]:
