@@ -1,0 +1,79 @@
+{
+ "tuned_on": "2024-07 - 2025-12",
+ "exam_since": "2026-01-01",
+ "all": {
+  "n": 11070,
+  "accuracy": 0.653,
+  "logloss": 0.6178
+ },
+ "coin": 0.6931,
+ "tiers": {
+  "s": {
+   "n": 408,
+   "accuracy": 0.684,
+   "logloss": 0.6145
+  },
+  "a": {
+   "n": 517,
+   "accuracy": 0.656,
+   "logloss": 0.625
+  },
+  "b": {
+   "n": 527,
+   "accuracy": 0.603,
+   "logloss": 0.654
+  },
+  "c": {
+   "n": 3377,
+   "accuracy": 0.655,
+   "logloss": 0.6124
+  },
+  "d": {
+   "n": 6241,
+   "accuracy": 0.654,
+   "logloss": 0.6173
+  }
+ },
+ "calibration": [
+  {
+   "said": 0.525,
+   "happened": 0.522,
+   "n": 2096
+  },
+  {
+   "said": 0.575,
+   "happened": 0.579,
+   "n": 2084
+  },
+  {
+   "said": 0.624,
+   "happened": 0.62,
+   "n": 1858
+  },
+  {
+   "said": 0.674,
+   "happened": 0.671,
+   "n": 1567
+  },
+  {
+   "said": 0.723,
+   "happened": 0.722,
+   "n": 1272
+  },
+  {
+   "said": 0.773,
+   "happened": 0.769,
+   "n": 959
+  },
+  {
+   "said": 0.84,
+   "happened": 0.854,
+   "n": 1048
+  },
+  {
+   "said": 0.928,
+   "happened": 0.941,
+   "n": 186
+  }
+ ]
+}

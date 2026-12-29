@@ -1,0 +1,60 @@
+{
+ "tuned_on": "2006-2021",
+ "last_game": "2026-12-28",
+ "tuning": {
+  "model": {
+   "n": 4145,
+   "accuracy": 0.655,
+   "logloss": 0.6222
+  },
+  "bookmakers": {
+   "n": 4145,
+   "accuracy": 0.66,
+   "logloss": 0.6101
+  },
+  "home_wins": 0.56,
+  "margin_error": [
+   10.6,
+   10.43
+  ],
+  "total_error": [
+   10.69,
+   10.61
+  ],
+  "rule": {
+   "n": 1338,
+   "model": 0.518,
+   "bookmakers": 0.417,
+   "happened": 0.42,
+   "return": -0.001
+  }
+ },
+ "exam": {
+  "model": {
+   "n": 1374,
+   "accuracy": 0.645,
+   "logloss": 0.6273
+  },
+  "bookmakers": {
+   "n": 1374,
+   "accuracy": 0.678,
+   "logloss": 0.607
+  },
+  "home_wins": 0.547,
+  "margin_error": [
+   9.88,
+   9.5
+  ],
+  "total_error": [
+   10.41,
+   10.22
+  ],
+  "rule": {
+   "n": 500,
+   "model": 0.534,
+   "bookmakers": 0.433,
+   "happened": 0.4,
+   "return": -0.117
+  }
+ }
+}

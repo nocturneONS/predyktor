@@ -1,0 +1,275 @@
+{
+ "tuned_on": "2012-2023",
+ "exam_since": 2024,
+ "last_race": "2026 abu-dhabi",
+ "tuning": {
+  "podium": {
+   "n": 5010,
+   "logloss": 0.2404,
+   "no_knowledge": 0.4148,
+   "calibration": [
+    {
+     "said": 0.026,
+     "happened": 0.023,
+     "n": 3563
+    },
+    {
+     "said": 0.224,
+     "happened": 0.226,
+     "n": 429
+    },
+    {
+     "said": 0.395,
+     "happened": 0.403,
+     "n": 499
+    },
+    {
+     "said": 0.595,
+     "happened": 0.593,
+     "n": 307
+    },
+    {
+     "said": 0.758,
+     "happened": 0.792,
+     "n": 207
+    },
+    {
+     "said": 0.864,
+     "happened": 0.8,
+     "n": 5
+    }
+   ]
+  },
+  "top6": {
+   "n": 5010,
+   "logloss": 0.3638,
+   "no_knowledge": 0.6031,
+   "calibration": [
+    {
+     "said": 0.048,
+     "happened": 0.043,
+     "n": 2367
+    },
+    {
+     "said": 0.215,
+     "happened": 0.193,
+     "n": 777
+    },
+    {
+     "said": 0.393,
+     "happened": 0.408,
+     "n": 530
+    },
+    {
+     "said": 0.608,
+     "happened": 0.637,
+     "n": 513
+    },
+    {
+     "said": 0.773,
+     "happened": 0.781,
+     "n": 603
+    },
+    {
+     "said": 0.873,
+     "happened": 0.877,
+     "n": 220
+    }
+   ]
+  },
+  "top10": {
+   "n": 5010,
+   "logloss": 0.4933,
+   "no_knowledge": 0.6927,
+   "calibration": [
+    {
+     "said": 0.063,
+     "happened": 0.05,
+     "n": 841
+    },
+    {
+     "said": 0.219,
+     "happened": 0.209,
+     "n": 770
+    },
+    {
+     "said": 0.4,
+     "happened": 0.411,
+     "n": 958
+    },
+    {
+     "said": 0.596,
+     "happened": 0.602,
+     "n": 805
+    },
+    {
+     "said": 0.791,
+     "happened": 0.795,
+     "n": 1037
+    },
+    {
+     "said": 0.876,
+     "happened": 0.875,
+     "n": 599
+    }
+   ]
+  },
+  "duel": {
+   "n": 48137,
+   "logloss": 0.5225,
+   "no_knowledge": 0.6931,
+   "calibration": [
+    {
+     "said": 0.601,
+     "happened": 0.61,
+     "n": 17765
+    },
+    {
+     "said": 0.783,
+     "happened": 0.796,
+     "n": 18462
+    },
+    {
+     "said": 0.881,
+     "happened": 0.888,
+     "n": 11910
+    }
+   ]
+  }
+ },
+ "exam": {
+  "podium": {
+   "n": 1449,
+   "logloss": 0.2587,
+   "no_knowledge": 0.4175,
+   "calibration": [
+    {
+     "said": 0.019,
+     "happened": 0.016,
+     "n": 991
+    },
+    {
+     "said": 0.232,
+     "happened": 0.261,
+     "n": 111
+    },
+    {
+     "said": 0.395,
+     "happened": 0.437,
+     "n": 206
+    },
+    {
+     "said": 0.583,
+     "happened": 0.539,
+     "n": 115
+    },
+    {
+     "said": 0.776,
+     "happened": 0.6,
+     "n": 25
+    },
+    {
+     "said": 0.851,
+     "happened": 1.0,
+     "n": 1
+    }
+   ]
+  },
+  "top6": {
+   "n": 1449,
+   "logloss": 0.332,
+   "no_knowledge": 0.6057,
+   "calibration": [
+    {
+     "said": 0.05,
+     "happened": 0.041,
+     "n": 783
+    },
+    {
+     "said": 0.199,
+     "happened": 0.117,
+     "n": 128
+    },
+    {
+     "said": 0.4,
+     "happened": 0.5,
+     "n": 94
+    },
+    {
+     "said": 0.623,
+     "happened": 0.663,
+     "n": 169
+    },
+    {
+     "said": 0.77,
+     "happened": 0.774,
+     "n": 212
+    },
+    {
+     "said": 0.883,
+     "happened": 0.889,
+     "n": 63
+    }
+   ]
+  },
+  "top10": {
+   "n": 1449,
+   "logloss": 0.4848,
+   "no_knowledge": 0.6929,
+   "calibration": [
+    {
+     "said": 0.071,
+     "happened": 0.076,
+     "n": 237
+    },
+    {
+     "said": 0.233,
+     "happened": 0.282,
+     "n": 287
+    },
+    {
+     "said": 0.393,
+     "happened": 0.355,
+     "n": 282
+    },
+    {
+     "said": 0.58,
+     "happened": 0.512,
+     "n": 127
+    },
+    {
+     "said": 0.8,
+     "happened": 0.827,
+     "n": 185
+    },
+    {
+     "said": 0.887,
+     "happened": 0.885,
+     "n": 331
+    }
+   ]
+  },
+  "duel": {
+   "n": 13873,
+   "logloss": 0.5072,
+   "no_knowledge": 0.6931,
+   "calibration": [
+    {
+     "said": 0.598,
+     "happened": 0.592,
+     "n": 5024
+    },
+    {
+     "said": 0.783,
+     "happened": 0.791,
+     "n": 4085
+    },
+    {
+     "said": 0.893,
+     "happened": 0.896,
+     "n": 4764
+    }
+   ]
+  }
+ }
+}
