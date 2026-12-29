@@ -1,13 +1,13 @@
 name: NBA and NHL dry predictions
 
-# Suche predykcje NBA i NHL (bez wiedzy o kontuzjach i bramkarzach) oraz modele NFL, Counter-Strike i Formuły 1: po odświeżeniu statystyk i po głównym pipeline, gdy w ofercie są nowe mecze.
+# Suche predykcje NBA i NHL (bez wiedzy o kontuzjach i bramkarzach) oraz modele Euroligi, NFL, Counter-Strike i Formuły 1: po odświeżeniu statystyk i po głównym pipeline, gdy w ofercie są nowe mecze.
 on:
   workflow_dispatch:
   workflow_run:
     workflows: ["NBA and NHL stats refresh", "PREDYKTOR production pipeline"]
     types: [completed]
   pull_request:
-    paths: ["us/**", "basketball/features.py", "basketball/model.py", "hockey/features.py", "hockey/model.py", "nfl/**", "cs2/**", "f1/**", ".github/workflows/us-predict.yml"]
+    paths: ["us/**", "basketball/features.py", "basketball/model.py", "hockey/features.py", "hockey/model.py", "nfl/**", "euroleague/**", "archiwum/Euroliga/**", "cs2/**", "f1/**", ".github/workflows/us-predict.yml"]
 permissions: { contents: read }
 concurrency: { group: "us-predict-${{ github.event_name == 'pull_request' && github.ref || 'main' }}", cancel-in-progress: false }
 jobs:
@@ -22,6 +22,7 @@ jobs:
       - run: python -m us.test_daily
       - run: |
           python -m nfl.test_model
+          python -m euroleague.test_model
           python -m cs2.test_model
           python -m f1.test_model
       - name: Predict upcoming games

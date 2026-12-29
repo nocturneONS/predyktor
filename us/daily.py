@@ -3,6 +3,7 @@
 O kontuzjach dowiadujemy się z newsów; dzięki suchej predykcji widać, o ile bukmacherzy zmienili kursy po takiej wiadomości.
 Uczenie na tych samych suchych cechach (features.build(dry=True)), zawsze na wszystkich zakończonych meczach. Egzamin: python -m us.daily exam.
 NFL (29.12.2026): model nfl/model.py. Zna tylko spodziewanego rozgrywającego z terminarza nflverse, innych kontuzji nie.
+Euroliga (30.12.2026): model euroleague/model.py, też suchy; wyniki trwającego sezonu z Wikipedii.
 Zapis: public.us_predictions; po rozpoczęciu meczu predykcja się nie zmienia. Repozytorium jest publiczne: w logach są tylko liczby.
 """
 from __future__ import annotations
@@ -89,6 +90,25 @@ def nfl_from(rows, d, fit, predict) -> tuple[pd.DataFrame, pd.DataFrame]:
     return f.assign(sport="nfl", model="nfl-v1", p_home60=np.nan, p_draw60=np.nan, margin=f["m_margin"], total=f["m_total"]), results
 
 
+def euroleague(rows: list[tuple]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    from euroleague.model import current
+    games, season = current()
+    if not games and pd.Timestamp.now(tz=ET).month not in (9, 10): raise RuntimeError("Wikipedia nie dała wyników trwającego sezonu")
+    return euroleague_from(rows, games, season)
+
+
+def euroleague_from(rows, games: list[tuple], season: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    from euroleague.model import build, fit, load, predict
+    d = load(games, season); now = d[d["season"] == season]
+    results = pd.DataFrame({"sport": "euroleague", "home": now["home"], "away": now["away"], "day": now["day"], "hs": now["hs"], "as_": now["gs"]})
+    f = fresh(upcoming(rows), set(zip(results["day"], results["home"], results["away"])))
+    # Turniej finałowy (druga połowa maja) jest na neutralnym parkiecie.
+    fx = pd.DataFrame({"season": season, "stage": np.where((f["day"].dt.month == 5) & (f["day"].dt.day >= 15), "final4", "regular"), "day": f["day"], "home": f["home"], "away": f["away"], "hs": np.nan, "gs": np.nan, "ot": 0, "fx": f.index})
+    g = build(pd.concat([d, fx], ignore_index=True).sort_values(["day", "home"], kind="stable").reset_index(drop=True))
+    p = predict(fit(g), g[g["fx"].notna()]).set_index("fx").sort_index() if len(f) else pd.DataFrame(columns=["p_home", "m_margin", "m_total"])
+    return f.assign(sport="euroleague", model="euroleague-v1", p_home=p["p_home"].to_numpy(), p_home60=np.nan, p_draw60=np.nan, margin=p["m_margin"].to_numpy(), total=p["m_total"].to_numpy()), results
+
+
 def records(p: pd.DataFrame) -> list[dict]:
     num = lambda v, d: None if pd.isna(v) else round(float(v), d)
     return [dict(sport=r.sport, model=getattr(r, "model", VERSION), home=r.home, away=r.away, game_day=r.day.date().isoformat(), start_at=r.start.isoformat(), p_home=num(r.p_home, 4), p_home60=num(r.p_home60, 4), p_draw60=num(r.p_draw60, 4), margin=num(r.margin, 2), total=num(r.total, 2)) for r in p.itertuples()]
@@ -110,16 +130,17 @@ def exam() -> dict:
 
 def main() -> None:
     import psycopg
-    dsn = os.environ["NEON_DATABASE_URL"]; leagues, failed = {"nba": nba, "nhl": nhl, "nfl": nfl}, []
+    dsn = os.environ["NEON_DATABASE_URL"]; leagues, failed = {"nba": nba, "nhl": nhl, "nfl": nfl, "euroleague": euroleague}, []
     with psycopg.connect(dsn, connect_timeout=30) as c: rows = {k: c.execute(FIXTURES.format(k)).fetchall() for k in leagues}
     for name, run in leagues.items():
         try:
             p, results = run(rows[name]) if rows[name] else (None, None)
             if p is None: print(f"{name}: brak meczów w ofercie"); continue
+            if not len(results): results = pd.DataFrame({"sport": [], "home": [], "away": [], "day": pd.to_datetime([]), "hs": [], "as_": []})
             save = records(p); done = [dict(sport=name, home=r.home, away=r.away, game_day=r.day.date().isoformat(), hs=int(r.hs), as_=int(r.as_)) for r in results[results["day"] >= results["day"].max() - pd.Timedelta(days=21)].itertuples()]
             with psycopg.connect(dsn, connect_timeout=30) as c, c.cursor() as cur:
                 cur.execute(SAVE, (json.dumps(save, allow_nan=False),)); n = cur.rowcount; cur.execute(SETTLE, (json.dumps(done),))
-                print(f"{name} {save[0]['model'] if save else VERSION}: mecze {len(rows[name])}, do policzenia {len(save)}, zapisane {n}, rozliczone {cur.rowcount}, archiwum do {results['day'].max().date()}")
+                print(f"{name} {save[0]['model'] if save else VERSION}: mecze {len(rows[name])}, do policzenia {len(save)}, zapisane {n}, rozliczone {cur.rowcount}, archiwum do {results['day'].max():%Y-%m-%d}" if len(results) else f"{name}: zapisane {n}, sezon bez wyników")
         except Exception as e:  # jedna liga nie zatrzymuje drugiej
             failed.append(name); print(f"::error::{name}: {type(e).__name__}: {e}")
     if failed: sys.exit(1)
