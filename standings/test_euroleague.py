@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 
 from standings.build import parse_wiki
-from standings.euroleague import NAME, TEAMS, boxes, code, games, table
+from standings.euroleague import NAME, TEAMS, boxes, code, games, records, table
 
 FULL = {"ASV": "LDLC ASVEL", "BAR": "FC Barcelona", "BAS": "Kosner Baskonia", "BAY": "FC Bayern Munich", "BES": "Beşiktaş Fuzul", "CZV": "Crvena zvezda Meridianbet", "DUB": "Dubai Basketball", "EFS": "Anadolu Efes", "FEN": "Fenerbahçe Tarfin", "HTA": "Hapoel IBI Tel Aviv",
         "MIL": "Armani Olimpia Milan", "MTA": "Maccabi Rapyd Tel Aviv", "OLY": "Olympiacos", "PAO": "Panathinaikos AKTOR", "PRS": "Paris Basketball", "PTZ": "Partizan Mozzart Bet", "RMA": "Real Madrid", "VAL": "Valencia Basket", "VIR": "Virtus Bologna", "ZAL": "Žalgiris Kaunas"}
@@ -37,6 +37,10 @@ class Euroleague(unittest.TestCase):
     def test_missing_game_hides_details(self):
         c = list(FULL); pairs = [(3, c[i], c[i + 10], 80 + i, 70) for i in range(10)]; text = article(pairs); day, rows = parse_wiki(text)
         t = table(day, rows, games(text)[0][1:]); self.assertTrue(all("home" not in r and "form" not in r for r in t)); self.assertEqual(sum(r["w"] for r in t), 10)
+
+    def test_records(self):
+        r = records([(date(2026, 12, 3), "RMA", "PTZ", 86, 76, False), (date(2026, 10, 1), "RMA", "PTZ", 86, 76, True), (date(2026, 12, 23), "EFS", "BAR", 90, 92, True)], date(2026, 12, 29))
+        self.assertEqual([(x["id"], x["finish"]) for x in r], [("wiki-2026-12-03-RMA-PTZ", "FT"), ("wiki-2026-12-23-EFS-BAR", "AOT")]); self.assertEqual(r[0]["start_at"], "2026-12-03T18:00:00Z")
 
     def test_nested(self):
         b = boxes("{{Basketballbox|date={{dts|2026|12|3}}|teamA=[[A|B]]|note={{small|x|y=z}}}}")[0]; self.assertEqual(b, {"date": "{{dts|2026|12|3}}", "teama": "[[A|B]]", "note": "{{small|x|y=z}}"})

@@ -114,3 +114,38 @@ def euroleague(today: date) -> dict:
     if not played: print("euroliga: szablony w artykule:", sorted({m.strip() for m in re.findall(r"\{\{\s*([A-Za-z][A-Za-z ]{3,30})", text)})[:40], [sorted(b) for b in boxes(text)[:1]])
     return dict(id="euroleague", sport="euroleague", kind="euroleague", name="Euroliga", season=f"{y}/{str(y + 1)[2:]}", as_of=day.isoformat(), source="Wikipedia (CC BY-SA 4.0)", source_url="https://en.wikipedia.org/wiki/" + title.replace(" ", "_"),
                 tables=[dict(title=None, rows=[{k: v for k, v in r.items() if v is not None} for r in table(day, rows, played)])])
+
+
+SAVE = """INSERT INTO public.us_results AS o (league, source_match_id, start_at, home, away, hs, "as", finish)
+SELECT 'euroleague', x.id, x.start_at, x.home, x.away, x.hs, x.as_, x.finish FROM jsonb_to_recordset(%s::jsonb) AS x(id text, start_at timestamptz, home text, away text, hs int, as_ int, finish text)
+WHERE NOT EXISTS (SELECT 1 FROM public.us_results r WHERE r.league = 'euroleague' AND r.source_match_id <> x.id AND r.home = x.home AND r.away = x.away AND abs(extract(epoch FROM r.start_at - x.start_at)) < 64800)
+ON CONFLICT (league, source_match_id) DO UPDATE SET start_at = excluded.start_at, hs = excluded.hs, "as" = excluded."as", finish = excluded.finish, fetched_at = now()
+WHERE (o.start_at, o.hs, o."as", o.finish) IS DISTINCT FROM (excluded.start_at, excluded.hs, excluded."as", excluded.finish)"""
+
+
+def records(played: list[tuple], today: date, days: int = 30) -> list[dict]:
+    """Wyniki do rozliczania typów. Artykuł podaje dzień, a mecze są wieczorem, więc przyjmujemy 18:00 UTC (dopasowanie do typu ma 12 godzin zapasu)."""
+    return [dict(id=f"wiki-{d.isoformat()}-{h}-{a}", start_at=f"{d.isoformat()}T18:00:00Z", home=h, away=a, hs=x, as_=y, finish="AOT" if ot else "FT") for d, h, a, x, y, ot in played if 0 <= (today - d).days <= days]
+
+
+def main() -> None:
+    """Zapis wyników z Wikipedii i rozliczenie typów. Nie zależy od API-Sports; gdy tamto zapisało mecz pierwsze, zostaje tamten wiersz."""
+    import json
+    import os
+    from datetime import timezone
+
+    import psycopg
+
+    from basketball.results import MISSING, MOVE, SETTLE
+    from standings.build import season_start, wiki
+    today = datetime.now(timezone.utc).date(); y = season_start(today); played, odd = games(wiki(ARTICLE.format(y=f"{y}–{str(y + 1)[2:]}"))[4]); rows = records(played, today)
+    if not played: raise SystemExit("Euroliga: nie odczytano żadnego meczu")
+    with psycopg.connect(os.environ["NEON_DATABASE_URL"], connect_timeout=30) as c, c.cursor() as cur:
+        saved = cur.execute(SAVE, (json.dumps(rows),)).rowcount; cur.execute(MOVE.format("euroleague"))
+        settled = cur.execute(SETTLE.format("euroleague").replace("'api-sports'", "'wikipedia'")).rowcount; missing = cur.execute(MISSING.format("euroleague")).fetchall()
+    print(f"Euroliga: mecze z 30 dni {len(rows)}, zapisane {saved}, mecze z typami rozliczone {settled}, nieodczytane {len(odd)}")
+    if missing: print(f"::warning::Euroliga: bez wyniku {[f'{a}@{h}' for h, a in missing]}")
+
+
+if __name__ == "__main__":
+    main()
