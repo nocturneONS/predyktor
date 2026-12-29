@@ -9,12 +9,22 @@ async function mark(secret: string, day: string, ip: string) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return "c:" + Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("contact:" + day + ":" + ip))), (x) => x.toString(16).padStart(2, "0")).join("").slice(0, 20);
 }
-export async function contact(env: WaitlistEnv, ip: string, input: Record<string, any> | null, now = Date.now()): Promise<Reply> {
-  if (!env.WAITLIST || !env.GATE_SECRET || !env.EMAIL) return { status: 503, body: { error: "contact_not_configured" } };
+/** Cloudflare Turnstile (właściciel, 29.12.2026, 20:02): żeton z przeglądarki sprawdza serwer. Jeden żeton działa raz i 5 minut. */
+async function human(secret: string, token: unknown, ip: string, call: typeof fetch): Promise<boolean> {
+  if (typeof token !== "string" || !token || token.length > 2048) return false;
+  const res = await call("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret, response: token, ...(ip ? { remoteip: ip } : {}) }), signal: AbortSignal.timeout(8000) });
+  const out = await res.json() as { success?: boolean; hostname?: string; "error-codes"?: string[] }; if (out.success !== true) console.warn(JSON.stringify({ event: "contact_captcha", codes: out["error-codes"] ?? [] }));
+  return out.success === true && out.hostname === "owltips.app";
+}
+export interface ContactEnv extends WaitlistEnv { TURNSTILE_SECRET?: string }
+export async function contact(env: ContactEnv, ip: string, input: Record<string, any> | null, now = Date.now(), call: typeof fetch = fetch): Promise<Reply> {
+  if (!env.WAITLIST || !env.GATE_SECRET || !env.EMAIL || !env.TURNSTILE_SECRET) return { status: 503, body: { error: "contact_not_configured" } };
   if (input?.website) return { status: 200, body: { ok: true } }; // pole-pułapka: wypełniają je tylko boty
   const email = String(input?.email ?? "").trim(), text = String(input?.message ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim(), lang = /^[a-z]{2}$/.test(String(input?.lang)) ? input!.lang : "?";
   if (email.length > 200 || email.includes("..") || !EMAIL.test(email)) return { status: 400, body: { error: "invalid_email" } };
   if (text.length < MIN || text.length > MAX) return { status: 400, body: { error: "invalid_message" } };
+  // Przed licznikami, żeby boty nie zużyły dziennego limitu ludziom.
+  if (!(await human(env.TURNSTILE_SECRET, input?.captcha, ip, call))) return { status: 403, body: { error: "captcha" } };
   const day = new Date(now).toISOString().slice(0, 10), db = env.WAITLIST;
   await db.prepare("DELETE FROM tries WHERE day < ?").bind(day).run();
   if (await bump(db, day, await mark(env.GATE_SECRET, day, ip)) > PER_IP || await bump(db, day, "contact") > PER_DAY) return { status: 429, body: { error: "too_many" } };
