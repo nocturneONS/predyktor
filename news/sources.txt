@@ -1,0 +1,86 @@
+# dyscyplina | nazwa | adres kanału. Kandydaci z listy zespołu (29.12.2026) i nasze propozycje; „działa” nie znaczy jeszcze „podłączony”.
+football | BBC Football | https://feeds.bbci.co.uk/sport/football/rss.xml
+football | BBC Scottish Premiership | https://feeds.bbci.co.uk/sport/football/scottish-premiership/rss.xml
+football | BBC Championship | https://feeds.bbci.co.uk/sport/football/championship/rss.xml
+football | BBC Champions League | https://feeds.bbci.co.uk/sport/football/champions-league/rss.xml
+football | Sky Sports Football | https://www.skysports.com/rss/11095
+football | Sky Sports News | https://www.skysports.com/rss/12040
+football | Football Italia | https://football-italia.net/feed/
+football | Get Football News France | https://www.getfootballnewsfrance.com/feed/
+football | Get Football News Germany | https://www.getfootballnewsgermany.com/feed/
+football | Get Football News Spain | https://www.getfootballnewsspain.com/feed/
+football | Football Espana | https://www.football-espana.net/feed
+football | Foot Mercato | https://www.footmercato.net/flux-rss
+football | RMC Sport | https://rmcsport.bfmtv.com/rss/football/
+football | L'Equipe | https://dwh.lequipe.fr/api/edito/rss?path=/Football/
+football | Marca | https://e00-marca.uecdn.es/rss/futbol/primera-division.xml
+football | AS | https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/portada/
+football | Gazzetta dello Sport | https://www.gazzetta.it/rss/calcio.xml
+football | Gianluca Di Marzio | https://gianlucadimarzio.com/feed/
+football | Kicker | https://newsfeed.kicker.de/news/bundesliga
+football | Weszlo | https://weszlo.com/feed/
+football | Meczyki | https://www.meczyki.pl/rss
+football | Przeglad Sportowy | https://przegladsportowy.onet.pl/.feed
+football | Ekstraklasa.org | https://www.ekstraklasa.org/feed
+football | 90minut | http://www.90minut.pl/rss.php
+football | Record | https://www.record.pt/rss
+football | A Bola | https://www.abola.pt/rss
+football | O Jogo | https://www.ojogo.pt/rss
+football | Voetbal International | https://www.vi.nl/feed/news.xml
+football | AD voetbal | https://www.ad.nl/nederlands-voetbal/rss.xml
+football | HLN voetbal | https://www.hln.be/jupiler-pro-league/rss.xml
+football | Nieuwsblad sport | https://www.nieuwsblad.be/rss/sport
+football | Fanatik | https://www.fanatik.com.tr/rss/futbol
+football | Sabah spor | https://www.sabah.com.tr/rss/spor.xml
+football | The Scotsman | https://www.scotsman.com/sport/football/rss
+football | Daily Record | https://www.dailyrecord.co.uk/sport/football/?service=rss
+football | SDNA | https://www.sdna.gr/rss.xml
+football | Gazzetta.gr | https://www.gazzetta.gr/rss
+football | Sport24.gr | https://www.sport24.gr/feed
+football | GreekLeague.net | https://greekleague.net/feed
+football | MLSsoccer | https://www.mlssoccer.com/rss/news.xml
+football | UEFA | https://www.uefa.com/rssfeed/news/rss.xml
+nba | ESPN NBA | https://www.espn.com/espn/rss/nba/news
+nba | Hoops Rumors | https://www.hoopsrumors.com/feed
+nba | RealGM | https://basketball.realgm.com/rss/wiretap/0/0.xml
+nba | RotoWire NBA | https://www.rotowire.com/rss/news.php?sport=NBA
+nba | Yahoo NBA | https://sports.yahoo.com/nba/rss/
+euroleague | Eurohoops | https://www.eurohoops.net/en/feed/
+euroleague | BasketNews | https://basketnews.com/rss.xml
+euroleague | Sportando | https://sportando.basketball/en/feed/
+euroleague | EuroLeague | https://www.euroleaguebasketball.net/euroleague/news/rss/
+nhl | ESPN NHL | https://www.espn.com/espn/rss/nhl/news
+nhl | Pro Hockey Rumors | https://www.prohockeyrumors.com/feed
+nhl | Daily Faceoff | https://www.dailyfaceoff.com/feed
+nhl | Sportsnet NHL | https://www.sportsnet.ca/hockey/nhl/feed/
+nhl | RotoWire NHL | https://www.rotowire.com/rss/news.php?sport=NHL
+nfl | ESPN NFL | https://www.espn.com/espn/rss/nfl/news
+nfl | CBS NFL | https://www.cbssports.com/rss/headlines/nfl/
+nfl | Guardian NFL | https://www.theguardian.com/sport/nfl/rss
+nfl | Pro Football Rumors | https://www.profootballrumors.com/feed
+nfl | ProFootballTalk | https://www.nbcsports.com/profootballtalk.rss
+nfl | RotoWire NFL | https://www.rotowire.com/rss/news.php?sport=NFL
+f1 | BBC F1 | https://feeds.bbci.co.uk/sport/formula1/rss.xml
+f1 | Guardian F1 | https://www.theguardian.com/sport/formulaone/rss
+f1 | Autosport | https://www.autosport.com/rss/f1/news/
+f1 | Motorsport.com | https://www.motorsport.com/rss/f1/news/
+f1 | The Race | https://www.the-race.com/rss/
+f1 | RaceFans | https://www.racefans.net/feed/
+f1 | Formula1.com | https://www.formula1.com/en/latest/all.xml
+f1 | FIA | https://www.fia.com/rss/news
+f1 | Sky Sports F1 | https://www.skysports.com/rss/12433
+f1 | Auto Motor und Sport | https://www.auto-motor-und-sport.de/feed/formel1/
+f1 | PlanetF1 | https://www.planetf1.com/feed
+cs2 | HLTV | https://www.hltv.org/rss/news
+cs2 | Dust2.us | https://www.dust2.us/rss
+cs2 | Dust2 Brasil | https://www.dust2.com.br/rss
+cs2 | Cybersport.pl | https://cybersport.pl/feed/
+cs2 | Dexerto CS2 | https://www.dexerto.com/counter-strike-2/feed/
+cs2 | Esports Insider | https://esportsinsider.com/feed
+tennis | BBC Tennis | https://feeds.bbci.co.uk/sport/tennis/rss.xml
+tennis | ESPN Tennis | https://www.espn.com/espn/rss/tennis/news
+tennis | Tennis Majors | https://www.tennismajors.com/feed
+tennis | Ubitennis | https://www.ubitennis.net/feed/
+tennis | ATP Tour | https://www.atptour.com/en/media/rss-feed/xml-feed
+tennis | TennisUpToDate | https://tennisuptodate.com/rss
+tennis | RotoWire Tennis | https://www.rotowire.com/rss/news.php?sport=TENNIS
