@@ -22,11 +22,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "numpy>=2,<3" "pandas>=2.2,<4" "scipy>=1.13,<2" "scikit-learn>=1.5,<2"
+      - run: python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4" "requests>=2.32,<3" "numpy>=2,<3" "pandas>=2.2,<4" "scipy>=1.13,<2" "scikit-learn>=1.5,<2" "pyyaml>=6,<7"
       - name: Test, then predict
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
           python -m football.test_daily
           python -m football.test_predict
+          python -m football.test_results
+          python -m football.wiki
           python -m football.daily
