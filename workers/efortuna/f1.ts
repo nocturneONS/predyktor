@@ -11,12 +11,16 @@ export function efortunaF1(get: (path: string, stage: string) => Promise<any>, m
     provider: "efortuna", role: "predyktor_efortuna_ingest",
     async discover() {
       const all = await tours(), events: RawF1Event[] = [];
-      for (const t of all.slice(0, 20)) { const p = await get(`${PATH}tournament/${t.id}/matches?timeFilter=all`, "f1_matches");
-        for (const f of [...(p.fixtures ?? []), ...(p.outrights ?? [])] as Row[]) if (/PREMATCH|OUTRIGHT|ANTEPOST/.test(String(f.kind ?? "PREMATCH")) && String(f.status ?? "ACTIVE") === "ACTIVE") events.push({ id: String(f.id), text: t.name + " / " + (f.name ?? ""), name: [t.name, f.name].filter(Boolean).join(" "), start: f.startDatetime }); }
+      // Turniej ma cechę RACES: wydarzenia są pod /races, a nazwa bywa tylko w adresie („ms-kierowcow-2027-x”).
+      for (const t of all.slice(0, 20)) for (const f of ((await get(`${PATH}tournament/${t.id}/races?timeFilter=all`, "f1_races")).fixtures ?? []) as Row[]) {
+        const name = String(f.name || String(f.seoName ?? "").replace(/-x$/, "").replace(/-/g, " ")).trim();
+        if (f.kind === "PREMATCH" && f.status === "ACTIVE") events.push({ id: String(f.id), text: t.name + " / " + name, name: name || String(t.name), start: f.startDatetime });
+      }
       return { events, seen: all.map((t) => String(t.name)) };
     },
     markets: (list) => oneByOne(list, async (e) => rawMarkets(await markets(e.id))),
     async probe(q) {
+      if (/^ufo:race:[\w-]+$/.test(q.get("id") ?? "")) return (await markets(q.get("id")!)).slice(0, 40).map((m) => clip(m, 900));
       const all = await tours(/^[0-9a-z]{2}$/.test(q.get("sport") ?? "") ? q.get("sport")! : "2a"), out: Row = { tournaments: all.map((t) => clip(t, 500)) };
       for (const t of all.slice(0, 2)) for (const path of (q.get("kinds") ?? "races").split(",").filter((k) => /^[a-z-]{3,24}$/i.test(k)).slice(0, 12).map((k) => `tournament/${t.id}/${k}?timeFilter=all`)) { try { out[path] = clip(await get(PATH + path, "f1_probe"), 1500); } catch (e) { out[path] = clip(e instanceof Error ? e.message : String(e), 200); } }
       return out;
