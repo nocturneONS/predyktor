@@ -36,7 +36,7 @@ describe("NFL", () => {
 describe("Formuła 1", () => {
   const D = (n: number) => DRIVERS.slice(0, n).map((d, i): [string, number] => [d.replace("-jr", "").replace("-", " "), 3 + i]);
   it("kierowcy i zespoły w pisowni bukmacherów", () => {
-    expect(["Max Verstappen (NED)", "M. Verstappen", "Verstappen Max", "Verstappen", "Andrea Kimi Antonelli", "Nico Hülkenberg", "Carlos Sainz Jr.", "Jos Verstappen", "Mick Schumacher", "Alex Albon"].map(driverId)).toEqual(["max-verstappen", "max-verstappen", "max-verstappen", "max-verstappen", "kimi-antonelli", "nico-hulkenberg", "carlos-sainz-jr", null, null, "alexander-albon"]);
+    expect(["Max Verstappen (NED)", "M. Verstappen", "Verstappen Max", "Verstappen", "Andrea Kimi Antonelli", "Nico Hülkenberg", "Carlos Sainz Jr.", "Jos Verstappen", "Mick Schumacher", "Alex Albon", "Arvid Lindbald"].map(driverId)).toEqual(["max-verstappen", "max-verstappen", "max-verstappen", "max-verstappen", "kimi-antonelli", "nico-hulkenberg", "carlos-sainz-jr", null, null, "alexander-albon", "arvid-lindblad"]);
     expect(["Red Bull", "Racing Bulls", "Haas Ferrari", "Aston Martin", "Lewis Hamilton", "Lotus"].map(teamId)).toEqual(["red-bull", "racing-bulls", "haas", "aston-martin", null, null]);
     for (const d of DRIVERS) expect(driverId(d.replace(/-/g, " "))).toBe(d);
   });
@@ -49,7 +49,7 @@ describe("Formuła 1", () => {
     expect([...new Set(r.prices.map((p) => p.market))]).toEqual(["podium", "car", "winner"]); expect(r.prices).toHaveLength(43); expect(r.hints.join()).toContain("3 lub więcej");
   });
   it("STS: zwycięzca sezonu to mistrz, najlepszy konstruktor to mistrz konstruktorów; pojedynek ma dwie strony", () => {
-    expect([f1Kind("Zwycięzca", "season", "driver"), f1Kind("Najlepszy Konstruktor", "season", "team"), f1Kind("Zwycięzca kwalifikacji", "race", "driver"), f1Kind("Zwycięzca sprintu", "race", "driver"), f1Kind("Top 10", "race", "driver")]).toEqual(["champion", "team_champion", "pole", null, "top10"]);
+    expect([f1Kind("Zwycięzca", "season", "driver"), f1Kind("Najlepszy Konstruktor", "season", "team"), f1Kind("Zwycięzca klasyfikacji końcowej", "season", "team"), f1Kind("Zwycięzca kwalifikacji", "race", "driver"), f1Kind("Zwycięzca sprintu", "race", "driver"), f1Kind("Top 10", "race", "driver")]).toEqual(["champion", "team_champion", "team_champion", "pole", null, "top10"]);
     expect(readF1([m("Pojedynek: Norris - Piastri", ["Lando Norris", 1.7], ["Oscar Piastri", 2.05])], { kind: "race" }).prices.map((p) => p.runner)).toEqual(["lando-norris>oscar-piastri", "oscar-piastri>lando-norris"]);
     expect(indexF1([{ B: { S: { "16": { C: { a: { n: "Mistrzostwa Świata", T: { b: { n: "Zakłady sezonowe", FX: { f3787366: { n: "2027", t: "2027-12-12T14:00:00Z" } } } } } } } } } }]).events).toEqual([{ id: "f3787366", text: "Mistrzostwa Świata / Zakłady sezonowe / 2027", name: "Zakłady sezonowe 2027", start: "2027-12-12T14:00:00Z" }]);
     expect(f1Nodes({ data: { categories: [{ categoryName: "Formuła 1", level: 1, children: [{ categoryId: 9, categoryName: "GP" }] }, { categoryName: "Tenis", level: 1 }] } })).toHaveLength(1);

@@ -16,7 +16,7 @@ export const DRIVERS = ["alexander-albon", "arvid-lindblad", "ayumu-iwasa", "car
 export const TEAMS: Record<string, RegExp> = { alpine: /alpine/, "aston-martin": /aston martin/, audi: /audi/, cadillac: /cadillac/, ferrari: /ferrari/, haas: /haas/, mclaren: /mclaren/, mercedes: /mercedes/, "racing-bulls": /racing bulls|visa cash app|\brb\b/, "red-bull": /red bull/, williams: /williams/ };
 
 export function driverId(label: unknown): string | null {
-  const words = norm(String(label ?? "").replace(/\([^)]*\)/g, " ")).split(" ").filter((w) => w && w !== "jr");
+  const words = norm(String(label ?? "").replace(/\([^)]*\)/g, " ")).replace("lindbald", "lindblad").split(" ").filter((w) => w && w !== "jr");
   const hits = DRIVERS.filter((id) => {
     const [first, last] = id.split("-") as [string, string]; if (!words.includes(last)) return false;
     const rest = words.filter((w) => w !== last); return rest.length <= 3 && (!rest.length || rest.some((w) => w === first || (w.length === 1 && w === first[0]) || (w.length > 3 && first.startsWith(w))));
@@ -43,7 +43,7 @@ export function f1Kind(name: string, kind: F1Event["kind"], who: "driver" | "tea
   const n = norm(name); if (/sprint|trening|okrazeniu|bez |pierwsz\w* (okrazen|postoj)/.test(n)) return null;
   const team = /konstruktor|zespol|samochod|bolid|team|constructor/.test(n);
   if (kind === "season") {
-    if (!/^(zwyciezca|zwyciezca klasyfikacji( generalnej| kierowcow| konstruktorow)?|zwyciezca( mistrzostw)?( swiata)?( f1| formuly 1)?( 20\d\d)?|(najlepszy|zwycieski) (kierowca|konstruktor|zespol)|mistrz( swiata)?( kierowcow| konstruktorow)?( 20\d\d)?|(drivers|constructors) championship( 20\d\d)?)$/.test(n)) return null;
+    if (!/^(zwyciezca|zwyciezca klasyfikacji( generalnej| koncowej| kierowcow| konstruktorow)?|zwyciezca( mistrzostw)?( swiata)?( f1| formuly 1)?( 20\d\d)?|(najlepszy|zwycieski) (kierowca|konstruktor|zespol)|mistrz( swiata)?( kierowcow| konstruktorow)?( 20\d\d)?|(drivers|constructors) championship( 20\d\d)?)$/.test(n)) return null;
     return who === "team" ? "team_champion" : team ? null : "champion";
   }
   const pole = /pole position|kwalifikacj/.test(n), base = n.replace(/^(wyscig|grand prix( \w+){0,2}) (?=.)/, "");
