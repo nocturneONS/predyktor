@@ -277,9 +277,9 @@ export async function footballPage(env: BetclicEnv, offset: number) {
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }
-export async function leaguePage(env: BetclicEnv, offset: number, league: "nba" | "nhl" | "nfl") {
+export async function leaguePage(env: BetclicEnv, offset: number, league: "nba" | "nhl" | "nfl" | "euroleague") {
   if (league === "nfl") return sportPage(env, "american_football", offset);
-  const payload = new Uint8Array([...encodeFieldString(1, league === "nba" ? "basketball" : "ice_hockey"), ...encodeFieldString(2, league === "nba" ? "bkb_mwi" : "ihk_mr3"), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"),
+  const payload = new Uint8Array([...encodeFieldString(1, league !== "nhl" ? "basketball" : "ice_hockey"), ...encodeFieldString(2, league !== "nhl" ? "bkb_mwi" : "ihk_mr3"), ...encodeFieldString(3, env.BETCLIC_LOCALE || "pl"),
     ...(offset > 0 ? [...encodeFieldVarint(4, offset)] : []), ...encodeFieldVarint(5, PAGE_SIZE)]);
   return parseMatchesResponse((await postGrpc(env, "GetMatchesBySportWithNotifications", payload)).frames);
 }

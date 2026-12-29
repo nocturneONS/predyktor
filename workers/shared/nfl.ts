@@ -1,7 +1,8 @@
 // NFL: zwycięzca, handicap i suma punktów, wszystko z dogrywką (właściciel, 29.12.2026, 20:15).
+// Te same trzy rynki czytamy w Eurolidze (29.12.2026, 22:16).
 // Linie bywają całe (3 i 7 punktów to najczęstsze różnice), więc zostają; równy wynik oznacza zwrot.
 import { norm, type RawMarket } from "./football";
-import { head, tail, teamCode, type NbaMatch } from "./nba";
+import { head, tail, teamCode, type League, type NbaMatch } from "./nba";
 
 export type NflPick = "home" | "away" | "hcp_home" | "hcp_away" | "over" | "under";
 export type NflPrice = { pick: NflPick; line: number | null; price: number };
@@ -16,8 +17,8 @@ export function nflKind(name: string): "winner" | "handicap" | "total" | null {
   return null;
 }
 
-export function readNfl(markets: RawMarket[], match: Pick<NbaMatch, "home_code" | "away_code">): { prices: NflPrice[]; hints: string[] } {
-  const code = (s: string) => { const c = teamCode(s, "nfl"); return s === "1" || c === match.home_code ? 0 : s === "2" || c === match.away_code ? 1 : null; };
+export function readNfl(markets: RawMarket[], match: Pick<NbaMatch, "home_code" | "away_code">, league: League = "nfl"): { prices: NflPrice[]; hints: string[] } {
+  const code = (s: string) => { const c = teamCode(s, league); return s === "1" || c === match.home_code ? 0 : s === "2" || c === match.away_code ? 1 : null; };
   type Pair = [Set<number>, Set<number>]; const books = { winner: new Map<number, Pair>(), handicap: new Map<number, Pair>(), total: new Map<number, Pair>() };
   const put = (kind: keyof typeof books, line: number, i: 0 | 1, odds: number | null) => { if (!odds || odds <= 1) return; const p = books[kind].get(line) ?? [new Set<number>(), new Set<number>()] as Pair; books[kind].set(line, p); p[i].add(odds); };
   for (const m of markets) {
@@ -31,7 +32,7 @@ export function readNfl(markets: RawMarket[], match: Pick<NbaMatch, "home_code" 
       }
       const over = labels.some((x) => /^(powyzej|wiecej|over)\b/.test(norm(x)) || /^\+\s*\d/.test(x)), under = labels.some((x) => /^(ponizej|mniej|under)\b/.test(norm(x)) || /^-\s*\d/.test(x));
       const line = Math.abs(Number(labels.map((x) => tail(x.replace(/\s*punkt.*$/i, ""))).find((v) => v !== null) ?? m.line));
-      if (over !== under && line > 20 && line < 90) put(kind, line, over ? 0 : 1, o.odds);
+      if (over !== under && (league === "nfl" ? line > 20 && line < 90 : line > 120 && line < 230)) put(kind, line, over ? 0 : 1, o.odds);
     }
   }
   const main = (kind: keyof typeof books) => [...books[kind]].flatMap(([line, [a, b]]) => {

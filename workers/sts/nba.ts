@@ -5,7 +5,7 @@ import type { NbaAdapter } from "../shared/nba-routes";
 import { detailMarkets } from "./football";
 
 type Row = Record<string, any>;
-const SPORT: Record<League, string> = { nba: "2", nhl: "6", nfl: "11" };
+const SPORT: Record<League, string> = { nba: "2", nhl: "6", nfl: "11", euroleague: "2" };
 const obj = (v: unknown): Row => v && typeof v === "object" && !Array.isArray(v) ? v as Row : {};
 const text = (v: any): string => typeof v === "string" ? v.trim() : String(v?.n ?? v?.name ?? v?.t ?? "").trim();
 const sport = (frame: Row, league: League): Row => obj(obj(obj(frame.B).S)[SPORT[league]]);
@@ -13,7 +13,7 @@ const sport = (frame: Row, league: League): Row => obj(obj(obj(frame.B).S)[SPORT
 export function indexNba(frames: Row[], league: League = "nba") {
   const matches: RawMatch[] = []; const seen: string[] = [];
   for (const frame of frames) for (const c of Object.values(obj(sport(frame, league).C))) for (const t of Object.values(obj(obj(c).T))) {
-    if (/nba|nhl|nfl/i.test(text(t))) seen.push(text(c) + ": " + text(t));
+    if (/nba|nhl|nfl|euroli|eurole/i.test(text(t))) seen.push(text(c) + ": " + text(t));
     if (!isLeague(text(t), league)) continue;
     for (const [id, e] of Object.entries(obj((t as Row).FX)) as Array<[string, Row]>) if (/^f\d{5,}$/.test(id)) matches.push({ id, country: text(c), tournament: text(t), start: obj(e.pr).t ?? e.t, home: text(e.H ?? e.home), away: text(e.A ?? e.away) });
   }

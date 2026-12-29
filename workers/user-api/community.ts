@@ -11,7 +11,7 @@ type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Row[
 export const COMMUNITY = "community", MIN_VOTES = 10;
 
 const MARKET: Record<string, string> = { FOOTBALL_WINNER: "FOOTBALL_1X2", goals: "FOOTBALL_TOTAL_GOALS", FOOTBALL_GOALS: "FOOTBALL_TOTAL_GOALS", btts: "FOOTBALL_BTTS",
-  NBA_TOTAL: "NBA_TOTAL_POINTS", NFL_TOTAL: "NFL_TOTAL_POINTS", NHL_TOTAL: "NHL_TOTAL_GOALS", NHL_TOTAL60: "NHL_TOTAL_GOALS_60", NHL_REGULATION: "NHL_WINNER_60" };
+  NBA_TOTAL: "NBA_TOTAL_POINTS", NFL_TOTAL: "NFL_TOTAL_POINTS", EUROLEAGUE_TOTAL: "EUROLEAGUE_TOTAL_POINTS", NHL_TOTAL: "NHL_TOTAL_GOALS", NHL_TOTAL60: "NHL_TOTAL_GOALS_60", NHL_REGULATION: "NHL_WINNER_60" };
 /** Zakład z głosu w nazwach używanych przez typy (tak samo sprowadza je odds_vote_result w bazie). */
 export function betOf(item: string, section: string, s: Row): { market: string; pick: string; line: number | null } {
   let pick = String(s.selection ?? ""); const sport = String(s.sport);

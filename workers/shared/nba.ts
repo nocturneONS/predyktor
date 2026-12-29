@@ -2,8 +2,8 @@
 // Czego nie rozpoznamy jednoznacznie, tego nie zapisujemy. Wszystkie rynki liczą się razem z dogrywką.
 import { norm, type RawMarket, type RawMatch } from "./football";
 
-export type League = "nba" | "nhl" | "nfl";
-const TEAMS: Record<League, Record<string, string>> = { nba: {
+export type League = "nba" | "nhl" | "nfl" | "euroleague";
+const TEAMS: Record<Exclude<League, "euroleague">, Record<string, string>> = { nba: {
   ATL: "hawks", BOS: "celtics", BKN: "nets", CHA: "hornets", CHI: "bulls", CLE: "cavaliers|cavs", DAL: "mavericks|mavs", DEN: "nuggets", DET: "pistons", GSW: "warriors",
   HOU: "rockets", IND: "pacers", LAC: "clippers", LAL: "lakers", MEM: "grizzlies", MIA: "heat", MIL: "bucks", MIN: "timberwolves|wolves", NOP: "pelicans", NYK: "knicks",
   OKC: "thunder", ORL: "magic", PHI: "76ers|sixers", PHX: "suns", POR: "blazers", SAC: "kings", SAS: "spurs", TOR: "raptors", UTA: "jazz", WAS: "wizards" }, nhl: {
@@ -12,10 +12,14 @@ const TEAMS: Record<League, Record<string, string>> = { nba: {
   SEA: "kraken", SJS: "sharks", STL: "blues", TBL: "lightning", TOR: "maple leafs", UTA: "mammoth|hockey club", VAN: "canucks", VGK: "golden knights|knights", WPG: "jets", WSH: "capitals" },
   // NFL (właściciel, 29.12.2026, 20:15): skróty jak w nflverse, bo stamtąd przychodzą wyniki.
   nfl: { ARI: "cardinals", ATL: "falcons", BAL: "ravens", BUF: "bills", CAR: "panthers", CHI: "bears", CIN: "bengals", CLE: "browns", DAL: "cowboys", DEN: "broncos", DET: "lions", GB: "packers", HOU: "texans", IND: "colts", JAX: "jaguars", KC: "chiefs", LA: "rams", LAC: "chargers", LV: "raiders", MIA: "dolphins", MIN: "vikings", NE: "patriots", NO: "saints", NYG: "giants", NYJ: "jets", PHI: "eagles", PIT: "steelers", SEA: "seahawks", SF: "49ers", TB: "buccaneers|bucs", TEN: "titans", WAS: "commanders" } };
-export const CODES = { nba: new Set(Object.keys(TEAMS.nba)), nhl: new Set(Object.keys(TEAMS.nhl)), nfl: new Set(Object.keys(TEAMS.nfl)) };
+/** Euroliga (właściciel, 29.12.2026, 22:16): kluby mają u bukmacherów różne dopiski (sponsor, miasto, „KK”), więc szukamy słowa w całej nazwie, a nie na końcu. Skróty są nasze. */
+const EURO: Record<string, string> = { ASV: "asvel|villeurbanne", BAR: "barcelona", BAS: "baskonia|vitoria", BAY: "bayern", BES: "besiktas", CZV: "crvena zvezda|red star|czerwona gwiazda", DUB: "dubai|dubaj", EFS: "efes", FEN: "fenerbahce", HTA: "hapoel( [a-z]+)? tel|hapoel t a",
+  MIL: "milano?|mediolan", MTA: "maccabi|makkabi", OLY: "olympiacos|olympiakos|olimpiakos", PAO: "panathinaikos", PRS: "paris|paryz", PTZ: "partizan", RMA: "real madryt|real madrid", VAL: "valencia|walencja", VIR: "virtus|bologna|bolonia", ZAL: "zalgiris" };
+const CODES_EURO = new Set(Object.keys(EURO));
+export const CODES = { euroleague: CODES_EURO, nba: new Set(Object.keys(TEAMS.nba)), nhl: new Set(Object.keys(TEAMS.nhl)), nfl: new Set(Object.keys(TEAMS.nfl)) };
 export const NBA_BATCH = 5;
 /** NBA co dzień, NHL z zapasem na dni bez meczów. */
-export const HORIZON: Record<League, number> = { nba: 3 * 86400e3, nhl: 5 * 86400e3, nfl: 8 * 86400e3 };
+export const HORIZON: Record<League, number> = { nba: 3 * 86400e3, nhl: 5 * 86400e3, nfl: 8 * 86400e3, euroleague: 8 * 86400e3 };
 export type NbaPick = "home" | "away" | "hcp_home" | "hcp_away" | "over" | "under" | NbaExtraPick;
 /** Pierwsza kwarta (remis kwarty przegrywa typ na zwycięzcę) oraz zwycięzca meczu razem z sumą punktów; linia sumy przy zakładzie łączonym. */
 export type NbaExtraPick = "q1_home" | "q1_away" | "q1_hcp_home" | "q1_hcp_away" | "q1_over" | "q1_under" | "home_over" | "home_under" | "away_over" | "away_under";
@@ -25,11 +29,15 @@ export type NbaMatch = { id: string; start: string; home: string; away: string; 
 /** Fortuna i BETFAN piszą w NFL samo miasto. Nowy Jork i Los Angeles mają po dwie drużyny, więc bez przydomka odpadają. */
 const NFL_CITY: Record<string, string> = { "arizona": "ARI", "atlanta": "ATL", "baltimore": "BAL", "buffalo": "BUF", "carolina": "CAR", "chicago": "CHI", "cincinnati": "CIN", "cleveland": "CLE", "dallas": "DAL", "denver": "DEN", "detroit": "DET", "green bay": "GB", "houston": "HOU", "indianapolis": "IND", "jacksonville": "JAX", "kansas city": "KC", "kansas": "KC", "las vegas": "LV", "miami": "MIA", "minnesota": "MIN", "new england": "NE", "new orleans": "NO", "philadelphia": "PHI", "pittsburgh": "PIT", "seattle": "SEA", "san francisco": "SF", "tampa bay": "TB", "tampa": "TB", "tennessee": "TEN", "washington": "WAS" };
 export function teamCode(name: unknown, league: League = "nba"): string | null {
-  const n = norm(name); if (league === "nfl" && NFL_CITY[n]) return NFL_CITY[n]!; const hits = Object.entries(TEAMS[league]).filter(([, r]) => new RegExp("(^| )(" + r + ")$").test(n));
+  const n = norm(name); if (league === "nfl" && NFL_CITY[n]) return NFL_CITY[n]!;
+  if (league === "euroleague") { const e = Object.entries(EURO).filter(([, r]) => new RegExp("(^| )(" + r + ")( |$)").test(n)); return e.length === 1 ? e[0]![0] : null; }
+  const hits = Object.entries(TEAMS[league]).filter(([, r]) => new RegExp("(^| )(" + r + ")$").test(n));
   return hits.length === 1 ? hits[0]![0] : null;
 }
+/** Bez Euroligi kobiet, EuroCup i e-sportu. */
+const EURO_NAME = /^((europa|swiat|miedzynarodowe|koszykowka|euro|international|europe) )*(turkish airlines )?(euroliga|euroleague)( mezczyzn| men| m)?( sezon zasadniczy| faza zasadnicza| regular season| play ?offs?| play ?in| faza pucharowa| final four)?$/;
 /** Dokładnie liga NBA: bez e-sportu (eNBA, Esports Battle NBA), Meczu Gwiazd i zakładów długoterminowych. */
-export const isLeague = (name: unknown, league: League) => (league === "nba" ? /^(usa |koszykowka )?nba( usa| cup)?$/ : league === "nhl" ? /^(usa |hokej )?nhl( usa)?$/ : /^(usa |futbol amerykanski )?nfl( usa| play ?offs?| playoff)?$/).test(norm(String(name ?? "").replace(/\(ogl[^)]*\)/i, "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, "")));
+export const isLeague = (name: unknown, league: League) => (league === "euroleague" ? EURO_NAME : league === "nba" ? /^(usa |koszykowka )?nba( usa| cup)?$/ : league === "nhl" ? /^(usa |hokej )?nhl( usa)?$/ : /^(usa |futbol amerykanski )?nfl( usa| play ?offs?| playoff)?$/).test(norm(String(name ?? "").replace(/\(ogl[^)]*\)/i, "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, "")));
 
 export function nbaMatch(raw: RawMatch, now: number, league: League = "nba", horizonMs = HORIZON[league]): NbaMatch | null {
   const text = String(raw.start ?? "").trim();

@@ -1,4 +1,4 @@
-// Dropping odds: NBA, NHL, NFL i Formuła 1. Zasada wspólna: co najmniej 3 bukmacherów obniżyło kurs o min. 5% od pierwszego zapisanego u nich kursu.
+// Dropping odds: NBA, NHL, NFL, Euroliga i Formuła 1. Zasada wspólna: co najmniej 3 bukmacherów obniżyło kurs o min. 5% od pierwszego zapisanego u nich kursu.
 // Handicap i suma tylko wtedy, gdy linia się nie zmieniła i jest ta sama u wszystkich liczonych bukmacherów: kurs na −3,5 i na −5,5 to różne zakłady.
 // Remis po 60 minutach pominięty, jak w piłce. Nie wpływa na Value Bets ani na wybór typów.
 import { HOME_COUNTRY, type Country } from "./bookmakers";
@@ -8,7 +8,10 @@ import type { League } from "./nba";
 
 export const US_DROPS_KEY = "value/us-drops.json";
 const MAX_AGE_MS = 12 * 3600e3;
+/** Nazwa ligi na kafelku. */
+export const LEAGUE_NAME: Record<League, string> = { nba: "NBA", nhl: "NHL", nfl: "NFL", euroleague: "Euroliga" };
 export const TEAM_NAMES: Record<League, Record<string, string>> = {
+  euroleague: { ASV: "ASVEL", BAR: "Barcelona", BAS: "Baskonia", BAY: "Bayern", BES: "Beşiktaş", CZV: "Crvena zvezda", DUB: "Dubai Basketball", EFS: "Anadolu Efes", FEN: "Fenerbahçe", HTA: "Hapoel Tel Aviv", MIL: "Olimpia Milano", MTA: "Maccabi Tel Aviv", OLY: "Olympiacos", PAO: "Panathinaikos", PRS: "Paris Basketball", PTZ: "Partizan", RMA: "Real Madrid", VAL: "Valencia Basket", VIR: "Virtus Bologna", ZAL: "Žalgiris" },
   nba: { ATL: "Atlanta Hawks", BOS: "Boston Celtics", BKN: "Brooklyn Nets", CHA: "Charlotte Hornets", CHI: "Chicago Bulls", CLE: "Cleveland Cavaliers", DAL: "Dallas Mavericks", DEN: "Denver Nuggets", DET: "Detroit Pistons", GSW: "Golden State Warriors", HOU: "Houston Rockets", IND: "Indiana Pacers", LAC: "Los Angeles Clippers", LAL: "Los Angeles Lakers", MEM: "Memphis Grizzlies", MIA: "Miami Heat", MIL: "Milwaukee Bucks", MIN: "Minnesota Timberwolves", NOP: "New Orleans Pelicans", NYK: "New York Knicks", OKC: "Oklahoma City Thunder", ORL: "Orlando Magic", PHI: "Philadelphia 76ers", PHX: "Phoenix Suns", POR: "Portland Trail Blazers", SAC: "Sacramento Kings", SAS: "San Antonio Spurs", TOR: "Toronto Raptors", UTA: "Utah Jazz", WAS: "Washington Wizards" },
   nhl: { ANA: "Anaheim Ducks", BOS: "Boston Bruins", BUF: "Buffalo Sabres", CAR: "Carolina Hurricanes", CBJ: "Columbus Blue Jackets", CGY: "Calgary Flames", CHI: "Chicago Blackhawks", COL: "Colorado Avalanche", DAL: "Dallas Stars", DET: "Detroit Red Wings", EDM: "Edmonton Oilers", FLA: "Florida Panthers", LAK: "Los Angeles Kings", MIN: "Minnesota Wild", MTL: "Montreal Canadiens", NJD: "New Jersey Devils", NSH: "Nashville Predators", NYI: "New York Islanders", NYR: "New York Rangers", OTT: "Ottawa Senators", PHI: "Philadelphia Flyers", PIT: "Pittsburgh Penguins", SEA: "Seattle Kraken", SJS: "San Jose Sharks", STL: "St. Louis Blues", TBL: "Tampa Bay Lightning", TOR: "Toronto Maple Leafs", UTA: "Utah Mammoth", VAN: "Vancouver Canucks", VGK: "Vegas Golden Knights", WPG: "Winnipeg Jets", WSH: "Washington Capitals" },
   nfl: { ARI: "Arizona Cardinals", ATL: "Atlanta Falcons", BAL: "Baltimore Ravens", BUF: "Buffalo Bills", CAR: "Carolina Panthers", CHI: "Chicago Bears", CIN: "Cincinnati Bengals", CLE: "Cleveland Browns", DAL: "Dallas Cowboys", DEN: "Denver Broncos", DET: "Detroit Lions", GB: "Green Bay Packers", HOU: "Houston Texans", IND: "Indianapolis Colts", JAX: "Jacksonville Jaguars", KC: "Kansas City Chiefs", LA: "Los Angeles Rams", LAC: "Los Angeles Chargers", LV: "Las Vegas Raiders", MIA: "Miami Dolphins", MIN: "Minnesota Vikings", NE: "New England Patriots", NO: "New Orleans Saints", NYG: "New York Giants", NYJ: "New York Jets", PHI: "Philadelphia Eagles", PIT: "Pittsburgh Steelers", SEA: "Seattle Seahawks", SF: "San Francisco 49ers", TB: "Tampa Bay Buccaneers", TEN: "Tennessee Titans", WAS: "Washington Commanders" },
@@ -40,7 +43,7 @@ export function buildUsDrops(rows: UsDropRow[], now: number): UsDropEvent[] {
       return { market: { kind: id.toLowerCase(), name, canonical_market_id: m.league.toUpperCase() + "_" + id, canonical_line: line === "" ? null : Number(line) }, selection: pick, bookmaker_count: b.length, best_drop: b[0], bookmakers: b, others: otherOdds(offers.get(bet) ?? [], b) };
     }).sort((x, y) => y.best_drop.drop_pct - x.best_drop.drop_pct);
     const h = TEAM_NAMES[m.league][m.home] ?? m.home, a = TEAM_NAMES[m.league][m.away] ?? m.away;
-    return drops.length ? [{ sport: m.league, event_id: m.league + ":" + m.provider + ":" + m.id, event_start: new Date(m.start_at).toISOString(), event_name: h + " - " + a, home_player: h, away_player: a, tournament_name: m.league.toUpperCase(), tour: null, category_name: null, drops }] : [];
+    return drops.length ? [{ sport: m.league, event_id: m.league + ":" + m.provider + ":" + m.id, event_start: new Date(m.start_at).toISOString(), event_name: h + " - " + a, home_player: h, away_player: a, tournament_name: LEAGUE_NAME[m.league], tour: null, category_name: null, drops }] : [];
   }).sort((x, y) => y.drops[0]!.best_drop.drop_pct - x.drops[0]!.best_drop.drop_pct);
 }
 
@@ -51,7 +54,9 @@ export async function refreshUsDrops(sql: Sql, bucket: Bucket, now = new Date(),
     UNION ALL SELECT 'nhl', m.provider_match_id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
       FROM public.nhl_matches m JOIN public.nhl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)
     UNION ALL SELECT 'nfl', m.provider_match_id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
-      FROM public.nfl_matches m JOIN public.nfl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)`;
+      FROM public.nfl_matches m JOIN public.nfl_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)
+    UNION ALL SELECT 'euroleague', m.provider_match_id, m.provider, m.start_at, m.home, m.away, o.pick, o.line::float8, o.open_line::float8, o.price::float8, o.open_price::float8, o.changed_at
+      FROM public.euroleague_matches m JOIN public.euroleague_odds o USING (provider, provider_match_id) WHERE m.start_at > now() AND o.active AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active)`;
   const events = [...buildUsDrops(rows as unknown as UsDropRow[], now.getTime()), ...f1].sort((x, y) => y.drops[0]!.best_drop.drop_pct - x.drops[0]!.best_drop.drop_pct);
   await bucket.put(US_DROPS_KEY, JSON.stringify({ generated_at: now.toISOString(), events }), { httpMetadata: { contentType: "application/json" } });
   return { matches: events.length, drops: events.reduce((s, e) => s + e.drops.length, 0) };

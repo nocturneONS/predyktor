@@ -14,7 +14,7 @@ export function betclicNba(page: (offset: number) => Promise<{ matches: BetclicM
       const matches = new Map<string, RawMatch>(); const seen = new Set<string>(); const end = Date.now() + HORIZON[league];
       for (let i = 0; i < MAX_PAGES; i++) {
         const p = await page(i * pageSize); const before = matches.size;
-        for (const m of p.matches) { const name = String(m.competitionName ?? ""); if (/nba|nhl|nfl/i.test(name) || seen.size < 8) seen.add(name); matches.set(m.id, { id: m.id, country: "USA", tournament: isLeague(name, league) ? league.toUpperCase() : "inna", start: m.startDatetime, home: m.home, away: m.away }); }
+        for (const m of p.matches) { const name = String(m.competitionName ?? ""); if (/nba|nhl|nfl|euroli|eurole/i.test(name) || seen.size < 8) seen.add(name); matches.set(m.id, { id: m.id, country: "USA", tournament: isLeague(name, league) ? league.toUpperCase() : "inna", start: m.startDatetime, home: m.home, away: m.away }); }
         if (matches.size === before || p.rawCount < pageSize || p.matches.every((m) => Date.parse(m.startDatetime) > end)) break;
       }
       return { matches: [...matches.values()].filter((m) => m.tournament !== "inna"), seen: [...seen] };

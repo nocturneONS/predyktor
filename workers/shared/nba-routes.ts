@@ -1,4 +1,4 @@
-// Trasy NBA, NHL i NFL wspólne dla wszystkich bukmacherów: /nba|nhl|nfl/discover, /preview (tylko odczyt), POST /sync.
+// Trasy NBA, NHL, NFL i Euroligi wspólne dla wszystkich bukmacherów: /nba|nhl|nfl|euroleague/discover, /preview (tylko odczyt), POST /sync.
 import { Client } from "pg";
 import { connectProviderDatabase, type ProviderDbRole, type ProviderDbRoleEnv } from "./provider-db-role";
 import type { RawMarket, RawMatch } from "./football";
@@ -32,7 +32,7 @@ async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {
   for (const match of matches) {
     const markets = got.get(match.id) ?? new Error("not_read");
     if (markets instanceof Error) { errors.push(match.id + ": " + text(markets)); continue; }
-    const r = league === "nba" ? readNba(markets, match) : league === "nfl" ? readNfl(markets, match) : readNhl(markets, match); reads.push({ match, prices: r.prices });
+    const r = league === "nba" ? readNba(markets, match) : league === "nfl" || league === "euroleague" ? readNfl(markets, match, league) : readNhl(markets, match); reads.push({ match, prices: r.prices });
     // Linie zawodników są dodatkiem: ich błąd nie może zabrać kursów meczu.
     if (league === "nba") try { const lines = playerLines([...markets, ...(a.players ? await a.players(match) : [])]); if (Object.keys(lines).length) players.set(match.id, lines); }
     catch (e) { console.warn(JSON.stringify({ event: "nba_players_failed", provider: a.provider, match: match.id, error: text(e) })); }
@@ -44,7 +44,7 @@ async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {
 }
 
 export async function nbaRoutes(request: Request, url: URL, env: Env, adapter: (league: League) => NbaAdapter): Promise<Response | null> {
-  const [, first, action] = url.pathname.split("/"); if (first !== "nba" && first !== "nhl" && first !== "nfl") return null;
+  const [, first, action] = url.pathname.split("/"); if (first !== "nba" && first !== "nhl" && first !== "nfl" && first !== "euroleague") return null;
   const league: League = first, a = adapter(league);
   try {
     if (action === "discover" && request.method === "GET") { const r = await discover(a, league); return json({ sport: league, ...r.stats, events: r.events }); }
