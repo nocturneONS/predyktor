@@ -5,7 +5,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 
 export interface Env { AI: Ai; DB: D1Database; DAILY_NEURON_CAP?: string }
 
-import { DEFAULT_MODEL, FALLBACK_MODEL, IMAGE_CAP, IMAGE_MODELS, MODELS, extractText, imageType, type GenerateInput, type GenerateResult, type ImageResult } from "./lib";
+import { DEFAULT_MODEL, FALLBACK_MODEL, IMAGE_CAP, TASK_CAP, IMAGE_MODELS, MODELS, extractText, imageType, type GenerateInput, type GenerateResult, type ImageResult } from "./lib";
 import { MAX_SOURCE, checkTranslation, clean, isLang, parseTranslation, sourceHash, translatePrompt, type Fields, type Stored } from "../shared/translate";
 export { MODELS };
 
@@ -125,6 +125,8 @@ export class AiRpc extends WorkerEntrypoint<Env> {
     if (!input || typeof input.system !== "string" || typeof input.user !== "string" || input.user.length > 24000 || input.system.length > 8000) return { ok: false, error: "invalid_input" };
     await this.init();
     if (await this.spentToday() >= this.cap()) return { ok: false, error: "daily_limit" };
+    const own = TASK_CAP[input.task];
+    if (own && Number((await this.env.DB.prepare("SELECT neurons AS n FROM ai_usage WHERE day = ? AND task = ?").bind(today(), input.task).first<{ n: number }>())?.n ?? 0) >= own) return { ok: false, error: "task_limit" };
     const { model } = await this.settings();
     const order = model === FALLBACK_MODEL ? [model] : [model, FALLBACK_MODEL];
     let lastError = "";

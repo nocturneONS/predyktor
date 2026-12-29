@@ -3,25 +3,8 @@
 // administrator: własne streszczenie + link do źródła + godzina. Nie kopiujemy
 // treści artykułów; opis z RSS służy tylko adminowi w kolejce i nie jest publikowany.
 
-export type Sport = "tennis" | "football" | "nba" | "nhl";
-export interface Feed { id: string; name: string; url: string; sport: Sport }
-
-// 23.12.2026 (decyzja właściciela): cztery dyscypliny; Tennis.com (404) i Tennis365 (403) usunięte.
-export const FEEDS: Feed[] = [
-  { id: "bbc", sport: "tennis", name: "BBC Sport", url: "https://feeds.bbci.co.uk/sport/tennis/rss.xml" },
-  { id: "espn", sport: "tennis", name: "ESPN", url: "https://www.espn.com/espn/rss/tennis/news" },
-  { id: "guardian", sport: "tennis", name: "The Guardian", url: "https://www.theguardian.com/sport/tennis/rss" },
-  { id: "tennismajors", sport: "tennis", name: "Tennis Majors", url: "https://www.tennismajors.com/feed" },
-  { id: "bbc-football", sport: "football", name: "BBC Sport", url: "https://feeds.bbci.co.uk/sport/football/rss.xml" },
-  { id: "guardian-football", sport: "football", name: "The Guardian", url: "https://www.theguardian.com/football/rss" },
-  { id: "espn-football", sport: "football", name: "ESPN", url: "https://www.espn.com/espn/rss/soccer/news" },
-  { id: "espn-nba", sport: "nba", name: "ESPN", url: "https://www.espn.com/espn/rss/nba/news" },
-  { id: "guardian-nba", sport: "nba", name: "The Guardian", url: "https://www.theguardian.com/sport/nba/rss" },
-  { id: "cbs-nba", sport: "nba", name: "CBS Sports", url: "https://www.cbssports.com/rss/headlines/nba/" },
-  { id: "espn-nhl", sport: "nhl", name: "ESPN", url: "https://www.espn.com/espn/rss/nhl/news" },
-  { id: "guardian-nhl", sport: "nhl", name: "The Guardian", url: "https://www.theguardian.com/sport/nhl/rss" },
-  { id: "cbs-nhl", sport: "nhl", name: "CBS Sports", url: "https://www.cbssports.com/rss/headlines/nhl/" },
-];
+import type { Sport } from "./feeds";
+export { FEEDS, type Feed, type Sport } from "./feeds";
 
 export const NEWS_TYPES = ["injury", "withdrawal", "walkover", "schedule", "coach", "organizer", "suspension", "transfer", "other"] as const;
 export type NewsType = (typeof NEWS_TYPES)[number];
@@ -85,7 +68,7 @@ const TEAM_NOISE = /\?|\brumou?rs?\b|\bmock\b|\b(could|should|would|might)\b|\bp
 /** ESPN i CBS mieszają dyscypliny w jednym kanale; w adresie jest prawdziwa. Inne serwisy nie mają jej w adresie. */
 export function rightSport(link: string, sport: Sport): boolean {
   const m = /^https:\/\/(?:www\.)?(?:espn\.com|cbssports\.com)\/([a-z-]+)\//.exec(link);
-  return sport === "tennis" || !m || m[1] === (sport === "football" ? "soccer" : sport);
+  return sport === "tennis" || !m || m[1] === (sport === "football" ? "soccer" : sport) || (sport === "f1" && m[1] === "racing");
 }
 export function classify(title: string, description = "", sport: Sport = "tennis"): NewsType {
   // W sportach drużynowych liczy się tytuł: opisy często wspominają kontuzje i transfery tylko przy okazji.

@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
-vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {} }));
-import { expireSuggestions, newsFeed, NewsRpc } from "./index";
+vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {}, DurableObject: class { constructor(public ctx: any, public env: any) {} } }));
+import { expireSuggestions, NewsClock, newsFeed, NewsRpc } from "./index";
 const top = (f: any) => [...f.topics.general, ...f.topics.injury, ...f.topics.transfer, ...f.topics.coach, ...f.topics.odds];
 
 it("usuwa sugestie starsze niż 2 dni, zostawia świeże, opublikowane i ślad po odrzuconych", async () => {
@@ -68,4 +68,24 @@ it("działy, kategorie i sąsiedzi artykułu: bez powtórek, języki z gotowych 
   db.exec("UPDATE news_posts SET topic = 'coach' WHERE id = 'p8'"); expect(ids((await rpc.listPage(null, "coach", 1)).items)).toEqual(["p8"]); db.exec("UPDATE news_posts SET topic = 'general' WHERE id = 'p8'"); expect((await rpc.listPage("zla", "zly", -5)).page).toBe(1);
   const near = await rpc.around((await rpc.publicPost("wpis-0")).post); expect(ids(near.latest)).toEqual(["p1", "p2", "p3", "p4", "p5"]); expect(ids(near.related)).toEqual(["p35", "p8", "p9", "p10"]);
   expect(await rpc.postLanguages("p0")).toEqual(["pl", "en"]); expect((await rpc.slugs()).posts[0]).toMatchObject({ slug: "wpis-0", langs: ["pl", "en"] }); expect((await rpc.getPost("p1")).post.topic).toBe("injury");
+});
+
+it("zegar sieci: czyta kanał, łączy tę samą wiadomość z dwóch źródeł, a odrzucona nie wraca", async () => {
+  const db = new DatabaseSync(":memory:"); db.exec(readFileSync("workers/news/schema.sql", "utf8")); const kv = new Map<string, any>(), at = (h: number) => new Date(Date.now() - h * 3600e3).toUTCString();
+  const item = (n: string, title: string, h = 1) => `<item><title>${title}</title><link>https://news.test/${n}</link><pubDate>${at(h)}</pubDate><description>x</description></item>`, feeds: Record<string, string> = {}; let alarm: number | null = null, prompts = 0, broken = false;
+  vi.stubGlobal("fetch", async (url: string) => { const xml = feeds[url]; return xml === undefined ? new Response("", { status: 403 }) : new Response("<rss>" + xml + "</rss>", { status: 200, headers: { etag: "e1" } }); });
+  const ai = async (i: any) => { prompts++; if (broken) return { ok: false, error: "task_limit" }; const rows = i.user.split("\n").map((x: string) => JSON.parse(x)); return { ok: true, text: JSON.stringify(rows.map((r: any) => /Curry/.test(r.title) ? { i: r.i, k: "player", s: "nba", w: "Stephen Curry", t: "Warriors", c: "media", by: "", p: 3, pl: "Stephen Curry nie zagra z Utah" } : /Farke/.test(r.title) ? { i: r.i, k: "coach", s: "football", w: "Daniel Farke", t: "Leeds", c: "rumour", by: "", p: 2, pl: "Media: Daniel Farke może stracić pracę" } : { i: r.i, k: "none", s: "none", p: 0 })) }; };
+  const env = { DB: { prepare: (q: string) => st(db, q), batch: async (l: any[]) => { const out = []; for (const x of l) out.push(await x.run()); return out; } }, AI: { generate: ai }, PUBLIC_SNAPSHOTS: { get: async (k: string) => k === "news/upcoming.json" ? { text: async () => JSON.stringify({ items: [{ sport: "nba", home: "Golden State Warriors", away: "Utah Jazz", start_at: new Date(Date.now() + 5 * 3600e3).toISOString() }] }) } : null } };
+  const clock = new (NewsClock as any)({ storage: { get: async (k: string) => structuredClone(kv.get(k)), put: async (k: string, v: any) => { kv.set(k, structuredClone(v)); }, getAlarm: async () => alarm, setAlarm: async (t: number) => { alarm = t; } } }, env), rpc = new (NewsRpc as any)(); rpc.env = env;
+  const espn = "https://www.espn.com/espn/rss/nba/news", hoops = "https://www.hoopsrumors.com/feed", sky = "https://www.skysports.com/rss/11095", again = () => { for (const s of Object.values(kv.get("feeds") as any)) (s as any).next = 0; };
+  feeds[espn] = item("1", "Curry out with knee injury"); feeds[hoops] = item("2", "Warriors star Stephen Curry to miss Utah game") + item("3", "Ten best dunks of this week"); feeds[sky] = item("4", "Farke fighting to save Leeds job");
+  const r = await clock.pull(); expect(alarm).not.toBeNull(); expect([r.new, r.kept, r.merged]).toEqual([4, 2, 1]); expect(prompts).toBe(1); expect(r.errors.length).toBeGreaterThan(20);
+  const q = (await rpc.listQueue("pending", 50)).items; expect(q.map((x: any) => [x.title_pl, x.trust, x.mentions.length, x.topic, x.soon?.away ?? null])).toEqual([["Stephen Curry nie zagra z Utah", "confirmed", 2, "injury", "Utah Jazz"], ["Media: Daniel Farke może stracić pracę", "unconfirmed", 1, "coach", null]]);
+  expect((await rpc.itemsByIds([q[0].id])).items[0].mentions).toHaveLength(2);
+  // Ten sam kanał bez zmian niczego nie dodaje; odrzucona wiadomość nie wraca z innego źródła.
+  again(); expect((await clock.pull()).new).toBe(0); await rpc.review(q[0].id, { decision: "reject" }, "u"); feeds["https://basketball.realgm.com/rss/wiretap/0/0.xml"] = item("5", "Curry sidelined with sore knee"); again(); await clock.pull(); expect((await rpc.listQueue("pending", 50)).items).toHaveLength(1);
+  // AI bez limitu na dziś: nagłówek czeka, a po 20 minutach działają dawne reguły.
+  broken = true; feeds[espn] += item("6", "Lakers guard ruled out for a month with ankle sprain"); again(); await clock.pull(); expect((await rpc.listQueue("pending", 50)).items).toHaveLength(1);
+  db.exec("UPDATE news_items SET fetched_at = fetched_at - 1500000 WHERE status = 'new'"); await clock.pull(); expect((await rpc.listQueue("pending", 50)).items.map((x: any) => x.title)).toContain("Lakers guard ruled out for a month with ankle sprain");
+  vi.unstubAllGlobals();
 });

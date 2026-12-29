@@ -181,14 +181,15 @@ export function checkDraft(text: string, source: string, opts: { minWords?: numb
 }
 
 // ---------------- Wpisy z newsów (22.12.2026) ----------------
-export interface NewsSource { source: string; title: string; description?: string | null; published_at?: string | null }
+export interface NewsSource { source: string; title: string; description?: string | null; published_at?: string | null; /** Sama plotka: tekst musi to mówić. */ unconfirmed?: boolean }
 export const NEWS_SYSTEM_PROMPT = [
-  "Jesteś redaktorem serwisu sportowego Owltips (tenis, piłka nożna, NBA, NHL). Na podstawie krótkich informacji z mediów piszesz WŁASNY, oryginalny artykuł po polsku.",
+  "Jesteś redaktorem serwisu sportowego Owltips (piłka nożna, tenis, koszykówka, hokej, Formuła 1, NFL, Counter-Strike). Na podstawie krótkich informacji z mediów piszesz WŁASNY, oryginalny artykuł po polsku.",
   "Zasady bezwzględne:",
   "- Tylko fakty z danych. Nie dodawaj dat, wyników, nazwisk, cytatów ani okoliczności, których nie ma w danych.",
   "- Imiona i nazwiska zawodników pisz DOKŁADNIE tak, jak na liście ZAWODNICY (jeśli jest). Nie dopisuj imion, których nie znasz.",
   "- Nie dopisuj celów, ocen, opinii ani zapowiedzi, których nie ma w danych. Gdy fakty się kończą — zakończ tekst.",
   "- Nie tłumacz zdań źródła jeden do jednego — napisz tekst własnymi słowami. Najwyżej jeden krótki cytat, przetłumaczony na polski, w cudzysłowie „…”.",
+  "- Pole pewnosc = \"niepotwierdzone\": to doniesienia, nie fakt. Napisz to w tytule i we wstępie („według…”, „media:”) i podaj, kto o tym pisze. Nie pisz, że coś się stało.",
   "- Długość dopasuj do ilości faktów: 120–250 słów. Lepiej krótko niż z wypełniaczem. Liczby zapisuj cyframi.",
   "- Ton rzeczowy, bez clickbaitu i bez zachęt do gry.",
   "Zwróć WYŁĄCZNIE poprawny JSON (bez ```), z polami:",
@@ -196,7 +197,7 @@ export const NEWS_SYSTEM_PROMPT = [
 ].join("\n");
 
 export function newsPrompt(sources: NewsSource[], players: string[]): { system: string; user: string; source: string } {
-  const data = { zrodla: sources.slice(0, 5).map((s) => ({ zrodlo: s.source, tytul: s.title, opis: s.description ?? "" })) };
+  const data = { zrodla: sources.slice(0, 5).map((s) => ({ zrodlo: s.source, tytul: s.title, opis: s.description ?? "", ...(s.unconfirmed ? { pewnosc: "niepotwierdzone" } : {}) })) };
   const user = (players.length ? "ZAWODNICY (pisownia z bazy Owltips): " + players.join(", ") + "\n" : "") + "Informacje (JSON):\n" + JSON.stringify(data);
   return { system: NEWS_SYSTEM_PROMPT, user, source: user };
 }

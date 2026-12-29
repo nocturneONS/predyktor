@@ -17,12 +17,12 @@ export const isTopic = (v: unknown): v is Topic => TOPICS.includes(v as Topic);
 /** Rodzaj propozycji z kanałów → dział. Kontuzja, wycofanie, walkower i zawieszenie to dla typera to samo: ktoś nie zagra. */
 export const topicOf = (type: unknown): Topic => (type === "injury" || type === "withdrawal" || type === "walkover" || type === "suspension" ? "injury" : type === "transfer" ? "transfer" : type === "coach" ? "coach" : "general");
 export interface PostInput {
-  topic?: unknown;
+  topic?: unknown; unconfirmed?: unknown;
   title?: unknown; slug?: unknown; lead?: unknown; body_md?: unknown; seo_title?: unknown; meta_description?: unknown;
   tags?: unknown; cover_alt?: unknown; event_id?: unknown; match_label?: unknown; source_items?: unknown; ai_model?: unknown; category?: unknown; cover_credit?: unknown;
 }
 export interface PostClean {
-  topic: Topic;
+  topic: Topic; /** Doniesienia, nie fakt: na stronie widać „Niepotwierdzone” (właściciel, 29.12.2026). */ unconfirmed: boolean;
   category: string | null; title: string; slug: string; lead: string; body_md: string; seo_title: string; meta_description: string; tags: string[];
   cover_alt: string | null; event_id: string | null; match_label: string | null;
   source_items: { id: string; source: string; url: string; title: string }[]; ai_model: string | null; cover_credit: Credit | null;
@@ -51,7 +51,7 @@ export function cleanPost(input: PostInput): { ok: true; post: PostClean } | { o
   })).filter((s) => s.source && s.url) : [];
   const eventId = typeof input.event_id === "string" && UUID.test(input.event_id) ? input.event_id : null;
   return { ok: true, post: {
-    topic: isTopic(input.topic) ? input.topic : "general", category: CATEGORIES.includes(input.category as any) ? String(input.category) : null, title, slug, lead: one(input.lead, 400), body_md: str(input.body_md, 20000), seo_title: one(input.seo_title, 70) || title.slice(0, 70),
+    topic: isTopic(input.topic) ? input.topic : "general", unconfirmed: input.unconfirmed === true, category: CATEGORIES.includes(input.category as any) ? String(input.category) : null, title, slug, lead: one(input.lead, 400), body_md: str(input.body_md, 20000), seo_title: one(input.seo_title, 70) || title.slice(0, 70),
     meta_description: one(input.meta_description, 170), tags, cover_alt: one(input.cover_alt, 200) || null,
     event_id: eventId, match_label: eventId ? one(input.match_label, 160) || null : null, source_items: sources, ai_model: one(input.ai_model, 60) || null, cover_credit: cleanCredit(input.cover_credit),
   } };
