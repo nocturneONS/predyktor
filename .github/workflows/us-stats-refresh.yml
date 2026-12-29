@@ -3,6 +3,10 @@ name: NBA and NHL stats refresh
 # Codziennie dopisuje mecze i statystyki trwającego sezonu, z których modele liczą formę. Zapis tylko przy zmianach.
 on:
   workflow_dispatch:
+  # Harmonogram GitHuba spóźnia się o wiele godzin, więc główne uruchomienie jest po pipeline, ok. 1:00 i 13:00 (właściciel, 29.12.2026, 19:05: bez opóźnień w rankingach).
+  workflow_run:
+    workflows: ["PREDYKTOR production pipeline"]
+    types: [completed]
   schedule:
     - cron: "35 11 * * *"
 permissions: { contents: write }
