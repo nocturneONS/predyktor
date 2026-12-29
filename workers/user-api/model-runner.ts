@@ -23,7 +23,7 @@ export async function loadProbs(sql: Sql, sport: ModelSport): Promise<(o: Offer)
     return (o) => { const r = by.get(o.match_key); return r && two("CS2_WINNER", r); };
   }
   const rows = await sql`SELECT home || '|' || away AS key, start_at, model, p_home::float8 AS p FROM public.us_predictions WHERE sport = ${sport} AND start_at > now() - interval '1 hour' AND predicted_at > now() - interval '48 hours'` as Row[];
-  return (o) => { const r = rows.find((x) => x.key === o.home_key + "|" + o.away_key && Math.abs(Date.parse(x.start_at!) - Date.parse(o.start_at)) < 12 * 3600e3); return r && two(sport === "nfl" ? "NFL_WINNER" : "NHL_WINNER", r); };
+  return (o) => { const r = rows.find((x) => x.key === o.home_key + "|" + o.away_key && Math.abs(Date.parse(x.start_at!) - Date.parse(o.start_at)) < 12 * 3600e3); return r && two(sport.toUpperCase() + "_WINNER", r); };
 }
 
 /** Kandydaci dyscypliny: najlepszy zakład każdego meczu i wszystkie porównania (do kursu zamknięcia w próbie). */
@@ -31,7 +31,7 @@ export async function modelPicks(sql: Sql, sport: ModelSport, offers: Offer[]): 
   const at = await loadProbs(sql, sport), lists = offers.map((o) => compare(o, at(o)));
   return { picks: lists.flatMap((l) => { const c = topPick(l); return c ? [c] : []; }), all: lists.flat() };
 }
-/** Market Edge: NFL, Counter-Strike i Formuła 1 (NHL liczy value-differences). Rynek na dwie strony = jeden wpis od strony faworyta modelu; miejsca w wyścigu = osobno każdy kierowca. */
+/** Market Edge: Euroliga, NFL, Counter-Strike i Formuła 1 (NHL liczy value-differences). Rynek na dwie strony = jeden wpis od strony faworyta modelu; miejsca w wyścigu = osobno każdy kierowca. */
 export function offerDifferences(all: Candidate[]): Difference[] {
   const pick = new Map<string, Candidate>(), out: Candidate[] = [];
   for (const c of all) {
@@ -42,14 +42,14 @@ export function offerDifferences(all: Candidate[]): Difference[] {
   }
   return [...out, ...pick.values()].map((c): Difference => {
     const o = c.offer, f1 = o.sport === "f1", ref = o.refs.find((r) => r.provider === "superbet") ?? o.refs[0];
-    return { sport: o.sport as Difference["sport"], event_id: o.sport === "nfl" ? `nfl:${ref!.provider}:${ref!.id}` : `${o.sport}:${o.match_key}`, event_start: o.start_at, home: o.home, away: o.away, competition: o.league, market: f1 ? c.market_key : "winner", selection: c.selection.selection_key, ...(f1 ? { label: c.selection.label } : {}), line: null,
+    return { sport: o.sport as Difference["sport"], event_id: o.sport === "nfl" || o.sport === "euroleague" ? `${o.sport}:${ref!.provider}:${ref!.id}` : `${o.sport}:${o.match_key}`, event_start: o.start_at, home: o.home, away: o.away, competition: o.league, market: f1 ? c.market_key : "winner", selection: c.selection.selection_key, ...(f1 ? { label: c.selection.label } : {}), line: null,
       model_pct: r1(c.p_model * 100), market_pct: r1(c.p_market * 100), diff_pp: r1((c.p_model - c.p_market) * 100), books: c.books, odds: c.selection.best!.odds, provider: c.selection.best!.provider,
       quotes: c.selection.books.map((b) => ({ provider: b.provider, odds: b.current, fair_pct: r1((c.fair.get(b.provider) ?? c.p_market) * 100), ...(b.open > 1 ? { open: b.open } : {}) })) };
   });
 }
 /** Błąd jednej dyscypliny nie zabiera pozostałych. */
 export async function modelDifferences(sql: Sql): Promise<Difference[]> {
-  const lists = await Promise.all((["nfl", "cs2", "f1"] as const).map(async (sport) => {
+  const lists = await Promise.all((["euroleague", "nfl", "cs2", "f1"] as const).map(async (sport) => {
     try { const offers = await loadOffers(sql as any, sport), at = await loadProbs(sql, sport); return offerDifferences(offers.flatMap((o) => compare(o, at(o), 1))); }
     catch (e) { console.error(JSON.stringify({ event: "model_differences_failed", sport, message: e instanceof Error ? e.message : String(e) })); return []; }
   }));
@@ -74,7 +74,7 @@ export async function recordTrials(sql: Sql, sport: ModelSport, r: { picks: Cand
     WHERE x.start_at > now() ON CONFLICT (sport, match_key) DO NOTHING RETURNING match_key`).length;
 }
 
-export const isModelRoute = (path: string) => path === "/admin/models" || /^\/admin\/models\/[a-z0-9]{2,4}$/.test(path);
+export const isModelRoute = (path: string) => path === "/admin/models" || /^\/admin\/models\/[a-z0-9]{2,12}$/.test(path);
 type Deps = { json(body: unknown, status?: number): Response; error(status: number, code: string, message: string): Response; readJson(): Promise<Record<string, unknown> | null>; userId: string };
 export async function handleModels(request: Request, url: URL, sql: Sql, d: Deps): Promise<Response | null> {
   if (url.pathname === "/admin/models" && request.method === "GET") {

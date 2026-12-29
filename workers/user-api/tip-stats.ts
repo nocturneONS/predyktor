@@ -67,7 +67,7 @@ export const safeTipStats = (sql: Sql, o: Teams & { sport: Sport }, market: stri
 export type Prediction = { source: "football" | "us" | "cs2" | "f1"; /** Czego model nie wie (zdanie pod predykcją). */ limits?: "nfl" | "cs2" | "f1"; model: string; predicted_at: string; line: number | null; dry?: true; rows: { key: "home" | "draw" | "away" | "over" | "under" | "yes" | "no"; p: number }[];
   /** total: przewidywana suma; margin: przewidywana przewaga (side: kto prowadzi). */ expected?: { kind: "total" | "margin"; unit: "points" | "goals"; value: number; side?: "home" | "away" } };
 async function usPrediction(sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null): Promise<Prediction | null> {
-  const m = /^(NFL_WINNER|NFL_HANDICAP|NFL_TOTAL_POINTS|NBA_WINNER|NBA_HANDICAP|NBA_TOTAL_POINTS|NHL_WINNER|NHL_WINNER_60|NHL_HANDICAP|NHL_TOTAL_GOALS|NHL_TOTAL_GOALS_60)$/.exec(market)?.[1]; if (!m || !m.toLowerCase().startsWith(o.sport + "_")) return null;
+  const m = /^(EUROLEAGUE_WINNER|EUROLEAGUE_HANDICAP|EUROLEAGUE_TOTAL_POINTS|NFL_WINNER|NFL_HANDICAP|NFL_TOTAL_POINTS|NBA_WINNER|NBA_HANDICAP|NBA_TOTAL_POINTS|NHL_WINNER|NHL_WINNER_60|NHL_HANDICAP|NHL_TOTAL_GOALS|NHL_TOTAL_GOALS_60)$/.exec(market)?.[1]; if (!m || !m.toLowerCase().startsWith(o.sport + "_")) return null;
   const r = (await sql`SELECT model, predicted_at, p_home::float8, p_home60::float8, p_draw60::float8, margin::float8, total::float8 FROM public.us_predictions
     WHERE sport = ${o.sport} AND home = ${o.home_key} AND away = ${o.away_key} AND start_at BETWEEN ${o.start_at}::timestamptz - interval '12 hours' AND ${o.start_at}::timestamptz + interval '12 hours' ORDER BY predicted_at DESC LIMIT 1`)[0];
   if (!r) return null; const n = (v: unknown) => Number(Number(v).toFixed(4)), d1 = (v: number) => Number(v.toFixed(1));
@@ -78,7 +78,7 @@ async function usPrediction(sql: Sql, o: Teams & { start_at: string }, market: s
   return { ...base, expected: { kind: "total", unit, value: d1(m.endsWith("_60") ? r.total - (r.p_draw60 ?? 0) : r.total) } };  // gol z dogrywki albo karnych nie liczy się do 60 minut
 }
 export async function modelPrediction(sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null, selection?: string): Promise<Prediction | null> {
-  if (o.sport === "nba" || o.sport === "nhl" || o.sport === "nfl") return usPrediction(sql, o, market, line);
+  if (o.sport === "nba" || o.sport === "euroleague" || o.sport === "nhl" || o.sport === "nfl") return usPrediction(sql, o, market, line);
   if (o.sport === "cs2") {
     if (market !== "CS2_WINNER") return null;
     const r = (await sql`SELECT p.model, p.predicted_at, CASE WHEN m.home_id::text = ${o.home_key} THEN p.p_home ELSE 1 - p.p_home END::float8 AS p FROM public.cs2_predictions p JOIN public.cs2_matches m ON m.id = p.match_id

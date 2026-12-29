@@ -1,4 +1,4 @@
-// Propozycje typów z modelu: hokej, NFL, Counter-Strike i Formuła 1 (zasady przyjęte przez właściciela 29.12.2026, 21:45).
+// Propozycje typów z modelu: hokej, NFL, Counter-Strike i Formuła 1 (zasady przyjęte przez właściciela 29.12.2026, 21:45), Euroliga (22:57).
 //   1. Model daje co najmniej 5 pp więcej niż bukmacherzy (mediana szans bez marży), a rynek ma co najmniej 3 bukmacherów.
 //   2. Najlepszy kurs od 1,50 do 3,50; najwyżej jeden typ na mecz albo wyścig: ten z największą różnicą.
 //   3. Remis nigdy nie jest typem.
@@ -8,13 +8,13 @@ import type { Offer, Selection } from "../user-api/sport-tips";
 import { MIN_BOOKS, median, type Evidence, type Proposal } from "./drop-rules";
 import { fairProbs, MIN_DIFF_PP } from "./value-differences";
 
-export const MODEL_SPORTS = ["nhl", "f1", "nfl", "cs2"] as const;
+export const MODEL_SPORTS = ["euroleague", "nhl", "f1", "nfl", "cs2"] as const;
 export type ModelSport = (typeof MODEL_SPORTS)[number];
 export const isModelSport = (s: unknown): s is ModelSport => MODEL_SPORTS.includes(s as ModelSport);
 export const MODEL_ODDS = [1.5, 3.5] as const;
 export const MODEL_RULE = "Model";
 /** Zwycięzca meczu z dogrywką; w Formule 1 rynki, na których model sprawdził się w egzaminie. Zwycięzcy wyścigu tu nie ma celowo. */
-const WINNER: Record<string, string> = { nhl: "NHL_WINNER", nfl: "NFL_WINNER", cs2: "CS2_WINNER" };
+const WINNER: Record<string, string> = { euroleague: "EUROLEAGUE_WINNER", nhl: "NHL_WINNER", nfl: "NFL_WINNER", cs2: "CS2_WINNER" };
 export const F1_PLACES: Record<string, { market: string; places: number }> = { F1_PODIUM: { market: "podium", places: 3 }, F1_TOP6: { market: "top6", places: 6 }, F1_TOP10: { market: "top10", places: 10 } };
 /** Tylu kierowców musi mieć kurs u bukmachera, żeby dało się odjąć jego marżę na rynku miejsc. */
 const F1_FIELD = 18;
@@ -59,7 +59,7 @@ const pct = (v: number) => (v * 100).toFixed(1).replace(".", ",") + "%";
 export const betKey = (c: Candidate) => [c.offer.sport, c.offer.match_key, c.market_key, c.selection.selection_key, c.selection.line ?? ""].join(":");
 export function modelProposal(c: Candidate): Proposal {
   const evidence: Evidence = { rule: MODEL_RULE, text: `nasz model ${pct(c.p_model)}, kursy bez marży ${pct(c.p_market)} (mediana ${c.books} bukmacherów): różnica ${((c.p_model - c.p_market) * 100).toFixed(1).replace(".", ",")} pp`, signal: null, open: null, current: null, drop_pct: null, books: [],
-    note: c.offer.sport === "nhl" ? "Model nie zna kontuzji ani bramkarza." : c.offer.sport === "nfl" ? "Model zna spodziewanego rozgrywającego, nie zna innych kontuzji." : c.offer.sport === "cs2" ? "Model nie zna zmian w składach." : "Model nie zna wyników treningów i kwalifikacji." };
+    note: c.offer.sport === "euroleague" ? "Model nie zna kontuzji ani składu." : c.offer.sport === "nhl" ? "Model nie zna kontuzji ani bramkarza." : c.offer.sport === "nfl" ? "Model zna spodziewanego rozgrywającego, nie zna innych kontuzji." : c.offer.sport === "cs2" ? "Model nie zna zmian w składach." : "Model nie zna wyników treningów i kwalifikacji." };
   return { bet_key: betKey(c), sport: c.offer.sport, offer: c.offer, market_key: c.market_key, selection: c.selection, rules: [MODEL_RULE], evidence: [evidence] };
 }
 /** Ten sam zakład z reguły spadków i z modelu to jedna propozycja z dwoma powodami. */
