@@ -11,6 +11,8 @@ export const SPORT_CATEGORY: Record<string, string> = { tennis: "tennis", footba
 /** Kategorie widoczne na stronie (właściciel, 26.12.2026, 22:14): ogólne, transfery, wywiady, kontuzje. Dyscyplina (CATEGORIES) służy tylko do dopasowania typów. */
 export const TOPICS = ["general", "transfer", "interview", "injury"] as const;
 export type Topic = (typeof TOPICS)[number];
+/** Kafelki wiadomości na Dashboardzie (właściciel, 29.12.2026, 9:27): działy i dyscypliny. „noall” znaczy, że użytkownik usunął „Wszystkie wiadomości”; bez niego kafelek jest, także na dawnych kontach. */
+export const NEWS_TILES: readonly string[] = [...TOPICS, ...CATEGORIES, "noall"];
 export const isTopic = (v: unknown): v is Topic => TOPICS.includes(v as Topic);
 /** Rodzaj propozycji z kanałów → dział. Wycofanie i walkower to dla typera to samo co kontuzja: ktoś nie zagra. */
 export const topicOf = (type: unknown): Topic => (type === "injury" || type === "withdrawal" || type === "walkover" ? "injury" : type === "transfer" ? "transfer" : "general");

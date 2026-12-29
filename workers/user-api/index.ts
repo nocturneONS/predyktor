@@ -17,7 +17,7 @@ import { findCommunityItem, findItem, readMyOdds, readOddsVotes, saveOddsVote, s
 import { MODEL_VALUE_STATUS, limitMarketValue, readMarketValueFromSnapshots } from "../shared/market-value";
 import { limitMarketMoves, readMarketMovesFromSnapshots } from "../shared/market-move";
 import { buildTipOdds, readCatalogueEvents, tipStatisticsFromEvent, withTipStatistics } from "../shared/tip-odds";
-import { TOPICS, isTopic } from "../news/posts";
+import { NEWS_TILES } from "../news/posts";
 import { tipOfTheDay, voteStats, type VoteRow, type TipOfDayRow, parseHistoryRange, summariseTipHistory, tipStatistics } from "./tip-history";
 import { handlePickAdmin, isPickAdminRoute } from "./pick-admin";
 import { runPickEngine } from "./pick-runner";
@@ -3446,7 +3446,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const theme = body.theme === undefined ? (existing[0]?.theme ?? null) : body.theme;
         if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean" || typeof showVotes !== "boolean"
           || !["dec", "frac", "american"].includes(String(oddsFormat)) || !(theme === null || theme === "light" || theme === "dark")
-          || (body.timezone !== undefined && !validTimeZone(timezone)) || !Array.isArray(newsTiles) || newsTiles.length > TOPICS.length || !newsTiles.every(isTopic)) {
+          || (body.timezone !== undefined && !validTimeZone(timezone)) || !Array.isArray(newsTiles) || newsTiles.length > NEWS_TILES.length || !newsTiles.every((t: unknown) => NEWS_TILES.includes(t as string))) {
           return errorResponse(request, env, 400, "invalid_settings", "Invalid settings data");
         }
         const rows = await sql`
