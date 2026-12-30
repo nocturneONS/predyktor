@@ -3,7 +3,8 @@ import { leagueCode, norm, type RawMarket, type RawMatch } from "../shared/footb
 import { oneByOne } from "../shared/football-routes";
 import { isLeague, type League } from "../shared/nba";
 import { remember, type Get } from "./http";
-import { league, unknown, type Kind } from "./names";
+import { TENNIS } from "../shared/tennis-book";
+import { league, signed, unknown, US, type Kind } from "./names";
 import type { Book } from "./index";
 
 type Selection = { name: string; price: number; handicap?: number };
@@ -26,12 +27,29 @@ export function matches(events: BetanoEvent[], kind: Kind | "tennis"): RawMatch[
 /** Adres meczu to nazwy drużyn i numer, np. /quoten/leeds-united-everton-fc/97053866/. */
 export const path = (m: { id: string; home: string; away: string }) => `/api/quoten/${norm(m.home + " " + m.away).replace(/ /g, "-")}/${m.id}/`;
 const all = (m: BetanoMarket) => [...(m.selections ?? []), ...(m.tableLayout?.rows ?? []).flatMap((r) => (r.groupSelections ?? []).flatMap((g) => g.selections ?? []))];
+/** Typy rynków z żywej oferty 30.12.2026. „1. Viertel - Sieger” (T1DN) to zakład ze zwrotem przy remisie, a nie nasza kwarta, więc go nie bierzemy. */
+const WINNER = new Set(["H2HT"]), HANDICAP = new Set(["FHOT", "AHOT"]), TOTAL = new Set(["FTPO"]);
 export function markets(e: BetanoEvent, kind: Kind | "tennis"): RawMarket[] {
+  const [home, away] = (e.participants ?? []).map((p) => p.name.trim()), side = (v: string) => (v === home ? "1" : v === away ? "2" : null);
+  const sums = (outs: Selection[]): RawMarket["outcomes"] => outs.flatMap((o) => { const x = /^(Über|Unter) (\d+(?:[.,]\d+)?)$/.exec(o.name), line = x && Number(x[2]!.replace(",", ".")); return x && line === o.handicap ? [{ labels: [`${x[1] === "Über" ? "Powyżej" : "Poniżej"} ${line}`], line, odds: o.price }] : []; });
+  const hcp = (outs: Selection[]) => outs.flatMap((o) => { const x = /^(.*) ([+-]\d+(?:[.,]\d+)?)$/.exec(o.name), s = x && side(x[1]!), line = x && Number(x[2]!.replace(",", ".")); return s && line === o.handicap ? [{ s, line: line!, odds: o.price }] : []; });
   return (e.markets ?? []).map((m): RawMarket => {
     const outs = all(m);
     if (kind === "football" && m.type === "MRES") return { name: "Wynik meczu", outcomes: outs.map((o) => ({ labels: [o.name], odds: o.price })) };
     if (kind === "football" && m.type === "BTSC") return { name: "Obie drużyny strzelą", outcomes: outs.map((o) => ({ labels: [o.name === "Ja" ? "Tak" : o.name === "Nein" ? "Nie" : ""], odds: o.price })) };
-    if (kind === "football" && m.type === "HCTG") return { name: "Liczba goli", outcomes: outs.flatMap((o) => { const x = /^(Über|Unter) (\d+(?:[.,]\d+)?)$/.exec(o.name), line = x && Number(x[2]!.replace(",", ".")); return x && line === o.handicap ? [{ labels: [`${x[1] === "Über" ? "Powyżej" : "Poniżej"} ${line}`], line, odds: o.price }] : []; }) };
+    if (kind === "football" && m.type === "HCTG") return { name: "Liczba goli", outcomes: sums(outs) };
+    if (kind === "tennis") {
+      if (m.type === "HTOH") return { name: TENNIS.winner, outcomes: outs.map((o) => ({ labels: [side(o.name) ?? ""], odds: o.price })) };
+      if (m.type === "BTOF") return { name: TENNIS.score, outcomes: outs.map((o) => ({ labels: [o.name.replace(/ /g, "").replace("-", ":")], odds: o.price })) };
+      if (m.type === "MSSH") return { name: TENNIS.hcp, outcomes: hcp(outs).map((o) => ({ labels: [o.s], line: o.line, odds: o.odds })) };
+    } else if (kind !== "football") {
+      const spread = (name: string): RawMarket => ({ name, outcomes: hcp(outs).map((o) => ({ labels: [`${o.s === "1" ? home : away} (${signed(o.line)})`], odds: o.odds })) });
+      if (kind === "nhl" && m.type === "MRES") return { name: "Wynik meczu", outcomes: outs.map((o) => ({ labels: [o.name], odds: o.price })) };
+      if (kind === "nhl" && m.type === "HCTG" && /Reg\. Spielzeit/.test(m.name)) return { name: "Liczba goli", outcomes: sums(outs) }; // 60 minut
+      if (WINNER.has(m.type)) return { name: US[kind].winner, outcomes: outs.map((o) => ({ labels: [side(o.name) ?? ""], odds: o.price })) };
+      if (HANDICAP.has(m.type)) return spread(US[kind].handicap); if (TOTAL.has(m.type)) return { name: US[kind].total, outcomes: sums(outs) };
+      if (kind === "nba" && m.type === "FT1H") return spread("1. kwarta handicap"); if (kind === "nba" && m.type === "FP1O") return { name: "1. kwarta liczba punktów", outcomes: sums(outs) };
+    }
     return { name: unknown(`${m.type} ${m.name}`), line: m.handicap || undefined, outcomes: outs.map((o) => ({ labels: [o.name + (o.handicap ? ` [${o.handicap}]` : "")], odds: o.price })) };
   });
 }
