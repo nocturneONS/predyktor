@@ -7,10 +7,11 @@ import { FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upc
 import { SPORTS, type Sport } from "./feeds";
 import { afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
 import { EDITOR, JUDGE_BATCH, MONTH_USD, ask, checkBody, isReason, judgeBody, parseChecked, parseVerdicts, type Decision, type Draft, type Item, type Usage, type Verdict } from "./editor";
+import { check as xCheck, dueGroups, isDone, keepPost, MONTH_CAP_USD, PEOPLE, postItem as xItem, read as xRead, roll, type XState } from "./x";
 import { newsFor, parseTips, tipBody, type NewsRow, type TipDecision, type TipIn, type TipNews, type TipVerdict } from "./tip-editor";
 
 interface Ai { generate(i: { task: "news_sort"; system: string; user: string; max_tokens?: number; temperature?: number }): Promise<{ ok: boolean; text?: string; error?: string }> }
-export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock>; /** Redaktor GPT; bez klucza działa sam zapis decyzji. */ OPENAI_API_KEY?: string }
+export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock>; /** Redaktor GPT; bez klucza działa sam zapis decyzji. */ OPENAI_API_KEY?: string; /** Insiderzy na X (x.ts); bez klucza wyłączone. */ X_BEARER_TOKEN?: string }
 
 // Propozycje znikają same (właściciel, 30.12.2026, 0:00: poczekalnia nie może zasypać redakcji): o zawodnikach i terminach po dobie, reszta po 2 dniach (network.ts, TTL_HOURS).
 // Odrzucone i wykorzystane zostają 10 dni, żeby ta sama wiadomość nie wróciła do kolejki. Opublikowane zostają.
@@ -26,6 +27,8 @@ export async function expireSuggestions(db: D1Database, now = Date.now()) {
     db.prepare("UPDATE news_items SET status = 'expired' WHERE status = 'pending' AND julianday(published_at) IS NULL AND fetched_at < ?").bind(cut),
     // Nieprzeczytane przez AI w 3 godziny i odsiane.
     db.prepare("DELETE FROM news_items WHERE (status = 'new' AND fetched_at < ?) OR (status = 'skip' AND fetched_at < CASE WHEN story IS NULL THEN ? ELSE ? END)").bind(now - 3 * 3600e3, now - 86400e3, now - 4 * 86400e3),
+    // Treść postów z X znika po 4 dniach, także przy odrzuconych i wykorzystanych; zostaje nasz polski tytuł i link.
+    db.prepare("UPDATE news_items SET title = COALESCE(title_pl, 'Post na X'), description = NULL WHERE source_id LIKE 'x-%' AND title <> COALESCE(title_pl, 'Post na X') AND fetched_at < ?").bind(now - 4 * 86400e3),
     db.prepare("DELETE FROM news_items WHERE status NOT IN ('published', 'pending', 'new', 'skip') AND fetched_at < ?").bind(now - KEEP_REVIEWED_DAYS * 86400e3),
   ]);
 }
@@ -75,7 +78,7 @@ const queueView = (r: Row) => { const m = JSON.parse(r.mentions || "[]") as Ment
 // ---------- redaktor GPT ----------
 const itemOf = (r: Row, now: number): Item => { const m = JSON.parse(r.mentions || "[]") as Mention[], s = r.soon ? JSON.parse(r.soon) as Soon : null; return { title: r.title, title_pl: r.title_pl ?? null, lead: r.description ?? null, sport: r.sport ?? "tennis", topic: topicOf(r.suggested_type), trust: m.length ? trust(m) : null, sources: [...new Set(m.length ? m.map((x) => x.source) : [r.source_name as string])], weight: Number(r.weight) || 1, soon: s && `${s.home} v ${s.away} ${String(s.start_at).slice(0, 16)}`, hours: (now - (Date.parse(r.published_at ?? "") || Number(r.fetched_at))) / 3600e3 }; };
 async function decide(db: D1Database, r: Row, verdict: Decision["verdict"], reason: string | null, actor: string, now = Date.now()) {
-  const x = itemOf(r, now);
+  const x = itemOf(r, now); if (isX(r)) { x.title = x.title_pl ?? "Post: " + r.source_name; x.lead = null; } // treści postów z X nie trzymamy na stałe (regulamin API)
   await db.prepare("INSERT OR REPLACE INTO news_decisions (item_id, at, actor, verdict, reason, title, title_pl, lead, sport, topic, trust, sources, weight, soon, hours, ai) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(r.id, now, actor, verdict, reason, x.title, x.title_pl, x.lead?.slice(0, 300) ?? null, x.sport, x.topic, x.trust, JSON.stringify(x.sources), x.weight, x.soon, Math.round(x.hours * 10) / 10, r.ai ?? null).run();
 }
@@ -95,7 +98,8 @@ export async function judge(env: Env, now = Date.now()): Promise<{ judged: numbe
   return { judged: v.size };
 }
 
-type Tick = { feeds: number; items: number; new: number; sorted: number; kept: number; merged: number; judged?: number; errors: string[] };
+const isX = (r: Row) => String(r.source_id ?? "").startsWith("x-");
+type Tick = { x?: number; feeds: number; items: number; new: number; sorted: number; kept: number; merged: number; judged?: number; errors: string[] };
 /**
  * Zegar sieci informatorów: co minutę czyta najwyżej 8 kanałów, które czekają najdłużej, więc każdy szybki kanał wypada co ok. 5–6 minut.
  * Alarm obiektu zamiast crona: darmowy plan ma limit cronów na konto. Stan kanałów jest w jednym wpisie obiektu, a nie w D1, żeby nie zużywać dziennego limitu zapisów.
@@ -132,12 +136,28 @@ export class NewsClock extends DurableObject<Env> {
       } catch (e) { out.errors.push(`${feed.id}:${String((e as Error)?.name ?? e).slice(0, 40)}`); states[feed.id] = afterFail(s, 0, now); }
     }));
     if (feeds.length) await this.ctx.storage.put("feeds", states);
+    if (this.env.X_BEARER_TOKEN) try { rows.push(...await this.insiders(this.env.X_BEARER_TOKEN, out, now)); } catch (e) { out.errors.push("x:" + String((e as Error)?.name ?? e).slice(0, 40)); }
     if (rows.length) out.new = (await db.batch(rows)).reduce((n, x) => n + (x.meta?.changes ?? 0), 0);
     for (let i = 0; i < (force ? 3 : 1); i++) if (!(await this.sort(out, now, force))) break;
     // Po odmowie (zły klucz, brak środków) kwadrans przerwy, żeby nie pytać co minutę.
     if (!force && now >= this.rest) { const g = await judge(this.env, now); if (g.judged) out.judged = g.judged; if (g.error) { out.errors.push(g.error); this.rest = now + 15 * 60e3; } }
     return out;
   }
+
+  /** Posty insiderów. Stan zapisujemy zaraz po odpowiedzi, bo jest też licznikiem wydatków. */
+  private async insiders(token: string, out: Tick, now: number): Promise<D1PreparedStatement[]> {
+    const had = await this.ctx.storage.get<XState>("x"), s = roll(had, now), rows: D1PreparedStatement[] = []; if ((s.rest ?? 0) > now) return rows;
+    if (!s.checked) { try { await xCheck(token, s, now); } finally { await this.ctx.storage.put("x", s); } if (s.error) out.errors.push(s.error); console.log(JSON.stringify({ event: "x_check", error: s.error, refused: s.refused, week: s.week })); return rows; }
+    for (const g of dueGroups(s, now)) {
+      const list = await xRead(token, s, g, now); await this.ctx.storage.put("x", s); if (s.error) { out.errors.push(s.error); break; }
+      for (const t of list) { if (keepPost(t.text) !== "concrete") continue; const link = `https://x.com/${t.person.user}/status/${t.id}`, i = xItem(t.text); s.kept++; out.x = (out.x ?? 0) + 1;
+        rows.push(this.env.DB.prepare("INSERT OR IGNORE INTO news_items (id, source_id, source_name, url, title, description, published_at, fetched_at, status, suggested_type, candidates, sport) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', NULL, '[]', ?)").bind(await itemId(link), t.person.id, t.person.name + " (X)", link, i.title, i.description, t.at, now, t.person.sport)); }
+      if (list.length) await this.ctx.storage.put("x", s);
+    }
+    return rows;
+  }
+  /** Stan insiderów dla panelu: bez klucza null. */
+  async xStatus() { if (!this.env.X_BEARER_TOKEN) return null; const s = roll(await this.ctx.storage.get<XState>("x"), Date.now()); return { posts: s.posts, kept: s.kept, usd: Math.round(s.usd * 1000) / 1000, usd_cap: MONTH_CAP_USD, error: s.error ?? null, refused: PEOPLE.filter((x) => s.refused?.includes(x.id)).map((x) => x.name), week: PEOPLE.filter((x) => s.week?.[x.id] !== undefined).map((x) => ({ name: x.name, posts: s.week![x.id] })) }; }
 
   /** Jedna porcja nieprzeczytanych nagłówków. Czekamy, aż uzbiera się 6 albo minie 4 minuty: jedno zapytanie na porcję kosztuje mniej niż osobne. */
   private async sort(out: Tick, now: number, force: boolean): Promise<boolean> {
@@ -150,6 +170,9 @@ export class NewsClock extends DurableObject<Env> {
       out.errors.push("ai:" + (answer?.error ?? "bad_format")); const late = raw.filter((_, i) => Number(rows[i]!.fetched_at) < now - 20 * 60e3), keep = late.flatMap((r) => { const x = byRules(r); return x ? [x] : []; });
       if (!keep.length) return false; read = { keep, drop: [] };
     }
+    // Post insidera: autora znamy, dokonany transfer nie jest plotką, a plotka odpada (właściciel, 30.12.2026, 10:01).
+    const post = new Map(rows.filter(isX).map((r) => [r.id as string, r]));
+    if (post.size) { const all = read.keep; read = { keep: all.flatMap((s) => { const r = post.get(s.id); if (!r) return [s]; if (s.certainty === "rumour" && !isDone(r.title + " " + (r.description ?? ""))) return []; return [{ ...s, by: String(r.source_name).replace(" (X)", ""), certainty: s.certainty === "rumour" ? "media" as const : s.certainty }]; }), drop: read.drop }; read.drop.push(...all.filter((s) => !read!.keep.some((k) => k.id === s.id)).map((s) => s.id)); }
     out.sorted += read.keep.length + read.drop.length; if (!read.keep.length && !read.drop.length) return false;
     if (read.drop.length) await db.prepare(`UPDATE news_items SET status = 'skip' WHERE id IN (${read.drop.map(() => "?").join(",")})`).bind(...read.drop).run();
     if (read.keep.length) { const [soon, events] = await Promise.all([this.soon(), read.keep.some((x) => x.sport === "tennis") ? upcoming(this.env) : []]); for (const s of read.keep) await this.place(s, rows.find((r) => r.id === s.id)!, soon, events, out, now); await this.trim(); }
@@ -159,7 +182,7 @@ export class NewsClock extends DurableObject<Env> {
 
   /** Nowa wiadomość albo kolejne źródło tej, która już czeka. */
   private async place(s: Sorted, r: Row, soon: Soon[], events: Awaited<ReturnType<typeof upcoming>>, out: Tick, now: number) {
-    const db = this.env.DB, key = storyKey(s), me: Mention = { id: r.id, source: r.source_name, url: r.url, title: r.title, by: s.by, at: r.published_at, c: s.certainty };
+    const db = this.env.DB, key = storyKey(s), me: Mention = { id: r.id, source: r.source_name, url: r.url, title: isX(r) ? s.title_pl ?? "Post na X" : r.title, by: s.by, at: r.published_at, c: s.certainty };
     const old = key ? await db.prepare("SELECT * FROM news_items WHERE story = ? AND id <> ? AND fetched_at > ? AND status IN ('pending', 'used', 'published', 'rejected') ORDER BY status = 'pending' DESC, fetched_at DESC LIMIT 1").bind(key, r.id, now - 48 * 3600e3).first<Row>() : null;
     if (old) {
       const had = JSON.parse(old.mentions || "[]") as Mention[];
@@ -407,7 +430,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = ? AND (? IS NULL OR sport = ?) ORDER BY chosen DESC, score DESC, COALESCE(published_at, '') DESC, fetched_at DESC LIMIT ?`).bind(st, only, only, Math.min(200, Math.max(1, limit))).all<Row>()).results ?? [], now = Date.now();
     if (st === "pending") { const place = (r: Row) => aged(Number(r.score), Date.parse(r.published_at ?? "") || Number(r.fetched_at), now); rows.sort((a, b) => Number(b.chosen ?? 0) - Number(a.chosen ?? 0) || place(b) - place(a)); }
     const counts = Object.fromEntries(((await this.env.DB.prepare("SELECT sport, COUNT(*) AS n FROM news_items WHERE status = ? GROUP BY sport").bind(st).all<Row>()).results ?? []).map((r) => [r.sport, r.n]));
-    return { ok: true, counts, editor: await this.editorStats(), items: rows.map((r) => ({ ...publicView(r), chosen: Number(r.chosen ?? 0) === 1, sport: r.sport ?? "tennis", status: r.status, description: r.description, suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]"), ...queueView(r) })) };
+    return { ok: true, counts, editor: await this.editorStats(), x: await Promise.resolve(this.clock()?.xStatus()).catch(() => null), items: rows.map((r) => ({ ...publicView(r), chosen: Number(r.chosen ?? 0) === 1, sport: r.sport ?? "tennis", status: r.status, description: r.description, suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]"), ...queueView(r) })) };
   }
 
   /** Ile decyzji już mamy, jak często GPT zdecydowałby tak samo i ile kosztował w tym miesiącu. */
