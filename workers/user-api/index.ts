@@ -38,6 +38,7 @@ import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
 import { addedPredictions, addedStats, modelPrediction, tipStats } from "./tip-stats";
 import { frozenOdds, handleSportTips, isSportTipRoute, loadOffers, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
 import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
+import { runTipEditor, type TipEditorBinding } from "./tip-editor";
 import { handleModels, isModelRoute, modelDifferences } from "./model-runner";
 import { runLate } from "./late-runner";
 import { COMMUNITY, communityStats, handleCommunity, isCommunityRoute, promoteCommunity, withoutDetails } from "./community";
@@ -99,7 +100,7 @@ interface AlertsBinding {
 }
 
 // RPC do predyktor-news (entrypoint NewsRpc).
-interface NewsBinding {
+interface NewsBinding extends TipEditorBinding {
   collect(): Promise<Record<string, unknown>>;
   listQueue(status: string, limit: number, sport?: string | null): Promise<Record<string, unknown>>;
   review(id: string, input: Record<string, unknown>, reviewer: string): Promise<{ ok: boolean; error?: string; item?: Record<string, unknown> | null; published?: boolean }>;
@@ -365,6 +366,9 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     // Reguły spadków: propozycje do poczekalni w panelu (nic się samo nie publikuje).
     try { console.log(JSON.stringify({ event: "drop_rules", ...await runDropRules(sql) })); }
     catch (e) { console.error(JSON.stringify({ event: "drop_rules_failed", message: e instanceof Error ? e.message : String(e) })); }
+    // Redaktor GPT: newsy o meczach i opinia „na sucho” przy propozycjach. Decyduje admin.
+    try { console.log(JSON.stringify({ event: "tip_editor", ...await runTipEditor(sql, this.env.NEWS) })); }
+    catch (e) { console.error(JSON.stringify({ event: "tip_editor_failed", message: e instanceof Error ? e.message : String(e) })); }
     // Mecze z najbliższych dwóch dni dla sieci informatorów.
     try { console.log(JSON.stringify({ event: "news_upcoming", matches: await saveUpcoming(sql, this.env.PUBLIC_SNAPSHOTS) })); }
     catch (e) { console.error(JSON.stringify({ event: "news_upcoming_failed", message: e instanceof Error ? e.message : String(e) })); }
@@ -916,9 +920,11 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
           readJson: () => readJson(request),
           bucket: env.PUBLIC_SNAPSHOTS,
           userId: user.id,
+          news: env.NEWS,
         });
         // „Policz teraz” odświeża też Value Bets z tych samych kursów.
         if (handled && url.pathname === "/admin/rules/run" && env.PUBLIC_SNAPSHOTS) try { await runLate(sql as any, env.PUBLIC_SNAPSHOTS as any); } catch (e) { console.error(JSON.stringify({ event: "late_odds_failed", message: e instanceof Error ? e.message : String(e) })); }
+        if (handled && url.pathname === "/admin/rules/run") try { await runTipEditor(sql as any, env.NEWS); } catch (e) { console.error(JSON.stringify({ event: "tip_editor_failed", message: e instanceof Error ? e.message : String(e) })); }
         if (handled) { if (handled.status === 201) await newTips(env); return handled; }
       }
 
