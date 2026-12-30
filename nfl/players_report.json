@@ -1,0 +1,674 @@
+{
+ "tuned_on": "2020-2023",
+ "exam_since": 2024,
+ "last_game": "2026-12-28",
+ "stats": {
+  "pass_yds": {
+   "tuning": {
+    "players": 1634,
+    "error": [
+     64.99,
+     66.08
+    ],
+    "logloss": 0.641,
+    "no_knowledge": 0.6495,
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.504,
+      "n": 1046
+     },
+     {
+      "said": 0.574,
+      "happened": 0.566,
+      "n": 854
+     },
+     {
+      "said": 0.626,
+      "happened": 0.639,
+      "n": 847
+     },
+     {
+      "said": 0.676,
+      "happened": 0.695,
+      "n": 955
+     },
+     {
+      "said": 0.737,
+      "happened": 0.739,
+      "n": 1133
+     },
+     {
+      "said": 0.819,
+      "happened": 0.761,
+      "n": 67
+     }
+    ]
+   },
+   "exam": {
+    "players": 1590,
+    "error": [
+     66.34,
+     67.6
+    ],
+    "logloss": 0.6449,
+    "no_knowledge": 0.6598,
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.532,
+      "n": 982
+     },
+     {
+      "said": 0.575,
+      "happened": 0.554,
+      "n": 974
+     },
+     {
+      "said": 0.624,
+      "happened": 0.608,
+      "n": 854
+     },
+     {
+      "said": 0.674,
+      "happened": 0.659,
+      "n": 760
+     },
+     {
+      "said": 0.74,
+      "happened": 0.747,
+      "n": 1115
+     },
+     {
+      "said": 0.82,
+      "happened": 0.812,
+      "n": 85
+     }
+    ]
+   }
+  },
+  "pass_cmp": {
+   "tuning": {
+    "players": 1670,
+    "error": [
+     5.5,
+     5.56
+    ],
+    "logloss": 0.6342,
+    "no_knowledge": 0.6409,
+    "calibration": [
+     {
+      "said": 0.526,
+      "happened": 0.507,
+      "n": 893
+     },
+     {
+      "said": 0.576,
+      "happened": 0.58,
+      "n": 964
+     },
+     {
+      "said": 0.626,
+      "happened": 0.619,
+      "n": 824
+     },
+     {
+      "said": 0.675,
+      "happened": 0.699,
+      "n": 757
+     },
+     {
+      "said": 0.746,
+      "happened": 0.748,
+      "n": 1264
+     },
+     {
+      "said": 0.827,
+      "happened": 0.747,
+      "n": 308
+     }
+    ]
+   },
+   "exam": {
+    "players": 1651,
+    "error": [
+     5.48,
+     5.61
+    ],
+    "logloss": 0.6343,
+    "no_knowledge": 0.649,
+    "calibration": [
+     {
+      "said": 0.524,
+      "happened": 0.499,
+      "n": 882
+     },
+     {
+      "said": 0.575,
+      "happened": 0.568,
+      "n": 1026
+     },
+     {
+      "said": 0.625,
+      "happened": 0.642,
+      "n": 864
+     },
+     {
+      "said": 0.677,
+      "happened": 0.696,
+      "n": 694
+     },
+     {
+      "said": 0.75,
+      "happened": 0.747,
+      "n": 1180
+     },
+     {
+      "said": 0.823,
+      "happened": 0.762,
+      "n": 307
+     }
+    ]
+   }
+  },
+  "pass_att": {
+   "tuning": {
+    "players": 1707,
+    "error": [
+     8.07,
+     8.11
+    ],
+    "logloss": 0.6282,
+    "no_knowledge": 0.6347,
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.541,
+      "n": 894
+     },
+     {
+      "said": 0.575,
+      "happened": 0.615,
+      "n": 776
+     },
+     {
+      "said": 0.625,
+      "happened": 0.594,
+      "n": 786
+     },
+     {
+      "said": 0.676,
+      "happened": 0.656,
+      "n": 761
+     },
+     {
+      "said": 0.748,
+      "happened": 0.75,
+      "n": 1622
+     },
+     {
+      "said": 0.827,
+      "happened": 0.777,
+      "n": 282
+     }
+    ]
+   },
+   "exam": {
+    "players": 1672,
+    "error": [
+     8.08,
+     8.32
+    ],
+    "logloss": 0.6248,
+    "no_knowledge": 0.6434,
+    "calibration": [
+     {
+      "said": 0.526,
+      "happened": 0.502,
+      "n": 924
+     },
+     {
+      "said": 0.576,
+      "happened": 0.598,
+      "n": 871
+     },
+     {
+      "said": 0.624,
+      "happened": 0.643,
+      "n": 775
+     },
+     {
+      "said": 0.674,
+      "happened": 0.667,
+      "n": 637
+     },
+     {
+      "said": 0.751,
+      "happened": 0.752,
+      "n": 1409
+     },
+     {
+      "said": 0.823,
+      "happened": 0.79,
+      "n": 400
+     }
+    ]
+   }
+  },
+  "pass_td": {
+   "tuning": {
+    "players": 1523,
+    "error": [
+     0.88,
+     0.9
+    ],
+    "logloss": 0.6594,
+    "no_knowledge": 0.6809,
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.496,
+      "n": 1109
+     },
+     {
+      "said": 0.572,
+      "happened": 0.531,
+      "n": 908
+     },
+     {
+      "said": 0.624,
+      "happened": 0.628,
+      "n": 1136
+     },
+     {
+      "said": 0.674,
+      "happened": 0.657,
+      "n": 872
+     },
+     {
+      "said": 0.734,
+      "happened": 0.741,
+      "n": 482
+     },
+     {
+      "said": 0.835,
+      "happened": 0.823,
+      "n": 62
+     }
+    ]
+   },
+   "exam": {
+    "players": 1518,
+    "error": [
+     0.93,
+     0.95
+    ],
+    "logloss": 0.662,
+    "no_knowledge": 0.6873,
+    "calibration": [
+     {
+      "said": 0.524,
+      "happened": 0.553,
+      "n": 1387
+     },
+     {
+      "said": 0.571,
+      "happened": 0.505,
+      "n": 1141
+     },
+     {
+      "said": 0.627,
+      "happened": 0.608,
+      "n": 701
+     },
+     {
+      "said": 0.675,
+      "happened": 0.667,
+      "n": 673
+     },
+     {
+      "said": 0.736,
+      "happened": 0.747,
+      "n": 562
+     },
+     {
+      "said": 0.816,
+      "happened": 0.8,
+      "n": 90
+     }
+    ]
+   }
+  },
+  "rush_yds": {
+   "tuning": {
+    "players": 4786,
+    "error": [
+     21.16,
+     21.29
+    ],
+    "logloss": 0.6647,
+    "no_knowledge": 0.6715,
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.524,
+      "n": 3992
+     },
+     {
+      "said": 0.575,
+      "happened": 0.581,
+      "n": 4060
+     },
+     {
+      "said": 0.623,
+      "happened": 0.631,
+      "n": 3371
+     },
+     {
+      "said": 0.672,
+      "happened": 0.68,
+      "n": 2097
+     },
+     {
+      "said": 0.728,
+      "happened": 0.723,
+      "n": 816
+     },
+     {
+      "said": 0.83,
+      "happened": 0.818,
+      "n": 22
+     }
+    ]
+   },
+   "exam": {
+    "players": 4519,
+    "error": [
+     21.11,
+     21.48
+    ],
+    "logloss": 0.6676,
+    "no_knowledge": 0.6744,
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.536,
+      "n": 3154
+     },
+     {
+      "said": 0.576,
+      "happened": 0.571,
+      "n": 3681
+     },
+     {
+      "said": 0.624,
+      "happened": 0.619,
+      "n": 3547
+     },
+     {
+      "said": 0.671,
+      "happened": 0.655,
+      "n": 2225
+     },
+     {
+      "said": 0.727,
+      "happened": 0.705,
+      "n": 933
+     },
+     {
+      "said": 0.819,
+      "happened": 0.941,
+      "n": 17
+     }
+    ]
+   }
+  },
+  "carries": {
+   "tuning": {
+    "players": 3649,
+    "error": [
+     4.07,
+     4.16
+    ],
+    "logloss": 0.6584,
+    "no_knowledge": 0.6751,
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.531,
+      "n": 2993
+     },
+     {
+      "said": 0.574,
+      "happened": 0.585,
+      "n": 2586
+     },
+     {
+      "said": 0.624,
+      "happened": 0.622,
+      "n": 2275
+     },
+     {
+      "said": 0.674,
+      "happened": 0.672,
+      "n": 1661
+     },
+     {
+      "said": 0.735,
+      "happened": 0.722,
+      "n": 1345
+     },
+     {
+      "said": 0.822,
+      "happened": 0.828,
+      "n": 87
+     }
+    ]
+   },
+   "exam": {
+    "players": 3539,
+    "error": [
+     3.81,
+     3.83
+    ],
+    "logloss": 0.66,
+    "no_knowledge": 0.6718,
+    "calibration": [
+     {
+      "said": 0.524,
+      "happened": 0.531,
+      "n": 2693
+     },
+     {
+      "said": 0.574,
+      "happened": 0.568,
+      "n": 2650
+     },
+     {
+      "said": 0.626,
+      "happened": 0.633,
+      "n": 2253
+     },
+     {
+      "said": 0.674,
+      "happened": 0.667,
+      "n": 1714
+     },
+     {
+      "said": 0.731,
+      "happened": 0.721,
+      "n": 1243
+     },
+     {
+      "said": 0.82,
+      "happened": 0.812,
+      "n": 64
+     }
+    ]
+   }
+  },
+  "rec_yds": {
+   "tuning": {
+    "players": 11280,
+    "error": [
+     20.46,
+     20.91
+    ],
+    "logloss": 0.6643,
+    "no_knowledge": 0.6683,
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.534,
+      "n": 7190
+     },
+     {
+      "said": 0.575,
+      "happened": 0.574,
+      "n": 8017
+     },
+     {
+      "said": 0.625,
+      "happened": 0.628,
+      "n": 8504
+     },
+     {
+      "said": 0.673,
+      "happened": 0.658,
+      "n": 6841
+     },
+     {
+      "said": 0.726,
+      "happened": 0.692,
+      "n": 3224
+     },
+     {
+      "said": 0.822,
+      "happened": 0.688,
+      "n": 64
+     }
+    ]
+   },
+   "exam": {
+    "players": 10247,
+    "error": [
+     20.34,
+     20.79
+    ],
+    "logloss": 0.6638,
+    "no_knowledge": 0.6706,
+    "calibration": [
+     {
+      "said": 0.526,
+      "happened": 0.534,
+      "n": 6728
+     },
+     {
+      "said": 0.575,
+      "happened": 0.567,
+      "n": 7791
+     },
+     {
+      "said": 0.625,
+      "happened": 0.618,
+      "n": 7820
+     },
+     {
+      "said": 0.673,
+      "happened": 0.667,
+      "n": 6016
+     },
+     {
+      "said": 0.725,
+      "happened": 0.722,
+      "n": 2361
+     },
+     {
+      "said": 0.824,
+      "happened": 0.88,
+      "n": 25
+     }
+    ]
+   }
+  },
+  "rec": {
+   "tuning": {
+    "players": 10178,
+    "error": [
+     1.6,
+     1.63
+    ],
+    "logloss": 0.6702,
+    "no_knowledge": 0.6795,
+    "calibration": [
+     {
+      "said": 0.526,
+      "happened": 0.538,
+      "n": 7481
+     },
+     {
+      "said": 0.577,
+      "happened": 0.578,
+      "n": 9790
+     },
+     {
+      "said": 0.624,
+      "happened": 0.618,
+      "n": 8524
+     },
+     {
+      "said": 0.671,
+      "happened": 0.664,
+      "n": 3202
+     },
+     {
+      "said": 0.725,
+      "happened": 0.705,
+      "n": 1532
+     },
+     {
+      "said": 0.804,
+      "happened": 0.8,
+      "n": 5
+     }
+    ]
+   },
+   "exam": {
+    "players": 9228,
+    "error": [
+     1.57,
+     1.59
+    ],
+    "logloss": 0.6698,
+    "no_knowledge": 0.6799,
+    "calibration": [
+     {
+      "said": 0.526,
+      "happened": 0.518,
+      "n": 7836
+     },
+     {
+      "said": 0.576,
+      "happened": 0.583,
+      "n": 8948
+     },
+     {
+      "said": 0.624,
+      "happened": 0.623,
+      "n": 6790
+     },
+     {
+      "said": 0.672,
+      "happened": 0.674,
+      "n": 3114
+     },
+     {
+      "said": 0.722,
+      "happened": 0.737,
+      "n": 996
+     }
+    ]
+   }
+  }
+ }
+}

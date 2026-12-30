@@ -37,7 +37,8 @@ def race_result(folder: Path) -> dict | None:
     # DNS i DNP: nie wystartował, więc zakład na niego zwykle jest zwracany. Decyduje admin.
     order = {x["driverId"]: int(x["position"]) if x["position"].isdigit() else 0 for x in rows if x["position"] not in ("DNS", "DNP", "DNQ", "DNPQ", "WD", "EX")}
     first = lambda name: next((x["driverId"] for x in load(folder / name) if x["position"] == "1"), None)
-    out = {"order": order, "car": next((x["constructorId"] for x in rows if x["position"] == "1"), None), "pole": first("qualifying-results.yml"), "fastest_lap": first("fastest-laps.yml")}
+    quali = {x["driverId"]: int(x["position"]) for x in load(folder / "qualifying-results.yml") if x["position"].isdigit()}
+    out = {"order": order, "quali": quali, "car": next((x["constructorId"] for x in rows if x["position"] == "1"), None), "pole": first("qualifying-results.yml"), "fastest_lap": first("fastest-laps.yml")}
     return {k: v for k, v in out.items() if v}
 
 

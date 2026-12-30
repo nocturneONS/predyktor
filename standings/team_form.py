@@ -1,8 +1,11 @@
-"""Statystyki drużyn do szczegółów typu: piłka i hokej (właściciel, 27.12.2026). Zapis: public.team_form; typ zamraża je przy publikacji.
+"""Statystyki drużyn do szczegółów typu: piłka i hokej (właściciel, 27.12.2026), NFL, Euroliga i Formuła 1 (30.12.2026, 9:44). Zapis: public.team_form; typ zamraża je przy publikacji.
 
 Uruchom: python -m standings.team_form (po standings.build, workflow standings.yml). Tylko źródła, które wolno pokazywać:
 - piłka: archiwum/Football (football-data.co.uk), bieżący sezon; bezpośrednie mecze od 2015 r.;
 - hokej: archiwum/NHL/mecze (MoneyPuck, za zgodą), zwycięzcy karnych z minmaxxxer (CC BY 4.0) i Kaggle (CC0).
+- NFL: nflverse (CC BY 4.0), punkty i jardy sezonu, bezpośrednie mecze od 1999 r.;
+- Euroliga: Wikipedia (CC BY-SA 4.0) i nasze archiwum od 2016/17. Same wyniki: zbiórek, rzutów i zawodników nie ma w żadnym źródle, którego wolno użyć komercyjnie;
+- Formuła 1: F1DB (CC BY 4.0), kierowcy zamiast drużyn: [data, wyścig, miejsce w kwalifikacjach, miejsce na mecie (0 = nie ukończył)].
 view: n meczów, s = średnia z sezonu, l5 = z 5 ostatnich, games = [data, rywal, u siebie, zdobyte, stracone] od najnowszego, h2h = {rywal: [wygrane, remisy, porażki, do 5 ostatnich]}.
 Piłka: na końcu każdego meczu (games i h2h) żółte i czerwone kartki obu drużyn razem; bez danych w źródle ich nie ma.
 """
@@ -133,9 +136,95 @@ def nhl(root: Path = ARCH / "NHL" / "mecze") -> list[dict]:
     return out
 
 
+# ---------- NFL ----------
+def nfl_matches(games: str, week: str) -> tuple[dict[str, list[dict]], int]:
+    """games: terminarz z wynikami; week: statystyki drużyn trwającego sezonu."""
+    from standings.nfl import CONF, MOVED
+    yards = {}
+    for r in csv.DictReader(week.splitlines()):
+        v = lambda c: num(r.get(c)) or 0.0
+        yards[r["game_id"], MOVED.get(r["team"], r["team"])] = (v("passing_yards") + v("rushing_yards") - abs(v("sack_yards_lost")), v("passing_interceptions") + v("fumbles_lost_total"))
+    out: dict[str, list[dict]] = defaultdict(list)
+    for r in csv.DictReader(games.splitlines()):
+        x, y = num(r["home_score"]), num(r["away_score"])
+        if r["result"].strip() in ("", "NA") or x is None or y is None: continue
+        h, a = (MOVED.get(r[k], r[k]) for k in ("home_team", "away_team"))
+        if h not in CONF or a not in CONF: continue
+        for me, opp, home, f, g in ((h, a, True, x, y), (a, h, False, y, x)):
+            own, other = yards.get((r["game_id"], me)), yards.get((r["game_id"], opp)); out[me].append(dict(day=r["gameday"], season=int(r["season"]), opp=opp, home=home, f=int(f), a=int(g), yds=own and own[0], ydsa=other and other[0], tov=own and own[1]))
+    for v in out.values(): v.sort(key=lambda g: g["day"])
+    return out, max(g["season"] for v in out.values() for g in v)
+
+
+def nfl(games: str | None = None, week: str | None = None) -> list[dict]:
+    from standings.nfl import NAMES, download
+    if games is None:
+        import requests
+        games = download(); y = max(int(r["season"]) for r in csv.DictReader(games.splitlines()) if r["result"].strip() not in ("", "NA"))
+        r = requests.get(f"https://github.com/nflverse/nflverse-data/releases/download/stats_team/stats_team_week_{y}.csv", timeout=60); r.raise_for_status(); week = r.text
+    every, season = nfl_matches(games, week or "game_id,team\n")
+    block = lambda g: {"npf": mean([x["f"] for x in g], 1), "npa": mean([x["a"] for x in g], 1), "nyds": mean([x["yds"] for x in g], 1), "nydsa": mean([x["ydsa"] for x in g], 1), "ntov": mean([x["tov"] for x in g], 1)}
+    return [dict(sport="nfl", key=t, name=NAMES[t], last=now[-1]["day"], stats=view(now, block, set(NAMES) - {t}, every[t])) for t in NAMES if (now := [g for g in every[t] if g["season"] == season])]
+
+
+# ---------- Euroliga ----------
+def euroleague(now: list[tuple] | None = None, archive: Path = ARCH / "Euroliga" / "games.csv") -> list[dict]:
+    """now: mecze trwającego sezonu (dzień, gospodarz, gość, punkty, punkty, dogrywka)."""
+    from standings.euroleague import NAME
+    if now is None:
+        from euroleague.model import current
+        now, _ = current()
+    past = [(r["day"], r["home"], r["away"], int(r["hs"]), int(r["as"])) for r in csv.DictReader(archive.read_text(encoding="utf-8").splitlines())]
+    fresh = sorted({(str(d), h, a, int(x), int(y)) for d, h, a, x, y, *_ in now}); every, season = defaultdict(list), defaultdict(list)
+    for rows, into in ((sorted(set(past) | set(fresh)), every), (fresh, season)):
+        for d, h, a, x, y in rows:
+            for me, opp, home, f, g in ((h, a, True, x, y), (a, h, False, y, x)): into[me].append(dict(day=d, opp=opp, home=home, f=f, a=g))
+    block = lambda g: {"epf": mean([x["f"] for x in g], 1), "epa": mean([x["a"] for x in g], 1), "won": round(100 * sum(x["f"] > x["a"] for x in g) / len(g)) if g else None, "etp": mean([x["f"] + x["a"] for x in g], 1)}
+    return [dict(sport="euroleague", key=t, name=NAME[t], last=season[t][-1]["day"], stats=view(season[t], block, set(NAME) - {t}, every[t])) for t in NAME if season[t]]
+
+
+# ---------- Formuła 1 ----------
+def f1(data: Path | None = None) -> list[dict]:
+    """Kierowcy ostatniego sezonu z wynikami i wyścigi z dwóch sezonów. data: src/data z repozytorium F1DB."""
+    import subprocess
+    import tempfile
+
+    from standings.f1 import REPO, load
+    if data is None:
+        with tempfile.TemporaryDirectory() as tmp:
+            y = date.today().year; git = lambda *a: subprocess.run(["git", *a], check=True, timeout=240, capture_output=True)
+            git("clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse", REPO, tmp); git("-C", tmp, "sparse-checkout", "set", *(f"src/data/{x}" for x in (f"seasons/{y}", f"seasons/{y - 1}", f"seasons/{y - 2}", "drivers", "constructors")))
+            return f1(Path(tmp) / "src/data")
+    seen: dict[str, list[dict]] = defaultdict(list); place = lambda v: int(v) if str(v).isdigit() else 0
+    for s in sorted(p for p in (data / "seasons").iterdir() if p.name.isdigit()):
+        for d in sorted((s / "races").iterdir()) if (s / "races").exists() else []:
+            rows, meta = load(d / "race-results.yml"), load(d / "race.yml")
+            if not rows: continue
+            quali = {x["driverId"]: place(x["position"]) for x in load(d / "qualifying-results.yml")}
+            for x in rows:
+                if x["position"] in ("DNS", "DNQ", "DNPQ", "DNP", "WD", "EX"): continue
+                seen[x["driverId"]].append(dict(season=int(s.name), day=meta["date"], race=meta["grandPrixId"], quali=quali.get(x["driverId"]) or None, pos=place(x["position"]), pts=num(x.get("points")) or 0.0, team=x["constructorId"]))
+    last = max(g["season"] for v in seen.values() for g in v); share = lambda g, f: round(100 * sum(map(f, g)) / len(g)) if g else None
+    block = lambda g: {"fin": mean([x["pos"] for x in g if x["pos"]], 1), "quali": mean([x["quali"] for x in g], 1), "fpts": mean([x["pts"] for x in g], 1), "fpod": share(g, lambda x: 0 < x["pos"] <= 3), "ftop10": share(g, lambda x: 0 < x["pos"] <= 10), "dnf": share(g, lambda x: x["pos"] == 0)}
+    out = []
+    for who, v in seen.items():
+        v.sort(key=lambda g: g["day"]); now = [g for g in v if g["season"] == last]; games = [g for g in v if g["season"] >= last - 1]
+        if now: out.append(dict(sport="f1", key=who, name=load(data / "drivers" / f"{who}.yml")["name"], last=now[-1]["day"], stats={"n": len(now), "s": block(now), "l5": block(now[-5:]), "team": load(data / "constructors" / f"{now[-1]['team']}.yml")["name"], "games": [[g["day"], g["race"], g["quali"], g["pos"]] for g in reversed(games)]}))
+    return out
+
+
 def main() -> None:
-    rows = football() + nhl()
-    print({s: sum(r["sport"] == s for r in rows) for s in ("football", "nhl")}, "ostatni mecz", max(r["last"] for r in rows), f"{len(json.dumps(rows)) / 1e6:.2f} MB")
+    rows, failed = football() + nhl(), []
+    # Źródła z sieci: błąd jednego nie zabiera pozostałych, na stronie zostają wtedy liczby sprzed najwyżej 4 dni.
+    for name, run in (("nfl", nfl), ("euroleague", euroleague), ("f1", f1)):
+        try: rows += run()
+        except Exception as e: failed.append(name); print(f"::warning::{name}: statystyki pominięte ({type(e).__name__}: {str(e)[:160]})")
+    save(rows)
+    if len(failed) == 3: raise SystemExit("żadne źródło z sieci nie odpowiedziało")
+
+
+def save(rows: list[dict]) -> None:
+    print({s: sum(r["sport"] == s for r in rows) for s in ("football", "nhl", "nfl", "euroleague", "f1")}, "ostatni mecz", max(r["last"] for r in rows), f"{len(json.dumps(rows)) / 1e6:.2f} MB")
     if not os.environ.get("NEON_DATABASE_URL"): return
     import psycopg
     with psycopg.connect(os.environ["NEON_DATABASE_URL"], connect_timeout=30) as c, c.cursor() as cur:

@@ -24,6 +24,18 @@ class TeamForm(unittest.TestCase):
         self.assertGreater(sum(rows["LAK"]["h2h"]["SJS"][:3]), 40)  # dawne skróty L.A i S.J
         self.assertEqual(rows["BOS"]["h2h"]["TOR"][:3], rows["TOR"]["h2h"]["BOS"][:3][::-1])
 
+    def test_nfl(self):
+        head = "game_id,season,gameday,home_team,away_team,home_score,away_score,result\n"
+        games = head + "2025_01_KC_BUF,2025,2025-09-07,KC,BUF,20,27,-7\n2026_01_BUF_KC,2026,2026-09-13,BUF,KC,24,24,0\n2026_02_KC_OAK,2026,2026-09-20,KC,OAK,31,10,21\n2026_17_KC_BUF,2026,2027-01-03,KC,BUF,NA,NA,NA\n"
+        week = "game_id,team,passing_yards,rushing_yards,sack_yards_lost,passing_interceptions,fumbles_lost_total\n2026_02_KC_OAK,KC,250,120,-10,1,0\n2026_02_KC_OAK,OAK,180,70,-20,2,1\n"
+        r = {x["key"]: x["stats"] for x in t.nfl(games, week)}; self.assertEqual(set(r), {"KC", "BUF", "LV"})
+        self.assertEqual(r["KC"]["s"], {"npf": 27.5, "npa": 17.0, "nyds": 360.0, "nydsa": 230.0, "ntov": 1.0}); self.assertEqual(r["KC"]["h2h"]["BUF"][:3], [0, 1, 1]); self.assertEqual(r["BUF"]["h2h"]["KC"][:3], [1, 1, 0])
+
+    def test_euroleague(self):
+        r = {x["key"]: x["stats"] for x in t.euroleague([("2026-12-29", "RMA", "OLY", 90, 80, 0), ("2026-12-20", "OLY", "RMA", 70, 60, 0)])}
+        self.assertEqual(r["RMA"]["s"], {"epf": 75.0, "epa": 75.0, "won": 50, "etp": 150.0}); self.assertEqual(r["RMA"]["games"][0], ["2026-12-29", "OLY", 1, 90, 80])
+        self.assertGreater(sum(r["RMA"]["h2h"]["OLY"][:3]), 15); self.assertEqual(r["RMA"]["h2h"]["OLY"][:3], r["OLY"]["h2h"]["RMA"][:3][::-1])
+
 
 if __name__ == "__main__":
     unittest.main()
