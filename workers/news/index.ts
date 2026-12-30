@@ -88,7 +88,7 @@ export class NewsClock extends DurableObject<Env> {
     await Promise.all(feeds.map(async (feed) => {
       const s = states[feed.id];
       try {
-        const r = await fetch(feed.url, { signal: AbortSignal.timeout(12e3), headers: { accept: "application/rss+xml, application/xml, text/xml", "user-agent": "OwltipsNews/1 (+https://owltips.app)", ...(s?.etag ? { "if-none-match": s.etag } : {}), ...(s?.modified ? { "if-modified-since": s.modified } : {}) } });
+        const r = await fetch(feed.url, { signal: AbortSignal.timeout(12e3), cf: { cacheTtl: 240 }, headers: { accept: "application/rss+xml, application/xml, text/xml", "user-agent": "OwltipsNews/1 (+https://owltips.app)", ...(s?.etag ? { "if-none-match": s.etag } : {}), ...(s?.modified ? { "if-modified-since": s.modified } : {}) } } as RequestInit);
         if (r.status !== 200 && r.status !== 304) { out.errors.push(`${feed.id}:${r.status}`); states[feed.id] = afterFail(s, r.status, now); await r.body?.cancel(); return; }
         out.feeds++; const next = now + feed.every * 60e3;
         if (r.status === 304) { states[feed.id] = { ...s!, next, fails: 0, ok: now }; return; }

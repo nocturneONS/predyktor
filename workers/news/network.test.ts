@@ -8,7 +8,7 @@ it("zegar: najdłużej czekające pierwsze, 8 na minutę wystarcza na wszystkie 
   expect(FEEDS.some((f) => /cbssports|nbcsports|autosport|motorsport\.com|rotowire|football-italia|onet\.pl|liquipedia/.test(f.url))).toBe(false);
   const s: States = {}; let t = now, worst = 0;
   for (let i = 0; i < 60; i++, t += MIN) for (const f of due(s, t)) { if (i > 15 && f.every === 5) worst = Math.max(worst, t - s[f.id]!.ok!); s[f.id] = { next: t + f.every * MIN, fails: 0, seen: [], ok: t }; }
-  expect(worst).toBeLessThanOrEqual(7 * MIN); expect(due({}, now, 40, true)).toHaveLength(40);
+  expect(worst).toBeLessThanOrEqual(7 * MIN); const all = due({}, now, 40, true).map((f) => new URL(f.url).hostname); expect(all.length).toBeGreaterThan(30); expect(new Set(all).size).toBe(all.length);
   expect(afterFail(undefined, 500, now).next).toBe(now + 15 * MIN); expect(afterFail({ next: 0, fails: 9, seen: [] }, 500, now).next).toBe(now + 360 * MIN); expect(afterFail(undefined, 403, now).next).toBe(now + 360 * MIN);
 });
 

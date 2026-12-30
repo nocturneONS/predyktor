@@ -13,9 +13,11 @@ export const ttlHours = (type: unknown) => TTL_HOURS[String(type)] ?? 24;
 // ---------- zegar kanałów ----------
 export interface FeedState { next: number; fails: number; etag?: string; modified?: string; seen: string[]; ok?: number }
 export type States = Record<string, FeedState>;
+const host = (f: Feed) => new URL(f.url).hostname.replace(/^(www|feeds)\./, "");
 /** Kanały do odczytania teraz, najdłużej czekające pierwsze. force: przycisk w panelu, z pominięciem czytanych w ostatnich 2 minutach i odmawiających. */
 export function due(states: States, now: number, limit = PER_TICK, force = false, feeds: Feed[] = FEEDS): Feed[] {
-  return feeds.filter((f) => { const s = states[f.id]; return !s || s.next <= now || (force && !s.fails && s.next - f.every * MIN < now - 2 * MIN); }).sort((a, b) => (states[a.id]?.next ?? 0) - (states[b.id]?.next ?? 0)).slice(0, limit);
+  return feeds.filter((f) => { const s = states[f.id]; return !s || s.next <= now || (force && !s.fails && s.next - f.every * MIN < now - 2 * MIN); }).sort((a, b) => (states[a.id]?.next ?? 0) - (states[b.id]?.next ?? 0))
+    .filter((f, i, all) => all.findIndex((x) => host(x) === host(f)) === i).slice(0, limit); // jeden kanał serwisu naraz: pięć równoczesnych zapytań do ESPN skończyło się odmową (30.12.2026)
 }
 /** Po błędzie coraz rzadziej (15 min, 30, 60 … najwyżej 6 h); po odmowie (401, 403, 429, 451) od razu 6 h. */
 export const afterFail = (s: FeedState | undefined, status: number, now: number): FeedState => { const fails = (s?.fails ?? 0) + 1; return { ...(s ?? { seen: [] }), fails, next: now + ([401, 403, 429, 451].includes(status) ? 6 * HOUR : Math.min(6 * HOUR, 15 * MIN * 2 ** (fails - 1))) }; };
