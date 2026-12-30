@@ -5,10 +5,11 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { cleanPost, checkPublishable, publishPlan, COVER_KEY, type PostInput, CATEGORIES, TOPICS, isTopic, topicOf, type Topic } from "./posts";
 import { FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType } from "./lib";
 import { SPORTS, type Sport } from "./feeds";
-import { afterFail, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
+import { afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
+import { EDITOR, JUDGE_BATCH, MONTH_USD, ask, checkBody, isReason, judgeBody, parseChecked, parseVerdicts, type Decision, type Draft, type Item, type Usage, type Verdict } from "./editor";
 
 interface Ai { generate(i: { task: "news_sort"; system: string; user: string; max_tokens?: number; temperature?: number }): Promise<{ ok: boolean; text?: string; error?: string }> }
-export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock> }
+export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock>; /** Redaktor GPT; bez klucza działa sam zapis decyzji. */ OPENAI_API_KEY?: string }
 
 // Propozycje znikają same (właściciel, 30.12.2026, 0:00: poczekalnia nie może zasypać redakcji): o zawodnikach i terminach po dobie, reszta po 2 dniach (network.ts, TTL_HOURS).
 // Odrzucone i wykorzystane zostają 10 dni, żeby ta sama wiadomość nie wróciła do kolejki. Opublikowane zostają.
@@ -33,9 +34,14 @@ async function ensureSport(db: D1Database) {
   const cols = (await db.prepare("PRAGMA table_info(news_items)").all<Row>()).results ?? [];
   if (!cols.some((c) => c.name === "sport")) await db.prepare("ALTER TABLE news_items ADD COLUMN sport TEXT NOT NULL DEFAULT 'tennis'").run();
   // Sieć informatorów (30.12.2026): polski tytuł, waga, klucz wiadomości, lista źródeł, najbliższy mecz i miejsce w kolejce.
-  for (const [name, type] of [["title_pl", "TEXT"], ["weight", "INTEGER NOT NULL DEFAULT 1"], ["story", "TEXT"], ["mentions", "TEXT NOT NULL DEFAULT '[]'"], ["soon", "TEXT"], ["score", "INTEGER NOT NULL DEFAULT 0"]] as const)
+  for (const [name, type] of [["title_pl", "TEXT"], ["weight", "INTEGER NOT NULL DEFAULT 1"], ["story", "TEXT"], ["mentions", "TEXT NOT NULL DEFAULT '[]'"], ["soon", "TEXT"], ["score", "INTEGER NOT NULL DEFAULT 0"], ["chosen", "INTEGER NOT NULL DEFAULT 0"], ["ai", "TEXT"]] as const)
     if (!cols.some((c) => c.name === name)) await db.prepare(`ALTER TABLE news_items ADD COLUMN ${name} ${type}`).run();
   if (!cols.some((c) => c.name === "story")) await db.prepare("CREATE INDEX IF NOT EXISTS news_story ON news_items(story, fetched_at)").run();
+  // Decyzje redakcji (30.12.2026) zostają na stałe: są przykładami dla redaktora GPT i miarą jego trafności. Koszt liczymy po dniach.
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS news_decisions (item_id TEXT PRIMARY KEY, at INTEGER NOT NULL, actor TEXT, verdict TEXT NOT NULL, reason TEXT, title TEXT NOT NULL, title_pl TEXT, lead TEXT, sport TEXT NOT NULL, topic TEXT NOT NULL, trust TEXT, sources TEXT NOT NULL DEFAULT '[]', weight INTEGER NOT NULL DEFAULT 1, soon TEXT, hours REAL NOT NULL DEFAULT 0, ai TEXT)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS news_editor_usage (day TEXT NOT NULL, task TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, input INTEGER NOT NULL DEFAULT 0, cached INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, task))"),
+  ]);
   sportReady = true;
 }
 
@@ -63,7 +69,30 @@ const publicView = (r: Row) => ({
 const queueView = (r: Row) => { const m = JSON.parse(r.mentions || "[]") as Mention[], at = Date.parse(r.published_at ?? "") || Number(r.fetched_at);
   return { title_pl: r.title_pl ?? null, weight: r.weight ?? 1, mentions: m.map(({ source, url, title, by, c }) => ({ source, url, title, by, c })), trust: m.length ? trust(m) : null, soon: r.soon ? JSON.parse(r.soon) : null, expires_at: new Date(at + ttlHours(r.suggested_type) * 3600e3).toISOString() }; };
 
-type Tick = { feeds: number; items: number; new: number; sorted: number; kept: number; merged: number; errors: string[] };
+// ---------- redaktor GPT ----------
+const itemOf = (r: Row, now: number): Item => { const m = JSON.parse(r.mentions || "[]") as Mention[], s = r.soon ? JSON.parse(r.soon) as Soon : null; return { title: r.title, title_pl: r.title_pl ?? null, lead: r.description ?? null, sport: r.sport ?? "tennis", topic: topicOf(r.suggested_type), trust: m.length ? trust(m) : null, sources: [...new Set(m.length ? m.map((x) => x.source) : [r.source_name as string])], weight: Number(r.weight) || 1, soon: s && `${s.home} v ${s.away} ${String(s.start_at).slice(0, 16)}`, hours: (now - (Date.parse(r.published_at ?? "") || Number(r.fetched_at))) / 3600e3 }; };
+async function decide(db: D1Database, r: Row, verdict: Decision["verdict"], reason: string | null, actor: string, now = Date.now()) {
+  const x = itemOf(r, now);
+  await db.prepare("INSERT OR REPLACE INTO news_decisions (item_id, at, actor, verdict, reason, title, title_pl, lead, sport, topic, trust, sources, weight, soon, hours, ai) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(r.id, now, actor, verdict, reason, x.title, x.title_pl, x.lead?.slice(0, 300) ?? null, x.sport, x.topic, x.trust, JSON.stringify(x.sources), x.weight, x.soon, Math.round(x.hours * 10) / 10, r.ai ?? null).run();
+}
+async function decisions(db: D1Database): Promise<Decision[]> { return ((await db.prepare("SELECT * FROM news_decisions ORDER BY at DESC LIMIT 200").all<Row>()).results ?? []).map((r) => ({ ...r, sources: JSON.parse(r.sources || "[]") }) as unknown as Decision); }
+const monthUsd = async (db: D1Database, now = Date.now()) => Number((await db.prepare("SELECT COALESCE(SUM(usd), 0) AS n FROM news_editor_usage WHERE day >= ?").bind(new Date(now).toISOString().slice(0, 7) + "-01").first<{ n: number }>())?.n ?? 0);
+const spend = (db: D1Database, task: string, u: Usage, failed: boolean) => db.prepare("INSERT INTO news_editor_usage (day, task, calls, failures, input, cached, output, usd) VALUES (?, ?, 1, ?, ?, ?, ?, ?) ON CONFLICT(day, task) DO UPDATE SET calls = calls + 1, failures = failures + excluded.failures, input = input + excluded.input, cached = cached + excluded.cached, output = output + excluded.output, usd = usd + excluded.usd")
+  .bind(new Date().toISOString().slice(0, 10), task, Number(failed), u.input, u.cached, u.output, u.usd).run();
+/** Ocena „na sucho”: zapisuje zdanie GPT przy propozycjach. Panel pokazuje je dopiero po decyzji człowieka, żeby mu nie podpowiadać. */
+export async function judge(env: Env, now = Date.now()): Promise<{ judged: number; error?: string }> {
+  if (!env.OPENAI_API_KEY) return { judged: 0 };
+  const db = env.DB, rows = (await db.prepare("SELECT * FROM news_items WHERE status = 'pending' AND ai IS NULL ORDER BY fetched_at LIMIT ?").bind(JUDGE_BATCH).all<Row>()).results ?? [];
+  if (!rows.length || (rows.length < 5 && Number(rows[0]!.fetched_at) > now - 15 * 60e3)) return { judged: 0 };
+  if (await monthUsd(db, now) >= MONTH_USD) return { judged: 0, error: "gpt:month_limit" };
+  const r = await ask(env.OPENAI_API_KEY, judgeBody(rows.map((x) => itemOf(x, now)), await decisions(db))), v = r.text ? parseVerdicts(r.text, rows.length) : new Map<number, Verdict>();
+  await spend(db, "judge", r.usage, !v.size); if (!v.size) return { judged: 0, error: "gpt:" + (r.error ?? "bad_format") };
+  await db.batch([...v].map(([i, x]) => db.prepare("UPDATE news_items SET ai = ? WHERE id = ? AND ai IS NULL").bind(JSON.stringify({ ...x, model: EDITOR.model }), rows[i]!.id)));
+  return { judged: v.size };
+}
+
+type Tick = { feeds: number; items: number; new: number; sorted: number; kept: number; merged: number; judged?: number; errors: string[] };
 /**
  * Zegar sieci informatorów: co minutę czyta najwyżej 8 kanałów, które czekają najdłużej, więc każdy szybki kanał wypada co ok. 5–6 minut.
  * Alarm obiektu zamiast crona: darmowy plan ma limit cronów na konto. Stan kanałów jest w jednym wpisie obiektu, a nie w D1, żeby nie zużywać dziennego limitu zapisów.
@@ -72,11 +101,12 @@ export class NewsClock extends DurableObject<Env> {
   async start() { if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 1000); }
   async alarm() {
     await this.ctx.storage.setAlarm(Date.now() + 60e3); // najpierw następny termin: błąd odczytu nie zatrzyma zegara
-    try { const r = await this.tick(); if (r.new || r.sorted || r.errors.length) console.log(JSON.stringify({ event: "news_tick", ...r })); } catch (e) { console.error(JSON.stringify({ event: "news_tick_failed", message: String((e as Error)?.message ?? e).slice(0, 200) })); }
+    try { const r = await this.tick(); if (r.new || r.sorted || r.judged || r.errors.length) console.log(JSON.stringify({ event: "news_tick", ...r })); } catch (e) { console.error(JSON.stringify({ event: "news_tick_failed", message: String((e as Error)?.message ?? e).slice(0, 200) })); }
   }
   async pull(): Promise<Tick> { await this.start(); return this.tick(40, true); }
 
   private busy = false;
+  private rest = 0;
   private async tick(limit = PER_TICK, force = false): Promise<Tick> {
     const out: Tick = { feeds: 0, items: 0, new: 0, sorted: 0, kept: 0, merged: 0, errors: [] };
     if (this.busy) return { ...out, errors: ["busy"] }; this.busy = true; // przycisk w panelu w chwili, gdy działa alarm
@@ -101,6 +131,8 @@ export class NewsClock extends DurableObject<Env> {
     if (feeds.length) await this.ctx.storage.put("feeds", states);
     if (rows.length) out.new = (await db.batch(rows)).reduce((n, x) => n + (x.meta?.changes ?? 0), 0);
     for (let i = 0; i < (force ? 3 : 1); i++) if (!(await this.sort(out, now, force))) break;
+    // Po odmowie (zły klucz, brak środków) kwadrans przerwy, żeby nie pytać co minutę.
+    if (!force && now >= this.rest) { const g = await judge(this.env, now); if (g.judged) out.judged = g.judged; if (g.error) { out.errors.push(g.error); this.rest = now + 15 * 60e3; } }
     return out;
   }
 
@@ -130,7 +162,7 @@ export class NewsClock extends DurableObject<Env> {
       const had = JSON.parse(old.mentions || "[]") as Mention[];
       if (old.status === "pending") {
         const m = [...had, me].slice(-8), weight = Math.max(Number(old.weight) || 1, s.weight), better = trust(m) !== trust(had) && s.certainty !== "rumour", near = old.soon ? JSON.parse(old.soon) : nextMatch(s, soon, now); // drużynę mogło podać dopiero drugie źródło
-        await db.batch([db.prepare("UPDATE news_items SET mentions = ?, weight = ?, soon = ?, score = ?, title_pl = ?, published_at = ? WHERE id = ?").bind(JSON.stringify(m), weight, near && JSON.stringify(near), score(weight, m, Boolean(near || (old.candidates && old.candidates !== "[]"))), (better && s.title_pl) || old.title_pl || s.title_pl, better ? r.published_at ?? old.published_at : old.published_at, old.id),
+        await db.batch([db.prepare("UPDATE news_items SET mentions = ?, weight = ?, soon = ?, score = ?, title_pl = ?, published_at = ?, ai = CASE WHEN ? THEN NULL ELSE ai END WHERE id = ?").bind(JSON.stringify(m), weight, near && JSON.stringify(near), score(weight, m, Boolean(near || (old.candidates && old.candidates !== "[]"))), (better && s.title_pl) || old.title_pl || s.title_pl, better ? r.published_at ?? old.published_at : old.published_at, Number(better), old.id),
           db.prepare("UPDATE news_items SET status = 'skip' WHERE id = ?").bind(r.id)]);
         out.merged++; return;
       }
@@ -142,7 +174,7 @@ export class NewsClock extends DurableObject<Env> {
       .bind(s.type, s.sport, s.title_pl, s.weight, key, JSON.stringify([me]), match && JSON.stringify(match), score(s.weight, [me], Boolean(match || found.length)), JSON.stringify(found), r.id).run(); out.kept++;
   }
   private async trim() {
-    const rows = (await this.env.DB.prepare("SELECT id, sport, score, fetched_at FROM news_items WHERE status = 'pending'").all<Row>()).results ?? [], over = overflow(rows.map((r) => ({ id: r.id, sport: r.sport, score: Number(r.score), at: Number(r.fetched_at) })));
+    const rows = (await this.env.DB.prepare("SELECT id, sport, score, published_at, fetched_at FROM news_items WHERE status = 'pending' AND chosen = 0").all<Row>()).results ?? [], over = overflow(rows.map((r) => ({ id: r.id, sport: r.sport, score: aged(Number(r.score), Date.parse(r.published_at ?? "") || Number(r.fetched_at), Date.now()), at: Number(r.fetched_at) })));
     if (over.length) await this.env.DB.prepare(`UPDATE news_items SET status = 'skip' WHERE id IN (${over.slice(0, 90).map(() => "?").join(",")})`).bind(...over.slice(0, 90)).run();
   }
 }
@@ -263,6 +295,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
         .bind(id, p.slug, p.title, p.lead, p.body_md, p.seo_title, p.meta_description, JSON.stringify(p.tags), p.cover_alt, p.event_id, p.match_label, JSON.stringify(p.source_items), p.ai_model, p.category, p.topic, Number(p.unconfirmed), p.cover_credit && JSON.stringify(p.cover_credit), actor, now, now).run();
       // Źródła wykorzystane we wpisie znikają z kolejki („used”).
       const ids = p.source_items.map((s) => s.id).filter((x) => /^[0-9a-f]{24}$/.test(x));
+      if (ids.length) { await ensureSport(this.env.DB); for (const r of (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = 'pending' AND id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<Row>()).results ?? []) await decide(this.env.DB, r, "publish", null, actor, now); }
       if (ids.length) await this.env.DB.prepare(`UPDATE news_items SET status = 'used', reviewed_by = ?, reviewed_at = ? WHERE status = 'pending' AND id IN (${ids.map(() => "?").join(",")})`).bind(actor, now, ...ids).run();
     }
     return this.getPost(id!);
@@ -302,6 +335,9 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     if (!r) return { ok: false, error: "not_found" };
     if (on === (r.status === "archived")) return this.getPost(id);
     const now = Date.now(), seen = Number(r.published_at) > 0 && Number(r.published_at) <= now;
+    // Szkic schowany bez publikacji nie jest już przykładem „do publikacji”.
+    const from = on && !seen ? (JSON.parse(r.source_items || "[]") as { id?: string }[]).map((s) => String(s.id ?? "")).filter((x) => /^[0-9a-f]{24}$/.test(x)).slice(0, 10) : [];
+    if (from.length) { await ensureSport(this.env.DB); await this.env.DB.prepare(`DELETE FROM news_decisions WHERE verdict = 'publish' AND item_id IN (${from.map(() => "?").join(",")})`).bind(...from).run(); }
     // Zaplanowany, który jeszcze nie wyszedł, traci termin: po przywróceniu jest szkicem.
     const status = on ? "archived" : seen ? "published" : "draft";
     await this.env.DB.prepare("UPDATE news_posts SET status = ?, publish_at = ?, published_at = ? WHERE id = ?").bind(status, seen ? r.publish_at ?? r.published_at : null, seen ? r.published_at : null, String(id)).run();
@@ -365,12 +401,35 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     await ensureSport(this.env.DB);
     if (st === "pending") { await expireSuggestions(this.env.DB); await this.clock()?.start().catch(() => null); }
     const only = SPORTS.find((x) => x === sport) ?? null;
-    const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = ? AND (? IS NULL OR sport = ?) ORDER BY score DESC, COALESCE(published_at, '') DESC, fetched_at DESC LIMIT ?`).bind(st, only, only, Math.min(200, Math.max(1, limit))).all<Row>()).results ?? [];
+    const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = ? AND (? IS NULL OR sport = ?) ORDER BY chosen DESC, score DESC, COALESCE(published_at, '') DESC, fetched_at DESC LIMIT ?`).bind(st, only, only, Math.min(200, Math.max(1, limit))).all<Row>()).results ?? [], now = Date.now();
+    if (st === "pending") { const place = (r: Row) => aged(Number(r.score), Date.parse(r.published_at ?? "") || Number(r.fetched_at), now); rows.sort((a, b) => Number(b.chosen ?? 0) - Number(a.chosen ?? 0) || place(b) - place(a)); }
     const counts = Object.fromEntries(((await this.env.DB.prepare("SELECT sport, COUNT(*) AS n FROM news_items WHERE status = ? GROUP BY sport").bind(st).all<Row>()).results ?? []).map((r) => [r.sport, r.n]));
-    return { ok: true, counts, items: rows.map((r) => ({ ...publicView(r), sport: r.sport ?? "tennis", status: r.status, description: r.description, suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]"), ...queueView(r) })) };
+    return { ok: true, counts, editor: await this.editorStats(), items: rows.map((r) => ({ ...publicView(r), chosen: Number(r.chosen ?? 0) === 1, sport: r.sport ?? "tennis", status: r.status, description: r.description, suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]"), ...queueView(r) })) };
+  }
+
+  /** Ile decyzji już mamy, jak często GPT zdecydowałby tak samo i ile kosztował w tym miesiącu. */
+  private async editorStats() {
+    const db = this.env.DB, d = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(verdict = 'publish'), 0) AS publish, COALESCE(SUM(ai IS NOT NULL), 0) AS judged, COALESCE(SUM(json_extract(ai, '$.verdict') = verdict), 0) AS agree, COALESCE(SUM(json_extract(ai, '$.verdict') = 'publish'), 0) AS ai_publish, COALESCE(SUM(json_extract(ai, '$.verdict') = 'publish' AND verdict = 'publish'), 0) AS both FROM news_decisions").first<Row>();
+    return { on: Boolean(this.env.OPENAI_API_KEY), model: EDITOR.model, decisions: Number(d?.n ?? 0), publish: Number(d?.publish ?? 0), judged: Number(d?.judged ?? 0), agree: Number(d?.agree ?? 0), ai_publish: Number(d?.ai_publish ?? 0), both: Number(d?.both ?? 0), usd: Math.round(await monthUsd(db) * 1e5) / 1e5, usd_cap: MONTH_USD };
+  }
+  /** „Nadaje się”: decyzja jest zapisana, a propozycja czeka na górze listy i nie wypada przez limit miejsc. Drugie kliknięcie cofa. */
+  async choose(id: string, on: boolean, actor: string) {
+    await ensureSport(this.env.DB); const db = this.env.DB, r = await db.prepare("SELECT * FROM news_items WHERE id = ? AND status = 'pending'").bind(String(id)).first<Row>(); if (!r) return { ok: false, error: "not_found" };
+    await db.prepare("UPDATE news_items SET chosen = ? WHERE id = ?").bind(Number(on), r.id).run();
+    if (on) await decide(db, r, "publish", null, actor); else await db.prepare("DELETE FROM news_decisions WHERE item_id = ?").bind(r.id).run();
+    return { ok: true, chosen: on, ai: on && r.ai ? JSON.parse(r.ai) : null, editor: await this.editorStats() };
+  }
+  /** Drugie AI porównuje szkic z danymi źródeł. Bez klucza, po limicie i po błędzie oddaje null: zostaje szkic. */
+  async checkText(draft: Draft, sources: { source: string; title: string; description?: string; unconfirmed?: boolean }[]) {
+    const key = this.env.OPENAI_API_KEY, d = { title: String(draft?.title ?? ""), lead: String(draft?.lead ?? ""), body_md: String(draft?.body_md ?? "") }; if (!key || !d.body_md || !Array.isArray(sources) || !sources.length) return { ok: false, error: "off" };
+    await ensureSport(this.env.DB); if (await monthUsd(this.env.DB) >= MONTH_USD) return { ok: false, error: "month_limit" };
+    const r = await ask(key, checkBody(d, sources)), out = r.text ? parseChecked(r.text, d, JSON.stringify(sources)) : null; await spend(this.env.DB, "check", r.usage, !out);
+    if (!out) { console.log(JSON.stringify({ event: "news_check_failed", error: r.error ?? "bad_format" })); return { ok: false, error: r.error ?? "bad_format" }; }
+    return { ok: true, ...out };
   }
 
   async review(id: string, input: Record<string, any>, reviewer: string) {
+    if (input?.decision === "choose" || input?.decision === "unchoose") return this.choose(id, input.decision === "choose", reviewer);
     const v = validateReview(input);
     if (!v.ok) return v;
     const row = await this.env.DB.prepare("SELECT * FROM news_items WHERE id = ?").bind(id).first<Row>();
@@ -380,8 +439,9 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     await this.env.DB.prepare(`UPDATE news_items SET status = ?, type = ?, summary = ?, event_id = ?, match_label = ?, event_start = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?`)
       .bind(v.decision === "publish" ? "published" : "rejected", v.type, v.decision === "publish" ? v.summary : null,
         chosen?.event_id ?? null, chosen?.label ?? null, chosen?.event_start ?? null, reviewer, Date.now(), id).run();
+    await ensureSport(this.env.DB); await decide(this.env.DB, row, v.decision, v.decision === "reject" && isReason(input.reason) ? input.reason : null, reviewer);
     const updated = await this.env.DB.prepare("SELECT * FROM news_items WHERE id = ?").bind(id).first<Row>();
-    return { ok: true, item: updated ? publicView(updated) : null, published: v.decision === "publish" };
+    return { ok: true, item: updated ? publicView(updated) : null, published: v.decision === "publish", ai: row.ai ? JSON.parse(row.ai) : null, editor: await this.editorStats() };
   }
 
   /** Jeden odczyt wpisu, który widać publicznie. Powtórki z tej samej przeglądarki i adresu odsiewa strona i User API. */

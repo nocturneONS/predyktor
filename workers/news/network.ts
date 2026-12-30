@@ -5,7 +5,9 @@ import { classify, type NewsType, type RssItem } from "./lib";
 const MIN = 60e3, HOUR = 3600e3;
 export const PER_TICK = 8, SEEN = 150, SORT_BATCH = 15;
 /** Poczekalnia nie może zasypać redakcji: tyle najważniejszych propozycji na dyscyplinę, reszta odpada. */
-export const PER_SPORT = 10;
+export const PER_SPORT = 20, ROOM: Record<string, number> = { football: 40 }; // właściciel, 30.12.2026, 8:53: limity mocno w górę; piłka ma 25 kanałów i 13 lig
+/** Miejsce w kolejce spada o punkt na godzinę: stary, ważny news nie blokuje świeżych. */
+export const aged = (score: number, at: number, now: number) => score - Math.max(0, (now - at) / 3600e3);
 /** Ile godzin żyje propozycja. Informacja, kto nie zagra, starzeje się szybko. */
 export const TTL_HOURS: Record<string, number> = { injury: 24, withdrawal: 24, walkover: 24, suspension: 48, transfer: 48, coach: 48, schedule: 24, organizer: 48, other: 24 };
 export const ttlHours = (type: unknown) => TTL_HOURS[String(type)] ?? 24;
@@ -105,7 +107,7 @@ export function nextMatch(s: Pick<Sorted, "sport" | "who" | "team">, list: Soon[
 }
 export const score = (weight: number, m: Mention[], soon: boolean) => weight * 10 + Math.min(3, new Set(m.map((x) => x.source)).size) * 3 + { official: 5, confirmed: 4, single: 1, unconfirmed: -4 }[trust(m)] + (soon ? 12 : 0);
 /** Co odpada, gdy w dyscyplinie czeka więcej niż PER_SPORT: najsłabsze, przy remisie starsze. */
-export function overflow(rows: { id: string; sport: string; score: number; at: number }[], cap = PER_SPORT): string[] {
+export function overflow(rows: { id: string; sport: string; score: number; at: number }[], cap?: number): string[] {
   const by = new Map<string, typeof rows>(); for (const r of rows) by.set(r.sport, [...(by.get(r.sport) ?? []), r]);
-  return [...by.values()].flatMap((l) => l.sort((a, b) => b.score - a.score || b.at - a.at).slice(cap).map((r) => r.id));
+  return [...by].flatMap(([sport, l]) => l.sort((a, b) => b.score - a.score || b.at - a.at).slice(cap ?? ROOM[sport] ?? PER_SPORT).map((r) => r.id));
 }
