@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const drop = { event_id: "e1", event_start: "2026-12-27T15:00:00Z", home_player: "Iga", away_player: "Coco", tournament_name: "WTA",
   drops: [{ market: { canonical_market_id: "TENNIS_MATCH_WINNER", canonical_line: null }, selection: "player_a", bookmaker_count: 3, best_drop: { provider: "sts", opening_odds: 2, current_odds: 1.8, drop_pct: 10 }, bookmakers: [{ provider: "sts", opening_odds: 2, current_odds: 1.8 }, { provider: "betclic", opening_odds: 2, current_odds: 1.9 }], others: [{ provider: "lvbet", opening_odds: 2, current_odds: 1.88 }] }] };
-vi.mock("../shared/dropping-odds", () => ({ readDroppingOddsFromSnapshots: async () => ({ ok: true, events: [drop] }) }));
+let tennis: any = { ok: true, events: [drop] }, others: any[] = [];
+vi.mock("../shared/dropping-odds", async (load) => ({ ...await load<object>(), readDroppingOddsFromSnapshots: async () => tennis }));
+vi.mock("../shared/football-drops", async (load) => ({ ...await load<object>(), readFootballDrops: async () => others.slice(0, 1) }));
+vi.mock("../shared/us-drops", async (load) => ({ ...await load<object>(), readUsDrops: async () => others.slice(1) }));
 vi.mock("./value-track", () => ({ trackValue: async () => ({ ok: true }), trackRows: async () => [] }));
 import { AlertsRpc } from "./index";
 
@@ -41,6 +44,11 @@ describe("wysyłka alertów", () => {
     expect(await as("us")).toMatchObject({ dropping_sent: 1, tips_sent: 1 }); expect(kinds("ma")).toEqual(["redakcja", "srednia"]); region = []; sent.length = 0;
     try { await as("pl-PL"); expect(kinds("ma")).toEqual(["redakcja", "srednia"]); sent.length = 0; await as("pl"); expect(kinds("ma")).toEqual(["redakcja", "spadki"]); } finally { region = ["ma", "wygaslo"]; }
     for (const x of sent) expect(x.text).not.toMatch(/18\+|gwaranc|STS|2\.00|1\.80/i);
+  });
+  it("spadki ze wszystkich dyscyplin; brak danych tenisa nie zabiera pozostałych (30.12.2026, 23:32)", async () => {
+    others = ["football", "nhl", "f1"].map((sport) => ({ ...drop, sport, event_id: sport, home_player: "Mecz " + sport }));
+    try { expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 4 }); sent.length = 0; tennis = { ok: false, error: "x" }; expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 3 }); expect(sent.map((x) => x.text).join()).toMatch(/Mecz football[^]*Mecz nhl[^]*Mecz f1/); }
+    finally { others = []; tennis = { ok: true, events: [drop] }; }
   });
   it("gdy nie da się sprawdzić planu, nie wysyła nic", async () => {
     for (const ask of [async () => ({ ok: false, ids: [] }), async () => { throw new Error("down"); }, null]) expect(await run(ask)).toMatchObject({ ok: false, error: "access_unavailable" });

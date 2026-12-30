@@ -1,6 +1,7 @@
 // Alerty Telegram (OT-ADR-17, 6.B.6): czysta logika — preferencje, wybór
 // sygnałów dla użytkownika, klucze deduplikacji, treść wiadomości.
 import type { DroppingOddsEvent } from "../shared/dropping-odds";
+import { FOOTBALL_LEAGUES } from "../user-api/sport-tips";
 
 // 28.12.2026 (właściciel): alerty ma każde konto, ale spadki kursów i typy redakcji tylko Premium. Ruch kursu i wiadomości prasowe usunięte 26.12. Typy społeczności usunięte 30.12.2026 (20:42): bot ich nie wysyła nikomu. Value Bets też usunięte tego dnia (20:55). Dawne pola „move”, „news”, „community” i „value” w zapisanych ustawieniach są pomijane.
 export interface AlertPrefs {
@@ -51,7 +52,10 @@ export type DropCandidate = { key: string; event: DroppingOddsEvent; drop: Recor
 export function dropKey(e: DroppingOddsEvent, d: Record<string, any>) {
   // Ponowny alert tylko, gdy spadek urośnie o kolejne 5 punktów procentowych.
   const bucket = Math.floor(Number(d.best_drop?.drop_pct ?? 0) / 5);
-  return `d|${e.event_id}|${d.market?.canonical_market_id ?? d.market?.kind}|${d.market?.canonical_line ?? ""}|${d.selection}|${bucket}`;
+  // Poza tenisem identyfikator meczu zależy od bukmachera, który akurat był pierwszy, więc ten sam mecz rozpoznajemy po drużynach i dniu (mecze w USA zaczynają się około północy UTC).
+  const sport = (e as { sport?: string }).sport ?? "tennis", start = Date.parse(String(e.event_start));
+  const match = sport === "tennis" || !Number.isFinite(start) ? e.event_id : [sport, e.home_player, e.away_player, new Date(start - 8 * 3600e3).toISOString().slice(0, 10)].join("/");
+  return `d|${match}|${d.market?.canonical_market_id ?? d.market?.kind}|${d.market?.canonical_line ?? ""}|${d.selection}|${bucket}`;
 }
 
 export function dropCandidates(events: DroppingOddsEvent[], prefs: AlertPrefs): DropCandidate[] {
@@ -64,7 +68,12 @@ export function dropCandidates(events: DroppingOddsEvent[], prefs: AlertPrefs): 
   return out.sort((a, b) => Number(b.drop.best_drop?.drop_pct ?? 0) - Number(a.drop.best_drop?.drop_pct ?? 0));
 }
 
-const MARKETS: Record<string, string> = { TENNIS_MATCH_WINNER: "Zwycięzca meczu", TENNIS_MATCH_TOTAL_GAMES: "Liczba gemów", TENNIS_MATCH_TOTAL_SETS: "Liczba setów", TENNIS_MATCH_SET_SCORE: "Wynik w setach" };
+// Te same nazwy rynków co DO_MARKET w src/platform-v3.js.
+const TEAM_MARKETS = { WINNER: "Zwycięzca meczu", HANDICAP: "Handicap", TOTAL: "Liczba punktów" };
+const MARKETS: Record<string, string> = { ...Object.fromEntries(["NBA", "NFL", "EUROLEAGUE"].flatMap((l) => Object.entries(TEAM_MARKETS).map(([k, v]) => [`${l}_${k}`, v]))),
+  NHL_WINNER: "Zwycięzca (z dogrywką)", NHL_REGULATION: "Zwycięzca meczu", NHL_HANDICAP: "Handicap", NHL_TOTAL: "Liczba goli", NHL_TOTAL60: "Liczba goli po 60 minutach",
+  FOOTBALL_WINNER: "Zwycięzca meczu", FOOTBALL_GOALS: "Liczba goli", FOOTBALL_BTTS: "Obie drużyny strzelą",
+  TENNIS_MATCH_WINNER: "Zwycięzca meczu", TENNIS_MATCH_TOTAL_GAMES: "Liczba gemów", TENNIS_MATCH_TOTAL_SETS: "Liczba setów", TENNIS_MATCH_SET_SCORE: "Wynik w setach" };
 
 export const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 function when(v: unknown) {
@@ -73,14 +82,17 @@ function when(v: unknown) {
   return new Intl.DateTimeFormat("pl-PL", { timeZone: "Europe/Warsaw", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(t));
 }
 function selectionLabel(sel: string, line: unknown, e: { home_player: unknown; away_player: unknown }) {
-  if (sel === "player_a") return esc(e.home_player);
-  if (sel === "player_b") return esc(e.away_player);
-  if (sel === "over") return `Powyżej ${esc(line)}`;
-  if (sel === "under") return `Poniżej ${esc(line)}`;
+  const v = Number(line), size = String(line == null || line === "" ? "" : Math.abs(v)).replace(".", ",");
+  if (/^hcp_(home|away)$/.test(sel)) return `${esc(sel === "hcp_home" ? e.home_player : e.away_player)} ${v > 0 ? "+" : v < 0 ? "−" : ""}${size}`;
+  if (/^(player_a|home|home60)$/.test(sel)) return esc(e.home_player);
+  if (/^(player_b|away|away60)$/.test(sel)) return esc(e.away_player);
+  if (/^over/.test(sel)) return `Powyżej ${size}`;
+  if (/^under/.test(sel)) return `Poniżej ${size}`;
+  if (sel === "btts_yes") return "Tak"; if (sel === "btts_no") return "Nie";
   return esc(sel);
 }
 const header = (e: { home_player: unknown; away_player: unknown; tournament_name: unknown; event_start: unknown }) =>
-  `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(e.tournament_name)} · ${when(e.event_start)}`;
+  `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(FOOTBALL_LEAGUES[String(e.tournament_name)] ?? e.tournament_name)} · ${when(e.event_start)}`;
 
 /** Największy spadek wśród bukmacherów z kraju użytkownika: sam procent, bez bukmachera, kursów, nagłówka i stopki (właściciel, 30.12.2026, 20:55). */
 export function dropDigest(items: DropCandidate[], more: number): string {

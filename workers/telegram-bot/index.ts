@@ -6,7 +6,9 @@
 // Token bota jest sekretem Workera TELEGRAM_BOT_TOKEN wpisanym przez właściciela.
 import { alertRegion, dropsWithoutBooks } from "../shared/region";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { readDroppingOddsFromSnapshots, type DroppingOddsEvent } from "../shared/dropping-odds";
+import { readFootballDrops } from "../shared/football-drops";
+import { readUsDrops } from "../shared/us-drops";
 import { trackRows, trackValue } from "./value-track";
 import {
   DEFAULT_PREFS, dropCandidates, dropDigest, inQuietHours, MAX_PER_DIGEST, newLinkCode, normalizePrefs,
@@ -258,9 +260,12 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const premium = await premiumOf(env, subs.map((x) => x.auth_user_id));
     if (!premium) return { ok: false, error: "access_unavailable", subscribers: subs.length, news, tracking };
     const now = new Date();
-    const dropSnap = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now);
+    // Wszystkie dyscypliny, tak jak na stronie (właściciel, 30.12.2026, 23:32): tenis, piłka, NBA, Euroliga, NHL, NFL i Formuła 1. Błąd jednej listy nie zabiera pozostałych.
+    const lost = (list: string) => (e: unknown) => { console.error(JSON.stringify({ event: "telegram_drops_failed", list, message: String((e as Error)?.message ?? e).slice(0, 160) })); return [] as DroppingOddsEvent[]; };
+    const dropEvents = (await Promise.all([readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now).then((s) => { if (!s.ok) throw new Error(s.error); return s.events; }).catch(lost("tennis")),
+      readFootballDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("football")), readUsDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("us"))])).flat();
     // Bez bukmacherów z kraju odbiorcy: średni spadek u wszystkich bukmacherów, tak jak na stronie (właściciel, 30.12.2026, 23:27).
-    const dropEvents = dropSnap.ok ? dropSnap.events : [], averageEvents = dropsWithoutBooks(dropEvents) as typeof dropEvents;
+    const averageEvents = dropsWithoutBooks(dropEvents) as DroppingOddsEvent[];
     const summary = { ok: true, subscribers: subs.length, quiet: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
     const tips = await newTips(env), region = await withBooks(env);
     for (const sub of subs) {
