@@ -22,20 +22,22 @@ export function cleanCredit(v: any): Credit | null {
   const author = strip(v.author, 160), license = strip(v.license, 60), source = String(v.source ?? ""), url = String(v.license_url ?? "").replace(/^http:/, "https:");
   return author && LICENSE.test(license) && SOURCE.test(source) ? { author, license, license_url: LICENSE_URL.test(url) ? url : null, source } : null;
 }
+// Od końca 2026 Wikimedia podaje miniatury z thumb.wikimedia.org, a pliki pełnej wielkości nadal z upload.wikimedia.org.
+const HOST = /^https:\/\/(?:upload|thumb)\.wikimedia\.org\//;
 // Podpisy, herby, mapy i pomniki z kategorii nie są zdjęciem osoby.
 const SKIP = /signature|autograph|podpis|\blogo|\bcrest|\bmap\b|statue|\bgrave|\bplaque|mural|drawing|caricature|\bstamp\b|\.(svg|gif|tiff?|webm|og[gv]|pdf)$/i;
-export function photosFrom(pages: Row[], main: string | null): Photo[] {
-  const seen = new Set<string>(), list: { p: Photo; main: boolean; t: number }[] = [];
+export function photosFrom(pages: Row[], main: string | null, shows: ReadonlySet<string> = new Set()): Photo[] {
+  const seen = new Set<string>(), list: { p: Photo; rank: number; t: number }[] = [];
   for (const page of pages) {
     const i = page?.imageinfo?.[0], name = String(page?.title ?? "").replace(/^File:/, ""); if (!i || seen.has(name) || SKIP.test(name) || !/^image\/(jpeg|png|webp)$/.test(i.mime ?? "")) continue;
     seen.add(name); const w = Number(i.width), h = Number(i.height), m = i.extmetadata ?? {}, url = String(i.thumburl || i.url || "");
-    if (!(w >= 800 && h >= 420) || h > w * 2.2 || !url.startsWith("https://upload.wikimedia.org/")) continue;
+    if (!(w >= 800 && h >= 420) || h > w * 2.2 || !HOST.test(url)) continue;
     const license = strip(m.LicenseShortName?.value, 60), free = /^(CC0|Public domain)/i.test(license);
     const credit = cleanCredit({ author: strip(m.Artist?.value, 160) || (free ? "Wikimedia Commons" : ""), license, license_url: m.LicenseUrl?.value, source: String(i.descriptionurl ?? "").replace(/"/g, "%22") }); if (!credit) continue;
-    list.push({ p: { url, width: Number(i.thumbwidth) || w, height: Number(i.thumbheight) || h, credit }, main: name === main, t: Date.parse(i.timestamp ?? "") || 0 });
+    list.push({ p: { url, width: Number(i.thumbwidth) || w, height: Number(i.thumbheight) || h, credit }, rank: name === main ? 2 : shows.has(String(page.title)) ? 1 : 0, t: Date.parse(i.timestamp ?? "") || 0 });
   }
-  // Główne zdjęcie z Wikipedii pierwsze, potem najnowsze.
-  return list.sort((a, b) => Number(b.main) - Number(a.main) || b.t - a.t).slice(0, 12).map((x) => x.p);
+  // Główne zdjęcie z Wikipedii pierwsze, potem te, na których według Commons jest ta osoba, na końcu reszta kategorii (np. buty z jej nazwiskiem). W grupie najnowsze.
+  return list.sort((a, b) => b.rank - a.rank || b.t - a.t).slice(0, 12).map((x) => x.p);
 }
 const SPORT = /tennis|football|soccer|basketball|hockey|esport|e-sport|counter-strike|gamer|player|coach|manager|goalkeeper|athlete|referee|sport|club|team|stadium|arena|tournament|championship|league|federation/i;
 async function get(f: typeof fetch, base: string, q: Record<string, string>): Promise<Row> {
@@ -53,7 +55,12 @@ export async function findPhotos(name: string, person: boolean, f: typeof fetch 
   const parts = await Promise.allSettled([
     ...(main ? [get(f, cm, { action: "query", titles: "File:" + main, ...info })] : []),
     ...(category ? [get(f, cm, { action: "query", generator: "categorymembers", gcmtitle: "Category:" + category, gcmtype: "file", gcmsort: "timestamp", gcmdir: "desc", gcmlimit: "50", ...info })] : []),
+    // Zdjęcia znanych osób leżą zwykle w podkategoriach (według roku), dlatego pytamy też o pliki oznaczone „przedstawia tę osobę”.
+    ...(person ? [get(f, cm, { action: "query", generator: "search", gsrsearch: "haswbstatement:P180=" + e.id + " filetype:bitmap", gsrnamespace: "6", gsrlimit: "50", gsrsort: "create_timestamp_desc", ...info })] : []),
   ]);
-  const photos = photosFrom(parts.flatMap((p) => p.status === "fulfilled" ? p.value.query?.pages ?? [] : []), main);
+  // Gdy nie odpowiedziało żadne zapytanie, to awaria, a nie „brak zdjęć”.
+  const failed = parts.find((p) => p.status === "rejected"); if (failed && parts.every((p) => p.status === "rejected")) throw (failed as PromiseRejectedResult).reason;
+  const pages = parts.map((p) => p.status === "fulfilled" ? (p.value.query?.pages ?? []) as Row[] : []), shows = new Set(person ? pages[pages.length - 1]!.map((p) => String(p.title)) : []);
+  const photos = photosFrom(pages.flat(), main, shows);
   return photos.length ? { label: e.labels?.pl?.value ?? e.labels?.en?.value ?? name, description: e.descriptions?.pl?.value ?? e.descriptions?.en?.value ?? "", photos } : null;
 }
