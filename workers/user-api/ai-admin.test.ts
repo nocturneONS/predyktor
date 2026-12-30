@@ -20,7 +20,7 @@ describe("POST /admin/ai/tip-analysis", () => {
     const body = await r!.json() as any;
     const call = (ai.generate.mock.calls[0] as any)[0];
     expect(call.task).toBe("tip_analysis");
-    expect(call.user).toContain("TYP: Ekaterina Alexandrova wygra mecz (kurs 1,65, STS).");
+    expect(call.user).toContain("TYP: Ekaterina Alexandrova wygra mecz (kurs 1,65).");
     expect(call.user).toContain("Nasza prognoza: prawdopodobieństwo wygranej Ekaterina Alexandrova 68%, rywala 32%.");
     expect(call.user).toContain("News (Owltips): Alexandrova w półfinale.");
     expect(body.model).toBe("Gemma 4 26B");

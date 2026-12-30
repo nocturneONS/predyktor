@@ -14,7 +14,7 @@ describe("buildTipFacts", () => {
   it("liczy formę i wybiera statystyki nawierzchni turnieju", () => {
     const { header, facts } = buildTipFacts(ctx);
     const all = header.concat(facts).join("\n");
-    expect(header[0]).toBe("TYP: Ekaterina Alexandrova wygra mecz (kurs 1,65, STS).");
+    expect(header[0]).toBe("TYP: Ekaterina Alexandrova wygra mecz (kurs 1,65).");
     expect(all).toContain("Open BLS de Limoges (Limoges, France), WTA 125, korty twarde w hali, 20.12.2026");
     expect(all).toContain("Ranking WTA: Ekaterina Alexandrova 32. (1641 pkt), Joanna Garland 137. (569 pkt).");
     expect(all).toContain("Ekaterina Alexandrova 6 wygranych i 4 porażki; Joanna Garland 5 wygranych i 5 porażek");

@@ -136,7 +136,7 @@ export type TipCandidate = { key: string; tip: NewTip };
 export const tipCandidates = (tips: NewTip[], community: boolean): TipCandidate[] => tips.filter((t) => t.community === community).map((tip) => ({ key: "t|" + tip.id, tip }));
 export function tipDigest(items: TipCandidate[], more: number): string {
   const community = items[0]!.tip.community;
-  const blocks = items.map(({ tip: t }) => `${header(t)}\n<b>${esc(t.label)}</b>\n${esc(book(t.provider))} <b>${odds(t.odds)}</b>`);
+  const blocks = items.map(({ tip: t }) => `${header(t)}\n<b>${esc(t.label)}</b>\n${t.provider ? esc(book(t.provider)) : "Kurs"} <b>${odds(t.odds)}</b>`);
   return `<b>${community ? "Typy społeczności" : "Typy redakcji"} (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}${TIP_FOOTER}`;
 }
 

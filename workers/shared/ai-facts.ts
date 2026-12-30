@@ -19,7 +19,6 @@ export interface TipContext {
   news?: { source?: string | null; title?: string | null; summary?: string | null }[];
 }
 
-const PROVIDERS: Record<string, string> = { sts: "STS", efortuna: "Fortuna", lvbet: "LVBet", superbet: "Superbet", betclic: "Betclic", betfan: "Betfan" };
 const SURFACE_PL: Record<string, string> = { Hard: "korty twarde", Clay: "korty ziemne", Grass: "korty trawiaste" };
 
 /** Liczba po polsku: przecinek dziesiętny, najwyżej 1 miejsce po przecinku, bez „,0”. */
@@ -63,7 +62,7 @@ export function buildTipFacts(c: TipContext): { header: string[]; facts: string[
   const where = t.tournament_name ? t.tournament_name + (place ? ` (${place})` : "") : place;
   const kind = [t.tour && t.category ? String(t.category).replace("_", " ") : t.tour, surface ? SURFACE_PL[surface] + (t.indoor ? " w hali" : "") : null].filter(Boolean).join(", ");
   const header = [
-    `TYP: ${selectionText(c)}${c.odds ? ` (kurs ${num(c.odds, 2)}${c.provider ? ", " + (PROVIDERS[String(c.provider).toLowerCase()] ?? c.provider) : ""})` : ""}.`,
+    `TYP: ${selectionText(c)}${c.odds ? ` (kurs ${num(c.odds, 2)})` : ""}.`,
     `MECZ: ${c.players.a} – ${c.players.b}${where ? ", " + where : ""}${kind ? ", " + kind : ""}${plDate(c.scheduled_at) ? ", " + plDate(c.scheduled_at) : ""}.`,
   ];
   const facts: string[] = [];

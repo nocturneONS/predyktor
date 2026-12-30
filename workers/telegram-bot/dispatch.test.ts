@@ -9,8 +9,9 @@ import { AlertsRpc } from "./index";
 
 const sub = (id: string) => ({ auth_user_id: id, chat_id: "chat-" + id, plan: "premium", is_owner: 0, active: 1, linked_at: 1,
   prefs: JSON.stringify({ quiet: { enabled: false }, move: { enabled: true }, news: { enabled: true } }) });
+let region = ["ma", "wygaslo"];
 const DB = { batch: async () => [], prepare: (q: string) => { const st: any = { bind: () => st, run: async () => ({}), first: async () => null,
-  all: async () => ({ results: q.includes("FROM subscriptions") ? [sub("ma"), sub("wygaslo")] : [] }) }; return st; } };
+  all: async () => ({ results: q.includes("FROM bot_state") ? region.map((id) => ({ k: "books:" + id })) : q.includes("FROM subscriptions") ? [sub("ma"), sub("wygaslo")] : [] }) }; return st; } };
 const sent: Array<{ chat: string; text: string }> = [];
 beforeEach(() => {
   sent.length = 0;
@@ -30,6 +31,11 @@ describe("wysyłka alertów", () => {
   it("zaraz po publikacji: tylko typy, z tym samym podziałem", async () => {
     expect(await bot(async () => ({ ok: true, ids: ["ma"] })).sendTips()).toMatchObject({ tips_sent: 1, community_sent: 2 }); expect(kinds("ma")).toEqual(["redakcja", "spolecznosc"]); expect(kinds("wygaslo")).toEqual(["spolecznosc"]);
     expect(sent[0]!.text).toContain("Typy nie są gwarancją wygranej. Pamiętaj i graj odpowiedzialnie, 18+.");
+  });
+  it("ostatnie wejście spoza Polski: bez spadków i bez nazw bukmacherów (30.12.2026)", async () => {
+    region = []; try { expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 0, tips_sent: 1, community_sent: 2 }); } finally { region = ["ma", "wygaslo"]; }
+    expect(sent.length).toBe(3); for (const x of sent) { expect(x.text).not.toContain("STS"); expect(x.text).toContain("Kurs <b>2.10</b>"); }
+    expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); expect(sent.some((x) => x.text.includes("STS <b>2.10</b>"))).toBe(true);
   });
   it("gdy nie da się sprawdzić planu, nie wysyła nic", async () => {
     for (const ask of [async () => ({ ok: false, ids: [] }), async () => { throw new Error("down"); }, null]) expect(await run(ask)).toMatchObject({ ok: false, error: "access_unavailable" });
