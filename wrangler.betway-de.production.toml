@@ -1,4 +1,3 @@
-# Betway Niemcy: na razie sam odczyt. Zapis wymaga migracji 20261231_germany.sql, własnego Hyperdrive, PROVIDER_MODE = "write" i WRITE_ENABLED = "true".
 name = "predyktor-betway-de-ingest-prod"
 main = "workers/germany/index.ts"
 compatibility_date = "2026-12-05"
@@ -13,12 +12,16 @@ binding = "EGRESS"
 network_id = "cf1:network"
 remote = true
 
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "UZUPELNIA-PROVISION-GERMANY"
+
 [vars]
 DEPLOYMENT_ENV = "production"
 BOOK = "betway"
 PROVIDER_DB_ROLE = "predyktor_betway_de_ingest"
-PROVIDER_MODE = "preview"
-WRITE_ENABLED = "false"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
 
 [observability]
 enabled = true

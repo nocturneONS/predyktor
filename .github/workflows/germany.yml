@@ -1,0 +1,95 @@
+name: German bookmakers (production)
+
+# Winamax, Betano i Betway w Niemczech. Etap wpisuje się w .github/germany-stage.txt albo wybiera ręcznie:
+#   workers       migracja, konta, Hyperdrive, Workery z zapisem i próba na dwóch meczach z każdej dyscypliny
+#   orchestrator  nowe tokeny w Workerach i orkiestratorze oraz wdrożenie orkiestratora (między partiami)
+on:
+  push:
+    branches: [kursy-niemcy]
+    paths: [".github/germany-stage.txt"]
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "Stage"
+        required: true
+        type: choice
+        options: [workers, orchestrator]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predyktor-odds-orchestrator-production
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Stage
+        env: { INPUT: "${{ inputs.stage }}" }
+        run: |
+          STAGE="${INPUT:-$(head -1 .github/germany-stage.txt | tr -d '[:space:]')}"
+          case "$STAGE" in workers|orchestrator) echo "STAGE=$STAGE" >> "$GITHUB_ENV";; *) exit 1;; esac
+      - name: Install, typecheck and test
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
+          npx tsc --noEmit
+          npx vitest run
+      - name: Database, logins and Hyperdrive
+        if: env.STAGE == 'workers'
+        env: { NEON_OWNER_DATABASE_URL: "${{ secrets.NEON_OWNER_DATABASE_URL }}" }
+        run: python -m scripts.provision_germany database
+      - name: Deploy Workers
+        if: env.STAGE == 'workers'
+        run: |
+          set -euo pipefail
+          for b in winamax betano betway; do
+            sed -i "s/UZUPELNIA-PROVISION-GERMANY/$(jq -r .$b germany-ids.json)/" wrangler.$b-de.production.toml
+            npx wrangler deploy --config wrangler.$b-de.production.toml
+          done
+          python -m scripts.provision_germany tokens
+      - name: Trial write, two matches per sport
+        if: env.STAGE == 'workers'
+        run: |
+          set -uo pipefail; sleep 20; mkdir -p out; cp germany-ids.json out/ids.json
+          one() {
+            local b="$1" v="TOKEN_$1" s u; u="https://predyktor-$b-de-ingest-prod.psz3ola4.workers.dev"
+            for s in football nba nhl nfl euroleague tennis; do
+              curl -sS -m 280 -H "Authorization: Bearer ${!v}" "$u/$s/discover" -o "/tmp/$b-$s.json" || continue
+              jq -c '{matches: ((.events // [])[0:2])}' "/tmp/$b-$s.json" > "/tmp/$b-$s-body.json"
+              if jq -e '.matches | length == 0' "/tmp/$b-$s-body.json" >/dev/null; then echo '{"skipped":"brak meczów"}' > "out/$b-$s.json"; continue; fi
+              curl -sS -m 280 -X POST -H "Authorization: Bearer ${!v}" -H "content-type: application/json" --data-binary "@/tmp/$b-$s-body.json" "$u/$s/sync" -o "out/$b-$s.json" || echo '{"error":"curl"}' > "out/$b-$s.json"
+              if grep -qE 'HTTP (403|429)' "out/$b-$s.json"; then return; fi
+            done
+          }
+          for b in winamax betano betway; do one "$b" & done; wait
+      - name: Deploy orchestrator
+        if: env.STAGE == 'orchestrator'
+        run: |
+          set -euo pipefail
+          # Nie w trakcie partii: rusza o :23 w nieparzyste godziny (Warszawa) i zwykle kończy się w kilkanaście minut.
+          H=$((10#$(TZ=Europe/Warsaw date +%H))); M=$((10#$(TZ=Europe/Warsaw date +%M)))
+          if [ $((H % 2)) -eq 1 ] && [ "$M" -ge 15 ] && [ "$M" -le 44 ]; then echo "::error::Trwa albo zaraz ruszy partia kursów"; exit 1; fi
+          npx wrangler secret list --config wrangler.odds-orchestrator.toml | grep -q '"NEON_DATABASE_URL"'
+          python -m scripts.provision_germany tokens orchestrator
+          npx wrangler deploy --config wrangler.odds-orchestrator.toml
+          mkdir -p out; curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-odds-orchestrator.psz3ola4.workers.dev/health" -o out/health.json
+          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true' out/health.json
+      - name: Report to private R2
+        if: always()
+        run: |
+          mkdir -p out
+          node -e 'const fs=require("fs"),o={sha:process.env.GITHUB_SHA,stage:process.env.STAGE,job:process.argv[1],at:new Date().toISOString()};for(const f of fs.readdirSync("out")){const t=fs.readFileSync("out/"+f,"utf8");try{o[f.replace(".json","")]=JSON.parse(t)}catch{o[f.replace(".json","")]={error:t.slice(0,300)}}}fs.writeFileSync("all.json",JSON.stringify(o))' "${{ job.status }}"
+          npx wrangler r2 object put predyktor-public-snapshots/system/preview/germany.json --file all.json --content-type application/json --remote
