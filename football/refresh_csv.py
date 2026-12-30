@@ -46,7 +46,7 @@ def check(league: str, old: bytes, new: bytes) -> str | None:
 
 
 def refresh_extra(code: str, folder: str) -> str | None:
-    """Ekstraklasa i MLS: jeden plik ze wszystkimi sezonami, bez statystyk."""
+    """Ekstraklasa: jeden plik ze wszystkimi sezonami, bez statystyk."""
     path = ROOT / folder / f"{code}.csv"
     rows = lambda raw: {(r["Season"], r["Home"].strip(), r["Away"].strip(), r["Date"].strip()): (r["HG"], r["AG"]) for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))) if (r.get("HG") or "").strip()}
     r = requests.get(f"https://www.football-data.co.uk/new/{code}.csv", timeout=30); r.raise_for_status()
@@ -74,7 +74,7 @@ def main(season="2026_2027"):
             print(f"{league}: {len(a)} -> {len(b)} meczów, ostatni {b[-1]['Date']}")
             path.write_bytes(r.content)
         time.sleep(1)
-    for code, folder in (("POL", "POLAND"), ("USA", "USA")):
+    for code, folder in (("POL", "POLAND"),):
         try: why = refresh_extra(code, folder)
         except (requests.RequestException, OSError, KeyError, UnicodeDecodeError) as e: why = str(e)[:200]
         if why: print(f"::warning::{code}: bez zmian ({why})")
