@@ -38,7 +38,7 @@ jobs:
       - name: Football (Wikipedia)
         if: always()
         run: python -m football.wiki
-      - name: Football (MLS, The Odds API)
+      - name: The Odds API (MLS and fallback)
         if: always()
         env: { ODDS_API_KEY: "${{ secrets.ODDS_API_KEY }}" }
         run: python -m football.odds_scores

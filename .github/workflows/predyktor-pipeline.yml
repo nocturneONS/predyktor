@@ -149,13 +149,6 @@ jobs:
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python -m football.wiki
-      # MLS: Wikipedia nie ma siatki wyników. Najwyżej dwa zapytania dziennie, po 2 kredyty z 500 na miesiąc.
-      - name: Save finished MLS matches from The Odds API
-        continue-on-error: true
-        env:
-          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: python -m football.odds_scores
       - name: Save finished NBA and NHL games
         continue-on-error: true
         env:
@@ -183,6 +176,13 @@ jobs:
           PANDASCORE_API_KEY: ${{ secrets.PANDASCORE_API_KEY }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python -m cs2.results
+      # MLS stale, inne ligi tylko wtedy, gdy typ czeka, a powyższe źródła nie dały wyniku. Dlatego ten krok jest po nich, a przed rozliczeniem piłki.
+      - name: Save results from The Odds API (MLS and fallback)
+        continue-on-error: true
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: python -m football.odds_scores
       - name: Predict upcoming matches, record signals, settle finished ones
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
