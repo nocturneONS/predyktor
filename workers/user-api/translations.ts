@@ -54,7 +54,7 @@ export async function refreshTranslations(ai: TranslateBinding | undefined, news
 /** Zmiana w panelu, po której mogło przybyć coś do przetłumaczenia. */
 export const touchesTranslations = (method: string, path: string) => method !== "GET" && /^\/admin\/(?:news|tips|picks|sport|rules)(?:\/|$)/.test(path) && !/\/(?:translation|cover|collect)$/.test(path);
 
-/** GET/PUT /admin/news/posts/:id/translation?lang=en: podgląd i poprawka tłumaczenia wpisu. */
+/** GET/PUT /admin/news/posts/:id/translation?lang=us: podgląd i poprawka tłumaczenia wpisu. */
 export async function postTranslation(ai: TranslateBinding | undefined, method: string, lang: string | null, post: any, body: Record<string, any> | null): Promise<{ status: number; body: Record<string, unknown> }> {
   if (!isLang(lang) || !ai?.translations || !ai.saveTranslation) return { status: 400, body: { error: "unknown_language" } };
   const source = clean(postFields(post));

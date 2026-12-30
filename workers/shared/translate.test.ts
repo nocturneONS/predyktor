@@ -17,17 +17,17 @@ describe("tłumaczenia", () => {
   it("odpowiedź AI: wszystkie pola albo nic", () => {
     expect(parseTranslation(`[[title]]\n${ok.title}\n\n[[lead]]\n${ok.lead}`, src)).toEqual(ok);
     expect(parseTranslation(`[[title]]\n${ok.title}`, src)).toBeNull();
-    expect(translatePrompt(src, "en").user).toContain("[[lead]]\nWedług");
+    expect(translatePrompt(src, "us").user).toContain("[[lead]]\nWedług");
   });
   it("po zmianie polskiego tekstu stare tłumaczenie nie jest pokazywane; język spoza listy odrzucony", () => {
     const stored = { ref: "1", hash: sourceHash(clean(src)), fields: ok, edited: false };
     expect(overlay({ id: 1, ...src }, src, stored)).toEqual({ id: 1, ...ok });
     expect(overlay({ id: 1, ...src }, { ...src, title: "Inny" }, stored).title).toBe(src.title);
-    expect([isLang("en"), isLang("pl"), isLang("constructor")]).toEqual([true, false, false]);
+    expect([isLang("us"), isLang("pl"), isLang("constructor")]).toEqual([true, false, false]);
   });
   it("amerykański angielski ma własne słownictwo; ukraińskiego nie ma (właściciel, 27.12.2026)", () => {
     const pl = { lead: "W ćwierćfinale Australian Open Iga Świątek pokonała Coco Gauff 6:3, 6:4." };
-    expect(isLang("uk")).toBe(false);
+    expect([isLang("uk"), isLang("en")]).toEqual([false, false]);
     const us = translatePrompt(pl, "us").system; expect(us).toContain("American English"); expect(us).toContain("soccer"); expect(us).toContain("decimal point");
   });
   it("nazwa kraju powtórzona w tekście to nie dopisane nazwisko, nazwisko nadal tak", () => {
