@@ -4,7 +4,7 @@
 // Wszystko inne (kody łączenia, preferencje, wysyłka) jest dostępne wyłącznie
 // przez RPC (AlertsRpc) z innych Workerów konta: user-api i odds-orchestrator.
 // Token bota jest sekretem Workera TELEGRAM_BOT_TOKEN wpisanym przez właściciela.
-import { alertRegion } from "../shared/region";
+import { alertRegion, dropsWithoutBooks } from "../shared/region";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { trackRows, trackValue } from "./value-track";
@@ -259,13 +259,14 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     if (!premium) return { ok: false, error: "access_unavailable", subscribers: subs.length, news, tracking };
     const now = new Date();
     const dropSnap = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now);
-    const dropEvents = dropSnap.ok ? dropSnap.events : [];
+    // Bez bukmacherów z kraju odbiorcy: średni spadek u wszystkich bukmacherów, tak jak na stronie (właściciel, 30.12.2026, 23:27).
+    const dropEvents = dropSnap.ok ? dropSnap.events : [], averageEvents = dropsWithoutBooks(dropEvents) as typeof dropEvents;
     const summary = { ok: true, subscribers: subs.length, quiet: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
     const tips = await newTips(env), region = await withBooks(env);
     for (const sub of subs) {
       const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), books = alertRegion(premium.locales?.[sub.auth_user_id], region.has(sub.auth_user_id) ? "pl" : null) !== null;
       if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
-      const jobs = [...tipJobs(tips, prefs, paid), ...(paid && books ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];
+      const jobs = [...tipJobs(tips, prefs, paid), ...(paid ? [{ kind: "dropping", list: dropCandidates(books ? dropEvents : averageEvents, prefs), text: dropDigest }] : [])] as Job[];
       for (const job of jobs) if (!(await deliver(env, sub, job, summary))) break;
     }
     await env.DB.prepare("DELETE FROM sent WHERE sent_at < ?").bind(Date.now() - 14 * DAY_MS).run();
