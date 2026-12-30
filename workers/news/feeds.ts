@@ -26,7 +26,6 @@ export const FEEDS: Feed[] = [
   f("football", 15, "gfn-germany", "Get Football News Germany", "https://www.getfootballnewsgermany.com/feed/"),
   f("football", 15, "gfn-france", "Get Football News France", "https://www.getfootballnewsfrance.com/feed/"),
   f("football", 5, "kicker", "Kicker", "https://newsfeed.kicker.de/news/bundesliga"),
-  f("football", 5, "weszlo", "Weszło", "https://weszlo.com/feed/"),
   f("football", 15, "maisfutebol", "Maisfutebol", "https://maisfutebol.iol.pt/rss"),
   f("football", 15, "bolanarede", "Bola na Rede", "https://bolanarede.pt/feed/"),
   f("football", 15, "voetbalkrant", "Voetbalkrant", "https://www.voetbalkrant.com/rss"),
