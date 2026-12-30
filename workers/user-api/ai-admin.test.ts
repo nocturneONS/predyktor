@@ -67,6 +67,14 @@ describe("asystent redaktora (25.12.2026)", () => {
     } finally { vi.unstubAllGlobals(); }
     expect((await run(ai(null), { title: "" })).status).toBe(422); expect((await run({ ...ai(null), image: async () => ({ ok: false, error: "image_limit" }) })).status).toBe(429); expect((await run({ ...ai(null), image: async () => ({ ok: false, error: "image_failed" }) })).status).toBe(502);
   });
+  it("grafika z szablonu: dane z modelu albo poprawione ręcznie, awaria Wikimedia nie blokuje", async () => {
+    const ai = { generate: vi.fn(async (_: any) => ({ ok: true, text: '{"template":"injury","person":"Richarlison","club":"Tottenham","other":null,"note":null}' })) }; vi.stubGlobal("fetch", async () => new Response("x", { status: 500 }));
+    try {
+      const r = (await post("/admin/ai/cover-card", ai, { title: "Richarlison kontuzjowany, Tottenham bez napastnika", category: "tennis" }))!; expect(await r.json()).toMatchObject({ template: "injury", person: "Richarlison", club: "Tottenham", photos: [], failed: true, next: null });
+      ai.generate.mockClear(); const g = (await post("/admin/ai/cover-card", ai, { template: "transfer", club: "Arsenal", other: "Chelsea" }))!; expect(await g.json()).toMatchObject({ template: "transfer", club: "Arsenal", other: "Chelsea" }); expect(ai.generate).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+    expect((await post("/admin/ai/cover-card", ai, { title: "" }))!.status).toBe(422);
+  });
   it("poprawia zaznaczenie i ostrzega o liczbach spoza tekstu", async () => {
     const ai = { generate: vi.fn(async () => ({ ok: true, text: "„Bramkarz zagra w 3 meczu.”", model: "m" })) };
     const d: any = await (await post("/admin/ai/edit", ai, { action: "shorten", text: "Bramkarz zagra w najbliższym meczu.", title: "Powrót", body: "Bramkarz wraca." }))!.json();
