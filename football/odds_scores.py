@@ -1,19 +1,18 @@
 """Szybkie wyniki MLS z The Odds API (właściciel, 30.12.2026, 14:06). Wikipedia nie ma siatki wyników MLS, a football-data.co.uk odświeża się zwykle dwa razy w tygodniu.
 
-Darmowy plan: 500 kredytów miesięcznie. Jedno zapytanie zwraca wszystkie mecze ligi z 3 ostatnich dni i kosztuje 2 kredyty. Pytamy raz dziennie, po południu czasu polskiego (mecze w USA kończą się nad ranem),
-i tylko wtedy, gdy jakiś mecz z oferty czeka na wynik: najwyżej 62 kredyty na miesiąc, a poza sezonem zero. Trzy dni wstecz to zapas na nieudany przebieg.
+Darmowy plan: 500 kredytów miesięcznie. Jedno zapytanie zwraca wszystkie mecze ligi z 3 ostatnich dni i kosztuje 2 kredyty. Pytamy w obu przebiegach głównego pipeline, ok. 1:00 i 13:00 (właściciel, 14:11),
+i tylko wtedy, gdy jakiś mecz z oferty czeka na wynik: najwyżej 124 kredyty na miesiąc, a poza sezonem zero. Trzy dni wstecz to zapas na nieudany przebieg.
 Zapis: football_results, source = 'odds-api'. Gdy plik CSV poda inny wynik, liczy się plik (football.daily). Bez sekretu ODDS_API_KEY krok nic nie robi.
 Regulamin (odczyt 30.12.2026) pozwala na użycie komercyjne i przechowywanie; zabrania odsprzedaży samych danych.
 """
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 
 LEAGUES = {"MLS": "soccer_usa_mls"}
 URL = "https://api.the-odds-api.com/v4/sports/{}/scores/"
 RESERVE = 20  # tyle kredytów zostawiamy na ręczne sprawdzenia
-HOURS = range(9, 20)  # UTC; przebieg ok. 13:00 czasu polskiego
 # Play-off: nie wiemy, czy wynik obejmuje dogrywkę, a zakłady są na 90 minut. Takie mecze rozlicza plik CSV albo admin.
 PLAYOFFS = [("2027-05-09", "2027-06-30")]
 WAITING = """SELECT count(*) FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
@@ -35,10 +34,9 @@ def rows(league: str, games: list[dict]) -> list[dict]:
     return out
 
 
-def main(now: datetime | None = None) -> None:
+def main() -> None:
     key = os.environ.get("ODDS_API_KEY")
     if not key: print("::notice::Brak sekretu ODDS_API_KEY: szybkie wyniki MLS wyłączone, zostaje plik football-data.co.uk."); return
-    if (now or datetime.now(timezone.utc)).hour not in HOURS: print("The Odds API: pytamy tylko raz dziennie, w przebiegu ok. 13:00."); return
     import psycopg
     import requests
     dsn = os.environ["NEON_DATABASE_URL"]
