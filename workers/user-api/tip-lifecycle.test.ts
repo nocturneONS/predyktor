@@ -21,11 +21,12 @@ function env() {
   } as Parameters<typeof userApi.fetch>[1];
 }
 
+let country: string | null = "PL";
 function call(method: string, path: string, body?: unknown) {
-  return userApi.fetch(new Request("https://api.example" + path, {
+  return userApi.fetch(Object.assign(new Request("https://api.example" + path, {
     method, headers: { Authorization: "Bearer t", Origin: origin, "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }), env());
+  }), { cf: country ? { country } : undefined }), env());
 }
 
 beforeEach(() => {
@@ -259,6 +260,18 @@ describe("sekcje Premium (25.12.2026)", () => {
     expect(d.community).toEqual({ min_votes: 7, won: 1, lost: 0, void: 0, hit_rate: 1, profit_units: 1 });
     const q = mocks.queries.find((x) => x.text.includes("WITH top_voters"))!; expect(q.text).toMatch(/OR p\.publication_snapshot->>'source'='community'/); expect(q.text).not.toContain("access_tier='free'");
     const full = await ask("premium"); expect(full).toMatch(/TajnaAnaliza/); expect(full).toMatch(/TajnaStat/); expect(JSON.parse(full).tips[0].locked).toBeUndefined();
+  });
+  it("wejście spoza Polski: żadnego bukmachera, kurs z publikacji zostaje (30.12.2026)", async () => {
+    const row = { id: tipId, match_id: targetId, sport: "football", market_key: "FOOTBALL_1X2", selection_key: "home", player_a: "Arsenal", player_b: "Chelsea", analysis_text: "Arsenal jest w formie. Kurs w Superbet spadł.", published_at: future, publication_snapshot: { odds: 1.9, odds_source: "sts", books: [{ provider: "betfan", current: 2.1 }] }, votes_up: 1, votes_down: 1 };
+    const mine = { item: "edge|x", event_start: future, snapshot: { provider: "sts", odds: 2 } };
+    responder = (text) => text.includes("WITH top_voters") ? [row] : text.includes("FROM app_private.odds_votes") ? [mine] : text.includes("published_tip_history") ? [{ ...row, odds_source: "sts" }] : text.includes("community_config") ? [{ min_votes: 7 }] : [];
+    try {
+      for (country of ["US", "DE", null]) for (const path of ["/tips", "/odds-votes", "/history", "/dropping-odds", "/market-moves", "/value"]) {
+        const r = await call("GET", path), text = await r.text(); expect([path, r.status]).toEqual([path, 200]); expect([path, text]).toEqual([path, expect.not.stringMatching(/"sts"|betfan|superbet/i)]);
+        if (path === "/tips") expect(JSON.parse(text).tips[0]).toMatchObject({ analysis: "Arsenal jest w formie.", market_odds: { best: { provider: null, odds: 1.9 }, books: [] } });
+      }
+      country = "PL"; expect(await (await call("GET", "/tips")).text()).toMatch(/betfan/);
+    } finally { country = "PL"; }
   });
   it("Premium widzi typy i głosuje", async () => {
     expect((await as("user", "premium", future, "GET", "/tips")).status).toBe(200);

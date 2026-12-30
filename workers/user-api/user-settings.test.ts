@@ -83,10 +83,10 @@ describe("GET /value: Value Bets i Market Edge dla każdego konta (28.12.2026)",
   const files: Record<string, unknown> = { "current/manifest.json": { files: { catalogue: "snapshots/x.json" }, published_at: at }, "snapshots/x.json": { events: [] },
     "value/differences.json": { generated_at: at, min_diff_pp: 5, items: [{ sport: "football", event_id: "m1", event_start: soon, diff_pp: 9, home: "TajnyEdge" }] },
     "value/late-odds.json": { generated_at: at, items: [{ id: "l1", sport: "football", event_id: "m2", event_start: soon, home: "Spozniony" }] } };
-  const value = (plan: string | null, signed = true) => {
+  const value = (plan: string | null, signed = true, country: string | null = "PL") => {
     responder = (text) => text.includes("FROM app_private.user_entitlements") && plan ? [{ plan, valid_until: null }] : [];
     const bucket = { get: async (k: string) => files[k] ? { text: async () => JSON.stringify(files[k]) } : null };
-    return userApi.fetch(new Request("https://api.example/value", { headers: { Origin: origin, ...(signed ? { Authorization: "Bearer t" } : {}) } }), { ...env(), PUBLIC_SNAPSHOTS: bucket } as any);
+    return userApi.fetch(Object.assign(new Request("https://api.example/value", { headers: { Origin: origin, "cf-ipcountry": "PL", "accept-language": "pl", ...(signed ? { Authorization: "Bearer t" } : {}) } }), { cf: country ? { country } : undefined }), { ...env(), PUBLIC_SNAPSHOTS: bucket } as any);
   };
   beforeEach(() => { profile.role = "user"; });
   afterEach(() => { profile.role = "admin"; });
@@ -97,5 +97,8 @@ describe("GET /value: Value Bets i Market Edge dla każdego konta (28.12.2026)",
   });
   it("Premium: obie części", async () => {
     const text = await (await value("premium")).text(); expect(text).toContain("Spozniony"); expect(text).toContain("TajnyEdge");
+  });
+  it("poza Polską, bez kraju i z sieci Tor: pusto, także dla admina i przy polskim języku (30.12.2026)", async () => {
+    for (const country of ["US", "DE", "T1", "XX", null]) for (const role of ["user", "admin"]) { profile.role = role; const r = await value("premium", true, country), d = await r.json() as any; expect(r.status).toBe(200); expect(d.region).toBeNull(); expect([d.late.items, d.differences.items, d.market.events]).toEqual([[], [], []]); }
   });
 });
