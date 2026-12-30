@@ -1,0 +1,58 @@
+{
+ "https://www.football-data.co.uk/mmz4281/2627/B1.csv": {
+  "etag": "\"10d63-663b9ed048813\"",
+  "modified": "Mon, 28 Dec 2026 23:20:56 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/D1.csv": {
+  "etag": "\"ebb8-6632d11e4706f\"",
+  "modified": "Mon, 21 Dec 2026 23:18:05 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/E0.csv": {
+  "etag": "\"144ac-663b9eced8535\"",
+  "modified": "Mon, 28 Dec 2026 23:20:55 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/E1.csv": {
+  "etag": "\"20cf5-663b9ece56700\"",
+  "modified": "Mon, 28 Dec 2026 23:20:54 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/F1.csv": {
+  "etag": "\"ea5f-6629fd20f9868\"",
+  "modified": "Mon, 14 Dec 2026 22:47:03 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/G1.csv": {
+  "etag": "\"c281-6635efeb54590\"",
+  "modified": "Thu, 24 Dec 2026 10:51:51 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/I1.csv": {
+  "etag": "\"12848-6632d11e11506\"",
+  "modified": "Mon, 21 Dec 2026 23:18:04 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/N1.csv": {
+  "etag": "\"11793-6632d11e79cf7\"",
+  "modified": "Mon, 21 Dec 2026 23:18:05 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/P1.csv": {
+  "etag": "\"ff0f-663b9ed06ba99\"",
+  "modified": "Mon, 28 Dec 2026 23:20:57 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/SC0.csv": {
+  "etag": "\"e068-663b9ecf6ad0e\"",
+  "modified": "Mon, 28 Dec 2026 23:20:55 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/SP1.csv": {
+  "etag": "\"13f59-6632d11e2da2a\"",
+  "modified": "Mon, 21 Dec 2026 23:18:05 GMT"
+ },
+ "https://www.football-data.co.uk/mmz4281/2627/T1.csv": {
+  "etag": "\"10b81-6632d11e942db\"",
+  "modified": "Mon, 21 Dec 2026 23:18:05 GMT"
+ },
+ "https://www.football-data.co.uk/new/POL.csv": {
+  "etag": "\"8a732-662e785ce206d\"",
+  "modified": "Fri, 18 Dec 2026 12:19:42 GMT"
+ },
+ "https://www.football-data.co.uk/new/USA.csv": {
+  "etag": "\"c332d-6632c9558145e\"",
+  "modified": "Mon, 21 Dec 2026 22:43:15 GMT"
+ }
+}
