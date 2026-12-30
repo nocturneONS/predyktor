@@ -1,4 +1,4 @@
-"""Model Formuły 1 v1: szansa kierowcy na podium, top 6 i top 10 oraz na wyższe miejsce niż rywal. Źródło: F1DB (CC BY 4.0).
+"""Model Formuły 1 v1: szansa kierowcy na miejsce w pierwszej 2, 3, 4, 5, 6, 8 i 10 oraz na wyższe miejsce niż rywal, w wyścigu i w kwalifikacjach. Źródło: F1DB (CC BY 4.0).
 
 Siła = ocena kierowcy + ocena zespołu, poprawiane po każdym wyścigu z kolejności na mecie i w kwalifikacjach. Potem 20 tysięcy losowań wyścigu, z ryzykiem nieukończenia według zespołu.
 Predykcja powstaje przed weekendem, bez wiedzy o treningach i kwalifikacjach. Zwycięzcy, pole position i najszybszego okrążenia nie podajemy: w egzaminie faworyt modelu wygrywał za rzadko.
@@ -25,7 +25,8 @@ VERSION = "f1-v1"
 FIRST, TESTED, EXAM = 2005, 2012, 2024  # dane od; ocena od; sezony, których nie widziało strojenie
 K = dict(driver=.08, team=.05, new_rules=.3, new_year=.8, noise=.65, race=.7, scale=1.3)
 RULES = {2009, 2014, 2022, 2026}  # sezony z nowymi przepisami: różnice między zespołami w dużej części znikają
-PLACES = {"podium": 3, "top6": 6, "top10": 10}
+PLACES = {"top2": 2, "podium": 3, "top4": 4, "top5": 5, "top6": 6, "top8": 8, "top10": 10}
+QUALI = .7  # rozrzut w kwalifikacjach; dobrany na sezonach 2012–2023
 REPORT = Path(__file__).resolve().parent / "report.json"
 HORIZON = timedelta(days=100)  # pierwszy wyścig sezonu ma kursy na wiele tygodni wcześniej
 SAVE = """INSERT INTO public.f1_predictions AS p (season, race, model, market, runner, p, start_at)
@@ -98,14 +99,19 @@ class Strength:
                 k = ~(dead[:, i] & dead[:, j]); duel[i, j] = (rank[k, i] < rank[k, j]).mean(); duel[j, i] = 1 - duel[i, j]
         return {m: ((rank < x) & ~dead).mean(0) for m, x in PLACES.items()}, duel
 
+    def quali(self, cars: list[tuple[str, str]], noise: float = QUALI) -> np.ndarray:
+        """[i, j]: szansa, że kierowca i będzie w kwalifikacjach przed j. Bez awarii, więc wystarczy różnica sił."""
+        s, _ = self.of(cars); return norm.cdf((s[:, None] - s[None]) / (noise * 2 ** .5))
+
 
 def predict(done: list[dict], race: dict) -> list[dict]:
     m = Strength()
     for r in done: m.year(r["season"]); m.learn(r)
-    m.year(race["season"]); cars = race["cars"]; places, duel = m.race(cars); key = {"season": race["season"], "race": race["race"], "model": VERSION}
+    m.year(race["season"]); cars = race["cars"]; places, duel = m.race(cars); q = m.quali(cars); key = {"season": race["season"], "race": race["race"], "model": VERSION}
     clip = lambda v: round(float(np.clip(v, .001, .999)), 4)
     return [key | {"market": k, "runner": cars[i][0], "p": clip(p[i])} for k, p in places.items() for i in range(len(cars))] \
-        + [key | {"market": "duel", "runner": f"{cars[i][0]}>{cars[j][0]}", "p": clip(duel[i, j])} for i in range(len(cars)) for j in range(len(cars)) if i != j]
+        + [key | {"market": "duel", "runner": f"{cars[i][0]}>{cars[j][0]}", "p": clip(duel[i, j])} for i in range(len(cars)) for j in range(len(cars)) if i != j] \
+        + [key | {"market": "quali_duel", "runner": f"{cars[i][0]}>{cars[j][0]}", "p": clip(q[i, j])} for i in range(len(cars)) for j in range(len(cars)) if i != j]
 
 
 def exam(done: list[dict]) -> dict:
@@ -117,13 +123,14 @@ def exam(done: list[dict]) -> dict:
             rows += [(part, k, float(p[i]), f[i] is not None and f[i] <= PLACES[k]) for k, p in places.items() for i in range(len(f))]
             # Pojedynek: każda para raz; obaj poza metą = bez rozstrzygnięcia.
             rows += [(part, "duel", float(duel[i, j]), (f[i] or 99) < (f[j] or 99)) for i in range(len(f)) for j in range(i + 1, len(f)) if f[i] or f[j]] if len(f) else []
+            q, w = r["quali"], m.quali(r["cars"]); rows += [(part, "quali_duel", float(w[i, j]), q[i] < q[j]) for i in range(len(q)) for j in range(i + 1, len(q)) if q[i] and q[j]]
         m.learn(r)
     out: dict = {"tuned_on": f"{TESTED}-{EXAM - 1}", "exam_since": EXAM, "last_race": f"{done[-1]['season']} {done[-1]['race']}"}
     for part in ("tuning", "exam"):
         out[part] = {}
-        for k in (*PLACES, "duel"):
+        for k in (*PLACES, "duel", "quali_duel"):
             p = np.clip([x[2] for x in rows if x[:2] == (part, k)], 1e-3, .999); y = np.array([x[3] for x in rows if x[:2] == (part, k)]); base = y.mean(); ll = lambda q: round(float(-np.where(y, np.log(q), np.log(1 - q)).mean()), 4)
-            if k == "duel": base = .5; p, y = np.maximum(p, 1 - p), y == (p >= .5)  # od strony faworyta
+            if k.endswith("duel"): base = .5; p, y = np.maximum(p, 1 - p), y == (p >= .5)  # od strony faworyta
             out[part][k] = {"n": len(y), "logloss": ll(p), "no_knowledge": ll(np.full(len(y), base)), "calibration": [{"said": round(float(p[j].mean()), 3), "happened": round(float(y[j].mean()), 3), "n": int(j.sum())} for a, b in zip((0, .15, .3, .5, .7, .85), (.15, .3, .5, .7, .85, 1.01)) if (j := (p >= a) & (p < b)).any()]}
     return out
 

@@ -26,7 +26,7 @@ class Results(unittest.TestCase):
             row = lambda p, d, c: f'- position: {p}\n  driverId: {d}\n  constructorId: {c}\n'
             (a / "race-results.yml").write_text(row(1, "max-verstappen", "red-bull") + row(2, "lando-norris", "mclaren") + row("DNF", "lance-stroll", "aston-martin") + row("DNS", "arvid-lindblad", "racing-bulls"))
             (a / "qualifying-results.yml").write_text(row(1, "lando-norris", "mclaren"))
-            self.assertEqual(race_result(a), {"order": {"max-verstappen": 1, "lando-norris": 2, "lance-stroll": 0}, "car": "red-bull", "pole": "lando-norris"})
+            self.assertEqual(race_result(a), {"order": {"max-verstappen": 1, "lando-norris": 2, "lance-stroll": 0}, "quali": {"lando-norris": 1}, "car": "red-bull", "pole": "lando-norris"})
             rows = season_rows(s); self.assertEqual([(r["race"], bool(r["result"])) for r in rows], [("bahrain", True), ("china", False), ("championship", False)])
             (b / "race-results.yml").write_text(row(1, "lando-norris", "mclaren")); (s / "driver-standings.yml").write_text(row(1, "lando-norris", "x")); (s / "constructor-standings.yml").write_text("- position: 1\n  constructorId: mclaren\n")
             self.assertEqual(season_rows(s)[-1]["result"], {"order": {"lando-norris": 1, "mclaren": 1}})

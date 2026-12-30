@@ -22,6 +22,7 @@ jobs:
       - run: python -m us.test_daily
       - run: |
           python -m nfl.test_model
+          python -m nfl.test_players
           python -m euroleague.test_model
           python -m cs2.test_model
           python -m f1.test_model
@@ -29,6 +30,10 @@ jobs:
         if: github.event_name != 'pull_request'
         env: { NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
         run: python -m us.daily
+      - name: Predict NFL players
+        if: always() && github.event_name != 'pull_request'
+        env: { NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
+        run: python -m nfl.players
       - name: Predict upcoming Counter-Strike matches
         if: always() && github.event_name != 'pull_request'
         env: { NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }

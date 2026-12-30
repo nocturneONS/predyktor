@@ -3,6 +3,38 @@
  "exam_since": 2024,
  "last_race": "2026 abu-dhabi",
  "tuning": {
+  "top2": {
+   "n": 5010,
+   "logloss": 0.1824,
+   "no_knowledge": 0.3185,
+   "calibration": [
+    {
+     "said": 0.019,
+     "happened": 0.017,
+     "n": 3901
+    },
+    {
+     "said": 0.219,
+     "happened": 0.203,
+     "n": 503
+    },
+    {
+     "said": 0.383,
+     "happened": 0.374,
+     "n": 313
+    },
+    {
+     "said": 0.594,
+     "happened": 0.667,
+     "n": 246
+    },
+    {
+     "said": 0.734,
+     "happened": 0.745,
+     "n": 47
+    }
+   ]
+  },
   "podium": {
    "n": 5010,
    "logloss": 0.2404,
@@ -40,6 +72,80 @@
     }
    ]
   },
+  "top4": {
+   "n": 5010,
+   "logloss": 0.2841,
+   "no_knowledge": 0.492,
+   "calibration": [
+    {
+     "said": 0.034,
+     "happened": 0.029,
+     "n": 3233
+    },
+    {
+     "said": 0.22,
+     "happened": 0.232,
+     "n": 466
+    },
+    {
+     "said": 0.403,
+     "happened": 0.415,
+     "n": 460
+    },
+    {
+     "said": 0.593,
+     "happened": 0.59,
+     "n": 490
+    },
+    {
+     "said": 0.78,
+     "happened": 0.8,
+     "n": 320
+    },
+    {
+     "said": 0.867,
+     "happened": 0.854,
+     "n": 41
+    }
+   ]
+  },
+  "top5": {
+   "n": 5010,
+   "logloss": 0.3165,
+   "no_knowledge": 0.554,
+   "calibration": [
+    {
+     "said": 0.042,
+     "happened": 0.032,
+     "n": 2849
+    },
+    {
+     "said": 0.213,
+     "happened": 0.191,
+     "n": 572
+    },
+    {
+     "said": 0.393,
+     "happened": 0.43,
+     "n": 460
+    },
+    {
+     "said": 0.606,
+     "happened": 0.644,
+     "n": 567
+    },
+    {
+     "said": 0.779,
+     "happened": 0.784,
+     "n": 450
+    },
+    {
+     "said": 0.872,
+     "happened": 0.884,
+     "n": 112
+    }
+   ]
+  },
   "top6": {
    "n": 5010,
    "logloss": 0.3638,
@@ -74,6 +180,43 @@
      "said": 0.873,
      "happened": 0.877,
      "n": 220
+    }
+   ]
+  },
+  "top8": {
+   "n": 5010,
+   "logloss": 0.4407,
+   "no_knowledge": 0.6679,
+   "calibration": [
+    {
+     "said": 0.059,
+     "happened": 0.051,
+     "n": 1551
+    },
+    {
+     "said": 0.219,
+     "happened": 0.229,
+     "n": 820
+    },
+    {
+     "said": 0.39,
+     "happened": 0.376,
+     "n": 836
+    },
+    {
+     "said": 0.604,
+     "happened": 0.64,
+     "n": 597
+    },
+    {
+     "said": 0.79,
+     "happened": 0.779,
+     "n": 845
+    },
+    {
+     "said": 0.878,
+     "happened": 0.895,
+     "n": 361
     }
    ]
   },
@@ -135,9 +278,63 @@
      "n": 11910
     }
    ]
+  },
+  "quali_duel": {
+   "n": 47625,
+   "logloss": 0.401,
+   "no_knowledge": 0.6931,
+   "calibration": [
+    {
+     "said": 0.6,
+     "happened": 0.617,
+     "n": 14069
+    },
+    {
+     "said": 0.778,
+     "happened": 0.808,
+     "n": 11216
+    },
+    {
+     "said": 0.944,
+     "happened": 0.948,
+     "n": 22340
+    }
+   ]
   }
  },
  "exam": {
+  "top2": {
+   "n": 1449,
+   "logloss": 0.2023,
+   "no_knowledge": 0.3207,
+   "calibration": [
+    {
+     "said": 0.016,
+     "happened": 0.015,
+     "n": 1065
+    },
+    {
+     "said": 0.225,
+     "happened": 0.243,
+     "n": 202
+    },
+    {
+     "said": 0.387,
+     "happened": 0.399,
+     "n": 138
+    },
+    {
+     "said": 0.575,
+     "happened": 0.444,
+     "n": 36
+    },
+    {
+     "said": 0.764,
+     "happened": 0.75,
+     "n": 8
+    }
+   ]
+  },
   "podium": {
    "n": 1449,
    "logloss": 0.2587,
@@ -175,6 +372,80 @@
     }
    ]
   },
+  "top4": {
+   "n": 1449,
+   "logloss": 0.2766,
+   "no_knowledge": 0.4948,
+   "calibration": [
+    {
+     "said": 0.024,
+     "happened": 0.012,
+     "n": 920
+    },
+    {
+     "said": 0.216,
+     "happened": 0.24,
+     "n": 100
+    },
+    {
+     "said": 0.415,
+     "happened": 0.471,
+     "n": 155
+    },
+    {
+     "said": 0.591,
+     "happened": 0.608,
+     "n": 199
+    },
+    {
+     "said": 0.761,
+     "happened": 0.754,
+     "n": 61
+    },
+    {
+     "said": 0.867,
+     "happened": 0.643,
+     "n": 14
+    }
+   ]
+  },
+  "top5": {
+   "n": 1449,
+   "logloss": 0.2968,
+   "no_knowledge": 0.5568,
+   "calibration": [
+    {
+     "said": 0.038,
+     "happened": 0.023,
+     "n": 883
+    },
+    {
+     "said": 0.229,
+     "happened": 0.19,
+     "n": 79
+    },
+    {
+     "said": 0.407,
+     "happened": 0.434,
+     "n": 106
+    },
+    {
+     "said": 0.607,
+     "happened": 0.673,
+     "n": 214
+    },
+    {
+     "said": 0.766,
+     "happened": 0.773,
+     "n": 141
+    },
+    {
+     "said": 0.881,
+     "happened": 0.808,
+     "n": 26
+    }
+   ]
+  },
   "top6": {
    "n": 1449,
    "logloss": 0.332,
@@ -209,6 +480,43 @@
      "said": 0.883,
      "happened": 0.889,
      "n": 63
+    }
+   ]
+  },
+  "top8": {
+   "n": 1449,
+   "logloss": 0.4188,
+   "no_knowledge": 0.6696,
+   "calibration": [
+    {
+     "said": 0.071,
+     "happened": 0.081,
+     "n": 505
+    },
+    {
+     "said": 0.214,
+     "happened": 0.189,
+     "n": 265
+    },
+    {
+     "said": 0.366,
+     "happened": 0.289,
+     "n": 142
+    },
+    {
+     "said": 0.607,
+     "happened": 0.699,
+     "n": 103
+    },
+    {
+     "said": 0.796,
+     "happened": 0.818,
+     "n": 264
+    },
+    {
+     "said": 0.887,
+     "happened": 0.871,
+     "n": 170
     }
    ]
   },
@@ -268,6 +576,28 @@
      "said": 0.893,
      "happened": 0.896,
      "n": 4764
+    }
+   ]
+  },
+  "quali_duel": {
+   "n": 13640,
+   "logloss": 0.4304,
+   "no_knowledge": 0.6931,
+   "calibration": [
+    {
+     "said": 0.598,
+     "happened": 0.608,
+     "n": 4315
+    },
+    {
+     "said": 0.777,
+     "happened": 0.785,
+     "n": 2988
+    },
+    {
+     "said": 0.943,
+     "happened": 0.938,
+     "n": 6337
     }
    ]
   }

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -31,11 +32,28 @@ def finished(text: str, now: datetime, days: int = 21) -> list[dict]:
     return out
 
 
+PLAYERS = """UPDATE public.us_results u SET players = x.players, fetched_at = now() FROM jsonb_to_recordset(%s::jsonb) AS x(id text, players jsonb) WHERE u.league = 'nfl' AND u.source_match_id = x.id AND u.players IS DISTINCT FROM x.players"""
+
+
+def player_numbers(t, ids: set[str]) -> list[dict]:
+    """Liczby zawodników z meczów do rozliczania zakładów. nflverse podaje je zwykle następnego dnia; poprawki ligi zmieniają rozliczenie.
+    Dwóch zawodników o tym samym nazwisku w jednym meczu pomijamy: decyduje admin."""
+    from .players import STATS
+    out = []
+    for gid, g in t[t["game_id"].isin(ids)].groupby("game_id"):
+        g = g[~g["k"].duplicated(keep=False)]; out.append(dict(id=gid, players={r["k"]: {s: int(r[c]) for s, (c, _, _) in STATS.items()} for r in g.to_dict("records")}))
+    return out
+
+
 def main():
     import psycopg
     rows = finished(download(), datetime.now(timezone.utc))
     with psycopg.connect(os.environ["NEON_DATABASE_URL"]) as c, c.cursor() as cur:
         if rows: cur.executemany(SAVE, rows)
+        try:  # brak statystyk zawodników nie zatrzymuje wyników meczów
+            from .players import fetch, table
+            now = datetime.now(timezone.utc); p, s, _ = fetch([now.year if now.month > 8 else now.year - 1]); numbers = player_numbers(table(p, s), {x["id"] for x in rows}); cur.execute(PLAYERS, (json.dumps(numbers),)); print(f"NFL: statystyki zawodników z {len(numbers)} meczów, zmienione {cur.rowcount}")
+        except Exception as e: print(f"::warning::NFL: statystyki zawodników pominięte ({type(e).__name__}: {str(e)[:120]})")
         cur.execute(MOVE.format("nfl"))
         settled = cur.execute(SETTLE.format("nfl").replace("'api-sports'", "'nflverse'")).rowcount
         missing = cur.execute(MISSING.format("nfl")).fetchall()
