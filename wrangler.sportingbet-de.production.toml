@@ -1,0 +1,26 @@
+name = "predyktor-sportingbet-de-ingest-prod"
+main = "workers/germany/index.ts"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
+
+# Baza: sekret NEON_DATABASE_URL (scripts/provision_germany.py), konto tylko dla tej firmy.
+[vars]
+DEPLOYMENT_ENV = "production"
+BOOK = "sportingbet"
+PROVIDER_DB_ROLE = "predyktor_sportingbet_de_ingest"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
+# Jawny identyfikator strony, wysyłany przez każdą przeglądarkę; to nie jest hasło.
+SPORTINGBET_ACCESS_ID = "ZjM5MGQxNTItZTYzZi00MGVjLTg1NWQtMmFjZTgxZGVjMjJl"
+
+[observability]
+enabled = true

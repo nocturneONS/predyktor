@@ -6,7 +6,7 @@ import { readNhl } from "../shared/nhl";
 import { leagueCode } from "../shared/football";
 import { readTennis } from "../shared/tennis-book";
 import { collectGermany, germanBooks } from "../odds-orchestrator/germany";
-import * as betano from "./betano"; import * as betway from "./betway"; import * as winamax from "./winamax";
+import * as bet365 from "./bet365"; import * as sportingbet from "./sportingbet"; import * as betano from "./betano"; import * as betway from "./betway"; import * as winamax from "./winamax";
 import { AGENT, polite } from "./http"; import { league } from "./names";
 import worker from "./index";
 
@@ -76,6 +76,51 @@ describe("Betway.de, 30.12.2026", () => {
   it("tylko strony lig: adresów zamkniętych w robots.txt nie pytamy", async () => {
     const asked: string[] = [], b = betway.betway(async (p) => { asked.push(p); return html + '<a href="/de/de/sports/grp/soccer/england/championship">'; }, { provider: "betway_de", role: "predyktor_betway_de_ingest" });
     await b.football.discover(); expect(asked).toContain("/de/de/sports/grp/soccer/england/championship"); expect(asked.every((p) => /^\/de\/de\/sports\/(cat|grp)\//.test(p))).toBe(true);
+  });
+});
+describe("Sportingbet.de, plik właściciela z 31.12.2026", () => {
+  type O = [name: string, odds: number, source?: string, types?: string[]];
+  const mk = (name: string, params: Record<string, string>, ...o: O[]) => ({ name: { value: name }, status: "Visible", parameters: Object.entries(params).map(([key, value]) => ({ key, value })), options: o.map(([n, odds, src, types]) => ({ name: { value: n }, ...(src ? { sourceName: { value: src } } : {}), status: "Visible", price: { odds }, parameters: { optionTypes: types } })) });
+  const fx = (title: string, comp: [string, string], teams: Array<[string, string?]>, ...optionMarkets: ReturnType<typeof mk>[]): sportingbet.Fixture => ({ id: "2:7939715", name: { value: title }, startDate: "2027-01-01T08:00:00.000Z", stage: "PreMatch", isOpenForBetting: true, region: { name: { value: comp[0] } }, competition: { name: { value: comp[1] } }, participants: teams.map(([v, type]) => ({ name: { value: v }, ...(type ? { properties: { type } } : {}) })), optionMarkets });
+  const rt = (MarketType: string, Period = "RegularTime") => ({ Happening: "Goal", MarketType, Period });
+  it("piłka: siedem kursów; połowy i gole drużyny nie wchodzą", () => {
+    const h = "Western Sydney Wanderers FC", a = "Macarthur FC", f = fx(`${h} - ${a}`, ["Australien", "A-League"], [["Aydan Hammond", "Player"], [h, "HomeTeam"], [a, "AwayTeam"]],
+      mk("Ergebnis 1. Hälfte", rt("3way", "FirstHalf"), [h, 1.95], ["X", 2.7], [a, 4.2]), mk("Spielresultat", rt("3way"), [h, 1.58, "1", ["Max"]], ["X", 4.5, "", ["Draw"]], ["Macarthur", 4.6, "2", ["Max"]]), mk("Beide Teams treffen", rt("BTTS"), ["Ja", 1.5], ["Nein", 2.4]), mk("Beide Teams treffen in der 1. Hälfte", rt("BTTS", "FirstHalf"), ["Ja", 3.5], ["Nein", 1.26]),
+      mk("Gesamtanzahl Tore", rt("Over/Under"), ["Mehr als 2,5", 1.42], ["Weniger als 2,5", 2.65]), mk("Gesamtanzahl Tore", rt("Over/Under"), ["Mehr als 3,5", 2.3], ["Weniger als 3,5", 1.57]), mk(h + " - Gesamtanzahl Tore", rt("Over/Under"), ["Mehr als 2,5", 2.6], ["Weniger als 2,5", 1.45]));
+    const m = sportingbet.matches([f, { ...f, id: "2", stage: "Live" }]); expect(m).toHaveLength(1); expect(m[0]).toMatchObject({ home: h, away: a });
+    expect(readFootballBook(sportingbet.markets(f, "football"), m[0]!)).toEqual({ home: 1.58, draw: 4.5, away: 4.6, btts_yes: 1.5, btts_no: 2.4, over25: 1.42, under25: 2.65 });
+    expect(readFootballBook(sportingbet.markets({ ...f, isOpenForBetting: false }, "football"), m[0]!)).toEqual({ home: null, draw: null, away: null, btts_yes: null, btts_no: null, over25: null, under25: null });
+  });
+  const E = "Edmonton Oilers", B = "Boston Bruins", hcp = "Handicap (inkl. Verlängerung und Penaltyschießen)", tot = "Gesamt (inkl. Verlängerung und Penalties)";
+  const nhl = fx(`${E} bei ${B}`, ["USA", "NHL"], [[E], [B]], mk("2-Weg (inkl. Verl. und Pen.)", {}, ["Oilers", 1.74, "1"], ["Bruins", 2.15, "2"]), mk("3-Weg (reguläre Spielzeit)", {}, ["Oilers", 2.18, "1"], ["X", 4, "X"], ["Bruins", 2.7, "2"]), mk(hcp, {}, [E + " -1,5", 2.85], [B + " +1,5", 1.44]), mk(hcp, {}, [E + " +1,5", 1.3], [B + " -1,5", 3.4]), mk(tot, {}, ["Mehr als 5,5", 1.65], ["Weniger als 5,5", 2.18]), mk(tot, {}, ["Mehr als 6", 1.83], ["Weniger als 6", 2]));
+  it("NHL: „A bei B” to goście u gospodarzy", () => {
+    const m = nbaMatch(sportingbet.matches([nhl])[0]!, Date.parse("2026-12-31T00:00:00Z"), "nhl")!; expect([m.home_code, m.away_code]).toEqual(["BOS", "EDM"]);
+    expect(view(readNhl(sportingbet.markets(nhl, "nhl"), m).prices)).toEqual({ home: 2.15, away: 1.74, home60: 2.7, draw60: 4, away60: 2.18, "hcp_home|1.5": 1.44, "hcp_away|-1.5": 2.85, "over|5.5": 1.65, "under|5.5": 2.18 });
+    const old = { ...nhl, optionMarkets: [], games: nhl.optionMarkets!.map((x) => ({ name: x.name, visibility: "Visible", results: x.options.map((o) => ({ name: o.name, sourceName: o.sourceName, odds: o.price?.odds })) })) } as sportingbet.Fixture; expect(sportingbet.markets(old, "nhl")).toEqual(sportingbet.markets(nhl, "nhl"));
+  });
+  it("koszykówka (nazwy rynków z oferty, kursy przykładowe): skrócona nazwa w handicapie, połowa nie wchodzi", () => {
+    const f = fx("New Orleans Pelicans bei Detroit Pistons", ["USA", "NBA"], [["New Orleans Pelicans"], ["Detroit Pistons"]], mk("Siegwette", {}, ["Pelicans", 3.9, "1"], ["Pistons", 1.25, "2"]), mk("Spread", {}, ["NO Pelicans +9,5", 1.87], ["Detroit Pistons -9,5", 1.88]), mk("1. Halbzeit Spread", {}, ["NO Pelicans +4,5", 1.8], ["Detroit Pistons -4,5", 1.95]), mk("Gesamtzahl", {}, ["Mehr als 217,5", 1.9], ["Weniger als 217,5", 1.86]));
+    const m = nbaMatch(sportingbet.matches([f])[0]!, Date.parse("2026-12-31T00:00:00Z"))!; expect(view(readNba(sportingbet.markets(f, "nba"), m).prices)).toEqual({ home: 1.25, away: 3.9, "hcp_home|-9.5": 1.88, "hcp_away|9.5": 1.87, "over|217.5": 1.9, "under|217.5": 1.86 });
+  });
+  it("jedna lista na sport, stronicowana; NBA i Euroliga z tego samego zapytania", async () => {
+    const asked: URL[] = [], b = sportingbet.sportingbet(async (p) => { const u = new URL(p, sportingbet.ORIGIN); asked.push(u); return JSON.stringify({ totalCount: 60, fixtures: Array.from({ length: u.searchParams.get("skip") === "0" ? 50 : 10 }, (_, i) => ({ ...nhl, id: u.searchParams.get("skip") + ":" + i })) }); }, { provider: "sportingbet_de", role: "predyktor_sportingbet_de_ingest" }, { SPORTINGBET_ACCESS_ID: "x" });
+    await b.us("nba").discover(); await b.us("euroleague").discover(); expect(asked.map((u) => [u.pathname, u.searchParams.get("sportIds"), u.searchParams.get("skip")])).toEqual([["/cds-api/bettingoffer/fixtures", "7", "0"], ["/cds-api/bettingoffer/fixtures", "7", "50"]]); expect((await b.us("nhl").discover()).matches).toHaveLength(60);
+  });
+});
+describe("bet365 przez MoviOdds", () => {
+  const q = (group_id: string, market_id: string, side: string | null, handicap: string | null, odds_dec: number, label: string | null = null, n2: string | null = null) => ({ group_id, market_id, side, handicap, odds_dec, label, n2, line: null });
+  const m = (home: string, away: string, league: string, ...quotes: ReturnType<typeof q>[]): bet365.Match => ({ id: "7", home, away, league, kickoff_utc: "2027-01-01T17:00:00Z", quotes });
+  it("piłka, NBA, NHL i tenis; nieznane numery tylko w podglądzie", () => {
+    const f = m("Aston Villa", "Leeds", "England Premier League", q("40", "40", null, null, 2.2, "Aston Villa", "1"), q("40", "40", null, null, 3.6, "Draw", "X"), q("40", "40", null, null, 3.1, "Leeds", "2"), q("981", "981", "Over", "2.5", 1.8), q("981", "981", "Under", "2.5", 2), q("10143", "10143", "Over", "2.5", 1.85), q("10150", "10150", null, null, 1.65, "Yes"), q("10150", "10150", null, null, 2.1, "No"));
+    expect(bet365.matches([f, { ...f, in_play: true }, { ...f, virtual: true }], "football")).toMatchObject([{ country: "Anglia", tournament: "Premier League" }]); expect(readFootballBook(bet365.markets(f, "football"), f)).toEqual({ home: 2.2, draw: 3.6, away: 3.1, over25: 1.8, under25: 2, btts_yes: 1.65, btts_no: 2.1 }); expect(bet365.markets(f, "football").some((x) => x.name === "de: 10143/10143")).toBe(true);
+    const n = m("NY Knicks", "SA Spurs", "NBA", q("1453", "1453", "SA Spurs", "-5.5", 1.94), q("1453", "1453", "NY Knicks", "+5.5", 1.87), q("1453", "1454", "Over", "213.5", 1.95), q("1453", "1454", "Under", "213.5", 1.87), q("1453", "960", "SA Spurs", null, 1.47), q("1453", "960", "NY Knicks", null, 2.75));
+    expect(view(readNba(bet365.markets(n, "nba"), { home_code: "NYK", away_code: "SAS" }).prices)).toEqual({ home: 2.75, away: 1.47, "hcp_home|5.5": 1.87, "hcp_away|-5.5": 1.94, "over|213.5": 1.95, "under|213.5": 1.87 });
+    const h = m("FLA Panthers", "TB Lightning", "NHL", q("972", "1530", "Over", "5.5", 1.8), q("972", "1530", "Under", "5.5", 2), q("972", "972", "TB Lightning", "+1.5", 1.4), q("972", "972", "FLA Panthers", "-1.5", 2.9), q("972", "973", "TB Lightning", null, 2.05), q("972", "973", "FLA Panthers", null, 1.8));
+    expect(view(readNhl(bet365.markets(h, "nhl"), { home_code: "FLA", away_code: "TBL" }).prices)).toEqual({ home: 1.8, away: 2.05, "hcp_home|-1.5": 2.9, "hcp_away|1.5": 1.4, "over|5.5": 1.8, "under|5.5": 2 });
+    const t = m("Dino Prizmic", "Alexander Shevchenko", "ATP Brisbane", q("83", "83", null, null, 1.44, "Dino Prizmic"), q("83", "83", null, null, 2.75, "Alexander Shevchenko"), q("130107", "130107", "Over", "22.5", 1.9), q("130107", "130107", "Under", "22.5", 1.9)); expect(view(readTennis(bet365.markets(t, "tennis")).prices)).toEqual({ home: 1.44, away: 2.75, "games_over|22.5": 1.9, "games_under|22.5": 1.9 });
+  });
+  it("klucz tylko z sekretu; dodatkowe nagłówki nie zmieniają tego, jak się przedstawiamy", async () => {
+    expect(bet365.headers({})).not.toHaveProperty("x-api-key"); let sent: any; await polite("bet365_de", bet365.ORIGIN, { fetch: async (_u, i) => { sent = i!.headers; return new Response("{}"); } }, 0, { ...bet365.headers({ MOVIODDS_API_KEY: "k" }), "user-agent": "inny" })("/odds?sport=soccer"); expect(sent).toMatchObject({ "x-api-key": "k", "user-agent": AGENT });
   });
 });
 describe("odmowa i zabezpieczenia", () => {

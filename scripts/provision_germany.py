@@ -1,8 +1,9 @@
 """Konta bazy niemieckich bukmacherów, ich połączenia i tokeny zapisu (zgoda właściciela 30.12.2026, 23:11).
 
-python -m scripts.provision_germany database      migracja (raz), trzy loginy, adres bazy jako sekret NEON_DATABASE_URL Workera
+python -m scripts.provision_germany database      migracje (raz), loginy, adres bazy jako sekret NEON_DATABASE_URL Workera
 python -m scripts.provision_germany tokens [orchestrator]   nowy token zapisu na firmę: w jej Workerze, a z „orchestrator” także w orkiestratorze
 
+GERMAN_BOOKS="sportingbet bet365" zawęża pracę do tych firm; pozostałych kont i tokenów wtedy nie rusza.
 Hasła i tokeny powstają losowo w przebiegu i trafiają wyłącznie do Neon i sekretów Workerów (token GitHuba nie może tworzyć Hyperdrive, jak przy Francji 25.12.2026). Ponowne uruchomienie bezpiecznie je wymienia.
 """
 from __future__ import annotations
@@ -15,9 +16,19 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-BOOKS = ("winamax", "betano", "betway")
+ALL_BOOKS = ("winamax", "betano", "betway", "sportingbet", "bet365")
 FORBIDDEN = "rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls"
-MIGRATION = Path(__file__).resolve().parent.parent / "migrations" / "20261231_germany.sql"
+MIGRATIONS = {"betway_de": "20261231_germany.sql", "bet365_de": "20261231_germany_2.sql"}  # firma, po której poznajemy, że migracja już była
+
+
+def chosen(text: str | None) -> tuple[str, ...]:
+    books = tuple((text or "").split()) or ALL_BOOKS
+    if len(set(books)) != len(books) or not set(books) <= set(ALL_BOOKS):
+        raise SystemExit("Nieznana firma w GERMAN_BOOKS")
+    return books
+
+
+BOOKS = chosen(os.environ.get("GERMAN_BOOKS"))
 
 
 def names(book: str) -> dict[str, str]:
@@ -52,12 +63,13 @@ def database() -> None:
 
     owner, passwords = os.environ["NEON_OWNER_DATABASE_URL"], {b: masked(40) for b in BOOKS}
     with psycopg.connect(owner, connect_timeout=30, autocommit=True) as conn:
-        if conn.execute("SELECT 1 FROM public.bookmakers WHERE provider = 'betway_de'").fetchone():
-            print("Migracja była już zastosowana")
-        else:
+        for provider, file in MIGRATIONS.items():
+            if conn.execute("SELECT 1 FROM public.bookmakers WHERE provider = %s", (provider,)).fetchone():
+                print("Migracja była już zastosowana:", file)
+                continue
             conn.execute("SET lock_timeout = '5s'")
-            conn.execute(MIGRATION.read_text(encoding="utf-8"))
-            print("Migracja zastosowana")
+            conn.execute((Path(__file__).resolve().parent.parent / "migrations" / file).read_text(encoding="utf-8"))
+            print("Migracja zastosowana:", file)
     with psycopg.connect(owner, connect_timeout=30) as conn:
         for book in BOOKS:
             n = names(book)
@@ -89,6 +101,9 @@ def tokens(orchestrator: bool) -> None:
         for script, secret in targets:
             cloudflare("PUT", f"/workers/scripts/{script}/secrets", {"name": secret, "text": token, "type": "secret_text"})
             print("Sekret ustawiony:", script, secret)
+        if book == "bet365" and os.environ.get("MOVIODDS_API_KEY"):  # klucz jest dziś nieobowiązkowy
+            cloudflare("PUT", f"/workers/scripts/{n['worker']}/secrets", {"name": "MOVIODDS_API_KEY", "text": os.environ["MOVIODDS_API_KEY"], "type": "secret_text"})
+            print("Sekret ustawiony:", n["worker"], "MOVIODDS_API_KEY")
         if not orchestrator:  # tylko na czas próby w tym samym przebiegu
             with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
                 env.write(f"TOKEN_{book}={token}\n")

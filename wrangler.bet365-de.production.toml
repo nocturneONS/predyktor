@@ -1,0 +1,25 @@
+name = "predyktor-bet365-de-ingest-prod"
+main = "workers/germany/index.ts"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
+
+# Źródło: MoviOdds. Klucz (nieobowiązkowy) wyłącznie w sekrecie MOVIODDS_API_KEY.
+# Baza: sekret NEON_DATABASE_URL (scripts/provision_germany.py), konto tylko dla tej firmy.
+[vars]
+DEPLOYMENT_ENV = "production"
+BOOK = "bet365"
+PROVIDER_DB_ROLE = "predyktor_bet365_de_ingest"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
+
+[observability]
+enabled = true

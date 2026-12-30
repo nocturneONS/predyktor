@@ -1,6 +1,7 @@
 name: German bookmakers (production)
 
-# Winamax, Betano i Betway w Niemczech. Etap wpisuje się w .github/germany-stage.txt albo wybiera ręcznie:
+# Bukmacherzy w Niemczech. W .github/germany-stage.txt pierwsza linia to etap, druga to firmy (pozostałych wtedy nie ruszamy):
+#   preview       Workery bez zapisu i bez bazy: tylko podgląd meczów, kursów i nazw rynków
 #   workers       migracja, konta, połączenia, Workery z zapisem i próba na dwóch meczach z każdej dyscypliny
 #   orchestrator  nowe tokeny w Workerach i orkiestratorze oraz wdrożenie orkiestratora (między partiami)
 on:
@@ -13,7 +14,11 @@ on:
         description: "Stage"
         required: true
         type: choice
-        options: [workers, orchestrator]
+        options: [preview, workers, orchestrator]
+      books:
+        description: "Books, e.g. sportingbet bet365"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -37,26 +42,48 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: Stage
-        env: { INPUT: "${{ inputs.stage }}" }
+        env: { INPUT: "${{ inputs.stage }}", INPUT_BOOKS: "${{ inputs.books }}" }
         run: |
           STAGE="${INPUT:-$(head -1 .github/germany-stage.txt | tr -d '[:space:]')}"
-          case "$STAGE" in workers|orchestrator) echo "STAGE=$STAGE" >> "$GITHUB_ENV";; *) exit 1;; esac
+          case "$STAGE" in preview|workers|orchestrator) echo "STAGE=$STAGE" >> "$GITHUB_ENV";; *) exit 1;; esac
+          BOOKS="${INPUT_BOOKS:-$(sed -n 2p .github/germany-stage.txt)}"; [ -n "$BOOKS" ] || exit 1
+          for b in $BOOKS; do case "$b" in winamax|betano|betway|sportingbet|bet365) ;; *) exit 1;; esac; done
+          echo "GERMAN_BOOKS=$BOOKS" >> "$GITHUB_ENV"
       - name: Install, typecheck and test
         run: |
           npm install --ignore-scripts --no-audit --no-fund
           python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
           npx tsc --noEmit
           npx vitest run
+      - name: Read-only preview
+        if: env.STAGE == 'preview'
+        env: { MOVIODDS_API_KEY: "${{ secrets.MOVIODDS_API_KEY }}" }
+        run: |
+          set -euo pipefail; mkdir -p out
+          for b in $GERMAN_BOOKS; do npx wrangler deploy --config wrangler.$b-de.production.toml --var WRITE_ENABLED:false --var PROVIDER_MODE:preview; done
+          python -m scripts.provision_germany tokens
+          set -a; . <(grep '^TOKEN_' "$GITHUB_ENV"); set +a; set +e
+          for b in $GERMAN_BOOKS; do
+            v="TOKEN_$b"; u="https://predyktor-$b-de-ingest-prod.psz3ola4.workers.dev"; n=0
+            for _ in $(seq 1 60); do
+              if [ "$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${!v}" "$u/ping/ping")" = 404 ]; then n=$((n+1)); else n=0; fi
+              [ "$n" -ge 5 ] && break; sleep 3
+            done
+            for s in football nba nhl nfl euroleague tennis; do for a in preview raw; do
+              curl -sS -m 280 -H "Authorization: Bearer ${!v}" "$u/$s/$a" -o "out/$b-$s-$a.json" || echo '{"error":"curl"}' > "out/$b-$s-$a.json"
+              if grep -qE 'HTTP (403|429)' "out/$b-$s-$a.json"; then break 2; fi
+            done; done
+          done
       - name: Deploy Workers
         if: env.STAGE == 'workers'
         run: |
           set -euo pipefail
-          for b in winamax betano betway; do
+          for b in $GERMAN_BOOKS; do
             npx wrangler deploy --config wrangler.$b-de.production.toml
           done
       - name: Database logins, connections and trial tokens
         if: env.STAGE == 'workers'
-        env: { NEON_OWNER_DATABASE_URL: "${{ secrets.NEON_OWNER_DATABASE_URL }}" }
+        env: { NEON_OWNER_DATABASE_URL: "${{ secrets.NEON_OWNER_DATABASE_URL }}", MOVIODDS_API_KEY: "${{ secrets.MOVIODDS_API_KEY }}" }
         run: |
           python -m scripts.provision_germany database
           python -m scripts.provision_germany tokens
@@ -80,7 +107,7 @@ jobs:
               if grep -qE 'HTTP (403|429)' "out/$b-$s.json"; then return; fi
             done
           }
-          for b in winamax betano betway; do one "$b" & done; wait
+          for b in $GERMAN_BOOKS; do one "$b" & done; wait
       - name: Deploy orchestrator
         if: env.STAGE == 'orchestrator'
         run: |

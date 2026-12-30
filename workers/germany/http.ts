@@ -6,13 +6,13 @@ export type Get = (path: string) => Promise<string>;
 const domain = (u: string) => new URL(u).hostname.split(".").slice(-2).join(".");
 const BLOCKED = /country blocked|in (ihrem|deinem) land nicht|captcha-delivery|<title>[^<]*(just a moment|attention required|access denied)/i;
 /** „HTTP 403” w treści błędu: po tym wspólne trasy i partia rozpoznają odmowę i przestają pytać. */
-export function polite(name: string, origin: string, net: Fetcher, gap = GAP_MS): Get {
+export function polite(name: string, origin: string, net: Fetcher, gap = GAP_MS, extra: Record<string, string> = {}): Get {
   let last = 0, queue: Promise<unknown> = Promise.resolve();
   const one = async (path: string) => {
     const wait = last + gap - Date.now(); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); last = Date.now();
-    const r = await net.fetch(origin + path, { headers: { "user-agent": AGENT, "accept-language": "de-DE" }, signal: AbortSignal.timeout(25_000) }), body = await r.text();
+    const r = await net.fetch(origin + path, { headers: { ...extra, "user-agent": AGENT, "accept-language": "de-DE" }, signal: AbortSignal.timeout(25_000) }), body = await r.text();
     const why = r.url && domain(r.url) !== domain(origin) ? "przekierowanie poza serwis" : r.url && /\/(closed|blocked|restricted)\b/i.test(r.url) ? "strona o blokadzie" : r.headers.get("cf-mitigated") ? "test antybotowy" : BLOCKED.test(body.slice(0, 20_000)) ? "komunikat o blokadzie" : null;
-    if (why || !r.ok) { console.warn(JSON.stringify({ event: "germany_refused", name, path, status: r.status, why })); throw new Error(`${name} HTTP ${why ? 403 : r.status}${why ? " (" + why + ")" : ""}`); }
+    if (why || !r.ok) { console.warn(JSON.stringify({ event: "germany_refused", name, path: path.split("?")[0], status: r.status, why })); throw new Error(`${name} HTTP ${why ? 403 : r.status}${why ? " (" + why + ")" : ""}`); }
     return body;
   };
   return (path) => { const p = queue.then(() => one(path)); queue = p.catch(() => {}); return p; };
