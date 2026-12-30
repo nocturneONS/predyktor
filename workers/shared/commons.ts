@@ -51,12 +51,12 @@ const claim = (e: Row, p: string) => (e?.claims?.[p] ?? []).map((c: Row) => c?.m
 export const WD = "https://www.wikidata.org", CM = "https://commons.wikimedia.org";
 const INFO = { prop: "imageinfo", iiprop: "url|size|mime|timestamp|extmetadata", iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl|DateTimeOriginal", iiurlwidth: "1280" };
 /** Osoba albo klub w Wikidata. */
-export async function findEntity(name: string, person: boolean, f: typeof fetch = fetch): Promise<Row | null> {
+export async function findEntity(name: string, person: boolean, f: typeof fetch = fetch, photo = true): Promise<Row | null> {
   const wd = WD, found = (await get(f, wd, { action: "wbsearchentities", search: name.slice(0, 80), language: "en", uselang: "en", type: "item", limit: "7" })).search ?? [];
   const ids = found.map((x: Row) => x.id).filter((x: string) => /^Q\d+$/.test(x)); if (!ids.length) return null;
   const all = (await get(f, wd, { action: "wbgetentities", ids: ids.join("|"), props: "claims|labels|descriptions", languages: "pl|en" })).entities ?? {};
   // Opis musi mówić o sporcie: chroni przed zdjęciem kogoś innego o tym samym nazwisku.
-  const e = ids.map((id: string) => all[id]).find((x: Row) => x && SPORT.test(x.descriptions?.en?.value ?? "") && claim(x, "P31").some((v: Row) => v.id === "Q5") === person && (claim(x, "P18").length || claim(x, "P373").length));
+  const e = ids.map((id: string) => all[id]).find((x: Row) => x && SPORT.test(x.descriptions?.en?.value ?? "") && claim(x, "P31").some((v: Row) => v.id === "Q5") === person && (!photo || claim(x, "P18").length || claim(x, "P373").length));
   return e ?? null;
 }
 export async function findPhotos(name: string, person: boolean, f: typeof fetch = fetch): Promise<Found | null> {

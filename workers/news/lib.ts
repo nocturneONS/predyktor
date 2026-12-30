@@ -41,7 +41,7 @@ export function parseFeed(xml: string): RssItem[] {
     const when = decode(tag(b, "pubDate") || tag(b, "published") || tag(b, "updated") || tag(b, "dc:date"));
     const t = Date.parse(when);
     if (!title || !/^https:\/\//i.test(link)) continue;
-    items.push({ title: title.slice(0, 300), link: link.slice(0, 600), published_at: Number.isFinite(t) ? new Date(t).toISOString() : null, description: decode(tag(b, "description") || tag(b, "summary")).slice(0, 400) });
+    items.push({ title: title.slice(0, 300), link: link.slice(0, 600), published_at: Number.isFinite(t) ? new Date(t).toISOString() : null, description: decode(tag(b, "description") || tag(b, "summary")).slice(0, 1500) });
   }
   return items;
 }

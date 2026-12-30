@@ -5,7 +5,7 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { cleanPost, checkPublishable, publishPlan, COVER_KEY, type PostInput, CATEGORIES, TOPICS, isTopic, topicOf, type Topic } from "./posts";
 import { FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType } from "./lib";
 import { SPORTS, type Sport } from "./feeds";
-import { afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
+import { fold, afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
 import { EDITOR, JUDGE_BATCH, MONTH_USD, ask, checkBody, isReason, judgeBody, parseChecked, parseVerdicts, type Decision, type Draft, type Item, type Usage, type Verdict } from "./editor";
 import { check as xCheck, dueGroups, isDone, keepPost, MONTH_CAP_USD, PEOPLE, postItem as xItem, read as xRead, roll, type XState } from "./x";
 import { newsFor, parseTips, tipBody, type NewsRow, type TipDecision, type TipIn, type TipNews, type TipVerdict } from "./tip-editor";
@@ -280,7 +280,17 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const list = (Array.isArray(ids) ? ids : []).filter((x) => /^[0-9a-f]{24}$/.test(String(x))).slice(0, 5);
     if (!list.length) return { ok: true, items: [] };
     const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE id IN (${list.map(() => "?").join(",")})`).bind(...list).all<Row>()).results ?? [];
-    return { ok: true, items: rows.map((r) => ({ id: r.id, sport: r.sport ?? "tennis", source: r.source_name, url: r.url, title: r.title, description: r.description, published_at: r.published_at, candidates: JSON.parse(r.candidates || "[]"), mentions: JSON.parse(r.mentions || "[]"), trust: r.mentions && r.mentions !== "[]" ? trust(JSON.parse(r.mentions)) : null })) };
+    // Opisy z pozostałych źródeł tej samej wiadomości: bez nich AI widziało tylko ich tytuły.
+    const more = [...new Set(rows.flatMap((r) => (JSON.parse(r.mentions || "[]") as Mention[]).map((m) => m.id)))].filter((x) => /^[0-9a-f]{24}$/.test(x) && !list.includes(x)).slice(0, 20);
+    const text = new Map(more.length ? ((await this.env.DB.prepare(`SELECT id, description FROM news_items WHERE id IN (${more.map(() => "?").join(",")})`).bind(...more).all<Row>()).results ?? []).map((r) => [r.id, r.description]) : []);
+    return { ok: true, items: rows.map((r) => ({ id: r.id, sport: r.sport ?? "tennis", source: r.source_name, url: r.url, title: r.title, description: r.description, published_at: r.published_at, candidates: JSON.parse(r.candidates || "[]"), mentions: (JSON.parse(r.mentions || "[]") as Mention[]).map((m) => ({ ...m, description: text.get(m.id) ?? null })), trust: r.mentions && r.mentions !== "[]" ? trust(JSON.parse(r.mentions)) : null })) };
+  }
+
+  /** Inne wpisy z kanałów o tej samej osobie z 3 dni, także odłożone. Samo nazwisko nie wystarcza: musi paść imię albo klub. */
+  async aboutPerson(person: string, club: string | null, sport: string, skip: string[]) {
+    const n = fold(String(person)).split(" ").filter(Boolean), last = n[n.length - 1] ?? "", team = fold(String(club ?? "")).split(" ").filter((w: string) => w.length > 3); if (n.length < 2 || last.length < 4) return { ok: true, items: [] };
+    const raw = String(person).trim().split(/\s+/).pop()!, rows = (await this.env.DB.prepare("SELECT id, source_name, url, title, description, published_at FROM news_items WHERE sport = ? AND fetched_at > ? AND source_id NOT LIKE 'x-%' AND (title LIKE ? OR title LIKE ?) ORDER BY fetched_at DESC LIMIT 30").bind(String(sport), Date.now() - 3 * 86400e3, "%" + raw + "%", "%" + last + "%").all<Row>()).results ?? [];
+    return { ok: true, items: rows.filter((r) => { const t = " " + fold(r.title + " " + (r.description ?? "")) + " "; return !skip.includes(r.id) && t.includes(" " + last + " ") && (t.includes(" " + n[0] + " ") || team.some((w: string) => t.includes(" " + w + " "))); }).slice(0, 4).map((r) => ({ id: r.id, source: r.source_name, url: r.url, title: r.title, description: r.description, published_at: r.published_at })) };
   }
 
   async listPosts(status = "all", limit = 50) {
@@ -430,7 +440,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = ? AND (? IS NULL OR sport = ?) ORDER BY chosen DESC, score DESC, COALESCE(published_at, '') DESC, fetched_at DESC LIMIT ?`).bind(st, only, only, Math.min(200, Math.max(1, limit))).all<Row>()).results ?? [], now = Date.now();
     if (st === "pending") { const place = (r: Row) => aged(Number(r.score), Date.parse(r.published_at ?? "") || Number(r.fetched_at), now); rows.sort((a, b) => Number(b.chosen ?? 0) - Number(a.chosen ?? 0) || place(b) - place(a)); }
     const counts = Object.fromEntries(((await this.env.DB.prepare("SELECT sport, COUNT(*) AS n FROM news_items WHERE status = ? GROUP BY sport").bind(st).all<Row>()).results ?? []).map((r) => [r.sport, r.n]));
-    return { ok: true, counts, editor: await this.editorStats(), x: await Promise.resolve(this.clock()?.xStatus()).catch(() => null), items: rows.map((r) => ({ ...publicView(r), chosen: Number(r.chosen ?? 0) === 1, sport: r.sport ?? "tennis", status: r.status, description: r.description, suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]"), ...queueView(r) })) };
+    return { ok: true, counts, editor: await this.editorStats(), x: await Promise.resolve(this.clock()?.xStatus()).catch(() => null), items: rows.map((r) => ({ ...publicView(r), chosen: Number(r.chosen ?? 0) === 1, sport: r.sport ?? "tennis", status: r.status, description: r.description && String(r.description).slice(0, 400), suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]"), ...queueView(r) })) };
   }
 
   /** Ile decyzji już mamy, jak często GPT zdecydowałby tak samo i ile kosztował w tym miesiącu. */

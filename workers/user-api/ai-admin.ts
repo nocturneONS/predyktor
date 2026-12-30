@@ -13,7 +13,8 @@ import { safeTipStats, statLines } from "./tip-stats";
 import { tipPrompt, checkDraft, newsPrompt, parseNewsDraft, nameCandidates, type TipContext } from "../shared/ai-facts";
 import { withTipStatistics } from "../shared/tip-odds";
 import { EDIT_ACTIONS, FIELDS_SYSTEM, MAX_SELECTION, cleanEdit, editPrompt, parseFields } from "../shared/ai-edit";
-import { SPORT_SYSTEM_PROMPT, sportFacts, tableId } from "../shared/sport-facts";
+import { SPORT_SYSTEM_PROMPT, TABLE_OF, sportFacts, tableId, teamFacts } from "../shared/sport-facts";
+import { NAMES_SYSTEM, clubRow, lengthFor, matchFact, personFacts } from "../shared/news-facts";
 import { SPORT_CATEGORY } from "../news/posts";
 import { SPORTS, loadOffers, type Sport } from "./sport-tips";
 import { findEntity, findPhotos } from "../shared/commons";
@@ -34,7 +35,7 @@ export interface AiAdminDeps {
   readJson: () => Promise<Record<string, unknown> | null>;
   bucket: any;
   ai: AiBinding | undefined;
-  news?: { published(limit: number, eventId: string | null): Promise<Record<string, unknown>>; itemsByIds?(ids: string[]): Promise<{ ok: boolean; items: any[] }>; checkText?(draft: { title: string; lead: string; body_md: string }, sources: unknown[]): Promise<{ ok: boolean; error?: string; title?: string; lead?: string; body_md?: string; problems?: string[] }> };
+  news?: { published(limit: number, eventId: string | null): Promise<Record<string, unknown>>; itemsByIds?(ids: string[]): Promise<{ ok: boolean; items: any[] }>; aboutPerson?(person: string, club: string | null, sport: string, skip: string[]): Promise<{ ok: boolean; items: any[] }>; checkText?(draft: { title: string; lead: string; body_md: string }, sources: unknown[]): Promise<{ ok: boolean; error?: string; title?: string; lead?: string; body_md?: string; problems?: string[] }> };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -183,6 +184,24 @@ export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiA
   return d.json({ text, warnings: checkDraft(text, prompt.source, { minWords: 50, maxWords: 180 }), used: [...(ctx.statistics ? ["H2H, forma i gemy"] : []), ...(ctx.model ? ["prognoza modelu"] : []), ...(ctx.news?.length ? ["newsy"] : [])], facts: prompt.user, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
 }
 
+/** Fakty i źródła, których nie ma w samej propozycji. Każda część osobno: awaria jednej nie zabiera reszty. */
+async function background(sql: Sql, d: AiAdminDeps, items: any[], sources: { title: string; description: string }[]): Promise<{ facts: string[]; sources: any[] }> {
+  const kinds = [...new Set(items.map((i: any) => String(i.sport ?? "tennis")))]; if (kinds.length !== 1) return { facts: [], sources: [] };
+  const sport = kinds[0]!, text = sources.map((x) => x.title + "\n" + x.description).join("\n"), res = await d.ai!.generate({ task: "news_names", system: NAMES_SYSTEM, user: text.slice(0, 3000), max_tokens: 120, temperature: 0 });
+  const who = res.ok ? parseCard(res.text ?? "", text) : null; if (!who || (!who.person && !who.club)) return { facts: [], sources: [] };
+  const log = (part: string) => (e: unknown) => { console.error("news_background_" + part, String(e)); return null; }, skip = items.flatMap((i: any) => [i.id, ...(i.mentions ?? []).map((m: any) => m.id)]);
+  const about = async () => { if (!who.person) return []; const e = await findEntity(who.person, true, fetch, false); return e ? personFacts(e, who.person, sport, Date.now()) : []; };
+  const table = async () => {
+    if (!who.club || !d.bucket || !["football", "nba", "euroleague", "nhl", "nfl"].includes(sport)) return [];
+    const ids = sport === "football" ? [...new Set(Object.values(TABLE_OF))] : [sport], files = (await Promise.all(ids.map(async (id) => { const f = await d.bucket.get("standings/" + id + ".json"); return f ? { id, data: await f.json() } : null; }))).filter(Boolean) as { id: string; data: any }[];
+    const hit = clubRow(files, who.club); if (!hit) return []; const league = Object.entries(TABLE_OF).find(([, v]) => v === hit.id)?.[0] ?? sport.toUpperCase();
+    return [...teamFacts(sport, who.club, hit.row, hit.table ?? league), `Tabela: ${league}${hit.as_of ? ", stan na " + String(hit.as_of).slice(0, 10).split("-").reverse().join(".") : ""}.`];
+  };
+  const match = async () => { if (!who.club || !(SPORTS as readonly string[]).includes(sport)) return []; const list = await loadOffers(sql, sport as Sport), foot = sport === "football", m = nextMatch(list.map((o) => ({ home: foot ? englishTeam(o.home_key) : o.home, away: foot ? englishTeam(o.away_key) : o.away, start_at: o.start_at, league: o.league })), who.club, null), t = matchFact(m, !foot); return t ? [t] : []; };
+  const [a, b, c, x] = await Promise.all([about().catch(log("person")), table().catch(log("table")), match().catch(log("match")), who.person ? d.news?.aboutPerson?.(who.person, who.club, sport, skip).catch(log("related")) : null]);
+  return { facts: [...(a ?? []), ...(b ?? []), ...(c ?? [])], sources: x?.items ?? [] };
+}
+
 /** Szkic wpisu z 1–5 newsów z kolejki. Imiona i nazwiska podpowiadamy z bazy zawodników (Gemma potrafi dopisać złe imię). */
 async function newsDraft(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>): Promise<Response> {
   const ids = Array.isArray(body.item_ids) ? body.item_ids.map(String).filter((x) => /^[0-9a-f]{24}$/.test(x)).slice(0, 5) : [];
@@ -191,7 +210,7 @@ async function newsDraft(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>
   const items = r?.items ?? [];
   if (!items.length) return d.error(404, "news_not_found", "News items not found");
   // Ta sama wiadomość w kilku źródłach: pozostałe tytuły też są danymi dla AI.
-  const sources = items.flatMap((i: any) => [{ source: String(i.source), title: String(i.title), description: i.description ?? "", unconfirmed: i.trust === "unconfirmed" }, ...(i.mentions ?? []).filter((m: any) => m.id !== i.id).map((m: any) => ({ source: String(m.source), title: String(m.title), description: "", unconfirmed: m.c === "rumour" }))]);
+  const sources = items.flatMap((i: any) => [{ source: String(i.source), title: String(i.title), description: i.description ?? "", published_at: i.published_at ?? null, unconfirmed: i.trust === "unconfirmed" }, ...(i.mentions ?? []).filter((m: any) => m.id !== i.id).map((m: any) => ({ source: String(m.source), title: String(m.title), description: m.description ?? "", published_at: m.at ?? null, unconfirmed: m.c === "rumour" }))]);
   const players: string[] = [];
   // Baza ma tylko tenisistów: przy innych dyscyplinach podpowiadałaby obce nazwiska.
   for (const w of items.every((i: any) => (i.sport ?? "tennis") === "tennis") ? nameCandidates(sources) : []) {
@@ -199,19 +218,22 @@ async function newsDraft(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>
     if (rows.length === 1 && !players.includes(String(rows[0].display_name))) players.push(String(rows[0].display_name));
     if (players.length >= 6) break;
   }
-  const prompt = newsPrompt(sources, players);
-  const res = await d.ai!.generate({ task: "news_article", system: prompt.system, user: prompt.user, max_tokens: 1500, temperature: 0.3 });
+  const more = await background(sql, d, items, sources).catch((e) => { console.error("news_background", String(e)); return { facts: [] as string[], sources: [] as any[] }; });
+  sources.push(...more.sources.map((x: any) => ({ source: String(x.source), title: String(x.title), description: x.description ?? "", published_at: x.published_at ?? null, unconfirmed: false })));
+  const size = new Set(sources.map((x) => (x.title + " " + x.description).trim())), aim = lengthFor([...size].reduce((n, x) => n + x.length, 0) + more.facts.join(" ").length);
+  const prompt = newsPrompt(sources, players, { facts: more.facts, now: Date.now(), ...aim });
+  const res = await d.ai!.generate({ task: "news_article", system: prompt.system, user: prompt.user, max_tokens: 2500, temperature: 0.3 });
   if (!res.ok || !res.text) return d.error(res.error === "daily_limit" ? 429 : 502, res.error ?? "ai_failed", res.error === "daily_limit" ? "Daily AI limit reached" : "AI generation failed");
   const draft = parseNewsDraft(res.text);
   if (!draft) return d.error(502, "ai_bad_format", "AI returned an unreadable draft");
   // Drugie AI (GPT) sprawdza fakty i polszczyznę. Bez klucza albo po błędzie zostaje szkic z Cloudflare.
-  const checked = await d.news.checkText?.({ title: draft.title, lead: draft.lead, body_md: draft.body_md }, sources).catch(() => null), ok = checked?.ok && checked.title && checked.body_md ? checked : null;
+  const checked = await d.news.checkText?.({ title: draft.title, lead: draft.lead, body_md: draft.body_md }, more.facts.length ? [...sources.slice(0, 10), { source: "Wikidata i baza Owltips", title: "Fakty dodatkowe, sprawdzone", description: more.facts.join(" ") }] : sources).catch(() => null), ok = checked?.ok && checked.title && checked.body_md ? checked : null;
   if (ok) Object.assign(draft, { title: ok.title, lead: ok.lead ?? draft.lead, body_md: ok.body_md });
   const text = [draft.title, draft.lead, draft.body_md, draft.meta_description].join("\n");
-  const sourceItems = items.map((i: any) => ({ id: i.id, source: i.source, url: i.url, title: String(i.url).startsWith("https://x.com/") ? i.title_pl ?? i.source : i.title })); // treść posta z X nie zostaje przy newsie na stałe
+  const sourceItems = [...items, ...more.sources].map((i: any) => ({ id: i.id, source: i.source, url: i.url, title: String(i.url).startsWith("https://x.com/") ? i.title_pl ?? i.source : i.title })); // treść posta z X nie zostaje przy newsie na stałe
   const candidates = items.flatMap((i: any) => Array.isArray(i.candidates) ? i.candidates : []);
   const sports = new Set(items.map((i: any) => String(i.sport ?? "tennis")));
-  return d.json({ draft: { ...draft, category: sports.size === 1 ? SPORT_CATEGORY[[...sports][0]!] ?? null : null }, warnings: checkDraft(text, prompt.source + "\n" + "Owltips News Polska", { minWords: 60, maxWords: 400 }), checked: ok ? { problems: ok.problems ?? [] } : null, players, source_items: sourceItems, candidates, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
+  return d.json({ draft: { ...draft, category: sports.size === 1 ? SPORT_CATEGORY[[...sports][0]!] ?? null : null }, warnings: checkDraft(text, prompt.source + "\n" + "Owltips News Polska", { minWords: 40, maxWords: 500 }), material: { sources: new Set(sources.map((x) => x.source)).size, facts: more.facts, chars: (draft.lead + "\n" + draft.body_md).length, thin: aim.to <= 80 }, checked: ok ? { problems: ok.problems ?? [] } : null, players, source_items: sourceItems, candidates, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
 }
 
 const failed = (d: AiAdminDeps, res: { error?: string }) => d.error(res.error === "daily_limit" ? 429 : 502, res.error ?? "ai_failed", res.error === "daily_limit" ? "Daily AI limit reached" : "AI generation failed");

@@ -182,23 +182,28 @@ export function checkDraft(text: string, source: string, opts: { minWords?: numb
 
 // ---------------- Wpisy z newsów (22.12.2026) ----------------
 export interface NewsSource { source: string; title: string; description?: string | null; published_at?: string | null; /** Sama plotka: tekst musi to mówić. */ unconfirmed?: boolean }
+export interface NewsExtra { facts: string[]; from: number; to: number; now: number }
 export const NEWS_SYSTEM_PROMPT = [
   "Jesteś redaktorem serwisu sportowego Owltips (piłka nożna, tenis, koszykówka, hokej, Formuła 1, NFL, Counter-Strike). Na podstawie krótkich informacji z mediów piszesz WŁASNY, oryginalny artykuł po polsku.",
   "Zasady bezwzględne:",
   "- Tylko fakty z danych. Nie dodawaj dat, wyników, nazwisk, cytatów ani okoliczności, których nie ma w danych.",
   "- Imiona i nazwiska zawodników pisz DOKŁADNIE tak, jak na liście ZAWODNICY (jeśli jest). Nie dopisuj imion, których nie znasz.",
+  "- FAKTY DODATKOWE (jeśli są) to sprawdzone dane: wiek, kariera, tabela, wyniki, najbliższy mecz. Użyj tylko tych, które pomagają zrozumieć wiadomość, w osobnym akapicie po niej. O klubie podaj najwyżej miejsce, punkty i 1–2 ostatnie wyniki pełnym zdaniem, nie przepisuj listy liczb. Nie łącz ich z wiadomością związkiem, którego nie ma w danych (np. nie pisz, że transfer ma poprawić miejsce w tabeli).",
+  "- Sprawdź daty: jeśli mecz lub termin z wiadomości według pola DZIŚ już minął, nie pisz o nim jak o przyszłym.",
+  "- Nie powtarzaj tej samej informacji innymi słowami i nie wyjaśniaj rzeczy oczywistych (np. co robi pomocnik).",
   "- Nie dopisuj celów, ocen, opinii ani zapowiedzi, których nie ma w danych. Gdy fakty się kończą — zakończ tekst.",
   "- Nie tłumacz zdań źródła jeden do jednego — napisz tekst własnymi słowami. Najwyżej jeden krótki cytat, przetłumaczony na polski, w cudzysłowie „…”.",
   "- Pole pewnosc = \"niepotwierdzone\": to doniesienia, nie fakt. Napisz to w tytule i we wstępie („według…”, „media:”) i podaj, kto o tym pisze. Nie pisz, że coś się stało.",
-  "- Długość dopasuj do ilości faktów: 120–250 słów. Lepiej krótko niż z wypełniaczem. Liczby zapisuj cyframi.",
+  "- Długość wynika z faktów. Pole DŁUGOŚĆ to orientacja: wykorzystaj wszystkie istotne fakty ze wszystkich źródeł, a gdy się skończą, zakończ, nawet poniżej tej liczby. Liczby zapisuj cyframi.",
   "- Ton rzeczowy, bez clickbaitu i bez zachęt do gry.",
   "Zwróć WYŁĄCZNIE poprawny JSON (bez ```), z polami:",
-  '{"title": "tytuł do 70 znaków", "alt_titles": ["3 inne tytuły"], "lead": "1–2 zdania", "body_markdown": "2–4 akapity, opcjonalnie jeden nagłówek ##", "seo_title": "do 60 znaków", "meta_description": "do 155 znaków", "slug": "male-litery-bez-polskich-znakow", "tags": ["3–6 tagów"]}',
+  '{"title": "tytuł do 70 znaków", "alt_titles": ["3 inne tytuły"], "lead": "1–2 zdania", "body_markdown": "akapity po 2–4 zdania; do 150 słów bez nagłówków, powyżej 1–3 konkretne nagłówki ##; najważniejsze w pierwszym akapicie", "seo_title": "do 60 znaków", "meta_description": "do 155 znaków", "slug": "male-litery-bez-polskich-znakow", "tags": ["3–6 tagów"]}',
 ].join("\n");
 
-export function newsPrompt(sources: NewsSource[], players: string[]): { system: string; user: string; source: string } {
-  const data = { zrodla: sources.slice(0, 5).map((s) => ({ zrodlo: s.source, tytul: s.title, opis: s.description ?? "", ...(s.unconfirmed ? { pewnosc: "niepotwierdzone" } : {}) })) };
-  const user = (players.length ? "ZAWODNICY (pisownia z bazy Owltips): " + players.join(", ") + "\n" : "") + "Informacje (JSON):\n" + JSON.stringify(data);
+const warsaw = (t: number) => (Number.isFinite(t) ? new Date(t).toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+export function newsPrompt(sources: NewsSource[], players: string[], extra?: NewsExtra): { system: string; user: string; source: string } {
+  const data = { zrodla: sources.slice(0, 10).map((s) => ({ zrodlo: s.source, tytul: s.title, opis: s.description ?? "", ...(s.published_at ? { opublikowano: warsaw(Date.parse(s.published_at)) } : {}), ...(s.unconfirmed ? { pewnosc: "niepotwierdzone" } : {}) })) };
+  const user = (extra ? "DZIŚ: " + warsaw(extra.now) + "\nDŁUGOŚĆ: ok. " + extra.from + "–" + extra.to + " słów\n" : "") + (players.length ? "ZAWODNICY (pisownia z bazy Owltips): " + players.join(", ") + "\n" : "") + "Informacje (JSON):\n" + JSON.stringify(data) + (extra?.facts.length ? "\nFAKTY DODATKOWE:\n" + extra.facts.map((x) => "- " + x).join("\n") : "");
   return { system: NEWS_SYSTEM_PROMPT, user, source: user };
 }
 
