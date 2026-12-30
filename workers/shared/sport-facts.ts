@@ -23,7 +23,7 @@ const games = (r: any) => (Array.isArray(r.m) && r.m.length ? `wyniki od najstar
 const avg = (sum: unknown, n: unknown) => (Number(n) > 0 && Number.isFinite(Number(sum)) ? num(Number(sum) / Number(n), 2) : null);
 const streak = (s: unknown) => { const m = /^([wl])(\d+)$/.exec(String(s ?? "")); return m && Number(m[2]) > 1 ? `seria ${m[2]} ${m[1] === "w" ? plural(Number(m[2]), "wygranej", "wygranych", "wygranych") : "porażek"}` : null; };
 
-function teamFacts(sport: string, name: string, r: any, table: string | null): string[] {
+export function teamFacts(sport: string, name: string, r: any, table: string | null): string[] {
   const join = (...x: (string | null | undefined | false)[]) => `${name}: ${x.filter(Boolean).join(", ")}.`, out: string[] = [];
   if (sport === "football") out.push(join(`${r.pos}. miejsce w tabeli`, `${r.pts} pkt w ${r.p} ${plural(r.p, "meczu", "meczach", "meczach")}`, `bilans ${r.w}-${r.d}-${r.l} (wygrane-remisy-porażki)`), join(`średnio ${avg(r.gf, r.p)} gola strzelonego i ${avg(r.ga, r.p)} straconego na mecz`));
   else if (sport === "nba" || sport === "euroleague" || sport === "nfl") out.push(join(`${r.pos}. miejsce${table ? " (" + table + ")" : ""}`, `bilans ${r.w}-${r.l}${r.d ? "-" + r.d : ""}`, r.home && `u siebie ${r.home}`, r.away && `na wyjeździe ${r.away}`), join(r.diff != null && `średnia różnica punktów ${Number(r.diff) > 0 ? "+" : ""}${num(r.diff)}`, r.l10 && `ostatnie 10 meczów ${r.l10}`, streak(r.streak)));

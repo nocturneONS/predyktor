@@ -58,7 +58,7 @@ const CHECK = [
 ].join("\n");
 export function checkBody(d: Draft, sources: { source: string; title: string; description?: string; unconfirmed?: boolean }[]) {
   return { model: EDITOR.model, store: false, reasoning: { effort: "medium" }, max_output_tokens: 8000, instructions: CHECK,
-    input: JSON.stringify({ sources: sources.slice(0, 12).map((s) => ({ source: cut(s.source, 60), title: cut(s.title, 200), text: cut(s.description, 1200), ...(s.unconfirmed ? { unconfirmed: true } : {}) })), text: { title: d.title, lead: d.lead, body_md: d.body_md } }),
+    input: JSON.stringify({ sources: sources.slice(0, 12).map((s) => ({ source: cut(s.source, 60), title: cut(s.title, 200), text: cut(s.description, 3000), ...(s.unconfirmed ? { unconfirmed: true } : {}) })), text: { title: d.title, lead: d.lead, body_md: d.body_md } }),
     text: schema("checked", { title: { type: "string" }, lead: { type: "string" }, body_md: { type: "string" }, problems: { type: "array", items: { type: "string" } } }) };
 }
 const digits = (v: string) => v.match(/\d+/g) ?? [];

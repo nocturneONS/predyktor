@@ -76,6 +76,19 @@ describe("asystent redaktora (25.12.2026)", () => {
     expect((await post("/admin/ai/cover-card", ai, { title: "" }))!.status).toBe(422);
     const say = { generate: vi.fn(async (_: any) => ({ ok: true, text: '{"show_photo":false}' })) }; expect(await (await post("/admin/ai/cover-card", say, { command: "usuń zdjęcie zawodnika", state: { big: "Injured" } }))!.json()).toEqual({ patch: { show_photo: false } }); expect((await post("/admin/ai/cover-card", say, { command: " " }))!.status).toBe(422);
   });
+  it("szkic newsa: opisy z wszystkich źródeł, tabela i wpisy o tej samej osobie; długość z ilości faktów", async () => {
+    const id = "a".repeat(24), long = "Reprezentant kraju podpisał umowę do 2029 roku i od poniedziałku trenuje z zespołem. ".repeat(4), draft = { title: "Doumbia w Marítimo", lead: "Klub potwierdził transfer.", body_markdown: "Doumbia podpisał umowę do 2029 roku.", tags: ["Marítimo"] };
+    const ai = { generate: vi.fn(async (x: any) => ({ ok: true, text: x.task === "news_names" ? '{"person":"Idrissa Doumbia","club":"Marítimo","other":null}' : JSON.stringify(draft) })) };
+    const news = { itemsByIds: async () => ({ ok: true, items: [{ id, sport: "football", source: "Maisfutebol", url: "https://a.pt/1", title: "Marítimo contrata Idrissa Doumbia", description: "Ex-Sporting", published_at: "2026-12-30T15:48:00Z", candidates: [], mentions: [{ id: "b".repeat(24), source: "Record", title: "Doumbia assina", description: long, at: "2026-12-30T16:00:00Z", c: "official" }], trust: "official" }] }),
+      aboutPerson: vi.fn(async () => ({ ok: true, items: [{ id: "c".repeat(24), source: "Bola na Rede", url: "https://b.pt/2", title: "Idrissa Doumbia volta", description: "Médio volta a Portugal" }] })), checkText: vi.fn(async () => ({ ok: false })) };
+    const bucket = { get: async (k: string) => (k === "standings/liga-portugal.json" ? { json: async () => ({ as_of: "2026-12-29", tables: [{ title: null, rows: [{ id: "Maritimo", team: "Marítimo", pos: 14, pts: 15, p: 16, w: 4, d: 3, l: 9, gf: 14, ga: 25 }] }] }) } : null) };
+    vi.stubGlobal("fetch", async (u: string) => Response.json(u.includes("wbsearch") ? { search: [{ id: "Q1" }] } : u.includes("claims") ? { entities: { Q1: { descriptions: { en: { value: "Ivorian association football player" } }, claims: { P31: [{ mainsnak: { datavalue: { value: { id: "Q5" } } } }], P569: [{ mainsnak: { datavalue: { value: { time: "+1998-04-14T00:00:00Z", precision: 11 } } } }] } } } } : { entities: {} }));
+    try {
+      const r = (await handleAiAdmin(new Request("https://x/admin/ai/news-draft", { method: "POST" }), new URL("https://x/admin/ai/news-draft"), (async () => []) as any, { ...deps(ai, { item_ids: [id] }), news, bucket } as any))!, b = await r.json() as any, user = ai.generate.mock.calls.map((c) => c[0]).find((x: any) => x.task === "news_article").user;
+      expect(user).toContain("Reprezentant kraju"); expect(user).toContain("Médio volta a Portugal"); expect(user).toContain("Marítimo: 14. miejsce w tabeli, 15 pkt w 16 meczach"); expect(user).toContain("data urodzenia 14.04.1998"); expect(user).toContain("DZIŚ: "); expect(user).toMatch(/DŁUGOŚĆ: ok\. 80–140 słów/);
+      expect(b.source_items.map((x: any) => x.source)).toEqual(["Maisfutebol", "Bola na Rede"]); expect(b.material).toMatchObject({ sources: 3, thin: false }); expect(b.material.facts.length).toBeGreaterThan(2); expect((news.checkText.mock.calls[0] as any)[1].at(-1).title).toContain("Fakty dodatkowe");
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("poprawia zaznaczenie i ostrzega o liczbach spoza tekstu", async () => {
     const ai = { generate: vi.fn(async () => ({ ok: true, text: "„Bramkarz zagra w 3 meczu.”", model: "m" })) };
     const d: any = await (await post("/admin/ai/edit", ai, { action: "shorten", text: "Bramkarz zagra w najbliższym meczu.", title: "Powrót", body: "Bramkarz wraca." }))!.json();
