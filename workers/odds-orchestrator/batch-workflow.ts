@@ -8,6 +8,8 @@ import { archiveKey, archiveOddsHistoryDay, isArchiveDay, previousUtcDay, pruneA
 import { moveDay, pruneLogs, retentionDays, type Dataset, type RetentionResult } from "./retention";
 import { runObservabilityProbes, probeGauges, type ProbeResult } from "./observability-probes";
 import { appendJournal, newsPart, picksPart, providerPart, telegramPart, type BatchEntry, type ProviderPart } from "../shared/batch-journal";
+import { collectGermany, germanBooks } from "./germany";
+import { readJson, writeJson } from "./workflow";
 import { exportGauges, jobGauges, type JobReport, type TelemetryEnv } from "../shared/telemetry";
 
 type ProviderName = "betfan" | "efortuna" | "lvbet" | "superbet" | "sts" | "betclic";
@@ -29,6 +31,8 @@ interface Env extends TelemetryEnv {
   SUPERBET_WORKFLOW: ProviderWorkflowBinding;
   STS_WORKFLOW: ProviderWorkflowBinding;
   BETCLIC_WORKFLOW: ProviderWorkflowBinding;
+  // Niemcy (30.12.2026): adresy firm; puste = wyłączone. Tokeny w sekretach <FIRMA>_DE_SYNC_TOKEN.
+  GERMANY_WORKERS?: string;
   NEON_DATABASE_URL?: string;
   MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_SNAPSHOTS: R2Bucket;
@@ -361,6 +365,14 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       database: { ok: probes.neonOk, ms: probes.neonLatencyMs ?? null }, pipeline_at: pipelineMs ? new Date(pipelineMs).toISOString() : null,
       archive_ok: archiveResults.length ? archiveResults.every((r) => r.ok) : null, retention_ok: pruneResults.length || retention.length ? [...pruneResults, ...retention].every((r) => r.ok) : null,
       telegram: telegramPart(telegram), news: newsPart((telegram as { news?: unknown } | null)?.news), ...picksPart(picksResult) });
+    // Niemcy po zakończonej i zapisanej polskiej części. Błąd nie zmienia wyniku partii.
+    const german = germanBooks(this.env.GERMANY_WORKERS, this.env as unknown as Record<string, unknown>);
+    if (german.length) try {
+      const began = Date.now(), books = await collectGermany(step, german, (token) => ({ read: (url) => readJson(url, 120_000, token), write: writeJson }));
+      await step.do("journal-germany", { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () => {
+        try { await this.env.PUBLIC_SNAPSHOTS.put("system/germany-batch.json", JSON.stringify({ run_key: runKey, finished_at: new Date().toISOString(), seconds: Math.round((Date.now() - began) / 1000), books })); } catch (e) { console.error(JSON.stringify({ event: "germany_journal_failed", message: String(e).slice(0, 200) })); }
+      });
+    } catch (e) { console.error(JSON.stringify({ event: "germany_batch_failed", message: String(e).slice(0, 200) })); }
     return completedSummary;
   }
 }

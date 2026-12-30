@@ -96,6 +96,8 @@ CS2_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
 NFL_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
 EUROLEAGUE_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
 F1_PROVIDERS = "sts,efortuna,lvbet,superbet,betfan,betclic"
+# Niemcy, po polskiej części. Puste = wyłączone. Włączenie: "winamax=https://…,betano=https://…,betway=https://…" i sekrety <FIRMA>_DE_SYNC_TOKEN.
+GERMANY_WORKERS = ""
 STS_WORKER_URL = "https://predyktor-sts-ingest-prod.psz3ola4.workers.dev"
 BETCLIC_WORKER_URL = "https://predyktor-betclic-ingest-prod.psz3ola4.workers.dev"
 PUBLIC_API_URL = "https://predyktor-public-api.psz3ola4.workers.dev"

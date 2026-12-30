@@ -1,0 +1,58 @@
+name: Deploy German bookmakers (read-only)
+
+# Winamax, Betano i Betway w Niemczech: Workery bez zapisu i bez bazy, potem podgląd oferty do prywatnego R2.
+# Token jest losowany w każdym przebiegu i nigdzie nie jest zapisywany poza Workerem.
+on:
+  push:
+    branches: [kursy-niemcy]
+    paths: ["workers/germany/**", "wrangler.*-de.production.toml", ".github/workflows/deploy-germany-preview.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: germany-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Typecheck and test
+        run: |
+          npx tsc --noEmit
+          npx vitest run
+      - name: Refuse to deploy with writes on
+        run: |
+          for b in winamax betano betway; do
+            grep -q '^WRITE_ENABLED = "false"' wrangler.$b-de.production.toml
+            ! grep -q hyperdrive wrangler.$b-de.production.toml
+          done
+      - name: Deploy and preview
+        run: |
+          set -uo pipefail
+          TOKEN="$(openssl rand -hex 32)"; echo "::add-mask::$TOKEN"; mkdir -p out
+          for b in winamax betano betway; do
+            npx wrangler deploy --config wrangler.$b-de.production.toml || exit 1
+            printf '%s' "$TOKEN" | npx wrangler secret put SYNC_TOKEN --config wrangler.$b-de.production.toml || exit 1
+          done
+          sleep 20
+          one() {
+            local b="$1" s a
+            for s in football nba nhl nfl euroleague tennis; do for a in discover preview raw; do
+              curl -sS -m 280 -H "Authorization: Bearer $TOKEN" "https://predyktor-$b-de-ingest-prod.psz3ola4.workers.dev/$s/$a" -o "out/$b-$s-$a.json" || echo '{"error":"curl"}' > "out/$b-$s-$a.json"
+              if grep -qE 'HTTP (403|429)' "out/$b-$s-$a.json"; then echo "$b: odmowa przy $s/$a"; return; fi
+            done; done
+          }
+          for b in winamax betano betway; do one "$b" & done; wait
+          node -e 'const fs=require("fs"),o={sha:process.env.GITHUB_SHA,at:new Date().toISOString()};for(const f of fs.readdirSync("out")){const t=fs.readFileSync("out/"+f,"utf8");try{o[f.replace(".json","")]=JSON.parse(t)}catch{o[f.replace(".json","")]={error:t.slice(0,300)}}}fs.writeFileSync("all.json",JSON.stringify(o))'
+          npx wrangler r2 object put predyktor-public-snapshots/system/preview/germany.json --file all.json --content-type application/json --remote

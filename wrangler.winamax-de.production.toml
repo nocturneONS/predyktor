@@ -1,0 +1,24 @@
+# Winamax Niemcy: na razie sam odczyt. Zapis wymaga migracji 20261231_germany.sql, własnego Hyperdrive, PROVIDER_MODE = "write" i WRITE_ENABLED = "true".
+name = "predyktor-winamax-de-ingest-prod"
+main = "workers/germany/index.ts"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
+
+[vars]
+DEPLOYMENT_ENV = "production"
+BOOK = "winamax"
+PROVIDER_DB_ROLE = "predyktor_winamax_de_ingest"
+PROVIDER_MODE = "preview"
+WRITE_ENABLED = "false"
+
+[observability]
+enabled = true
