@@ -14,7 +14,7 @@ ALIASES = {
            "Hamburg": "hamburger sv|hsv", "Hoffenheim": "tsg hoffenheim|1899 hoffenheim|tsg 1899 hoffenheim", "Leverkusen": "bayer leverkusen|bayer 04 leverkusen", "M'gladbach": "borussia monchengladbach|monchengladbach|borussia m gladbach|b monchengladbach",
            "Mainz": "mainz 05|1 fsv mainz 05|fsv mainz 05", "Schalke 04": "schalke", "Stuttgart": "vfb stuttgart", "Union Berlin": "1 fc union berlin", "Werder Bremen": "werder|sv werder bremen", "RB Leipzig": "rasenballsport leipzig|lipsk",
            "Augsburg": "fc augsburg", "Freiburg": "sc freiburg", "Elversberg": "sv elversberg|sv 07 elversberg", "Paderborn": "sc paderborn|sc paderborn 07|paderborn 07"},
-    "E0": {"Bournemouth": "afc bournemouth", "Brighton": "brighton hove albion|brighton hove", "Coventry": "coventry city", "Hull": "hull city", "Ipswich": "ipswich town", "Leeds": "leeds united|leeds utd",
+    "E0": {"Bournemouth": "afc bournemouth", "Brighton": "brighton hove albion|brighton hove|brighton and hove albion", "Coventry": "coventry city", "Hull": "hull city", "Ipswich": "ipswich town", "Leeds": "leeds united|leeds utd",
            "Man City": "manchester city", "Man United": "manchester united|manchester utd|man utd", "Newcastle": "newcastle united|newcastle utd", "Nott'm Forest": "nottingham f|nottingham forest|nottingham|nottm forest",
            "Tottenham": "tottenham hotspur|spurs"},
     "E1": {"Birmingham": "birmingham city", "Blackburn": "blackburn rovers", "Bolton": "bolton wanderers", "Cardiff": "cardiff city", "Charlton": "charlton athletic", "Derby": "derby county", "Lincoln": "lincoln city",
