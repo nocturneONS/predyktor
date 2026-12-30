@@ -174,7 +174,7 @@ async function newsDraft(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>
   const checked = await d.news.checkText?.({ title: draft.title, lead: draft.lead, body_md: draft.body_md }, sources).catch(() => null), ok = checked?.ok && checked.title && checked.body_md ? checked : null;
   if (ok) Object.assign(draft, { title: ok.title, lead: ok.lead ?? draft.lead, body_md: ok.body_md });
   const text = [draft.title, draft.lead, draft.body_md, draft.meta_description].join("\n");
-  const sourceItems = items.map((i: any) => ({ id: i.id, source: i.source, url: i.url, title: i.title }));
+  const sourceItems = items.map((i: any) => ({ id: i.id, source: i.source, url: i.url, title: String(i.url).startsWith("https://x.com/") ? i.title_pl ?? i.source : i.title })); // treść posta z X nie zostaje przy newsie na stałe
   const candidates = items.flatMap((i: any) => Array.isArray(i.candidates) ? i.candidates : []);
   const sports = new Set(items.map((i: any) => String(i.sport ?? "tennis")));
   return d.json({ draft: { ...draft, category: sports.size === 1 ? SPORT_CATEGORY[[...sports][0]!] ?? null : null }, warnings: checkDraft(text, prompt.source + "\n" + "Owltips News Polska", { minWords: 60, maxWords: 400 }), checked: ok ? { problems: ok.problems ?? [] } : null, players, source_items: sourceItems, candidates, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
