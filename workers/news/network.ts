@@ -79,7 +79,7 @@ export function parseSort(answer: string, rows: Raw[]): { keep: Sorted[]; drop: 
   return { keep, drop };
 }
 /** Gdy AI nie odpowiada: dawne reguły na angielskie nagłówki. Inne języki czekają. */
-const ENGLISH = new Set(FEEDS.filter((f) => !["footmercato", "rmc", "lequipe", "as", "kicker", "weszlo", "maisfutebol", "bolanarede", "voetbalkrant", "walfoot", "tmw", "sosfanta", "vi", "sabah", "gazzetta-gr", "dust2br"].includes(f.id)).map((f) => f.id));
+const ENGLISH = new Set(FEEDS.filter((f) => !["footmercato", "rmc", "lequipe", "as", "kicker", "maisfutebol", "bolanarede", "voetbalkrant", "walfoot", "tmw", "sosfanta", "vi", "sabah", "gazzetta-gr", "dust2br"].includes(f.id)).map((f) => f.id));
 export function byRules(r: Raw & { source_id: string }): Sorted | null {
   if (!ENGLISH.has(r.source_id) && !r.source_id.startsWith("x-")) return null; const type = classify(r.title, r.description ?? "", r.sport);
   return type === "other" ? null : { id: r.id, type, sport: r.sport, who: "", team: "", certainty: "media", by: "", weight: 1, title_pl: null };
