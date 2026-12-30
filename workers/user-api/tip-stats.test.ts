@@ -92,5 +92,5 @@ describe("zakłady na zawodników w Dodaj typ", () => {
     expect(m[2]!.selections[0]).toMatchObject({ selection_key: "jokic nikola|over", label: "Nikola Jokić powyżej 11,5 zbiórki", best: { provider: "superbet", odds: 2.05 } }); expect(m[2]!.selections[0]!.books[1]).toMatchObject({ open: 1.9, current: 2 });
     expect(m[1]!.selections[0]!.books[0]!.open).toBe(1.85); expect(m[3]!.selections[0]!.label).toBe("Nikola Jokić: triple-double");
   });
-  it("inne dyscypliny bez zapytań do bazy", async () => { const o = [{ ...offer, sport: "nhl" }] as any; expect(await withPlayerMarkets((() => { throw new Error("bez bazy"); }) as any, o)).toBe(o); });
+  it("inne dyscypliny bez zapytań do bazy", async () => { const o = [{ ...offer, sport: "cs2" }] as any; expect(await withPlayerMarkets((() => { throw new Error("bez bazy"); }) as any, o)).toBe(o); });
 });
