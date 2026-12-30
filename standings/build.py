@@ -23,7 +23,7 @@ from pathlib import Path
 
 from standings.colors import COLORS
 from football.names import index, match
-from standings import euroleague, f1, form, nfl
+from standings import euroleague, f1, form, mls, nfl
 from standings.clubs import ARTICLES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,7 +72,8 @@ FOOTBALL = {
     "premiership": ("SC0", "SCOTLAND", "Premiership", "gb-sct", "{y} Scottish Premiership", "gd"),
 }
 # Skróty z archiwum -> nazwa na stronie (reszta nazw jest czytelna).
-CLUBS = {"Gornik Zabrze": "Górnik Zabrze", "Jagiellonia": "Jagiellonia Białystok", "Lech Poznan": "Lech Poznań", "Legia": "Legia Warszawa", "Pogon Szczecin": "Pogoń Szczecin", "Rakow": "Raków Częstochowa", "Slask Wroclaw": "Śląsk Wrocław",
+CLUBS = {"Atlanta Utd": "Atlanta United", "CF Montreal": "CF Montréal", "Charlotte": "Charlotte FC", "DC United": "D.C. United", "Los Angeles Galaxy": "LA Galaxy", "New York City": "New York City FC", "St. Louis City": "St. Louis City SC",
+         "Gornik Zabrze": "Górnik Zabrze", "Jagiellonia": "Jagiellonia Białystok", "Lech Poznan": "Lech Poznań", "Legia": "Legia Warszawa", "Pogon Szczecin": "Pogoń Szczecin", "Rakow": "Raków Częstochowa", "Slask Wroclaw": "Śląsk Wrocław",
          "Widzew Lodz": "Widzew Łódź", "Wieczysta Krakow": "Wieczysta Kraków", "Wisla": "Wisła Kraków", "Wisla Plock": "Wisła Płock", "Zaglebie": "Zagłębie Lubin", "Man City": "Manchester City", "Man United": "Manchester United", "Nott'm Forest": "Nottingham Forest", "Leeds": "Leeds United", "Newcastle": "Newcastle United", "Hull": "Hull City", "Coventry": "Coventry City",
          "Ipswich": "Ipswich Town", "West Brom": "West Bromwich Albion", "Wolves": "Wolverhampton", "Stoke": "Stoke City", "Birmingham": "Birmingham City", "Swansea": "Swansea City", "West Ham": "West Ham United", "Norwich": "Norwich City",
          "Bolton": "Bolton Wanderers", "Blackburn": "Blackburn Rovers", "Cardiff": "Cardiff City", "Charlton": "Charlton Athletic", "Lincoln": "Lincoln City", "Derby": "Derby County", "Preston": "Preston North End", "QPR": "Queens Park Rangers",
@@ -545,7 +546,7 @@ def cs2(today: date) -> dict:
 def main(out: str) -> None:
     today, folder = datetime.now(timezone.utc).date(), Path(out); folder.mkdir(parents=True, exist_ok=True)
     coming = fixtures()
-    jobs = [("atp", lambda: tennis("ATP", today)), ("wta", lambda: tennis("WTA", today)), *((k, lambda k=k: football(k, today, coming)) for k in FOOTBALL), ("nba", lambda: nba(today)), ("euroleague", lambda: euroleague.euroleague(today)), ("nhl", lambda: nhl(today)), ("nfl", lambda: nfl.nfl(nfl.download())), ("f1", lambda: f1.download(today.year)), ("cs2", lambda: cs2(today))]
+    jobs = [("atp", lambda: tennis("ATP", today)), ("wta", lambda: tennis("WTA", today)), *((k, lambda k=k: football(k, today, coming)) for k in FOOTBALL), ("mls", lambda: mls.mls(today)), ("nba", lambda: nba(today)), ("euroleague", lambda: euroleague.euroleague(today)), ("nhl", lambda: nhl(today)), ("nfl", lambda: nfl.nfl(nfl.download())), ("f1", lambda: f1.download(today.year)), ("cs2", lambda: cs2(today))]
     failed = []
     for key, job in jobs:
         try:

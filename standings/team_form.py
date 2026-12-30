@@ -6,6 +6,7 @@ Uruchom: python -m standings.team_form (po standings.build, workflow standings.y
 - NFL: nflverse (CC BY 4.0), punkty i jardy sezonu, bezpośrednie mecze od 1999 r.;
 - Euroliga: Wikipedia (CC BY-SA 4.0) i nasze archiwum od 2016/17. Same wyniki: zbiórek, rzutów i zawodników nie ma w żadnym źródle, którego wolno użyć komercyjnie;
 - Formuła 1: F1DB (CC BY 4.0), kierowcy zamiast drużyn: [data, wyścig, miejsce w kwalifikacjach, miejsce na mecie (0 = nie ukończył)].
+- MLS: football-data.co.uk (USA.csv), wyniki od 2012 r.
 view: n meczów, s = średnia z sezonu, l5 = z 5 ostatnich, games = [data, rywal, u siebie, zdobyte, stracone] od najnowszego, h2h = {rywal: [wygrane, remisy, porażki, do 5 ostatnich]}.
 Piłka: na końcu każdego meczu (games i h2h) żółte i czerwone kartki obu drużyn razem; bez danych w źródle ich nie ma.
 """
@@ -67,6 +68,33 @@ def football_matches(root: Path) -> dict[tuple[str, str], list[dict]]:
             for me, opp, home, f, g, x, y in ((h, a, True, hg, ag, "H", "A"), (a, h, False, ag, hg, "A", "H")):
                 out[div, me].append(dict(day=day, season=path.stem, opp=opp, home=home, f=int(f), a=int(g), xg=num(r.get(x + "xG")), xga=num(r.get(y + "xG")), sot=num(r.get(x + "ST")), cards=cards))
     for v in out.values(): v.sort(key=lambda g: g["day"])
+    return out
+
+
+def mls_matches(path: Path) -> dict[tuple[str, str], list[dict]]:
+    """MLS: same wyniki, razem z play-off (forma liczy każdy mecz). Bez strzałów, xG i kartek, bo źródło ich nie ma."""
+    out: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for r in csv.DictReader(path.read_text(encoding="utf-8-sig").splitlines()):
+        day, hg, ag = football_day(r.get("Date") or ""), num(r.get("HG")), num(r.get("AG"))
+        if not day or hg is None or ag is None: continue
+        h, a = r["Home"].strip(), r["Away"].strip()
+        for me, opp, home, f, g in ((h, a, True, hg, ag), (a, h, False, ag, hg)): out["MLS", me].append(dict(day=day, season=r["Season"].strip(), opp=opp, home=home, f=int(f), a=int(g)))
+    for v in out.values(): v.sort(key=lambda g: g["day"])
+    return out
+
+
+def mls_block(games: list[dict]) -> dict:
+    share = lambda hit: round(100 * sum(map(hit, games)) / len(games)) if games else None
+    return {"gf": mean([g["f"] for g in games]), "ga": mean([g["a"] for g in games]), "won": share(lambda g: g["f"] > g["a"]), "draws": share(lambda g: g["f"] == g["a"])}
+
+
+def mls(path: Path = ARCH / "Football" / "USA" / "USA.csv") -> list[dict]:
+    """Do 5 meczów nowego sezonu średnie liczymy razem z poprzednim: krótki sezon 2027 ma tylko 14 kolejek."""
+    every = mls_matches(path); order = sorted({(g["season"], g["day"]) for v in every.values() for g in v}, key=lambda x: x[1]); season = order[-1][0]; past = next(s for s, _ in reversed(order) if s != season)
+    teams = {t for (_, t), v in every.items() if v[-1]["season"] in (season, past)}; out = []
+    for t in sorted(teams):
+        v = every["MLS", t]; now = [g for g in v if g["season"] == season]; now = now if len(now) >= 5 else [g for g in v if g["season"] in (season, past)]
+        out.append(dict(sport="football", key=t, name=t, last=v[-1]["day"], stats=view(now, mls_block, teams, v) | {"league": "MLS"}))
     return out
 
 
@@ -214,7 +242,7 @@ def f1(data: Path | None = None) -> list[dict]:
 
 
 def main() -> None:
-    rows, failed = football() + nhl(), []
+    rows, failed = football() + mls() + nhl(), []
     # Źródła z sieci: błąd jednego nie zabiera pozostałych, na stronie zostają wtedy liczby sprzed najwyżej 4 dni.
     for name, run in (("nfl", nfl), ("euroleague", euroleague), ("f1", f1)):
         try: rows += run()

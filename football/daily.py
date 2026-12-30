@@ -9,7 +9,7 @@ import os
 
 import pandas as pd
 
-from football.data import load
+from football.data import load, with_extra
 from football.names import match
 from football.predict import VERSION, predict, team_names
 from football.results import merge
@@ -92,7 +92,7 @@ def main():
         tipped = c.execute(TIPPED).fetchall()
         api = [dict(zip(("source", "league", "date", "home", "away", "hg", "ag", "hs", "as", "hst", "ast"), r)) for r in c.execute(
             """SELECT source, league, match_date::text, home, away, hg, ag, hs, "as", hst, ast FROM public.football_results""").fetchall()]
-    archive, unknown = merge(load(), api)   # bez otwartego połączenia: baza może w tym czasie spać
+    archive, unknown = merge(with_extra(load()), api)   # bez otwartego połączenia: baza może w tym czasie spać
     games, members, strangers = group(fixtures, team_names(archive))
     result = predict(games, archive)
     saves, signals = rows_to_save(members, result)

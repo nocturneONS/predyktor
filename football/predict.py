@@ -3,7 +3,7 @@
 python -m football.predict fixtures.json predictions.json
 Wejście: [{id, league, start (ISO, UTC), home, away, books: [{provider, odds: {home, draw, away, over25, under25, btts_yes, btts_no}, open: {...}}]}]
 
-Remis nigdy nie jest typem ani sygnałem (decyzja właściciela, 23.12.2026). Model nadal liczy jego szansę,
+Remis nigdy nie jest typem ani sygnałem (decyzja właściciela, 23.12.2026); wyjątek to MLS (30.12.2026, 12:34), gdzie propozycję remisu liczy serwer z szans gospodarza i gościa. Model nadal liczy jego szansę,
 bo bez niej szanse gospodarza i gościa byłyby zawyżone; kurs na remis służy tylko do zdjęcia marży.
 """
 from __future__ import annotations
@@ -15,12 +15,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from football.data import fair, features, load, targets
+from football.data import EXTRA, fair, features, load, targets, with_extra
 from football.model import CHOSEN, START, fit_predict
 from football.names import index, match
 
 VERSION = "v1"
 MAX_AGE_DAYS = 28   # starsze wyniki ligi = model nie zna formy, więc nie prognozuje
+EXTRA_AGE_DAYS = 130  # MLS: przerwa między sezonami trwa ponad trzy miesiące, a pierwsze kolejki były w egzaminie
 AGAINST = 0.10      # rynek daje stronie o tyle więcej niż model
 
 
@@ -52,7 +53,14 @@ def team_names(d: pd.DataFrame) -> dict[str, dict[str, str]]:
 
 
 def predict(fixtures: list[dict], archive: pd.DataFrame | None = None) -> dict:
-    d = load() if archive is None else archive
+    """12 lig liczymy tak jak dotąd, bez meczów MLS. MLS ma własne przejście na wszystkich ligach razem: same mecze MLS nie dawały lepszego wyniku."""
+    d = with_extra(load()) if archive is None else archive; main = d[~d["Div"].isin(EXTRA)].reset_index(drop=True)
+    extra = [f for f in fixtures if f["league"] in EXTRA]; r = run([f for f in fixtures if f["league"] not in EXTRA], main)
+    if not extra: return r
+    e = run(extra, d); return {"model": VERSION, "results_to": r.get("results_to", {}) | e.get("results_to", {}), "predictions": r["predictions"] + e["predictions"], "skipped": r["skipped"] + e["skipped"]}
+
+
+def run(fixtures: list[dict], d: pd.DataFrame) -> dict:
     names = team_names(d)
     last = d.groupby("Div")["date"].max()
     rows, skipped = [], []
@@ -60,7 +68,7 @@ def predict(fixtures: list[dict], archive: pd.DataFrame | None = None) -> dict:
         lg, when = f["league"], pd.Timestamp(f["start"]).tz_convert("Europe/London").tz_localize(None).normalize()
         home, away = (match(names.get(lg, {}), f[s]) for s in ("home", "away"))
         why = ("unknown_league" if lg not in last else "unknown_team" if not home or not away or home == away
-               else "stale_results" if (when - last[lg]).days > MAX_AGE_DAYS else "already_in_archive" if when <= last[lg] else None)
+               else "stale_results" if (when - last[lg]).days > (EXTRA_AGE_DAYS if lg in EXTRA else MAX_AGE_DAYS) else "already_in_archive" if when <= last[lg] else None)
         if why:
             skipped.append({"id": f["id"], "league": lg, "home": f["home"], "away": f["away"], "reason": why, "missing": [f[s] for s, t in (("home", home), ("away", away)) if not t]})
         else:

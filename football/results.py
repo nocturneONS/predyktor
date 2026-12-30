@@ -1,7 +1,7 @@
 """Wyniki i statystyki meczów z API-Football (plan Free) do tabeli football_results.
 
 Ograniczenia planu Free: 100 zapytań na dobę, 10 na minutę, daty tylko od wczoraj do jutra, bez zapytań o cały bieżący
-sezon i bez listy id. Dlatego: 1 zapytanie o wczorajszy dzień, potem po 1 na każdy zakończony mecz z 12 lig bez statystyk.
+sezon i bez listy id. Dlatego: 1 zapytanie o wczorajszy dzień, potem po 1 na każdy zakończony mecz z naszych lig bez statystyk.
 Dzień pominięty przez dłużej niż dobę trzeba uzupełnić plikiem CSV. Druga próba w ciągu doby dociąga tylko braki.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 URL = "https://v3.football.api-sports.io"
-LEAGUES = {39: "E0", 40: "E1", 179: "SC0", 78: "D1", 135: "I1", 140: "SP1", 61: "F1", 88: "N1", 144: "B1", 94: "P1", 203: "T1", 197: "G1"}
+LEAGUES = {39: "E0", 40: "E1", 179: "SC0", 78: "D1", 135: "I1", 140: "SP1", 61: "F1", 88: "N1", 144: "B1", 94: "P1", 203: "T1", 197: "G1", 253: "MLS"}
 RESERVE = 10          # zapas dziennego limitu
 # Konto zawieszone od 29.12.2026 (między 21:33 a 22:31). Póki serwis go nie odwiesi, nie wysyłamy żadnych zapytań: ponawianie z serwerów GitHuba może tylko zaszkodzić.
 # Wyniki idą z zapasu: piłka z CSV, NBA i NHL z us/backup.py, Euroliga z Wikipedii. Po odwieszeniu ustawić False.

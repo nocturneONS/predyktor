@@ -48,7 +48,7 @@ def main():
     from football.wiki import rows
     t = date(2026, 12, 29); fresh = [(date(2026, 12, 29), "Hull", "Leeds", 1, 2, True), (date(2026, 12, 22), "Everton", "Arsenal", 0, 0, False), (date(2026, 12, 28), "Fulham", "Chelsea", 3, 1, True), (date(2026, 12, 22), "Leeds", "Hull", 1, 1, False)]
     got = rows("E0", 2026, fresh, {("E0", "Hull", "Leeds"): (t, True), ("E0", "Leeds", "Hull"): (t, False)}, t); assert [(r["home"], r["date"], r["hg"], r["ag"]) for r in got] == [("Hull", "2026-12-29", 1, 2), ("Fulham", "2026-12-28", 3, 1)], got   # bez daty i niedokończony: pominięte
-    assert len(set(LEAGUES.values())) == 12 == len(LEAGUES)
+    assert len(set(LEAGUES.values())) == 13 == len(LEAGUES)
     print("results: OK")
 
 
