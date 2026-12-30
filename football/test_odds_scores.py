@@ -49,7 +49,7 @@ def main():
         os.environ["NEON_DATABASE_URL"] = "x"; os.environ.pop("ODDS_API_KEY", None); requests.get = get
         with contextlib.redirect_stdout(log):
             o.main(); assert not calls  # brak klucza
-            os.environ["ODDS_API_KEY"] = "tajny"; o.main(); assert not calls  # nic nie czeka
+            os.environ["ODDS_API_KEY"] = "tajny"; o.main(); assert calls == [""]; calls.clear()  # nic nie czeka: tylko darmowa lista
             mls[0] = 3; o.main(); assert calls == ["", "soccer_usa_mls/scores/"] and len(saved) == 1 and not settled
             calls.clear(); late[:] = ["nba", "E0", "cs2"]; o.main(); assert calls == ["", "soccer_usa_mls/scores/", "soccer_epl/scores/", "basketball_nba/scores/"] and settled[0][1] == "nba" and '"DEN"' in settled[0][0]
             calls.clear(); left[0] = "90"; o.main(); assert calls == ["", "soccer_usa_mls/scores/"]  # mało kredytów: zostaje tylko MLS

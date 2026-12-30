@@ -98,9 +98,9 @@ def main() -> None:
     connect = lambda: psycopg.connect(os.environ["NEON_DATABASE_URL"], connect_timeout=30)
     with connect() as c: mls, late = c.execute(WAITING_MLS).fetchone()[0], {r[0] for r in c.execute(WAITING).fetchall()}
     plan = [(k, s) for k, s in (MLS | FOOTBALL | OTHER).items() if k in late or (k == "MLS" and mls)]
-    if not plan: print("The Odds API: nic nie czeka na wynik, bez zapytania"); return
     api = Service(key)
-    if api.get("") is None: return  # lista dyscyplin jest darmowa, a mówi, ile zostało kredytów
+    if api.get("") is None: return  # lista dyscyplin jest darmowa: sprawdza klucz i mówi, ile zostało kredytów
+    if not plan: print(f"The Odds API: klucz działa, nic nie czeka na wynik, bez płatnego zapytania; zostało kredytów {api.left}"); return
     for league, sport in plan:
         if league not in MLS and (api.left is None or api.left < RESERVE): print(f"::warning::{league}: typ czeka na wynik, ale zapasowe zapytania są wstrzymane, zostało kredytów {api.left}"); continue
         games = api.scores(sport)
