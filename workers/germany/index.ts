@@ -11,7 +11,7 @@ import { polite, type Fetcher, type Get } from "./http";
 import { ORIGIN as WINAMAX, winamax } from "./winamax";
 
 export type Book = { football: FootballAdapter; us: (league: League) => NbaAdapter; tennis?: TennisAdapter };
-export type Env = ProviderDbRoleEnv & { BOOK?: string; EGRESS?: Fetcher; HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string };
+export type Env = ProviderDbRoleEnv & { BOOK?: string; EGRESS?: Fetcher; HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string; NEON_DATABASE_URL?: string };
 type Base = { provider: string; role: ProviderDbRole };
 const BOOKS: Record<string, [string, (get: Get, base: Base) => Book]> = { winamax: [WINAMAX, winamax], betano: [BETANO, betano], betway: [BETWAY, betway] };
 let kept: { name: string; book: Book } | null = null; // jedna pamięć i jedna kolejka zapytań na instancję
@@ -21,7 +21,9 @@ function book(env: Env): Book | null {
 }
 const json = (v: unknown, status = 200) => Response.json(v, { status, headers: { "cache-control": "no-store" } });
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, secrets: Env): Promise<Response> {
+    // Połączenie z sekretu Workera; wspólne trasy czytają je pod nazwą HYPERDRIVE.
+    const env: Env = secrets.NEON_DATABASE_URL && !secrets.HYPERDRIVE ? { ...secrets, HYPERDRIVE: { connectionString: secrets.NEON_DATABASE_URL } } : secrets;
     const url = new URL(request.url), [, sport = "", action = ""] = url.pathname.split("/");
     if (sport === "health") return json({ ok: true, country: "de", book: env.BOOK, writes: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write" });
     const ok = !!env.SYNC_TOKEN && request.headers.get("authorization") === "Bearer " + env.SYNC_TOKEN;

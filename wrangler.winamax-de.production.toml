@@ -12,10 +12,7 @@ binding = "EGRESS"
 network_id = "cf1:network"
 remote = true
 
-[[hyperdrive]]
-binding = "HYPERDRIVE"
-id = "UZUPELNIA-PROVISION-GERMANY"
-
+# Baza: sekret NEON_DATABASE_URL (scripts/provision_germany.py), konto tylko dla tej firmy.
 [vars]
 DEPLOYMENT_ENV = "production"
 BOOK = "winamax"

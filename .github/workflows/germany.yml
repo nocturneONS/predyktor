@@ -1,7 +1,7 @@
 name: German bookmakers (production)
 
 # Winamax, Betano i Betway w Niemczech. Etap wpisuje się w .github/germany-stage.txt albo wybiera ręcznie:
-#   workers       migracja, konta, Hyperdrive, Workery z zapisem i próba na dwóch meczach z każdej dyscypliny
+#   workers       migracja, konta, połączenia, Workery z zapisem i próba na dwóch meczach z każdej dyscypliny
 #   orchestrator  nowe tokeny w Workerach i orkiestratorze oraz wdrożenie orkiestratora (między partiami)
 on:
   push:
@@ -47,23 +47,23 @@ jobs:
           python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
           npx tsc --noEmit
           npx vitest run
-      - name: Database, logins and Hyperdrive
-        if: env.STAGE == 'workers'
-        env: { NEON_OWNER_DATABASE_URL: "${{ secrets.NEON_OWNER_DATABASE_URL }}" }
-        run: python -m scripts.provision_germany database
       - name: Deploy Workers
         if: env.STAGE == 'workers'
         run: |
           set -euo pipefail
           for b in winamax betano betway; do
-            sed -i "s/UZUPELNIA-PROVISION-GERMANY/$(jq -r .$b germany-ids.json)/" wrangler.$b-de.production.toml
             npx wrangler deploy --config wrangler.$b-de.production.toml
           done
+      - name: Database logins, connections and trial tokens
+        if: env.STAGE == 'workers'
+        env: { NEON_OWNER_DATABASE_URL: "${{ secrets.NEON_OWNER_DATABASE_URL }}" }
+        run: |
+          python -m scripts.provision_germany database
           python -m scripts.provision_germany tokens
       - name: Trial write, two matches per sport
         if: env.STAGE == 'workers'
         run: |
-          set -uo pipefail; sleep 20; mkdir -p out; cp germany-ids.json out/ids.json
+          set -uo pipefail; sleep 20; mkdir -p out
           one() {
             local b="$1" v="TOKEN_$1" s u; u="https://predyktor-$b-de-ingest-prod.psz3ola4.workers.dev"
             for s in football nba nhl nfl euroleague tennis; do

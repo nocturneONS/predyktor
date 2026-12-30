@@ -1,9 +1,9 @@
-"""Konta bazy niemieckich bukmacherów, ich Hyperdrive i tokeny zapisu (zgoda właściciela 30.12.2026, 23:11).
+"""Konta bazy niemieckich bukmacherów, ich połączenia i tokeny zapisu (zgoda właściciela 30.12.2026, 23:11).
 
-python -m scripts.provision_germany database      migracja, trzy loginy, trzy Hyperdrive; identyfikatory (nie są tajne) w germany-ids.json
+python -m scripts.provision_germany database      migracja (raz), trzy loginy, adres bazy jako sekret NEON_DATABASE_URL Workera
 python -m scripts.provision_germany tokens [orchestrator]   nowy token zapisu na firmę: w jej Workerze, a z „orchestrator” także w orkiestratorze
 
-Hasła i tokeny powstają losowo w przebiegu i trafiają wyłącznie do Neon, Hyperdrive i sekretów Workerów. Ponowne uruchomienie bezpiecznie je wymienia.
+Hasła i tokeny powstają losowo w przebiegu i trafiają wyłącznie do Neon i sekretów Workerów (token GitHuba nie może tworzyć Hyperdrive, jak przy Francji 25.12.2026). Ponowne uruchomienie bezpiecznie je wymienia.
 """
 from __future__ import annotations
 
@@ -22,13 +22,15 @@ MIGRATION = Path(__file__).resolve().parent.parent / "migrations" / "20261231_ge
 
 def names(book: str) -> dict[str, str]:
     group = f"predyktor_{book}_de_ingest"
-    return {"group": group, "login": group + "_login_prod", "hyperdrive": f"predyktor-{book}-de-prod", "worker": f"predyktor-{book}-de-ingest-prod", "orchestrator_secret": f"{book.upper()}_DE_SYNC_TOKEN"}
+    return {"group": group, "login": group + "_login_prod", "worker": f"predyktor-{book}-de-ingest-prod", "orchestrator_secret": f"{book.upper()}_DE_SYNC_TOKEN"}
 
 
-def hyperdrive_body(owner_url: str, book: str, password: str) -> dict:
-    """Połączenie bezpośrednie (bez „-pooler”): pulą zarządza Hyperdrive. Pamięć podręczna wyłączona, bo to zapis. Limit 5 jak u polskich firm."""
-    url, n = urlsplit(owner_url), names(book)
-    return {"name": n["hyperdrive"], "origin": {"scheme": "postgres", "host": (url.hostname or "").replace("-pooler", ""), "port": url.port or 5432, "database": url.path.lstrip("/"), "user": n["login"], "password": password}, "caching": {"disabled": True}, "origin_connection_limit": 5}
+def login_url(owner_url: str, book: str, password: str) -> str:
+    """Adres z pulą połączeń Neon i wymuszonym TLS, ale z kontem firmy zamiast właściciela."""
+    url = urlsplit(owner_url)
+    first, _, rest = (url.hostname or "").partition(".")
+    host = (first if first.endswith("-pooler") else first + "-pooler") + "." + rest
+    return f"postgresql://{names(book)['login']}:{password}@{host}/{url.path.lstrip('/')}?sslmode=require"
 
 
 def cloudflare(method: str, path: str, body: dict | None = None) -> dict:
@@ -50,9 +52,12 @@ def database() -> None:
 
     owner, passwords = os.environ["NEON_OWNER_DATABASE_URL"], {b: masked(40) for b in BOOKS}
     with psycopg.connect(owner, connect_timeout=30, autocommit=True) as conn:
-        conn.execute("SET lock_timeout = '5s'")
-        conn.execute(MIGRATION.read_text(encoding="utf-8"))
-        print("Migracja zastosowana")
+        if conn.execute("SELECT 1 FROM public.bookmakers WHERE provider = 'betway_de'").fetchone():
+            print("Migracja była już zastosowana")
+        else:
+            conn.execute("SET lock_timeout = '5s'")
+            conn.execute(MIGRATION.read_text(encoding="utf-8"))
+            print("Migracja zastosowana")
     with psycopg.connect(owner, connect_timeout=30) as conn:
         for book in BOOKS:
             n = names(book)
@@ -67,12 +72,14 @@ def database() -> None:
             groups = [r[0] for r in conn.execute("SELECT r.rolname FROM pg_auth_members a JOIN pg_roles r ON r.oid = a.roleid JOIN pg_roles m ON m.oid = a.member WHERE m.rolname = %s", (n["login"],))]
             if groups != [n["group"]]:
                 raise SystemExit("Konto należy do innych grup; przerwano")
-    known, ids = {c["name"]: c["id"] for c in cloudflare("GET", "/hyperdrive/configs")["result"]}, {}
     for book in BOOKS:
-        body, found = hyperdrive_body(owner, book, passwords[book]), known.get(names(book)["hyperdrive"])
-        ids[book] = (cloudflare("PUT", f"/hyperdrive/configs/{found}", body) if found else cloudflare("POST", "/hyperdrive/configs", body))["result"]["id"]
-    Path("germany-ids.json").write_text(json.dumps(ids), encoding="utf-8")
-    print("Hyperdrive:", ids)
+        address = login_url(owner, book, passwords[book])
+        print("::add-mask::" + address)
+        with psycopg.connect(address, connect_timeout=30, prepare_threshold=None) as conn:
+            if conn.execute("SELECT current_user").fetchone()[0] != names(book)["login"]:
+                raise SystemExit("Nowe konto nie działa; przerwano")
+        cloudflare("PUT", f"/workers/scripts/{names(book)['worker']}/secrets", {"name": "NEON_DATABASE_URL", "text": address, "type": "secret_text"})
+        print("Połączenie ustawione:", names(book)["worker"])
 
 
 def tokens(orchestrator: bool) -> None:
