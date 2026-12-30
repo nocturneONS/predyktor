@@ -17,6 +17,7 @@ describe("grafika newsa z szablonu", () => {
     expect(parseEdit('```json\n{"foot":"Next game: Houston Rockets","big":"Back in action","size":"m"}\n```', st, "usuń datę")).toEqual({ foot: "Next game: Houston Rockets" });
     expect(parseEdit('{"foot":""}', st, "usuń dolny wiersz")).toEqual({ foot: "" }); expect(parseEdit('{"foot":"Back in 6 weeks"}', st, "zmień dolny tekst")).toEqual({}); expect(parseEdit('{"foot":"Out for 6 weeks"}', st, "napisz, że pauzuje 6 tygodni")).toEqual({ foot: "Out for 6 weeks" });
     expect(parseEdit('{"back":"http://zly","side":"left","script":"x","big":"<b>x</b>","photo_x":900,"next_photo":true}', st, "zdjęcie na lewo")).toEqual({ side: "left", photo_x: 100, next_photo: true });
+    expect(parseEdit('{"show_text":false,"blur":false,"align":"left"}', st, "bez napisów")).toEqual({ show_text: false }); expect(parseEdit('{"align":"center","blur":true}', st, "wyśrodkuj napisy i rozmyj tło")).toEqual({ align: "center", blur: true });
     expect(parseEdit("nie wiem", st, "x")).toEqual({}); expect(editUser(st, "usuń\n\nzdjęcie")).toContain("COMMAND: usuń zdjęcie");
   });
   it("obecny klub: bez zakończonych, bez reprezentacji", async () => {
