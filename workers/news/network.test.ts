@@ -53,3 +53,8 @@ describe("poprawki po pierwszej nocy (30.12.2026)", () => {
     expect(one("Club statement: Rayan Cherki out for a month", "Cherki sur le banc de Manchester City")).toMatchObject({ certainty: "official", title_pl: null });
   });
 });
+
+it("dwa tytuły jednej redakcji nie potwierdzają się nawzajem", () => {
+  const m = (source: string): Mention => ({ id: source, source, url: "https://x.com", title: "t", by: "", at: null, c: "media" });
+  expect(trust([m("Voetbalkrant"), m("Walfoot")])).toBe("single"); expect(trust([m("Get Football News Italy"), m("Get Football News France")])).toBe("single"); expect(trust([m("TuttoMercatoWeb"), m("SOS Fanta")])).toBe("confirmed");
+});

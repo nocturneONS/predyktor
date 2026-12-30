@@ -24,7 +24,7 @@ export const afterFail = (s: FeedState | undefined, status: number, now: number)
 /** Krótki odcisk adresu: wystarczy, żeby rozpoznać wpis tego samego kanału. */
 export function mark(link: string): string { let a = 2166136261, b = 5381; for (let i = 0; i < link.length; i++) { const c = link.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
 // Relacje, zapowiedzi, quizy, wideo i treści bukmacherskie nie są wiadomościami; odsiewamy je, zanim zapytamy AI.
-const JUNK = /\b(podcast|video|vidéo|vídeo|watch|quiz|gallery|galeria|photos?|highlights|live ?(blog|stream|updates)|en directo|en direct|minuto a minuto|liveticker|how to watch|fantasy|power rankings?|mock draft|odds|betting|best bets|prediction|predicted|pronostic|typy bukmacherskie|player ratings|notes? des joueurs|crossword|newsletter|mailbag|gossip|papers|roundup|round-up|sponsored|resumen y goles|en vivo|all-star vot(?:e|ing)|typy na|zapowiedź|world juniors|practice squad|minor (?:nfl|nba|nhl) (?:transactions|moves)|quizzes|three stars|wiretap)\b|\bnotes: |\blive\b[^:]{0,12}:/i;
+const JUNK = /\b(podcast|video|vidéo|vídeo|watch|quiz|gallery|galeria|photos?|highlights|live ?(blog|stream|updates)|en directo|en direct|minuto a minuto|liveticker|how to watch|fantasy|power rankings?|mock draft|odds|betting|best bets|prediction|predicted|pronostic|typy bukmacherskie|player ratings|notes? des joueurs|crossword|newsletter|mailbag|gossip|papers|roundup|round-up|sponsored|resumen y goles|probabili formazioni|dove vedere|pagelle|in diretta|fotogallery|em dir[ei]to|onde ver|oddset|en vivo|all-star vot(?:e|ing)|typy na|zapowiedź|world juniors|practice squad|minor (?:nfl|nba|nhl) (?:transactions|moves)|quizzes|three stars|wiretap)\b|\bnotes: |\blive\b[^:]{0,12}:/i;
 export const isJunk = (title: string) => JUNK.test(title) || title.trim().length < 15;
 // Pierwsza noc (30.12.2026): połowa wpisów to filmy, relacje i sporty spoza oferty. Poznajemy je po adresie, bez pytania AI, bo jej limit dzienny jest wspólny.
 const SECTION = /\/(?:video|videos|games|match-direct|live|explore|serie|masdeporte|fotorrelato|plus|sounds|volleyball|volley|voleybol|eurocup|a1|a2|stoixima|podcast)(?:\/|$)/i;
@@ -77,7 +77,7 @@ export function parseSort(answer: string, rows: Raw[]): { keep: Sorted[]; drop: 
   return { keep, drop };
 }
 /** Gdy AI nie odpowiada: dawne reguły na angielskie nagłówki. Inne języki czekają. */
-const ENGLISH = new Set(FEEDS.filter((f) => !["footmercato", "rmc", "lequipe", "as", "kicker", "weszlo", "record", "vi", "sabah", "gazzetta-gr", "dust2br"].includes(f.id)).map((f) => f.id));
+const ENGLISH = new Set(FEEDS.filter((f) => !["footmercato", "rmc", "lequipe", "as", "kicker", "weszlo", "maisfutebol", "bolanarede", "voetbalkrant", "walfoot", "tmw", "sosfanta", "vi", "sabah", "gazzetta-gr", "dust2br"].includes(f.id)).map((f) => f.id));
 export function byRules(r: Raw & { source_id: string }): Sorted | null {
   if (!ENGLISH.has(r.source_id)) return null; const type = classify(r.title, r.description ?? "", r.sport);
   return type === "other" ? null : { id: r.id, type, sport: r.sport, who: "", team: "", certainty: "media", by: "", weight: 1, title_pl: null };
@@ -89,10 +89,12 @@ const GROUP: Record<string, string> = { injury: "player", withdrawal: "player", 
 /** Klucz wiadomości: dyscyplina, rodzaj i nazwisko (albo klub). Bez rozpoznanej nazwy nie łączymy. */
 export const storyKey = (s: Pick<Sorted, "sport" | "type" | "who" | "team">): string | null => { const n = fold(s.type === "coach" && s.team ? s.team : s.who || s.team).split(" ").filter(Boolean); return n.length ? [s.sport === "euroleague" ? "nba" : s.sport, GROUP[s.type] ?? "event", s.type === "coach" ? n.join(" ") : n[n.length - 1]].join("|") : null; };
 export type Trust = "official" | "confirmed" | "single" | "unconfirmed";
+// Kilka tytułów jednej redakcji to jedno źródło: Walfoot należy do Voetbalkrant, a Get Football News ma osobną stronę na każdy kraj.
+const house = (source: string) => source === "Walfoot" ? "Voetbalkrant" : source.replace(/^(Get Football News) .+/, "$1");
 /** Dwa teksty o wpisie tego samego reportera to jedno źródło. Samych plotek nie potwierdza ich liczba. */
 export function trust(m: Mention[]): Trust {
   if (m.some((x) => x.c === "official")) return "official"; const facts = m.filter((x) => x.c === "media"); if (!facts.length) return "unconfirmed";
-  return new Set(facts.map((x) => fold(x.by || x.source))).size > 1 ? "confirmed" : "single";
+  return new Set(facts.map((x) => fold(x.by || house(x.source)))).size > 1 ? "confirmed" : "single";
 }
 export interface Soon { sport: string; home: string; away: string; start_at: string }
 /** Mecz drużyny albo zawodnika z newsa w ciągu 48 godzin, jeśli jest w naszej ofercie. */
