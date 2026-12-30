@@ -26,7 +26,7 @@ export function efortunaFootball(get: (path: string, stage: string) => Promise<a
     async discover() {
       const all: Row[] = (await get(PATH + "sport/ufo:sprt:00/tournaments?categories=true&timeFilter=all", "football_catalogue")).tournaments ?? [];
       const matches: RawMatch[] = [];
-      for (const t of all.filter((x) => country(x) && leagueCode(country(x), x.name))) {
+      for (const t of all.filter((x) => (country(x) && leagueCode(country(x), x.name)) || leagueCode("", x.name) === "MLS")) {
         for (const f of (await get(`${PATH}tournament/${t.id}/matches?timeFilter=all`, "football_matches:" + t.name)).fixtures ?? []) {
           const p = f.participants?.length === 2 ? sides(f) : null;
           if (p && f.kind === "PREMATCH" && f.status === "ACTIVE") matches.push({ id: String(f.id), country: country(t), tournament: String(t.name), start: f.startDatetime, home: p[0], away: p[1] });

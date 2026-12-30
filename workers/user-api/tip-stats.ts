@@ -10,8 +10,10 @@ type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[
 type Block = Record<string, number | null>;
 type Teams = { sport: string; home: string; away: string; home_key: string; away_key: string };
 /** games: data, rywal, u siebie, zdobyte, stracone; h2h: rywal -> wygrane, remisy, porażki, [data, u siebie, zdobyte, stracone]. W piłce na końcu żółte i czerwone kartki obu drużyn razem. */
-type View = { n: number; s: Block; l5: Block; games: [string, string, number, number, number, number?, number?][]; h2h: Record<string, [number, number, number, [string, number, number, number, number?, number?][]]> };
+type View = { n: number; league?: string; s: Block; l5: Block; games: [string, string, number, number, number, number?, number?][]; h2h: Record<string, [number, number, number, [string, number, number, number, number?, number?][]]> };
 const cards = (yellow?: number, red?: number) => (yellow === undefined || red === undefined ? {} : { cards: [yellow, red] as [number, number] });
+/** MLS: źródło ma same wyniki, bez strzałów i xG. */
+const MLS_ROWS = ["gf", "ga", "won", "draws"];
 const ROWS: Record<string, string[]> = { football: ["xg", "xga", "sot", "conv"], nhl: ["gf", "ga", "sog", "pp", "pk"], cs2: ["won", "maps"], nfl: ["npf", "npa", "nyds", "nydsa", "ntov"], euroleague: ["epf", "epa", "won", "etp"] };
 const outcome = (own: number, other: number) => (own === other ? { win: false, draw: true } : { win: own > other });
 const latest = (...d: (string | undefined)[]) => d.filter(Boolean).sort().pop() ?? null;
@@ -33,7 +35,7 @@ function match(source: string, o: Teams, home: View, away: View, oppName: (key: 
   return { source, kind: "match" as const, sport: o.sport, as_of: latest(home.games[0]?.[0], away.games[0]?.[0]),
     a: { code: o.home_key, name: o.home, n: home.n, games: games(home) }, b: { code: o.away_key, name: o.away, n: away.n, games: games(away) },
     h2h: { a, b, ...(o.sport === "football" ? { d } : {}), games: met.map(([date, at, own, other, yellow, red]) => ({ date, home: !!at, score: at ? `${own}:${other}` : `${other}:${own}`, ...cards(yellow, red) })) },
-    rows: goals ?? ROWS[o.sport]!.map((key): Row => ({ key, a: pair(home, key), b: pair(away, key) })).filter((r) => r.a[0] !== null && r.b![0] !== null) };
+    rows: goals ?? (home.league === "MLS" ? MLS_ROWS : ROWS[o.sport]!).map((key): Row => ({ key, a: pair(home, key), b: pair(away, key) })).filter((r) => r.a[0] !== null && r.b![0] !== null) };
 }
 
 type Cs2 = { day: string; home_id: string; away_id: string; home: string; away: string; home_maps: number; away_maps: number; recent: boolean };

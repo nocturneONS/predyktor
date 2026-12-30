@@ -4,7 +4,7 @@ import { num, plural } from "./ai-facts";
 import type { Offer, Selection } from "../user-api/sport-tips";
 
 export const TABLE_OF: Record<string, string> = { "Premier League": "premier-league", Championship: "championship", "Scottish Premiership": "premiership", Bundesliga: "bundesliga", "Serie A": "serie-a", "La Liga": "laliga", LaLiga: "laliga", "Ligue 1": "ligue-1", Eredivisie: "eredivisie",
-  "Jupiler Pro League": "jupiler", "Liga Portugal": "liga-portugal", "Süper Lig": "super-lig", "Super League (Grecja)": "super-league", "Super League": "super-league", Ekstraklasa: "ekstraklasa" };
+  "Jupiler Pro League": "jupiler", "Liga Portugal": "liga-portugal", "Süper Lig": "super-lig", "Super League (Grecja)": "super-league", "Super League": "super-league", Ekstraklasa: "ekstraklasa", MLS: "mls" };
 export const tableId = (o: Pick<Offer, "sport" | "league">) => (o.sport === "football" ? TABLE_OF[o.league] ?? null : o.sport);
 
 const fold = (v: unknown) => String(v ?? "").toLowerCase().replace(/ł/g, "l").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();

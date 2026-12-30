@@ -14,15 +14,16 @@ export type Book = { provider: string; open: number; current: number; change_pct
 export type Selection = { selection_key: string; line: number | null; label: string; best: { provider: string; odds: number } | null; books: Book[] };
 export type Market = { market_key: string; line: number | null; name: string; selections: Selection[] };
 export type Offer = { sport: Sport; match_key: string; league: string; home: string; away: string; home_key: string; away_key: string; start_at: string; refs: Array<{ provider: string; id: string }>; markets: Market[];
-  /** Kursy na remis (piłka): tylko warunek w regułach spadków, nigdy typ; panel ich nie dostaje. */ draw?: Book[];
+  /** Kursy na remis (piłka): tylko warunek w regułach spadków, nigdy typ; panel ich nie dostaje. W MLS remis jest też zwykłym wyborem w rynku (30.12.2026, 12:34). */ draw?: Book[];
+  /** Szansa remisu z modelu (piłka), dla reguły „MLS remis”; panel jej nie dostaje. */ p_draw?: number;
   /** Ruch sumy punktów (NBA) u każdego bukmachera: warunek w regule NBA 4; panel go nie dostaje. */ total_moves?: TotalMove[] };
 export type TotalMove = { provider: string; open_line: number; line: number; over: [open: number, current: number]; under: [open: number, current: number] };
 type Price = { provider: string; pick: string; line: number | null; price: number; open_line: number | null; open_price: number; checked_at?: string | null };
-export type OddsRow = { provider: string; id: string; league?: string; home_key: string; away_key: string; home?: string; away?: string; start_at: string; prices: Price[] | null };
+export type OddsRow = { provider: string; id: string; league?: string; home_key: string; away_key: string; home?: string; away?: string; start_at: string; prices: Price[] | null; p_home?: number | null; p_away?: number | null };
 export type Cs2Row = { id: string; league: string; tournament: string; home: string; away: string; home_id: string; away_id: string; start_at: string; best_of: number | null };
 export type Cs2BookRow = { provider: string; home: string; away: string; start_at: string; prices: Price[] | null };
 
-export const FOOTBALL_LEAGUES: Record<string, string> = { E0: "Premier League", E1: "Championship", SC0: "Scottish Premiership", D1: "Bundesliga", I1: "Serie A", SP1: "La Liga", F1: "Ligue 1", N1: "Eredivisie", B1: "Jupiler Pro League", P1: "Liga Portugal", T1: "Süper Lig", G1: "Super League (Grecja)" };
+export const FOOTBALL_LEAGUES: Record<string, string> = { E0: "Premier League", E1: "Championship", SC0: "Scottish Premiership", D1: "Bundesliga", I1: "Serie A", SP1: "La Liga", F1: "Ligue 1", N1: "Eredivisie", B1: "Jupiler Pro League", P1: "Liga Portugal", T1: "Süper Lig", G1: "Super League (Grecja)", MLS: "MLS" };
 export const TEAM_NAMES: Record<"nba" | "nhl" | "nfl" | "euroleague", Record<string, string>> = {
   euroleague: US_NAMES.euroleague,
   nfl: US_NAMES.nfl,
@@ -77,14 +78,15 @@ const DEFS: Record<"football" | "nba" | "nhl" | "nfl" | "euroleague", Def[]> = {
 
 function label(d: Def, side: string, line: number | null, home: string, away: string): string {
   const team = side.startsWith("home") ? home : away, end = d.suffix ?? "";
-  if (d.kind === "winner") return team + " wygra" + end;
+  if (d.kind === "winner") return side === "draw" ? "Remis" + end : team + " wygra" + end;
   if (d.kind === "handicap") return team + " " + signed(line!) + end;
   if (d.kind === "combo") return `${team} wygra i ${side.endsWith("_over") ? "powyżej" : "poniżej"} ${num(line!)} ${d.unit}`;
   if (d.kind === "btts") return side === "yes" ? "Obie drużyny strzelą" : "Nie strzelą obie drużyny";
   return (side === "over" ? "Powyżej " : "Poniżej ") + num(line!) + " " + d.unit + end;
 }
 
-/** Ten sam mecz u kilku bukmacherów -> jedna oferta. Mecze zaczynające się w odstępie do 12 h to ten sam mecz. */
+/** W MLS remis jest wyborem w rynku (właściciel, 30.12.2026, 12:34), ale nie w Value Bets (detail).
+ *  Ten sam mecz u kilku bukmacherów -> jedna oferta. Mecze zaczynające się w odstępie do 12 h to ten sam mecz. */
 export function buildOffers(sport: "football" | "nba" | "nhl" | "nfl" | "euroleague", rows: OddsRow[], detail = false): Offer[] {
   const groups: OddsRow[][] = [];
   for (const r of rows) {
@@ -98,9 +100,9 @@ export function buildOffers(sport: "football" | "nba" | "nhl" | "nfl" | "eurolea
     const day = new Date(Date.parse(start) - (sport === "football" ? 0 : 10 * 3600e3)).toISOString().slice(0, 10);
     const markets: Market[] = [];
     for (const d of DEFS[sport]) {
-      const lines = new Map<string, Record<string, Selection>>();
+      const lines = new Map<string, Record<string, Selection>>(), picks: Record<string, string> = d.key === "FOOTBALL_1X2" && main.league === "MLS" && !detail ? { home: "home", draw: "draw", away: "away" } : d.picks;
       for (const r of g) for (const p of r.prices ?? []) {
-        const side = d.picks[p.pick]; if (!side || !(p.price > 1)) continue;
+        const side = picks[p.pick]; if (!side || !(p.price > 1)) continue;
         const lined = d.kind === "handicap" || d.kind === "total" || d.kind === "combo", line = d.fixed ?? (lined ? p.line : null);
         if (lined && line === null) continue;
         const id = String(d.kind === "handicap" && side === "away" ? -line! + 0 : line);
@@ -109,7 +111,7 @@ export function buildOffers(sport: "football" | "nba" | "nhl" | "nfl" | "eurolea
         const open = p.open_line === p.line && p.open_price > 1 ? p.open_price : p.price;  // przy innej linii kurs otwarcia nie jest porównywalny
         s.books.push({ provider: r.provider, open, current: p.price, change_pct: pct(open, p.price), history: [], ...extra(p, detail) });
       }
-      const found = [...lines].map(([id, m]) => ({ market_key: d.key, line: id === "null" ? null : Number(id), name: d.name, selections: Object.values(d.picks).flatMap((k) => (m[k] ? [m[k]!] : [])) }));
+      const found = [...lines].map(([id, m]) => ({ market_key: d.key, line: id === "null" ? null : Number(id), name: d.name, selections: Object.values(picks).flatMap((k) => (m[k] ? [m[k]!] : [])) }));
       for (const m of found) for (const s of m.selections) { s.books.sort((a, b) => b.current - a.current); s.best = { provider: s.books[0]!.provider, odds: s.books[0]!.current }; }
       markets.push(...found.sort((a, b) => b.selections[0]!.books.length - a.selections[0]!.books.length || (a.line ?? 0) - (b.line ?? 0)));
     }
@@ -118,7 +120,8 @@ export function buildOffers(sport: "football" | "nba" | "nhl" | "nfl" | "eurolea
       const o = (r.prices ?? []).find((p) => p.pick === "over"), u = (r.prices ?? []).find((p) => p.pick === "under");
       return o?.line != null && o.open_line != null && u ? [{ provider: r.provider, open_line: o.open_line, line: o.line, over: [o.open_price, o.price], under: [u.open_price, u.price] }] : [];
     });
-    return { sport, ...(draw?.length ? { draw } : {}), ...(total_moves?.length ? { total_moves } : {}), match_key: [main.league, main.home_key, main.away_key, day].filter(Boolean).join("|"), league: sport === "football" ? FOOTBALL_LEAGUES[main.league!] ?? main.league! : LEAGUE_NAME[sport],
+    const p_draw = sport === "football" && main.p_home != null && main.p_away != null ? 1 - main.p_home - main.p_away : null;
+    return { sport, ...(draw?.length ? { draw } : {}), ...(p_draw !== null && p_draw > 0 ? { p_draw } : {}), ...(total_moves?.length ? { total_moves } : {}), match_key: [main.league, main.home_key, main.away_key, day].filter(Boolean).join("|"), league: sport === "football" ? FOOTBALL_LEAGUES[main.league!] ?? main.league! : LEAGUE_NAME[sport],
       home, away, home_key: main.home_key, away_key: main.away_key, start_at: start, refs: g.map((r) => ({ provider: r.provider, id: r.id })), markets };
   }).filter((o) => o.markets.length).sort((a, b) => a.start_at.localeCompare(b.start_at));
 }
@@ -180,7 +183,7 @@ export async function loadOffers(sql: Sql, sport: Sport, detail = false, country
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
       FROM public.euroleague_matches m WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id` as OddsRow[], detail);
   const rows = sport === "football" ? await sql`
-      SELECT DISTINCT ON (m.provider, m.provider_match_id) m.provider, m.provider_match_id AS id, m.league, p.home_team AS home_key, p.away_team AS away_key, m.home, m.away, m.start_at,
+      SELECT DISTINCT ON (m.provider, m.provider_match_id) m.provider, m.provider_match_id AS id, m.league, p.home_team AS home_key, p.away_team AS away_key, m.home, m.away, m.start_at, p.p_home::float8 AS p_home, p.p_away::float8 AS p_away,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', null, 'price', o.price::float8, 'open_line', null, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.football_odds o
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
       FROM public.football_matches m JOIN public.football_predictions p USING (provider, provider_match_id) WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id, p.predicted_at DESC`
@@ -236,7 +239,7 @@ export async function handleSportTips(request: Request, url: URL, sql: Sql, d: D
     if (!SPORTS.includes(sport)) return d.error(400, "invalid_sport", "Unknown sport");
     // Jeden mecz (match_key): razem z zakładami na zawodników. Na liście meczów ich nie ma, bo jest ich kilkaset na mecz.
     const one = url.searchParams.get("match_key"), offers = await loadOffers(sql, sport);
-    return d.json({ sport, matches: (one === null ? offers : await withPlayerMarkets(sql, offers.filter((o) => o.match_key === one))).map(({ draw: _draw, total_moves: _moves, ...o }) => o) });
+    return d.json({ sport, matches: (one === null ? offers : await withPlayerMarkets(sql, offers.filter((o) => o.match_key === one))).map(({ draw: _draw, p_draw: _p, total_moves: _moves, ...o }) => o) });
   }
   if (url.pathname !== "/admin/tips/sport" || request.method !== "POST") return null;
   const b = await d.readJson();

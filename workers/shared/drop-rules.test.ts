@@ -19,6 +19,11 @@ describe("reguły spadków", () => {
     expect(signal(sel("x", 2, [5, 6, 9, 0]).books, 5)).toMatchObject({ open: 2, drop: expect.closeTo(6), books: [{ provider: "betclic", drop_pct: 9 }, { drop_pct: 6 }, { drop_pct: 5 }] });
     expect(run(offer("tennis", [mk(T + "WINNER", null, sel("player_a", 1.7, [12, 12]), sel("player_b", 2.2, still))]))).toEqual([]);
   });
+  it("MLS remis: model 3 pp nad kursami, 3 bukmacherów, kurs 3,00–4,50; inne ligi nigdy (30.12.2026, 12:34)", () => {
+    const go = (p_draw: number | undefined, x = 4, league = "MLS", books = still) => run(offer("football", [mk("FOOTBALL_1X2", null, sel("home", 2, books), sel("draw", x, books), sel("away", 3.7, books))], { league, p_draw }));
+    // Kursy 2,00 / 4,00 / 3,70 bez marży dają remisowi ok. 24%.
+    expect(go(0.28)).toEqual(["MLS remis FOOTBALL_1X2 draw"]); expect(go(0.26)).toEqual([]); expect(go(undefined)).toEqual([]); expect(go(0.28, 4, "Premier League")).toEqual([]); expect(go(0.35, 4.8)).toEqual([]); expect(go(0.35, 4, "MLS", [0, 0])).toEqual([]);
+  });
   it("tenis 1–4", () => {
     const extra = [mk(T + "SET_HANDICAP", 1.5, sel("player_a", 1.4, still, 1.5), sel("player_b", 2.8, still, -1.5)), mk(T + "TOTAL_GAMES", 20.5, sel("over", 1.6, [0, 0, 0, 0], 20.5), sel("under", 2.3, [0, 0, 0, 0], 20.5)), mk(T + "TOTAL_GAMES", 21.5, sel("over", 1.85, [0, 0, 0, 0], 21.5), sel("under", 1.9, [0, 0, 0, 0], 21.5))];
     const t = (open: number, d: number) => run(offer("tennis", [mk(T + "WINNER", null, sel("player_a", open, [d, d, d]), sel("player_b", 1.8, still)), ...extra]));
