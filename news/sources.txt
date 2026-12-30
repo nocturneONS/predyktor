@@ -18,7 +18,6 @@ football | AS | https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/
 football | Gazzetta dello Sport | https://www.gazzetta.it/rss/calcio.xml
 football | Gianluca Di Marzio | https://gianlucadimarzio.com/feed/
 football | Kicker | https://newsfeed.kicker.de/news/bundesliga
-football | Weszlo | https://weszlo.com/feed/
 football | Meczyki | https://www.meczyki.pl/rss
 football | Przeglad Sportowy | https://przegladsportowy.onet.pl/.feed
 football | Ekstraklasa.org | https://www.ekstraklasa.org/feed
