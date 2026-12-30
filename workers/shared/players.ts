@@ -14,7 +14,7 @@ export type PlayerLines = Record<string, [line: number, over: number | null, und
 const MAYBE = /liczba|suma|points|rebounds|assists|three|steals|blocks|double/i;
 const SKIP = /kwart|po[lł]ow|quarter|half|h2h|wi[eę]cej|najwi|łączn|laczn|pierwsz|ostatni|prowadz|wygra|zesp|dru[zż]yn|oddanych|woln|z gry|strat|faul|zawodnicy|zawodników|\d\+| \+ .* - |&/i;
 const MAYBE_US: Partial<Record<League, RegExp>> = { nfl: /yard|jard|reception|completion|attempt|carries|passing touchdown|przyj[eę]|poda[nń]/i, nhl: /gol|goal|asyst|assist|punkt|point|strza[lł]|shot/i };
-const SKIP_US = /najd[lł]u|longest|przedzia|parzyst|bramkarz|goalie|save|obron|minut|w przewadze|power ?play/i;
+const SKIP_US = /najd[lł]u|longest|przedzia|parzyst|bramkarz|goalie|save|obron|minut|w przewadze|power ?play|bilans|na lodzie|\+\/-/i;
 const TOO_MANY = 60;
 
 /** Dokładnie jedna kategoria i jedna miara. Sumy („rushing + receiving yards”) to inny zakład, więc odpadają. */
