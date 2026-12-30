@@ -31,8 +31,8 @@ const past = (d: Decision) => (d.verdict === "publish" ? "PUBLISH " : `REJECT(${
 /** Najnowsze decyzje po równo z obu stron: same odrzucenia nauczyłyby model odrzucać wszystko. */
 export function examples(all: Decision[], n = EXAMPLES): Decision[] { const of = (v: string) => all.filter((d) => d.verdict === v), a = of("publish"), b = of("reject"), half = n >> 1, take = Math.max(half, n - b.length); const pub = a.slice(0, take); return [...pub, ...b.slice(0, n - pub.length)]; }
 
-const schema = (name: string, properties: Record<string, unknown>) => ({ format: { type: "json_schema", name, strict: true, schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } } });
-const obj = (properties: Record<string, unknown>) => ({ type: "array", items: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } });
+export const schema = (name: string, properties: Record<string, unknown>) => ({ format: { type: "json_schema", name, strict: true, schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } } });
+export const obj = (properties: Record<string, unknown>) => ({ type: "array", items: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } });
 export function judgeBody(items: Item[], decided: Decision[]) {
   const ex = examples(decided);
   // Stałe zasady i przykłady idą pierwsze: powtarzający się początek zapytania jest dziesięć razy tańszy.

@@ -10,6 +10,7 @@ import { isModelSport, mergeProposals, MODEL_RULE } from "../shared/model-rule";
 import { withTipStatistics } from "../shared/tip-odds";
 import { modelPicks, modelProposals, recordTrials } from "./model-runner";
 import { loadOffers, saveSportTip, type Book, type Market, type Offer, type Selection } from "./sport-tips";
+import { TIP_REASONS, tipEditorStats, type TipEditorBinding } from "./tip-editor";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
 interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null> }
@@ -95,8 +96,8 @@ export async function runDropRules(sql: Sql, now = new Date()): Promise<RuleRunR
       if (rows.length) {
         // Zatwierdzonych i odrzuconych nie ruszamy; wygasła wraca do decyzji, gdy warunki znów są spełnione.
         const saved = await sql`
-          INSERT INTO app_private.rule_proposals AS p (bet_key, sport, rules, event_id, match_key, league, home, away, start_at, market_key, selection_key, line, label, odds, odds_source, evidence, first_seen_at, last_seen_at)
-          SELECT x.bet_key, x.sport, ARRAY(SELECT jsonb_array_elements_text(x.rules)), x.event_id, x.match_key, x.league, x.home, x.away, x.start_at, x.market_key, x.selection_key, x.line, x.label, x.odds, x.odds_source, x.evidence, ${at}::timestamptz, ${at}::timestamptz
+          INSERT INTO app_private.rule_proposals AS p (bet_key, sport, rules, event_id, match_key, league, home, away, start_at, market_key, selection_key, line, label, odds, odds_source, evidence, first_seen_at, last_seen_at, first_odds)
+          SELECT x.bet_key, x.sport, ARRAY(SELECT jsonb_array_elements_text(x.rules)), x.event_id, x.match_key, x.league, x.home, x.away, x.start_at, x.market_key, x.selection_key, x.line, x.label, x.odds, x.odds_source, x.evidence, ${at}::timestamptz, ${at}::timestamptz, x.odds
           FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS x(bet_key text, sport text, rules jsonb, event_id uuid, match_key text, league text, home text, away text, start_at timestamptz, market_key text, selection_key text, line numeric, label text, odds numeric, odds_source text, evidence jsonb)
           ON CONFLICT (bet_key) DO UPDATE SET rules = excluded.rules, start_at = excluded.start_at, label = excluded.label, odds = excluded.odds, odds_source = excluded.odds_source, evidence = excluded.evidence, last_seen_at = excluded.last_seen_at, status = 'pending', expired_reason = NULL
           WHERE p.status IN ('pending','expired')
@@ -116,27 +117,31 @@ export async function runDropRules(sql: Sql, now = new Date()): Promise<RuleRunR
     } catch (e) { out.ok = false; out.errors.push(sport + ": " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
   }
   try { out.settled = Number((await sql`SELECT app_private.settle_model_trials() AS n`)[0]?.n ?? 0); } catch (e) { out.ok = false; out.errors.push("model_trials: " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
+  // Wynik każdej propozycji, także niezatwierdzonej: z niego widać, czy opinie GPT są trafne.
+  try { await sql`SELECT app_private.settle_rule_proposals() AS n`; } catch (e) { out.ok = false; out.errors.push("rule_proposals: " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
   return out;
 }
 
 export const isRuleRoute = (path: string) => path === "/admin/rules" || path === "/admin/rules/run" || /^\/admin\/rules\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path);
-type Deps = { json(body: unknown, status?: number): Response; error(status: number, code: string, message: string): Response; readJson(): Promise<Record<string, unknown> | null>; userId: string; bucket?: Bucket };
+type Deps = { json(body: unknown, status?: number): Response; error(status: number, code: string, message: string): Response; readJson(): Promise<Record<string, unknown> | null>; userId: string; bucket?: Bucket; news?: TipEditorBinding };
 
 export async function handleRules(request: Request, url: URL, sql: Sql, d: Deps): Promise<Response | null> {
   if (url.pathname === "/admin/rules" && request.method === "GET") {
     const status = url.searchParams.get("status") ?? "pending";
     if (!["pending", "approved", "rejected", "expired", "all"].includes(status)) return d.error(400, "invalid_status", "Invalid proposal status");
-    const rows = await sql`SELECT id::text, sport, rules, league, home, away, start_at, market_key, selection_key, line::float8 AS line, label, odds::float8 AS odds, odds_source, evidence, status, first_seen_at, last_seen_at, expired_reason, lapsed_at, reviewed_at, review_note, tip_id::text
+    const rows = await sql`SELECT id::text, sport, rules, league, home, away, start_at, market_key, selection_key, line::float8 AS line, label, odds::float8 AS odds, odds_source, evidence, status, first_seen_at, last_seen_at, expired_reason, lapsed_at, reviewed_at, review_note, review_reason, tip_id::text, news, result, ai IS NOT NULL AS judged,
+      -- Opinia GPT dopiero po decyzji: ma się uczyć od redakcji, a nie na nią wpływać.
+      CASE WHEN status = 'pending' THEN NULL ELSE ai END AS ai
       FROM app_private.rule_proposals WHERE ${status} = 'all' OR status = ${status} ORDER BY (status = 'pending') DESC, CASE WHEN status = 'pending' THEN start_at END, last_seen_at DESC LIMIT 300`;
-    return d.json({ proposals: rows });
+    return d.json({ proposals: rows, editor: await tipEditorStats(sql, d.news).catch(() => null) });
   }
   if (url.pathname === "/admin/rules/run" && request.method === "POST") { const r = await runDropRules(sql); return d.json(r, r.ok ? 200 : 500); }
   const action = /^\/admin\/rules\/([0-9a-f-]{36})\/(approve|reject)$/i.exec(url.pathname);
   if (!action || request.method !== "POST") return null;
   const id = action[1]!, b = await d.readJson();
   if (action[2]!.toLowerCase() === "reject") {
-    if (!b || Object.keys(b).some((k) => k !== "note") || (b.note != null && (typeof b.note !== "string" || b.note.length > 500))) return d.error(400, "invalid_rejection", "Note can have up to 500 characters");
-    const r = await sql`UPDATE app_private.rule_proposals SET status = 'rejected', reviewed_by = ${d.userId}::uuid, reviewed_at = now(), review_note = ${String(b.note ?? "").trim() || null} WHERE id = ${id}::uuid AND status = 'pending' RETURNING id::text, status`;
+    if (!b || Object.keys(b).some((k) => k !== "note" && k !== "reason") || (b.reason != null && !(TIP_REASONS as readonly unknown[]).includes(b.reason)) || (b.note != null && (typeof b.note !== "string" || b.note.length > 500))) return d.error(400, "invalid_rejection", "Unknown reason or a note over 500 characters");
+    const r = await sql`UPDATE app_private.rule_proposals SET status = 'rejected', reviewed_by = ${d.userId}::uuid, reviewed_at = now(), review_note = ${String(b.note ?? "").trim() || null}, review_reason = ${b.reason ?? null} WHERE id = ${id}::uuid AND status = 'pending' RETURNING id::text, status, ai`;
     return r.length ? d.json({ proposal: r[0] }) : d.error(409, "proposal_not_pending", "Propozycja nie czeka już na decyzję.");
   }
   if (!b || Object.keys(b).some((k) => !["access_tier", "analysis_text"].includes(k)) || !["free", "premium"].includes(String(b.access_tier)) || (b.analysis_text != null && (typeof b.analysis_text !== "string" || b.analysis_text.length > 4000))) return d.error(400, "invalid_approval", "Approval needs access_tier free or premium and optional analysis_text");
@@ -163,6 +168,6 @@ export async function handleRules(request: Request, url: URL, sql: Sql, d: Deps)
     tip = made[0] ?? (await sql`SELECT id::text, status FROM public.published_tips WHERE idempotency_key = ${key} LIMIT 1`)[0] ?? null; duplicate = !made.length;
   } else ({ tip, duplicate } = await saveSportTip(sql, p.offer as Offer, p.market_key, p.selection, { odds: best.odds, source: best.provider, tier, publish: true, analysis, userId: d.userId, origin: "drop_rules" }));
   if (!tip) return d.error(500, "tip_not_saved", "Nie udało się zapisać typu.");
-  await sql`UPDATE app_private.rule_proposals SET status = 'approved', reviewed_by = ${d.userId}::uuid, reviewed_at = now(), tip_id = ${tip.id}::uuid, lapsed_at = NULL WHERE id = ${id}::uuid AND status = 'pending'`;
-  return d.json({ tip, label: p.selection.label, odds: best.odds, duplicate }, 201);
+  const saved = await sql`UPDATE app_private.rule_proposals SET status = 'approved', reviewed_by = ${d.userId}::uuid, reviewed_at = now(), tip_id = ${tip.id}::uuid, lapsed_at = NULL WHERE id = ${id}::uuid AND status = 'pending' RETURNING ai`;
+  return d.json({ tip, label: p.selection.label, odds: best.odds, duplicate, ai: saved[0]?.ai ?? null }, 201);
 }

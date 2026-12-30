@@ -19,7 +19,9 @@ CREATE TABLE IF NOT EXISTS news_items (
   event_start TEXT,
   reviewed_by TEXT,
   reviewed_at INTEGER,
-  sport TEXT NOT NULL DEFAULT 'tennis'
+  sport TEXT NOT NULL DEFAULT 'tennis',
+  -- Sieć informatorów (30.12.2026); w starszej bazie dopisuje je ensureSport.
+  title_pl TEXT, weight INTEGER NOT NULL DEFAULT 1, story TEXT, mentions TEXT NOT NULL DEFAULT '[]', soon TEXT, score INTEGER NOT NULL DEFAULT 0, chosen INTEGER NOT NULL DEFAULT 0, ai TEXT
 );
 CREATE INDEX IF NOT EXISTS news_status ON news_items(status, fetched_at);
 CREATE INDEX IF NOT EXISTS news_event ON news_items(event_id, status);

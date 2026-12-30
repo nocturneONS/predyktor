@@ -7,6 +7,7 @@ import { FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upc
 import { SPORTS, type Sport } from "./feeds";
 import { afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
 import { EDITOR, JUDGE_BATCH, MONTH_USD, ask, checkBody, isReason, judgeBody, parseChecked, parseVerdicts, type Decision, type Draft, type Item, type Usage, type Verdict } from "./editor";
+import { newsFor, parseTips, tipBody, type NewsRow, type TipDecision, type TipIn, type TipNews, type TipVerdict } from "./tip-editor";
 
 interface Ai { generate(i: { task: "news_sort"; system: string; user: string; max_tokens?: number; temperature?: number }): Promise<{ ok: boolean; text?: string; error?: string }> }
 export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock>; /** Redaktor GPT; bez klucza działa sam zapis decyzji. */ OPENAI_API_KEY?: string }
@@ -18,11 +19,13 @@ const KEEP_REVIEWED_DAYS = 10, ONE_DAY = ["injury", "withdrawal", "walkover", "s
 export async function expireSuggestions(db: D1Database, now = Date.now()) {
   const cut = now - SUGGESTION_DAYS * 86400e3, iso = new Date(now).toISOString();
   await db.batch([
+    // Rozpoznana wiadomość schodzi z poczekalni, ale zostaje 4 dni: redaktor GPT sprawdza z nią typy na te same drużyny.
+    db.prepare(`UPDATE news_items SET status = 'skip' WHERE status = 'pending' AND story IS NOT NULL AND julianday(published_at) < julianday(?) - CASE WHEN suggested_type IN (${ONE_DAY}) THEN 1 ELSE ${SUGGESTION_DAYS} END`).bind(iso),
     db.prepare(`DELETE FROM news_items WHERE status = 'pending' AND julianday(published_at) < julianday(?) - CASE WHEN suggested_type IN (${ONE_DAY}) THEN 1 ELSE ${SUGGESTION_DAYS} END`).bind(iso),
     // Bez daty w kanale liczy się dzień pobrania; ślad zostaje, bo inaczej wpis wróciłby jako nowy.
     db.prepare("UPDATE news_items SET status = 'expired' WHERE status = 'pending' AND julianday(published_at) IS NULL AND fetched_at < ?").bind(cut),
     // Nieprzeczytane przez AI w 3 godziny i odsiane.
-    db.prepare("DELETE FROM news_items WHERE (status = 'new' AND fetched_at < ?) OR (status = 'skip' AND fetched_at < ?)").bind(now - 3 * 3600e3, now - 86400e3),
+    db.prepare("DELETE FROM news_items WHERE (status = 'new' AND fetched_at < ?) OR (status = 'skip' AND fetched_at < CASE WHEN story IS NULL THEN ? ELSE ? END)").bind(now - 3 * 3600e3, now - 86400e3, now - 4 * 86400e3),
     db.prepare("DELETE FROM news_items WHERE status NOT IN ('published', 'pending', 'new', 'skip') AND fetched_at < ?").bind(now - KEEP_REVIEWED_DAYS * 86400e3),
   ]);
 }
@@ -426,6 +429,24 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const r = await ask(key, checkBody(d, sources)), out = r.text ? parseChecked(r.text, d, JSON.stringify(sources)) : null; await spend(this.env.DB, "check", r.usage, !out);
     if (!out) { console.log(JSON.stringify({ event: "news_check_failed", error: r.error ?? "bad_format" })); return { ok: false, error: r.error ?? "bad_format" }; }
     return { ok: true, ...out };
+  }
+
+  // ---------- redaktor GPT przy typach ----------
+  /** Czy redaktor działa i ile kosztował w tym miesiącu (newsy i typy razem). */
+  async gptStatus() { await ensureSport(this.env.DB); return { on: Boolean(this.env.OPENAI_API_KEY), model: EDITOR.model, usd: Math.round(await monthUsd(this.env.DB) * 1e5) / 1e5, usd_cap: MONTH_USD }; }
+  /** Newsy o drużynach z propozycji, bez pytania AI. */
+  async tipNews(tips: Pick<TipIn, "id" | "sport" | "home" | "away" | "label">[]): Promise<Record<string, TipNews[]>> {
+    await ensureSport(this.env.DB); const list = (Array.isArray(tips) ? tips : []).slice(0, 60), sports = SPORTS.filter((s) => list.some((t) => t.sport === s)), now = Date.now(); if (!sports.length) return {};
+    const rows = (await this.env.DB.prepare(`SELECT sport, title, title_pl, description, source_name, url, published_at, fetched_at, mentions FROM news_items WHERE story IS NOT NULL AND fetched_at > ? AND status <> 'new' AND sport IN (${sports.map(() => "?").join(",")}) ORDER BY fetched_at DESC LIMIT 800`).bind(now - 4 * 86400e3, ...sports).all<Row>()).results ?? [];
+    const news = rows.map((r): NewsRow => { const m = JSON.parse(r.mentions || "[]") as Mention[]; return { sport: r.sport, title: r.title, title_pl: r.title_pl, description: r.description, source: r.source_name, url: r.url, at: r.published_at, trust: m.length ? trust(m) : null, fetched: Number(r.fetched_at) }; });
+    return Object.fromEntries(list.map((t) => [t.id, newsFor(t, news, now)]));
+  }
+  /** Opinia o propozycjach typów. Bez klucza, po miesięcznym limicie i po błędzie: pusta. */
+  async judgeTips(tips: TipIn[], decided: TipDecision[]): Promise<{ verdicts: Record<string, TipVerdict>; error?: string }> {
+    const key = this.env.OPENAI_API_KEY, list = (Array.isArray(tips) ? tips : []).slice(0, 30); if (!key || !list.length) return { verdicts: {} };
+    await ensureSport(this.env.DB); if (await monthUsd(this.env.DB) >= MONTH_USD) return { verdicts: {}, error: "month_limit" };
+    const r = await ask(key, tipBody(list, decided ?? [])), v = r.text ? parseTips(r.text, list.length) : new Map<number, TipVerdict>(); await spend(this.env.DB, "tips", r.usage, !v.size);
+    return { verdicts: Object.fromEntries([...v].map(([i, x]) => [list[i]!.id, x])), ...(v.size ? {} : { error: r.error ?? "bad_format" }) };
   }
 
   async review(id: string, input: Record<string, any>, reviewer: string) {
