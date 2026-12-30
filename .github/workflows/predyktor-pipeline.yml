@@ -149,7 +149,7 @@ jobs:
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: python -m football.wiki
-      # MLS: Wikipedia nie ma siatki wyników. Najwyżej jedno zapytanie dziennie (2 kredyty z 500 na miesiąc).
+      # MLS: Wikipedia nie ma siatki wyników. Najwyżej dwa zapytania dziennie, po 2 kredyty z 500 na miesiąc.
       - name: Save finished MLS matches from The Odds API
         continue-on-error: true
         env:
