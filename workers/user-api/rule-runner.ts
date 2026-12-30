@@ -142,6 +142,8 @@ export async function handleRules(request: Request, url: URL, sql: Sql, d: Deps)
   if (action[2]!.toLowerCase() === "reject") {
     if (!b || Object.keys(b).some((k) => k !== "note" && k !== "reason") || (b.reason != null && !(TIP_REASONS as readonly unknown[]).includes(b.reason)) || (b.note != null && (typeof b.note !== "string" || b.note.length > 500))) return d.error(400, "invalid_rejection", "Unknown reason or a note over 500 characters");
     const r = await sql`UPDATE app_private.rule_proposals SET status = 'rejected', reviewed_by = ${d.userId}::uuid, reviewed_at = now(), review_note = ${String(b.note ?? "").trim() || null}, review_reason = ${b.reason ?? null} WHERE id = ${id}::uuid AND status = 'pending' RETURNING id::text, status, ai`;
+    // Odrzucenie to jedno kliknięcie (właściciel, 27.12.2026); powód dla GPT można dodać zaraz potem.
+    if (!r.length && b.reason) r.push(...await sql`UPDATE app_private.rule_proposals SET review_reason = ${b.reason} WHERE id = ${id}::uuid AND status = 'rejected' AND review_reason IS NULL AND reviewed_by = ${d.userId}::uuid RETURNING id::text, status, ai`);
     return r.length ? d.json({ proposal: r[0] }) : d.error(409, "proposal_not_pending", "Propozycja nie czeka już na decyzję.");
   }
   if (!b || Object.keys(b).some((k) => !["access_tier", "analysis_text"].includes(k)) || !["free", "premium"].includes(String(b.access_tier)) || (b.analysis_text != null && (typeof b.analysis_text !== "string" || b.analysis_text.length > 4000))) return d.error(400, "invalid_approval", "Approval needs access_tier free or premium and optional analysis_text");

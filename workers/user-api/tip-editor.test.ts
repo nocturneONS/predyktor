@@ -31,6 +31,7 @@ describe("opinie GPT przy propozycjach typów", () => {
     const d = (body: any) => ({ json: (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s }), error: (s: number, code: string) => new Response(JSON.stringify({ code }), { status: s }), readJson: async () => body, userId: id }), url = new URL("https://x/admin/rules/" + id + "/reject"), post = new Request(url, { method: "POST" });
     const a = fake([[/status = 'rejected'/, [{ id, status: "rejected", ai: { verdict: "reject" } }]]]);
     expect(await (await handleRules(post, url, a.sql, d({ reason: "injury" })))!.json()).toMatchObject({ proposal: { ai: { verdict: "reject" } } }); expect(a.log[0]!.values).toContain("injury");
+    const late = fake([[/SET review_reason/, [{ id, status: "rejected", ai: null }]]]); expect((await handleRules(post, url, late.sql, d({ reason: "weak" })))!.status).toBe(200); expect(late.log[1]!.text).toContain("review_reason IS NULL AND reviewed_by"); expect((await handleRules(post, url, fake([]).sql, d({})))!.status).toBe(409);
     expect((await handleRules(post, url, a.sql, d({ reason: "toString" })))!.status).toBe(400);
     const list = new URL("https://x/admin/rules"), b = fake([]); await handleRules(new Request(list), list, b.sql, d(null)); expect(b.log[0]!.text).toContain("CASE WHEN status = 'pending' THEN NULL ELSE ai END AS ai");
     expect(await tipEditorStats(b.sql, { gptStatus: async () => { throw new Error("x"); } })).toMatchObject({ on: false, decided: 0 });
