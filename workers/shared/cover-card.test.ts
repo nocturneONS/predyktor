@@ -1,14 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
-import { cardLicense, clubOf, current, englishTeam, givenCard, nextMatch, parseCard, personPhotos, sameTeam } from "./cover-card";
+import { cardLicense, clubOf, current, editUser, englishTeam, givenCard, nextMatch, parseCard, parseEdit, personPhotos, sameTeam } from "./cover-card";
 import { cleanCredit } from "./commons";
 const st = (id: string, o: any = {}) => ({ rank: o.rank ?? "normal", mainsnak: { datavalue: { value: { id } } }, qualifiers: { ...(o.from ? { P580: [{ datavalue: { value: { time: "+" + o.from + "T00:00:00Z" } } }] } : {}), ...(o.to ? { P582: [{ datavalue: { value: { time: "+" + o.to + "T00:00:00Z" } } }] } : {}) } });
 describe("grafika newsa z szablonu", () => {
   const text = "Luka Doncic wraca po kontuzji i zagra dla Los Angeles Lakers z Houston Rockets. Przerwa trwała 4 tygodnie.";
   it("szablon i nazwy tylko z tekstu; termin tylko z liczbami z tekstu", () => {
-    expect(parseCard('{"template":"return","person":"Luka Doncic","club":"Los Angeles Lakers","other":"Houston Rockets","note":"4 weeks"}', text)).toEqual({ template: "return", person: "Luka Doncic", club: "Los Angeles Lakers", other: "Houston Rockets", note: null });
+    expect(parseCard('{"template":"return","person":"Luka Doncic","club":"Los Angeles Lakers","other":"Houston Rockets","note":"4 weeks"}', text)).toEqual({ template: "return", person: "Luka Doncic", club: "Los Angeles Lakers", other: "Houston Rockets", note: null, big: null, foot: null });
     expect(parseCard('{"template":"injury","person":"LeBron James","club":null,"other":null,"note":"4 weeks"}', text)).toMatchObject({ person: null, note: "4 weeks" });
     expect(parseCard('{"template":"injury","note":"6 weeks"}', text).note).toBeNull(); expect(parseCard("bzdura", text).template).toBe("preview");
     expect(givenCard({ template: "x" })).toBeNull(); expect(givenCard({ template: "transfer", club: "<b>", person: "Jan Nowak" })).toMatchObject({ club: null, person: "Jan Nowak" });
+  });
+  it("własny napis do newsa, bez wymyślonych liczb", () => { expect(parseCard('{"template":"free","big":"Contract extended.","foot":"New deal until 2031"}', text)).toMatchObject({ template: "free", big: "Contract extended", foot: null }); });
+  it("polecenie redaktora zmienia tylko to, o co prosi, i tylko dozwolone pola", () => {
+    const st = { big: "Back in action", foot: "Next game: Houston Rockets, Sat, Jan 2", person: "Luka Dončić", club: "Los Angeles Lakers", other: "Houston Rockets", show_photo: true, back: "auto", side: "right", size: "m", color: "auto", photo_x: 50, photo_y: 15 };
+    expect(parseEdit('{"show_photo":false}', st, "usuń zdjęcie zawodnika")).toEqual({ show_photo: false });
+    expect(parseEdit('```json\n{"foot":"Next game: Houston Rockets","big":"Back in action","size":"m"}\n```', st, "usuń datę")).toEqual({ foot: "Next game: Houston Rockets" });
+    expect(parseEdit('{"foot":""}', st, "usuń dolny wiersz")).toEqual({ foot: "" }); expect(parseEdit('{"foot":"Back in 6 weeks"}', st, "zmień dolny tekst")).toEqual({}); expect(parseEdit('{"foot":"Out for 6 weeks"}', st, "napisz, że pauzuje 6 tygodni")).toEqual({ foot: "Out for 6 weeks" });
+    expect(parseEdit('{"back":"http://zly","side":"left","script":"x","big":"<b>x</b>","photo_x":900,"next_photo":true}', st, "zdjęcie na lewo")).toEqual({ side: "left", photo_x: 100, next_photo: true });
+    expect(parseEdit("nie wiem", st, "x")).toEqual({}); expect(editUser(st, "usuń\n\nzdjęcie")).toContain("COMMAND: usuń zdjęcie");
   });
   it("obecny klub: bez zakończonych, bez reprezentacji", async () => {
     const e = { claims: { P54: [st("Q1", { from: "2018-07-01", to: "2025-02-01" }), st("Q2", { from: "2025-02-02" }), st("Q3", { from: "2025-08-01" })] } };
