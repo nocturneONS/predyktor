@@ -1,6 +1,7 @@
 // Fakty do analizy typu poza tenisem (25.12.2026): tabela, bilans i ostatnie mecze z tych samych plików, które widać w Rankingach (standings/*.json).
 // Źródła wolno pokazywać: football-data.co.uk, Kaggle (CC0), MoneyPuck (zgoda), Valve/Liquipedia. Danych API-Sports tu nie ma. Kod liczy, model tylko pisze.
 import { num, plural } from "./ai-facts";
+import { VOICE_RULE } from "./voice";
 import type { Offer, Selection } from "../user-api/sport-tips";
 
 export const TABLE_OF: Record<string, string> = { "Premier League": "premier-league", Championship: "championship", "Scottish Premiership": "premiership", Bundesliga: "bundesliga", "Serie A": "serie-a", "La Liga": "laliga", LaLiga: "laliga", "Ligue 1": "ligue-1", Eredivisie: "eredivisie",
@@ -64,8 +65,11 @@ export const SPORT_SYSTEM_PROMPT = [
   "- Używaj WYŁĄCZNIE faktów z listy FAKTY. Niczego nie licz sam i nie dodawaj innych liczb, nazwisk, kontuzji, składów, motywacji ani stylu gry.",
   "- Liczby przepisuj dokładnie tak, jak są zapisane w FAKTACH (przecinek dziesiętny). Liczby zapisuj cyframi.",
   "- Nie używaj słów: pewniak, pewny, gwarancja, gwarantowany, murowany, zakład.",
-  "- Pisz bezosobowo i rzeczowo, poprawną polszczyzną. Nazwy drużyn możesz odmieniać.",
-  "- Wybierz 4–6 najważniejszych faktów, porównaj drużyny i wyjaśnij, co przemawia za typem. Jeśli fakty za nim nie przemawiają, napisz to wprost.",
+  VOICE_RULE,
+  "- Każdą liczbę podaj najwyżej raz. Ostatnie zdanie o ryzyku nie może powtarzać wcześniejszego faktu.",
+  "- Gdy TYP dotyczy zawodnika: 50–80 słów, pierwsze zdanie o nim i o naszej prognozie, porównaj ją z linią, a miejsca i bilanse drużyn pomiń. Nie opisuj, co analizujesz.",
+  "- Pisz rzeczowo, poprawną polszczyzną. Nazwy drużyn możesz odmieniać.",
+  "- Wybierz 4–6 najważniejszych faktów, w typie na mecz porównaj drużyny, i wyjaśnij, co przemawia za typem. Jeśli fakty za nim nie przemawiają, napisz to wprost.",
   "- Ostatnie zdanie: krótko o ryzyku, oparte na FAKTACH.",
   "Zwróć sam tekst analizy.",
 ].join("\n");

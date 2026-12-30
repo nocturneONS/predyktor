@@ -14,6 +14,7 @@ import { tipPrompt, checkDraft, newsPrompt, parseNewsDraft, nameCandidates, type
 import { withTipStatistics } from "../shared/tip-odds";
 import { EDIT_ACTIONS, FIELDS_SYSTEM, MAX_SELECTION, cleanEdit, editPrompt, parseFields } from "../shared/ai-edit";
 import { SPORT_SYSTEM_PROMPT, TABLE_OF, sportFacts, tableId, teamFacts } from "../shared/sport-facts";
+import { ourFact, writeAsUs } from "../shared/voice";
 import { NAMES_SYSTEM, clubRow, lengthFor, matchFact, personFacts } from "../shared/news-facts";
 import { SPORT_CATEGORY } from "../news/posts";
 import { SPORTS, loadOffers, type Sport } from "./sport-tips";
@@ -178,10 +179,9 @@ export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiA
   if ("error" in ctx) return d.error(ctx.error.endsWith("not_found") ? 404 : 400, ctx.error, "Cannot build tip context");
   if (!ctx.statistics && !ctx.model) return d.error(422, "not_enough_data", "No statistics or model prediction for this match");
   const prompt = tipPrompt(ctx);
-  const res = await d.ai.generate({ task: "tip_analysis", system: prompt.system, user: prompt.user, max_tokens: 700, temperature: 0.3 });
+  const { res, text, warning } = await writeAsUs(d.ai, { task: "tip_analysis", system: prompt.system, user: prompt.user, max_tokens: 700, temperature: 0.3 });
   if (!res.ok || !res.text) return d.error(res.error === "daily_limit" ? 429 : 502, res.error ?? "ai_failed", res.error === "daily_limit" ? "Daily AI limit reached" : "AI generation failed");
-  const text = res.text.replace(/\*\*/g, "").trim().slice(0, 4000);
-  return d.json({ text, warnings: checkDraft(text, prompt.source, { minWords: 50, maxWords: 180 }), used: [...(ctx.statistics ? ["H2H, forma i gemy"] : []), ...(ctx.model ? ["prognoza modelu"] : []), ...(ctx.news?.length ? ["newsy"] : [])], facts: prompt.user, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
+  return d.json({ text, warnings: [...(warning ? [warning] : []), ...checkDraft(text, prompt.source, { minWords: 50, maxWords: 180 })], used: [...(ctx.statistics ? ["H2H, forma i gemy"] : []), ...(ctx.model ? ["nasza prognoza"] : []), ...(ctx.news?.length ? ["newsy"] : [])], facts: prompt.user, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
 }
 
 /** Fakty i źródła, których nie ma w samej propozycji. Każda część osobno: awaria jednej nie zabiera reszty. */
@@ -269,10 +269,9 @@ async function sportAnalysis(sql: Sql, d: AiAdminDeps, body: Record<string, unkn
   if (!market || !pick) return d.error(409, "selection_not_available", "This selection is no longer in the offer");
   const id = tableId(offer), file = id ? await d.bucket?.get("standings/" + id + ".json") : null, stats = await safeTipStats(sql, offer, String(body.market_key), pick.selection_key, line);
   const f = sportFacts(offer, pick, market.name, file ? JSON.parse(await file.text()) : null, statLines(stats));
-  for (const e of rule?.evidence ?? []) if (e.note) f.user += "\n- " + e.note + ".";
+  for (const e of rule?.evidence ?? []) if (e.note) f.user += "\n- " + ourFact(e.note).replace(/\.*$/, "") + ".";
   if (f.missing.length && !stats) return d.error(422, "not_enough_data", "Brak tabeli i formy dla: " + f.missing.join(", ") + ". Napisz analizę ręcznie.");
-  const res = await d.ai!.generate({ task: "tip_analysis", system: SPORT_SYSTEM_PROMPT, user: f.user, max_tokens: 700, temperature: 0.3 });
+  const { res, text: out, warning } = await writeAsUs(d.ai!, { task: "tip_analysis", system: SPORT_SYSTEM_PROMPT, user: f.user, max_tokens: 700, temperature: 0.3 });
   if (!res.ok || !res.text) return failed(d, res);
-  const out = res.text.replace(/\*\*/g, "").trim().slice(0, 4000);
-  return d.json({ text: out, warnings: checkDraft(out, f.user + "\nOwltips", { minWords: 50, maxWords: 180 }), used: f.used, facts: f.user, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
+  return d.json({ text: out, warnings: [...(warning ? [warning] : []), ...checkDraft(out, f.user + "\nOwltips", { minWords: 50, maxWords: 180 })], used: f.used, facts: f.user, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
 }
