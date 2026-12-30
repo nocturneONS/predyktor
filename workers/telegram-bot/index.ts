@@ -6,12 +6,11 @@
 // Token bota jest sekretem Workera TELEGRAM_BOT_TOKEN wpisanym przez właściciela.
 import { alertRegion } from "../shared/region";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { readMarketValueFromSnapshots } from "../shared/market-value";
 import { readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
 import { trackRows, trackValue } from "./value-track";
 import {
   DEFAULT_PREFS, dropCandidates, dropDigest, inQuietHours, MAX_PER_DIGEST, newLinkCode, normalizePrefs,
-  prefsSummary, tipCandidates, tipDigest, valueCandidates, valueDigest, webhookSecret, type AlertPrefs, type NewTip,
+  prefsSummary, tipCandidates, tipDigest, webhookSecret, type AlertPrefs, type NewTip,
 } from "./lib";
 
 export interface Env {
@@ -67,7 +66,7 @@ const REGION_KEY = "books:";
 const withBooks = async (env: Env) => new Set(((await env.DB.prepare("SELECT k FROM bot_state WHERE k LIKE 'books:%'").all<{ k: string }>()).results ?? []).map((r) => r.k.slice(REGION_KEY.length)));
 
 type Summary = Record<string, number | boolean>;
-type Job = { kind: "value" | "dropping" | "tips"; list: Array<{ key: string }>; text: (items: any[], more: number) => string };
+type Job = { kind: "dropping" | "tips"; list: Array<{ key: string }>; text: (items: any[], more: number) => string };
 async function newTips(env: Env): Promise<NewTip[]> {
   try { const r = await env.ACCESS?.newTips?.(); return r?.ok ? r.tips : []; }
   catch (e) { console.error(JSON.stringify({ event: "telegram_new_tips_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return []; }
@@ -259,16 +258,14 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const premium = await premiumOf(env, subs.map((x) => x.auth_user_id));
     if (!premium) return { ok: false, error: "access_unavailable", subscribers: subs.length, news, tracking };
     const now = new Date();
-    const [valueSnap, dropSnap] = await Promise.all([readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS, now), readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now)]);
-    const valueEvents = valueSnap.ok ? valueSnap.events : [];
+    const dropSnap = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now);
     const dropEvents = dropSnap.ok ? dropSnap.events : [];
-    const summary = { ok: true, subscribers: subs.length, quiet: 0, value_sent: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
+    const summary = { ok: true, subscribers: subs.length, quiet: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
     const tips = await newTips(env), region = await withBooks(env);
     for (const sub of subs) {
       const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), books = alertRegion(premium.locales?.[sub.auth_user_id], region.has(sub.auth_user_id) ? "pl" : null) !== null;
       if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
-      const jobs = [...tipJobs(tips, prefs, paid), ...(books ? [{ kind: "value", list: valueCandidates(valueEvents, prefs), text: valueDigest }] : []),
-        ...(paid && books ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];
+      const jobs = [...tipJobs(tips, prefs, paid), ...(paid && books ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];
       for (const job of jobs) if (!(await deliver(env, sub, job, summary))) break;
     }
     await env.DB.prepare("DELETE FROM sent WHERE sent_at < ?").bind(Date.now() - 14 * DAY_MS).run();

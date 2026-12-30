@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const drop = { event_id: "e1", event_start: "2026-12-27T15:00:00Z", home_player: "Iga", away_player: "Coco", tournament_name: "WTA",
   drops: [{ market: { canonical_market_id: "TENNIS_MATCH_WINNER", canonical_line: null }, selection: "player_a", bookmaker_count: 3, best_drop: { provider: "sts", opening_odds: 2, current_odds: 1.8, drop_pct: 10 } }] };
-vi.mock("../shared/market-value", () => ({ readMarketValueFromSnapshots: async () => ({ ok: true, events: [] }) }));
 vi.mock("../shared/dropping-odds", () => ({ readDroppingOddsFromSnapshots: async () => ({ ok: true, events: [drop] }) }));
 vi.mock("./value-track", () => ({ trackValue: async () => ({ ok: true }), trackRows: async () => [] }));
 import { AlertsRpc } from "./index";
@@ -20,7 +19,7 @@ beforeEach(() => {
 const tip = (id: string, community: boolean) => ({ id, community, label: (community ? "SPOLECZNOSC" : "REDAKCJA") + " wygra", market_key: "FOOTBALL_1X2", odds: 2.1, provider: "sts", tournament_name: "L", event_start: "2099-01-01T00:00:00Z", home_player: "A", away_player: "B" });
 const bot = (premiumUsers: any) => new (AlertsRpc as any)({}, { DB, TELEGRAM_BOT_TOKEN: "1:a", BOT_USERNAME: "b", WEBHOOK_URL: "https://x.invalid", ACCESS: premiumUsers && { premiumUsers, newTips: async () => ({ ok: true, tips: [tip("1", false), tip("2", true)] }) } }) as AlertsRpc;
 const run = (premiumUsers: any) => bot(premiumUsers).dispatch();
-const kinds = (who: string) => sent.filter((x) => x.chat === "chat-" + who).map((x) => /REDAKCJA/.test(x.text) ? "redakcja" : /SPOLECZNOSC/.test(x.text) ? "spolecznosc" : /Dropping/.test(x.text) ? "spadki" : "?");
+const kinds = (who: string) => sent.filter((x) => x.chat === "chat-" + who).map((x) => /REDAKCJA/.test(x.text) ? "redakcja" : /SPOLECZNOSC/.test(x.text) ? "spolecznosc" : /Spadek kursu: <b>−10%/.test(x.text) ? "spadki" : "?");
 
 describe("wysyłka alertów", () => {
   it("spadki i typy redakcji tylko do Premium, typy społeczności do nikogo (30.12.2026)", async () => {
@@ -41,7 +40,7 @@ describe("wysyłka alertów", () => {
     const as = (l: string) => run(async () => ({ ok: true, ids: ["ma"], locales: { ma: l } }));
     expect(await as("en")).toMatchObject({ dropping_sent: 0, tips_sent: 1 }); region = []; sent.length = 0;
     try { expect(await as("pl-PL")).toMatchObject({ dropping_sent: 0 }); expect(await as("pl")).toMatchObject({ dropping_sent: 1 }); } finally { region = ["ma", "wygaslo"]; }
-    for (const x of sent) expect(x.text).not.toMatch(/18\+|gwaranc/i);
+    for (const x of sent) expect(x.text).not.toMatch(/18\+|gwaranc|STS|2\.00|1\.80/i);
   });
   it("gdy nie da się sprawdzić planu, nie wysyła nic", async () => {
     for (const ask of [async () => ({ ok: false, ids: [] }), async () => { throw new Error("down"); }, null]) expect(await run(ask)).toMatchObject({ ok: false, error: "access_unavailable" });

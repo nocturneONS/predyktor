@@ -1,19 +1,16 @@
 // Alerty Telegram (OT-ADR-17, 6.B.6): czysta logika — preferencje, wybór
 // sygnałów dla użytkownika, klucze deduplikacji, treść wiadomości.
-import type { MarketValueEvent, MarketValueSignal } from "../shared/market-value";
 import type { DroppingOddsEvent } from "../shared/dropping-odds";
 
-// 28.12.2026 (właściciel): alerty ma każde konto, ale spadki kursów i typy redakcji tylko Premium. Ruch kursu i wiadomości prasowe usunięte 26.12. Typy społeczności usunięte 30.12.2026 (20:42): bot ich nie wysyła nikomu. Dawne pola „move”, „news” i „community” w zapisanych ustawieniach są pomijane.
+// 28.12.2026 (właściciel): alerty ma każde konto, ale spadki kursów i typy redakcji tylko Premium. Ruch kursu i wiadomości prasowe usunięte 26.12. Typy społeczności usunięte 30.12.2026 (20:42): bot ich nie wysyła nikomu. Value Bets też usunięte tego dnia (20:55). Dawne pola „move”, „news”, „community” i „value” w zapisanych ustawieniach są pomijane.
 export interface AlertPrefs {
   tips: { enabled: boolean };
-  value: { enabled: boolean; stale_only: boolean; min_ev: number };
   dropping: { enabled: boolean; min_drop: number };
   quiet: { enabled: boolean; from: string; to: string };
 }
 
 export const DEFAULT_PREFS: AlertPrefs = {
   tips: { enabled: true },
-  value: { enabled: true, stale_only: true, min_ev: 3 },
   dropping: { enabled: true, min_drop: 5 },
   quiet: { enabled: true, from: "23:00", to: "08:00" },
 };
@@ -27,10 +24,9 @@ const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 
 export function normalizePrefs(input: unknown, base: AlertPrefs = DEFAULT_PREFS): AlertPrefs {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, any>;
-  const v = i.value ?? {}, d = i.dropping ?? {}, q = i.quiet ?? {};
+  const d = i.dropping ?? {}, q = i.quiet ?? {};
   return {
     tips: { enabled: bool(i.tips?.enabled, base.tips.enabled) },
-    value: { enabled: bool(v.enabled, base.value.enabled), stale_only: bool(v.stale_only, base.value.stale_only), min_ev: clamp(v.min_ev, 3, 50, base.value.min_ev) },
     dropping: { enabled: bool(d.enabled, base.dropping.enabled), min_drop: clamp(d.min_drop, 5, 80, base.dropping.min_drop) },
     quiet: { enabled: bool(q.enabled, base.quiet.enabled), from: hhmm(q.from, base.quiet.from), to: hhmm(q.to, base.quiet.to) },
   };
@@ -50,27 +46,12 @@ export function inQuietHours(prefs: AlertPrefs, now: Date): boolean {
   return a < b ? t >= a && t < b : t >= a || t < b;
 }
 
-export type ValueCandidate = { key: string; event: MarketValueEvent; signal: MarketValueSignal };
 export type DropCandidate = { key: string; event: DroppingOddsEvent; drop: Record<string, any> };
 
-export function valueKey(e: MarketValueEvent, s: MarketValueSignal) {
-  return `v|${e.event_id}|${s.market.canonical_market_id}|${s.market.canonical_line ?? ""}|${s.selection}|${s.provider}`;
-}
 export function dropKey(e: DroppingOddsEvent, d: Record<string, any>) {
   // Ponowny alert tylko, gdy spadek urośnie o kolejne 5 punktów procentowych.
   const bucket = Math.floor(Number(d.best_drop?.drop_pct ?? 0) / 5);
   return `d|${e.event_id}|${d.market?.canonical_market_id ?? d.market?.kind}|${d.market?.canonical_line ?? ""}|${d.selection}|${bucket}`;
-}
-
-export function valueCandidates(events: MarketValueEvent[], prefs: AlertPrefs): ValueCandidate[] {
-  if (!prefs.value.enabled) return [];
-  const out: ValueCandidate[] = [];
-  for (const e of events) for (const s of e.signals) {
-    if (prefs.value.stale_only && s.signal_type !== "stale_bookmaker") continue;
-    if (s.ev_pct < prefs.value.min_ev) continue;
-    out.push({ key: valueKey(e, s), event: e, signal: s });
-  }
-  return out.sort((a, b) => b.signal.ev_pct - a.signal.ev_pct);
 }
 
 export function dropCandidates(events: DroppingOddsEvent[], prefs: AlertPrefs): DropCandidate[] {
@@ -83,12 +64,9 @@ export function dropCandidates(events: DroppingOddsEvent[], prefs: AlertPrefs): 
   return out.sort((a, b) => Number(b.drop.best_drop?.drop_pct ?? 0) - Number(a.drop.best_drop?.drop_pct ?? 0));
 }
 
-const BOOKS: Record<string, string> = { sts: "STS", efortuna: "Fortuna", lvbet: "LV BET", superbet: "Superbet", betclic: "Betclic", betfan: "Betfan" };
 const MARKETS: Record<string, string> = { TENNIS_MATCH_WINNER: "Zwycięzca meczu", TENNIS_MATCH_TOTAL_GAMES: "Liczba gemów", TENNIS_MATCH_TOTAL_SETS: "Liczba setów", TENNIS_MATCH_SET_SCORE: "Wynik w setach" };
 
 export const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const book = (p: string) => BOOKS[p] ?? p;
-const odds = (n: unknown) => Number(n).toFixed(2);
 function when(v: unknown) {
   const t = Date.parse(String(v ?? ""));
   if (!Number.isFinite(t)) return "";
@@ -104,24 +82,13 @@ function selectionLabel(sel: string, line: unknown, e: { home_player: unknown; a
 const header = (e: { home_player: unknown; away_player: unknown; tournament_name: unknown; event_start: unknown }) =>
   `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(e.tournament_name)} · ${when(e.event_start)}`;
 
-export function valueDigest(items: ValueCandidate[], more: number): string {
-  const blocks = items.map(({ event: e, signal: s }) => {
-    const type = s.signal_type === "stale_bookmaker" ? "spóźniony bukmacher" : "własny ruch kursu";
-    return `${header(e)}\n${esc(MARKETS[s.market.canonical_market_id] ?? s.market.name)}: ${selectionLabel(s.selection, s.market.canonical_line, e)}\n`
-      + `${book(s.provider)} <b>${odds(s.odds)}</b> · kurs rynku bez marży ${odds(s.fair_odds)} · <b>+${s.ev_pct.toFixed(1)}%</b>\n`
-      + `<i>${type}, porównanie z ${s.reference_count} bukmacherami</i>`;
-  });
-  return `<b>Valuebety (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
-}
-
+/** Największy spadek wśród bukmacherów z kraju użytkownika: sam procent, bez bukmachera, kursów, nagłówka i stopki (właściciel, 30.12.2026, 20:55). */
 export function dropDigest(items: DropCandidate[], more: number): string {
   const blocks = items.map(({ event: e, drop: d }) => {
-    const b = d.best_drop ?? {};
     const marketName = MARKETS[d.market?.canonical_market_id] ?? d.market?.name ?? d.market?.kind;
-    return `${header(e)}\n${esc(marketName)}: ${d.market?.label ? esc(d.market.label) : selectionLabel(String(d.selection), d.market?.canonical_line, e)}\n`
-      + `${book(b.provider)} ${odds(b.opening_odds)} → <b>${odds(b.current_odds)}</b> (−${Number(b.drop_pct).toFixed(1)}%) · spada u ${d.bookmaker_count} bukmacherów`;
+    return `${header(e)}\n${esc(marketName)}: ${d.market?.label ? esc(d.market.label) : selectionLabel(String(d.selection), d.market?.canonical_line, e)}\nSpadek kursu: <b>−${Math.round(Number(d.best_drop?.drop_pct))}%</b>`;
   });
-  return `<b>Dropping Odds (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
+  return `${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
 }
 
 export type NewTip = { id: string; community: boolean; label: string; market_key: string; tournament_name: string; event_start: string; home_player: string; away_player: string };
@@ -135,11 +102,10 @@ export function tipDigest(items: TipCandidate[], more: number): string {
 }
 
 export function prefsSummary(p: AlertPrefs, premium = true): string {
-  const v = p.value.enabled ? `włączone, od +${p.value.min_ev}%${p.value.stale_only ? ", tylko spóźniony bukmacher" : ""}` : "wyłączone";
   const d = p.dropping.enabled ? `włączone, spadek od ${p.dropping.min_drop}%` : "wyłączone";
   const q = p.quiet.enabled ? `${p.quiet.from}–${p.quiet.to}` : "brak";
   const on = (x: boolean) => (x ? "włączone" : "wyłączone"), paid = "w planie Premium";
-  return `Typy redakcji: ${premium ? on(p.tips.enabled) : paid}\nValuebety: ${v}\nDropping Odds: ${premium ? d : paid}\nCiche godziny: ${q}`;
+  return `Typy redakcji: ${premium ? on(p.tips.enabled) : paid}\nDropping Odds: ${premium ? d : paid}\nCiche godziny: ${q}`;
 }
 
 /** Kod parametru /start: 32 znaki base64url (Telegram dopuszcza A–Z a–z 0–9 _ -). */
