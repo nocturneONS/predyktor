@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookRegion, textWithoutBooks, tipWithoutBooks, withoutBooks } from "./region";
+import { alertRegion, bookRegion, textWithoutBooks, tipWithoutBooks, withoutBooks } from "./region";
 const from = (country?: unknown, headers = {}) => Object.assign(new Request("https://x.invalid", { headers }), country === undefined ? {} : { cf: { country } });
 describe("region bukmacherów z adresu IP (30.12.2026)", () => {
   it("decyduje kraj od Cloudflare, nie nagłówki ani język", () => {
@@ -14,6 +14,9 @@ describe("region bukmacherów z adresu IP (30.12.2026)", () => {
     const a = (analysis: string) => tipWithoutBooks({ analysis }).analysis;
     expect(a("Bears wygrali 4 z 5. Kurs 1,85 jest wysoki. Kontuzji brak.")).toBe("Bears wygrali 4 z 5. Kontuzji brak."); expect(a("Bears won 4 of 5. The best odds are 1.85.")).toBe("Bears won 4 of 5.");
     for (const x of ["Die Quote liegt bei 1,85.", "La cuota es 1,85.", "La quota è 1,85.", "A cotação é 1,85."]) expect(a("Ok. " + x)).toBe("Ok."); expect(a("Wygrał konkurs rzutów.")).toBe("Wygrał konkurs rzutów.");
+  });
+  it("alerty: kraj z ustawień, a bez wyboru kraj ostatniego wejścia", () => {
+    expect(["pl", "pl-PL", null, "en", "us", "de", "constructor"].map((l) => [alertRegion(l, "pl"), alertRegion(l, null)])).toEqual([["pl", "pl"], ["pl", null], ["pl", null], [null, null], [null, null], [null, null], [null, null]]);
   });
   it("teksty: nazwa bukmachera usuwa zdanie, klub zostaje", () => {
     expect(textWithoutBooks("Fortuna Düsseldorf gra u siebie.")).toBe("Fortuna Düsseldorf gra u siebie."); expect(textWithoutBooks("W Fortunie kurs spadł. Gospodarze są mocni.")).toBe("Gospodarze są mocni."); expect(textWithoutBooks("Kurs 1,65 w LV BET.")).toBeNull(); expect(textWithoutBooks(null)).toBeNull();

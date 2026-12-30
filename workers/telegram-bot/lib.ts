@@ -104,8 +104,6 @@ function selectionLabel(sel: string, line: unknown, e: { home_player: unknown; a
 const header = (e: { home_player: unknown; away_player: unknown; tournament_name: unknown; event_start: unknown }) =>
   `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(e.tournament_name)} · ${when(e.event_start)}`;
 
-export const FOOTER = "\n\n<i>18+ · Graj odpowiedzialnie. Sygnał to informacja o kursach, nie gwarancja wyniku.</i>";
-
 export function valueDigest(items: ValueCandidate[], more: number): string {
   const blocks = items.map(({ event: e, signal: s }) => {
     const type = s.signal_type === "stale_bookmaker" ? "spóźniony bukmacher" : "własny ruch kursu";
@@ -113,7 +111,7 @@ export function valueDigest(items: ValueCandidate[], more: number): string {
       + `${book(s.provider)} <b>${odds(s.odds)}</b> · kurs rynku bez marży ${odds(s.fair_odds)} · <b>+${s.ev_pct.toFixed(1)}%</b>\n`
       + `<i>${type}, porównanie z ${s.reference_count} bukmacherami</i>`;
   });
-  return `<b>Valuebety (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}${FOOTER}`;
+  return `<b>Valuebety (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
 }
 
 export function dropDigest(items: DropCandidate[], more: number): string {
@@ -123,7 +121,7 @@ export function dropDigest(items: DropCandidate[], more: number): string {
     return `${header(e)}\n${esc(marketName)}: ${d.market?.label ? esc(d.market.label) : selectionLabel(String(d.selection), d.market?.canonical_line, e)}\n`
       + `${book(b.provider)} ${odds(b.opening_odds)} → <b>${odds(b.current_odds)}</b> (−${Number(b.drop_pct).toFixed(1)}%) · spada u ${d.bookmaker_count} bukmacherów`;
   });
-  return `<b>Dropping Odds (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}${FOOTER}`;
+  return `<b>Dropping Odds (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
 }
 
 export type NewTip = { id: string; community: boolean; label: string; market_key: string; tournament_name: string; event_start: string; home_player: string; away_player: string };

@@ -48,7 +48,7 @@ import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../s
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 import { type GateEnv, isStaff, OPEN_WHEN_CLOSED, siteClosed, validPass } from "./site-gate";
 import { contact } from "./contact";
-import { bookRegion, textWithoutBooks, tipWithoutBooks, withoutBooks } from "../shared/region";
+import { alertRegion, bookRegion, textWithoutBooks, tipWithoutBooks, withoutBooks } from "../shared/region";
 import { confirm as confirmWaitlist, flush as flushWaitlist, join as joinWaitlist, leave as leaveWaitlist, report as waitlistReport, type WaitlistEnv } from "./waitlist";
 
 interface Env extends GateEnv, WaitlistEnv {
@@ -401,21 +401,22 @@ async function tokenKey(token: string) {
   return Array.from(d.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// RPC dla bota Telegram: które z podanych kont mają teraz Premium (plan z datą końca, admin, Moderator, Redaktor). Zawieszone konta odpadają.
+// RPC dla bota Telegram: kraj z ustawień każdego konta i które z podanych kont mają teraz Premium (plan z datą końca, admin, Moderator, Redaktor). Zawieszone konta odpadają.
 export class AccessRpc extends WorkerEntrypoint<Env> {
-  async premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[] }> {
+  async premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[]; locales?: Record<string, string> }> {
     const list = [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string" && UUID_PATTERN.test(id)))];
     if (!list.length) return { ok: true, ids: [] };
     try {
       const sql = neon(this.env.NEON_DATABASE_URL!);
       const rows = await sql`
-        SELECT p.auth_user_id::text AS id, p.role, e.plan, e.valid_until, (m.auth_user_id IS NOT NULL OR ed.auth_user_id IS NOT NULL) AS staff
+        SELECT p.auth_user_id::text AS id, p.role, e.plan, e.valid_until, (m.auth_user_id IS NOT NULL OR ed.auth_user_id IS NOT NULL) AS staff, us.locale
         FROM app_private.user_profiles p
         LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
+        LEFT JOIN app_private.user_settings us ON us.auth_user_id = p.auth_user_id
         LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
         LEFT JOIN app_private.editors ed ON ed.auth_user_id = p.auth_user_id
         WHERE p.auth_user_id = ANY(${list}::uuid[]) AND p.status = 'active'`;
-      return { ok: true, ids: rows.filter((r) => resolveTipEntitlements({ role: r.role, plan: r.plan ?? null, staff: Boolean(r.staff),
+      return { ok: true, locales: Object.fromEntries(rows.filter((r) => r.locale).map((r) => [String(r.id), String(r.locale)])), ids: rows.filter((r) => resolveTipEntitlements({ role: r.role, plan: r.plan ?? null, staff: Boolean(r.staff),
         validUntil: r.valid_until ? new Date(r.valid_until as string).toISOString() : null }).isPremium).map((r) => String(r.id)) };
     } catch (error) { console.error("PREDYKTOR premium users failed", error); return { ok: false, ids: [] }; }
   }
@@ -970,7 +971,8 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const isOwner = profile.role === "admin";
         const { plan, isPremium } = await entitlementOf(sql, user.id, profile.role);
         let body: unknown;
-        if (url.pathname === "/alerts/telegram" && request.method === "GET") body = { ...await env.ALERTS.getStatus(user.id), premium: isPremium, region: bookRegion(request) };
+        if (url.pathname === "/alerts/telegram" && request.method === "GET") body = { ...await env.ALERTS.getStatus(user.id), premium: isPremium,
+          region: alertRegion((await sql`SELECT locale FROM app_private.user_settings WHERE auth_user_id = ${user.id}::uuid`)[0]?.locale, bookRegion(request)) };
         else if (url.pathname === "/alerts/telegram/link" && request.method === "POST") {
           const result = await env.ALERTS.createLinkCode(user.id, plan, isOwner);
           if (!result.ok) return errorResponse(request, env, 503, result.error ?? "alerts_link_failed", "Telegram bot is not ready");

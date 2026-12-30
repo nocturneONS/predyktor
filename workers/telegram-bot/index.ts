@@ -4,6 +4,7 @@
 // Wszystko inne (kody łączenia, preferencje, wysyłka) jest dostępne wyłącznie
 // przez RPC (AlertsRpc) z innych Workerów konta: user-api i odds-orchestrator.
 // Token bota jest sekretem Workera TELEGRAM_BOT_TOKEN wpisanym przez właściciela.
+import { alertRegion } from "../shared/region";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { readMarketValueFromSnapshots } from "../shared/market-value";
 import { readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
@@ -22,7 +23,7 @@ export interface Env {
   // Informacje prasowe: pobieranie kanałów po każdej partii kursów (RPC do predyktor-news).
   NEWS?: { collect(): Promise<Record<string, unknown>> };
   // Kto ma teraz Premium (RPC do user-api). Plan z chwili połączenia nie wystarcza: Premium może wygasnąć.
-  ACCESS?: { premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[] }>; newTips?(): Promise<{ ok: boolean; tips: NewTip[] }> };
+  ACCESS?: { premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[]; locales?: Record<string, string> }>; newTips?(): Promise<{ ok: boolean; tips: NewTip[] }> };
 }
 
 const LINK_TTL_MS = 15 * 60e3;
@@ -56,9 +57,9 @@ async function ensureWebhook(env: Env): Promise<{ ok: boolean; changed?: boolean
   return { ok: true, changed: true };
 }
 
-/** Zbiór kont z Premium albo null, gdy nie da się tego sprawdzić (wtedy nic nie wysyłamy). */
-async function premiumOf(env: Env, ids: string[]): Promise<Set<string> | null> {
-  try { const r = await env.ACCESS?.premiumUsers(ids); return r?.ok ? new Set(r.ids) : null; }
+/** Konta z Premium i kraje z ustawień albo null, gdy nie da się tego sprawdzić (wtedy nic nie wysyłamy). */
+async function premiumOf(env: Env, ids: string[]): Promise<(Set<string> & { locales?: Record<string, string> }) | null> {
+  try { const r = await env.ACCESS?.premiumUsers(ids); return r?.ok ? Object.assign(new Set(r.ids), { locales: r.locales ?? {} }) : null; }
   catch (e) { console.error(JSON.stringify({ event: "telegram_access_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return null; }
 }
 
@@ -264,7 +265,7 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const summary = { ok: true, subscribers: subs.length, quiet: 0, value_sent: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
     const tips = await newTips(env), region = await withBooks(env);
     for (const sub of subs) {
-      const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), books = region.has(sub.auth_user_id);
+      const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), books = alertRegion(premium.locales?.[sub.auth_user_id], region.has(sub.auth_user_id) ? "pl" : null) !== null;
       if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
       const jobs = [...tipJobs(tips, prefs, paid), ...(books ? [{ kind: "value", list: valueCandidates(valueEvents, prefs), text: valueDigest }] : []),
         ...(paid && books ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];

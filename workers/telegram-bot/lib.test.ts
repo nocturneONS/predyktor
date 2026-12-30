@@ -39,7 +39,7 @@ describe("telegram alerts", () => {
     expect(dropCandidates(d(7) as any, normalizePrefs({ dropping: { min_drop: 8 } }))).toEqual([]);
   });
 
-  it("formats messages with escaping and the 18+ footer", () => {
+  it("formats messages with escaping, without a footer", () => {
     const events = [{ ...ev, signals: [sig(6, "stale_bookmaker")] }];
     const text = valueDigest(valueCandidates(events as any, DEFAULT_PREFS), 2);
     expect(text).toContain("Iga &lt;Świątek&gt;");
@@ -47,7 +47,7 @@ describe("telegram alerts", () => {
     expect(text).toContain("+6.0%");
     expect(text).toContain("spóźniony bukmacher");
     expect(text).toContain("+2 więcej");
-    expect(text).toContain("18+");
+    expect(text).not.toContain("18+");
     const drops = dropDigest([{ key: "k", event: ev as any, drop: { market: { canonical_market_id: "TENNIS_MATCH_TOTAL_GAMES", canonical_line: 22.5 }, selection: "over", bookmaker_count: 4, best_drop: { provider: "efortuna", opening_odds: 2, current_odds: 1.8, drop_pct: 10 } } }], 0);
     expect(drops).toContain("Powyżej 22.5");
     expect(drops).toContain("Fortuna 2.00 → <b>1.80</b>");

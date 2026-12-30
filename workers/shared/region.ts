@@ -6,6 +6,12 @@ export const BOOK_COUNTRIES: Record<string, Country> = { PL: "pl" };
 export function bookRegion(request: Request): Country | null {
   const c = (request as { cf?: { country?: unknown } }).cf?.country; return typeof c === "string" && Object.hasOwn(BOOK_COUNTRIES, c) ? BOOK_COUNTRIES[c]! : null;
 }
+// Alerty na Telegramie (właściciel, 30.12.2026, 20:51): bukmacher i kurs z kraju wybranego w ustawieniach strony, bo Telegram nie zna adresu IP. Nowy kraj: wpis tutaj i jego kursy w alertach.
+const SETTING_COUNTRIES: Record<string, Country> = { pl: "pl" };
+/** „pl-PL” baza wpisuje sama każdemu nowemu kontu, więc to nie wybór: wtedy liczy się kraj ostatniego wejścia na stronę. */
+export function alertRegion(locale: unknown, lastVisit: Country | null): Country | null {
+  if (typeof locale !== "string" || !locale || locale === "pl-PL") return lastVisit; return Object.hasOwn(SETTING_COUNTRIES, locale) ? SETTING_COUNTRIES[locale]! : null;
+}
 const NAMES = new Set(["provider", "odds_source", "odds_provider", "first_mover"]), LISTS = new Set(["books", "bookmakers", "quotes"]);
 /** Siatka bezpieczeństwa dla każdej odpowiedzi poza panelem: bez nazw bukmacherów i ich list, także w polach dodanych kiedyś. */
 export function withoutBooks<T>(v: T): T {

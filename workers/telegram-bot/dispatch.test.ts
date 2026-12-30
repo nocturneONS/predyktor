@@ -37,6 +37,12 @@ describe("wysyłka alertów", () => {
     expect(kinds("ma")).toEqual(["redakcja"]); const abroad = sent[0]!.text; sent.length = 0;
     expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); expect(sent.some((x) => x.text === abroad)).toBe(true);
   });
+  it("kraj z ustawień decyduje o kursach, bez dopisku 18+ (30.12.2026)", async () => {
+    const as = (l: string) => run(async () => ({ ok: true, ids: ["ma"], locales: { ma: l } }));
+    expect(await as("en")).toMatchObject({ dropping_sent: 0, tips_sent: 1 }); region = []; sent.length = 0;
+    try { expect(await as("pl-PL")).toMatchObject({ dropping_sent: 0 }); expect(await as("pl")).toMatchObject({ dropping_sent: 1 }); } finally { region = ["ma", "wygaslo"]; }
+    for (const x of sent) expect(x.text).not.toMatch(/18\+|gwaranc/i);
+  });
   it("gdy nie da się sprawdzić planu, nie wysyła nic", async () => {
     for (const ask of [async () => ({ ok: false, ids: [] }), async () => { throw new Error("down"); }, null]) expect(await run(ask)).toMatchObject({ ok: false, error: "access_unavailable" });
     expect(sent).toEqual([]);
