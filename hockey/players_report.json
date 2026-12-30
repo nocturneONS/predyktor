@@ -1,0 +1,365 @@
+{
+ "tuned_on": "2020-2023",
+ "exam_since": 2024,
+ "last_game": "2026-12-28",
+ "stats": {
+  "goals": {
+   "tuning": {
+    "players": 77100,
+    "error": [
+     0.37,
+     0.377
+    ],
+    "logloss": 0.497,
+    "average_only": 0.5009,
+    "over": [
+     0.215,
+     0.215
+    ],
+    "calibration": [
+     {
+      "said": 0.528,
+      "happened": 0.54,
+      "n": 637
+     },
+     {
+      "said": 0.579,
+      "happened": 0.572,
+      "n": 1667
+     },
+     {
+      "said": 0.628,
+      "happened": 0.624,
+      "n": 3766
+     },
+     {
+      "said": 0.677,
+      "happened": 0.682,
+      "n": 7063
+     },
+     {
+      "said": 0.755,
+      "happened": 0.751,
+      "n": 25889
+     },
+     {
+      "said": 0.853,
+      "happened": 0.858,
+      "n": 38078
+     }
+    ]
+   },
+   "exam": {
+    "players": 63614,
+    "error": [
+     0.368,
+     0.377
+    ],
+    "logloss": 0.4986,
+    "average_only": 0.5026,
+    "over": [
+     0.213,
+     0.213
+    ],
+    "calibration": [
+     {
+      "said": 0.528,
+      "happened": 0.493,
+      "n": 304
+     },
+     {
+      "said": 0.58,
+      "happened": 0.588,
+      "n": 950
+     },
+     {
+      "said": 0.629,
+      "happened": 0.637,
+      "n": 2944
+     },
+     {
+      "said": 0.678,
+      "happened": 0.676,
+      "n": 6033
+     },
+     {
+      "said": 0.755,
+      "happened": 0.753,
+      "n": 21541
+     },
+     {
+      "said": 0.853,
+      "happened": 0.852,
+      "n": 31842
+     }
+    ]
+   }
+  },
+  "assists": {
+   "tuning": {
+    "players": 85332,
+    "error": [
+     0.489,
+     0.497
+    ],
+    "logloss": 0.5875,
+    "average_only": 0.5922,
+    "over": [
+     0.304,
+     0.303
+    ],
+    "calibration": [
+     {
+      "said": 0.526,
+      "happened": 0.534,
+      "n": 7241
+     },
+     {
+      "said": 0.576,
+      "happened": 0.571,
+      "n": 8798
+     },
+     {
+      "said": 0.626,
+      "happened": 0.626,
+      "n": 10543
+     },
+     {
+      "said": 0.676,
+      "happened": 0.677,
+      "n": 12551
+     },
+     {
+      "said": 0.751,
+      "happened": 0.75,
+      "n": 32021
+     },
+     {
+      "said": 0.83,
+      "happened": 0.834,
+      "n": 14178
+     }
+    ]
+   },
+   "exam": {
+    "players": 70255,
+    "error": [
+     0.482,
+     0.491
+    ],
+    "logloss": 0.5835,
+    "average_only": 0.5875,
+    "over": [
+     0.297,
+     0.297
+    ],
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.526,
+      "n": 5346
+     },
+     {
+      "said": 0.576,
+      "happened": 0.568,
+      "n": 6281
+     },
+     {
+      "said": 0.626,
+      "happened": 0.634,
+      "n": 8477
+     },
+     {
+      "said": 0.676,
+      "happened": 0.674,
+      "n": 10547
+     },
+     {
+      "said": 0.752,
+      "happened": 0.754,
+      "n": 27537
+     },
+     {
+      "said": 0.831,
+      "happened": 0.83,
+      "n": 12067
+     }
+    ]
+   }
+  },
+  "points": {
+   "tuning": {
+    "players": 89674,
+    "error": [
+     0.619,
+     0.625
+    ],
+    "logloss": 0.6443,
+    "average_only": 0.6482,
+    "over": [
+     0.401,
+     0.399
+    ],
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.521,
+      "n": 19495
+     },
+     {
+      "said": 0.575,
+      "happened": 0.583,
+      "n": 18403
+     },
+     {
+      "said": 0.625,
+      "happened": 0.629,
+      "n": 16855
+     },
+     {
+      "said": 0.675,
+      "happened": 0.679,
+      "n": 15856
+     },
+     {
+      "said": 0.736,
+      "happened": 0.743,
+      "n": 18415
+     },
+     {
+      "said": 0.814,
+      "happened": 0.826,
+      "n": 650
+     }
+    ]
+   },
+   "exam": {
+    "players": 73800,
+    "error": [
+     0.614,
+     0.621
+    ],
+    "logloss": 0.6456,
+    "average_only": 0.6493,
+    "over": [
+     0.397,
+     0.398
+    ],
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.526,
+      "n": 15478
+     },
+     {
+      "said": 0.575,
+      "happened": 0.583,
+      "n": 14908
+     },
+     {
+      "said": 0.625,
+      "happened": 0.628,
+      "n": 13747
+     },
+     {
+      "said": 0.675,
+      "happened": 0.676,
+      "n": 13196
+     },
+     {
+      "said": 0.738,
+      "happened": 0.736,
+      "n": 15928
+     },
+     {
+      "said": 0.813,
+      "happened": 0.797,
+      "n": 543
+     }
+    ]
+   }
+  },
+  "shots": {
+   "tuning": {
+    "players": 100088,
+    "error": [
+     1.181,
+     1.187
+    ],
+    "logloss": 0.6731,
+    "average_only": 0.6761,
+    "over": [
+     0.439,
+     0.436
+    ],
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.525,
+      "n": 34089
+     },
+     {
+      "said": 0.574,
+      "happened": 0.577,
+      "n": 30144
+     },
+     {
+      "said": 0.623,
+      "happened": 0.625,
+      "n": 23393
+     },
+     {
+      "said": 0.67,
+      "happened": 0.672,
+      "n": 10748
+     },
+     {
+      "said": 0.716,
+      "happened": 0.728,
+      "n": 1714
+     }
+    ]
+   },
+   "exam": {
+    "players": 73552,
+    "error": [
+     1.147,
+     1.161
+    ],
+    "logloss": 0.6675,
+    "average_only": 0.6716,
+    "over": [
+     0.421,
+     0.418
+    ],
+    "calibration": [
+     {
+      "said": 0.525,
+      "happened": 0.526,
+      "n": 21674
+     },
+     {
+      "said": 0.574,
+      "happened": 0.581,
+      "n": 19377
+     },
+     {
+      "said": 0.625,
+      "happened": 0.626,
+      "n": 18010
+     },
+     {
+      "said": 0.671,
+      "happened": 0.676,
+      "n": 11905
+     },
+     {
+      "said": 0.717,
+      "happened": 0.713,
+      "n": 2586
+     }
+    ]
+   }
+  }
+ }
+}
