@@ -35,7 +35,7 @@ export interface AiAdminDeps {
   readJson: () => Promise<Record<string, unknown> | null>;
   bucket: any;
   ai: AiBinding | undefined;
-  news?: { published(limit: number, eventId: string | null): Promise<Record<string, unknown>>; itemsByIds?(ids: string[]): Promise<{ ok: boolean; items: any[] }>; aboutPerson?(person: string, club: string | null, sport: string, skip: string[]): Promise<{ ok: boolean; items: any[] }>; checkText?(draft: { title: string; lead: string; body_md: string }, sources: unknown[]): Promise<{ ok: boolean; error?: string; title?: string; lead?: string; body_md?: string; problems?: string[] }> };
+  news?: { published(limit: number, eventId: string | null): Promise<Record<string, unknown>>; itemsByIds?(ids: string[]): Promise<{ ok: boolean; items: any[] }>; aboutPerson?(person: string, club: string | null, sport: string, skip: string[]): Promise<{ ok: boolean; items: any[] }>; };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -226,14 +226,11 @@ async function newsDraft(sql: Sql, d: AiAdminDeps, body: Record<string, unknown>
   if (!res.ok || !res.text) return d.error(res.error === "daily_limit" ? 429 : 502, res.error ?? "ai_failed", res.error === "daily_limit" ? "Daily AI limit reached" : "AI generation failed");
   const draft = parseNewsDraft(res.text);
   if (!draft) return d.error(502, "ai_bad_format", "AI returned an unreadable draft");
-  // Drugie AI (GPT) sprawdza fakty i polszczyznę. Bez klucza albo po błędzie zostaje szkic z Cloudflare.
-  const checked = await d.news.checkText?.({ title: draft.title, lead: draft.lead, body_md: draft.body_md }, more.facts.length ? [...sources.slice(0, 10), { source: "Wikidata i baza Owltips", title: "Fakty dodatkowe, sprawdzone", description: more.facts.join(" ") }] : sources).catch(() => null), ok = checked?.ok && checked.title && checked.body_md ? checked : null;
-  if (ok) Object.assign(draft, { title: ok.title, lead: ok.lead ?? draft.lead, body_md: ok.body_md });
   const text = [draft.title, draft.lead, draft.body_md, draft.meta_description].join("\n");
   const sourceItems = [...items, ...more.sources].map((i: any) => ({ id: i.id, source: i.source, url: i.url, title: String(i.url).startsWith("https://x.com/") ? i.title_pl ?? i.source : i.title })); // treść posta z X nie zostaje przy newsie na stałe
   const candidates = items.flatMap((i: any) => Array.isArray(i.candidates) ? i.candidates : []);
   const sports = new Set(items.map((i: any) => String(i.sport ?? "tennis")));
-  return d.json({ draft: { ...draft, category: sports.size === 1 ? SPORT_CATEGORY[[...sports][0]!] ?? null : null }, warnings: checkDraft(text, prompt.source + "\n" + "Owltips News Polska", { minWords: 40, maxWords: 500 }), material: { sources: new Set(sources.map((x) => x.source)).size, facts: more.facts, chars: (draft.lead + "\n" + draft.body_md).length, thin: aim.to <= 80 }, checked: ok ? { problems: ok.problems ?? [] } : null, players, source_items: sourceItems, candidates, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
+  return d.json({ draft: { ...draft, category: sports.size === 1 ? SPORT_CATEGORY[[...sports][0]!] ?? null : null }, warnings: checkDraft(text, prompt.source + "\n" + "Owltips News Polska", { minWords: 40, maxWords: 500 }), material: { sources: new Set(sources.map((x) => x.source)).size, facts: more.facts, chars: (draft.lead + "\n" + draft.body_md).length, thin: aim.to <= 80 }, players, source_items: sourceItems, candidates, model: res.model, fallback: !!res.fallback, neurons: res.neurons, ms: res.ms });
 }
 
 const failed = (d: AiAdminDeps, res: { error?: string }) => d.error(res.error === "daily_limit" ? 429 : 502, res.error ?? "ai_failed", res.error === "daily_limit" ? "Daily AI limit reached" : "AI generation failed");

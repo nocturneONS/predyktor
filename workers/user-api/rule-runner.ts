@@ -117,7 +117,7 @@ export async function runDropRules(sql: Sql, now = new Date()): Promise<RuleRunR
     } catch (e) { out.ok = false; out.errors.push(sport + ": " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
   }
   try { out.settled = Number((await sql`SELECT app_private.settle_model_trials() AS n`)[0]?.n ?? 0); } catch (e) { out.ok = false; out.errors.push("model_trials: " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
-  // Wynik każdej propozycji, także niezatwierdzonej: z niego widać, czy opinie GPT są trafne.
+  // Wynik każdej propozycji, także niezatwierdzonej: z niego widać, czy opinie Gemini są trafne.
   try { await sql`SELECT app_private.settle_rule_proposals() AS n`; } catch (e) { out.ok = false; out.errors.push("rule_proposals: " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
   return out;
 }
@@ -129,9 +129,7 @@ export async function handleRules(request: Request, url: URL, sql: Sql, d: Deps)
   if (url.pathname === "/admin/rules" && request.method === "GET") {
     const status = url.searchParams.get("status") ?? "pending";
     if (!["pending", "approved", "rejected", "expired", "all"].includes(status)) return d.error(400, "invalid_status", "Invalid proposal status");
-    const rows = await sql`SELECT id::text, sport, rules, league, home, away, start_at, market_key, selection_key, line::float8 AS line, label, odds::float8 AS odds, odds_source, evidence, status, first_seen_at, last_seen_at, expired_reason, lapsed_at, reviewed_at, review_note, review_reason, tip_id::text, news, result, ai IS NOT NULL AS judged,
-      -- Opinia GPT dopiero po decyzji: ma się uczyć od redakcji, a nie na nią wpływać.
-      CASE WHEN status = 'pending' THEN NULL ELSE ai END AS ai
+    const rows = await sql`SELECT id::text, sport, rules, league, home, away, start_at, market_key, selection_key, line::float8 AS line, label, odds::float8 AS odds, odds_source, evidence, status, first_seen_at, last_seen_at, expired_reason, lapsed_at, reviewed_at, review_note, review_reason, tip_id::text, news, result, ai, ai_at -- opinia Gemini widoczna przed decyzją (właściciel, 30.12.2026, 17:19)
       FROM app_private.rule_proposals WHERE ${status} = 'all' OR status = ${status} ORDER BY (status = 'pending') DESC, CASE WHEN status = 'pending' THEN start_at END, last_seen_at DESC LIMIT 300`;
     return d.json({ proposals: rows, editor: await tipEditorStats(sql, d.news).catch(() => null) });
   }
@@ -142,7 +140,7 @@ export async function handleRules(request: Request, url: URL, sql: Sql, d: Deps)
   if (action[2]!.toLowerCase() === "reject") {
     if (!b || Object.keys(b).some((k) => k !== "note" && k !== "reason") || (b.reason != null && !(TIP_REASONS as readonly unknown[]).includes(b.reason)) || (b.note != null && (typeof b.note !== "string" || b.note.length > 500))) return d.error(400, "invalid_rejection", "Unknown reason or a note over 500 characters");
     const r = await sql`UPDATE app_private.rule_proposals SET status = 'rejected', reviewed_by = ${d.userId}::uuid, reviewed_at = now(), review_note = ${String(b.note ?? "").trim() || null}, review_reason = ${b.reason ?? null} WHERE id = ${id}::uuid AND status = 'pending' RETURNING id::text, status, ai`;
-    // Odrzucenie to jedno kliknięcie (właściciel, 27.12.2026); powód dla GPT można dodać zaraz potem.
+    // Odrzucenie to jedno kliknięcie (właściciel, 27.12.2026); powód dla Gemini można dodać zaraz potem.
     if (!r.length && b.reason) r.push(...await sql`UPDATE app_private.rule_proposals SET review_reason = ${b.reason} WHERE id = ${id}::uuid AND status = 'rejected' AND review_reason IS NULL AND reviewed_by = ${d.userId}::uuid RETURNING id::text, status, ai`);
     return r.length ? d.json({ proposal: r[0] }) : d.error(409, "proposal_not_pending", "Propozycja nie czeka już na decyzję.");
   }

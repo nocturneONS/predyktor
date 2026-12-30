@@ -6,12 +6,13 @@ import { cleanPost, checkPublishable, publishPlan, COVER_KEY, type PostInput, CA
 import { FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType } from "./lib";
 import { SPORTS, type Sport } from "./feeds";
 import { fold, afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
-import { EDITOR, JUDGE_BATCH, MONTH_USD, ask, checkBody, isReason, judgeBody, parseChecked, parseVerdicts, type Decision, type Draft, type Item, type Usage, type Verdict } from "./editor";
+import { isReason, type Item } from "./editor";
+import { ask, GEMINI, MONTH_USD, type Usage } from "./gemini";
 import { check as xCheck, dueGroups, isDone, keepPost, MONTH_CAP_USD, PEOPLE, postItem as xItem, read as xRead, roll, type XState } from "./x";
 import { newsFor, parseTips, tipBody, type NewsRow, type TipDecision, type TipIn, type TipNews, type TipVerdict } from "./tip-editor";
 
 interface Ai { generate(i: { task: "news_sort"; system: string; user: string; max_tokens?: number; temperature?: number }): Promise<{ ok: boolean; text?: string; error?: string }> }
-export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock>; /** Redaktor GPT; bez klucza działa sam zapis decyzji. */ OPENAI_API_KEY?: string; /** Insiderzy na X (x.ts); bez klucza wyłączone. */ X_BEARER_TOKEN?: string }
+export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock>; /** Opinie Gemini o propozycjach typów (gemini.ts); bez klucza wyłączone. */ GEMINI_API_KEY?: string; /** Insiderzy na X (x.ts); bez klucza wyłączone. */ X_BEARER_TOKEN?: string }
 
 // Propozycje znikają same (właściciel, 30.12.2026, 0:00: poczekalnia nie może zasypać redakcji): o zawodnikach i terminach po dobie, reszta po 2 dniach (network.ts, TTL_HOURS).
 // Odrzucone i wykorzystane zostają 10 dni, żeby ta sama wiadomość nie wróciła do kolejki. Opublikowane zostają.
@@ -20,7 +21,7 @@ const KEEP_REVIEWED_DAYS = 10, ONE_DAY = ["injury", "withdrawal", "walkover", "s
 export async function expireSuggestions(db: D1Database, now = Date.now()) {
   const cut = now - SUGGESTION_DAYS * 86400e3, iso = new Date(now).toISOString();
   await db.batch([
-    // Rozpoznana wiadomość schodzi z poczekalni, ale zostaje 4 dni: redaktor GPT sprawdza z nią typy na te same drużyny.
+    // Rozpoznana wiadomość schodzi z poczekalni, ale zostaje 4 dni: Gemini sprawdza z nią typy na te same drużyny.
     db.prepare(`UPDATE news_items SET status = 'skip' WHERE status = 'pending' AND story IS NOT NULL AND julianday(published_at) < julianday(?) - CASE WHEN suggested_type IN (${ONE_DAY}) THEN 1 ELSE ${SUGGESTION_DAYS} END`).bind(iso),
     db.prepare(`DELETE FROM news_items WHERE status = 'pending' AND julianday(published_at) < julianday(?) - CASE WHEN suggested_type IN (${ONE_DAY}) THEN 1 ELSE ${SUGGESTION_DAYS} END`).bind(iso),
     // Bez daty w kanale liczy się dzień pobrania; ślad zostaje, bo inaczej wpis wróciłby jako nowy.
@@ -43,7 +44,7 @@ async function ensureSport(db: D1Database) {
   for (const [name, type] of [["title_pl", "TEXT"], ["weight", "INTEGER NOT NULL DEFAULT 1"], ["story", "TEXT"], ["mentions", "TEXT NOT NULL DEFAULT '[]'"], ["soon", "TEXT"], ["score", "INTEGER NOT NULL DEFAULT 0"], ["chosen", "INTEGER NOT NULL DEFAULT 0"], ["ai", "TEXT"]] as const)
     if (!cols.some((c) => c.name === name)) await db.prepare(`ALTER TABLE news_items ADD COLUMN ${name} ${type}`).run();
   if (!cols.some((c) => c.name === "story")) await db.prepare("CREATE INDEX IF NOT EXISTS news_story ON news_items(story, fetched_at)").run();
-  // Decyzje redakcji (30.12.2026) zostają na stałe: są przykładami dla redaktora GPT i miarą jego trafności. Koszt liczymy po dniach.
+  // Decyzje redakcji (30.12.2026) zostają na stałe: zapis tego, co redakcja wybiera. Koszt Gemini liczymy po dniach.
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS news_decisions (item_id TEXT PRIMARY KEY, at INTEGER NOT NULL, actor TEXT, verdict TEXT NOT NULL, reason TEXT, title TEXT NOT NULL, title_pl TEXT, lead TEXT, sport TEXT NOT NULL, topic TEXT NOT NULL, trust TEXT, sources TEXT NOT NULL DEFAULT '[]', weight INTEGER NOT NULL DEFAULT 1, soon TEXT, hours REAL NOT NULL DEFAULT 0, ai TEXT)"),
     db.prepare("CREATE TABLE IF NOT EXISTS news_editor_usage (day TEXT NOT NULL, task TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, input INTEGER NOT NULL DEFAULT 0, cached INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, task))"),
@@ -75,31 +76,18 @@ const publicView = (r: Row) => ({
 const queueView = (r: Row) => { const m = JSON.parse(r.mentions || "[]") as Mention[], at = Date.parse(r.published_at ?? "") || Number(r.fetched_at);
   return { title_pl: r.title_pl ?? null, weight: r.weight ?? 1, mentions: m.map(({ source, url, title, by, c }) => ({ source, url, title, by, c })), trust: m.length ? trust(m) : null, soon: r.soon ? JSON.parse(r.soon) : null, expires_at: new Date(at + ttlHours(r.suggested_type) * 3600e3).toISOString() }; };
 
-// ---------- redaktor GPT ----------
+// ---------- decyzje redakcji i koszt Gemini ----------
 const itemOf = (r: Row, now: number): Item => { const m = JSON.parse(r.mentions || "[]") as Mention[], s = r.soon ? JSON.parse(r.soon) as Soon : null; return { title: r.title, title_pl: r.title_pl ?? null, lead: r.description ?? null, sport: r.sport ?? "tennis", topic: topicOf(r.suggested_type), trust: m.length ? trust(m) : null, sources: [...new Set(m.length ? m.map((x) => x.source) : [r.source_name as string])], weight: Number(r.weight) || 1, soon: s && `${s.home} v ${s.away} ${String(s.start_at).slice(0, 16)}`, hours: (now - (Date.parse(r.published_at ?? "") || Number(r.fetched_at))) / 3600e3 }; };
-async function decide(db: D1Database, r: Row, verdict: Decision["verdict"], reason: string | null, actor: string, now = Date.now()) {
+async function decide(db: D1Database, r: Row, verdict: "publish" | "reject", reason: string | null, actor: string, now = Date.now()) {
   const x = itemOf(r, now); if (isX(r)) { x.title = x.title_pl ?? "Post: " + r.source_name; x.lead = null; } // treści postów z X nie trzymamy na stałe (regulamin API)
   await db.prepare("INSERT OR REPLACE INTO news_decisions (item_id, at, actor, verdict, reason, title, title_pl, lead, sport, topic, trust, sources, weight, soon, hours, ai) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(r.id, now, actor, verdict, reason, x.title, x.title_pl, x.lead?.slice(0, 300) ?? null, x.sport, x.topic, x.trust, JSON.stringify(x.sources), x.weight, x.soon, Math.round(x.hours * 10) / 10, r.ai ?? null).run();
 }
-async function decisions(db: D1Database): Promise<Decision[]> { return ((await db.prepare("SELECT * FROM news_decisions ORDER BY at DESC LIMIT 200").all<Row>()).results ?? []).map((r) => ({ ...r, sources: JSON.parse(r.sources || "[]") }) as unknown as Decision); }
 const monthUsd = async (db: D1Database, now = Date.now()) => Number((await db.prepare("SELECT COALESCE(SUM(usd), 0) AS n FROM news_editor_usage WHERE day >= ?").bind(new Date(now).toISOString().slice(0, 7) + "-01").first<{ n: number }>())?.n ?? 0);
 const spend = (db: D1Database, task: string, u: Usage, failed: boolean) => db.prepare("INSERT INTO news_editor_usage (day, task, calls, failures, input, cached, output, usd) VALUES (?, ?, 1, ?, ?, ?, ?, ?) ON CONFLICT(day, task) DO UPDATE SET calls = calls + 1, failures = failures + excluded.failures, input = input + excluded.input, cached = cached + excluded.cached, output = output + excluded.output, usd = usd + excluded.usd")
   .bind(new Date().toISOString().slice(0, 10), task, Number(failed), u.input, u.cached, u.output, u.usd).run();
-/** Ocena „na sucho”: zapisuje zdanie GPT przy propozycjach. Panel pokazuje je dopiero po decyzji człowieka, żeby mu nie podpowiadać. */
-export async function judge(env: Env, now = Date.now()): Promise<{ judged: number; error?: string }> {
-  if (!env.OPENAI_API_KEY) return { judged: 0 };
-  const db = env.DB, rows = (await db.prepare("SELECT * FROM news_items WHERE status = 'pending' AND ai IS NULL ORDER BY fetched_at LIMIT ?").bind(JUDGE_BATCH).all<Row>()).results ?? [];
-  if (!rows.length || (rows.length < 5 && Number(rows[0]!.fetched_at) > now - 15 * 60e3)) return { judged: 0 };
-  if (await monthUsd(db, now) >= MONTH_USD) return { judged: 0, error: "gpt:month_limit" };
-  const r = await ask(env.OPENAI_API_KEY, judgeBody(rows.map((x) => itemOf(x, now)), await decisions(db))), v = r.text ? parseVerdicts(r.text, rows.length) : new Map<number, Verdict>();
-  await spend(db, "judge", r.usage, !v.size); if (!v.size) return { judged: 0, error: "gpt:" + (r.error ?? "bad_format") };
-  await db.batch([...v].map(([i, x]) => db.prepare("UPDATE news_items SET ai = ? WHERE id = ? AND ai IS NULL").bind(JSON.stringify({ ...x, model: EDITOR.model }), rows[i]!.id)));
-  return { judged: v.size };
-}
-
 const isX = (r: Row) => String(r.source_id ?? "").startsWith("x-");
-type Tick = { x?: number; feeds: number; items: number; new: number; sorted: number; kept: number; merged: number; judged?: number; errors: string[] };
+type Tick = { x?: number; feeds: number; items: number; new: number; sorted: number; kept: number; merged: number; errors: string[] };
 /**
  * Zegar sieci informatorów: co minutę czyta najwyżej 8 kanałów, które czekają najdłużej, więc każdy szybki kanał wypada co ok. 5–6 minut.
  * Alarm obiektu zamiast crona: darmowy plan ma limit cronów na konto. Stan kanałów jest w jednym wpisie obiektu, a nie w D1, żeby nie zużywać dziennego limitu zapisów.
@@ -108,12 +96,11 @@ export class NewsClock extends DurableObject<Env> {
   async start() { if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 1000); }
   async alarm() {
     await this.ctx.storage.setAlarm(Date.now() + 60e3); // najpierw następny termin: błąd odczytu nie zatrzyma zegara
-    try { const r = await this.tick(); if (r.new || r.sorted || r.judged || r.errors.length) console.log(JSON.stringify({ event: "news_tick", ...r })); } catch (e) { console.error(JSON.stringify({ event: "news_tick_failed", message: String((e as Error)?.message ?? e).slice(0, 200) })); }
+    try { const r = await this.tick(); if (r.new || r.sorted || r.errors.length) console.log(JSON.stringify({ event: "news_tick", ...r })); } catch (e) { console.error(JSON.stringify({ event: "news_tick_failed", message: String((e as Error)?.message ?? e).slice(0, 200) })); }
   }
   async pull(): Promise<Tick> { await this.start(); return this.tick(40, true); }
 
   private busy = false;
-  private rest = 0;
   private async tick(limit = PER_TICK, force = false): Promise<Tick> {
     const out: Tick = { feeds: 0, items: 0, new: 0, sorted: 0, kept: 0, merged: 0, errors: [] };
     if (this.busy) return { ...out, errors: ["busy"] }; this.busy = true; // przycisk w panelu w chwili, gdy działa alarm
@@ -140,7 +127,6 @@ export class NewsClock extends DurableObject<Env> {
     if (rows.length) out.new = (await db.batch(rows)).reduce((n, x) => n + (x.meta?.changes ?? 0), 0);
     for (let i = 0; i < (force ? 3 : 1); i++) if (!(await this.sort(out, now, force))) break;
     // Po odmowie (zły klucz, brak środków) kwadrans przerwy, żeby nie pytać co minutę.
-    if (!force && now >= this.rest) { const g = await judge(this.env, now); if (g.judged) out.judged = g.judged; if (g.error) { out.errors.push(g.error); this.rest = now + 15 * 60e3; } }
     return out;
   }
 
@@ -440,43 +426,29 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     const rows = (await this.env.DB.prepare(`SELECT * FROM news_items WHERE status = ? AND (? IS NULL OR sport = ?) ORDER BY chosen DESC, score DESC, COALESCE(published_at, '') DESC, fetched_at DESC LIMIT ?`).bind(st, only, only, Math.min(200, Math.max(1, limit))).all<Row>()).results ?? [], now = Date.now();
     if (st === "pending") { const place = (r: Row) => aged(Number(r.score), Date.parse(r.published_at ?? "") || Number(r.fetched_at), now); rows.sort((a, b) => Number(b.chosen ?? 0) - Number(a.chosen ?? 0) || place(b) - place(a)); }
     const counts = Object.fromEntries(((await this.env.DB.prepare("SELECT sport, COUNT(*) AS n FROM news_items WHERE status = ? GROUP BY sport").bind(st).all<Row>()).results ?? []).map((r) => [r.sport, r.n]));
-    return { ok: true, counts, editor: await this.editorStats(), x: await Promise.resolve(this.clock()?.xStatus()).catch(() => null), items: rows.map((r) => ({ ...publicView(r), chosen: Number(r.chosen ?? 0) === 1, sport: r.sport ?? "tennis", status: r.status, description: r.description && String(r.description).slice(0, 400), suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]"), ...queueView(r) })) };
+    return { ok: true, counts, x: await Promise.resolve(this.clock()?.xStatus()).catch(() => null), items: rows.map((r) => ({ ...publicView(r), chosen: Number(r.chosen ?? 0) === 1, sport: r.sport ?? "tennis", status: r.status, description: r.description && String(r.description).slice(0, 400), suggested_type: r.suggested_type, topic: topicOf(r.suggested_type), candidates: JSON.parse(r.candidates || "[]"), ...queueView(r) })) };
   }
 
-  /** Ile decyzji już mamy, jak często GPT zdecydowałby tak samo i ile kosztował w tym miesiącu. */
-  private async editorStats() {
-    const db = this.env.DB, d = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(verdict = 'publish'), 0) AS publish, COALESCE(SUM(ai IS NOT NULL), 0) AS judged, COALESCE(SUM(json_extract(ai, '$.verdict') = verdict), 0) AS agree, COALESCE(SUM(json_extract(ai, '$.verdict') = 'publish'), 0) AS ai_publish, COALESCE(SUM(json_extract(ai, '$.verdict') = 'publish' AND verdict = 'publish'), 0) AS both FROM news_decisions").first<Row>();
-    return { on: Boolean(this.env.OPENAI_API_KEY), model: EDITOR.model, decisions: Number(d?.n ?? 0), publish: Number(d?.publish ?? 0), judged: Number(d?.judged ?? 0), agree: Number(d?.agree ?? 0), ai_publish: Number(d?.ai_publish ?? 0), both: Number(d?.both ?? 0), usd: Math.round(await monthUsd(db) * 1e5) / 1e5, usd_cap: MONTH_USD };
-  }
   /** „Nadaje się”: decyzja jest zapisana, a propozycja czeka na górze listy i nie wypada przez limit miejsc. Drugie kliknięcie cofa. */
   async choose(id: string, on: boolean, actor: string) {
     await ensureSport(this.env.DB); const db = this.env.DB, r = await db.prepare("SELECT * FROM news_items WHERE id = ? AND status = 'pending'").bind(String(id)).first<Row>(); if (!r) return { ok: false, error: "not_found" };
     await db.prepare("UPDATE news_items SET chosen = ? WHERE id = ?").bind(Number(on), r.id).run();
     if (on) await decide(db, r, "publish", null, actor); else await db.prepare("DELETE FROM news_decisions WHERE item_id = ?").bind(r.id).run();
-    return { ok: true, chosen: on, ai: on && r.ai ? JSON.parse(r.ai) : null, editor: await this.editorStats() };
+    return { ok: true, chosen: on, };
   }
-  /** Drugie AI porównuje szkic z danymi źródeł. Bez klucza, po limicie i po błędzie oddaje null: zostaje szkic. */
-  async checkText(draft: Draft, sources: { source: string; title: string; description?: string; unconfirmed?: boolean }[]) {
-    const key = this.env.OPENAI_API_KEY, d = { title: String(draft?.title ?? ""), lead: String(draft?.lead ?? ""), body_md: String(draft?.body_md ?? "") }; if (!key || !d.body_md || !Array.isArray(sources) || !sources.length) return { ok: false, error: "off" };
-    await ensureSport(this.env.DB); if (await monthUsd(this.env.DB) >= MONTH_USD) return { ok: false, error: "month_limit" };
-    const r = await ask(key, checkBody(d, sources)), out = r.text ? parseChecked(r.text, d, JSON.stringify(sources)) : null; await spend(this.env.DB, "check", r.usage, !out);
-    if (!out) { console.log(JSON.stringify({ event: "news_check_failed", error: r.error ?? "bad_format" })); return { ok: false, error: r.error ?? "bad_format" }; }
-    return { ok: true, ...out };
-  }
-
-  // ---------- redaktor GPT przy typach ----------
-  /** Czy redaktor działa i ile kosztował w tym miesiącu (newsy i typy razem). */
-  async gptStatus() { await ensureSport(this.env.DB); return { on: Boolean(this.env.OPENAI_API_KEY), model: EDITOR.model, usd: Math.round(await monthUsd(this.env.DB) * 1e5) / 1e5, usd_cap: MONTH_USD }; }
+  // ---------- Gemini przy typach ----------
+  /** Czy Gemini ma klucz i ile kosztował w tym miesiącu. */
+  async editorStatus() { await ensureSport(this.env.DB); return { on: Boolean(this.env.GEMINI_API_KEY), model: GEMINI.label, usd: Math.round(await monthUsd(this.env.DB) * 1e5) / 1e5, usd_cap: MONTH_USD }; }
   /** Newsy o drużynach z propozycji, bez pytania AI. */
   async tipNews(tips: Pick<TipIn, "id" | "sport" | "home" | "away" | "label">[]): Promise<Record<string, TipNews[]>> {
-    await ensureSport(this.env.DB); const list = (Array.isArray(tips) ? tips : []).slice(0, 60), sports = SPORTS.filter((s) => list.some((t) => t.sport === s)), now = Date.now(); if (!sports.length) return {};
+    await ensureSport(this.env.DB); const list = (Array.isArray(tips) ? tips : []).slice(0, 300), sports = SPORTS.filter((s) => list.some((t) => t.sport === s)), now = Date.now(); if (!sports.length) return {};
     const rows = (await this.env.DB.prepare(`SELECT sport, title, title_pl, description, source_name, url, published_at, fetched_at, mentions FROM news_items WHERE story IS NOT NULL AND fetched_at > ? AND status <> 'new' AND sport IN (${sports.map(() => "?").join(",")}) ORDER BY fetched_at DESC LIMIT 800`).bind(now - 4 * 86400e3, ...sports).all<Row>()).results ?? [];
     const news = rows.map((r): NewsRow => { const m = JSON.parse(r.mentions || "[]") as Mention[]; return { sport: r.sport, title: r.title, title_pl: r.title_pl, description: r.description, source: r.source_name, url: r.url, at: r.published_at, trust: m.length ? trust(m) : null, fetched: Number(r.fetched_at) }; });
     return Object.fromEntries(list.map((t) => [t.id, newsFor(t, news, now)]));
   }
   /** Opinia o propozycjach typów. Bez klucza, po miesięcznym limicie i po błędzie: pusta. */
   async judgeTips(tips: TipIn[], decided: TipDecision[]): Promise<{ verdicts: Record<string, TipVerdict>; error?: string }> {
-    const key = this.env.OPENAI_API_KEY, list = (Array.isArray(tips) ? tips : []).slice(0, 30); if (!key || !list.length) return { verdicts: {} };
+    const key = this.env.GEMINI_API_KEY, list = (Array.isArray(tips) ? tips : []).slice(0, 30); if (!key || !list.length) return { verdicts: {} };
     await ensureSport(this.env.DB); if (await monthUsd(this.env.DB) >= MONTH_USD) return { verdicts: {}, error: "month_limit" };
     const r = await ask(key, tipBody(list, decided ?? [])), v = r.text ? parseTips(r.text, list.length) : new Map<number, TipVerdict>(); await spend(this.env.DB, "tips", r.usage, !v.size);
     return { verdicts: Object.fromEntries([...v].map(([i, x]) => [list[i]!.id, x])), ...(v.size ? {} : { error: r.error ?? "bad_format" }) };
@@ -495,7 +467,7 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
         chosen?.event_id ?? null, chosen?.label ?? null, chosen?.event_start ?? null, reviewer, Date.now(), id).run();
     await ensureSport(this.env.DB); await decide(this.env.DB, row, v.decision, v.decision === "reject" && isReason(input.reason) ? input.reason : null, reviewer);
     const updated = await this.env.DB.prepare("SELECT * FROM news_items WHERE id = ?").bind(id).first<Row>();
-    return { ok: true, item: updated ? publicView(updated) : null, published: v.decision === "publish", ai: row.ai ? JSON.parse(row.ai) : null, editor: await this.editorStats() };
+    return { ok: true, item: updated ? publicView(updated) : null, published: v.decision === "publish", ai: row.ai ? JSON.parse(row.ai) : null };
   }
 
   /** Jeden odczyt wpisu, który widać publicznie. Powtórki z tej samej przeglądarki i adresu odsiewa strona i User API. */
