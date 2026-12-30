@@ -16,8 +16,8 @@ export const IMAGE_MODELS: Record<string, { id: string; neurons: number; label: 
 };
 /** Tyle z dziennej puli mogą zużyć obrazy; reszta zostaje na teksty i tłumaczenia. */
 export const IMAGE_CAP = 4500;
-/** Osobne dzienne limity zadań, które działają same: sortowanie nagłówków nie może zabrać puli redakcji. */
-export const TASK_CAP: Record<string, number> = { news_sort: 2500 };
+/** Osobne dzienne limity zadań, które działają same: sortowanie nagłówków nie może zabrać puli redakcji (30.12.2026: z 2500 na 5500, dla redakcji zostaje 3500 z 9000). */
+export const TASK_CAP: Record<string, number> = { news_sort: 5500 };
 export interface ImageResult { ok: boolean; image?: string; model?: string; neurons?: number; error?: string }
 /** Typ pliku z pierwszych bajtów; null, gdy to nie obraz. */
 export function imageType(b64: unknown): string | null {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FEEDS } from "./feeds";
-import { afterFail, byRules, due, fresh, isJunk, offTopic, mark, nextMatch, overflow, parseSort, score, storyKey, trust, type Mention, type Raw, type States } from "./network";
+import { afterFail, aged, byRules, due, fresh, isJunk, offTopic, mark, nextMatch, overflow, parseSort, score, storyKey, trust, type Mention, type Raw, type States } from "./network";
 
 const now = Date.parse("2026-12-30T12:00:00Z"), MIN = 60e3;
 it("zegar: najdłużej czekające pierwsze, 8 na minutę wystarcza na wszystkie kanały, po odmowie długa przerwa", () => {
@@ -33,11 +33,12 @@ it("wiarygodność: ten sam reporter to jedno źródło, a plotek nie potwierdza
   const s = { sport: "nba" as const, type: "injury" as const, who: "Stephen Curry", team: "Warriors" }; expect(storyKey(s)).toBe("nba|player|curry"); expect(storyKey({ ...s, sport: "euroleague", who: "Luka Dončić" })).toBe("nba|player|doncic"); expect(storyKey({ ...s, type: "coach", who: "X", team: "West Ham" })).toBe("nba|coach|west ham"); expect(storyKey({ ...s, who: "", team: "" })).toBeNull();
 });
 
-it("kolejność: najbliższy mecz i waga, najwyżej 10 na dyscyplinę", () => {
+it("kolejność: najbliższy mecz i waga, najwyżej 20 na dyscyplinę, piłka 40", () => {
   const list = [{ sport: "nba", home: "Golden State Warriors", away: "Utah Jazz", start_at: "2026-12-31T03:00:00Z" }, { sport: "football", home: "Manchester United", away: "Leeds United", start_at: "2026-12-30T20:00:00Z" }, { sport: "nba", home: "Golden State Warriors", away: "LA Clippers", start_at: "2027-01-04T03:00:00Z" }];
   expect(nextMatch({ sport: "nba", who: "Stephen Curry", team: "Warriors" }, list, now)?.away).toBe("Utah Jazz"); expect(nextMatch({ sport: "football", who: "", team: "Leeds" }, list, now)?.home).toBe("Manchester United"); expect(nextMatch({ sport: "football", who: "", team: "Newcastle United" }, list, now)).toBeNull(); expect(nextMatch({ sport: "nba", who: "", team: "" }, list, now)).toBeNull();
   expect(score(2, [m("ESPN", "media")], true)).toBeGreaterThan(score(3, [m("ESPN", "media")], false)); expect(score(2, [m("AS", "rumour")], false)).toBeLessThan(score(2, [m("AS", "official")], false));
-  const rows = Array.from({ length: 13 }, (_, i) => ({ id: "n" + i, sport: i < 12 ? "nba" : "nhl", score: i, at: i })); expect(overflow(rows).sort()).toEqual(["n0", "n1"]);
+  const rows = Array.from({ length: 23 }, (_, i) => ({ id: "n" + i, sport: i < 22 ? "nba" : "nhl", score: i, at: i })); expect(overflow(rows).sort()).toEqual(["n0", "n1"]); expect(overflow(rows.map((r) => ({ ...r, sport: "football" })))).toEqual([]);
+  expect(aged(30, now - 12 * 60 * MIN, now)).toBe(18); expect(aged(30, now + MIN, now)).toBe(30);
 });
 
 describe("poprawki po pierwszej nocy (30.12.2026)", () => {
