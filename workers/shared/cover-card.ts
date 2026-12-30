@@ -36,11 +36,12 @@ export function givenCard(b: Row): CardIdea | null {
 }
 
 // ---------------- Polecenie redaktora ----------------
-export const CARD_BACKS = ["auto", "football", "basketball", "hockey", "tennis", "nfl", "f1", "esport", "none"], CARD_SIDES = ["right", "left"], CARD_SIZES = ["s", "m", "l"], CARD_COLORS = ["auto", "lime", "white", "red"];
+export const CARD_BACKS = ["auto", "football", "basketball", "hockey", "tennis", "nfl", "f1", "esport", "none"], CARD_SIDES = ["right", "left"], CARD_SIZES = ["s", "m", "l"], CARD_COLORS = ["auto", "lime", "white", "red"], CARD_ALIGNS = ["left", "center"];
 export const EDIT_SYSTEM = [
   "You edit a sports news graphic. You get its current STATE as JSON and one COMMAND from the editor, usually in Polish. Change only what the command asks for.",
   "Answer only with JSON that holds just the changed keys. If the command cannot be done with these keys, answer {}.",
   "Keys: big (large headline, at most 40 characters), foot (small bottom line, at most 80 characters), person, club, other (names); an empty string removes that text.",
+  "show_text: false = no text at all on the graphic (bez napisów), true = text visible. blur: true = blurred background, false = sharp. align: position of the texts, left or center (wyśrodkuj = center).",
   "show_photo, show_club, show_other: true or false, whether the player's photo, the club logo and the second club's logo are visible. Removing a logo or a photo means false, it does not change the name.",
   "next_photo: true = use another photo of the same person. photo_x, photo_y: 0 to 100, which part of the photo is visible (x: 0 left, 100 right; y: 0 top, 100 bottom).",
   "back: background, one of " + CARD_BACKS.join(", ") + ". side: which side the photo is on, right or left. size: headline size, s, m or l. color: headline colour, auto, lime, white or red.",
@@ -49,8 +50,8 @@ export const EDIT_SYSTEM = [
 export const editUser = (state: Row, command: string) => "STATE: " + JSON.stringify(cleanState(state)) + "\nCOMMAND: " + command.replace(/\s+/g, " ").trim().slice(0, 300);
 function cleanState(s: Row): Row {
   const o: Row = {}; for (const [k, n] of [["big", 80], ["foot", 80], ["person", 60], ["club", 60], ["other", 60]] as const) o[k] = String(s?.[k] ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-  for (const k of ["show_photo", "show_club", "show_other"]) o[k] = s?.[k] !== false; for (const k of ["photo_x", "photo_y"]) o[k] = Math.min(100, Math.max(0, Math.round(Number(s?.[k]) || 0)));
-  const pick = (v: unknown, list: string[]) => (list.includes(String(v)) ? String(v) : list[0]!); o.back = pick(s?.back, CARD_BACKS); o.side = pick(s?.side, CARD_SIDES); o.size = pick(s?.size, ["m", "s", "l"]); o.color = pick(s?.color, CARD_COLORS); return o;
+  for (const k of ["show_photo", "show_club", "show_other", "show_text"]) o[k] = s?.[k] !== false; for (const k of ["photo_x", "photo_y"]) o[k] = Math.min(100, Math.max(0, Math.round(Number(s?.[k]) || 0)));
+  const pick = (v: unknown, list: string[]) => (list.includes(String(v)) ? String(v) : list[0]!); o.back = pick(s?.back, CARD_BACKS); o.side = pick(s?.side, CARD_SIDES); o.size = pick(s?.size, ["m", "s", "l"]); o.color = pick(s?.color, CARD_COLORS); o.align = pick(s?.align, CARD_ALIGNS); o.blur = s?.blur === true; return o;
 }
 /** Tylko znane pola z dozwolonymi wartościami, które naprawdę coś zmieniają. Liczby muszą być w obecnej grafice albo w poleceniu. */
 export function parseEdit(raw: string, state: Row, command: string): Row {
@@ -58,9 +59,9 @@ export function parseEdit(raw: string, state: Row, command: string): Row {
   const now = cleanState(state), known = JSON.stringify([now.big, now.foot]) + " " + command, out: Row = {};
   for (const [k, n] of [["big", 40], ["foot", 80]] as const) if (typeof d[k] === "string") { const s = d[k].trim() === "" ? "" : lineOf(d[k], n); if (s !== null && numbersFrom(s, known)) out[k] = s; }
   for (const k of ["person", "club", "other"]) if (typeof d[k] === "string") { const s = d[k].trim() === "" ? "" : nameOf(d[k]); if (s !== null) out[k] = s; }
-  for (const k of ["show_photo", "show_club", "show_other"]) if (typeof d[k] === "boolean") out[k] = d[k];
+  for (const k of ["show_photo", "show_club", "show_other", "show_text", "blur"]) if (typeof d[k] === "boolean") out[k] = d[k];
   for (const k of ["photo_x", "photo_y"]) if (Number.isFinite(d[k])) out[k] = Math.min(100, Math.max(0, Math.round(d[k])));
-  for (const [k, list] of [["back", CARD_BACKS], ["side", CARD_SIDES], ["size", CARD_SIZES], ["color", CARD_COLORS]] as const) if (list.includes(d[k])) out[k] = d[k];
+  for (const [k, list] of [["back", CARD_BACKS], ["side", CARD_SIDES], ["size", CARD_SIZES], ["color", CARD_COLORS], ["align", CARD_ALIGNS]] as const) if (list.includes(d[k])) out[k] = d[k];
   for (const k of Object.keys(out)) if (out[k] === now[k]) delete out[k]; if (d.next_photo === true) out.next_photo = true; return out;
 }
 
