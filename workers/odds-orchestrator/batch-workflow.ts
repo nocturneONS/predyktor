@@ -267,15 +267,6 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
     }));
     const completedSummary = { ...summary, snapshot };
     console.log(JSON.stringify({ event: "odds_public_snapshot_published", ...snapshot }));
-    // Alerty po nowej partii kursów. Błąd wysyłki nigdy nie zatrzymuje przebiegu ani nie jest ponawiany.
-    if (this.env.ALERTS) {
-      const alerts = await step.do("dispatch-telegram-alerts", { retries: { limit: 0, delay: "1 second" }, timeout: "2 minutes" }, async () => {
-        try { return await this.env.ALERTS!.dispatch() as any; }
-        catch (error) { return { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) }; }
-      });
-      telegram = alerts;
-      console.log(JSON.stringify({ event: "telegram_alerts_step", ...(alerts as Record<string, unknown>) }));
-    }
     // Silnik typów po świeżym katalogu. Błąd nigdy nie zatrzymuje przebiegu ani nie jest ponawiany.
     if (this.env.PICKS) {
       const picks = await step.do("pick-engine", { retries: { limit: 0, delay: "1 second" }, timeout: "2 minutes" }, async () => {
@@ -284,6 +275,15 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
       });
       picksResult = picks;
       console.log(JSON.stringify({ event: "pick_engine_step", ...(picks as Record<string, unknown>) }));
+    }
+    // Alerty po nowej partii kursów i po silniku typów, bo to on przelicza spadki w piłce, sportach z USA i F1 (30.12.2026). Błąd wysyłki nigdy nie zatrzymuje przebiegu ani nie jest ponawiany.
+    if (this.env.ALERTS) {
+      const alerts = await step.do("dispatch-telegram-alerts", { retries: { limit: 0, delay: "1 second" }, timeout: "2 minutes" }, async () => {
+        try { return await this.env.ALERTS!.dispatch() as any; }
+        catch (error) { return { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) }; }
+      });
+      telegram = alerts;
+      console.log(JSON.stringify({ event: "telegram_alerts_step", ...(alerts as Record<string, unknown>) }));
     }
     const probes = await step.do("observability-probes", { retries: { limit: 0, delay: "1 second" }, timeout: "30 seconds" }, async () =>
       runObservabilityProbes(
