@@ -4,7 +4,7 @@
 Zakład jest ważny tylko, gdy zawodnik zagra, więc model też liczy tylko mecze, w których był na lodzie. Kontuzji, zmian w składzie i bramkarza rywala model nie zna.
 
 python -m hockey.players <folder z plikami MoneyPuck>        -> predykcje na mecze z oferty, forma do szczegółów typu, liczby do rozliczania
-python -m hockey.players <folder z plikami MoneyPuck> exam   -> egzamin i raport hockey/players_report.json
+python -m hockey.players <folder z plikami MoneyPuck> exam   -> egzamin (hockey/players_report.json) i współczynniki (hockey/players_model.json); potrzebuje sezonów od 2019, raz w roku
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ COLS = ["playerId", "season", "name", "gameId", "playerTeam", "opposingTeam", "h
 FIRST, EXAM = 2020, 2024  # sezon wcześniejszy tylko rozgrzewa średnie; EXAM: pierwszy sezon, którego nie widziało strojenie
 FAST, SLOW, MIN_GAMES, TOP = .12, .03, 10, 14
 FEATURES = ["fast", "slow", "more", "toi", "opp", "home"]
-REPORT = Path(__file__).resolve().parent / "players_report.json"
+REPORT, MODEL = (Path(__file__).resolve().parent / f for f in ("players_report.json", "players_model.json"))
 
 
 def load(folder: Path) -> pd.DataFrame:
@@ -78,16 +78,29 @@ class Player:
 
     def __init__(self, d: pd.DataFrame, stat: str):
         self.stat = stat; t = d[usable(d, stat) & d["y"].notna()]; self.m = make_pipeline(StandardScaler(), PoissonRegressor(alpha=1e-4, max_iter=1000)).fit(self.x(t), t["y"])
+        scale, line = self.m[0], self.m[1]; self.c = [float(line.intercept_ - (line.coef_ * scale.mean_ / scale.scale_).sum()), *map(float, line.coef_ / scale.scale_)]
         mu = self.mean(t); self.extra = max(0.0, float((((t["y"] - mu) ** 2 - mu).sum()) / (mu ** 2).sum()))
+
+    @classmethod
+    def saved(cls, stat: str) -> "Player":
+        """Gotowy model z repo: same współczynniki, bez danych zawodników. Dzięki temu codziennie pobieramy tylko dwa ostatnie sezony."""
+        v = json.loads(MODEL.read_text())["stats"][stat]; m = cls.__new__(cls); m.stat, m.c, m.extra = stat, v["coef"], v["extra"]; return m
 
     @staticmethod
     def x(d: pd.DataFrame) -> np.ndarray:
         x = d[FEATURES].to_numpy(float).copy(); x[:, :5] = np.log(np.maximum(x[:, :5], .02)); return x
 
-    def mean(self, d: pd.DataFrame) -> np.ndarray: return np.clip(self.m.predict(self.x(d)), .02, 12)
+    def mean(self, d: pd.DataFrame) -> np.ndarray: return np.clip(np.exp(self.c[0] + self.x(d) @ np.array(self.c[1:])), .02, 12)
 
     def over(self, mu, line) -> np.ndarray:
         mu, k = np.asarray(mu, float), np.floor(line); p = poisson.sf(k, mu) if self.extra < 1e-3 else nbinom.sf(k, 1 / self.extra, 1 / (1 + self.extra * mu)); return np.clip(p, .001, .999)
+
+
+def level(d: pd.DataFrame, m: Player, days: int = 60) -> np.ndarray:
+    """Poziom ligi: ile naprawdę było wobec oczekiwanego w 60 poprzednich dniach gry. Liga strzela coraz rzadziej, a współczynniki pochodzą z dawnych sezonów."""
+    ok = usable(d, m.stat) & d["y"].notna(); q = d[ok]; g = pd.DataFrame({"day": q["day"], "y": q["y"], "mu": m.mean(q)}).groupby("day").sum().rolling(days, min_periods=10).sum()
+    f = (g["y"] / g["mu"]).clip(.9, 1.1); i = f.index.searchsorted(d["day"].to_numpy(), side="left") - 1  # tylko dni przed meczem
+    return np.where(i >= 0, f.fillna(1.0).to_numpy()[np.maximum(i, 0)], 1.0) if len(f) else np.ones(len(d))
 
 
 def exam(t: pd.DataFrame) -> dict:
@@ -98,12 +111,12 @@ def exam(t: pd.DataFrame) -> dict:
         for part, years in (("tuning", range(FIRST + 1, EXAM)), ("exam", range(EXAM, int(d["season"].max()) + 1))):
             P, B, Y, E1, E2 = [], [], [], [], []
             for y in years:
-                m = Player(d[d["season"] < y], stat); q = d[(d["season"] == y) & usable(d, stat)]
+                m = Player(d[d["season"] < y], stat); near = d[d["season"].isin([y - 1, y])]; q = near.assign(level=level(near, m)); q = q[(q["season"] == y) & usable(q, stat)]
                 if not len(q): continue
-                mu = m.mean(q); avg = np.maximum(q["slow"].to_numpy(), .02); line = np.floor(avg) + .5; real = q["y"].to_numpy(); P.append(m.over(mu, line)); B.append(np.clip(poisson.sf(np.floor(line), avg), .001, .999)); Y.append(real > line); E1.append(abs(real - mu)); E2.append(abs(real - avg))
+                mu = m.mean(q) * q["level"].to_numpy(); avg = np.maximum(q["slow"].to_numpy(), .02); line = np.floor(avg) + .5; real = q["y"].to_numpy(); P.append(m.over(mu, line)); B.append(np.clip(poisson.sf(np.floor(line), avg), .001, .999)); Y.append(real > line); E1.append(abs(real - mu)); E2.append(abs(real - avg))
             P, B, Y = np.concatenate(P), np.concatenate(B), np.concatenate(Y).astype(float); ll = lambda p: round(float(-np.where(Y == 1, np.log(p), np.log(1 - p)).mean()), 4); side, hit = np.maximum(P, 1 - P), np.where(P >= .5, Y, 1 - Y)
             res[part] = {"players": len(Y), "error": [round(float(np.concatenate(e).mean()), 3) for e in (E1, E2)], "logloss": ll(P), "average_only": ll(B),
-                         "calibration": [{"said": round(float(side[j].mean()), 3), "happened": round(float(hit[j].mean()), 3), "n": int(j.sum())} for a, b in ((.5, .55), (.55, .6), (.6, .65), (.65, .7), (.7, .8), (.8, 1.01)) if (j := (side >= a) & (side < b)).any()]}
+                         "over": [round(float(P.mean()), 3), round(float(Y.mean()), 3)], "calibration": [{"said": round(float(side[j].mean()), 3), "happened": round(float(hit[j].mean()), 3), "n": int(j.sum())} for a, b in ((.5, .55), (.55, .6), (.6, .65), (.65, .7), (.7, .8), (.8, 1.01)) if (j := (side >= a) & (side < b)).any()]}
         out["stats"][stat] = res
     return out
 
@@ -124,8 +137,8 @@ def upcoming(t: pd.DataFrame, fixtures: list[tuple]) -> pd.DataFrame:
 def predictions(t: pd.DataFrame, ahead: pd.DataFrame) -> list[dict]:
     out = []; double = {x for x, n in ahead.groupby(["game_id", "k"]).size().items() if n > 1}; where = ahead.set_index(["game_id", "player_id"])[["start", "home_team", "away_team"]]  # dwóch o tym samym nazwisku: nie zgadujemy
     for stat in STATS:
-        d = build(t, stat, ahead); m = Player(d[d["season"] >= FIRST], stat); q = d[d["y"].isna() & usable(d, stat)]
-        for r, mu in zip(q.itertuples(), m.mean(q) if len(q) else []):
+        d = build(t, stat, ahead); m = Player.saved(stat); d["level"] = level(d, m); q = d[d["y"].isna() & usable(d, stat)]
+        for r, mu in zip(q.itertuples(), m.mean(q) * q["level"] if len(q) else []):
             if (r.game_id, r.k) in double: continue
             w = where.loc[(r.game_id, r.player_id)]; p = [round(float(v), 4) for v in m.over(mu, np.arange(TOP) + .5)]; p = p[:max(4, sum(v >= .01 for v in p) + 1)]
             out.append(dict(sport="nhl", model=VERSION, home=w["home_team"], away=w["away_team"], game_day=r.day.date().isoformat(), start_at=w["start"], player=r.k, stat=stat, name=r.name, team=r.team, mean=round(float(mu), 3), x0=.5, step=1.0, over_p=p))
@@ -157,7 +170,10 @@ PLAYERS = """UPDATE public.us_results u SET players = x.players, fetched_at = no
 
 def main(folder: Path, mode: str = "") -> None:
     t = load(folder)
-    if mode == "exam": r = exam(t); REPORT.write_text(json.dumps(r, indent=1) + "\n"); print(json.dumps(r)); return
+    if mode == "exam":
+        r = exam(t); REPORT.write_text(json.dumps(r, indent=1) + "\n"); print("REPORT", json.dumps(r)); out = {}
+        for stat in STATS: d = build(t, stat); m = Player(d[d["season"] >= FIRST], stat); out[stat] = {"coef": [round(v, 6) for v in m.c], "extra": round(m.extra, 5)}
+        v = {"model": VERSION, "features": FEATURES, "trained_to": str(t["day"].max().date()), "stats": out}; MODEL.write_text(json.dumps(v, indent=1) + "\n"); print("MODEL", json.dumps(v)); return
     import psycopg
 
     from basketball.results import MOVE, SETTLE

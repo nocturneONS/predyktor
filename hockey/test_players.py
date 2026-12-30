@@ -30,6 +30,8 @@ class Players(unittest.TestCase):
         pd.testing.assert_frame_equal(d[d["game_id"] == last][h.FEATURES], b[b["game_id"] == last][h.FEATURES])
 
     def test_predictions(self):
+        def model(stat): d = h.build(self.t, stat); return h.Player(d[d["season"] >= 2025], stat)
+        h.Player.saved = staticmethod(model)
         a = h.upcoming(self.t, [("BOS", "TBL", pd.Timestamp("2026-06-10T23:00:00Z"))]); r = h.predictions(self.t, a); s = {x["player"]: x for x in r if x["stat"] == "shots"}
         self.assertNotIn("elias twin", s); self.assertAlmostEqual(s["zed zeta"]["mean"], 4, delta=.8); p = s["zed zeta"]["over_p"]; self.assertTrue(all(x >= y for x, y in zip(p, p[1:]))); self.assertEqual((s["zed zeta"]["x0"], s["zed zeta"]["step"], s["zed zeta"]["game_day"]), (.5, 1.0, "2026-06-10"))
         played = self.t.iloc[-1]; self.assertEqual(len(h.upcoming(self.t, [("BOS", "TBL", (played["day"] + pd.Timedelta(hours=23)).tz_localize("UTC"))])), 0)

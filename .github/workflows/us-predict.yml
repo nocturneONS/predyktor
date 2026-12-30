@@ -7,7 +7,7 @@ on:
     workflows: ["NBA and NHL stats refresh", "PREDYKTOR production pipeline"]
     types: [completed]
   pull_request:
-    paths: ["us/**", "basketball/features.py", "basketball/model.py", "hockey/features.py", "hockey/model.py", "nfl/**", "euroleague/**", "archiwum/Euroliga/**", "cs2/**", "f1/**", ".github/workflows/us-predict.yml"]
+    paths: ["us/**", "basketball/features.py", "basketball/model.py", "hockey/features.py", "hockey/model.py", "hockey/players*", "hockey/test_players.py", "nfl/**", "euroleague/**", "archiwum/Euroliga/**", "cs2/**", "f1/**", ".github/workflows/us-predict.yml"]
 permissions: { contents: read }
 concurrency: { group: "us-predict-${{ github.event_name == 'pull_request' && github.ref || 'main' }}", cancel-in-progress: false }
 jobs:
@@ -23,6 +23,7 @@ jobs:
       - run: |
           python -m nfl.test_model
           python -m nfl.test_players
+          python -m hockey.test_players
           python -m euroleague.test_model
           python -m cs2.test_model
           python -m f1.test_model
@@ -34,6 +35,14 @@ jobs:
         if: always() && github.event_name != 'pull_request'
         env: { NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
         run: python -m nfl.players
+      # Statystyki zawodników mecz po meczu z MoneyPuck (zgoda, właściciel 30.12.2026, 10:35 i 12:07): dwa ostatnie sezony, nic nie zapisujemy w repo. Po głównym pipeline i tak idzie odświeżenie statystyk, więc wystarczy raz.
+      - name: Predict NHL players
+        if: always() && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.name == 'NBA and NHL stats refresh')
+        env: { NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
+        run: |
+          set -euo pipefail; season=$(date -u -d '-8 months' +%Y)
+          for s in $((season - 1)) $season; do curl -fsSL --retry 3 -o /tmp/z.zip "https://peter-tanner.com/moneypuck/downloads/seasonPlayersSummary/skaters/$s.zip"; unzip -q -o /tmp/z.zip -d "/tmp/skaters/$s"; done
+          python -m hockey.players /tmp/skaters
       - name: Predict upcoming Counter-Strike matches
         if: always() && github.event_name != 'pull_request'
         env: { NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
