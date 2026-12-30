@@ -10,7 +10,7 @@ describe("chat rules", () => {
     expect(canJoin(free, "general")).toBe(true);
     expect(isChannel("vip")).toBe(false);
     for (const c of ["lang-pl", "lang-it"]) { expect(isChannel(c)).toBe(true); expect(canJoin(free, c as never)).toBe(true); }
-    expect(isChannel("lang-xx")).toBe(false);
+    expect(isChannel("lang-xx")).toBe(false); expect(isChannel("lang-en")).toBe(false);
     expect(canJoin(vip, "vip" as any)).toBe(false);
     expect(canJoin(admin, "vip" as any)).toBe(false);
   });

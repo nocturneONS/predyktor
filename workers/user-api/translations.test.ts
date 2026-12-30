@@ -6,7 +6,7 @@ const post = { id: "p1", slug: "x", title: "Tytuł", lead: "Lead", body_md: "Tre
 const fields = { title: "Title", lead: "Intro", body_md: "Body", seo_title: "Title", meta_description: "Description" };
 const row = { ref: "p1", hash: sourceHash(clean(postFields(post))), fields, edited: false };
 const ai = (rows: any[]) => ({ translations: vi.fn(async (kind: string) => kind === "post" ? rows : []), translateMissing: vi.fn(async () => ({ done: 1 })), saveTranslation: vi.fn(async () => ({ ok: true })) });
-const en = new URL("https://x/news?lang=en"), pl = new URL("https://x/news");
+const en = new URL("https://x/news?lang=us"), pl = new URL("https://x/news");
 
 describe("tłumaczenia w API", () => {
   it("bez ?lang albo bez tłumaczenia zostaje oryginał", async () => {
@@ -24,14 +24,14 @@ describe("tłumaczenia w API", () => {
   it("uzupełnia wpisy opublikowane i zaplanowane oraz analizy bieżących typów", async () => {
     const a = ai([]), news = { listPosts: async (s: string) => ({ posts: s === "published" ? [{ id: "p1" }] : [] }), getPost: async () => ({ ok: true, post }), published: async () => ({ items: [] }) };
     await refreshTranslations(a, news, (async () => [{ id: "t1", analysis_text: "Analiza" }]) as any);
-    expect(a.translateMissing.mock.calls.map((c: any[]) => [c[0], c[1].length, c[2]])).toHaveLength(12);
-    expect(new Set(a.translateMissing.mock.calls.map((c: any[]) => c[2]))).toEqual(new Set(["de", "en", "es", "it", "pt", "us"]));
+    expect(a.translateMissing.mock.calls.map((c: any[]) => [c[0], c[1].length, c[2]])).toHaveLength(10);
+    expect(new Set(a.translateMissing.mock.calls.map((c: any[]) => c[2]))).toEqual(new Set(["de", "es", "it", "pt", "us"]));
     expect(["/admin/news/posts/1/publish", "/admin/picks/1/approve", "/admin/news/posts/1/translation", "/tips/1/vote"].map((p) => touchesTranslations("POST", p))).toEqual([true, true, false, false]);
   });
   it("panel: podgląd i poprawka tłumaczenia", async () => {
     const a = ai([{ ...row, edited: true }]);
-    expect((await postTranslation(a, "GET", "en", post, null)).body).toMatchObject({ fields, edited: true });
-    expect((await postTranslation(a, "PUT", "en", post, { fields })).status).toBe(200); expect(a.saveTranslation).toHaveBeenCalled();
+    expect((await postTranslation(a, "GET", "us", post, null)).body).toMatchObject({ fields, edited: true });
+    expect((await postTranslation(a, "PUT", "us", post, { fields })).status).toBe(200); expect(a.saveTranslation).toHaveBeenCalled();
     expect((await postTranslation(a, "PUT", "xx", post, { fields })).status).toBe(400);
   });
 });

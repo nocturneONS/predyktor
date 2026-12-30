@@ -5,9 +5,9 @@
 // 22.12.2026: trzeci kanał „Mod” — tylko Moderatorzy i admin.
 // 28.12.2026, 11:34: kanał VIP usunięty (właściciel). Złoty pseudonim konta Premium zostaje.
 // 24.12.2026: kanał języka strony (czwarta karta); te same kody co LANGS w src/platform-v3.js.
-export const CHANNELS = ["general", "mod", "lang-de", "lang-en", "lang-es", "lang-it", "lang-pl", "lang-pt", "lang-us"] as const;
+export const CHANNELS = ["general", "mod", "lang-de", "lang-es", "lang-it", "lang-pl", "lang-pt", "lang-us"] as const;
 /** Usunięte kanały: nikt tam nie wejdzie, ale skasowanie konta czyści też ich ostatnie wpisy. */
-export const RETIRED = ["vip"] as const;
+export const RETIRED = ["vip", "lang-en"] as const;
 export type Channel = typeof CHANNELS[number];
 export const MAX_CHARS = 100;
 export const MAX_MESSAGES = 20;

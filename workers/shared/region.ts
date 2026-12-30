@@ -24,7 +24,7 @@ const without = (bad: RegExp) => (text: unknown) => typeof text !== "string" || 
 const PRICES = new Set(["odds", "odds_observed_at", "publication_odds"]), noPrices = (o: Record<string, any>) => Object.fromEntries(Object.entries(o).filter(([k]) => !PRICES.has(k)));
 /** Analiza bez zdań, w których pada nazwa bukmachera. */
 export const textWithoutBooks = without(NAMED);
-// Zdania o kursach w siedmiu językach strony. „Konkurs” i „rekurs” to nie kurs.
+// Zdania o kursach w sześciu językach strony. „Konkurs” i „rekurs” to nie kurs.
 const textWithoutPrices = without(/(?<!\p{L})(?:kurs(?:y|u|ów|em|ami|ie|om|ach)?|odds|quoten?|cuotas?|quot[ae]|cotaç(?:ão|ões))(?!\p{L})/iu);
 /** Typ poza regionem: zakład, kciuki, statystyki i analiza zostają, kursu i bukmachera nie ma (właściciel, 30.12.2026, 20:42): typ jest wszędzie ten sam, a kurs zależy od kraju. */
 export function tipWithoutBooks(t: Record<string, any>): Record<string, any> {
