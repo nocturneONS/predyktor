@@ -92,7 +92,7 @@ export class NewsClock extends DurableObject<Env> {
         if (r.status !== 200 && r.status !== 304) { out.errors.push(`${feed.id}:${r.status}`); states[feed.id] = afterFail(s, r.status, now); await r.body?.cancel(); return; }
         out.feeds++; const next = now + feed.every * 60e3;
         if (r.status === 304) { states[feed.id] = { ...s!, next, fails: 0, ok: now }; return; }
-        const all = parseFeed((await r.text()).slice(0, 900_000)), n = fresh(all.filter((i) => rightSport(i.link, feed.sport) && !offTopic(feed.id, i.link)), s, now); out.items += all.length;
+        const all = parseFeed((await r.text()).slice(0, 900_000)), n = fresh(all.filter((i) => rightSport(i.link, feed.sport) && !offTopic(feed.id, i.link)), s, now); out.items += all.length; if (!all.length) out.errors.push(`${feed.id}:empty`);
         states[feed.id] = { next, fails: 0, ok: now, seen: n.seen, ...(r.headers.get("etag") ? { etag: r.headers.get("etag")! } : {}), ...(r.headers.get("last-modified") ? { modified: r.headers.get("last-modified")! } : {}) };
         for (const i of n.items) rows.push(db.prepare("INSERT OR IGNORE INTO news_items (id, source_id, source_name, url, title, description, published_at, fetched_at, status, suggested_type, candidates, sport) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', NULL, '[]', ?)")
           .bind(await itemId(i.link), feed.id, feed.name, i.link, i.title, i.description, i.published_at, now, feed.sport));
