@@ -5,7 +5,7 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { cleanPost, checkPublishable, publishPlan, COVER_KEY, type PostInput, CATEGORIES, TOPICS, isTopic, topicOf, type Topic } from "./posts";
 import { FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType } from "./lib";
 import { SPORTS, type Sport } from "./feeds";
-import { fold, afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
+import { fold, afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, restHost, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
 import { isReason, type Item } from "./editor";
 import { ask, GEMINI, MONTH_USD, type Usage } from "./gemini";
 import { check as xCheck, dueGroups, isDone, keepPost, MONTH_CAP_USD, PEOPLE, postItem as xItem, read as xRead, roll, type XState } from "./x";
@@ -113,7 +113,7 @@ export class NewsClock extends DurableObject<Env> {
       const s = states[feed.id];
       try {
         const r = await fetch(feed.url, { signal: AbortSignal.timeout(12e3), cf: { cacheTtl: 240 }, headers: { accept: "application/rss+xml, application/xml, text/xml", "user-agent": "OwltipsNews/1 (+https://owltips.app)", ...(s?.etag ? { "if-none-match": s.etag } : {}), ...(s?.modified ? { "if-modified-since": s.modified } : {}) } } as RequestInit);
-        if (r.status !== 200 && r.status !== 304) { out.errors.push(`${feed.id}:${r.status}`); states[feed.id] = afterFail(s, r.status, now); await r.body?.cancel(); return; }
+        if (r.status !== 200 && r.status !== 304) { out.errors.push(`${feed.id}:${r.status}`); states[feed.id] = afterFail(s, r.status, now); if ([401, 403, 429, 451].includes(r.status)) restHost(states, feed.id, states[feed.id]!.next); await r.body?.cancel(); return; }
         out.feeds++; const next = now + feed.every * 60e3;
         if (r.status === 304) { states[feed.id] = { ...s!, next, fails: 0, ok: now }; return; }
         const all = parseFeed((await r.text()).slice(0, 900_000)), n = fresh(all.filter((i) => rightSport(i.link, feed.sport) && !offTopic(feed.id, i.link)), s, now); out.items += all.length; if (!all.length) out.errors.push(`${feed.id}:empty`);
@@ -145,10 +145,10 @@ export class NewsClock extends DurableObject<Env> {
   /** Stan insiderów dla panelu: bez klucza null. */
   async xStatus() { if (!this.env.X_BEARER_TOKEN) return null; const s = roll(await this.ctx.storage.get<XState>("x"), Date.now()); return { posts: s.posts, kept: s.kept, usd: Math.round(s.usd * 1000) / 1000, usd_cap: MONTH_CAP_USD, error: s.error ?? null, refused: PEOPLE.filter((x) => s.refused?.includes(x.id)).map((x) => x.name), week: PEOPLE.filter((x) => s.week?.[x.id] !== undefined).map((x) => ({ name: x.name, posts: s.week![x.id] })) }; }
 
-  /** Jedna porcja nieprzeczytanych nagłówków. Czekamy, aż uzbiera się 6 albo minie 4 minuty: jedno zapytanie na porcję kosztuje mniej niż osobne. */
+  /** Jedna porcja nieprzeczytanych nagłówków. Czekamy, aż uzbiera się 8 albo minie 6 minut: jedno zapytanie na porcję kosztuje mniej niż osobne. */
   private async sort(out: Tick, now: number, force: boolean): Promise<boolean> {
     const db = this.env.DB, rows = (await db.prepare("SELECT * FROM news_items WHERE status = 'new' ORDER BY fetched_at LIMIT ?").bind(SORT_BATCH).all<Row>()).results ?? [];
-    if (!rows.length || (!force && rows.length < 6 && Number(rows[0]!.fetched_at) > now - 4 * 60e3)) return false;
+    if (!rows.length || (!force && rows.length < 8 && Number(rows[0]!.fetched_at) > now - 6 * 60e3)) return false;
     const raw = rows.map((r): Raw & { source_id: string } => ({ id: r.id, source_id: r.source_id, sport: r.sport, source: r.source_name, title: r.title, description: r.description }));
     const answer = await this.env.AI?.generate({ task: "news_sort", system: SORT_SYSTEM, user: sortPrompt(raw), max_tokens: 2000, temperature: 0.1 }).catch((e) => ({ ok: false, text: undefined, error: String(e).slice(0, 80) }));
     let read = answer?.ok && answer.text ? parseSort(answer.text, raw) : null;

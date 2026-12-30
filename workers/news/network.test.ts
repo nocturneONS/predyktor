@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FEEDS } from "./feeds";
-import { afterFail, aged, byRules, due, fresh, isJunk, offTopic, mark, nextMatch, overflow, parseSort, score, storyKey, trust, type Mention, type Raw, type States } from "./network";
+import { restHost, afterFail, aged, byRules, due, fresh, isJunk, offTopic, mark, nextMatch, overflow, parseSort, score, storyKey, trust, type Mention, type Raw, type States } from "./network";
 
 const now = Date.parse("2026-12-30T12:00:00Z"), MIN = 60e3;
 it("zegar: najdłużej czekające pierwsze, 8 na minutę wystarcza na wszystkie kanały, po odmowie długa przerwa", () => {
@@ -23,7 +23,7 @@ const raw = (id: string, title: string, description = "", sport: Raw["sport"] = 
 it("odpowiedź AI: zmyślone nazwy i liczby odpadają, reszta zostaje na następną próbę", () => {
   const rows = [raw("a", "Curry day-to-day with knee bruise", "Shams Charania reports"), raw("b", "Ten best dunks of the week"), raw("c", "Leeds sack manager", "", "football"), raw("d", "Heat eye guard")];
   const out = parseSort("Oto wynik:\n" + JSON.stringify([{ i: 0, k: "player", s: "nba", w: "Stephen Curry", t: "Golden State Warriors", c: "media", by: "Shams Charania", p: 3, pl: "Curry z urazem kolana, przerwa 12 dni" }, { i: 1, k: "none", s: "nba", p: 0 }, { i: 2, k: "coach", s: "football", w: "Daniel Farke", t: "Leeds", c: "official", by: "", p: 2, pl: "Leeds zwolniło trenera" }]), rows)!;
-  expect(out.drop).toEqual(["b"]); expect(out.keep.map((x) => [x.id, x.type, x.who, x.team, x.by, x.title_pl])).toEqual([["a", "injury", "Stephen Curry", "", "Shams Charania", null], ["c", "coach", "", "Leeds", "", "Leeds zwolniło trenera"]]);
+  expect(out.drop).toEqual(["b"]); expect(out.keep.map((x) => [x.id, x.type, x.who, x.team, x.by, x.title_pl])).toEqual([["a", "injury", "Curry", "", "Shams Charania", null], ["c", "coach", "", "Leeds", "", "Leeds zwolniło trenera"]]);
   expect(parseSort("nie wiem", rows)).toBeNull(); expect(byRules({ ...raw("a", "Sabres forward to miss a month with injury", "", "nhl"), source_id: "espn-nhl" })?.type).toBe("injury"); expect(byRules({ ...raw("a", "Blessure au genou"), source_id: "rmc" })).toBeNull();
 });
 
@@ -58,4 +58,19 @@ describe("poprawki po pierwszej nocy (30.12.2026)", () => {
 it("dwa tytuły jednej redakcji nie potwierdzają się nawzajem", () => {
   const m = (source: string): Mention => ({ id: source, source, url: "https://x.com", title: "t", by: "", at: null, c: "media" });
   expect(trust([m("Voetbalkrant"), m("Walfoot")])).toBe("single"); expect(trust([m("Get Football News Italy"), m("Get Football News France")])).toBe("single"); expect(trust([m("TuttoMercatoWeb"), m("SOS Fanta")])).toBe("confirmed");
+});
+
+it("po pierwszym dniu: cytaty, sylwetki i nagrania odpadają przed AI, a cytat z faktem zostaje", () => {
+  for (const t of ["Napoli, Alisson Santos: \"Indossare questa maglia è un sogno. Vogliamo tornare a vincere\"", "PROFILE | Willian Pacho & Paris – a match made in heaven", "Diego Moreira droomt zonder rem: \"Ballon d'Or winnen\"", "Allenatori, il pagellone del 2026: Alvini tra i top"]) expect([t, isJunk(t)]).toEqual([t, true]);
+  for (const t of ["Genoa, De Rossi: \"Messias fuori qualche settimana. Lucca e Osmajic insieme già col Monza\"", "“Si el Liverpool decide no renovarme...”", "Vanoli: \"Problemi per Pedro Goncalves e Joao Mario, come stanno!\"", "Mourinho: \"We played well\""]) expect([t, isJunk(t, t.startsWith("Mourinho") ? "The coach confirmed the winger will undergo surgery." : "")]).toEqual([t, false]);
+  expect(offTopic("rmc", "https://rmcsport.bfmtv.com/football/premier-league/video-manchester-city-cherki_VN-202612300418.html")).toBe(true); expect(offTopic("rmc", "https://rmcsport.bfmtv.com/football/mercato-cherki_AV-202612300418.html")).toBe(false);
+});
+it("imię, którego nie ma w źródle, znika z tytułu i nazwiska", () => {
+  const rows = [{ id: "a", sport: "football" as const, source: "TMW", title: "Juventus, Thuram vede la luce in fondo al tunnel", description: "Rientra presto." }, { id: "b", sport: "football" as const, source: "Sabah", title: "Kasımpaşa Alfred Schreuder’e veda etti!", description: null }];
+  const r = parseSort(JSON.stringify([{ i: 0, k: "player", s: "football", w: "Marcus Thuram", t: "Juventus", c: "media", p: 2, pl: "Marcus Thuram wróci wkrótce do treningów Juventusu." }, { i: 1, k: "coach", s: "football", w: "Alfred Schreuder", t: "", c: "media", p: 2, pl: "Alfred Schreuder odszedł z Kasımpaşa." }]), rows)!;
+  expect(r.keep.map((x) => [x.who, x.title_pl])).toEqual([["Thuram", "Thuram wróci wkrótce do treningów Juventusu."], ["Alfred Schreuder", "Alfred Schreuder odszedł z Kasımpaşa."]]);
+});
+it("po odmowie czeka cały serwis", () => {
+  const s: any = { espn: { next: 900, fails: 1, seen: [] }, "espn-nba": { next: 5, fails: 0, seen: ["x"] }, bbc: { next: 5, fails: 0, seen: [] } }; restHost(s, "espn", 900);
+  expect([s["espn-nba"], s["espn-nfl"].next, s.bbc.next]).toEqual([{ next: 900, fails: 0, seen: ["x"] }, 900, 5]);
 });
