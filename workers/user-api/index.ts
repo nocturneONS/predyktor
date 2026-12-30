@@ -48,7 +48,7 @@ import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../s
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 import { type GateEnv, isStaff, OPEN_WHEN_CLOSED, siteClosed, validPass } from "./site-gate";
 import { contact } from "./contact";
-import { alertRegion, bookRegion, textWithoutBooks, tipWithoutBooks, withoutBooks } from "../shared/region";
+import { alertRegion, bookRegion, dropsWithoutBooks, edgeWithoutBooks, mineWithoutBooks, referenceOdds, showsReferenceOdds, textWithoutBooks, tipWithoutBooks, withoutBooks } from "../shared/region";
 import { confirm as confirmWaitlist, flush as flushWaitlist, join as joinWaitlist, leave as leaveWaitlist, report as waitlistReport, type WaitlistEnv } from "./waitlist";
 
 interface Env extends GateEnv, WaitlistEnv {
@@ -947,7 +947,6 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
 
       if (url.pathname === "/dropping-odds" && request.method === "GET") {
         const entitlement = await entitlementOf(sql, user.id, profile.role);
-        if (!bookRegion(request)) { const response = json(request, env, { generated_at: null, region: null, plan: entitlement.plan, limit: entitlement.dailyLimits.dropping_odds, total_count: 0, count: 0, events: [] }); response.headers.set("cache-control", "private, no-store"); return response; }
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Dropping Odds data is unavailable");
         }
@@ -955,7 +954,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Dropping Odds data is unavailable");
         const football = await readFootballDrops(env.PUBLIC_SNAPSHOTS).catch(() => []), us = await readUsDrops(env.PUBLIC_SNAPSHOTS).catch(() => []);
         const top = (e: { drops: Array<Record<string, any>> }) => Number(e.drops[0]?.best_drop?.drop_pct ?? 0);
-        const all = [...snapshot.events.map((e) => ({ ...e, sport: "tennis" })), ...football, ...us].sort((a, b) => top(b) - top(a));
+        const listed = [...snapshot.events.map((e) => ({ ...e, sport: "tennis" })), ...football, ...us].sort((a, b) => top(b) - top(a)), all = bookRegion(request) ? listed : dropsWithoutBooks(listed);
         const limit = entitlement.dailyLimits.dropping_odds;
         const events = await withTournaments(sql, limitDroppingOdds(all as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
@@ -1015,21 +1014,20 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       // Valuebety rynkowe (pełna lista = Premium) + status sekcji modelowej.
       if (url.pathname === "/value" && request.method === "GET") {
         const entitlement = await entitlementOf(sql, user.id, profile.role);
-        if (!bookRegion(request)) { const response = json(request, env, { generated_at: null, region: null, plan: entitlement.plan, limit: entitlement.dailyLimits.value, market: { total_count: 0, count: 0, events: [] }, model: MODEL_VALUE_STATUS, differences: { generated_at: null, total_count: 0, items: [] }, late: { generated_at: null, total_count: 0, items: [] } }); response.headers.set("cache-control", "private, no-store"); return response; }
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Value data is unavailable");
         }
         const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
         const differences = await readDifferences(env.PUBLIC_SNAPSHOTS);
-        const limit = entitlement.dailyLimits.value, late = await readLate(env.PUBLIC_SNAPSHOTS);
+        const limit = entitlement.dailyLimits.value, open = bookRegion(request) !== null, late = open ? await readLate(env.PUBLIC_SNAPSHOTS) : { generated_at: null, items: [] };
         const bets = await withTournaments(sql, limitMarketValue(late.items as Record<string, any>[], limit));
         // Domyślny filtr strony to „tylko spóźniony bukmacher”, dlatego te sygnały idą pierwsze.
-        const events = await withTournaments(sql, limitMarketValue(snapshot.events as unknown as Record<string, any>[], limit));
+        const events = await withTournaments(sql, limitMarketValue((open ? snapshot.events : []) as unknown as Record<string, any>[], limit));
         // Market Edge od 28.12.2026 (17:11) dla każdego konta.
-        const items = await withTournaments(sql, limitMarketValue(differences.items as Record<string, any>[], limit));
+        const items = await withTournaments(sql, limitMarketValue((open ? differences.items : differences.items.map(edgeWithoutBooks)) as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit, region: bookRegion(request),
-          market: { total_count: snapshot.events.length, count: events.length, events }, model: MODEL_VALUE_STATUS,
+          market: { total_count: open ? snapshot.events.length : 0, count: events.length, events }, model: MODEL_VALUE_STATUS,
           differences: { ...differences, total_count: differences.items.length, items },
           // Value Bets (24.12.2026): spóźnieni bukmacherzy; differences to sekcja Market Edge.
           late: { generated_at: late.generated_at, total_count: late.items.length, items: bets } });
@@ -1041,7 +1039,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       // Kciuki przy kursach (27.12.2026): GET lista, PUT { item, vote: "up"|"down"|null }.
       if (url.pathname === "/odds-votes" && (request.method === "GET" || request.method === "PUT")) {
         if (request.method === "GET") {
-          const response = json(request, env, await Promise.all([readOddsVotes(sql as any, user.id), readMyOdds(sql as any, user.id)]).then(([votes, mine]) => ({ votes, mine: bookRegion(request) ? mine : [] })));
+          const response = json(request, env, await Promise.all([readOddsVotes(sql as any, user.id), readMyOdds(sql as any, user.id)]).then(([votes, mine]) => ({ votes, mine: bookRegion(request) ? mine : mineWithoutBooks(mine) })));
           response.headers.set("cache-control", "private, no-store"); return response;
         }
         const input = await readJson(request) as Record<string, unknown> | null, section = sectionOf(input?.item), vote = input?.vote;
@@ -1050,7 +1048,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         if (vote === null) return json(request, env, await saveOddsVote(sql as any, user.id, { item: input!.item as string }, null));
         const bucket = env.PUBLIC_SNAPSHOTS; if (!bucket) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Odds are unavailable");
         const lists: Parameters<typeof findItem>[1] = {};
-        if (!bookRegion(request)) { /* poza regionem list nie ma: głosować można tylko na typ społeczności */ }
+        if (section === "late" && !bookRegion(request)) { /* poza regionem Value Bets nie ma: zostaje głos na typ społeczności */ }
         else if (section === "edge") lists.differences = (await readDifferences(bucket)).items as Record<string, any>[];
         else if (section === "late") lists.late = (await readLate(bucket)).items as Record<string, any>[];
         else { const tennis = await readDroppingOddsFromSnapshots(bucket); lists.drops = [...(tennis.ok ? tennis.events.map((e) => ({ ...e, sport: "tennis" })) : []), ...await readFootballDrops(bucket).catch(() => []), ...await readUsDrops(bucket).catch(() => [])] as Record<string, any>[]; }
@@ -1227,7 +1225,9 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
                 ?? (Array.isArray(snapshot.books) && snapshot.books.length ? frozenOdds(snapshot, row.market_key, row.line_value) : null),
             ...tipVoteFields(row) };
         });
-        const shown = entitlement.isPremium ? tips : tips.map(withoutDetails);
+        // Średnią liczymy przed ukryciem szczegółów: konto Free nie dostaje listy kursów, a kurs ma być ten sam w każdym planie.
+        const priced = !bookRegion(request) && showsReferenceOdds(request) ? tips.map((t) => ({ ...t, reference_odds: referenceOdds(t.market_odds) })) : tips;
+        const shown = entitlement.isPremium ? priced : priced.map(withoutDetails);
         const [listed, community] = await Promise.all([localizeTips(env.AI_WRITER, url, shown as any), communityStats(sql as any)]);
         const recent = env.PUBLIC_SNAPSHOTS && listed.some((t: any) => t.publication_snapshot?.statistics?.players) ? await readRecentMinutes(env.PUBLIC_SNAPSHOTS as any).catch((error) => { console.error("recent_minutes_failed", String(error)); return null; }) : null;
         return json(request, env, { tips: listed.map((t: any) => withWeekMinutes(t, recent)).map((t: any) => bookRegion(request) ? t : tipWithoutBooks(t)), community, entitlements: {

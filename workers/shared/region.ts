@@ -26,7 +26,33 @@ const PRICES = new Set(["odds", "odds_observed_at", "publication_odds"]), noPric
 export const textWithoutBooks = without(NAMED);
 // Zdania o kursach w sześciu językach strony. „Konkurs” i „rekurs” to nie kurs.
 const textWithoutPrices = without(/(?<!\p{L})(?:kurs(?:y|u|ów|em|ami|ie|om|ach)?|odds|quoten?|cuotas?|quot[ae]|cotaç(?:ão|ões))(?!\p{L})/iu);
-/** Typ poza regionem: zakład, kciuki, statystyki i analiza zostają, kursu i bukmachera nie ma (właściciel, 30.12.2026, 20:42): typ jest wszędzie ten sam, a kurs zależy od kraju. */
+// Poza krajami z bukmacherami (właściciel, 30.12.2026, 23:09): typ ma kurs orientacyjny, Dropping odds sam procent, Market Edge samą różnicę, a Value Bets nie ma. Nigdy nie wysyłamy nazwy firmy ani jej własnego kursu.
+/** Czy wolno pokazać kurs orientacyjny. Włochy bez kursów, dopóki nie sprawdzi tego prawnik; kraj nieznany i sieć Tor też, bo mogą być Włochami. */
+export function showsReferenceOdds(request: Request): boolean {
+  const c = (request as { cf?: { country?: unknown } }).cf?.country; return typeof c === "string" && /^[A-Z]{2}$/.test(c) && c !== "XX" && c !== "IT";
+}
+/** Średnia bieżących kursów bukmacherów jednego kraju. Gdy podłączymy firmy z USA, liczymy z nich, a z innego kraju tylko w razie braku. */
+export function referenceOdds(market: Record<string, any> | null | undefined): number | null {
+  const odds = (Array.isArray(market?.books) ? market.books : []).map((b: any) => Number(b?.current)).filter((v: number) => v > 1), one = Number(market?.best?.odds);
+  return odds.length ? Number((odds.reduce((s: number, v: number) => s + v, 0) / odds.length).toFixed(2)) : one > 1 ? one : null;
+}
+/** Market Edge bez kursów i bukmacherów: zostaje zakład, szanse i różnica. */
+export function edgeWithoutBooks({ odds: _odds, provider: _provider, quotes: _quotes, books: _books, ...rest }: Record<string, any>): Record<string, any> { return rest; }
+/** Spadek średniego kursu u wszystkich bukmacherów, którzy mają ten zakład, także tych, którzy kursu nie obniżyli. Bez kursu otwarcia (inna linia) nie ma czego porównać. */
+export function averageDrop(d: Record<string, any>): number | null {
+  const all = [...(d.bookmakers ?? []), ...(d.others ?? [])].filter((b) => Number(b.opening_odds) > 1 && Number(b.current_odds) > 1), sum = (k: string) => all.reduce((s, b) => s + Number(b[k]), 0);
+  return all.length ? Number(((1 - sum("current_odds") / sum("opening_odds")) * 100).toFixed(2)) : null;
+}
+/** Te same zakłady co w Polsce, od największego średniego spadku. */
+export function dropsWithoutBooks(events: Record<string, any>[]): Record<string, any>[] {
+  const top = (e: Record<string, any>) => Number(e.drops[0].best_drop.drop_pct);
+  return events.map((e): Record<string, any> => ({ ...e, drops: (e.drops ?? []).map((d: any) => ({ market: d.market, selection: d.selection, bookmaker_count: d.bookmaker_count, best_drop: { drop_pct: averageDrop(d) } }))
+    .filter((d: any) => d.best_drop.drop_pct > 0).sort((a: any, b: any) => b.best_drop.drop_pct - a.best_drop.drop_pct) })).filter((e) => e.drops.length).sort((a, b) => top(b) - top(a));
+}
+const VOTE_PRICES = new Set(["odds", "was", "provider", "gap_pct"]);
+/** „Moje typy”: dane z chwili kciuka bez kursu i firmy; pozycji z Value Bets nie ma. */
+export const mineWithoutBooks = (rows: Record<string, any>[]) => rows.filter((r) => !String(r.id).startsWith("late|")).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !VOTE_PRICES.has(k))));
+/** Typ poza regionem: zakład, kciuki, statystyki i analiza zostają, bukmachera i jego kursu nie ma. Kurs orientacyjny (reference_odds) dokłada wcześniej trasa /tips. */
 export function tipWithoutBooks(t: Record<string, any>): Record<string, any> {
   return withoutBooks({ ...noPrices(t), analysis: textWithoutPrices(textWithoutBooks(t.analysis)), ...(t.publication_snapshot ? { publication_snapshot: noPrices(t.publication_snapshot) } : {}), market_odds: null });
 }
