@@ -84,3 +84,45 @@ tennis | Ubitennis | https://www.ubitennis.net/feed/
 tennis | ATP Tour | https://www.atptour.com/en/media/rss-feed/xml-feed
 tennis | TennisUpToDate | https://tennisuptodate.com/rss
 tennis | RotoWire Tennis | https://www.rotowire.com/rss/news.php?sport=TENNIS
+# Portugalia, Belgia i Włochy (właściciel, 30.12.2026, 8:38)
+football | Record (rss.aspx) | https://www.record.pt/rss.aspx
+football | Maisfutebol | https://maisfutebol.iol.pt/rss
+football | Maisfutebol (xml) | https://maisfutebol.iol.pt/rss.xml
+football | zerozero | https://www.zerozero.pt/rss/noticias.php
+football | SAPO Desporto | https://desporto.sapo.pt/rss
+football | SAPO futebol | https://desporto.sapo.pt/rss/futebol
+football | Notícias ao Minuto | https://www.noticiasaominuto.com/rss/desporto
+football | RTP Desporto | https://www.rtp.pt/noticias/rss/desporto
+football | PortuGOAL | https://portugoal.net/feed
+football | A Bola (feed) | https://www.abola.pt/rss/index.xml
+football | O Jogo (feed) | https://feeds.feedburner.com/OJOGO-Ultimas
+football | Bola na Rede | https://bolanarede.pt/feed/
+football | Leonino | https://www.leonino.pt/feed/
+football | Sporza | https://sporza.be/nl.rss.xml
+football | Sporza voetbal | https://sporza.be/nl/categorie/voetbal.rss.xml
+football | Voetbalkrant | https://www.voetbalkrant.com/rss
+football | Voetbalkrant (xml) | https://www.voetbalkrant.com/rss.xml
+football | Walfoot | https://www.walfoot.be/rss
+football | Walfoot (xml) | https://www.walfoot.be/rss.xml
+football | VoetbalNieuws.be | https://www.voetbalnieuws.be/rss
+football | Voetbalbelgie | https://www.voetbalbelgie.be/nl/rss/
+football | DH football | https://www.dhnet.be/arc/outboundfeeds/rss/section/sports/football/?outputType=xml
+football | La Libre football | https://www.lalibre.be/arc/outboundfeeds/rss/section/sports/football/?outputType=xml
+football | RTBF football | https://rss.rtbf.be/article/rss/highlight_rtbf_sport-football.xml
+football | Le Soir sport | https://www.lesoir.be/rss2/31885/cible_principale
+football | Brussels Times | https://www.brusselstimes.com/feed
+football | Het Laatste Nieuws voetbal | https://www.hln.be/voetbal/rss.xml
+football | TuttoMercatoWeb | https://www.tuttomercatoweb.com/rss/
+football | TuttoMercatoWeb Serie A | https://www.tuttomercatoweb.com/rss/?c=1
+football | Tuttosport calcio | https://www.tuttosport.com/rss/calcio
+football | Tuttosport Serie A | https://www.tuttosport.com/rss/calcio/serie-a
+football | Corriere dello Sport calcio | https://www.corrieredellosport.it/rss/calcio
+football | Corriere dello Sport Serie A | https://www.corrieredellosport.it/rss/calcio/serie-a
+football | Calciomercato.com | https://feeds.footballco.com/calcio/feed/6p5bsxot7te8yick
+football | ANSA calcio | https://www.ansa.it/sito/notizie/sport/calcio/calcio_rss.xml
+football | Get Football News Italy | https://www.getfootballnewsitaly.com/feed/
+football | FcInterNews | https://www.fcinternews.it/rss/
+football | Sportmediaset calcio | https://www.sportmediaset.mediaset.it/rss/calcio.xml
+football | Sky Sport calcio | https://sport.sky.it/rss/calcio.xml
+football | Fantacalcio | https://www.fantacalcio.it/rss
+football | SOS Fanta | https://www.sosfanta.com/feed/
