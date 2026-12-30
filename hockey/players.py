@@ -96,6 +96,13 @@ class Player:
         mu, k = np.asarray(mu, float), np.floor(line); p = poisson.sf(k, mu) if self.extra < 1e-3 else nbinom.sf(k, 1 / self.extra, 1 / (1 + self.extra * mu)); return np.clip(p, .001, .999)
 
 
+def level(d: pd.DataFrame, m: Player, days: int = 60) -> np.ndarray:
+    """Poziom ligi: ile naprawdę było wobec oczekiwanego w 60 poprzednich dniach gry. Liga strzela coraz rzadziej, a współczynniki pochodzą z dawnych sezonów."""
+    ok = usable(d, m.stat) & d["y"].notna(); q = d[ok]; g = pd.DataFrame({"day": q["day"], "y": q["y"], "mu": m.mean(q)}).groupby("day").sum().rolling(days, min_periods=10).sum()
+    f = (g["y"] / g["mu"]).clip(.9, 1.1); i = f.index.searchsorted(d["day"].to_numpy(), side="left") - 1  # tylko dni przed meczem
+    return np.where(i >= 0, f.fillna(1.0).to_numpy()[np.maximum(i, 0)], 1.0) if len(f) else np.ones(len(d))
+
+
 def exam(t: pd.DataFrame) -> dict:
     """Uczenie tylko na wcześniejszych sezonach. Linia próbna: średnia zawodnika sprowadzona do połówki, jak u bukmachera; dla porównania sama średnia zawodnika bez modelu."""
     out = {"tuned_on": f"{FIRST}-{EXAM - 1}", "exam_since": EXAM, "last_game": str(t["day"].max().date()), "stats": {}}
@@ -104,9 +111,9 @@ def exam(t: pd.DataFrame) -> dict:
         for part, years in (("tuning", range(FIRST + 1, EXAM)), ("exam", range(EXAM, int(d["season"].max()) + 1))):
             P, B, Y, E1, E2 = [], [], [], [], []
             for y in years:
-                m = Player(d[d["season"] < y], stat); q = d[(d["season"] == y) & usable(d, stat)]
+                m = Player(d[d["season"] < y], stat); near = d[d["season"].isin([y - 1, y])]; q = near.assign(level=level(near, m)); q = q[(q["season"] == y) & usable(q, stat)]
                 if not len(q): continue
-                mu = m.mean(q); avg = np.maximum(q["slow"].to_numpy(), .02); line = np.floor(avg) + .5; real = q["y"].to_numpy(); P.append(m.over(mu, line)); B.append(np.clip(poisson.sf(np.floor(line), avg), .001, .999)); Y.append(real > line); E1.append(abs(real - mu)); E2.append(abs(real - avg))
+                mu = m.mean(q) * q["level"].to_numpy(); avg = np.maximum(q["slow"].to_numpy(), .02); line = np.floor(avg) + .5; real = q["y"].to_numpy(); P.append(m.over(mu, line)); B.append(np.clip(poisson.sf(np.floor(line), avg), .001, .999)); Y.append(real > line); E1.append(abs(real - mu)); E2.append(abs(real - avg))
             P, B, Y = np.concatenate(P), np.concatenate(B), np.concatenate(Y).astype(float); ll = lambda p: round(float(-np.where(Y == 1, np.log(p), np.log(1 - p)).mean()), 4); side, hit = np.maximum(P, 1 - P), np.where(P >= .5, Y, 1 - Y)
             res[part] = {"players": len(Y), "error": [round(float(np.concatenate(e).mean()), 3) for e in (E1, E2)], "logloss": ll(P), "average_only": ll(B),
                          "over": [round(float(P.mean()), 3), round(float(Y.mean()), 3)], "calibration": [{"said": round(float(side[j].mean()), 3), "happened": round(float(hit[j].mean()), 3), "n": int(j.sum())} for a, b in ((.5, .55), (.55, .6), (.6, .65), (.65, .7), (.7, .8), (.8, 1.01)) if (j := (side >= a) & (side < b)).any()]}
@@ -130,8 +137,8 @@ def upcoming(t: pd.DataFrame, fixtures: list[tuple]) -> pd.DataFrame:
 def predictions(t: pd.DataFrame, ahead: pd.DataFrame) -> list[dict]:
     out = []; double = {x for x, n in ahead.groupby(["game_id", "k"]).size().items() if n > 1}; where = ahead.set_index(["game_id", "player_id"])[["start", "home_team", "away_team"]]  # dwóch o tym samym nazwisku: nie zgadujemy
     for stat in STATS:
-        d = build(t, stat, ahead); m = Player.saved(stat); q = d[d["y"].isna() & usable(d, stat)]
-        for r, mu in zip(q.itertuples(), m.mean(q) if len(q) else []):
+        d = build(t, stat, ahead); m = Player.saved(stat); d["level"] = level(d, m); q = d[d["y"].isna() & usable(d, stat)]
+        for r, mu in zip(q.itertuples(), m.mean(q) * q["level"] if len(q) else []):
             if (r.game_id, r.k) in double: continue
             w = where.loc[(r.game_id, r.player_id)]; p = [round(float(v), 4) for v in m.over(mu, np.arange(TOP) + .5)]; p = p[:max(4, sum(v >= .01 for v in p) + 1)]
             out.append(dict(sport="nhl", model=VERSION, home=w["home_team"], away=w["away_team"], game_day=r.day.date().isoformat(), start_at=w["start"], player=r.k, stat=stat, name=r.name, team=r.team, mean=round(float(mu), 3), x0=.5, step=1.0, over_p=p))
