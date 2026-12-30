@@ -1,6 +1,6 @@
 // Propozycje typów z modelu: hokej, NFL, Counter-Strike i Formuła 1 (zasady przyjęte przez właściciela 29.12.2026, 21:45), Euroliga (22:57).
 //   1. Model daje co najmniej 5 pp więcej niż bukmacherzy (mediana szans bez marży), a rynek ma co najmniej 3 bukmacherów.
-//   2. Najlepszy kurs od 1,50 do 3,50; najwyżej jeden typ na mecz albo wyścig: ten z największą różnicą.
+//   2. Najlepszy kurs od 1,50 do 3,50. Od 30.12.2026, 9:44 bez limitu jednego typu na mecz: każdy zakład, który spełnia zasady.
 //   3. Remis nigdy nie jest typem.
 //   4. Wynik to PROPOZYCJA do poczekalni; publikuje tylko admin.
 //   5. Dyscyplina proponuje dopiero po włączeniu w panelu. Przed włączeniem zakłady spełniające zasady zapisujemy tylko jako próbę (app_private.model_trials).
@@ -15,13 +15,14 @@ export const MODEL_ODDS = [1.5, 3.5] as const;
 export const MODEL_RULE = "Model";
 /** Zwycięzca meczu z dogrywką; w Formule 1 rynki, na których model sprawdził się w egzaminie. Zwycięzcy wyścigu tu nie ma celowo. */
 const WINNER: Record<string, string> = { euroleague: "EUROLEAGUE_WINNER", nhl: "NHL_WINNER", nfl: "NFL_WINNER", cs2: "CS2_WINNER" };
-export const F1_PLACES: Record<string, { market: string; places: number }> = { F1_PODIUM: { market: "podium", places: 3 }, F1_TOP6: { market: "top6", places: 6 }, F1_TOP10: { market: "top10", places: 10 } };
+export const F1_PLACES: Record<string, { market: string; places: number }> = { F1_PODIUM: { market: "podium", places: 3 }, ...Object.fromEntries([2, 4, 5, 6, 8, 10].map((n) => ["F1_TOP" + n, { market: "top" + n, places: n }])) };
+export const F1_DUELS: Record<string, string> = { F1_DUEL: "duel", F1_QUALI_DUEL: "quali_duel" };
 /** Tylu kierowców musi mieć kurs u bukmachera, żeby dało się odjąć jego marżę na rynku miejsc. */
 const F1_FIELD = 18;
 
 /** Predykcje jednego meczu: klucz „rynek:wybór” -> szansa. */
 export type ModelProbs = { model: string; p: Map<string, number> };
-export type Candidate = { offer: Offer; market_key: string; selection: Selection; model: string; p_model: number; p_market: number; books: number; /** Szansa bez marży u każdego bukmachera. */ fair: Map<string, number> };
+export type Candidate = { offer: Offer; market_key: string; selection: Selection; model: string; p_model: number; p_market: number; books: number; /** Szansa bez marży u każdego bukmachera. */ fair: Map<string, number>; /** Zdanie dla admina zamiast domyślnego. */ note?: string };
 const E = 1e-9;
 
 /** Szanse z kursów na miejsce w pierwszej n-ce: razem dają n. Potęgowo jak na rynku dwustronnym, żeby marża nie trafiała po równo na faworyta i outsidera. */
@@ -36,7 +37,7 @@ export function fairPlaces(odds: number[], places: number): number[] | null {
 export function compare(o: Offer, probs: ModelProbs | undefined, minBooks = MIN_BOOKS): Candidate[] {
   if (!probs) return []; const out: Candidate[] = [];
   for (const m of o.markets) {
-    const place = F1_PLACES[m.market_key], duel = m.market_key === "F1_DUEL"; if (m.market_key !== WINNER[o.sport] && !place && !duel) continue;
+    const place = F1_PLACES[m.market_key], duel = m.market_key in F1_DUELS; if (m.market_key !== WINNER[o.sport] && !place && !duel) continue;
     if (!place && m.selections.length !== 2) continue;
     const fair = new Map<string, Map<string, number>>();
     for (const provider of new Set(m.selections.flatMap((s) => s.books.map((b) => b.provider)))) {
@@ -52,14 +53,15 @@ export function compare(o: Offer, probs: ModelProbs | undefined, minBooks = MIN_
   return out;
 }
 export const qualifies = (c: Candidate) => (c.p_model - c.p_market) * 100 >= MIN_DIFF_PP - E && c.selection.best!.odds >= MODEL_ODDS[0] - E && c.selection.best!.odds <= MODEL_ODDS[1] + E;
-/** Jeden typ na mecz: największa różnica. */
-export const topPick = (list: Candidate[]): Candidate | null => list.filter(qualifies).sort((a, b) => b.p_model - b.p_market - (a.p_model - a.p_market))[0] ?? null;
+/** Wszystkie zakłady meczu, które spełniają zasady; największa różnica pierwsza. */
+export const goodPicks = (list: Candidate[]): Candidate[] => list.filter(qualifies).sort((a, b) => b.p_model - b.p_market - (a.p_model - a.p_market));
 
 const pct = (v: number) => (v * 100).toFixed(1).replace(".", ",") + "%";
-export const betKey = (c: Candidate) => [c.offer.sport, c.offer.match_key, c.market_key, c.selection.selection_key, c.selection.line ?? ""].join(":");
+/** Zakład na zawodnika ma jeden klucz niezależnie od linii: gdy bukmacher ją przesunie, propozycja zostaje ta sama, a odrzucona nie wraca. */
+export const betKey = (c: Candidate) => [c.offer.sport, c.offer.match_key, c.market_key, c.selection.selection_key, /_PLAYER_/.test(c.market_key) ? "" : c.selection.line ?? ""].join(":");
 export function modelProposal(c: Candidate): Proposal {
   const evidence: Evidence = { rule: MODEL_RULE, text: `nasz model ${pct(c.p_model)}, kursy bez marży ${pct(c.p_market)} (mediana ${c.books} bukmacherów): różnica ${((c.p_model - c.p_market) * 100).toFixed(1).replace(".", ",")} pp`, signal: null, open: null, current: null, drop_pct: null, books: [],
-    note: c.offer.sport === "euroleague" ? "Model nie zna kontuzji ani składu." : c.offer.sport === "nhl" ? "Model nie zna kontuzji ani bramkarza." : c.offer.sport === "nfl" ? "Model zna spodziewanego rozgrywającego, nie zna innych kontuzji." : c.offer.sport === "cs2" ? "Model nie zna zmian w składach." : "Model nie zna wyników treningów i kwalifikacji." };
+    note: c.note ?? (c.offer.sport === "euroleague" ? "Model nie zna kontuzji ani składu." : c.offer.sport === "nhl" ? "Model nie zna kontuzji ani bramkarza." : c.offer.sport === "nfl" ? "Model zna spodziewanego rozgrywającego, nie zna innych kontuzji." : c.offer.sport === "cs2" ? "Model nie zna zmian w składach." : "Model nie zna wyników treningów i kwalifikacji.") };
   return { bet_key: betKey(c), sport: c.offer.sport, offer: c.offer, market_key: c.market_key, selection: c.selection, rules: [MODEL_RULE], evidence: [evidence] };
 }
 /** Ten sam zakład z reguły spadków i z modelu to jedna propozycja z dwoma powodami. */

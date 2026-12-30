@@ -36,8 +36,8 @@ async function read(a: NbaAdapter, matches: NbaMatch[], league: League) {
     if (markets instanceof Error) { errors.push(match.id + ": " + text(markets)); continue; }
     const r = league === "nba" ? readNba(markets, match) : league === "nfl" || league === "euroleague" ? readNfl(markets, match, league) : readNhl(markets, match); reads.push({ match, prices: r.prices });
     // Linie zawodników są dodatkiem: ich błąd nie może zabrać kursów meczu.
-    if (league === "nba") try { const lines = playerLines([...markets, ...(a.players ? await a.players(match) : [])]); if (Object.keys(lines).length) players.set(match.id, lines); }
-    catch (e) { console.warn(JSON.stringify({ event: "nba_players_failed", provider: a.provider, match: match.id, error: text(e) })); }
+    if (league !== "euroleague") try { const lines = playerLines([...markets, ...(league === "nba" && a.players ? await a.players(match) : [])], league); if (Object.keys(lines).length) players.set(match.id, lines); }
+    catch (e) { console.warn(JSON.stringify({ event: league + "_players_failed", provider: a.provider, match: match.id, error: text(e) })); }
     const full = league === "nhl" ? 9 : 6;
     if (r.prices.filter((p) => !/_(over|under)$|^q1_/.test(p.pick)).length < full) missing.push(`${match.id} ${match.home} - ${match.away} (${r.prices.length}/${full}, rynki ${markets.length}): ${r.hints.join(" ;; ").slice(0, 2500)}`);
   }
@@ -83,11 +83,11 @@ export async function nbaRoutes(request: Request, url: URL, env: Env, adapter: (
           const row = (await client.query(`SELECT * FROM public.${league}_save_odds($1, $2::jsonb)`, [a.provider, JSON.stringify(r.reads)])).rows[0] ?? {};
           saved = { matches: Number(row.matches ?? 0), prices: Number(row.prices ?? 0), changed: Number(row.changed ?? 0) };
           if (r.players.size) try {
-            await client.query(`INSERT INTO public.nba_player_lines AS t (provider, provider_match_id, open, current)
+            await client.query(`INSERT INTO public.${league}_player_lines AS t (provider, provider_match_id, open, current)
               SELECT $1, x.key, x.value, x.value FROM jsonb_each($2::jsonb) x
               ON CONFLICT (provider, provider_match_id) DO UPDATE SET open = excluded.current || t.open, current = excluded.current, checked_at = now()`, [a.provider, JSON.stringify(Object.fromEntries(r.players))]);
             players = [...r.players.values()].reduce((s, l) => s + Object.keys(l).length, 0);
-          } catch (e) { console.error(JSON.stringify({ event: "nba_players_save_failed", provider: a.provider, error: text(e) })); }
+          } catch (e) { console.error(JSON.stringify({ event: league + "_players_save_failed", provider: a.provider, error: text(e) })); }
         } finally { await client.end().catch(() => {}); }
       }
       return json({ sport: league, provider: a.provider, requested: refs.length, read: r.reads.length, ...saved, players, incomplete: r.missing.length, errors: r.errors });

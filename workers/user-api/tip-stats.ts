@@ -1,6 +1,9 @@
 // Statystyki do szczegółów typu poza tenisem (właściciel, 27.12.2026): jeden kształt dla wszystkich dyscyplin, zamrażany przy publikacji.
-// NBA: public.nba_form (nba-stats.ts). Piłka i hokej: public.team_form (standings/team_form.py). CS2: wprost z public.cs2_matches (PandaScore).
+// NBA: public.nba_form (nba-stats.ts). Piłka, hokej, NFL, Euroliga i Formuła 1: public.team_form (standings/team_form.py). CS2: wprost z public.cs2_matches (PandaScore).
 import { nbaTipStats, type Game, type Row } from "./nba-stats";
+import { RACE_NAMES } from "../shared/f1-offers";
+import { F1_DUELS, F1_PLACES } from "../shared/model-rule";
+import { overAt } from "./player-models";
 import type { Sport } from "./sport-tips";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
@@ -9,7 +12,7 @@ type Teams = { sport: string; home: string; away: string; home_key: string; away
 /** games: data, rywal, u siebie, zdobyte, stracone; h2h: rywal -> wygrane, remisy, porażki, [data, u siebie, zdobyte, stracone]. W piłce na końcu żółte i czerwone kartki obu drużyn razem. */
 type View = { n: number; s: Block; l5: Block; games: [string, string, number, number, number, number?, number?][]; h2h: Record<string, [number, number, number, [string, number, number, number, number?, number?][]]> };
 const cards = (yellow?: number, red?: number) => (yellow === undefined || red === undefined ? {} : { cards: [yellow, red] as [number, number] });
-const ROWS: Record<string, string[]> = { football: ["xg", "xga", "sot", "conv"], nhl: ["gf", "ga", "sog", "pp", "pk"], cs2: ["won", "maps"] };
+const ROWS: Record<string, string[]> = { football: ["xg", "xga", "sot", "conv"], nhl: ["gf", "ga", "sog", "pp", "pk"], cs2: ["won", "maps"], nfl: ["npf", "npa", "nyds", "nydsa", "ntov"], euroleague: ["epf", "epa", "won", "etp"] };
 const outcome = (own: number, other: number) => (own === other ? { win: false, draw: true } : { win: own > other });
 const latest = (...d: (string | undefined)[]) => d.filter(Boolean).sort().pop() ?? null;
 
@@ -43,9 +46,45 @@ export function cs2View(rows: Cs2[], id: string, rival: string): View {
   return { n: now.length, s: block(now), l5: block(now.slice(0, 5)), games: now, h2h: { [rival]: [won(met), 0, met.length - won(met), met.slice(0, 5).map((g) => [g[0], g[2], g[3], g[4]])] } };
 }
 
+// ---------- zawodnicy NFL i kierowcy Formuły 1 (właściciel, 30.12.2026, 9:44) ----------
+/** Kolumny meczu zawodnika w player_form: dzień, rywal, u siebie, potem te liczby. Obok zakładu pokazujemy to, z czego się bierze. */
+const NFL_COL: Record<string, number> = { pass_yds: 3, pass_cmp: 4, pass_att: 5, pass_td: 6, rush_yds: 7, carries: 8, rec_yds: 9, rec: 10, targets: 11 };
+const NFL_SETS: Record<string, string[]> = { pass_yds: ["pass_yds", "pass_att", "pass_cmp", "cover"], pass_cmp: ["pass_cmp", "pass_att", "pass_yds", "cover"], pass_att: ["pass_att", "pass_cmp", "cover"], pass_td: ["pass_td", "pass_yds", "pass_att", "cover"], rush_yds: ["rush_yds", "carries", "cover"], carries: ["carries", "rush_yds", "cover"], rec_yds: ["rec_yds", "rec", "targets", "cover"], rec: ["rec", "targets", "rec_yds", "cover"] };
+export function nflPlayer(p: { name: string; team: string; n: number; games: any[][] }, o: Teams, stat: string, side: string, line: number | null) {
+  const col = NFL_COL[stat]; if (!col || !p.games.length || (p.team !== o.home_key && p.team !== o.away_key)) return null;
+  const over = side !== "under", hit = (v: number) => (line === null || v === line ? undefined : over ? v > line : v < line), r1 = (v: number) => Number(v.toFixed(1)), last = p.games.slice(0, 5);
+  const mean = (l: any[][], c: number) => r1(l.reduce((s, g) => s + Number(g[c]), 0) / l.length), share = (l: any[][]) => (line === null ? null : r1(l.filter((g) => hit(Number(g[col]))).length / l.length * 100));
+  const games = p.games.slice(0, 10).map((g): Game => { const value = Number(g[col]), h = hit(value); return { date: g[0], opp: g[1], home: !!g[2], value, ...(h === undefined ? {} : { hit: h }) }; });
+  const home = p.team === o.home_key;
+  return { source: "player_form", kind: "player" as const, sport: "nfl", as_of: p.games[0]![0], player: { name: p.name, team: p.team, team_name: home ? o.home : o.away, n: p.n }, opponent: { code: home ? o.away_key : o.home_key, name: home ? o.away : o.home },
+    stat, side: over ? "over" : "under", line, covered: games.filter((g) => g.hit).length, games, rows: NFL_SETS[stat]!.map((key): Row => ({ key, a: key === "cover" ? [share(p.games), share(last)] : [mean(p.games, NFL_COL[key]!), mean(last, NFL_COL[key]!)] })) };
+}
+async function nflPlayerStats(sql: Sql, o: Teams, market: string, selection: string, line: number | null) {
+  const [key, side] = selection.split("|"), r = (await sql`SELECT name, team, stats FROM public.player_form WHERE sport = 'nfl' AND key = ${key} AND updated_at > now() - interval '4 days'`)[0];
+  return r?.stats?.games ? nflPlayer({ name: r.name, team: r.team, n: r.stats.n, games: r.stats.games }, o, market.slice(11).toLowerCase(), side ?? "over", line) : null;
+}
+/** Wyścig kierowcy: dzień, wyścig, kwalifikacje, meta (0 = nie ukończył). */
+type F1Form = { key: string; name: string; stats: { n: number; team: string; s: Block; l5: Block; games: [string, string, number | null, number][] } };
+const raceLabel = (id: string) => RACE_NAMES[id] ?? "GP " + id.split("-").map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ");
+export function f1View(a: F1Form, b: F1Form | null, quali: boolean) {
+  const side = (x: F1Form) => ({ id: x.key, name: x.name, team: x.stats.team, n: x.stats.n, games: x.stats.games.slice(0, 10).map(([date, race, q, pos]) => ({ date, race: raceLabel(race), quali: q, pos })) });
+  const pair = (x: F1Form, k: string): [number | null, number | null] => [x.stats.s[k] ?? null, x.stats.l5[k] ?? null], ahead = (x: number | null, y: number | null) => (x === y ? 0 : !y ? (x ? 1 : 0) : !x ? -1 : x < y ? 1 : -1);
+  // Bezpośrednio: wyścigi z dwóch ostatnich sezonów, w których obaj wystartowali. Gdy obaj nie dojechali, nikt nie jest lepszy.
+  const met = b ? a.stats.games.flatMap(([date, race, q, pos]) => { const g = b.stats.games.find((x) => x[0] === date); return g ? [{ date, race: raceLabel(race), a: quali ? q : pos, b: quali ? g[2] : g[3], won: ahead(quali ? q : pos, quali ? g[2] : g[3]) }] : []; }) : [];
+  return { source: "f1db", kind: "race" as const, sport: "f1", as_of: a.stats.games[0]?.[0] ?? null, quali, a: side(a), ...(b ? { b: side(b), h2h: { a: met.filter((m) => m.won > 0).length, b: met.filter((m) => m.won < 0).length, games: met.slice(0, 10).map(({ won: _w, ...m }) => m) } } : {}),
+    rows: ["fin", "quali", "fpts", "fpod", "ftop10", "dnf"].map((key): Row => ({ key, a: pair(a, key), ...(b ? { b: pair(b, key) } : {}) })) };
+}
+async function f1Stats(sql: Sql, market: string, selection: string) {
+  if (/CAR$|TEAM/.test(market)) return null; const ids = selection.split(">");
+  const rows = await sql`SELECT key, name, stats FROM public.team_form WHERE sport = 'f1' AND key = ANY(${ids}) AND updated_at > now() - interval '4 days'` as F1Form[], [a, b] = ids.map((k) => rows.find((r) => r.key === k) ?? null);
+  return a && (ids.length === 1 || b) ? f1View(a, b ?? null, market === "F1_QUALI_DUEL") : null;
+}
+
 /** Statystyki jednego typu. Rola panelu admina (tabele nie są dla roli publicznej). Brak danych o którejś stronie: null. */
 export async function tipStats(sql: Sql, o: Teams, market: string, selection: string, line: number | null): Promise<Record<string, any> | null> {
   if (o.sport === "nba") return nbaTipStats(sql, o, market, selection, line);
+  if (o.sport === "nfl" && market.startsWith("NFL_PLAYER_")) return nflPlayerStats(sql, o, market, selection, line);
+  if (o.sport === "f1") return f1Stats(sql, market, selection);
   if (o.sport === "cs2") {
     const rows = await sql`SELECT start_at::date::text AS day, home_id::text, away_id::text, home, away, home_maps, away_maps, start_at > now() - interval '6 months' AS recent FROM public.cs2_matches
       WHERE status = 'finished' AND NOT forfeit AND home_maps IS NOT NULL AND away_maps IS NOT NULL AND home_maps <> away_maps AND start_at < now()
@@ -64,7 +103,7 @@ export const safeTipStats = (sql: Sql, o: Teams & { sport: Sport }, market: stri
 // ---------- predykcja naszego modelu (właściciel, 27.12.2026, 14:20) ----------
 /** Szanse (0–1) dla tego samego rynku co typ. NBA i NHL (14:29): sucha predykcja bez wiedzy o kontuzjach i bramkarzach (us/daily.py); przy linii (suma, handicap)
  *  przewidywana liczba zamiast szansy, bo szanse względem linii bukmachera nie sprawdzały się w teście na dawnych meczach. CS2 i Formuła 1 od 30.12.2026. */
-export type Prediction = { source: "football" | "us" | "cs2" | "f1"; /** Czego model nie wie (zdanie pod predykcją). */ limits?: "nfl" | "cs2" | "f1"; model: string; predicted_at: string; line: number | null; dry?: true; rows: { key: "home" | "draw" | "away" | "over" | "under" | "yes" | "no"; p: number }[];
+export type Prediction = { source: "football" | "us" | "cs2" | "f1" | "players"; /** Czego model nie wie (zdanie pod predykcją). */ limits?: "nfl" | "cs2" | "f1" | "player"; model: string; predicted_at: string; line: number | null; dry?: true; rows: { key: "home" | "draw" | "away" | "over" | "under" | "yes" | "no"; p: number }[];
   /** total: przewidywana suma; margin: przewidywana przewaga (side: kto prowadzi). */ expected?: { kind: "total" | "margin"; unit: "points" | "goals"; value: number; side?: "home" | "away" } };
 async function usPrediction(sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null): Promise<Prediction | null> {
   const m = /^(EUROLEAGUE_WINNER|EUROLEAGUE_HANDICAP|EUROLEAGUE_TOTAL_POINTS|NFL_WINNER|NFL_HANDICAP|NFL_TOTAL_POINTS|NBA_WINNER|NBA_HANDICAP|NBA_TOTAL_POINTS|NHL_WINNER|NHL_WINNER_60|NHL_HANDICAP|NHL_TOTAL_GOALS|NHL_TOTAL_GOALS_60)$/.exec(market)?.[1]; if (!m || !m.toLowerCase().startsWith(o.sport + "_")) return null;
@@ -79,6 +118,11 @@ async function usPrediction(sql: Sql, o: Teams & { start_at: string }, market: s
 }
 export async function modelPrediction(sql: Sql, o: Teams & { start_at: string }, market: string, line: number | null, selection?: string): Promise<Prediction | null> {
   if (o.sport === "nba" || o.sport === "euroleague" || o.sport === "nhl" || o.sport === "nfl") return usPrediction(sql, o, market, line);
+  if (o.sport === "nfl" && market.startsWith("NFL_PLAYER_") && selection && line !== null) {
+    const r = (await sql`SELECT model, predicted_at, mean::float8 AS mean, x0::float8 AS x0, step::float8 AS step, over_p::float8[] AS over_p FROM public.player_predictions WHERE sport = 'nfl' AND home = ${o.home_key} AND away = ${o.away_key} AND player = ${selection.split("|")[0]} AND stat = ${market.slice(11).toLowerCase()}
+      AND start_at BETWEEN ${o.start_at}::timestamptz - interval '12 hours' AND ${o.start_at}::timestamptz + interval '12 hours' ORDER BY predicted_at DESC LIMIT 1`)[0], p = r ? overAt(r as any, line) : null;
+    return p === null ? null : { source: "players", limits: "player", model: String(r.model), predicted_at: new Date(r.predicted_at).toISOString(), line, rows: [{ key: "over", p: Number(p.toFixed(4)) }, { key: "under", p: Number((1 - p).toFixed(4)) }] };
+  }
   if (o.sport === "cs2") {
     if (market !== "CS2_WINNER") return null;
     const r = (await sql`SELECT p.model, p.predicted_at, CASE WHEN m.home_id::text = ${o.home_key} THEN p.p_home ELSE 1 - p.p_home END::float8 AS p FROM public.cs2_predictions p JOIN public.cs2_matches m ON m.id = p.match_id
@@ -87,7 +131,7 @@ export async function modelPrediction(sql: Sql, o: Teams & { start_at: string },
     return r ? { source: "cs2", limits: "cs2", model: String(r.model), predicted_at: new Date(r.predicted_at).toISOString(), line: null, rows: [{ key: "home", p: Number(r.p.toFixed(4)) }, { key: "away", p: Number((1 - r.p).toFixed(4)) }] } : null;
   }
   if (o.sport === "f1") {
-    const kind = ({ F1_PODIUM: "podium", F1_TOP6: "top6", F1_TOP10: "top10", F1_DUEL: "duel" } as Record<string, string>)[market]; if (!kind || !selection) return null;
+    const kind = (F1_PLACES[market]?.market ?? F1_DUELS[market]); if (!kind || !selection) return null;
     const r = (await sql`SELECT model, predicted_at, p::float8 AS p FROM public.f1_predictions WHERE season = ${Number(o.away_key)} AND race = ${o.home_key} AND market = ${kind} AND runner = ${selection} ORDER BY predicted_at DESC LIMIT 1`)[0];
     return r ? { source: "f1", limits: "f1", model: String(r.model), predicted_at: new Date(r.predicted_at).toISOString(), line: null, rows: [{ key: "yes", p: Number(r.p.toFixed(4)) }, { key: "no", p: Number((1 - r.p).toFixed(4)) }] } : null;
   }

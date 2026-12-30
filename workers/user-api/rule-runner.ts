@@ -99,7 +99,7 @@ export async function runDropRules(sql: Sql, now = new Date()): Promise<RuleRunR
           INSERT INTO app_private.rule_proposals AS p (bet_key, sport, rules, event_id, match_key, league, home, away, start_at, market_key, selection_key, line, label, odds, odds_source, evidence, first_seen_at, last_seen_at, first_odds)
           SELECT x.bet_key, x.sport, ARRAY(SELECT jsonb_array_elements_text(x.rules)), x.event_id, x.match_key, x.league, x.home, x.away, x.start_at, x.market_key, x.selection_key, x.line, x.label, x.odds, x.odds_source, x.evidence, ${at}::timestamptz, ${at}::timestamptz, x.odds
           FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS x(bet_key text, sport text, rules jsonb, event_id uuid, match_key text, league text, home text, away text, start_at timestamptz, market_key text, selection_key text, line numeric, label text, odds numeric, odds_source text, evidence jsonb)
-          ON CONFLICT (bet_key) DO UPDATE SET rules = excluded.rules, start_at = excluded.start_at, label = excluded.label, odds = excluded.odds, odds_source = excluded.odds_source, evidence = excluded.evidence, last_seen_at = excluded.last_seen_at, status = 'pending', expired_reason = NULL
+          ON CONFLICT (bet_key) DO UPDATE SET rules = excluded.rules, start_at = excluded.start_at, line = excluded.line, label = excluded.label, odds = excluded.odds, odds_source = excluded.odds_source, evidence = excluded.evidence, last_seen_at = excluded.last_seen_at, status = 'pending', expired_reason = NULL
           WHERE p.status IN ('pending','expired')
           RETURNING (xmax = 0) AS inserted`;
         out.created += saved.filter((x) => x.inserted === true).length;
