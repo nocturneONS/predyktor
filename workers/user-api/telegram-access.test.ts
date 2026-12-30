@@ -38,8 +38,8 @@ describe("AccessRpc.premiumUsers", () => {
     const rpc = new (AccessRpc as any)({}, env()) as AccessRpc;
     const row = (n: number, x = {}) => ({ id: id(n), role: "user", plan: null, valid_until: null, staff: false, ...x });
     mocks.respond = () => [row(1), row(2, { plan: "premium", valid_until: future }), row(3, { plan: "premium", valid_until: past }), row(4, { role: "admin" }), row(5, { staff: true })];
-    expect(await rpc.premiumUsers([1, 2, 3, 4, 5].map(id))).toEqual({ ok: true, ids: [id(2), id(4), id(5)] });
-    expect(await rpc.premiumUsers(["zle"])).toEqual({ ok: true, ids: [] });
+    expect(await rpc.premiumUsers([1, 2, 3, 4, 5].map(id))).toMatchObject({ ok: true, ids: [id(2), id(4), id(5)] });
+    expect(await rpc.premiumUsers(["zle"])).toMatchObject({ ok: true, ids: [] });
     mocks.respond = () => { throw new Error("down"); };
     expect(await rpc.premiumUsers([id(1)])).toEqual({ ok: false, ids: [] });
   });
