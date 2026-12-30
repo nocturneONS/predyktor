@@ -76,7 +76,7 @@ jobs:
         run: |
           set -e
           python -m pip install --disable-pip-version-check -q "numpy>=2,<3" "pandas>=2.2,<4" "scipy>=1.13,<2" "scikit-learn>=1.5,<2"
-          for t in daily predict leakage results refresh_csv; do python -m football.test_$t; done
+          for t in daily predict leakage results refresh_csv mls; do python -m football.test_$t; done
           python -m basketball.test_model
           python -m basketball.test_results
           python -m basketball.test_form

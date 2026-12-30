@@ -116,6 +116,7 @@ def unlisted(today) -> list[str]:
         path = ARCH / "Football" / folder
         teams = {r["Home"] for r in rows_of(path) if r["Season"] == f"{y}/{y + 1}"} if code == "POL" else {r["HomeTeam"] for r in rows_of(path / f"{y}_{y + 1}.csv")}
         out += sorted(t.strip() for t in teams if t and t.strip() not in ARTICLES[code])
+    path = ARCH / "Football" / "USA" / "USA.csv"; out += sorted(t for t in {r["Home"].strip() for r in rows_of(path) if r["Season"].strip() >= str(today.year - 1)} if t not in ARTICLES["MLS"])
     return out
 
 

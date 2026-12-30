@@ -11,6 +11,7 @@ from scipy.stats import poisson
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = ROOT / "archiwum" / "Football"
 LEAGUES = ["B1", "D1", "E0", "E1", "F1", "G1", "I1", "N1", "P1", "SC0", "SP1", "T1"]
+EXTRA = {"MLS": "USA/USA.csv"}  # ligi z uboższego pliku: same wyniki i kursy, bez strzałów (MLS: właściciel, 30.12.2026, 12:34)
 ODDS = [p + o for p in ("Avg", "Max", "AvgC", "MaxC") for o in ("H", "D", "A", ">2.5", "<2.5")]
 RENAME = {"HomeTeam": "Home", "AwayTeam": "Away", "FTHG": "HG", "FTAG": "AG"}
 LEGACY = {"BbAvH": "AvgH", "BbAvD": "AvgD", "BbAvA": "AvgA", "BbMxH": "MaxH", "BbMxD": "MaxD", "BbMxA": "MaxA",
@@ -43,6 +44,24 @@ def load() -> pd.DataFrame:
     d = d[~((d["season"] >= "2017") & d["HST"].isna() & ((d["HG"] - d["AG"]).abs() == 3))]
     d["Home"], d["Away"] = d["Home"].str.strip(), d["Away"].str.strip()
     return d.sort_values(["date", "Div", "Home"], kind="stable").reset_index(drop=True)
+
+
+def load_extra(root: Path = ARCHIVE) -> pd.DataFrame:
+    """MLS w kształcie z load(). Osobno, żeby prognozy 12 lig się nie zmieniły. Sezon to rok albo „2027/2028”."""
+    frames = []
+    for div, name in EXTRA.items():
+        d = pd.read_csv(root / name, encoding="utf-8-sig", low_memory=False); d.columns = [str(c).strip() for c in d.columns]
+        d["date"] = pd.to_datetime(d["Date"].astype(str).str.strip(), format="%d/%m/%Y", errors="coerce"); d["Div"], d["season"] = div, d["Season"].astype(str).str.strip()
+        for c in ("HG", "AG"): d[c] = pd.to_numeric(d[c], errors="coerce")
+        d = d[d["date"].notna() & d["HG"].notna() & d["AG"].notna()]
+        frames.append(d.reindex(columns=["Div", "Date", "Home", "Away", "HG", "AG", "HS", "AS", "HST", "AST", *ODDS, "season", "date"]).assign(Home=d["Home"].str.strip(), Away=d["Away"].str.strip()))
+    d = pd.concat(frames, ignore_index=True)
+    for c in ["HS", "AS", "HST", "AST", *ODDS]: d[c] = pd.to_numeric(d[c], errors="coerce")
+    return d.sort_values(["date", "Div", "Home"], kind="stable").reset_index(drop=True)
+
+
+def with_extra(d: pd.DataFrame, extra: pd.DataFrame | None = None) -> pd.DataFrame:
+    return pd.concat([d, load_extra() if extra is None else extra], ignore_index=True).sort_values(["date", "Div", "Home"], kind="stable").reset_index(drop=True)
 
 
 def ratings(d: pd.DataFrame, x, y, k: float, season_keep=0.9, k_league=0.003, promoted=0.15):

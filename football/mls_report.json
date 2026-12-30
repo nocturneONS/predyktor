@@ -1,0 +1,154 @@
+{
+ "seasons": "2019-2026",
+ "last_game": "2026-10-29",
+ "matches": 3714,
+ "accuracy": 48.3,
+ "accuracy_odds": 49.2,
+ "logloss": {
+  "model": 1.043,
+  "odds": 1.0229
+ },
+ "over25": {
+  "said": 0.557,
+  "happened": 0.586,
+  "logloss": 0.676,
+  "constant": 0.6782
+ },
+ "btts": {
+  "said": 0.561,
+  "happened": 0.6,
+  "logloss": 0.6728,
+  "constant": 0.6729
+ },
+ "draw": {
+  "happened_mls": 25.1,
+  "happened_12_leagues": 25.1,
+  "exam": {
+   "model": 25.9,
+   "odds": 24.2,
+   "happened": 25.8
+  },
+  "edge_0pp": {
+   "best_price": {
+    "bets": 2382,
+    "hit": 0.255,
+    "odds": 3.99,
+    "return_pct": 1.1,
+    "error_pct": 7.0
+   },
+   "average_price": {
+    "bets": 2382,
+    "hit": 0.255,
+    "odds": 3.78,
+    "return_pct": -4.4,
+    "error_pct": 6.6
+   }
+  },
+  "edge_2pp": {
+   "best_price": {
+    "bets": 1404,
+    "hit": 0.259,
+    "odds": 4.06,
+    "return_pct": 4.4,
+    "error_pct": 9.3
+   },
+   "average_price": {
+    "bets": 1404,
+    "hit": 0.259,
+    "odds": 3.84,
+    "return_pct": -1.2,
+    "error_pct": 8.8
+   }
+  },
+  "edge_3pp": {
+   "best_price": {
+    "bets": 923,
+    "hit": 0.257,
+    "odds": 4.12,
+    "return_pct": 4.9,
+    "error_pct": 11.6
+   },
+   "average_price": {
+    "bets": 923,
+    "hit": 0.257,
+    "odds": 3.89,
+    "return_pct": -0.8,
+    "error_pct": 10.9
+   }
+  },
+  "edge_5pp": {
+   "best_price": {
+    "bets": 290,
+    "hit": 0.228,
+    "odds": 4.24,
+    "return_pct": -3.7,
+    "error_pct": 20.5
+   },
+   "average_price": {
+    "bets": 290,
+    "hit": 0.228,
+    "odds": 4.01,
+    "return_pct": -9.3,
+    "error_pct": 19.3
+   }
+  },
+  "by_season": {
+   "2019": {
+    "bets": 62,
+    "hit": 0.258,
+    "odds": 4.17,
+    "return_pct": 13.9,
+    "error_pct": 48.2
+   },
+   "2020": {
+    "bets": 75,
+    "hit": 0.28,
+    "odds": 4.02,
+    "return_pct": 10.8,
+    "error_pct": 40.4
+   },
+   "2021": {
+    "bets": 120,
+    "hit": 0.217,
+    "odds": 4.07,
+    "return_pct": -13.8,
+    "error_pct": 29.5
+   },
+   "2022": {
+    "bets": 90,
+    "hit": 0.222,
+    "odds": 4.16,
+    "return_pct": -6.1,
+    "error_pct": 36.4
+   },
+   "2023": {
+    "bets": 93,
+    "hit": 0.323,
+    "odds": 4.13,
+    "return_pct": 31.4,
+    "error_pct": 38.9
+   },
+   "2024": {
+    "bets": 140,
+    "hit": 0.264,
+    "odds": 4.16,
+    "return_pct": 8.9,
+    "error_pct": 30.2
+   },
+   "2025": {
+    "bets": 164,
+    "hit": 0.238,
+    "odds": 4.09,
+    "return_pct": -4.0,
+    "error_pct": 26.4
+   },
+   "2026": {
+    "bets": 179,
+    "hit": 0.268,
+    "odds": 4.13,
+    "return_pct": 8.7,
+    "error_pct": 26.4
+   }
+  }
+ }
+}

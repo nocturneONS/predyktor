@@ -41,6 +41,12 @@ ALIASES = {
     "T1": {"Amedspor": "amed|amed sk|amed sfk|amed sportif", "Besiktas": "besiktas jk|besiktas stambul|besiktas istanbul", "Buyuksehyr": "istanbul basaksehir|basaksehir|basaksehir fk|basaksehir istanbul", "Corum": "corum fk|corumspor", "Erzurumspor": "erzurumspor fk|bb erzurumspor",
            "Fenerbahce": "fenerbahce stambul|fenerbahce istanbul", "Galatasaray": "galatasaray stambul|galatasaray istanbul", "Gaziantep": "gaziantep fk|gaziantep bb", "Goztep": "goztepe|goztepe izmir", "Kasimpasa": "kasimpasa sk|kasimpasa istanbul", "Rizespor": "caykur rizespor",
            "Alanyaspor": "corendon alanyaspor", "Konyaspor": "tumosan konyaspor", "Genclerbirligi": "genclerbirligi ankara", "Eyupspor": "ikas eyupspor"},
+    # „los angeles” pasuje też do Los Angeles FC, więc jako niejednoznaczne wypada. Oferty jeszcze nie ma (sezon od 19.02.2027): zapisy przewidziane z góry, nieznane wypisze football.daily.
+    "MLS": {"Atlanta Utd": "atlanta united", "CF Montreal": "montreal impact|montreal|cf montreal", "Charlotte": "charlotte fc", "Chicago Fire": "chicago fire fc", "Columbus Crew": "columbus crew sc|columbus", "DC United": "d c united|washington dc united",
+            "FC Cincinnati": "cincinnati", "FC Dallas": "dallas", "Houston Dynamo": "houston dynamo fc|houston", "Inter Miami": "inter miami cf|miami", "Los Angeles FC": "lafc|los angeles football club", "Los Angeles Galaxy": "la galaxy|l a galaxy|los angeles", "Minnesota United": "minnesota united fc|minnesota",
+            "Nashville SC": "nashville", "New England Revolution": "new england rev|new england", "New York City": "new york city fc|nycfc|nyc fc", "New York Red Bulls": "red bull new york|ny red bulls|new york rb", "Orlando City": "orlando city sc|orlando", "Philadelphia Union": "philadelphia",
+            "Portland Timbers": "portland", "Real Salt Lake": "salt lake|rsl", "San Diego FC": "san diego", "San Jose Earthquakes": "san jose", "Seattle Sounders": "seattle sounders fc|seattle", "Sporting Kansas City": "sporting kc|kansas city", "St. Louis City": "st louis city sc|saint louis city|saint louis city sc|st louis",
+            "Toronto FC": "toronto", "Vancouver Whitecaps": "vancouver whitecaps fc|vancouver", "Austin FC": "austin", "Colorado Rapids": "colorado"},
 }
 NOISE = {"fc", "cf", "afc", "sc", "ac"}
 LETTERS = str.maketrans({"ł": "l", "ø": "o", "ı": "i", "ß": "ss", "æ": "ae"})

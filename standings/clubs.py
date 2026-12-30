@@ -1,4 +1,4 @@
-"""Kluby 13 lig z tabel: nazwa z archiwum -> artykuł angielskiej Wikipedii, z którego bierzemy adres herbu (właściciel, 27.12.2026, 17:25).
+"""Kluby 14 lig z tabel: nazwa z archiwum -> artykuł angielskiej Wikipedii, z którego bierzemy adres herbu (właściciel, 27.12.2026, 17:25).
 
 Po awansach i spadkach (lipiec–sierpień) dopisz nowe kluby. Kilka możliwych tytułów rozdziela „|”. Klub bez wpisu ma na stronie sowę, a przebieg wypisuje go w dzienniku.
 """
@@ -38,4 +38,8 @@ ARTICLES = {
            "OFI Crete": "OFI Crete F.C.", "Olympiakos": "Olympiacos F.C.", "PAOK": "PAOK FC", "Panathinaikos": "Panathinaikos F.C.", "Panetolikos": "Panetolikos F.C.", "Volos NFC": "Volos F.C."},
     "SC0": {"Aberdeen": "Aberdeen F.C.", "Celtic": "Celtic F.C.", "Dundee": "Dundee F.C.", "Dundee United": "Dundee United F.C.", "Falkirk": "Falkirk F.C.", "Hearts": "Heart of Midlothian F.C.", "Hibernian": "Hibernian F.C.", "Kilmarnock": "Kilmarnock F.C.",
             "Motherwell": "Motherwell F.C.", "Rangers": "Rangers F.C.", "St Johnstone": "St Johnstone F.C.", "St Mirren": "St Mirren F.C."},
+    "MLS": {"Atlanta Utd": "Atlanta United FC", "Austin FC": "Austin FC", "CF Montreal": "CF Montréal", "Charlotte": "Charlotte FC", "Chicago Fire": "Chicago Fire FC", "Colorado Rapids": "Colorado Rapids", "Columbus Crew": "Columbus Crew", "DC United": "D.C. United", "FC Cincinnati": "FC Cincinnati", "FC Dallas": "FC Dallas",
+            "Houston Dynamo": "Houston Dynamo FC", "Inter Miami": "Inter Miami CF", "Los Angeles FC": "Los Angeles FC", "Los Angeles Galaxy": "LA Galaxy", "Minnesota United": "Minnesota United FC", "Nashville SC": "Nashville SC", "New England Revolution": "New England Revolution", "New York City": "New York City FC",
+            "New York Red Bulls": "New York Red Bulls|Red Bull New York", "Orlando City": "Orlando City SC", "Philadelphia Union": "Philadelphia Union", "Portland Timbers": "Portland Timbers", "Real Salt Lake": "Real Salt Lake", "San Diego FC": "San Diego FC", "San Jose Earthquakes": "San Jose Earthquakes",
+            "Seattle Sounders": "Seattle Sounders FC", "Sporting Kansas City": "Sporting Kansas City", "St. Louis City": "St. Louis City SC", "Toronto FC": "Toronto FC", "Vancouver Whitecaps": "Vancouver Whitecaps FC"},
 }
