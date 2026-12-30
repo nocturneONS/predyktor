@@ -74,6 +74,7 @@ describe("asystent redaktora (25.12.2026)", () => {
       ai.generate.mockClear(); const g = (await post("/admin/ai/cover-card", ai, { template: "transfer", club: "Arsenal", other: "Chelsea" }))!; expect(await g.json()).toMatchObject({ template: "transfer", club: "Arsenal", other: "Chelsea" }); expect(ai.generate).not.toHaveBeenCalled();
     } finally { vi.unstubAllGlobals(); }
     expect((await post("/admin/ai/cover-card", ai, { title: "" }))!.status).toBe(422);
+    const say = { generate: vi.fn(async (_: any) => ({ ok: true, text: '{"show_photo":false}' })) }; expect(await (await post("/admin/ai/cover-card", say, { command: "usuń zdjęcie zawodnika", state: { big: "Injured" } }))!.json()).toEqual({ patch: { show_photo: false } }); expect((await post("/admin/ai/cover-card", say, { command: " " }))!.status).toBe(422);
   });
   it("poprawia zaznaczenie i ostrzega o liczbach spoza tekstu", async () => {
     const ai = { generate: vi.fn(async () => ({ ok: true, text: "„Bramkarz zagra w 3 meczu.”", model: "m" })) };

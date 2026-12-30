@@ -5,6 +5,7 @@
 //   POST /admin/ai/edit {action, text, title?, body?, source_ids?}      zaznaczony tekst: popraw, skróć, rozwiń, zmień ton
 //   POST /admin/ai/cover {title, lead?, body?, category?, hint?, avoid?, quality?, mode?}  zdjęcie główne: Wikimedia Commons albo obraz AI
 //   POST /admin/ai/cover-card {title, lead?, body?, category?, hint?} albo {template, person?, club?, other?, category?}  dane i zdjęcia do grafiki z szablonu
+//                             {command, state}  zmiana grafiki opisana zwykłym zdaniem: wracają tylko pola do zmiany
 //   POST /admin/ai/fields {title, lead?, body, source_ids?}             tytuły, wstęp, pola dla Google, kategoria, tagi
 // AI tylko szkicuje: tekst wraca do panelu z ostrzeżeniami kontroli, publikuje admin (approve / Dodaj typ).
 import { isPlayerMarket, withPlayerMarkets } from "./player-markets";
@@ -16,7 +17,7 @@ import { SPORT_SYSTEM_PROMPT, sportFacts, tableId } from "../shared/sport-facts"
 import { SPORT_CATEGORY } from "../news/posts";
 import { SPORTS, loadOffers, type Sport } from "./sport-tips";
 import { findEntity, findPhotos } from "../shared/commons";
-import { CARD_SYSTEM, clubOf, englishTeam, givenCard, nextMatch, parseCard, personPhotos, type NextMatch } from "../shared/cover-card";
+import { CARD_SYSTEM, EDIT_SYSTEM, clubOf, editUser, englishTeam, givenCard, nextMatch, parseCard, parseEdit, personPhotos, type NextMatch } from "../shared/cover-card";
 import { COVER_H, COVER_W, SCENE_SYSTEM, fallbackScene, imagePrompt, parseScene, scenePrompt } from "../shared/cover-prompt";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
@@ -117,6 +118,12 @@ async function cover(d: AiAdminDeps, body: Record<string, any>): Promise<Respons
 const CARD_SPORTS: Record<string, Sport[]> = { football: ["football"], basketball: ["nba", "euroleague"], hockey: ["nhl"], nfl: ["nfl"] };
 /** Grafika z szablonu (30.12.2026): szablon, nazwy, zdjęcia osoby i najbliższy mecz z naszej bazy. Awaria jednego źródła nie zabiera reszty. */
 async function coverCard(sql: Sql, d: AiAdminDeps, body: Record<string, any>): Promise<Response> {
+  if (typeof body.command === "string") {
+    if (body.command.trim().length < 3) return d.error(422, "command_required", "Wpisz, co zmienić.");
+    const res = await d.ai!.generate({ task: "news_cover_edit", system: EDIT_SYSTEM, user: editUser(body.state ?? {}, body.command), max_tokens: 250, temperature: 0.1 });
+    if (!res.ok) return res.error === "daily_limit" ? d.error(429, "daily_limit", "Daily AI limit reached") : d.error(502, "ai_failed", "AI failed");
+    return d.json({ patch: parseEdit(res.text ?? "", body.state ?? {}, body.command) });
+  }
   let idea = givenCard(body);
   if (!idea) {
     if (String(body.title ?? "").trim().length < 5) return d.error(422, "title_required", "Wpisz najpierw tytuł newsa.");
