@@ -1,0 +1,38 @@
+// Niemieccy bukmacherzy w tej samej partii, po zakończeniu i zapisaniu polskiej części. Ich błąd niczego w Polsce nie zmienia.
+import type { WorkflowStep } from "cloudflare:workers";
+import { collectFootball, type FootballSummary, type Sport } from "./football";
+
+type Http = { read: (url: string) => Promise<any>; write: (url: string, token: string, body: unknown) => Promise<any> };
+export type GermanBook = { name: string; url: string; token: string };
+export const GERMAN_SPORTS = ["football", "nba", "nhl", "nfl", "euroleague", "tennis"] as const;
+/** Cała liga na jednej stronie: lista i zapis jednym wywołaniem. Betway nie ma u nas tenisa. */
+const BULK = new Set(["betway"]), SKIP: Record<string, string[]> = { betway: ["tennis"] };
+export type GermanResult = Record<string, Record<string, FootballSummary>>;
+const refused = (s: FootballSummary) => s.errors.some((e) => /\b(401|403|429)\b/.test(e));
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+
+/** „winamax=https://…,betano=https://…” i token każdej firmy z sekretu <FIRMA>_DE_SYNC_TOKEN. Bez adresu albo tokenu firma jest pomijana. */
+export function germanBooks(list: string | undefined, env: Record<string, unknown>): GermanBook[] {
+  return (list ?? "").split(",").flatMap((x) => { const [name = "", url = ""] = x.trim().split("="), token = env[name.toUpperCase() + "_DE_SYNC_TOKEN"]; return name && url.startsWith("https://") && typeof token === "string" && token ? [{ name, url, token }] : []; });
+}
+async function bulk(step: Pick<WorkflowStep, "do">, b: GermanBook, http: Http, sport: string): Promise<FootballSummary> {
+  try {
+    return await step.do(`${b.name}_de-${sport}-sync-all`, { retries: { limit: 0, delay: "1 second" }, timeout: "5 minutes" }, async () => {
+      const p = await http.write(new URL(`/${sport}/sync-all`, b.url).toString(), b.token, {}), n = (k: string) => Number(p[k] ?? 0);
+      return { discovered: n("discovered"), read: n("read"), prices: n("prices"), changed: n("changed"), incomplete: n("incomplete"), errors: ((p.errors ?? []) as unknown[]).map(String).slice(0, 20) };
+    }) as FootballSummary;
+  } catch (e) { return { discovered: 0, read: 0, prices: 0, changed: 0, incomplete: 0, errors: [text(e)] }; }
+}
+/** Firmy równolegle (różne serwisy), dyscypliny jednej firmy po kolei. Po odmowie nie pytamy jej dalej w tej partii. */
+export async function collectGermany(step: Pick<WorkflowStep, "do">, books: GermanBook[], http: (token: string) => Http): Promise<GermanResult> {
+  const out: GermanResult = {};
+  await Promise.all(books.map(async (b) => {
+    const mine: Record<string, FootballSummary> = {}; out[b.name + "_de"] = mine;
+    for (const sport of GERMAN_SPORTS) {
+      if (SKIP[b.name]?.includes(sport)) continue;
+      const s = BULK.has(b.name) ? await bulk(step, b, http(b.token), sport) : await collectFootball(step, b.name + "_de", b.url, b.token, http(b.token), sport as Sport);
+      mine[sport] = s; if (refused(s)) break;
+    }
+  }));
+  return out;
+}

@@ -4,7 +4,11 @@ export type ProviderDbRole =
   | "predyktor_efortuna_ingest"
   | "predyktor_lvbet_ingest"
   | "predyktor_superbet_ingest"
-  | "predyktor_betclic_ingest";
+  | "predyktor_betclic_ingest"
+  // Niemcy (30.12.2026): osobne konto na firmę, jak w Polsce.
+  | "predyktor_winamax_de_ingest"
+  | "predyktor_betano_de_ingest"
+  | "predyktor_betway_de_ingest";
 
 export interface ProviderDbRoleEnv {
   DEPLOYMENT_ENV?: string;
