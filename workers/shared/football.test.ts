@@ -17,10 +17,10 @@ describe("ligi: prawdziwe zapisy z oferty sześciu bukmacherów (23.12.2026)", (
     ["Anglia", "Premier League", "E0"], ["Anglia", "Championship", "E1"], ["Szkocja", "Szkocka Premiership", "SC0"], ["Belgia", "Jupiler League", "B1"], ["Belgia", "Pro League", "B1"],
     ["Portugalia", "Primeira Liga ", "P1"], ["Portugalia", "Liga Portugal", "P1"], ["Turcja", "Super Lig", "T1"], ["Włochy", "Serie A", "I1"], ["Hiszpania", "LaLiga", "SP1"], ["Hiszpania", "La Liga", "SP1"],
     ["Anglia", "1.Anglia", "E0"], ["Anglia", "2.Anglia", "E1"], ["Włochy", "1.Włochy", "I1"], ["Grecja", "1.Grecja", "G1"],
-    ["", "Belgia 1. liga", "B1"], ["", "Anglia Championship", "E1"], ["", "Anglia Premier League", "E0"],
+    ["", "Belgia 1. liga", "B1"], ["USA", "MLS", "MLS"], ["Stany Zjednoczone", "Major League Soccer", "MLS"], ["USA", "1.USA", "MLS"], ["", "MLS", "MLS"], ["", "USA MLS", "MLS"], ["USA", "MLS 2027", "MLS"], ["", "Anglia Championship", "E1"], ["", "Anglia Premier League", "E0"],
   ])("%s / %s", (c, n, code) => expect(leagueCode(c, n)).toBe(code));
   it.each([
-    ["Anglia", "Premier League - Kobiety"], ["Anglia", "Premier League. Zwycięzca"], ["Anglia", "Premier League (bez marży!)"], ["Anglia", "League One"], ["Szkocja", "Championship"], ["Niemcy", "2. Bundesliga"], ["Brazylia", "Serie A"],
+    ["Anglia", "Premier League - Kobiety"], ["USA", "MLS Next Pro"], ["USA", "USL Championship"], ["USA", "MLS. Zwycięzca"], ["Brazylia", "MLS"], ["Anglia", "Premier League. Zwycięzca"], ["Anglia", "Premier League (bez marży!)"], ["Anglia", "League One"], ["Szkocja", "Championship"], ["Niemcy", "2. Bundesliga"], ["Brazylia", "Serie A"],
     ["Turcja", "Super Lig - kobiety"], ["Turcja", "1.Turcja - K."], ["Szkocja", "2.Szkocja"], ["Anglia", "3.Anglia"], ["Grecja", "Super League 2"], ["", "Premier League"], ["", "Szkocja Championship"], ["", "Tunezja 1. liga"], ["", "Uganda Premier League"], ["Anglia Amatorzy", "National League"],
   ])("odrzuca %s / %s", (c, n) => expect(leagueCode(c, n)).toBeNull());
 });

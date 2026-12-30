@@ -31,6 +31,12 @@ describe("oferta do typów", () => {
     expect(o!.markets.map((m) => m.market_key)).toEqual(["NHL_WINNER_60", "NHL_TOTAL_GOALS_60"]);
     expect(o!.markets[0]!.selections.map((s) => s.selection_key)).toEqual(["home", "away"]);
   });
+  it("remis jest wyborem tylko w MLS i nie w Value Bets", () => {
+    const row = (league: string) => ({ provider: "sts", id: "9", league, home_key: "Inter Miami", away_key: "FC Cincinnati", home: "Inter Miami", away: "FC Cincinnati", start_at: at, p_home: 0.5, p_away: 0.22, prices: [p("sts", "home", 1.9), p("sts", "draw", 4), p("sts", "away", 3.9)] });
+    const keys = (league: string, detail = false) => buildOffers("football", [row(league)], detail)[0]!.markets[0]!.selections.map((s) => s.selection_key + ":" + s.label);
+    expect(keys("MLS")).toEqual(["home:Inter Miami wygra", "draw:Remis", "away:FC Cincinnati wygra"]); expect(keys("MLS", true)).toHaveLength(2); expect(keys("E0")).toHaveLength(2);
+    expect(buildOffers("football", [row("MLS")])[0]).toMatchObject({ league: "MLS", p_draw: expect.closeTo(0.28) });
+  });
   it("piłka: gole zawsze na linii 2,5, nazwy z oferty, klucz z nazwy ujednoliconej", () => {
     const [o] = buildOffers("football", [{ provider: "sts", id: "7", league: "E0", home_key: "Man United", away_key: "Arsenal", home: "Manchester Utd", away: "Arsenal", start_at: at, prices: [p("sts", "over25", 1.8), p("sts", "btts_no", 2)] }]);
     expect(o).toMatchObject({ league: "Premier League", home: "Manchester Utd", home_key: "Man United" });

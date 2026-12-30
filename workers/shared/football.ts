@@ -20,12 +20,15 @@ const LEAGUES: Array<[code: string, country: string, names: RegExp]> = [
   ["I1", "wlochy", /^serie a$/], ["SP1", "hiszpania", /^(la ?liga|primera division)( ea sports)?$/], ["F1", "francja", /^ligue 1$/],
   ["N1", "holandia", /^eredivisie$/], ["B1", "belgia", /^((jupiler )?pro league|jupiler league|(1 liga|first division|division 1) a)$/],
   ["P1", "portugalia", /^(primeira liga|liga portugal)$/], ["T1", "turcja", /^super ?lig(a)?$/], ["G1", "grecja", /^super ?(league|liga)( 1)?$/],
+  ["MLS", "usa", /^(mls|major league soccer)( usa)?$/],
 ];
 export const FOOTBALL_LEAGUES = new Set(LEAGUES.map((l) => l[0]));
 
 /** Kraj i liga po dokładnych nazwach. Zapis "1.Anglia" i "Belgia 1. liga" też znaczy najwyższą ligę kraju. */
 export function leagueCode(country: unknown, name: unknown): string | null {
-  const c = norm(country); const n = norm(String(name ?? "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, ""));
+  const c = norm(country).replace(/^(stany zjednoczone( ameryki)?|ameryka|us|united states)$/, "usa"); const n = norm(String(name ?? "").replace(/\b(20)?\d\d\/(20)?\d\d\b/g, ""));
+  // MLS (właściciel, 30.12.2026, 12:34): nazwa jest jednoznaczna także bez kraju. MLS Next Pro i puchary odpadają.
+  if ((!c || c === "usa" || /^(usa kanada|usa i kanada|ameryka polnocna)$/.test(c)) && /^((usa|stany zjednoczone) )?(mls|major league soccer)( usa)?( 20\d\d)?$/.test(n)) return "MLS";
   for (const [code, land, names] of LEAGUES) {
     if (c && c !== land) continue;
     const rest = n.startsWith(land + " ") ? n.slice(land.length + 1) : n;

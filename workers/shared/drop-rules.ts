@@ -1,9 +1,13 @@
 // Reguły spadków Wojtka (24.12.2026, decyzja właściciela). Wynik reguły to PROPOZYCJA do poczekalni w panelu admina: nic nie publikuje się samo.
 // Żelazna zasada: spadek musi być potwierdzony u co najmniej 3 bukmacherów. Kurs otwarcia = pierwszy zapisany u danego bukmachera.
-// Remis nigdy nie jest typem; w regule na underdoga w piłce jest tylko warunkiem.
+// Remis nigdy nie jest typem; w regule na underdoga w piłce jest tylko warunkiem. Jedyny wyjątek: MLS (właściciel, 30.12.2026, 12:34).
 import type { Book, Market, Offer, Selection, TotalMove } from "../user-api/sport-tips";
+import { fairProbs } from "./value-differences";
 
 export const MIN_BOOKS = 3;
+/** MLS, remis: nasz model daje remisowi co najmniej 3 pp więcej niż mediana kursów bez marży, a najlepszy kurs mieści się w przedziale.
+ *  Test na 923 zakładach z sezonów 2019–2026 (football/mls_report.json, main): −0,8% przy średnim kursie zamknięcia, +4,9% przy najwyższym, błąd ±11 pp. Zysk nieudowodniony. */
+export const MLS_DRAW = { rule: "MLS remis", league: "MLS", edge_pp: 3, odds: [3, 4.5] as const };
 export type RuleSport = Offer["sport"] | "tennis";
 export type RuleOffer = Omit<Offer, "sport"> & { sport: RuleSport; event_id?: string; draw?: Book[] };
 export type Evidence = { rule: string; text: string; signal: string | null; open: number | null; current: number | null; drop_pct: number | null; books: Array<{ provider: string; open: number; current: number; drop_pct: number }>; note?: string };
@@ -100,6 +104,15 @@ export function evaluateOffer(o: RuleOffer, form?: NbaForm): Proposal[] {
         const d = median(draw.map(dropOf)), mine = median(sel.books.filter((b) => b.open > 1).map(dropOf));
         if (d <= mine / 2) add("Piłka 3", "Underdog ze spadkiem ponad 10%, remis spada znacznie słabiej albo wcale", W, sel, sig(ten), d > 0 ? `Remis: spadek ${pl(d)}` : `Remis: bez spadku (${d < 0 ? "kurs wzrósł o " + pl(-d) : "0%"})`);
       }
+    }
+  }
+
+  if (o.sport === "football" && o.league === MLS_DRAW.league && o.p_draw != null) {
+    const m = market(o, "FOOTBALL_1X2")[0], sel = pick(m, "draw"), price = (side: string, provider: string) => pick(m, side)?.books.find((b) => b.provider === provider)?.current;
+    const fair = (sel?.books ?? []).flatMap((b) => { const p = fairProbs([price("home", b.provider), b.current, price("away", b.provider)]); return p ? [p[1]!] : []; });
+    if (sel?.best && fair.length >= MIN_BOOKS && within(sel.best.odds, ...MLS_DRAW.odds)) {
+      const market_p = median(fair), diff = (o.p_draw - market_p) * 100;
+      if (diff >= MLS_DRAW.edge_pp - E) add(MLS_DRAW.rule, `Nasz model daje remisowi ${pl(o.p_draw * 100)}, kursy bez marży ${pl(market_p * 100)} (mediana ${fair.length} bukmacherów): różnica ${num(round(diff, 1))} pp`, "FOOTBALL_1X2", sel, null, "Test na dawnych sezonach nie potwierdził zysku. Model nie zna składów ani kontuzji.");
     }
   }
 

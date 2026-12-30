@@ -5,7 +5,7 @@
 //   POST /admin/rules/:id/approve {access_tier, analysis_text?}   zatwierdź i opublikuj
 //   POST /admin/rules/:id/reject  {note?}                   odrzuć (ta sama propozycja już nie wróci)
 import { HOME_COUNTRY } from "../shared/bookmakers";
-import { evaluateOffer, evaluatePlayers, judged, type NbaForm, type PlayerRow, type Proposal, type RuleOffer, type RuleSport } from "../shared/drop-rules";
+import { evaluateOffer, evaluatePlayers, judged, MLS_DRAW, type NbaForm, type PlayerRow, type Proposal, type RuleOffer, type RuleSport } from "../shared/drop-rules";
 import { isModelSport, mergeProposals, MODEL_RULE } from "../shared/model-rule";
 import { withTipStatistics } from "../shared/tip-odds";
 import { modelPicks, modelProposals, recordTrials } from "./model-runner";
@@ -111,7 +111,7 @@ export async function runDropRules(sql: Sql, now = new Date()): Promise<RuleRunR
       // Typ z reguły spadków jest na liście, dopóki spełnia warunki. Typ z samego modelu zostaje: zmiana kursu po publikacji go nie unieważnia. Bez odczytu kursów nic nie zmieniamy.
       const lapsed = await sql`
         UPDATE app_private.rule_proposals SET lapsed_at = CASE WHEN bet_key IN (SELECT jsonb_array_elements_text(${keys}::jsonb)) THEN NULL ELSE COALESCE(lapsed_at, ${at}::timestamptz) END
-        WHERE sport = ${sport} AND status = 'approved' AND rules <> ARRAY[${MODEL_RULE}::text] AND start_at > ${at}::timestamptz AND match_key IN (SELECT jsonb_array_elements_text(${seen}::jsonb))
+        WHERE sport = ${sport} AND status = 'approved' AND NOT rules <@ ARRAY[${MODEL_RULE}::text, ${MLS_DRAW.rule}::text] AND start_at > ${at}::timestamptz AND match_key IN (SELECT jsonb_array_elements_text(${seen}::jsonb))
           AND (lapsed_at IS NULL) <> (bet_key IN (SELECT jsonb_array_elements_text(${keys}::jsonb))) RETURNING lapsed_at`;
       out.lapsed += lapsed.filter((x) => x.lapsed_at).length;
     } catch (e) { out.ok = false; out.errors.push(sport + ": " + (e instanceof Error ? e.message : String(e)).slice(0, 200)); }
