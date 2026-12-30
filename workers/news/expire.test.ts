@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {}, DurableObject: class { constructor(public ctx: any, public env: any) {} } }));
+import { PEOPLE } from "./x";
 import { expireSuggestions, NewsClock, newsFeed, NewsRpc } from "./index";
 const top = (f: any) => [...f.topics.general, ...f.topics.injury, ...f.topics.transfer, ...f.topics.coach, ...f.topics.odds];
 
@@ -87,5 +88,25 @@ it("zegar sieci: czyta kanał, łączy tę samą wiadomość z dwóch źródeł,
   // AI bez limitu na dziś: nagłówek czeka, a po 20 minutach działają dawne reguły.
   broken = true; feeds[espn] += item("6", "Lakers guard ruled out for a month with ankle sprain"); again(); await clock.pull(); expect((await rpc.listQueue("pending", 50)).items).toHaveLength(1);
   db.exec("UPDATE news_items SET fetched_at = fetched_at - 1500000 WHERE status = 'new'"); await clock.pull(); expect((await rpc.listQueue("pending", 50)).items.map((x: any) => x.title)).toContain("Lakers guard ruled out for a month with ankle sprain");
+  vi.unstubAllGlobals();
+});
+
+it("insiderzy na X: najpierw sprawdzenie kont, potem same konkrety; plotka odpada, a treść posta nie zostaje na stałe", async () => {
+  vi.resetModules(); const { expireSuggestions, NewsClock, NewsRpc } = await import("./index"); const db = new DatabaseSync(":memory:"); db.exec(readFileSync("workers/news/schema.sql", "utf8")); const kv = new Map<string, any>(), calls: string[] = [];
+  const post = (id: string, author_id: string, text: string) => ({ id, author_id, text, created_at: new Date().toISOString() }); let posts: any[] = [];
+  vi.stubGlobal("fetch", async (url: string) => { if (!url.startsWith("https://api.x.com/")) return new Response("", { status: 403 }); calls.push(url); const q = new URL(url).searchParams.get("query") ?? "";
+    return new Response(JSON.stringify(url.includes("users/by") ? { data: PEOPLE.map((p, i) => ({ id: String(i), username: p.user, name: p.name, public_metrics: { followers_count: 1e6 } })) } : url.includes("counts") ? { meta: { total_tweet_count: 3 } } : { data: q.startsWith("from:FabrizioRomano") ? posts : [] })); });
+  const ai = async (i: any) => ({ ok: true, text: JSON.stringify(i.user.split("\n").map((x: string) => JSON.parse(x)).map((r: any) => ({ i: r.i, k: "transfer", s: "football", w: /Richarlison/.test(r.title) ? "Richarlison" : "Jackson", t: "", c: "rumour", by: "", p: 2, pl: /Richarlison/.test(r.title) ? "Richarlison przechodzi do Trabzonsporu" : "Jackson może odejść z klubu" }))) });
+  const env: any = { DB: { prepare: (q: string) => st(db, q), batch: async (l: any[]) => { const out = []; for (const x of l) out.push(await x.run()); return out; } }, AI: { generate: ai }, PUBLIC_SNAPSHOTS: { get: async () => null } };
+  const clock = new (NewsClock as any)({ storage: { get: async (k: string) => structuredClone(kv.get(k)), put: async (k: string, v: any) => { kv.set(k, structuredClone(v)); }, getAlarm: async () => 1, setAlarm: async () => {} } }, env), rpc = new (NewsRpc as any)(); rpc.env = env;
+  await clock.pull(); expect(calls).toHaveLength(0); expect(await clock.xStatus()).toBeNull(); // bez klucza ani jednego zapytania
+  env.X_BEARER_TOKEN = "t"; await clock.pull(); expect(calls).toHaveLength(13); expect((await clock.xStatus()).week).toHaveLength(12);
+  posts = [post("1", "0", "🚨 BREAKING: Richarlison to Trabzonspor, here we go! Medical booked."), post("2", "0", "Chelsea are monitoring Jackson as talks continue."), post("3", "0", "🚨 Jackson has signed his new boots contract, done.")];
+  await clock.pull(); const q = (await rpc.listQueue("pending", 50)).items; expect(calls).toHaveLength(17);
+  expect(q.filter((x: any) => /Richarlison/.test(x.title)).map((x: any) => [x.source, x.trust, x.mentions[0].by, x.mentions[0].title, x.url])).toEqual([["Fabrizio Romano (X)", "single", "Fabrizio Romano", "Richarlison przechodzi do Trabzonsporu", "https://x.com/FabrizioRomano/status/1"]]);
+  expect(db.prepare("SELECT COUNT(*) AS n FROM news_items WHERE url LIKE '%/2'").get()).toEqual({ n: 0 }); expect(await clock.xStatus()).toMatchObject({ posts: 3, kept: 2, usd: 0.195, error: null });
+  await clock.pull(); expect(calls).toHaveLength(17); // następny odczyt dopiero za 5 minut
+  await rpc.review(q.find((x: any) => /Richarlison/.test(x.title)).id, { decision: "reject", reason: "minor" }, "u"); expect((db.prepare("SELECT title, lead FROM news_decisions").get() as any)).toEqual({ title: "Richarlison przechodzi do Trabzonsporu", lead: null });
+  db.exec("UPDATE news_items SET fetched_at = fetched_at - 432000000"); await expireSuggestions(env.DB, Date.now()); expect((db.prepare("SELECT title FROM news_items WHERE url LIKE '%/1'").get() as any).title).toBe("Richarlison przechodzi do Trabzonsporu");
   vi.unstubAllGlobals();
 });
