@@ -4,9 +4,11 @@
 // Wszystko inne (kody łączenia, preferencje, wysyłka) jest dostępne wyłącznie
 // przez RPC (AlertsRpc) z innych Workerów konta: user-api i odds-orchestrator.
 // Token bota jest sekretem Workera TELEGRAM_BOT_TOKEN wpisanym przez właściciela.
-import { alertRegion } from "../shared/region";
+import { alertRegion, dropsWithoutBooks } from "../shared/region";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { readDroppingOddsFromSnapshots } from "../shared/dropping-odds";
+import { readDroppingOddsFromSnapshots, type DroppingOddsEvent } from "../shared/dropping-odds";
+import { readFootballDrops } from "../shared/football-drops";
+import { readUsDrops } from "../shared/us-drops";
 import { trackRows, trackValue } from "./value-track";
 import {
   DEFAULT_PREFS, dropCandidates, dropDigest, inQuietHours, MAX_PER_DIGEST, newLinkCode, normalizePrefs,
@@ -258,14 +260,18 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const premium = await premiumOf(env, subs.map((x) => x.auth_user_id));
     if (!premium) return { ok: false, error: "access_unavailable", subscribers: subs.length, news, tracking };
     const now = new Date();
-    const dropSnap = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now);
-    const dropEvents = dropSnap.ok ? dropSnap.events : [];
+    // Wszystkie dyscypliny, tak jak na stronie (właściciel, 30.12.2026, 23:32): tenis, piłka, NBA, Euroliga, NHL, NFL i Formuła 1. Błąd jednej listy nie zabiera pozostałych.
+    const lost = (list: string) => (e: unknown) => { console.error(JSON.stringify({ event: "telegram_drops_failed", list, message: String((e as Error)?.message ?? e).slice(0, 160) })); return [] as DroppingOddsEvent[]; };
+    const dropEvents = (await Promise.all([readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now).then((s) => { if (!s.ok) throw new Error(s.error); return s.events; }).catch(lost("tennis")),
+      readFootballDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("football")), readUsDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("us"))])).flat();
+    // Bez bukmacherów z kraju odbiorcy: średni spadek u wszystkich bukmacherów, tak jak na stronie (właściciel, 30.12.2026, 23:27).
+    const averageEvents = dropsWithoutBooks(dropEvents) as DroppingOddsEvent[];
     const summary = { ok: true, subscribers: subs.length, quiet: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
     const tips = await newTips(env), region = await withBooks(env);
     for (const sub of subs) {
       const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), books = alertRegion(premium.locales?.[sub.auth_user_id], region.has(sub.auth_user_id) ? "pl" : null) !== null;
       if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
-      const jobs = [...tipJobs(tips, prefs, paid), ...(paid && books ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];
+      const jobs = [...tipJobs(tips, prefs, paid), ...(paid ? [{ kind: "dropping", list: dropCandidates(books ? dropEvents : averageEvents, prefs), text: dropDigest }] : [])] as Job[];
       for (const job of jobs) if (!(await deliver(env, sub, job, summary))) break;
     }
     await env.DB.prepare("DELETE FROM sent WHERE sent_at < ?").bind(Date.now() - 14 * DAY_MS).run();
