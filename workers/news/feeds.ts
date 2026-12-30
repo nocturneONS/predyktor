@@ -49,7 +49,6 @@ export const FEEDS: Feed[] = [
   f("f1", 15, "bbc-f1", "BBC Sport", "https://feeds.bbci.co.uk/sport/formula1/rss.xml"),
   f("f1", 5, "the-race", "The Race", "https://www.the-race.com/rss/"),
   f("f1", 5, "racefans", "RaceFans", "https://www.racefans.net/feed/"),
-  f("f1", 5, "planetf1", "PlanetF1", "https://www.planetf1.com/feed"),
   f("f1", 15, "guardian-f1", "The Guardian", "https://www.theguardian.com/sport/formulaone/rss"),
   f("cs2", 5, "hltv", "HLTV", "https://www.hltv.org/rss/news"),
   f("cs2", 5, "dust2us", "Dust2.us", "https://www.dust2.us/rss"),
