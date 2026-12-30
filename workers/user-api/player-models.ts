@@ -1,14 +1,13 @@
-// Zakłady na zawodników z naszego modelu (właściciel, 30.12.2026, 9:44). Na razie NFL: nfl/players.py daje szansę powyżej dowolnej linii (public.player_predictions).
+// Zakłady na zawodników z naszego modelu (właściciel, 30.12.2026, 9:44). NFL: nfl/players.py, NHL: hockey/players.py. Model daje szansę powyżej dowolnej linii (public.player_predictions).
 // Bukmacherzy wystawiają różne linie (85,5 i 87,5), więc szansę każdego sprowadzamy do wspólnej linii kształtem rozkładu z modelu. Zasady jak w całym silniku: 5 pp, 3 bukmacherów, kurs 1,50–3,50.
-import { HOME_COUNTRY } from "../shared/bookmakers";
 import { median } from "../shared/drop-rules";
 import { MODEL_ODDS, type Candidate } from "../shared/model-rule";
 import { fairProbs } from "../shared/value-differences";
-import { playerLabel, playerMarketKey, type LinesRow } from "./player-markets";
+import { playerLabel, playerMarketKey, playerRows, type LinesRow } from "./player-markets";
 import type { Book, Offer } from "./sport-tips";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
-export const PLAYER_SPORTS = ["nfl"] as const;
+export const PLAYER_SPORTS = ["nfl", "nhl"] as const;
 export type PlayerSport = (typeof PLAYER_SPORTS)[number];
 export const isPlayerSport = (s: string): s is PlayerSport => (PLAYER_SPORTS as readonly string[]).includes(s);
 export type PlayerPrediction = { model: string; home: string; away: string; start_at: string; player: string; stat: string; name: string; team: string; mean: number; x0: number; step: number; over_p: number[] };
@@ -45,7 +44,7 @@ export function comparePlayers(o: Offer, rows: LinesRow[], preds: PlayerPredicti
 export async function playerCandidates(sql: Sql, sport: PlayerSport, offers: Offer[]): Promise<Candidate[]> {
   if (!offers.length) return [];
   const [rows, preds] = await Promise.all([
-    sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nfl_player_lines p JOIN public.nfl_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND p.checked_at > now() - interval '8 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)`,
+    playerRows(sql, sport),
     sql`SELECT model, home, away, start_at, player, stat, name, team, mean::float8 AS mean, x0::float8 AS x0, step::float8 AS step, over_p::float8[] AS over_p FROM public.player_predictions WHERE sport = ${sport} AND start_at > now() - interval '1 hour' AND predicted_at > now() - interval '48 hours'`]);
-  return offers.flatMap((o) => comparePlayers(o, rows as LinesRow[], (preds as PlayerPrediction[]).filter((p) => p.home === o.home_key && p.away === o.away_key && Math.abs(Date.parse(p.start_at) - Date.parse(o.start_at)) < 12 * 3600e3)));
+  return offers.flatMap((o) => comparePlayers(o, rows, (preds as PlayerPrediction[]).filter((p) => p.home === o.home_key && p.away === o.away_key && Math.abs(Date.parse(p.start_at) - Date.parse(o.start_at)) < 12 * 3600e3)));
 }

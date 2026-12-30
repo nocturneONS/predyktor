@@ -1,4 +1,4 @@
-// Zakłady na zawodników NBA i NFL (public.nba_player_lines, public.nfl_player_lines): wspólne nazwy dla Value Bets i dla „Dodaj typ” (właściciel, 27.12.2026).
+// Zakłady na zawodników NBA, NFL i NHL (public.nba_player_lines, public.nfl_player_lines, public.nhl_player_lines): wspólne nazwy dla Value Bets i dla „Dodaj typ” (właściciel, 27.12.2026).
 // Dokładamy je tylko tam, gdzie admin wybiera lub ma już wybrany zakład; reguły i Value Bets czytają linie osobno. Wynik takiego typu admin wpisuje ręcznie.
 import { HOME_COUNTRY } from "../shared/bookmakers";
 import type { Book, Market, Offer } from "./sport-tips";
@@ -10,14 +10,15 @@ const num = (v: number) => String(v).replace(".", ",");
 /** Nazwa rynku, jednostka i typowy rozrzut wyniku wokół linii. */
 export const STATS: Record<string, [name: string, unit: string, scale: number]> = { pts: ["Punkty zawodnika", "punktu", 6.5], reb: ["Zbiórki zawodnika", "zbiórki", 2.7], ast: ["Asysty zawodnika", "asysty", 2.3], "3pt": ["Trójki zawodnika", "trójki", 1.4], stl: ["Przechwyty zawodnika", "przechwytu", 1], blk: ["Bloki zawodnika", "bloku", 1],
   pr: ["Punkty i zbiórki zawodnika", "pkt i zb.", 7.5], pa: ["Punkty i asysty zawodnika", "pkt i as.", 7.5], ra: ["Zbiórki i asysty zawodnika", "zb. i as.", 3.8], pra: ["Punkty, zbiórki i asysty zawodnika", "pkt, zb. i as.", 8.5],
-  pass_yds: ["Jardy podaniami zawodnika", "jarda podaniami", 65], pass_cmp: ["Celne podania zawodnika", "celnego podania", 5.5], pass_att: ["Próby podań zawodnika", "próby podania", 8], pass_td: ["Podania na przyłożenie zawodnika", "podania na przyłożenie", 1], rush_yds: ["Jardy biegiem zawodnika", "jarda biegiem", 21], carries: ["Biegi zawodnika", "biegu", 4], rec_yds: ["Jardy po przyjęciu zawodnika", "jarda po przyjęciu", 20], rec: ["Przyjęcia zawodnika", "przyjęcia", 1.6] };
+  pass_yds: ["Jardy podaniami zawodnika", "jarda podaniami", 65], pass_cmp: ["Celne podania zawodnika", "celnego podania", 5.5], pass_att: ["Próby podań zawodnika", "próby podania", 8], pass_td: ["Podania na przyłożenie zawodnika", "podania na przyłożenie", 1], rush_yds: ["Jardy biegiem zawodnika", "jarda biegiem", 21], carries: ["Biegi zawodnika", "biegu", 4], rec_yds: ["Jardy po przyjęciu zawodnika", "jarda po przyjęciu", 20], rec: ["Przyjęcia zawodnika", "przyjęcia", 1.6],
+  goals: ["Gole zawodnika", "gola", 0.6], assists: ["Asysty zawodnika", "asysty", 0.7], points: ["Punkty zawodnika", "punktu", 0.9], shots: ["Celne strzały zawodnika", "celnego strzału", 1.6] };
 const DOUBLE: Record<string, string> = { dd: "double-double", td: "triple-double" };
 export const statName = (stat: string): string | null => (DOUBLE[stat] ? "Statystyki zawodnika" : STATS[stat]?.[0] ?? null);
 export const playerLabel = (name: string, stat: string, side: string, line: number | null) =>
   DOUBLE[stat] ? `${name}: ${side === "over" ? "" : "bez "}${DOUBLE[stat]}` : `${name} ${side === "over" ? "powyżej" : "poniżej"} ${num(line!)} ${STATS[stat]![1]}`;
 /** Punkty mają klucz z wcześniejszych typów i reguł. */
 export const playerMarketKey = (stat: string, sport = "nba") => (sport !== "nba" ? sport.toUpperCase() + "_PLAYER_" + stat.toUpperCase() : stat === "pts" ? "NBA_PLAYER_POINTS" : "NBA_PLAYER_" + stat.toUpperCase());
-export const isPlayerMarket = (key: string) => /^(NBA|NFL)_PLAYER_/.test(key);
+export const isPlayerMarket = (key: string) => /^(NBA|NFL|NHL)_PLAYER_/.test(key);
 
 /** Rynki zawodników jednego meczu; każda linia osobno, zawodnicy bez pewnego imienia i nazwiska pominięci. */
 export function playerMarkets(o: Offer, rows: LinesRow[], names: Map<string, string>): Market[] {
@@ -37,10 +38,13 @@ export function playerMarkets(o: Offer, rows: LinesRow[], names: Map<string, str
   return [...out.values()].sort((a, b) => a.order.localeCompare(b.order, "pl") || a.line! - b.line!).map(({ order: _order, ...m }) => m);
 }
 
+/** Świeże linie zawodników z nadchodzących meczów. */
+export const playerRows = async (sql: Sql, sport: "nba" | "nfl" | "nhl"): Promise<LinesRow[]> => (sport === "nba" ? await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND p.checked_at > now() - interval '8 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)`
+  : sport === "nfl" ? await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nfl_player_lines p JOIN public.nfl_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND p.checked_at > now() - interval '8 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)`
+  : await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nhl_player_lines p JOIN public.nhl_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND p.checked_at > now() - interval '8 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)`) as LinesRow[];
+
 export async function withPlayerMarkets(sql: Sql, offers: Offer[]): Promise<Offer[]> {
-  const has = (sport: string) => offers.some((o) => o.sport === sport); if (!has("nba") && !has("nfl")) return offers;
-  const nba = has("nba"), rows = nba ? await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nba_player_lines p JOIN public.nba_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND p.checked_at > now() - interval '8 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)` as LinesRow[]
-    : await sql`SELECT p.provider, p.provider_match_id AS id, p.open, p.current, p.checked_at FROM public.nfl_player_lines p JOIN public.nfl_matches m USING (provider, provider_match_id) WHERE m.start_at > now() AND p.checked_at > now() - interval '8 hours' AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${HOME_COUNTRY} AND active)` as LinesRow[];
-  const names = new Map((nba ? await sql`SELECT substr(key, 8) AS key, name FROM public.nba_form WHERE key LIKE 'player:%'` : await sql`SELECT key, name FROM public.player_form WHERE sport = 'nfl'`).map((x) => [String(x.key), String(x.name)] as const));
-  return offers.map((o) => (o.sport === (nba ? "nba" : "nfl") ? { ...o, markets: [...o.markets, ...playerMarkets(o, rows, names)] } : o));
+  const sport = (["nba", "nfl", "nhl"] as const).find((s) => offers.some((o) => o.sport === s)); if (!sport) return offers;
+  const rows = await playerRows(sql, sport), names = new Map((sport === "nba" ? await sql`SELECT substr(key, 8) AS key, name FROM public.nba_form WHERE key LIKE 'player:%'` : await sql`SELECT key, name FROM public.player_form WHERE sport = ${sport}`).map((x) => [String(x.key), String(x.name)] as const));
+  return offers.map((o) => (o.sport === sport ? { ...o, markets: [...o.markets, ...playerMarkets(o, rows, names)] } : o));
 }
