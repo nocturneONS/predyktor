@@ -80,6 +80,7 @@ def collect(api: Api, day: str, have: set[str]) -> list[dict]:
     return rows
 
 
+QUICK = ("wikipedia", "odds-api")  # szybkie wyniki bez statystyk; plik CSV ma nad nimi pierwszeństwo
 SAVE = """INSERT INTO public.football_results AS o (source, source_match_id, league, match_date, home, away, hg, ag, hs, "as", hst, ast)
 VALUES ('api-football', %(id)s, %(league)s, %(date)s, %(home)s, %(away)s, %(hg)s, %(ag)s, %(hs)s, %(as)s, %(hst)s, %(ast)s)
 ON CONFLICT (source, source_match_id) DO UPDATE SET hg = excluded.hg, ag = excluded.ag, hs = COALESCE(excluded.hs, o.hs), "as" = COALESCE(excluded."as", o."as"),
@@ -95,8 +96,8 @@ def merge(archive, rows: list[dict]):
     for lg, g in archive.groupby("Div"):
         now = g[g["season"] == g["season"].max()]
         ix, last = index(lg, set(now["Home"]) | set(now["Away"])), g["date"].max()
-        for r in sorted(rows, key=lambda r: r.get("source") == "wikipedia"):
-            wiki = r.get("source") == "wikipedia"
+        for r in sorted(rows, key=lambda r: r.get("source") in QUICK):
+            wiki = r.get("source") in QUICK
             if r["league"] != lg or (pd.Timestamp(r["date"]) <= last and not wiki):
                 continue
             h, a = match(ix, r["home"]), match(ix, r["away"])
@@ -107,7 +108,7 @@ def merge(archive, rows: list[dict]):
             if wiki and (((now["Home"] == h) & (now["Away"] == a) & ((now["date"] - pd.Timestamp(r["date"])).abs() <= pd.Timedelta(days=4))).any()
                          or any(o["Home"] == h and o["Away"] == a and abs((o["date"] - pd.Timestamp(r["date"])).days) <= 4 for o in out)):
                 continue
-            out.append({"src": "wikipedia" if wiki else "football", "Div": lg, "date": pd.Timestamp(r["date"]), "Home": h, "Away": a, "HG": r["hg"], "AG": r["ag"], "HS": r["hs"], "AS": r["as"],
+            out.append({"src": r["source"] if wiki else "football", "Div": lg, "date": pd.Timestamp(r["date"]), "Home": h, "Away": a, "HG": r["hg"], "AG": r["ag"], "HS": r["hs"], "AS": r["as"],
                         "HST": r["hst"], "AST": r["ast"], "season": now["season"].max()})
     if not out:
         return archive, sorted(unknown)

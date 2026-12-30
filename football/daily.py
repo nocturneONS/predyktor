@@ -36,12 +36,12 @@ OPEN = """SELECT p.provider, p.provider_match_id, p.model, m.league, m.start_at,
 
 # Mecze z opublikowanymi typami (sport_matches): nazwy ujednolicone jak w prognozach.
 TIPPED = """SELECT 'tip', id::text, 'tip', split_part(match_key, '|', 1), start_at, home_key, away_key FROM public.sport_matches WHERE sport = 'football' AND start_at < now() - interval '2 hours'
-  AND (result IS NULL OR (result->>'source' = 'wikipedia' AND start_at > now() - interval '21 days'))"""
+  AND (result IS NULL OR (result->>'source' IN ('wikipedia', 'odds-api') AND start_at > now() - interval '21 days'))"""
 MOVE_TIPPED = """UPDATE public.sport_matches s SET start_at = m.start_at, updated_at = now() FROM public.football_matches m
   WHERE s.sport = 'football' AND s.result IS NULL AND s.start_at > now() AND m.provider = s.refs->0->>'provider' AND m.provider_match_id = s.refs->0->>'id' AND m.start_at <> s.start_at"""
 SETTLE_TIPPED = """UPDATE public.sport_matches SET result = jsonb_build_object('status', 'final', 'home', %(hg)s::int, 'away', %(ag)s::int, 'source', %(src)s::text), result_at = now(), updated_at = now()
-  -- Wynik z Wikipedii poprawiamy, gdy plik CSV poda inny.
-  WHERE id = %(match_id)s::uuid AND (result IS NULL OR (result->>'source' = 'wikipedia' AND %(src)s = 'football' AND ((result->>'home')::int, (result->>'away')::int) IS DISTINCT FROM (%(hg)s::int, %(ag)s::int)))"""
+  -- Szybki wynik (Wikipedia, The Odds API) poprawiamy, gdy plik CSV poda inny.
+  WHERE id = %(match_id)s::uuid AND (result IS NULL OR (result->>'source' IN ('wikipedia', 'odds-api') AND %(src)s = 'football' AND ((result->>'home')::int, (result->>'away')::int) IS DISTINCT FROM (%(hg)s::int, %(ag)s::int)))"""
 
 
 def settle(archive: pd.DataFrame, waiting: list[tuple]) -> list[dict]:
