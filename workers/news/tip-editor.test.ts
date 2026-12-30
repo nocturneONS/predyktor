@@ -3,7 +3,7 @@ import { namesOf, newsFor, parseTips, playerOf, tipBody, type NewsRow, type TipI
 const now = Date.parse("2026-12-30T10:00:00Z");
 const row = (title: string, x: Partial<NewsRow> = {}): NewsRow => ({ sport: "football", title, title_pl: null, description: null, source: "BBC", url: "https://x/" + title, at: new Date(now - 3600e3).toISOString(), trust: "single", fetched: now, ...x });
 const tip = (x: Partial<TipIn> = {}): TipIn => ({ id: "a", sport: "football", home: "Manchester City", away: "Leeds United", league: "Premier League", label: "Leeds United wygra", start_at: "2026-12-31T15:00:00Z", odds: 4.2, hours_to_start: 29, signals: [{ rule: "Piłka 1", open: 5, now: 4.2, drop_pct: 16, books: 4 }], model_pct: 18.2, same_match: [], ...x });
-describe("redaktor GPT przy typach", () => {
+describe("Gemini przy typach", () => {
   it("nazwy: miasto kilku klubów i zwykłe słowa nie wystarczą", () => {
     expect(namesOf("Manchester City", "football")).not.toContain("manchester"); expect(namesOf("Manchester City", "football")).toContain("man city");
     expect(namesOf("Leeds United", "football")).toContain("leeds"); expect(namesOf("West Ham United", "football")).toContain("west ham");
@@ -17,7 +17,7 @@ describe("redaktor GPT przy typach", () => {
   });
   it("zapytanie: propozycje i dawne decyzje z powodem i wynikiem", () => {
     const b = tipBody([tip({ news: newsFor(tip(), [row("Haaland back for Man City")], now) })], [{ label: "Hull wygra", match: "Hull – Leeds", sport: "football", rules: ["Piłka 1"], odds: 3, verdict: "reject", reason: "injury", result: "lost", news: ["Hull bez bramkarza"] }]);
-    expect(b.store).toBe(false); expect(b.instructions).toContain("REJECT(injury) result:lost"); expect(b.input).toContain('"model":18.2'); expect(b.input).toContain("Haaland back");
+    expect((b.schema as any).required).toEqual(["list"]); expect(b.system).toContain("REJECT(injury) result:lost"); expect(b.input).toContain('"model":18.2'); expect(b.input).toContain("Haaland back");
   });
   it("odpowiedź: zły numer, werdykt i powód odpadają", () => {
     const v = parseTips(JSON.stringify({ list: [{ i: 0, d: "reject", r: "injury", p: 80, w: "Brak kapitana." }, { i: 0, d: "publish", r: "none", p: 1, w: "" }, { i: 1, d: "maybe", r: "none", p: 1, w: "" }, { i: 5, d: "publish", r: "none", p: 1, w: "" }, { i: 2, d: "check", r: "toString", p: 400, w: "x" }] }), 3);
