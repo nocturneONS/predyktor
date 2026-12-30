@@ -23,6 +23,11 @@ describe("linie zawodników NFL i NHL", () => {
     const ou = (n: number): Array<[string, number]> => [["+" + n, 1.9], ["-" + n, 1.8]];
     expect(playerLines([m("Holmstrom, Simon - liczba celnych strzałów (z dogrywką)", null, ...ou(1.5)), m("Mathew Barzal - liczba asyst zawodnika (z dogrywką)", null, ...ou(0.5)), m("Mathew Barzal - liczba goli zawodnika (z dogrywką)", null, ["1+", 4])], "nhl")).toEqual({ "holmstrom simon|shots": [1.5, 1.9, 1.8], "barzal mathew|assists": [0.5, 1.9, 1.8] });
   });
+  it("bilans goli na lodzie to nie gole zawodnika (Superbet, 30.12.2026)", () => {
+    const pair: Array<[string, number]> = [["Larsson, Adam - poniżej 0.5", 1.48], ["Larsson, Adam - powyżej 0.5", 2.52]];
+    expect(playerLines([m("Bilans goli (+/-) zawodnika na lodzie (z dogrywką)", null, ...pair), m("Zawodnik - liczba punktów w przewadze (z dogrywką)", null, ...pair)], "nhl")).toEqual({});
+    expect(playerLines([m("Zawodnik - liczba punktów (z dogrywką)", null, ...pair)], "nhl")).toEqual({ "adam larsson|points": [0.5, 2.52, 1.48] });
+  });
 });
 describe("propozycje na zawodników", () => {
   const pred: PlayerPrediction = { model: "nfl-players-v1", home: "CIN", away: "BAL", start_at: "2027-01-01T01:15:00Z", player: "chase ja marr", stat: "rec_yds", name: "Ja'Marr Chase", team: "CIN", mean: 101.2, x0: 80, step: 5, over_p: [0.7, 0.66, 0.62, 0.58] };
