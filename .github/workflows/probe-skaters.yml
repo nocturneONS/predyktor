@@ -1,29 +1,15 @@
 name: Probe NHL skaters
-# Jednorazowo (zgoda właściciela, 30.12.2026, 12:07): 8 plików MoneyPuck, skrócona kopia na najwyżej jeden dzień.
 on: { push: { branches: ["probe/nhl-skaters"] } }
 permissions: { contents: read }
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q pandas==2.2.3
+      - run: python -m pip install -q "numpy>=2,<3" "pandas>=2.2,<3" "scipy>=1.13,<2" "scikit-learn>=1.5,<2" "requests>=2.32,<3" "pyyaml>=6,<7"
       - run: |
-          for s in 2019 2020 2021 2022 2023 2024 2025 2026; do curl -fsSL --retry 3 -o $s.zip https://peter-tanner.com/moneypuck/downloads/seasonPlayersSummary/skaters/$s.zip || echo "brak $s"; done; ls -la *.zip; unzip -l 2026.zip | tail -5
-          cat > t.py <<'P'
-          import glob, zipfile, pandas as pd
-          C = ["playerId","season","name","gameId","playerTeam","opposingTeam","home_or_away","gameDate","situation","icetime","I_F_goals","I_F_primaryAssists","I_F_secondaryAssists","I_F_shotsOnGoal","I_F_shotAttempts","I_F_xGoals"]
-          for f in sorted(glob.glob("20*.zip")):
-              z = zipfile.ZipFile(f); fr = []
-              for n in z.namelist():
-                  if not n.endswith(".csv"): continue
-                  h = pd.read_csv(z.open(n), nrows=1).columns; miss = set(C) - set(h)
-                  if miss: print(n, "brak kolumn", miss)
-                  d = pd.read_csv(z.open(n), usecols=[c for c in C if c in h], low_memory=False); fr.append(d[d["situation"] == "all"])
-              d = pd.concat(fr); print(f, len(d), d["gameDate"].min(), d["gameDate"].max(), d["season"].unique()); d.to_csv(f[:4] + ".csv", index=False)
-          P
-          python t.py
-      - uses: actions/upload-artifact@v4
-        with: { name: skaters, path: "20*.csv", retention-days: 1 }
+          mkdir -p /tmp/k; for s in 2019 2020 2021 2022 2023 2024 2025 2026; do curl -fsSL --retry 3 -o /tmp/k/z.zip https://peter-tanner.com/moneypuck/downloads/seasonPlayersSummary/skaters/$s.zip; unzip -q -o /tmp/k/z.zip -d /tmp/k/$s; done; rm /tmp/k/z.zip
+      - run: python probe.py /tmp/k
