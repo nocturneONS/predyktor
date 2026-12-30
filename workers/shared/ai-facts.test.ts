@@ -21,7 +21,7 @@ describe("buildTipFacts", () => {
     expect(all).toContain("(korty twarde): Ekaterina Alexandrova 71,2% od 2020 i 76,5% w ostatnich 5 meczach; Joanna Garland 68,6% od 2020 i 69,8% w ostatnich 5 meczach");
     expect(all).toContain("H2H: brak meczów bezpośrednich w archiwum.");
     expect(all).toContain("archiwum Joanna Garland to tylko 9 meczów (korty twarde)");
-    expect(all).toContain("Model Owltips: prawdopodobieństwo wygranej Ekaterina Alexandrova 68%, rywala 32%.");
+    expect(all).toContain("Nasza prognoza: prawdopodobieństwo wygranej Ekaterina Alexandrova 68%, rywala 32%.");
     expect(all).not.toMatch(/EV|edge/i);
   });
   it("opisuje rynki gemów i setów", () => {

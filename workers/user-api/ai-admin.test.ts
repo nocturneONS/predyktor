@@ -14,14 +14,14 @@ const sql = vi.fn(async () => [{ event_id: "d8e575dd-5938-412f-bc60-c9977d4987f6
 describe("POST /admin/ai/tip-analysis", () => {
   it("buduje fakty z propozycji, woła AI i zwraca szkic z kontrolą", async () => {
 
-    const ai = { generate: vi.fn(async () => ({ ok: true, text: "Ekaterina Alexandrova ma 68% szans według modelu, a Joanna Garland 32%. Jan Kowalski uważa inaczej.", model: "Gemma 4 26B", neurons: 14 })) };
+    const ai = { generate: vi.fn(async () => ({ ok: true, text: "Ekaterina Alexandrova ma 68% szans według naszego modelu, a Joanna Garland 32%. Jan Kowalski uważa inaczej.", model: "Gemma 4 26B", neurons: 14 })) };
     const r = await handleAiAdmin(new Request("https://x/admin/ai/tip-analysis", { method: "POST" }), new URL("https://x/admin/ai/tip-analysis"), sql, deps(ai, { proposal_id: pid }) as any);
     expect(r!.status).toBe(200);
     const body = await r!.json() as any;
     const call = (ai.generate.mock.calls[0] as any)[0];
     expect(call.task).toBe("tip_analysis");
     expect(call.user).toContain("TYP: Ekaterina Alexandrova wygra mecz (kurs 1,65, STS).");
-    expect(call.user).toContain("Model Owltips: prawdopodobieństwo wygranej Ekaterina Alexandrova 68%, rywala 32%.");
+    expect(call.user).toContain("Nasza prognoza: prawdopodobieństwo wygranej Ekaterina Alexandrova 68%, rywala 32%.");
     expect(call.user).toContain("News (Owltips): Alexandrova w półfinale.");
     expect(body.model).toBe("Gemma 4 26B");
     expect(body.warnings.join(" ")).toContain("Nazwy spoza danych: Kowalski");

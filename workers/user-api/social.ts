@@ -181,11 +181,11 @@ export function checkScript(raw: string, source: string, p: "tiktok" | "youtube"
   return (plain.match(/\d+(\.\d+)?/g) ?? []).every((n) => known.has(Number(n))) ? text : null;
 }
 const VIDEO = (p: "tiktok" | "youtube") => [`You write a short vertical video script in English for ${p === "tiktok" ? "TikTok (25 seconds)" : "a YouTube Short (30 seconds)"} by Owltips, a sports analysis account.`,
-  "Rules: use only the FACTS and ANALYSIS. Add no numbers, injuries, motives or reasons that are not there. Calm and sharp tone. No hashtags, emoji, links, bookmaker names, betting advice or promises of winning.",
+  "Rules: use only the FACTS and ANALYSIS. Add no numbers, injuries, motives or reasons that are not there. Calm and sharp tone. No hashtags, emoji, links, bookmaker names, betting advice or promises of winning. Forecasts are ours: write we expect or our forecast, never mention a model, an algorithm or AI.",
   "Answer with exactly these lines and nothing else:", ...(p === "youtube" ? ["Title: up to 90 characters", "Description: two sentences", ""] : []), "0–3 s: one hook sentence", "3–18 s: two or three short sentences", "18–25 s: one closing sentence", ...(p === "tiktok" ? ["", "Caption: up to 120 characters"] : [])].join("\n");
 const SYSTEM = ["You write one opening sentence in English for a post on X by Owltips, a sports odds analysis account. Return only that sentence.",
   "Rules: at most 110 characters. Use only the FACTS and ANALYSIS. Add no numbers, injuries, motives or reasons that are not there. If the reason for a move is unknown, do not guess it.",
-  "Calm and sharp tone. No hashtags, emoji, links, bookmaker names, betting advice or promises of winning."].join("\n");
+  "Calm and sharp tone. No hashtags, emoji, links, bookmaker names, betting advice or promises of winning. Forecasts are ours: write we expect or our forecast, never mention a model, an algorithm or AI."].join("\n");
 
 export const isSocialRoute = (p: string) => p === "/admin/social" || p === "/admin/social/ai";
 export async function handleSocial(request: Request, url: URL, sql: Sql, d: SocialDeps): Promise<Response | null> {

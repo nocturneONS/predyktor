@@ -2,6 +2,7 @@
 // Zasada: kod liczy (bilanse, wybór nawierzchni, zaokrąglenia), model tylko pisze tekst z gotowej listy faktów.
 // Po generowaniu checkDraft() oznacza liczby i nazwy spoza faktów oraz zakazane słowa — szkic zatwierdza admin.
 
+import { VOICE_RULE } from "./voice";
 export interface TipContext {
   market_key: string;
   selection_key: string;
@@ -120,8 +121,8 @@ export function buildTipFacts(c: TipContext): { header: string[]; facts: string[
   const pm = c.model;
   if (pm && (pm.a != null || pm.b != null)) {
     const sel = c.selection_key === "player_b" ? "b" : c.selection_key === "player_a" ? "a" : null;
-    if (sel) facts.push(`Model Owltips: prawdopodobieństwo wygranej ${sel === "a" ? A : B} ${pct(pm[sel])}, rywala ${pct(pm[sel === "a" ? "b" : "a"])}.`);
-    else facts.push(`Model Owltips: prawdopodobieństwo wygranej ${A} ${pct(pm.a)}, ${B} ${pct(pm.b)}.`);
+    if (sel) facts.push(`Nasza prognoza: prawdopodobieństwo wygranej ${sel === "a" ? A : B} ${pct(pm[sel])}, rywala ${pct(pm[sel === "a" ? "b" : "a"])}.`);
+    else facts.push(`Nasza prognoza: prawdopodobieństwo wygranej ${A} ${pct(pm.a)}, ${B} ${pct(pm.b)}.`);
   }
   if (c.books != null && c.books > 0) facts.push(`Kursy porównane u ${c.books} bukmacherów.`);
   for (const n of (c.news ?? []).slice(0, 3)) {
@@ -137,7 +138,9 @@ export const TIP_SYSTEM_PROMPT = [
   "- Używaj WYŁĄCZNIE faktów z listy FAKTY. Niczego nie licz sam i nie dodawaj innych liczb, imion, nazwisk, kontuzji, motywacji ani stylu gry.",
   "- Liczby przepisuj dokładnie tak, jak są zapisane w FAKTACH (przecinek dziesiętny). Liczby zapisuj cyframi.",
   "- Nie używaj słów: pewniak, pewny, gwarancja, gwarantowany, murowany, zakład.",
-  "- Pisz bezosobowo i rzeczowo. Poprawna polszczyzna: „gemy serwisowe”, „gemy returnowe”, „wykorzystane breakpointy”, „obronione breakpointy”, odmiana nazwisk.",
+  VOICE_RULE,
+  "- Każdą liczbę podaj najwyżej raz. Ostatnie zdanie o ryzyku nie może powtarzać wcześniejszego faktu.",
+  "- Pisz rzeczowo. Poprawna polszczyzna: „gemy serwisowe”, „gemy returnowe”, „wykorzystane breakpointy”, „obronione breakpointy”, odmiana nazwisk.",
   "- Wybierz 4–6 najważniejszych faktów, porównaj zawodników i wyjaśnij, co przemawia za typem.",
   "- Ostatnie zdanie: krótko o ryzyku, oparte na FAKTACH.",
   "Zwróć sam tekst analizy.",
