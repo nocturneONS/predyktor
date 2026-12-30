@@ -23,19 +23,19 @@ const run = (premiumUsers: any) => bot(premiumUsers).dispatch();
 const kinds = (who: string) => sent.filter((x) => x.chat === "chat-" + who).map((x) => /REDAKCJA/.test(x.text) ? "redakcja" : /SPOLECZNOSC/.test(x.text) ? "spolecznosc" : /Dropping/.test(x.text) ? "spadki" : "?");
 
 describe("wysyłka alertów", () => {
-  it("spadki i typy redakcji tylko do Premium, reszta do każdego (28.12.2026)", async () => {
+  it("spadki i typy redakcji tylko do Premium, typy społeczności do nikogo (30.12.2026)", async () => {
     const ask = vi.fn(async () => ({ ok: true, ids: ["ma"] }));
-    expect(await run(ask)).toMatchObject({ ok: true, subscribers: 2, dropping_sent: 1, tips_sent: 1, community_sent: 2 });
-    expect(ask).toHaveBeenCalledWith(["ma", "wygaslo"]); expect(kinds("ma").sort()).toEqual(["redakcja", "spadki", "spolecznosc"]); expect(kinds("wygaslo")).toEqual(["spolecznosc"]);
+    expect(await run(ask)).toMatchObject({ ok: true, subscribers: 2, dropping_sent: 1, tips_sent: 1 });
+    expect(ask).toHaveBeenCalledWith(["ma", "wygaslo"]); expect(kinds("ma").sort()).toEqual(["redakcja", "spadki"]); expect(kinds("wygaslo")).toEqual([]);
   });
-  it("zaraz po publikacji: tylko typy, z tym samym podziałem", async () => {
-    expect(await bot(async () => ({ ok: true, ids: ["ma"] })).sendTips()).toMatchObject({ tips_sent: 1, community_sent: 2 }); expect(kinds("ma")).toEqual(["redakcja", "spolecznosc"]); expect(kinds("wygaslo")).toEqual(["spolecznosc"]);
-    expect(sent[0]!.text).toContain("Typy nie są gwarancją wygranej. Pamiętaj i graj odpowiedzialnie, 18+.");
+  it("zaraz po publikacji: sam typ, bez nagłówka, bukmachera, kursu i stopki", async () => {
+    expect(await bot(async () => ({ ok: true, ids: ["ma"] })).sendTips()).toMatchObject({ tips_sent: 1 }); expect(kinds("ma")).toEqual(["redakcja"]); expect(kinds("wygaslo")).toEqual([]);
+    expect(sent[0]!.text).toMatch(/^<b>A – B<\/b>\nL · 01\.01, \d\d:\d\d\n<b>REDAKCJA wygra<\/b>$/);
   });
-  it("ostatnie wejście spoza Polski: bez spadków i bez nazw bukmacherów (30.12.2026)", async () => {
-    region = []; try { expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 0, tips_sent: 1, community_sent: 2 }); } finally { region = ["ma", "wygaslo"]; }
-    expect(sent.length).toBe(3); for (const x of sent) { expect(x.text).not.toContain("STS"); expect(x.text).toContain("Kurs <b>2.10</b>"); }
-    expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); expect(sent.some((x) => x.text.includes("STS <b>2.10</b>"))).toBe(true);
+  it("ostatnie wejście spoza Polski: bez spadków, typ ten sam (30.12.2026)", async () => {
+    region = []; try { expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 0, tips_sent: 1 }); } finally { region = ["ma", "wygaslo"]; }
+    expect(kinds("ma")).toEqual(["redakcja"]); const abroad = sent[0]!.text; sent.length = 0;
+    expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); expect(sent.some((x) => x.text === abroad)).toBe(true);
   });
   it("gdy nie da się sprawdzić planu, nie wysyła nic", async () => {
     for (const ask of [async () => ({ ok: false, ids: [] }), async () => { throw new Error("down"); }, null]) expect(await run(ask)).toMatchObject({ ok: false, error: "access_unavailable" });

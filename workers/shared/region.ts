@@ -14,10 +14,13 @@ export function withoutBooks<T>(v: T): T {
 }
 // „Fortuna Düsseldorf” to klub, a nie bukmacher.
 const NAMED = /(?<![\p{L}\d])(?:STS|[Ss]uper[Bb]et\p{L}*|SUPERBET|[Bb]etclic\p{L}*|BETCLIC|L[Vv] ?B[Ee][Tt]|B(?:ETFAN|et[Ff]an)\p{L}*|eFortun\p{L}+|F(?:ORTUNA|ortun\p{L}+)(?!\s+\p{Lu}))(?![\p{L}\d])/u;
+const without = (bad: RegExp) => (text: unknown) => typeof text !== "string" || !bad.test(text) ? text : text.split("\n").map((l) => l.split(/(?<=[.!?…])\s+(?=[\p{Lu}„"])/u).filter((s) => !bad.test(s)).join(" ")).join("\n").replace(/\n{3,}/g, "\n\n").trim() || null;
+const PRICES = new Set(["odds", "odds_observed_at", "publication_odds"]), noPrices = (o: Record<string, any>) => Object.fromEntries(Object.entries(o).filter(([k]) => !PRICES.has(k)));
 /** Analiza bez zdań, w których pada nazwa bukmachera. */
-export const textWithoutBooks = (text: unknown) => typeof text !== "string" || !NAMED.test(text) ? text : text.split("\n").map((l) => l.split(/(?<=[.!?…])\s+(?=[\p{Lu}„"])/u).filter((s) => !NAMED.test(s)).join(" ")).join("\n").replace(/\n{3,}/g, "\n\n").trim() || null;
-/** Typ poza regionem: zakład, kurs z publikacji i analiza zostają; kursów bukmacherów nie ma. */
+export const textWithoutBooks = without(NAMED);
+// Zdania o kursach w siedmiu językach strony. „Konkurs” i „rekurs” to nie kurs.
+const textWithoutPrices = without(/(?<!\p{L})(?:kurs(?:y|u|ów|em|ami|ie|om|ach)?|odds|quoten?|cuotas?|quot[ae]|cotaç(?:ão|ões))(?!\p{L})/iu);
+/** Typ poza regionem: zakład, kciuki, statystyki i analiza zostają, kursu i bukmachera nie ma (właściciel, 30.12.2026, 20:42): typ jest wszędzie ten sam, a kurs zależy od kraju. */
 export function tipWithoutBooks(t: Record<string, any>): Record<string, any> {
-  const o = Number(t.publication_snapshot?.odds), m = t.market_odds;
-  return withoutBooks({ ...t, analysis: textWithoutBooks(t.analysis), market_odds: o > 1 ? { market: m?.market ?? t.market_key, line: m?.line ?? t.line_value ?? null, side: "A", books: [], best: { provider: null, odds: o }, massive_alert: { active: false, dropped: 0, books: 0, min_books: 3, min_pct: 5 } } : null });
+  return withoutBooks({ ...noPrices(t), analysis: textWithoutPrices(textWithoutBooks(t.analysis)), ...(t.publication_snapshot ? { publication_snapshot: noPrices(t.publication_snapshot) } : {}), market_odds: null });
 }

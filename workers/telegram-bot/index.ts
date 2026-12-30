@@ -66,16 +66,15 @@ const REGION_KEY = "books:";
 const withBooks = async (env: Env) => new Set(((await env.DB.prepare("SELECT k FROM bot_state WHERE k LIKE 'books:%'").all<{ k: string }>()).results ?? []).map((r) => r.k.slice(REGION_KEY.length)));
 
 type Summary = Record<string, number | boolean>;
-type Job = { kind: "value" | "dropping" | "tips" | "community"; list: Array<{ key: string }>; text: (items: any[], more: number) => string };
+type Job = { kind: "value" | "dropping" | "tips"; list: Array<{ key: string }>; text: (items: any[], more: number) => string };
 async function newTips(env: Env): Promise<NewTip[]> {
   try { const r = await env.ACCESS?.newTips?.(); return r?.ok ? r.tips : []; }
   catch (e) { console.error(JSON.stringify({ event: "telegram_new_tips_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return []; }
 }
 /** Typy redakcji idą tylko do Premium (właściciel, 28.12.2026). */
-const tipJobs = (all: NewTip[], prefs: AlertPrefs, paid: boolean, books: boolean): Job[] => { const tips = books ? all : all.map((t) => ({ ...t, provider: "" })); return [
-  ...(paid && prefs.tips.enabled ? [{ kind: "tips" as const, list: tipCandidates(tips, false), text: tipDigest }] : []),
-  ...(prefs.community.enabled ? [{ kind: "community" as const, list: tipCandidates(tips, true), text: tipDigest }] : []),
-]; };
+const tipJobs = (tips: NewTip[], prefs: AlertPrefs, paid: boolean): Job[] => [
+  ...(paid && prefs.tips.enabled ? [{ kind: "tips" as const, list: tipCandidates(tips), text: tipDigest }] : []),
+];
 /** Jedna wiadomość jednego rodzaju; pomija wysłane wcześniej. false: bot zablokowany, subskrypcja wyłączona. */
 async function deliver(env: Env, sub: SubRow, { kind, list, text }: Job, summary: Summary): Promise<boolean> {
   if (!list.length) return true;
@@ -239,9 +238,9 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
     const tips = subs.length ? await newTips(env) : []; if (!tips.length) return { ok: true, subscribers: subs.length };
     const premium = await premiumOf(env, subs.map((x) => x.auth_user_id)); if (!premium) return { ok: false, error: "access_unavailable" };
-    const summary: Summary = { ok: true, subscribers: subs.length, tips_sent: 0, community_sent: 0 }, now = new Date(), region = await withBooks(env);
+    const summary: Summary = { ok: true, subscribers: subs.length, tips_sent: 0 }, now = new Date();
     for (const sub of subs) { const prefs = prefsOf(sub); if (inQuietHours(prefs, now)) continue;
-      for (const job of tipJobs(tips, prefs, premium.has(sub.auth_user_id), region.has(sub.auth_user_id))) if (!(await deliver(env, sub, job, summary))) break; }
+      for (const job of tipJobs(tips, prefs, premium.has(sub.auth_user_id))) if (!(await deliver(env, sub, job, summary))) break; }
     console.log(JSON.stringify({ event: "telegram_tips_sent", ...summary })); return summary;
   }
 
@@ -262,12 +261,12 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const [valueSnap, dropSnap] = await Promise.all([readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS, now), readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now)]);
     const valueEvents = valueSnap.ok ? valueSnap.events : [];
     const dropEvents = dropSnap.ok ? dropSnap.events : [];
-    const summary = { ok: true, subscribers: subs.length, quiet: 0, value_sent: 0, dropping_sent: 0, tips_sent: 0, community_sent: 0, deactivated: 0, errors: 0 };
+    const summary = { ok: true, subscribers: subs.length, quiet: 0, value_sent: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
     const tips = await newTips(env), region = await withBooks(env);
     for (const sub of subs) {
       const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), books = region.has(sub.auth_user_id);
       if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
-      const jobs = [...tipJobs(tips, prefs, paid, books), ...(books ? [{ kind: "value", list: valueCandidates(valueEvents, prefs), text: valueDigest }] : []),
+      const jobs = [...tipJobs(tips, prefs, paid), ...(books ? [{ kind: "value", list: valueCandidates(valueEvents, prefs), text: valueDigest }] : []),
         ...(paid && books ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];
       for (const job of jobs) if (!(await deliver(env, sub, job, summary))) break;
     }

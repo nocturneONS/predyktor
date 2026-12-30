@@ -3,10 +3,9 @@
 import type { MarketValueEvent, MarketValueSignal } from "../shared/market-value";
 import type { DroppingOddsEvent } from "../shared/dropping-odds";
 
-// 28.12.2026 (właściciel): alerty ma każde konto, ale spadki kursów i typy redakcji tylko Premium. Ruch kursu i wiadomości prasowe usunięte 26.12. Dawne pola „move” i „news” w zapisanych ustawieniach są pomijane.
+// 28.12.2026 (właściciel): alerty ma każde konto, ale spadki kursów i typy redakcji tylko Premium. Ruch kursu i wiadomości prasowe usunięte 26.12. Typy społeczności usunięte 30.12.2026 (20:42): bot ich nie wysyła nikomu. Dawne pola „move”, „news” i „community” w zapisanych ustawieniach są pomijane.
 export interface AlertPrefs {
   tips: { enabled: boolean };
-  community: { enabled: boolean };
   value: { enabled: boolean; stale_only: boolean; min_ev: number };
   dropping: { enabled: boolean; min_drop: number };
   quiet: { enabled: boolean; from: string; to: string };
@@ -14,7 +13,6 @@ export interface AlertPrefs {
 
 export const DEFAULT_PREFS: AlertPrefs = {
   tips: { enabled: true },
-  community: { enabled: true },
   value: { enabled: true, stale_only: true, min_ev: 3 },
   dropping: { enabled: true, min_drop: 5 },
   quiet: { enabled: true, from: "23:00", to: "08:00" },
@@ -32,7 +30,6 @@ export function normalizePrefs(input: unknown, base: AlertPrefs = DEFAULT_PREFS)
   const v = i.value ?? {}, d = i.dropping ?? {}, q = i.quiet ?? {};
   return {
     tips: { enabled: bool(i.tips?.enabled, base.tips.enabled) },
-    community: { enabled: bool(i.community?.enabled, base.community.enabled) },
     value: { enabled: bool(v.enabled, base.value.enabled), stale_only: bool(v.stale_only, base.value.stale_only), min_ev: clamp(v.min_ev, 3, 50, base.value.min_ev) },
     dropping: { enabled: bool(d.enabled, base.dropping.enabled), min_drop: clamp(d.min_drop, 5, 80, base.dropping.min_drop) },
     quiet: { enabled: bool(q.enabled, base.quiet.enabled), from: hhmm(q.from, base.quiet.from), to: hhmm(q.to, base.quiet.to) },
@@ -109,8 +106,6 @@ const header = (e: { home_player: unknown; away_player: unknown; tournament_name
 
 export const FOOTER = "\n\n<i>18+ · Graj odpowiedzialnie. Sygnał to informacja o kursach, nie gwarancja wyniku.</i>";
 
-export const TIP_FOOTER = "\n\n<i>Typy nie są gwarancją wygranej. Pamiętaj i graj odpowiedzialnie, 18+.</i>";
-
 export function valueDigest(items: ValueCandidate[], more: number): string {
   const blocks = items.map(({ event: e, signal: s }) => {
     const type = s.signal_type === "stale_bookmaker" ? "spóźniony bukmacher" : "własny ruch kursu";
@@ -131,13 +126,14 @@ export function dropDigest(items: DropCandidate[], more: number): string {
   return `<b>Dropping Odds (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}${FOOTER}`;
 }
 
-export type NewTip = { id: string; community: boolean; label: string; market_key: string; odds: number; provider: string; tournament_name: string; event_start: string; home_player: string; away_player: string };
+export type NewTip = { id: string; community: boolean; label: string; market_key: string; tournament_name: string; event_start: string; home_player: string; away_player: string };
 export type TipCandidate = { key: string; tip: NewTip };
-export const tipCandidates = (tips: NewTip[], community: boolean): TipCandidate[] => tips.filter((t) => t.community === community).map((tip) => ({ key: "t|" + tip.id, tip }));
+/** Tylko typy redakcji (właściciel, 30.12.2026, 20:42). */
+export const tipCandidates = (tips: NewTip[]): TipCandidate[] => tips.filter((t) => !t.community).map((tip) => ({ key: "t|" + tip.id, tip }));
+/** Mecz, liga, godzina i sam typ: bez nagłówka, bukmachera, kursu i stopki (właściciel, 30.12.2026, 20:42). Kurs zależy od kraju, a redakcja wybiera typ, nie kurs. */
 export function tipDigest(items: TipCandidate[], more: number): string {
-  const community = items[0]!.tip.community;
-  const blocks = items.map(({ tip: t }) => `${header(t)}\n<b>${esc(t.label)}</b>\n${t.provider ? esc(book(t.provider)) : "Kurs"} <b>${odds(t.odds)}</b>`);
-  return `<b>${community ? "Typy społeczności" : "Typy redakcji"} (${items.length})</b>\n\n${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}${TIP_FOOTER}`;
+  const blocks = items.map(({ tip: t }) => `${header(t)}\n<b>${esc(t.label)}</b>`);
+  return `${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
 }
 
 export function prefsSummary(p: AlertPrefs, premium = true): string {
@@ -145,7 +141,7 @@ export function prefsSummary(p: AlertPrefs, premium = true): string {
   const d = p.dropping.enabled ? `włączone, spadek od ${p.dropping.min_drop}%` : "wyłączone";
   const q = p.quiet.enabled ? `${p.quiet.from}–${p.quiet.to}` : "brak";
   const on = (x: boolean) => (x ? "włączone" : "wyłączone"), paid = "w planie Premium";
-  return `Typy redakcji: ${premium ? on(p.tips.enabled) : paid}\nTypy społeczności: ${on(p.community.enabled)}\nValuebety: ${v}\nDropping Odds: ${premium ? d : paid}\nCiche godziny: ${q}`;
+  return `Typy redakcji: ${premium ? on(p.tips.enabled) : paid}\nValuebety: ${v}\nDropping Odds: ${premium ? d : paid}\nCiche godziny: ${q}`;
 }
 
 /** Kod parametru /start: 32 znaki base64url (Telegram dopuszcza A–Z a–z 0–9 _ -). */

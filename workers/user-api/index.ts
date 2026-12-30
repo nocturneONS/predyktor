@@ -336,12 +336,12 @@ async function notifySite(env: Env, event: Record<string, unknown>) {
 
 // RPC dla orkiestratora kursów: silnik Market-First po każdej opublikowanej partii kursów.
 // Działa na roli panelu admina (tabele silnika są tylko dla niej). Niczego nie publikuje.
-/** Nowe typy społeczności; strona i bot dostają sygnał tylko wtedy, gdy coś doszło. */
+/** Nowe typy społeczności; strona dostaje sygnał tylko wtedy, gdy coś doszło. Bot o nich nie pisze (właściciel, 30.12.2026, 20:42). */
 async function addCommunity(env: Env, item: string | null = null) {
   if (!env.NEON_ADMIN_DATABASE_URL) return { ready: 0, added: [], skipped: [] };
   const r = await promoteCommunity(neon(env.NEON_ADMIN_DATABASE_URL) as any, env.PUBLIC_SNAPSHOTS, item);
   if (r.ready) console.log(JSON.stringify({ event: "community_tips", ...r }));
-  if (r.added.length) await newTips(env);
+  if (r.added.length) await notifySite(env, { type: "tips" });
   return r;
 }
 /** Nowy typ: sygnał dla otwartych stron i wiadomość z bota. Błąd bota nie psuje publikacji. */
@@ -424,11 +424,11 @@ export class AccessRpc extends WorkerEntrypoint<Env> {
     try {
       const sql = neon(this.env.NEON_DATABASE_URL!);
       return { ok: true, tips: await sql`
-        SELECT p.id::text, (p.publication_snapshot->>'source' IS NOT DISTINCT FROM 'community') AS community, p.publication_snapshot->>'selection_label' AS label, p.selection_key, p.market_key, p.line_value::float8 AS line,
-          (p.publication_snapshot->>'odds')::float8 AS odds, p.publication_snapshot->>'odds_source' AS provider, COALESCE(e.tournament_name,sm.league) AS tournament_name,
+        SELECT p.id::text, false AS community, p.publication_snapshot->>'selection_label' AS label, p.selection_key, p.market_key, p.line_value::float8 AS line,
+          COALESCE(e.tournament_name,sm.league) AS tournament_name,
           COALESCE(e.scheduled_at,sm.start_at) AS event_start, COALESCE(pa.display_name,sm.home) AS home_player, COALESCE(pb.display_name,sm.away) AS away_player
         FROM public.published_tips p LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.tennis_players pa ON pa.id=e.player_a_id LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
-        WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND p.published_at > now() - interval '12 hours' AND COALESCE(e.scheduled_at,sm.start_at) > now()
+        WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND p.publication_snapshot->>'source' IS DISTINCT FROM 'community' AND p.published_at > now() - interval '12 hours' AND COALESCE(e.scheduled_at,sm.start_at) > now()
           AND NOT EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL)
         ORDER BY p.published_at DESC LIMIT 60` as Array<Record<string, unknown>> };
     } catch (error) { console.error("PREDYKTOR new tips failed", error); return { ok: false, tips: [] }; }
