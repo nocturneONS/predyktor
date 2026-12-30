@@ -32,6 +32,9 @@ export function markets(m: Match, kind: Any): RawMarket[] {
     else if (kind === "nba" && k === "960") put(US.nba.winner, team(q.side), q);
     else if (kind === "nba" && k === "1453") put(US.nba.handicap, hcp, q);
     else if (kind === "nba" && k === "1454") put(US.nba.total, sum, q);
+    else if (kind === "nfl" && g === "1441" && k === "936") put(US.nfl.winner, team(q.side), q);
+    else if (kind === "nfl" && g === "1441" && k === "1441") put(US.nfl.handicap, hcp, q);
+    else if (kind === "nfl" && g === "1441" && k === "1442") put(US.nfl.total, sum, q);
     else if (kind === "nhl" && k === "973") put(US.nhl.winner, team(q.side), q);
     else if (kind === "nhl" && g === "972" && k === "972") put(US.nhl.handicap, hcp, q);
     else if (kind === "nhl" && k === "1530") put(US.nhl.total, sum, q);

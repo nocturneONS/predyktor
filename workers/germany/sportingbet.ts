@@ -22,9 +22,11 @@ export function sides(f: Fixture): { first: string; second: string; swapped: boo
   const [h, a] = [of("HomeTeam"), of("AwayTeam")]; if (!swapped && h.length === 1 && a.length === 1) return { first: h[0]!, second: a[0]!, swapped };
   return t.length === 2 && t.every((v) => f.participants.some((p) => p.name.value.trim() === v)) ? { first: t[0]!, second: t[1]!, swapped } : null;
 }
+/** „Dino Prizmic (CRO)” → „Dino Prizmic”. */
+const bareName = (v: string) => v.replace(/\s*\([A-Z]{3}\)$/, "").trim();
 export function matches(list: Fixture[]): RawMatch[] {
   return list.flatMap((f): RawMatch[] => { const s = sides(f); if (f.stage !== "PreMatch" || f.isVirtual || !s) return [];
-    return [{ id: f.id, ...league(f.region.name.value, f.competition.name.value), start: f.startDate, home: s.swapped ? s.second : s.first, away: s.swapped ? s.first : s.second }]; });
+    return [{ id: f.id, ...league(f.region.name.value, f.competition.name.value), start: f.startDate, home: bareName(s.swapped ? s.second : s.first), away: bareName(s.swapped ? s.first : s.second) }]; });
 }
 /** Starszy zapis („games”) ma te same nazwy i pola, tylko inaczej ułożone. */
 const all = (f: Fixture): Market[] => [...(f.optionMarkets ?? []), ...(f.games ?? []).map((g): Market => ({ name: g.name, attr: g.attr, status: g.visibility ?? "Visible", options: (g.results ?? []).map((r) => ({ name: r.name, sourceName: r.sourceName, totalsPrefix: r.totalsPrefix, status: r.visibility ?? "Visible", price: { odds: r.odds } })) }))];
@@ -34,12 +36,12 @@ export function markets(f: Fixture, kind: Any): RawMarket[] {
   return all(f).map((m): RawMarket => {
     const p = (k: string) => m.parameters?.find((x) => x.key === k)?.value, name = m.name.value.trim(), odds = (o: Option) => (f.isOpenForBetting !== false && m.status === "Visible" && o.status === "Visible" ? o.price?.odds ?? null : null);
     // Strona: numer z tytułu, a gdy go nie ma, dokładna nazwa. Nazwa skrócona („NO Illinois -7,5”) wynika z kolejności: pierwsza drużyna z tytułu stoi pierwsza.
-    const bare = (o: Option) => o.name.value.replace(/\s[+-]?\d+(?:,\d+)?$/, "").trim(), exact = (o: Option) => (bare(o) === s.first ? 0 : bare(o) === s.second ? 1 : null);
+    const bare = (o: Option) => o.name.value.replace(/\s\(?[+-]?\d+(?:,\d+)?\)?$/, "").trim(), exact = (o: Option) => (bare(o) === s.first ? 0 : bare(o) === s.second ? 1 : null);
     const pos = (o: Option): number | null => { const n = o.sourceName?.value; if (n === "1" || n === "2") return Number(n) - 1; const e = exact(o); if (e !== null || m.options.length !== 2) return e; const other = m.options[o === m.options[0] ? 1 : 0]!, x = exact(other); return x !== null ? 1 - x : m.options.indexOf(o); };
     const label = (o: Option) => { const i = pos(o); return i === null ? "" : (i === 0) !== s.swapped ? "1" : "2"; }, draw = (o: Option) => o.name.value === "X" || !!o.parameters?.optionTypes?.includes("Draw");
     const one = (n: string): RawMarket => ({ name: n, outcomes: m.options.map((o) => ({ labels: [draw(o) ? "X" : label(o)], odds: odds(o) })) });
     const sum = (n: string): RawMarket => ({ name: n, outcomes: m.options.flatMap((o) => { const d = /^(Mehr|Weniger) als (\d+(?:,\d+)?)$/.exec(o.name.value.trim()), l = num(d?.[2]); return d && l !== null ? [{ labels: [`${d[1] === "Mehr" ? "Powyżej" : "Poniżej"} ${l}`], line: l, odds: odds(o) }] : []; }) });
-    const spread = (n: string): RawMarket => ({ name: n, outcomes: m.options.flatMap((o) => { const h = /\s([+-]\d+(?:,\d+)?)$/.exec(o.name.value)?.[1], t = label(o); return h && t ? [{ labels: [`${t === "1" ? home : away} (${h.replace(",", ".")})`], odds: odds(o) }] : []; }) });
+    const spread = (n: string): RawMarket => ({ name: n, outcomes: m.options.flatMap((o) => { const h = /\s\(?([+-]?\d+(?:,\d+)?)\)?$/.exec(o.name.value)?.[1], t = label(o); return h && t ? [{ labels: [`${t === "1" ? home : away} (${h.replace(",", ".")})`], odds: odds(o) }] : []; }) });
     if (kind === "football" && p("Period") === "RegularTime" && p("Happening") === "Goal") {
       if (p("MarketType") === "3way" && name === "Spielresultat") return one("Wynik meczu");
       if (p("MarketType") === "BTTS" && name === "Beide Teams treffen") return { name: "Obie drużyny strzelą", outcomes: m.options.map((o) => ({ labels: [o.name.value === "Ja" ? "Tak" : o.name.value === "Nein" ? "Nie" : ""], odds: odds(o) })) };
@@ -52,12 +54,19 @@ export function markets(f: Fixture, kind: Any): RawMarket[] {
       if (name === "Gesamt (inkl. Verlängerung und Penalties)") return sum(US.nhl.total);
     }
     if (kind === "nba" || kind === "nfl" || kind === "euroleague") {
-      if (name === "Siegwette" && m.options.length === 2) return one(US[kind].winner);
-      if (name === "Spread") return spread(US[kind].handicap);
-      if (name === "Gesamtzahl") return sum(US[kind].total);
+      // Nazwy z podglądu 31.12.2026, 0:34 (NBA „Siegerwette”, NFL po angielsku) i starszy zapis z meczów uczelnianych. Sumy drużyn mają inne nazwy i nie wchodzą.
+      const type = p("MarketType"), full = type === undefined || p("Period") === "FullTime", q1 = kind === "nba" && p("Period") === "FirstQuarter";
+      if (full && /^(Siegwette|Siegerwette|Moneyline)$/.test(name) && m.options.length === 2) return one(US[kind].winner);
+      if (full && (type === "2wayHandicap" || name === "Spread")) return spread(US[kind].handicap);
+      if (full && /^(Gesamt|Gesamtzahl|Totals)$/.test(name)) return sum(US[kind].total);
+      if (q1 && type === "2wayHandicap") return spread("1. kwarta handicap");
+      if (q1 && name === "1. Viertel gesamt") return sum("1. kwarta liczba punktów");
     }
-    // Tenis: nazwy z oferty jeszcze nie widzieliśmy, więc przechodzi wyłącznie zwycięzca całego meczu po parametrach.
-    if (kind === "tennis" && p("MarketType") === "2way" && p("Period") === "FullTime" && m.options.length === 2 && m.options.every((o) => exact(o) !== null)) return one(TENNIS.winner);
+    // Tenis: „D. Prizmic” przy „Dino Prizmic (CRO)”, więc stronę wskazuje nazwisko, a nie kolejność.
+    if (kind === "tennis" && name === "Sieger" && m.options.length === 2) {
+      const last = (v: string) => bareName(v).split(/[\s.]+/).pop()!, [h, a] = [last(home), last(away)];
+      return { name: TENNIS.winner, outcomes: m.options.map((o) => { const l = last(o.name.value); return { labels: [h === a ? "" : l === h ? "1" : l === a ? "2" : ""], odds: odds(o) }; }) };
+    }
     return { name: unknown([p("MarketType"), p("Period"), p("TemplateId"), name, m.attr].filter(Boolean).join(" ")), outcomes: m.options.map((o) => ({ labels: [o.name.value], odds: odds(o) })) };
   });
 }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
 import { readFootballBook, view } from "./test-util";
 import { nbaMatch, readNba } from "../shared/nba";
-import { readNhl } from "../shared/nhl";
+import { readNhl } from "../shared/nhl"; import { readNfl } from "../shared/nfl";
 import { leagueCode } from "../shared/football";
 import { readTennis } from "../shared/tennis-book";
 import { collectGermany, germanBooks } from "../odds-orchestrator/germany";
@@ -102,6 +102,14 @@ describe("Sportingbet.de, plik właściciela z 31.12.2026", () => {
     const f = fx("New Orleans Pelicans bei Detroit Pistons", ["USA", "NBA"], [["New Orleans Pelicans"], ["Detroit Pistons"]], mk("Siegwette", {}, ["Pelicans", 3.9, "1"], ["Pistons", 1.25, "2"]), mk("Spread", {}, ["NO Pelicans +9,5", 1.87], ["Detroit Pistons -9,5", 1.88]), mk("1. Halbzeit Spread", {}, ["NO Pelicans +4,5", 1.8], ["Detroit Pistons -4,5", 1.95]), mk("Gesamtzahl", {}, ["Mehr als 217,5", 1.9], ["Weniger als 217,5", 1.86]));
     const m = nbaMatch(sportingbet.matches([f])[0]!, Date.parse("2026-12-31T00:00:00Z"))!; expect(view(readNba(sportingbet.markets(f, "nba"), m).prices)).toEqual({ home: 1.25, away: 3.9, "hcp_home|-9.5": 1.88, "hcp_away|9.5": 1.87, "over|217.5": 1.9, "under|217.5": 1.86 });
   });
+  it("NBA, NFL i tenis z podglądu 31.12.2026, 0:34", () => {
+    const T = (MarketType: string, Period = "FullTime") => ({ MarketType, Period }), N = "New Orleans Pelicans", D = "Detroit Pistons", now = Date.parse("2026-12-30T23:00:00Z"), at = { startDate: "2027-01-01T01:15:00.000Z" };
+    const n = { ...fx(`${N} bei ${D}`, ["Nordamerika", "NBA"], [[N], [D]], mk("Gesamt", T("Over/Under"), ["Mehr als 216,5", 1.85], ["Weniger als 216,5", 1.93]), mk("Handicap (-10,5)", T("2wayHandicap"), [N + " +10,5", 1.83], [D + " -10,5", 1.93]), mk("Siegerwette", T("2way"), [N, 4.2], [D, 1.22]), mk("1. Halbzeit - Handicap (-5,5)", T("2wayHandicap", "FirstHalf"), [N + " +5,5", 1.82], [D + " -5,5", 1.78]), mk(D + " Gesamt", T("Over/Under"), ["Mehr als 112,5", 1.8], ["Weniger als 112,5", 1.9])), ...at };
+    expect(view(readNba(sportingbet.markets(n, "nba"), nbaMatch(sportingbet.matches([n])[0]!, now)!).prices)).toEqual({ home: 1.22, away: 4.2, "hcp_home|-10.5": 1.93, "hcp_away|10.5": 1.83, "over|216.5": 1.85, "under|216.5": 1.93 });
+    const b = "Baltimore Ravens", c = "Cincinnati Bengals", f = { ...fx(`${b} bei ${c}`, ["USA", "NFL"], [[b], [c]], mk("Totals", T("Over/Under"), ["Mehr als 51,5", 1.88], ["Weniger als 51,5", 1.88]), mk("Spread", T("2wayHandicap"), [b + " (+11,5)", 1.9], [c + " (-11,5)", 1.85]), mk("Moneyline", T("2way"), [b, 5.75], [c, 1.16]), mk("1st half moneyline", T("2way", "FirstHalf"), [b, 3.7], [c, 1.22])), ...at };
+    expect(view(readNfl(sportingbet.markets(f, "nfl"), nbaMatch(sportingbet.matches([f])[0]!, now, "nfl")!).prices)).toEqual({ home: 1.16, away: 5.75, "hcp_home|-11.5": 1.85, "hcp_away|11.5": 1.9, "over|51.5": 1.88, "under|51.5": 1.88 });
+    const t = fx("Dino Prizmic (CRO) - Aleksandr Shevchenko (KAZ)", ["Welt", "United Cup (AUS) - Hardcourt"], [["Dino Prizmic (CRO)"], ["Aleksandr Shevchenko (KAZ)"]], mk("Sieger", {}, ["D. Prizmic", 1.53], ["A. Shevchenko", 2.4]), mk("Sieger Satz 2", {}, ["D. Prizmic", 1.6], ["A. Shevchenko", 2.25])); expect(sportingbet.matches([t])[0]).toMatchObject({ home: "Dino Prizmic", away: "Aleksandr Shevchenko" }); expect(view(readTennis(sportingbet.markets(t, "tennis")).prices)).toEqual({ home: 1.53, away: 2.4 });
+  });
   it("jedna lista na sport, stronicowana; NBA i Euroliga z tego samego zapytania", async () => {
     const asked: URL[] = [], b = sportingbet.sportingbet(async (p) => { const u = new URL(p, sportingbet.ORIGIN); asked.push(u); return JSON.stringify({ totalCount: 60, fixtures: Array.from({ length: u.searchParams.get("skip") === "0" ? 50 : 10 }, (_, i) => ({ ...nhl, id: u.searchParams.get("skip") + ":" + i })) }); }, { provider: "sportingbet_de", role: "predyktor_sportingbet_de_ingest" }, { SPORTINGBET_ACCESS_ID: "x" });
     await b.us("nba").discover(); await b.us("euroleague").discover(); expect(asked.map((u) => [u.pathname, u.searchParams.get("sportIds"), u.searchParams.get("skip")])).toEqual([["/cds-api/bettingoffer/fixtures", "7", "0"], ["/cds-api/bettingoffer/fixtures", "7", "50"]]); expect((await b.us("nhl").discover()).matches).toHaveLength(60);
@@ -118,6 +126,10 @@ describe("bet365 przez MoviOdds", () => {
     const h = m("FLA Panthers", "TB Lightning", "NHL", q("972", "1530", "Over", "5.5", 1.8), q("972", "1530", "Under", "5.5", 2), q("972", "972", "TB Lightning", "+1.5", 1.4), q("972", "972", "FLA Panthers", "-1.5", 2.9), q("972", "973", "TB Lightning", null, 2.05), q("972", "973", "FLA Panthers", null, 1.8));
     expect(view(readNhl(bet365.markets(h, "nhl"), { home_code: "FLA", away_code: "TBL" }).prices)).toEqual({ home: 1.8, away: 2.05, "hcp_home|-1.5": 2.9, "hcp_away|1.5": 1.4, "over|5.5": 1.8, "under|5.5": 2 });
     const t = m("Dino Prizmic", "Alexander Shevchenko", "ATP Brisbane", q("83", "83", null, null, 1.44, "Dino Prizmic"), q("83", "83", null, null, 2.75, "Alexander Shevchenko"), q("130107", "130107", "Over", "22.5", 1.9), q("130107", "130107", "Under", "22.5", 1.9)); expect(view(readTennis(bet365.markets(t, "tennis")).prices)).toEqual({ home: 1.44, away: 2.75, "games_over|22.5": 1.9, "games_under|22.5": 1.9 });
+  });
+  it("NFL z podglądu 31.12.2026, 0:34", () => {
+    const b = "BAL Ravens", c = "CIN Bengals", x = m(c, b, "NFL", q("120503", "120501", b, null, 5.5), q("1441", "1441", b, "+11.5", 1.885), q("1441", "1441", c, "-11.5", 1.935), q("1441", "1442", "Over", "51.5", 1.877), q("1441", "1442", "Under", "51.5", 1.943), q("1441", "936", b, null, 5.5), q("1441", "936", c, null, 1.167));
+    expect(view(readNfl(bet365.markets(x, "nfl"), { home_code: "CIN", away_code: "BAL" }).prices)).toEqual({ home: 1.167, away: 5.5, "hcp_home|-11.5": 1.935, "hcp_away|11.5": 1.885, "over|51.5": 1.877, "under|51.5": 1.943 });
   });
   it("klucz tylko z sekretu; dodatkowe nagłówki nie zmieniają tego, jak się przedstawiamy", async () => {
     expect(bet365.headers({})).not.toHaveProperty("x-api-key"); let sent: any; await polite("bet365_de", bet365.ORIGIN, { fetch: async (_u, i) => { sent = i!.headers; return new Response("{}"); } }, 0, { ...bet365.headers({ MOVIODDS_API_KEY: "k" }), "user-agent": "inny" })("/odds?sport=soccer"); expect(sent).toMatchObject({ "x-api-key": "k", "user-agent": AGENT });
