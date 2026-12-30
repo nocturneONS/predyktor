@@ -4,6 +4,7 @@
 //   POST /admin/ai/tip-analysis {proposal_id} | {rule_id} (propozycja z reguł spadków) | {event_id, market_key, selection_key, line_value?, odds?, provider?}
 //   POST /admin/ai/edit {action, text, title?, body?, source_ids?}      zaznaczony tekst: popraw, skróć, rozwiń, zmień ton
 //   POST /admin/ai/cover {title, lead?, body?, category?, hint?, avoid?, quality?, mode?}  zdjęcie główne: Wikimedia Commons albo obraz AI
+//   POST /admin/ai/cover-card {title, lead?, body?, category?, hint?} albo {template, person?, club?, other?, category?}  dane i zdjęcia do grafiki z szablonu
 //   POST /admin/ai/fields {title, lead?, body, source_ids?}             tytuły, wstęp, pola dla Google, kategoria, tagi
 // AI tylko szkicuje: tekst wraca do panelu z ostrzeżeniami kontroli, publikuje admin (approve / Dodaj typ).
 import { isPlayerMarket, withPlayerMarkets } from "./player-markets";
@@ -14,7 +15,8 @@ import { EDIT_ACTIONS, FIELDS_SYSTEM, MAX_SELECTION, cleanEdit, editPrompt, pars
 import { SPORT_SYSTEM_PROMPT, sportFacts, tableId } from "../shared/sport-facts";
 import { SPORT_CATEGORY } from "../news/posts";
 import { SPORTS, loadOffers, type Sport } from "./sport-tips";
-import { findPhotos } from "../shared/commons";
+import { findEntity, findPhotos } from "../shared/commons";
+import { CARD_SYSTEM, clubOf, englishTeam, givenCard, nextMatch, parseCard, personPhotos, type NextMatch } from "../shared/cover-card";
 import { COVER_H, COVER_W, SCENE_SYSTEM, fallbackScene, imagePrompt, parseScene, scenePrompt } from "../shared/cover-prompt";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, any>[]>;
@@ -38,7 +40,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MARKET = /^[A-Z0-9_]{3,64}$/;
 const SELECTION = /^(player_a|player_b|over|under)$/;
 
-export const isAiAdminRoute = (p: string) => p === "/admin/ai/settings" || p === "/admin/ai/tip-analysis" || p === "/admin/ai/news-draft" || p === "/admin/ai/edit" || p === "/admin/ai/fields" || p === "/admin/ai/cover";
+export const isAiAdminRoute = (p: string) => p === "/admin/ai/settings" || p === "/admin/ai/tip-analysis" || p === "/admin/ai/news-draft" || p === "/admin/ai/edit" || p === "/admin/ai/fields" || p === "/admin/ai/cover" || p === "/admin/ai/cover-card";
 
 async function newsFor(d: AiAdminDeps, eventId: string) {
   try {
@@ -112,6 +114,30 @@ async function cover(d: AiAdminDeps, body: Record<string, any>): Promise<Respons
   return d.json({ kind: "ai", image: img.image, scene: s.scene, alt: s.alt, from_text: !!own.scene, subject: own.subject?.name ?? null, model: img.model });
 }
 
+const CARD_SPORTS: Record<string, Sport[]> = { football: ["football"], basketball: ["nba", "euroleague"], hockey: ["nhl"], nfl: ["nfl"] };
+/** Grafika z szablonu (30.12.2026): szablon, nazwy, zdjęcia osoby i najbliższy mecz z naszej bazy. Awaria jednego źródła nie zabiera reszty. */
+async function coverCard(sql: Sql, d: AiAdminDeps, body: Record<string, any>): Promise<Response> {
+  let idea = givenCard(body);
+  if (!idea) {
+    if (String(body.title ?? "").trim().length < 5) return d.error(422, "title_required", "Wpisz najpierw tytuł newsa.");
+    const res = await d.ai!.generate({ task: "news_cover_card", system: CARD_SYSTEM, user: scenePrompt(body, []), max_tokens: 250, temperature: 0.1 });
+    if (!res.ok) return res.error === "daily_limit" ? d.error(429, "daily_limit", "Daily AI limit reached") : d.error(502, "ai_failed", "AI failed");
+    idea = parseCard(res.text ?? "", [body.title, body.lead, body.body, body.hint].map((x) => String(x ?? "")).join(" "));
+  }
+  let person = idea.person, club = idea.club, photos: unknown[] = [], old = false, failed = false;
+  if (person) try {
+    const e = await findEntity(person, true);
+    if (e) { person = String(e.labels?.en?.value ?? person); const now = await clubOf(e).catch(() => null); club ??= now?.name ?? null; ({ photos, old } = await personPhotos(e, person, now?.since ?? "")); }
+  } catch (e) { console.error("commons_failed", String(e)); failed = true; }
+  let next: (NextMatch & { sport: string }) | null = null;
+  if (club && (idea.template === "return" || idea.template === "preview")) for (const sport of CARD_SPORTS[String(body.category)] ?? []) {
+    const list = await loadOffers(sql, sport).catch((e) => { console.error("cover_card_offers", String(e)); return []; });
+    // W piłce nazwa z modelu jest angielska, a ta od bukmachera bywa polska.
+    const m = nextMatch(list.map((o) => ({ home: sport === "football" ? englishTeam(o.home_key) : o.home, away: sport === "football" ? englishTeam(o.away_key) : o.away, start_at: o.start_at, league: o.league })), club, idea.other); if (m) { next = { ...m, sport }; break; }
+  }
+  return d.json({ ...idea, person, club, photos, old, failed, next });
+}
+
 export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiAdminDeps): Promise<Response | null> {
   const p = url.pathname;
   if (!isAiAdminRoute(p)) return null;
@@ -131,6 +157,7 @@ export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiA
   if (!body) return d.error(400, "invalid_json", "Invalid JSON body");
   if (p === "/admin/ai/news-draft") return newsDraft(sql, d, body);
   if (p === "/admin/ai/cover") return cover(d, body);
+  if (p === "/admin/ai/cover-card") return coverCard(sql, d, body);
   if (p === "/admin/ai/edit" || p === "/admin/ai/fields") return assist(p.endsWith("/fields"), d, body);
   let input = body, rule: Rule | undefined;
   if (body.rule_id !== undefined) {
