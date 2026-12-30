@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { FEEDS } from "./feeds";
-import { afterFail, byRules, due, fresh, isJunk, mark, nextMatch, overflow, parseSort, score, storyKey, trust, type Mention, type Raw, type States } from "./network";
+import { afterFail, byRules, due, fresh, isJunk, offTopic, mark, nextMatch, overflow, parseSort, score, storyKey, trust, type Mention, type Raw, type States } from "./network";
 
 const now = Date.parse("2026-12-30T12:00:00Z"), MIN = 60e3;
 it("zegar: najdłużej czekające pierwsze, 8 na minutę wystarcza na wszystkie kanały, po odmowie długa przerwa", () => {
@@ -38,4 +38,18 @@ it("kolejność: najbliższy mecz i waga, najwyżej 10 na dyscyplinę", () => {
   expect(nextMatch({ sport: "nba", who: "Stephen Curry", team: "Warriors" }, list, now)?.away).toBe("Utah Jazz"); expect(nextMatch({ sport: "football", who: "", team: "Leeds" }, list, now)?.home).toBe("Manchester United"); expect(nextMatch({ sport: "football", who: "", team: "Newcastle United" }, list, now)).toBeNull(); expect(nextMatch({ sport: "nba", who: "", team: "" }, list, now)).toBeNull();
   expect(score(2, [m("ESPN", "media")], true)).toBeGreaterThan(score(3, [m("ESPN", "media")], false)); expect(score(2, [m("AS", "rumour")], false)).toBeLessThan(score(2, [m("AS", "official")], false));
   const rows = Array.from({ length: 13 }, (_, i) => ({ id: "n" + i, sport: i < 12 ? "nba" : "nhl", score: i, at: i })); expect(overflow(rows).sort()).toEqual(["n0", "n1"]);
+});
+
+describe("poprawki po pierwszej nocy (30.12.2026)", () => {
+  it("filmy, relacje i inne sporty odpadają po adresie", () => {
+    for (const [f, u] of [["sportsnet", "https://www.sportsnet.ca/nhl/video/fine-where-we-are/"], ["gazzetta-gr", "https://www.gazzetta.gr/volleyball/volley-league/1/x"], ["gazzetta-gr", "https://www.gazzetta.gr/basketball/eurocup/1/x"], ["as", "https://as.com/masdeporte/fotorrelato/x/"], ["sabah", "https://www.sabah.com.tr/spor/basketbol/2026/12/29/x"], ["lequipe", "https://www.lequipe.fr/explore/video/x"], ["as", "zły adres"]]) expect(offTopic(f!, u!), u).toBe(true);
+    for (const [f, u] of [["sportsnet", "https://www.sportsnet.ca/nhl/article/oilers-place/"], ["gazzetta-gr", "https://www.gazzetta.gr/basketball/euroleague/1/x"], ["lequipe", "https://www.lequipe.fr/Football/Actualites/x/1"], ["hltv", "https://www.hltv.org/news/1/x"]]) expect(offTopic(f!, u!), u).toBe(false);
+    for (const t of ["Southeast Notes: Green, Wizards", "Papers: Everton and Man Utd keen on Stones", "Championship roundup: Burnley win"]) expect(isJunk(t), t).toBe(true);
+  });
+  it("„oficjalne” tylko, gdy mówi to tekst, a tytuł tylko po polsku", () => {
+    const row = (title: string): Raw => ({ id: "a", sport: "football", source: "Foot Mercato", title, description: null });
+    const one = (title: string, pl: string) => parseSort(JSON.stringify([{ i: 0, k: "player", s: "football", w: "Cherki", t: "", c: "official", by: "", p: 2, pl }]), [row(title)])!.keep[0]!;
+    expect(one("Rayan Cherki out for a month", "Rayan Cherki nie zagra przez miesiąc")).toMatchObject({ certainty: "media", title_pl: "Rayan Cherki nie zagra przez miesiąc" });
+    expect(one("Club statement: Rayan Cherki out for a month", "Cherki sur le banc de Manchester City")).toMatchObject({ certainty: "official", title_pl: null });
+  });
 });
