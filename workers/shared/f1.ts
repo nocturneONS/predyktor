@@ -2,7 +2,7 @@
 // Czego nie rozpoznamy jednoznacznie, tego nie zapisujemy; nieznane rynki trafiają do dziennika. Sprinty i treningi pomijamy.
 import { norm, type RawMarket } from "./football";
 
-export type F1Market = "winner" | "podium" | "top6" | "top10" | "car" | "pole" | "fastest_lap" | "duel" | "champion" | "team_champion";
+export type F1Market = "winner" | "podium" | "top2" | "top4" | "top5" | "top6" | "top8" | "top10" | "car" | "pole" | "fastest_lap" | "duel" | "quali_duel" | "champion" | "team_champion";
 export type F1Price = { market: F1Market; runner: string; price: number };
 /** text: kategoria, turniej i nazwa razem; z tego rozpoznajemy wyścig albo sezon. */
 export type RawF1Event = { id: string; text: string; name: string; start: unknown };
@@ -39,6 +39,14 @@ export function f1Event(raw: RawF1Event, now: number): F1Event | null {
   return race || season ? { id: String(raw.id), kind: race ? "race" : "season", name: String(raw.name || raw.text).trim().slice(0, 160), start: new Date(start).toISOString() } : null;
 }
 
+/** „Top 1-5”, „miejsce 1-5”, „ukończy w pierwszej piątce”: do którego miejsca. Pierwsza trójka to podium. */
+const WORD: Record<string, number> = { dwoj: 2, troj: 3, czwor: 4, piat: 5, szost: 6, osem: 8, dziesiat: 10 };
+function topN(n: string): F1Market | null {
+  const t = n.replace(/^(kierowca |zawodnik )?(ukonczy|zajmie|dojedzie|finiszuje)( wyscig)?( na)? /, "").replace(/^(miejsc[ea]|pozycj[ai]) /, "").replace(/^(w|na) /, "").replace(/ (wyscigu|wyscig|tak nie)$/, "");
+  const digits = /^(?:top |miejscach |miejscu |pozycji |pozycjach )?(?:1 )?(\d{1,2})$/.exec(t), word = /^pierwsz(?:a|ej) (dwoj|troj|czwor|piat|szost|osem|dziesiat)(?:ka|ce|k|c)e?$/.exec(t);
+  const k = digits && /top|miejsc|pozycj|^1 /.test(n.replace(/^(ukonczy|zajmie) /, "")) ? Number(digits[1]) : word ? WORD[word[1]!]! : 0;
+  return k === 3 ? "podium" : [2, 4, 5, 6, 8, 10].includes(k) ? ("top" + k) as F1Market : null;
+}
 export function f1Kind(name: string, kind: F1Event["kind"], who: "driver" | "team"): F1Market | null {
   const n = norm(name); if (/sprint|trening|okrazeniu|bez |pierwsz\w* (okrazen|postoj)/.test(n)) return null;
   const team = /konstruktor|zespol|samochod|bolid|team|constructor/.test(n);
@@ -53,6 +61,7 @@ export function f1Kind(name: string, kind: F1Event["kind"], who: "driver" | "tea
   if (/^(top 3|podium|(miejsce |zajmie miejsce )?(na podium|w top 3|1 3)|ukonczy( wyscig)? (na podium|w top 3)|pierwsza trojka|w pierwszej trojce)$/.test(base)) return "podium";
   if (/^((ukonczy( wyscig)? |miejsce )?(w )?top 6|(w )?pierwsz(a|ej) szost(ka|ce))$/.test(base)) return "top6";
   if (/^((ukonczy( wyscig)? |miejsce )?(w )?top 10|(w )?pierwsz(a|ej) dziesiat(ka|ce)|(ukonczy )?w punktach|zdobedzie punkty|punktowane miejsce)$/.test(base)) return "top10";
+  const top = topN(base); if (top) return top;
   if (/^(najszybsze okrazenie( wyscigu)?|zdobywca najszybszego okrazenia)$/.test(base)) return "fastest_lap";
   return null;
 }
@@ -64,8 +73,9 @@ export function readF1(markets: RawMarket[], event: Pick<F1Event, "kind">): { pr
   for (const m of markets) {
     const rows = m.outcomes.map((o) => ({ odds: o.odds, driver: o.labels.map(driverId).find(Boolean) ?? null, team: o.labels.map(teamId).find(Boolean) ?? null, label: o.labels.filter(Boolean)[0] }));
     const drivers = rows.filter((x) => x.driver).length, teams = rows.filter((x) => x.team).length, who = drivers > teams ? "driver" : "team", open = rows.filter((x) => x.odds && x.odds > 1), n = norm(m.name);
-    if (rows.length === 2 && drivers === 2 && event.kind === "race" && rows[0]!.driver !== rows[1]!.driver && !/kwalifik|sprint|trening/.test(n) && (DUEL.test(n) || rows.every((x) => n.includes(x.driver!.split("-")[1]!)))) {
-      if (open.length === 2) { add("duel", rows[0]!.driver + ">" + rows[1]!.driver, rows[0]!.odds!); add("duel", rows[1]!.driver + ">" + rows[0]!.driver, rows[1]!.odds!); } continue;
+    if (rows.length === 2 && drivers === 2 && event.kind === "race" && rows[0]!.driver !== rows[1]!.driver && !/sprint|trening|okraz|postoj|pit/.test(n) && (DUEL.test(n) || rows.every((x) => n.includes(x.driver!.split("-")[1]!)))) {
+      const duel: F1Market = /kwalifik|qualif/.test(n) ? "quali_duel" : "duel";
+      if (open.length === 2) { add(duel, rows[0]!.driver + ">" + rows[1]!.driver, rows[0]!.odds!); add(duel, rows[1]!.driver + ">" + rows[0]!.driver, rows[1]!.odds!); } continue;
     }
     const kind = rows.length >= 3 && Math.max(drivers, teams) >= rows.length / 2 ? f1Kind(m.name, event.kind, who) : null;
     if (!kind) { hints.push(m.name + ": " + rows.slice(0, 2).map((x) => x.label + "@" + x.odds).join(" | ")); continue; }

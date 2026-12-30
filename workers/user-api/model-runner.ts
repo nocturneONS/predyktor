@@ -2,9 +2,10 @@
 //   GET  /admin/models            egzaminy, próba na żywo i włączniki
 //   POST /admin/models/:sport {enabled}   włącz albo wyłącz propozycje dyscypliny
 import { EXAMS } from "../shared/model-exams";
-import { betKey, compare, F1_PLACES, isModelSport, MODEL_RULE, MODEL_SPORTS, modelProposal, topPick, type Candidate, type ModelProbs, type ModelSport } from "../shared/model-rule";
+import { compare, F1_DUELS, F1_PLACES, goodPicks, isModelSport, MODEL_SPORTS, modelProposal, type Candidate, type ModelProbs, type ModelSport } from "../shared/model-rule";
 import type { Proposal } from "../shared/drop-rules";
 import { MIN_DIFF_PP, r1, type Difference } from "../shared/value-differences";
+import { isPlayerSport, playerCandidates } from "./player-models";
 import { loadOffers, type Offer } from "./sport-tips";
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
 
@@ -13,8 +14,8 @@ type Row = { key: string; start_at?: string; model: string; market?: string; run
 export async function loadProbs(sql: Sql, sport: ModelSport): Promise<(o: Offer) => ModelProbs | undefined> {
   if (sport === "f1") {
     const rows = await sql`SELECT season || '|' || race AS key, model, market, runner, p::float8 AS p FROM public.f1_predictions WHERE start_at > now() AND predicted_at > now() - interval '48 hours'` as Row[], by = new Map<string, ModelProbs>();
-    const name: Record<string, string> = { duel: "F1_DUEL", ...Object.fromEntries(Object.entries(F1_PLACES).map(([k, v]) => [v.market, k])) };
-    for (const r of rows) { const g = by.get(r.key) ?? { model: r.model, p: new Map() }; by.set(r.key, g); g.p.set(name[r.market!] + ":" + r.runner, r.p); }
+    const name: Record<string, string> = { ...Object.fromEntries(Object.entries(F1_DUELS).map(([k, v]) => [v, k])), ...Object.fromEntries(Object.entries(F1_PLACES).map(([k, v]) => [v.market, k])) };
+    for (const r of rows) { if (!name[r.market!]) continue; const g = by.get(r.key) ?? { model: r.model, p: new Map() }; by.set(r.key, g); g.p.set(name[r.market!] + ":" + r.runner, r.p); }
     return (o) => by.get(o.match_key);
   }
   const two = (market: string, r: Row): ModelProbs => ({ model: r.model, p: new Map([[market + ":home", r.p], [market + ":away", 1 - r.p]]) });
@@ -26,10 +27,11 @@ export async function loadProbs(sql: Sql, sport: ModelSport): Promise<(o: Offer)
   return (o) => { const r = rows.find((x) => x.key === o.home_key + "|" + o.away_key && Math.abs(Date.parse(x.start_at!) - Date.parse(o.start_at)) < 12 * 3600e3); return r && two(sport.toUpperCase() + "_WINNER", r); };
 }
 
-/** Kandydaci dyscypliny: najlepszy zakład każdego meczu i wszystkie porównania (do kursu zamknięcia w próbie). */
+/** Kandydaci dyscypliny: każdy zakład, który spełnia zasady, i wszystkie porównania (do kursu zamknięcia w próbie). W NFL także zakłady na zawodników. */
 export async function modelPicks(sql: Sql, sport: ModelSport, offers: Offer[]): Promise<{ picks: Candidate[]; all: Candidate[] }> {
-  const at = await loadProbs(sql, sport), lists = offers.map((o) => compare(o, at(o)));
-  return { picks: lists.flatMap((l) => { const c = topPick(l); return c ? [c] : []; }), all: lists.flat() };
+  const at = await loadProbs(sql, sport), players = isPlayerSport(sport) ? await playerCandidates(sql, sport, offers) : [];
+  const lists = [...offers.map((o) => compare(o, at(o))), players];
+  return { picks: lists.flatMap(goodPicks), all: lists.flat() };
 }
 /** Market Edge: Euroliga, NFL, Counter-Strike i Formuła 1 (NHL liczy value-differences). Rynek na dwie strony = jeden wpis od strony faworyta modelu; miejsca w wyścigu = osobno każdy kierowca. */
 export function offerDifferences(all: Candidate[]): Difference[] {
@@ -55,23 +57,22 @@ export async function modelDifferences(sql: Sql): Promise<Difference[]> {
   }));
   return lists.flat();
 }
-/** Propozycje włączonej dyscypliny. Mecz, w którym admin już zdecydował o typie z modelu, nie dostaje drugiego. */
+/** Propozycje włączonej dyscypliny. Zakładu, o którym admin już zdecydował, nie zmienia zapis w rule-runner. */
 export async function modelProposals(sql: Sql, sport: ModelSport, picks: Candidate[]): Promise<Proposal[]> {
   if (!picks.length || !(await sql`SELECT 1 FROM app_private.model_switches WHERE sport = ${sport} AND enabled`).length) return [];
-  const done = new Map((await sql`SELECT match_key, bet_key FROM app_private.rule_proposals WHERE sport = ${sport} AND status IN ('approved','rejected') AND ${MODEL_RULE} = ANY(rules) AND start_at > now()`).map((r) => [r.match_key as string, r.bet_key as string]));
-  return picks.filter((c) => !done.has(c.offer.match_key) || done.get(c.offer.match_key) === betKey(c)).map(modelProposal);
+  return picks.map(modelProposal);
 }
-/** Próba na żywo: pierwszy zakład meczu zostaje na stałe, potem zmienia się tylko ostatnia szansa z kursów (przed meczem). */
+/** Próba na żywo: zakład zapisany raz zostaje na stałe, potem zmienia się tylko ostatnia szansa z kursów (przed meczem). */
 export async function recordTrials(sql: Sql, sport: ModelSport, r: { picks: Candidate[]; all: Candidate[] }): Promise<number> {
-  const row = (c: Candidate) => ({ match_key: c.offer.match_key, league: c.offer.league, home: c.offer.home, away: c.offer.away, home_key: c.offer.home_key, away_key: c.offer.away_key, start_at: c.offer.start_at, market_key: c.market_key, selection_key: c.selection.selection_key, label: c.selection.label,
+  const row = (c: Candidate) => ({ match_key: c.offer.match_key, league: c.offer.league, home: c.offer.home, away: c.offer.away, home_key: c.offer.home_key, away_key: c.offer.away_key, start_at: c.offer.start_at, market_key: c.market_key, selection_key: c.selection.selection_key, label: c.selection.label, line: c.selection.line,
     model: c.model, p_model: Number(c.p_model.toFixed(4)), p_market: Number(c.p_market.toFixed(4)), odds: c.selection.best!.odds, odds_source: c.selection.best!.provider, books: c.books });
   if (r.all.length) await sql`UPDATE app_private.model_trials t SET last_market = x.p_market, last_seen_at = now(), start_at = x.start_at FROM jsonb_to_recordset(${JSON.stringify(r.all.map(row))}::jsonb) AS x(match_key text, market_key text, selection_key text, p_market real, start_at timestamptz)
     WHERE t.sport = ${sport} AND t.match_key = x.match_key AND t.market_key = x.market_key AND t.selection_key = x.selection_key AND t.result IS NULL AND x.start_at > now()`;
   if (!r.picks.length) return 0;
-  return (await sql`INSERT INTO app_private.model_trials (sport, match_key, league, home, away, home_key, away_key, start_at, market_key, selection_key, label, model, p_model, p_market, odds, odds_source, books, last_market)
-    SELECT ${sport}, x.match_key, x.league, x.home, x.away, x.home_key, x.away_key, x.start_at, x.market_key, x.selection_key, x.label, x.model, x.p_model, x.p_market, x.odds, x.odds_source, x.books, x.p_market
-    FROM jsonb_to_recordset(${JSON.stringify(r.picks.map(row))}::jsonb) AS x(match_key text, league text, home text, away text, home_key text, away_key text, start_at timestamptz, market_key text, selection_key text, label text, model text, p_model real, p_market real, odds numeric, odds_source text, books int)
-    WHERE x.start_at > now() ON CONFLICT (sport, match_key) DO NOTHING RETURNING match_key`).length;
+  return (await sql`INSERT INTO app_private.model_trials (sport, match_key, league, home, away, home_key, away_key, start_at, market_key, selection_key, line, label, model, p_model, p_market, odds, odds_source, books, last_market)
+    SELECT ${sport}, x.match_key, x.league, x.home, x.away, x.home_key, x.away_key, x.start_at, x.market_key, x.selection_key, x.line, x.label, x.model, x.p_model, x.p_market, x.odds, x.odds_source, x.books, x.p_market
+    FROM jsonb_to_recordset(${JSON.stringify(r.picks.map(row))}::jsonb) AS x(match_key text, league text, home text, away text, home_key text, away_key text, start_at timestamptz, market_key text, selection_key text, line numeric, label text, model text, p_model real, p_market real, odds numeric, odds_source text, books int)
+    WHERE x.start_at > now() ON CONFLICT DO NOTHING RETURNING match_key`).length;
 }
 
 export const isModelRoute = (path: string) => path === "/admin/models" || /^\/admin\/models\/[a-z0-9]{2,12}$/.test(path);

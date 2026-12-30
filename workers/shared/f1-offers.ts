@@ -14,9 +14,11 @@ const title = (id: string) => TEAM[id] ?? id.split("-").filter((w) => w !== "jr"
 export const runnerName = (runner: string) => title(runner);
 const DEFS: Array<{ m: F1Market; key: string; name: string; label: (r: string) => string }> = [
   { m: "winner", key: "F1_WINNER", name: "Zwycięzca wyścigu", label: (r) => r + " wygra wyścig" }, { m: "podium", key: "F1_PODIUM", name: "Miejsce na podium", label: (r) => r + " na podium" },
-  { m: "top6", key: "F1_TOP6", name: "Miejsce w top 6", label: (r) => r + " w pierwszej szóstce" }, { m: "top10", key: "F1_TOP10", name: "Miejsce w top 10", label: (r) => r + " w pierwszej dziesiątce" },
+  ...([2, 4, 5] as const).map((n) => ({ m: ("top" + n) as F1Market, key: "F1_TOP" + n, name: "Miejsce w top " + n, label: (r: string) => r + " w top " + n })),
+  { m: "top6", key: "F1_TOP6", name: "Miejsce w top 6", label: (r) => r + " w pierwszej szóstce" }, { m: "top8", key: "F1_TOP8", name: "Miejsce w top 8", label: (r) => r + " w top 8" }, { m: "top10", key: "F1_TOP10", name: "Miejsce w top 10", label: (r) => r + " w pierwszej dziesiątce" },
   { m: "pole", key: "F1_POLE", name: "Pole position", label: (r) => r + " z pole position" }, { m: "fastest_lap", key: "F1_FASTEST_LAP", name: "Najszybsze okrążenie", label: (r) => r + " z najszybszym okrążeniem" },
   { m: "car", key: "F1_CAR", name: "Zwycięski zespół", label: (r) => r + " wygra wyścig" }, { m: "duel", key: "F1_DUEL", name: "Pojedynek kierowców", label: (r) => r },
+  { m: "quali_duel", key: "F1_QUALI_DUEL", name: "Pojedynek w kwalifikacjach", label: (r) => r },
   { m: "champion", key: "F1_CHAMPION", name: "Mistrz świata kierowców", label: (r) => r + " mistrzem świata" }, { m: "team_champion", key: "F1_TEAM_CHAMPION", name: "Mistrz świata konstruktorów", label: (r) => r + " mistrzem świata" },
 ];
 const pct = (open: number, now: number) => Number(((now - open) / open * 100).toFixed(2));
@@ -38,13 +40,13 @@ export function buildF1Offers(rows: F1Row[], races: RaceRow[], detail = false): 
       const picks = new Map<string, Selection>();
       for (const r of g.rows) for (const p of r.prices ?? []) {
         if (p.market !== d.m || !(p.price > 1)) continue; const [a, b] = p.runner.split(">") as [string, string?];
-        const s = picks.get(p.runner) ?? { selection_key: p.runner, line: null, label: b ? `${title(a)} przed ${title(b)}` : d.label(title(a)), best: null, books: [] as Book[] }; picks.set(p.runner, s);
+        const s = picks.get(p.runner) ?? { selection_key: p.runner, line: null, label: b ? `${title(a)} przed ${title(b)}` + (d.m === "quali_duel" ? " w kwalifikacjach" : "") : d.label(title(a)), best: null, books: [] as Book[] }; picks.set(p.runner, s);
         if (s.books.some((x) => x.provider === r.provider)) continue;
         s.books.push({ provider: r.provider, open: p.open_price, current: p.price, change_pct: pct(p.open_price, p.price), history: [], ...(detail ? { open_line: null, first: p.open_price, checked_at: p.checked_at ?? null } : {}) });
       }
       for (const s of picks.values()) { s.books.sort((a, b) => b.current - a.current); s.best = { provider: s.books[0]!.provider, odds: s.books[0]!.current }; }
       const all = [...picks.values()].sort((a, b) => a.best!.odds - b.best!.odds);
-      if (d.m !== "duel") { if (all.length) markets.push({ market_key: d.key, line: null, name: d.name, selections: all }); continue; }
+      if (!d.m.endsWith("duel")) { if (all.length) markets.push({ market_key: d.key, line: null, name: d.name, selections: all }); continue; }
       const pairs = new Map<string, Selection[]>(); for (const s of all) { const k = s.selection_key.split(">").sort().join(">"); pairs.set(k, [...(pairs.get(k) ?? []), s]); }
       for (const selections of pairs.values()) markets.push({ market_key: d.key, line: null, name: d.name, selections });
     }
