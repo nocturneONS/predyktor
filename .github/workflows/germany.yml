@@ -63,11 +63,17 @@ jobs:
       - name: Trial write, two matches per sport
         if: env.STAGE == 'workers'
         run: |
-          set -uo pipefail; sleep 20; mkdir -p out
+          set -uo pipefail; mkdir -p out
           one() {
-            local b="$1" v="TOKEN_$1" s u; u="https://predyktor-$b-de-ingest-prod.psz3ola4.workers.dev"
+            local b="$1" v="TOKEN_$1" s u n=0; u="https://predyktor-$b-de-ingest-prod.psz3ola4.workers.dev"
+            # Nowy token rozchodzi się po sieci do minuty: czekamy na 5 kolejnych poprawnych odpowiedzi. Nieznana trasa nie pyta bukmachera.
+            for _ in $(seq 1 60); do
+              if [ "$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${!v}" "$u/ping/ping")" = 404 ]; then n=$((n+1)); else n=0; fi
+              [ "$n" -ge 5 ] && break; sleep 3
+            done
             for s in football nba nhl nfl euroleague tennis; do
               curl -sS -m 280 -H "Authorization: Bearer ${!v}" "$u/$s/discover" -o "/tmp/$b-$s.json" || continue
+              if ! jq -e '.events | type == "array"' "/tmp/$b-$s.json" >/dev/null; then cp "/tmp/$b-$s.json" "out/$b-$s.json"; continue; fi
               jq -c '{matches: ((.events // [])[0:2])}' "/tmp/$b-$s.json" > "/tmp/$b-$s-body.json"
               if jq -e '.matches | length == 0' "/tmp/$b-$s-body.json" >/dev/null; then echo '{"skipped":"brak meczów"}' > "out/$b-$s.json"; continue; fi
               curl -sS -m 280 -X POST -H "Authorization: Bearer ${!v}" -H "content-type: application/json" --data-binary "@/tmp/$b-$s-body.json" "$u/$s/sync" -o "out/$b-$s.json" || echo '{"error":"curl"}' > "out/$b-$s.json"
