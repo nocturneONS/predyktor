@@ -1,5 +1,5 @@
-// Gemini przy propozycjach typów (właściciel, 30.12.2026, 9:15 i 17:19). Po każdej partii kursów: newsy o meczu i opinia, widoczne w panelu przed decyzją.
-// Gemini i newsy są w Workerze predyktor-news (jeden klucz, jeden miesięczny limit). Decyduje i publikuje admin.
+// GPT przy propozycjach typów (właściciel, 30.12.2026, 9:15 i 17:19). Po każdej partii kursów: newsy o meczu i opinia, widoczne w panelu przed decyzją.
+// GPT i newsy są w Workerze predyktor-news (jeden klucz, jeden miesięczny limit). Decyduje i publikuje admin.
 import { isPlayerMarket } from "./player-markets";
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
 export interface TipEditorBinding {
@@ -49,7 +49,7 @@ export async function runTipEditor(sql: Sql, news: TipEditorBinding | undefined,
   return { pending: rows.length, judged: Object.keys(verdicts).length, ...(error ? { error } : {}) };
 }
 
-/** Zgodność z redakcją i wynik propozycji według opinii Gemini, stawka 1 po pierwszym kursie. */
+/** Zgodność z redakcją i wynik propozycji według opinii GPT, stawka 1 po pierwszym kursie. */
 export async function tipEditorStats(sql: Sql, news: TipEditorBinding | undefined) {
   const [d] = await sql`SELECT count(*) FILTER (WHERE status IN ('approved', 'rejected') AND reviewed_at IS NOT NULL)::int AS decided, count(*) FILTER (WHERE status = 'approved')::int AS approved, count(*) FILTER (WHERE status IN ('approved', 'rejected') AND ai->>'verdict' IN ('publish', 'reject'))::int AS judged,
     count(*) FILTER (WHERE (status = 'approved' AND ai->>'verdict' = 'publish') OR (status = 'rejected' AND ai->>'verdict' = 'reject'))::int AS agree FROM app_private.rule_proposals`;
