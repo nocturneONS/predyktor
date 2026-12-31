@@ -21,6 +21,9 @@ jobs:
         with: { python-version: "3.12" }
       - run: python -m pip install -q --disable-pip-version-check "requests>=2.32,<3" "psycopg[binary]>=3.2,<4" "pillow>=11,<13" "pyyaml>=6,<7" "numpy>=2,<3" "pandas>=2.2,<3" "scikit-learn>=1.5,<2"
       - run: python -m unittest -q standings.test_build standings.test_nfl_f1 standings.test_euroleague standings.test_mls standings.test_team_form standings.test_logos
+      - name: Kit colours probe (temporary)
+        if: github.event_name == 'pull_request'
+        run: python -m standings.kit_colors_probe
       - name: Build
         env: { GITHUB_TOKEN: "${{ github.token }}", NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
         run: python -m standings.build out
