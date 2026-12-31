@@ -1,6 +1,6 @@
 // Typy z piłki, NBA, NHL i CS2 (23.12.2026): wybór meczu w panelu, zapis typu z zamrożonymi kursami. Wyniki i rozliczenie: baza (sport_matches).
 // Remis nigdy nie jest typem. Kursy bierze serwer z bazy; w CS2 admin wpisuje kurs tylko wtedy, gdy żaden bukmacher go u nas nie ma.
-import { countryKey, HOME_COUNTRY, type Country } from "../shared/bookmakers";
+import { countryKey, HOME_COUNTRY, type Country, scoped, type Scope } from "../shared/bookmakers";
 import { footballRows } from "../shared/football-country";
 import { sameMatch } from "../shared/cs2";
 import { buildF1Offers, type F1Row, type RaceRow } from "../shared/f1-offers";
@@ -154,7 +154,8 @@ export function buildCs2Offers(rows: Cs2Row[], books: Cs2BookRow[] = [], detail 
 }
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
-export async function loadOffers(sql: Sql, sport: Sport, detail = false, country: Country = HOME_COUNTRY): Promise<Offer[]> {
+export async function loadOffers(sql: Sql, sport: Sport, detail = false, scope: Scope = HOME_COUNTRY): Promise<Offer[]> {
+  const country = scope === "all" ? HOME_COUNTRY : scope;  // „all” liczą tylko NFL i Euroliga (Market Edge ze wszystkich firm); CS2 i F1 mamy tylko z Polski
   if (sport === "cs2") {
     const books = await sql`SELECT m.provider, m.home, m.away, m.start_at,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.line::float8, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.cs2_odds o
@@ -173,16 +174,16 @@ export async function loadOffers(sql: Sql, sport: Sport, detail = false, country
       sql`SELECT season, race, start_at FROM public.f1_races WHERE race <> 'championship' AND start_at > now() - interval '7 days'`]);
     return buildF1Offers(rows as F1Row[], races as RaceRow[], detail);
   }
-  if (sport === "nfl") return buildOffers("nfl", await sql`
+  if (sport === "nfl") return buildOffers("nfl", await scoped(scope, async (country) => await sql`
       SELECT m.provider, m.provider_match_id AS id, m.home AS home_key, m.away AS away_key, m.start_at,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.open_line::float8, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.nfl_odds o
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
-      FROM public.nfl_matches m WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id` as OddsRow[], detail);
-  if (sport === "euroleague") return buildOffers("euroleague", await sql`
+      FROM public.nfl_matches m WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id` as any[]) as OddsRow[], detail);
+  if (sport === "euroleague") return buildOffers("euroleague", await scoped(scope, async (country) => await sql`
       SELECT m.provider, m.provider_match_id AS id, m.home AS home_key, m.away AS away_key, m.start_at,
         (SELECT json_agg(json_build_object('provider', o.provider, 'pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open_line', o.open_line::float8, 'open_price', o.open_price::float8, 'checked_at', o.checked_at)) FROM public.euroleague_odds o
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
-      FROM public.euroleague_matches m WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id` as OddsRow[], detail);
+      FROM public.euroleague_matches m WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.provider, m.provider_match_id` as any[]) as OddsRow[], detail);
   const rows = sport === "football" && country !== HOME_COUNTRY ? (await footballRows(sql, country)).map((r) => ({ ...r, home_key: r.home_team, away_key: r.away_team, prices: (r.prices ?? []).map((p) => ({ ...p, provider: r.provider, line: null, open_line: null })) }))
     : sport === "football" ? await sql`
       SELECT DISTINCT ON (m.provider, m.provider_match_id) m.provider, m.provider_match_id AS id, m.league, p.home_team AS home_key, p.away_team AS away_key, m.home, m.away, m.start_at, p.p_home::float8 AS p_home, p.p_away::float8 AS p_away,

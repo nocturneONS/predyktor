@@ -1,5 +1,5 @@
 /** Kraj, z którego strony czytamy firmę; domyślnie Niemcy. Nazwa dostawcy w bazie to firma i kraj: „williamhill_es”. */
-export const LAND: Record<string, string> = { williamhill: "es", polymarket: "us", placard: "pt", solverde: "pt" };
+export const LAND: Record<string, string> = { williamhill: "es", placard: "pt", solverde: "pt" };
 export const land = (book: string) => LAND[book] ?? "de";
 // Niemieckie nazwy krajów i lig na te, które zna wspólny odczyt (shared/football.ts).
 export const COUNTRY: Record<string, string> = { England: "Anglia", Schottland: "Szkocja", Deutschland: "Niemcy", Italien: "Włochy", Spanien: "Hiszpania", Frankreich: "Francja", Niederlande: "Holandia", Belgien: "Belgia", Portugal: "Portugalia", "Türkei": "Turcja", Griechenland: "Grecja", USA: "USA" };

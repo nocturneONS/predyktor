@@ -1,4 +1,4 @@
-// Bukmacherzy spoza Polski (Niemcy, Hiszpania, Portugalia, USA) w tej samej partii, po zakończeniu i zapisaniu polskiej części. Ich błąd niczego w Polsce nie zmienia.
+// Bukmacherzy spoza Polski (Niemcy, Hiszpania, Portugalia) w tej samej partii, po zakończeniu i zapisaniu polskiej części. Ich błąd niczego w Polsce nie zmienia.
 import type { WorkflowStep } from "cloudflare:workers";
 import { land } from "../germany/names";
 import { collectFootball, type FootballSummary, type Sport } from "./football";
@@ -6,8 +6,8 @@ import { collectFootball, type FootballSummary, type Sport } from "./football";
 type Http = { read: (url: string) => Promise<any>; write: (url: string, token: string, body: unknown) => Promise<any> };
 export type GermanBook = { name: string; url: string; token: string };
 export const GERMAN_SPORTS = ["football", "nba", "nhl", "nfl", "euroleague", "tennis"] as const;
-/** Cała oferta w kilku zapytaniach: lista i zapis jednym wywołaniem. Betway nie ma u nas tenisa, a Polymarket tenisa i Euroligi. */
-const BULK = new Set(["betway", "sportingbet", "bet365", "williamhill", "polymarket", "placard", "solverde", "bwin"]), SKIP: Record<string, string[]> = { betway: ["tennis"], polymarket: ["euroleague", "tennis"] };
+/** Cała oferta w kilku zapytaniach: lista i zapis jednym wywołaniem. Betway nie ma u nas tenisa. */
+const BULK = new Set(["betway", "sportingbet", "bet365", "williamhill", "placard", "solverde", "bwin"]), SKIP: Record<string, string[]> = { betway: ["tennis"] };
 export type GermanResult = Record<string, Record<string, FootballSummary>>;
 const id = (name: string) => `${name}_${land(name)}`;
 const refused = (s: FootballSummary) => s.errors.some((e) => /\b(401|403|429)\b/.test(e));

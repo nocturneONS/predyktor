@@ -6,7 +6,7 @@ import { readNhl } from "../shared/nhl"; import { readNfl } from "../shared/nfl"
 import { leagueCode } from "../shared/football";
 import { readTennis, tennisMatch } from "../shared/tennis-book";
 import { collectGermany, germanBooks } from "../odds-orchestrator/germany";
-import * as bet365 from "./bet365"; import * as polymarket from "./polymarket"; import * as williamhill from "./williamhill"; import * as sportingbet from "./sportingbet"; import * as betano from "./betano"; import * as betway from "./betway"; import * as winamax from "./winamax";
+import * as bet365 from "./bet365"; import * as williamhill from "./williamhill"; import * as sportingbet from "./sportingbet"; import * as betano from "./betano"; import * as betway from "./betway"; import * as winamax from "./winamax";
 import { AGENT, polite, robotsAllow, withRobots } from "./http"; import { league } from "./names";
 import worker from "./index";
 
@@ -171,25 +171,6 @@ describe("William Hill Hiszpania, kształt z prób 31.12.2026", () => {
   it("każda liga i rynek osobno, tylko listy, bez stron meczów", async () => {
     const asked: string[] = [], b = williamhill.williamhill(async (p) => { asked.push(p); return p.endsWith("/configuration") ? JSON.stringify({ competitionFilters: [{ competitions: [{ name: "Inglaterra - Premier League", competition_id: "OB_TY295", hasMatches: true }, { name: "Italia - Serie A", competition_id: "OB_TY321", hasMatches: true }] }] }) : JSON.stringify({ events: [], hasMore: false }); }, { provider: "williamhill_es", role: "predyktor_williamhill_es_ingest" });
     await b.football.discover(); expect(asked).toHaveLength(7); expect(asked.every((p) => p.startsWith("/data/ngs/matches-competitions/matches/es-es/OB_SP9"))).toBe(true); expect(asked.some((p) => p.includes("%2C"))).toBe(false);
-  });
-});
-describe("Polymarket US, podgląd z 31.12.2026", () => {
-  type S = [string, number?]; const mk = (sportsMarketType: string, title: string, line: number | null, bid: string, ask: string, long: S, short: S): polymarket.Market => ({ slug: title, title, sportsMarketType, line, active: true, bestBidQuote: { value: bid }, bestAskQuote: { value: ask }, marketSides: [long, short].map(([description, teamId], i) => ({ description, teamId, long: i === 0 })) });
-  const ev = (title: string, ...markets: polymarket.Market[]): polymarket.Event => ({ id: "1", title, startTime: "2026-12-31T19:00:00Z", markets }), now = Date.parse("2026-12-31T09:00:00Z");
-  it("cena → kurs: kupno po ofercie sprzedaży, druga strona 1 − oferta kupna; pusty rynek odpada", () => {
-    expect([0.4, 0.777, 0.005, 1].map((p) => polymarket.decimal(p))).toEqual([2.5, 1.287, null, null]); expect(polymarket.asks(mk("x", "x", null, "0.93", "0.94", ["a"], ["b"]))).toEqual({ long: 0.94, short: 0.07 }); expect(polymarket.asks(mk("x", "x", null, "0.01", "0.15", ["a"], ["b"]))).toEqual({ long: null, short: null });
-  });
-  it("NHL: goście pierwsi w tytule, handicap po numerze drużyny", () => {
-    const e = ev("WSH Capitals vs. CBJ Blue Jackets", mk("hockey_team_full_game_spread", "Blue Jackets wins by over 1.5 goals", 1.5, "0.71", "0.72", ["+1.50", 1498], ["-1.50", 1499]), mk("hockey_team_full_game_total", "Over 6.5 total goals", 6.5, "0.51", "0.52", ["Over"], ["Under"]), mk("hockey_team_total_goals", "Capitals over 2.5", 2.5, "0.6", "0.61", ["Over"], ["Under"]), mk("hockey_team_full_game_winner", "Capitals vs Blue Jackets", null, "0.51", "0.52", ["Capitals", 1498], ["Blue Jackets", 1499]));
-    const m = nbaMatch(polymarket.matches([{ event: e, country: "USA", tournament: "NHL" }], "nhl")[0]!, now, "nhl")!; expect([m.home_code, m.away_code]).toEqual(["CBJ", "WSH"]);
-    expect(view(readNhl(polymarket.markets(e, "nhl"), m).prices)).toEqual({ home: 2.041, away: 1.923, "hcp_home|-1.5": 3.448, "hcp_away|1.5": 1.389, "over|6.5": 1.923, "under|6.5": 2.041 });
-  });
-  it("piłka: trzy rynki tak/nie jako 1X2, linia 2,5", () => {
-    const y = (title: string, bid: string, ask: string) => mk("soccer_team_full_time_winner", title, null, bid, ask, ["Yes"], ["No"]), g = (l: number, bid: string, ask: string) => mk("soccer_team_full_game_total", `Over ${l} total goals`, l, bid, ask, ["Over"], ["Under"]);
-    const e = ev("Leeds United FC vs. Everton FC", y("Leeds United FC (Reg. Time)", "0.53", "0.54"), y("Tie (Reg. Time)", "0.26", "0.27"), y("Everton FC (Reg. Time)", "0.19", "0.20"), g(1.5, "0.71", "0.72"), g(2.5, "0.45", "0.46"), mk("soccer_game_btts", "Both teams to score", null, "0.50", "0.51", ["Yes"], ["No"]));
-    const m = polymarket.matches([{ event: e, country: "Anglia", tournament: "Premier League" }], "football")[0]!; expect(m.home).toBe("Leeds United FC"); expect(readFootballBook(polymarket.markets(e, "football"), m)).toEqual({ home: 1.852, draw: 3.704, away: 5, over25: 2.174, under25: 1.818, btts_yes: 1.961, btts_no: 2 });
-    const r = { ...ev("Rayo Vallecano de Madrid vs. Club Atletico de Madrid", { ...y("Rayo Vallecano (Reg. Time)", "0.23", "0.24"), marketSides: [{ description: "Yes", long: true, teamId: 7 }, { description: "No", long: false, teamId: 7 }] }, y("Tie (Reg. Time)", "0.26", "0.27"), { ...y("Atletico Madrid (Reg. Time)", "0.52", "0.53"), marketSides: [{ description: "Yes", long: true, teamId: 8 }, { description: "No", long: false, teamId: 8 }] }), teams: [{ id: 7, name: "Rayo Vallecano" }, { id: 8, name: "Atletico Madrid" }] };
-    expect(readFootballBook(polymarket.markets(r, "football"), { home: "Rayo Vallecano de Madrid", away: "Club Atletico de Madrid" })).toEqual({ home: 4.167, draw: 3.704, away: 1.887 });
   });
 });
 describe("robots.txt", () => {

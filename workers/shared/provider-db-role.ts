@@ -14,8 +14,8 @@ export type ProviderDbRole =
   | "predyktor_bwin_de_ingest"
   // Hiszpania (31.12.2026).
   | "predyktor_williamhill_es_ingest"
-  // USA (31.12.2026).
-  | "predyktor_polymarket_us_ingest" | "predyktor_placard_pt_ingest" | "predyktor_solverde_pt_ingest";
+  // Portugalia (31.12.2026).
+  | "predyktor_placard_pt_ingest" | "predyktor_solverde_pt_ingest";
 
 export interface ProviderDbRoleEnv {
   DEPLOYMENT_ENV?: string;

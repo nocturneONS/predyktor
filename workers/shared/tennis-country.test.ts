@@ -39,6 +39,9 @@ describe("tenis w innym kraju", () => {
     const [x] = tennisDifferences(attachDecisions(buildTennisGames([...books, late], known), [d]), now);
     expect(x).toMatchObject({ provider: "unibet_fr", odds: 2.5, books: 4, selection: "player_a" }); expect(x!.quotes.every((q) => q.provider.endsWith("_fr"))).toBe(true);
     expect(attachDecisions([], [d])).toEqual([]);
+    // Wszystkie firmy razem (kraje bez bukmacherów): polskie kursy zostają, zagraniczne dochodzą.
+    const pl = { ...d, market: { p_a: 0.5, quotes: [{ provider: "sts", odds_a: 1.9, odds_b: 1.9 }] } } as typeof d; expect(attachDecisions([], [pl], true)[0]!.market!.quotes!.map((q) => q.provider)).toEqual(["sts"]);
+    const both = attachDecisions(buildTennisGames([...books, late], known), [pl], true)[0]!.market!.quotes!.map((q) => q.provider); expect(both[0]).toBe("sts"); expect(both.length).toBeGreaterThan(1);
   });
   it("osobne pliki kraju, Polska pod dotychczasowym adresem", () => {
     expect([countryKey("value/late-odds.json", "pl"), countryKey("value/late-odds.json", "de"), countryOf("de"), countryOf(null)]).toEqual(["value/late-odds.json", "value/de/late-odds.json", "de", null]);

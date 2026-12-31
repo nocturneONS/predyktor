@@ -48,7 +48,7 @@ jobs:
           STAGE="${INPUT:-$(head -1 .github/germany-stage.txt | tr -d '[:space:]')}"
           case "$STAGE" in preview|workers|orchestrator|site) echo "STAGE=$STAGE" >> "$GITHUB_ENV";; *) exit 1;; esac
           BOOKS="${INPUT_BOOKS:-$(sed -n 2p .github/germany-stage.txt)}"; [ -n "$BOOKS" ] || exit 1
-          for b in $BOOKS; do case "$b" in winamax|betano|betway|sportingbet|bet365|williamhill|polymarket|placard|solverde|bwin) ;; *) exit 1;; esac; done
+          for b in $BOOKS; do case "$b" in winamax|betano|betway|sportingbet|bet365|williamhill|placard|solverde|bwin) ;; *) exit 1;; esac; done
           echo "GERMAN_BOOKS=$BOOKS" >> "$GITHUB_ENV"
       - name: Install, typecheck and test
         run: |
@@ -61,7 +61,7 @@ jobs:
         env: { MOVIODDS_API_KEY: "${{ secrets.MOVIODDS_API_KEY }}" }
         run: |
           set -euo pipefail; mkdir -p out
-          land() { case "$1" in williamhill) echo es;; polymarket) echo us;; placard|solverde) echo pt;; *) echo de;; esac; }  # kraj strony, z której czytamy
+          land() { case "$1" in williamhill) echo es;; placard|solverde) echo pt;; *) echo de;; esac; }  # kraj strony, z której czytamy
           for b in $GERMAN_BOOKS; do npx wrangler deploy --config wrangler.$b-$(land $b).production.toml --var WRITE_ENABLED:false --var PROVIDER_MODE:preview; done
           python -m scripts.provision_germany tokens
           set -a; . <(grep '^TOKEN_' "$GITHUB_ENV"); set +a; set +e
@@ -80,7 +80,7 @@ jobs:
         if: env.STAGE == 'workers'
         run: |
           set -euo pipefail
-          land() { case "$1" in williamhill) echo es;; polymarket) echo us;; placard|solverde) echo pt;; *) echo de;; esac; }  # kraj strony, z której czytamy
+          land() { case "$1" in williamhill) echo es;; placard|solverde) echo pt;; *) echo de;; esac; }  # kraj strony, z której czytamy
           for b in $GERMAN_BOOKS; do
             npx wrangler deploy --config wrangler.$b-$(land $b).production.toml
           done
@@ -94,7 +94,7 @@ jobs:
         if: env.STAGE == 'workers'
         run: |
           set -uo pipefail; mkdir -p out
-          land() { case "$1" in williamhill) echo es;; polymarket) echo us;; placard|solverde) echo pt;; *) echo de;; esac; }  # kraj strony, z której czytamy
+          land() { case "$1" in williamhill) echo es;; placard|solverde) echo pt;; *) echo de;; esac; }  # kraj strony, z której czytamy
           one() {
             local b="$1" v="TOKEN_$1" s u n=0; u="https://predyktor-$b-$(land $b)-ingest-prod.psz3ola4.workers.dev"
             # Nowy token rozchodzi się po sieci do minuty: czekamy na 5 kolejnych poprawnych odpowiedzi. Nieznana trasa nie pyta bukmachera.

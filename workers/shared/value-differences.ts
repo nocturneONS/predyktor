@@ -1,7 +1,7 @@
 // Sekcja „Market Edge” (do 24.12.2026 „Value Bets”): wszystkie rozbieżności model–bukmacher, dla każdej dyscypliny tak samo (decyzja właściciela 23.12.2026).
 // Różnica dotyczy typu modelu: +pp = model daje mu więcej niż bukmacherzy, −pp = bukmacherzy dają mu więcej.
 // Liczone po każdej partii kursów i zapisywane w prywatnym R2; ruch kursu nie ma tu znaczenia. Remis nigdy nie jest typem.
-import { countryKey, HOME_COUNTRY, type Country } from "./bookmakers";
+import { countryKey, HOME_COUNTRY, scoped, type Scope } from "./bookmakers";
 import { footballRows } from "./football-country";
 import { attachDecisions, loadTennisBooks } from "./tennis-country";
 import { TEAM_NAMES } from "./us-drops";
@@ -117,15 +117,15 @@ function entry(sport: Difference["sport"], id: string, start: string, home: stri
 }
 
 /** Po partii kursów: policz i zapisz. Tylko tryb admina (uprawnienia do prognoz), użytkownik czyta gotowy plik. */
-export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Date(), country: Country = HOME_COUNTRY, more: Difference[] = []): Promise<{ football: number; tennis: number; us: number; football_model_at: string | null; tennis_model_at: string | null }> {
+export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Date(), scope: Scope = HOME_COUNTRY, more: Difference[] = []): Promise<{ football: number; tennis: number; us: number; football_model_at: string | null; tennis_model_at: string | null }> {
   const [football, tennis, models, us] = await Promise.all([
-    country !== HOME_COUNTRY ? footballRows(sql, country).then((rows) => rows.map((r) => ({ ...r, odds: Object.fromEntries((r.prices ?? []).map((o) => [o.pick, o.price])), opens: Object.fromEntries((r.prices ?? []).map((o) => [o.pick, o.open_price])) })))
-    : sql`SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team,
+    scoped(scope, async (country) => country !== HOME_COUNTRY ? footballRows(sql, country).then((rows) => rows.map((r) => ({ ...r, odds: Object.fromEntries((r.prices ?? []).map((o) => [o.pick, o.price])), opens: Object.fromEntries((r.prices ?? []).map((o) => [o.pick, o.open_price])) })))
+    : await sql`SELECT m.provider_match_id AS id, m.provider, m.league, m.start_at, m.home, m.away, p.home_team, p.away_team,
         p.p_home::float8, p.p_away::float8, p.p_over25::float8, p.p_under25::float8, p.p_btts_yes::float8, p.p_btts_no::float8,
         (SELECT json_object_agg(o.pick, o.price::float8) FROM public.football_odds o WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS odds,
         (SELECT json_object_agg(o.pick, o.open_price::float8) FROM public.football_odds o WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS opens
       FROM public.football_predictions p JOIN public.football_matches m USING (provider, provider_match_id)
-      WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.start_at`,
+      WHERE m.start_at > now() AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) ORDER BY m.start_at` as any[]),
     sql`SELECT DISTINCT ON (d.event_id) d.event_id::text, e.scheduled_at AS start_at, e.tournament_name AS tournament, pa.display_name AS home, pb.display_name AS away,
         d.decision->'model' AS model, d.decision->'market' AS market, d.decision->'checks' AS checks,
         (SELECT json_agg(json_build_object('provider', ep.provider, 'side', o.canonical_selection_id, 'open', f.first_update_odds::float8))
@@ -137,25 +137,25 @@ export async function refreshDifferences(sql: Sql, bucket: Bucket, now = new Dat
     // Świeżość modeli dla panelu „Stan systemu”.
     sql`SELECT (SELECT max(predicted_at) FROM public.football_predictions) AS football, (SELECT max(predicted_at) FROM public.ml_v2_predictions) AS tennis`,
     // Błąd w NBA lub NHL nie zabiera piłki i tenisa.
-    sql`WITH u AS (SELECT DISTINCT ON (sport, home, away, game_day) sport, home, away, start_at, p_home::float8 AS p_home FROM public.us_predictions WHERE sport IN ('nba','nhl') AND start_at > now() ORDER BY sport, home, away, game_day, predicted_at DESC)
+    scoped(scope, async (country) => await sql`WITH u AS (SELECT DISTINCT ON (sport, home, away, game_day) sport, home, away, start_at, p_home::float8 AS p_home FROM public.us_predictions WHERE sport IN ('nba','nhl') AND start_at > now() ORDER BY sport, home, away, game_day, predicted_at DESC)
       SELECT 'nba' AS sport, m.provider_match_id AS id, m.provider, m.start_at, m.home, m.away, u.p_home, json_object_agg(o.pick, o.price::float8) AS odds, json_object_agg(o.pick, o.open_price::float8) AS opens
         FROM u JOIN public.nba_matches m ON u.sport = 'nba' AND m.home = u.home AND m.away = u.away AND m.start_at BETWEEN u.start_at - interval '12 hours' AND u.start_at + interval '12 hours' JOIN public.nba_odds o USING (provider, provider_match_id)
         WHERE m.start_at > now() AND o.active AND o.pick IN ('home','away') AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) GROUP BY 2, 3, 4, 5, 6, 7
       UNION ALL SELECT 'nhl', m.provider_match_id, m.provider, m.start_at, m.home, m.away, u.p_home, json_object_agg(o.pick, o.price::float8), json_object_agg(o.pick, o.open_price::float8)
         FROM u JOIN public.nhl_matches m ON u.sport = 'nhl' AND m.home = u.home AND m.away = u.away AND m.start_at BETWEEN u.start_at - interval '12 hours' AND u.start_at + interval '12 hours' JOIN public.nhl_odds o USING (provider, provider_match_id)
-        WHERE m.start_at > now() AND o.active AND o.pick IN ('home','away') AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) GROUP BY 2, 3, 4, 5, 6, 7`.catch((e: unknown) => { console.error(JSON.stringify({ event: "us_differences_failed", message: e instanceof Error ? e.message : String(e) })); return [] as Record<string, any>[]; }),
+        WHERE m.start_at > now() AND o.active AND o.pick IN ('home','away') AND m.provider IN (SELECT provider FROM public.bookmakers WHERE country = ${country} AND active) GROUP BY 2, 3, 4, 5, 6, 7` as any[]).catch((e: unknown) => { console.error(JSON.stringify({ event: "us_differences_failed", message: e instanceof Error ? e.message : String(e) })); return [] as any[]; }),
   ]);
   const stamp = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
   const f = footballDifferences(football as unknown as FootballOffer[], now.getTime()), decisions = tennis as unknown as TennisDecision[],
-    // Poza Polską szansa Owl jest ta sama, a kursy pochodzą od bukmacherów danego kraju.
-    t = tennisDifferences(country === HOME_COUNTRY ? decisions : attachDecisions(await loadTennisBooks(sql, country), decisions), now.getTime()), u = usDifferences(us as unknown as UsOffer[], now.getTime());
-  await bucket.put(countryKey(DIFFERENCES_KEY, country), JSON.stringify({ generated_at: now.toISOString(), min_diff_pp: MIN_DIFF_PP, items: [...f, ...t, ...u, ...more] }), { httpMetadata: { contentType: "application/json" } });
+    // Poza Polską szansa Owl jest ta sama, a kursy pochodzą od bukmacherów danego kraju; „all”: od wszystkich razem z polskimi.
+    t = tennisDifferences(scope === HOME_COUNTRY ? decisions : attachDecisions(await loadTennisBooks(sql, scope), decisions, scope === "all"), now.getTime()), u = usDifferences(us as unknown as UsOffer[], now.getTime());
+  await bucket.put(countryKey(DIFFERENCES_KEY, scope), JSON.stringify({ generated_at: now.toISOString(), min_diff_pp: MIN_DIFF_PP, items: [...f, ...t, ...u, ...more] }), { httpMetadata: { contentType: "application/json" } });
   return { football: f.length, tennis: t.length, us: u.length + more.length, football_model_at: stamp(models[0]?.football), tennis_model_at: stamp(models[0]?.tennis) };
 }
 
-export async function readDifferences(bucket: Pick<Bucket, "get">, now = Date.now(), country: Country = HOME_COUNTRY): Promise<{ generated_at: string | null; min_diff_pp: number; items: Difference[] }> {
+export async function readDifferences(bucket: Pick<Bucket, "get">, now = Date.now(), scope: Scope = HOME_COUNTRY): Promise<{ generated_at: string | null; min_diff_pp: number; items: Difference[] }> {
   const empty = { generated_at: null, min_diff_pp: MIN_DIFF_PP, items: [] };
-  const object = await bucket.get(countryKey(DIFFERENCES_KEY, country));
+  const object = await bucket.get(countryKey(DIFFERENCES_KEY, scope));
   if (!object) return empty;
   const d = JSON.parse(await object.text()) as { generated_at: string; min_diff_pp: number; items: Difference[] };
   if (!Array.isArray(d.items) || now - Date.parse(d.generated_at) > MAX_AGE_MS) return empty;

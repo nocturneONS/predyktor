@@ -141,10 +141,12 @@ export async function readTennisDrops(bucket: Pick<Bucket, "get">, scope: Scope,
 
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };
 /** Szansa Owl z decyzji silnika, a kursy bukmacherów danego kraju. Mecz bez pełnej pary kursów odpada. */
-export function attachDecisions(games: TennisGame[], decisions: TennisDecision[]): TennisDecision[] {
+/** home: do polskich kursów z decyzji dokładamy kursy z innych krajów, zamiast je zastąpić. */
+export function attachDecisions(games: TennisGame[], decisions: TennisDecision[], home = false): TennisDecision[] {
   const byId = new Map(games.map((g) => [g.event_id, g]));
   return decisions.flatMap((d) => {
     const quotes = (byId.get(d.event_id)?.books ?? []).flatMap((b) => { const a = b.prices.find((p) => p.pick === "home")?.price, z = b.prices.find((p) => p.pick === "away")?.price; return a && z ? [{ provider: b.provider, odds_a: a, odds_b: z }] : []; });
+    if (home) { const mine = d.market?.quotes ?? [], names = new Set(mine.map((q) => q.provider)); quotes.splice(0, quotes.length, ...mine, ...quotes.filter((q) => !names.has(q.provider))); }
     const fair = quotes.map((q) => fairProbs([q.odds_a, q.odds_b])?.[0]).filter((v): v is number => v !== undefined);
     return fair.length ? [{ ...d, market: { p_a: median(fair), quotes } }] : [];
   });
