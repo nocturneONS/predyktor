@@ -6,7 +6,7 @@ import { readNhl } from "../shared/nhl"; import { readNfl } from "../shared/nfl"
 import { leagueCode } from "../shared/football";
 import { readTennis } from "../shared/tennis-book";
 import { collectGermany, germanBooks } from "../odds-orchestrator/germany";
-import * as bet365 from "./bet365"; import * as sportingbet from "./sportingbet"; import * as betano from "./betano"; import * as betway from "./betway"; import * as winamax from "./winamax";
+import * as bet365 from "./bet365"; import * as williamhill from "./williamhill"; import * as sportingbet from "./sportingbet"; import * as betano from "./betano"; import * as betway from "./betway"; import * as winamax from "./winamax";
 import { AGENT, polite } from "./http"; import { league } from "./names";
 import worker from "./index";
 
@@ -133,6 +133,32 @@ describe("bet365 przez MoviOdds", () => {
   });
   it("klucz tylko z sekretu; dodatkowe nagłówki nie zmieniają tego, jak się przedstawiamy", async () => {
     expect(bet365.headers({})).not.toHaveProperty("x-api-key"); let sent: any; await polite("bet365_de", bet365.ORIGIN, { fetch: async (_u, i) => { sent = i!.headers; return new Response("{}"); } }, 0, { ...bet365.headers({ MOVIODDS_API_KEY: "k" }), "user-agent": "inny" })("/odds?sport=soccer"); expect(sent).toMatchObject({ "x-api-key": "k", "user-agent": AGENT });
+  });
+});
+describe("William Hill Hiszpania, kształt z prób 31.12.2026", () => {
+  type S = [string, string, number, number, string?]; let id = 0; const now = Date.parse("2026-12-31T09:00:00Z");
+  const mk = (name: string, extra: object, ...s: S[]) => ({ id: "OB_MA" + ++id, name, marketGroupName: name, active: true, displayed: true, status: "A", ...extra, selections: s.map(([n, fbResult, currentPriceNum, currentPriceDen, selectionType]) => ({ name: n, fbResult, selectionType, currentPriceNum, currentPriceDen, active: true, displayed: true, status: "A" })) });
+  const ev = (name: string, ...markets: ReturnType<typeof mk>[]): williamhill.Event => ({ id: "OB_EV" + ++id, name, startDateTime: "2026-12-31T18:00:00.000+0000", state: "PM", isInPlay: false, markets });
+  const as = (e: williamhill.Event, name: string) => williamhill.matches([{ event: e, ...williamhill.competition(name) }])[0]!;
+  it("NBA: „goście @ gospodarze”, handicap i suma", () => {
+    const e = ev("San Antonio Spurs @ Charlotte Hornets", mk("Puntos con hándicap", { marketClass: "STATIC_HANDICAP_2WAY", line: 9.5 }, ["Charlotte Hornets +9.5 ", "-", 8, 11, "home"], ["San Antonio Spurs -9.5 ", "-", 1, 1, "away"]), mk("Total de puntos", { line: 206.5 }, ["Más de 206.5 ", "-", 10, 11], ["Menos de 206.5 ", "-", 10, 11]), mk("Ganador del partido", {}, ["San Antonio Spurs", "A", 1, 4], ["Charlotte Hornets", "H", 3, 1]));
+    const m = nbaMatch(as(e, "NBA"), now)!; expect([m.home_code, m.start]).toEqual(["CHA", "2026-12-31T18:00:00.000Z"]);
+    expect(view(readNba(williamhill.markets(e, "nba"), m).prices)).toEqual({ home: 4, away: 1.25, "hcp_home|9.5": 1.727, "hcp_away|-9.5": 2, "over|206.5": 1.909, "under|206.5": 1.909 });
+  });
+  it("piłka: „2 goles de ventaja” nigdy nie jest wynikiem meczu", () => {
+    const three: S[] = [["Leeds", "H", 78, 100], ["Empate", "D", 5, 2], ["Everton", "A", 7, 2]], e = ev("Leeds \u208b Everton", mk("Ganador del Partido - 2 goles de ventaja", {}, ["Leeds", "H", 3, 4], ["Empate", "D", 5, 2], ["Everton", "A", 16, 5]), mk("Ganador del partido", { marketToken: "|90 Minutes - 2 Up - Spain|" }, ["Leeds", "H", 3, 4], ["Empate", "D", 5, 2], ["Everton", "A", 16, 5])), m = as(e, "Inglaterra - Premier League");
+    expect(readFootballBook(williamhill.markets(e, "football"), m)).toEqual({}); e.markets!.push(mk("Ganador del partido", {}, ...three), mk("Total de goles Más/Menos 2.5 goles", {}, ["Menos de 2.5", "-", 1, 1], ["Más de 2.5", "-", 4, 5]), mk("Ambos equipos marcarán", {}, ["Sí", "-", 7, 10], ["No", "-", 21, 20]));
+    expect(readFootballBook(williamhill.markets(e, "football"), m)).toEqual({ home: 1.78, draw: 3.5, away: 4.5, over25: 1.8, under25: 2, btts_yes: 1.7, btts_no: 2.05 });
+  });
+  it("ligi i turnieje z hiszpańskich nazw", () => {
+    const c = (n: string, kind: any) => williamhill.competitions({ competitionFilters: [{ competitions: [{ name: n, competition_id: "OB_TY1", hasMatches: true }] }] }, kind).mine.length;
+    for (const n of ["Inglaterra - Premier League", "España - LaLiga EA Sports", "Escocia - William Hill Scottish Premiership", "Holanda - Eredivisie", "Alemania - Bundesliga", "Portugal - Primeira Liga"]) expect([n, c(n, "football")]).toEqual([n, 1]);
+    for (const n of ["España - LaLiga Hypermotion", "Austria - Bundesliga", "Irlanda del Norte - Premiership", "Escocia - William Hill Scottish Championship", "Arabia Saudí - Premier League"]) expect([n, c(n, "football")]).toEqual([n, 0]);
+    expect([c("NBA", "nba"), c("eBasketball NBA", "nba"), c("United Cup - Individuales masculinos", "tennis"), c("ITF Monastir", "tennis"), c("ATP Brisbane - Dobles", "tennis")]).toEqual([1, 0, 1, 0, 0]);
+  });
+  it("każda liga i rynek osobno, tylko listy, bez stron meczów", async () => {
+    const asked: string[] = [], b = williamhill.williamhill(async (p) => { asked.push(p); return p.endsWith("/configuration") ? JSON.stringify({ competitionFilters: [{ competitions: [{ name: "Inglaterra - Premier League", competition_id: "OB_TY295", hasMatches: true }, { name: "Italia - Serie A", competition_id: "OB_TY321", hasMatches: true }] }] }) : JSON.stringify({ events: [], hasMore: false }); }, { provider: "williamhill_es", role: "predyktor_williamhill_es_ingest" });
+    await b.football.discover(); expect(asked).toHaveLength(7); expect(asked.every((p) => p.startsWith("/data/ngs/matches-competitions/matches/es-es/OB_SP9"))).toBe(true); expect(asked.some((p) => p.includes("%2C"))).toBe(false);
   });
 });
 describe("odmowa i zabezpieczenia", () => {

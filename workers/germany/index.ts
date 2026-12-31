@@ -1,4 +1,4 @@
-// Niemieccy bukmacherzy: jeden kod, osobny Worker, konto bazy i token na firmę (BOOK w pliku wrangler).
+// Bukmacherzy spoza Polski (Niemcy i Hiszpania): jeden kod, osobny Worker, konto bazy i token na firmę (BOOK w pliku wrangler).
 // /<sport>/discover|preview|names (odczyt), POST /<sport>/sync i /<sport>/sync-all (zapis z tokenem).
 import { footballRoutes, type FootballAdapter } from "../shared/football-routes";
 import type { League } from "../shared/nba";
@@ -9,17 +9,19 @@ import { bet365, headers as movi, ORIGIN as MOVIODDS } from "./bet365";
 import { betano, ORIGIN as BETANO } from "./betano";
 import { betway, ORIGIN as BETWAY } from "./betway";
 import { polite, type Fetcher, type Get } from "./http";
+import { land } from "./names";
 import { headers as sbHeaders, ORIGIN as SPORTINGBET, sportingbet } from "./sportingbet";
+import { GAP_ES, ORIGIN as WILLIAMHILL, williamhill } from "./williamhill";
 import { ORIGIN as WINAMAX, winamax } from "./winamax";
 
 export type Book = { football: FootballAdapter; us: (league: League) => NbaAdapter; tennis?: TennisAdapter };
 export type Env = ProviderDbRoleEnv & { BOOK?: string; EGRESS?: Fetcher; HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string; NEON_DATABASE_URL?: string; SPORTINGBET_ACCESS_ID?: string; MOVIODDS_API_KEY?: string };
 type Base = { provider: string; role: ProviderDbRole };
-const BOOKS: Record<string, [string, (get: Get, base: Base, env: Env) => Book, ((env: Env) => Record<string, string>)?]> = { winamax: [WINAMAX, winamax], betano: [BETANO, betano], betway: [BETWAY, betway], sportingbet: [SPORTINGBET, sportingbet, () => sbHeaders], bet365: [MOVIODDS, bet365, movi] };
+const BOOKS: Record<string, [string, (get: Get, base: Base, env: Env) => Book, ((env: Env) => Record<string, string>)?, number?]> = { winamax: [WINAMAX, winamax], betano: [BETANO, betano], betway: [BETWAY, betway], sportingbet: [SPORTINGBET, sportingbet, () => sbHeaders], bet365: [MOVIODDS, bet365, movi], williamhill: [WILLIAMHILL, williamhill, undefined, GAP_ES] };
 let kept: { name: string; book: Book } | null = null; // jedna pamięć i jedna kolejka zapytań na instancję
 function book(env: Env): Book | null {
   const name = env.BOOK ?? ""; if (!Object.hasOwn(BOOKS, name) || !env.EGRESS) return null; if (kept?.name === name) return kept.book;
-  const [origin, make, extra] = BOOKS[name]!, b = make(polite(name + "_de", origin, env.EGRESS, undefined, extra?.(env)), { provider: name + "_de", role: `predyktor_${name}_de_ingest` as ProviderDbRole }, env); kept = { name, book: b }; return b;
+  const [origin, make, extra, gap] = BOOKS[name]!, id = `${name}_${land(name)}`, b = make(polite(id, origin, env.EGRESS, gap, extra?.(env)), { provider: id, role: `predyktor_${id}_ingest` as ProviderDbRole }, env); kept = { name, book: b }; return b;
 }
 const json = (v: unknown, status = 200) => Response.json(v, { status, headers: { "cache-control": "no-store" } });
 export default {
@@ -27,7 +29,7 @@ export default {
     // Połączenie z sekretu Workera; wspólne trasy czytają je pod nazwą HYPERDRIVE.
     const env: Env = secrets.NEON_DATABASE_URL && !secrets.HYPERDRIVE ? { ...secrets, HYPERDRIVE: { connectionString: secrets.NEON_DATABASE_URL } } : secrets;
     const url = new URL(request.url), [, sport = "", action = ""] = url.pathname.split("/");
-    if (sport === "health") return json({ ok: true, country: "de", book: env.BOOK, writes: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write" });
+    if (sport === "health") return json({ ok: true, country: land(env.BOOK ?? ""), book: env.BOOK, writes: env.WRITE_ENABLED === "true" && env.PROVIDER_MODE === "write" });
     const ok = !!env.SYNC_TOKEN && request.headers.get("authorization") === "Bearer " + env.SYNC_TOKEN;
     // Każde wejście pyta bukmachera, więc także odczyt wymaga tokenu.
     if (!ok) return json({ error: "unauthorized" }, 401);

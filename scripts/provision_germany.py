@@ -16,9 +16,10 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ALL_BOOKS = ("winamax", "betano", "betway", "sportingbet", "bet365")
+ALL_BOOKS = ("winamax", "betano", "betway", "sportingbet", "bet365", "williamhill")
+LAND = {"williamhill": "es"}  # pozostałe: Niemcy
 FORBIDDEN = "rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls"
-MIGRATIONS = {"betway_de": "20261231_germany.sql", "bet365_de": "20261231_germany_2.sql"}  # firma, po której poznajemy, że migracja już była
+MIGRATIONS = {"betway_de": "20261231_germany.sql", "bet365_de": "20261231_germany_2.sql", "williamhill_es": "20261231_spain.sql"}  # firma, po której poznajemy, że migracja już była
 
 
 def chosen(text: str | None) -> tuple[str, ...]:
@@ -32,8 +33,9 @@ BOOKS = chosen(os.environ.get("GERMAN_BOOKS"))
 
 
 def names(book: str) -> dict[str, str]:
-    group = f"predyktor_{book}_de_ingest"
-    return {"group": group, "login": group + "_login_prod", "worker": f"predyktor-{book}-de-ingest-prod", "orchestrator_secret": f"{book.upper()}_DE_SYNC_TOKEN"}
+    land = LAND.get(book, "de")
+    group = f"predyktor_{book}_{land}_ingest"
+    return {"group": group, "login": group + "_login_prod", "worker": f"predyktor-{book}-{land}-ingest-prod", "orchestrator_secret": f"{book.upper()}_{land.upper()}_SYNC_TOKEN"}
 
 
 def login_url(owner_url: str, book: str, password: str) -> str:

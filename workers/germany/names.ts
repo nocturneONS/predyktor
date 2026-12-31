@@ -1,3 +1,6 @@
+/** Kraj, z którego strony czytamy firmę; domyślnie Niemcy. Nazwa dostawcy w bazie to firma i kraj: „williamhill_es”. */
+export const LAND: Record<string, string> = { williamhill: "es" };
+export const land = (book: string) => LAND[book] ?? "de";
 // Niemieckie nazwy krajów i lig na te, które zna wspólny odczyt (shared/football.ts).
 export const COUNTRY: Record<string, string> = { England: "Anglia", Schottland: "Szkocja", Deutschland: "Niemcy", Italien: "Włochy", Spanien: "Hiszpania", Frankreich: "Francja", Niederlande: "Holandia", Belgien: "Belgia", Portugal: "Portugalia", "Türkei": "Turcja", Griechenland: "Grecja", USA: "USA" };
 export const league = (country: string, name: string): { country: string; tournament: string } => ({ country: COUNTRY[country] ?? country, tournament: country === "Belgien" && /^(1A|Jupiler) Pro League$/.test(name) ? "Pro League" : name.trim() });
