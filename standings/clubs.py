@@ -1,6 +1,6 @@
-"""Kluby 14 lig z tabel: nazwa z archiwum -> artykuł angielskiej Wikipedii, z którego bierzemy adres herbu (właściciel, 27.12.2026, 17:25).
+"""Kluby 14 lig z tabel: nazwa z archiwum -> artykuł angielskiej Wikipedii. Potrzebne tylko do odczytu definicji tabel (miejsca premiowane, standings/build.py). Herbów z Wikipedii nie używamy od 31.12.2026: koszulki są w standings/kits.py.
 
-Po awansach i spadkach (lipiec–sierpień) dopisz nowe kluby. Kilka możliwych tytułów rozdziela „|”. Klub bez wpisu ma na stronie sowę, a przebieg wypisuje go w dzienniku.
+Po awansach i spadkach (lipiec–sierpień) dopisz nowe kluby tutaj i w kits.py. Kilka możliwych tytułów rozdziela „|”.
 """
 ARTICLES = {
     "POL": {"Cracovia": "MKS Cracovia|KS Cracovia|Cracovia (football)|KS Cracovia (football)|Cracovia (football club)", "GKS Katowice": "GKS Katowice|GKS Katowice (men's football)", "Gornik Zabrze": "Górnik Zabrze", "Jagiellonia": "Jagiellonia Białystok", "Korona Kielce": "Korona Kielce", "Lech Poznan": "Lech Poznań",

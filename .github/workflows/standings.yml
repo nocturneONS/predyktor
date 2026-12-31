@@ -21,16 +21,14 @@ jobs:
         with: { python-version: "3.12" }
       - run: python -m pip install -q --disable-pip-version-check "requests>=2.32,<3" "psycopg[binary]>=3.2,<4" "pillow>=11,<13" "pyyaml>=6,<7" "numpy>=2,<3" "pandas>=2.2,<3" "scikit-learn>=1.5,<2"
       - run: python -m unittest -q standings.test_build standings.test_nfl_f1 standings.test_euroleague standings.test_mls standings.test_team_form standings.test_logos
-      - name: Kit colours probe (temporary)
-        if: github.event_name == 'pull_request'
-        run: python -m standings.kit_colors_probe
       - name: Build
         env: { GITHUB_TOKEN: "${{ github.token }}", NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
         run: python -m standings.build out
-      # Adresy logo drużyn na serwerach Wikipedii (bez pobierania obrazów). Błąd zostawia poprzedni plik.
-      - name: Team logo addresses
+      # Lista koszulek drużyn, kraje do flag i braki dla panelu admina (31.12.2026). Obrazy są w predyktor-www. Błąd zostawia poprzedni plik.
+      - name: Team kits
         id: logos
         continue-on-error: true
+        env: { NEON_DATABASE_URL: "${{ secrets.NEON_DATABASE_URL }}" }
         run: python -m standings.logos out
       # Statystyki drużyn do szczegółów typu (public.team_form). Osobno od rankingów: błąd nie zatrzymuje ich publikacji.
       - name: Team stats for tip details
@@ -53,6 +51,6 @@ jobs:
       - name: Report failed team stats
         if: steps.team_form.outcome == 'failure'
         run: echo "::error::Statystyki drużyn do szczegółów typu nie zostały zapisane" && exit 1
-      - name: Report missing logo addresses
+      - name: Report missing kit list
         if: steps.logos.outcome == 'failure'
-        run: echo "::warning::Adresy logo drużyn bez zmian, Wikipedia nie odpowiedziała albo oddała za mało plików"
+        run: echo "::warning::Lista koszulek drużyn bez zmian"

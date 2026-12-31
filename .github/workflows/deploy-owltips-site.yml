@@ -54,6 +54,8 @@ jobs:
             Permissions-Policy: camera=(), microphone=(), geolocation=()
           /data/*
             Cache-Control: public, max-age=300
+          /assets/kits/*
+            Cache-Control: public, max-age=2592000, immutable
           HEADERS
           sed -i 's/^          //' site/_headers
           find site -type f | wc -l
