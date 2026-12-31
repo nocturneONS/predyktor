@@ -56,14 +56,19 @@ export function referenceOdds(...markets: Array<Record<string, any> | null | und
 /** Market Edge bez bukmacherów: zakład, szanse, różnica i najwyższy kurs. */
 export function edgeWithoutBooks({ odds, provider: _provider, quotes, books: _books, ...rest }: Record<string, any>): Record<string, any> { return { ...rest, ...topOdds(quotes?.length ? quotes : [{ odds }]) }; }
 /** Spadek średniego kursu u wszystkich bukmacherów, którzy mają ten zakład, także tych, którzy kursu nie obniżyli. Bez kursu otwarcia (inna linia) nie ma czego porównać. */
-export function averageDrop(d: Record<string, any>): number | null {
-  const all = [...(d.bookmakers ?? []), ...(d.others ?? [])].filter((b) => Number(b.opening_odds) > 1 && Number(b.current_odds) > 1), sum = (k: string) => all.reduce((s, b) => s + Number(b[k]), 0);
-  return all.length ? Number(((1 - sum("current_odds") / sum("opening_odds")) * 100).toFixed(2)) : null;
+export function averageOdds(d: Record<string, any>): { open: number; now: number } | null {
+  const all = [...(d.bookmakers ?? []), ...(d.others ?? [])].filter((b) => Number(b.opening_odds) > 1 && Number(b.current_odds) > 1), mean = (k: string) => all.reduce((s, b) => s + Number(b[k]), 0) / all.length;
+  return all.length ? { open: mean("opening_odds"), now: mean("current_odds") } : null;
 }
+export function averageDrop(d: Record<string, any>): number | null { const a = averageOdds(d); return a ? Number(((1 - a.now / a.open) * 100).toFixed(2)) : null; }
+/** Średni kurs otwarcia i obecny: do dymka przy spadku (właściciel, 31.12.2026, 18:04). */
+const averages = (d: Record<string, any>) => { const a = averageOdds(d); return a ? { avg_open: Number(a.open.toFixed(2)), avg_odds: Number(a.now.toFixed(2)) } : {}; };
+/** Admin: kursy firm jak dotąd, a obok ten sam średni spadek, który widzą wszyscy (właściciel, 31.12.2026, 17:38). */
+export const dropsWithAverage = (events: Record<string, any>[]): Record<string, any>[] => events.map((e) => ({ ...e, drops: (e.drops ?? []).map((d: any) => ({ ...d, average: { drop_pct: averageDrop(d), ...averages(d) } })) }));
 /** Sam średni spadek, bez kursów i nazw firm (właściciel, 31.12.2026, 17:38); od największego. */
 export function dropsWithoutBooks(events: Record<string, any>[]): Record<string, any>[] {
   const top = (e: Record<string, any>) => Number(e.drops[0].best_drop.drop_pct);
-  return events.map((e): Record<string, any> => ({ ...e, drops: (e.drops ?? []).map((d: any) => ({ market: d.market, selection: d.selection, bookmaker_count: d.bookmaker_count, best_drop: { drop_pct: averageDrop(d) } }))
+  return events.map((e): Record<string, any> => ({ ...e, drops: (e.drops ?? []).map((d: any) => ({ market: d.market, selection: d.selection, bookmaker_count: d.bookmaker_count, best_drop: { drop_pct: averageDrop(d), ...averages(d) } }))
     .filter((d: any) => d.best_drop.drop_pct > 0).sort((a: any, b: any) => b.best_drop.drop_pct - a.best_drop.drop_pct) })).filter((e) => e.drops.length).sort((a, b) => top(b) - top(a));
 }
 const VOTE_PRICES = new Set(["was", "provider", "gap_pct"]);

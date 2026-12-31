@@ -49,7 +49,7 @@ import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../s
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 import { type GateEnv, isStaff, OPEN_WHEN_CLOSED, siteClosed, validPass } from "./site-gate";
 import { contact } from "./contact";
-import { alertRegion, bookRegion, dropsWithoutBooks, edgeWithoutBooks, forRegion, mineWithoutBooks, onlyBooks, referenceOdds, textWithoutBooks, tipAbroad, tipWithoutBooks } from "../shared/region";
+import { alertRegion, bookRegion, dropsWithAverage, dropsWithoutBooks, edgeWithoutBooks, forRegion, mineWithoutBooks, onlyBooks, referenceOdds, textWithoutBooks, tipAbroad, tipWithoutBooks } from "../shared/region";
 import { confirm as confirmWaitlist, flush as flushWaitlist, join as joinWaitlist, leave as leaveWaitlist, report as waitlistReport, type WaitlistEnv } from "./waitlist";
 
 interface Env extends GateEnv, WaitlistEnv {
@@ -983,7 +983,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const country = bookRegion(request), snapshot = await dropsFor(env.PUBLIC_SNAPSHOTS, country);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Dropping Odds data is unavailable");
         const top = (e: Record<string, any>) => Number(e.drops[0]?.best_drop?.drop_pct ?? 0);
-        const listed = [...snapshot.events].sort((a, b) => top(b) - top(a)), compare = booksFor(request) !== null, all = compare ? listed : dropsWithoutBooks(listed);
+        const listed = [...snapshot.events].sort((a, b) => top(b) - top(a)), compare = booksFor(request) !== null, all = compare ? dropsWithAverage(listed) : dropsWithoutBooks(listed);
         const limit = entitlement.dailyLimits.dropping_odds;
         const events = await withTournaments(sql, limitDroppingOdds(all as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,

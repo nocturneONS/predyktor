@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertRegion, averageDrop, bookRegion, dropsWithoutBooks, forRegion, mineWithoutBooks, referenceOdds, topOdds, edgeWithoutBooks, textWithoutBooks, tipAbroad, tipWithoutBooks, withoutBooks } from "./region";
+import { alertRegion, averageDrop, bookRegion, dropsWithAverage, dropsWithoutBooks, forRegion, mineWithoutBooks, referenceOdds, topOdds, edgeWithoutBooks, textWithoutBooks, tipAbroad, tipWithoutBooks, withoutBooks } from "./region";
 const from = (country?: unknown, headers = {}) => Object.assign(new Request("https://x.invalid", { headers }), country === undefined ? {} : { cf: { country } });
 describe("region bukmacherów z adresu IP (30.12.2026)", () => {
   it("decyduje kraj od Cloudflare, nie nagłówki ani język", () => {
@@ -23,8 +23,8 @@ describe("region bukmacherów z adresu IP (30.12.2026)", () => {
   });
   it("spadki: średnia ze wszystkich bukmacherów, bez kursów i nazw", () => {
     const b = (provider: string, opening_odds: number | null, current_odds: number) => ({ provider, opening_odds, current_odds }), d = { market: { canonical_market_id: "M" }, selection: "home", bookmaker_count: 3, best_drop: { provider: "sts", drop_pct: 20 }, bookmakers: [b("sts", 2, 1.6), b("betclic", 2, 1.8), b("lvbet", 2, 1.8)], others: [b("betfan", 2, 2), b("superbet", null, 1.5)] };
-    expect(averageDrop(d)).toBe(10); const out = dropsWithoutBooks([{ event_id: "1", drops: [d] }, { event_id: "2", drops: [{ ...d, others: [b("betfan", 1.5, 9)] }] }]);
-    expect(out).toEqual([{ event_id: "1", drops: [{ market: d.market, selection: "home", bookmaker_count: 3, best_drop: { drop_pct: 10 } }] }]);
+    expect(dropsWithAverage([{ event_id: "1", drops: [d] }])[0]!.drops[0]).toEqual({ ...d, average: { drop_pct: 10, avg_open: 2, avg_odds: 1.8 } }); expect(averageDrop(d)).toBe(10); const out = dropsWithoutBooks([{ event_id: "1", drops: [d] }, { event_id: "2", drops: [{ ...d, others: [b("betfan", 1.5, 9)] }] }]);
+    expect(out).toEqual([{ event_id: "1", drops: [{ market: d.market, selection: "home", bookmaker_count: 3, best_drop: { drop_pct: 10, avg_open: 2, avg_odds: 1.8 } }] }]);
     expect(mineWithoutBooks([{ id: "late|1" }, { id: "edge|1", odds: 2, provider: "sts", home: "A" }])).toEqual([{ id: "edge|1", odds: 2, home: "A" }]);
   });
   it("alerty: kraj z ustawień, a bez wyboru kraj ostatniego wejścia", () => {
