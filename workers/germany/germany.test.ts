@@ -183,6 +183,8 @@ describe("Polymarket US, podgląd z 31.12.2026", () => {
     const y = (title: string, bid: string, ask: string) => mk("soccer_team_full_time_winner", title, null, bid, ask, ["Yes"], ["No"]), g = (l: number, bid: string, ask: string) => mk("soccer_team_full_game_total", `Over ${l} total goals`, l, bid, ask, ["Over"], ["Under"]);
     const e = ev("Leeds United FC vs. Everton FC", y("Leeds United FC (Reg. Time)", "0.53", "0.54"), y("Tie (Reg. Time)", "0.26", "0.27"), y("Everton FC (Reg. Time)", "0.19", "0.20"), g(1.5, "0.71", "0.72"), g(2.5, "0.45", "0.46"), mk("soccer_game_btts", "Both teams to score", null, "0.50", "0.51", ["Yes"], ["No"]));
     const m = polymarket.matches([{ event: e, country: "Anglia", tournament: "Premier League" }], "football")[0]!; expect(m.home).toBe("Leeds United FC"); expect(readFootballBook(polymarket.markets(e, "football"), m)).toEqual({ home: 1.852, draw: 3.704, away: 5, over25: 2.174, under25: 1.818, btts_yes: 1.961, btts_no: 2 });
+    const r = { ...ev("Rayo Vallecano de Madrid vs. Club Atletico de Madrid", { ...y("Rayo Vallecano (Reg. Time)", "0.23", "0.24"), marketSides: [{ description: "Yes", long: true, teamId: 7 }, { description: "No", long: false, teamId: 7 }] }, y("Tie (Reg. Time)", "0.26", "0.27"), { ...y("Atletico Madrid (Reg. Time)", "0.52", "0.53"), marketSides: [{ description: "Yes", long: true, teamId: 8 }, { description: "No", long: false, teamId: 8 }] }), teams: [{ id: 7, name: "Rayo Vallecano" }, { id: 8, name: "Atletico Madrid" }] };
+    expect(readFootballBook(polymarket.markets(r, "football"), { home: "Rayo Vallecano de Madrid", away: "Club Atletico de Madrid" })).toEqual({ home: 4.167, draw: 3.704, away: 1.887 });
   });
 });
 describe("robots.txt", () => {

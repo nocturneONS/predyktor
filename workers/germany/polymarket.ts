@@ -38,6 +38,8 @@ export function markets(e: Event, kind: Any): RawMarket[] {
   // Drużyna strony: numer drużyny z rynku na zwycięzcę, a jego strony po nazwie („Spurs” kończy „SA Spurs”), gdy pasuje tylko do jednej z nich.
   const named = (v: string | undefined) => { const d = (v ?? "").trim().toLowerCase(), fit = (x: string) => { const y = x.toLowerCase(); return !!d && (y === d || y.endsWith(" " + d) || d.endsWith(" " + y)); }, h = fit(t.home), a = fit(t.away); return h === a ? "" : h ? "1" : "2"; };
   const ids = new Map<number, string>(); for (const m of list) if (/_full_game_winner$/.test(m.sportsMarketType ?? "")) for (const s of m.marketSides ?? []) if (s.teamId && named(s.description)) ids.set(s.teamId, named(s.description));
+  // Lista drużyn ma kolejność z tytułu; w piłce rynek bywa podpisany inną nazwą klubu („Rayo Vallecano” i „Rayo Vallecano de Madrid”).
+  if (!isUs(kind) && e.teams?.length === 2) e.teams.forEach((x, i) => { const n = named(x.name); if (!n || n === String(i + 1)) ids.set(x.id, String(i + 1)); });
   const out: RawMarket[] = [], regular: RawMarket["outcomes"] = [];
   for (const m of list) {
     const p = asks(m), sides = m.marketSides ?? [], odds = (s: Side) => decimal(s.long ? p.long : p.short), type = m.sportsMarketType ?? "", title = (m.title ?? m.question ?? "").trim(), yes = sides.find((s) => s.long), line = m.line ?? null;
@@ -47,7 +49,7 @@ export function markets(e: Event, kind: Any): RawMarket[] {
     if (kindOf === "spread") { out.push({ name: us.handicap, outcomes: sides.flatMap((s) => { const i = ids.get(s.teamId ?? 0), h = Number(s.description); return i && s.description && Number.isFinite(h) ? [{ labels: [`${i === "1" ? t.home : t.away} (${signed(h)})`], odds: odds(s) }] : []; }) }); continue; }
     if (kindOf === "total") { out.push(sum(us.total)); continue; }
     // Wynik po czasie gry to trzy osobne rynki tak/nie: gospodarze, remis, goście. Bierzemy cenę „tak”.
-    if ((type === "soccer_team_full_time_winner" && kind === "football") || (type === "hockey_team_regulation_winner" && kind === "nhl")) { const who = title.replace(/\s*\([^)]*\)\s*$/, ""), l = /^(tie|draw)$/i.test(who) ? "X" : named(who); if (yes && l) { regular.push({ labels: [l], odds: odds(yes) }); continue; } }
+    if ((type === "soccer_team_full_time_winner" && kind === "football") || (type === "hockey_team_regulation_winner" && kind === "nhl")) { const who = title.replace(/\s*\([^)]*\)\s*$/, ""), l = /^(tie|draw)$/i.test(who) ? "X" : named(who) || ids.get(yes?.teamId ?? 0) || ""; if (yes && l) { regular.push({ labels: [l], odds: odds(yes) }); continue; } }
     if (kind === "football" && type === "soccer_team_full_game_total") { out.push(sum("Liczba goli")); continue; }
     if (kind === "football" && type === "soccer_game_btts") { out.push({ name: "Obie drużyny strzelą", outcomes: sides.map((s) => ({ labels: [/^yes$/i.test(s.description ?? "") ? "Tak" : /^no$/i.test(s.description ?? "") ? "Nie" : ""], odds: odds(s) })) }); continue; }
     out.push({ name: unknown([type, title, line].filter((v) => v != null && v !== "").join(" | ")), outcomes: sides.map((s) => ({ labels: [`${s.long ? "long" : "short"} ${s.description ?? ""}`], odds: odds(s) })) });
@@ -74,7 +76,7 @@ export function polymarket(raw: Get, base: Pick<Book["football"], "provider" | "
     async markets(list: Array<{ id: string }>) {
       const { found } = await load(kind), out = new Map<string, RawMarket[] | Error>();
       for (const m of list) { const f = found.get(m.id); if (!f) { out.set(m.id, new Error("not_in_offer")); continue; }
-        try { const full = f.event.slug ? await detail(f.event.slug) : f.event; out.set(m.id, markets({ ...full, title: f.event.title }, kind)); } catch (e) { out.set(m.id, e instanceof Error ? e : new Error(String(e))); } }
+        try { const full = f.event.slug ? await detail(f.event.slug) : f.event; out.set(m.id, markets({ ...full, title: f.event.title, teams: f.event.teams ?? full.teams }, kind)); } catch (e) { out.set(m.id, e instanceof Error ? e : new Error(String(e))); } }
       return out;
     } });
   return { football: make("football"), us: (l: League) => make(l), tennis: make("tennis") };
