@@ -5,8 +5,9 @@ import { DEFAULT_PREFS, dropDigest, prefsSummary, tipDigest } from "./lib";
 
 const tip = (label: string, market_key = "NFL_PLAYER_REC", more = {}) => ({ key: "t", tip: { id: "1", community: false, label, market_key, tournament_name: "NFL", event_start: "2027-01-03T01:00:00Z", home_player: "LA Chargers", away_player: "Denver", odds: 2, ...more } });
 describe("języki bota (31.12.2026, 20:39)", () => {
-  it("język z ustawień; bez wyboru kraj ostatniego wejścia, potem angielski", () => {
-    expect([langOf("de", "pl"), langOf("us", "pl"), langOf("en", null), langOf("pl", "de"), langOf("pl-PL", "it"), langOf("pl-PL", null), langOf(undefined, "pl")]).toEqual(["de", "us", "us", "pl", "it", "us", "pl"]);
+  it("język z ustawień, bez wyboru angielski; strefa z ustawień, przy „auto” z urządzenia", () => {
+    expect(["de", "us", "en", "pl", "pl-PL", undefined].map(langOf)).toEqual(["de", "us", "us", "pl", "us", "us"]);
+    expect([readerOf("us", "Europe/Warsaw"), readerOf("us", "auto", "America/Chicago"), readerOf("us", "auto"), readerOf("de", undefined, "auto")]).toEqual([{ lang: "us", zone: "Europe/Warsaw" }, { lang: "us", zone: "America/Chicago" }, { lang: "us", zone: "America/New_York", label: "ET" }, { lang: "de", zone: "Europe/Berlin" }]);
     expect([appLang("pt-BR"), appLang("en-GB"), appLang("fr"), appLang(undefined)]).toEqual(["pt", "us", "us", "us"]);
   });
   it("typ w każdym języku, z godziną w strefie odbiorcy", () => {

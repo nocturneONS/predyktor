@@ -65,7 +65,7 @@ async function premiumOf(env: Env, ids: string[]): Promise<Access | null> {
   catch (e) { console.error(JSON.stringify({ event: "telegram_access_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return null; }
 }
 
-const REGION_KEY = "books:";
+const REGION_KEY = "books:", ZONE_KEY = "zone:"; // zone: strefa urządzenia, potrzebna przy ustawieniu „auto”
 async function abroadDrops(env: Env, country: Country | null, now: number): Promise<DroppingOddsEvent[]> {
   const scope = country ?? "all", lost = (list: string) => (e: unknown) => { console.error(JSON.stringify({ event: "telegram_drops_failed", scope, list, message: String((e as Error)?.message ?? e).slice(0, 160) })); return [] as DroppingOddsEvent[]; };
   const all = (await Promise.all([readTennisDrops(env.PUBLIC_SNAPSHOTS, scope, now).then((t) => t.events).catch(lost("tennis")), readFootballDrops(env.PUBLIC_SNAPSHOTS, now, scope).catch(lost("football")), readUsDrops(env.PUBLIC_SNAPSHOTS, now, scope).catch(lost("us"))])).flat();
@@ -75,14 +75,12 @@ const regions = async (env: Env) => new Map(((await env.DB.prepare("SELECT k, v 
 
 type Summary = Record<string, number | boolean>;
 type Job = { kind: "dropping" | "tips"; list: Array<{ key: string }>; text: (items: any[], more: number, reader: Reader) => string };
-const reader = (id: string, access: Access | null, region: string | null | undefined): Reader => {
-  // „pl-PL” i „Europe/Warsaw” baza wpisuje sama nowym kontom: dopóki nikt nie wybrał języka, strefa idzie za językiem.
-  const locale = access?.locales?.[id], chosen = Boolean(locale) && locale !== "pl-PL"; return readerOf(langOf(locale, region), chosen ? access?.zones?.[id] : undefined);
-};
-/** Odbiorca pojedynczej wiadomości: ustawienia konta i kraj ostatniego wejścia. */
+const reader = (id: string, access: Access | null, device: string | null | undefined): Reader => readerOf(langOf(access?.locales?.[id]), access?.zones?.[id], device);
+/** Odbiorca pojedynczej wiadomości: język i strefa z ustawień konta. */
 async function readerFor(env: Env, id: string, access?: Access | null): Promise<Reader> {
-  const [a, row] = await Promise.all([access === undefined ? premiumOf(env, [id]) : access, env.DB.prepare("SELECT v FROM bot_state WHERE k = ?").bind(REGION_KEY + id).first<{ v: string }>()]); return reader(id, a, savedRegion(row?.v));
+  const [a, row] = await Promise.all([access === undefined ? premiumOf(env, [id]) : access, env.DB.prepare("SELECT v FROM bot_state WHERE k = ?").bind(ZONE_KEY + id).first<{ v: string }>()]); return reader(id, a, row?.v);
 }
+const devices = async (env: Env) => new Map(((await env.DB.prepare("SELECT k, v FROM bot_state WHERE k LIKE 'zone:%'").all<{ k: string; v: string }>()).results ?? []).map((r) => [r.k.slice(ZONE_KEY.length), r.v] as const));
 async function newTips(env: Env): Promise<NewTip[]> {
   try { const r = await env.ACCESS?.newTips?.(); return r?.ok ? r.tips : []; }
   catch (e) { console.error(JSON.stringify({ event: "telegram_new_tips_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return []; }
@@ -147,7 +145,7 @@ async function handleUpdate(env: Env, update: any): Promise<void> {
     return;
   }
   const sub = await env.DB.prepare("SELECT * FROM subscriptions WHERE chat_id = ?").bind(chat).first<SubRow>();
-  const premium = sub ? await premiumOf(env, [sub.auth_user_id]) : null, lang: Lang = sub ? (await readerFor(env, sub.auth_user_id, premium)).lang : app;
+  const premium = sub ? await premiumOf(env, [sub.auth_user_id]) : null, lang: Lang = sub && premium ? (await readerFor(env, sub.auth_user_id, premium)).lang : app;
   if (cmd === "/stop") {
     if (sub) await env.DB.prepare("UPDATE subscriptions SET active = 0, updated_at = ? WHERE chat_id = ?").bind(now, chat).run();
     await send(env, chat, line(lang, "stopped"));
@@ -194,6 +192,13 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     await db.prepare("INSERT INTO bot_state (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE v <> excluded.v").bind(k, region).run(); return { ok: true };
   }
 
+  /** Strefa urządzenia z ostatniego wejścia, dla godzin meczów i cichych godzin przy ustawieniu „auto”. Zapisujemy ją tylko kontom z Telegramem. */
+  async setZone(authUserId: string, zone: string, linking = false) {
+    if (typeof authUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(authUserId) || typeof zone !== "string" || zone.length > 60) return { ok: false }; const db = this.env.DB;
+    if (!linking && !(await db.prepare("SELECT 1 FROM subscriptions WHERE auth_user_id = ? AND chat_id IS NOT NULL").bind(authUserId).first())) return { ok: true };
+    await db.prepare("INSERT INTO bot_state (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE v <> excluded.v").bind(ZONE_KEY + authUserId, zone).run(); return { ok: true };
+  }
+
   async getStatus(authUserId: string) {
     const row = await this.env.DB.prepare("SELECT * FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<SubRow>();
     return { ok: true, bot: `@${this.env.BOT_USERNAME}`, configured: Boolean(this.env.TELEGRAM_BOT_TOKEN),
@@ -213,7 +218,7 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
 
   async unlink(authUserId: string) {
     const row = await this.env.DB.prepare("SELECT chat_id FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<{ chat_id: string | null }>(), { lang } = await readerFor(this.env, authUserId);
-    await this.env.DB.prepare("UPDATE subscriptions SET chat_id = NULL, active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), authUserId).run(); await this.setRegion(authUserId, null);
+    await this.env.DB.prepare("UPDATE subscriptions SET chat_id = NULL, active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), authUserId).run(); await this.setRegion(authUserId, null); await this.env.DB.prepare("DELETE FROM bot_state WHERE k = ?").bind(ZONE_KEY + authUserId).run();
     if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, line(lang, "unlinked"));
     return { ok: true };
   }
@@ -230,14 +235,13 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
   async forgetUser(authUserId: string, locale?: string | null) {
     if (typeof authUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(authUserId)) return { ok: false };
     const row = await this.env.DB.prepare("SELECT chat_id FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<{ chat_id: string | null }>();
-    const region = await this.env.DB.prepare("SELECT v FROM bot_state WHERE k = ?").bind(REGION_KEY + authUserId).first<{ v: string }>();
     await this.env.DB.batch([
       this.env.DB.prepare("DELETE FROM subscriptions WHERE auth_user_id = ?").bind(authUserId),
       this.env.DB.prepare("DELETE FROM link_codes WHERE auth_user_id = ?").bind(authUserId),
       this.env.DB.prepare("DELETE FROM sent WHERE auth_user_id = ?").bind(authUserId),
-      this.env.DB.prepare("DELETE FROM bot_state WHERE k = ?").bind(REGION_KEY + authUserId),
+      this.env.DB.prepare("DELETE FROM bot_state WHERE k IN (?, ?)").bind(REGION_KEY + authUserId, ZONE_KEY + authUserId),
     ]);
-    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, line(langOf(locale, savedRegion(region?.v)), "deleted"));
+    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, line(langOf(locale), "deleted"));
     return { ok: true };
   }
 
@@ -255,9 +259,9 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
     const tips = subs.length ? await newTips(env) : []; if (!tips.length) return { ok: true, subscribers: subs.length };
     const premium = await premiumOf(env, subs.map((x) => x.auth_user_id)); if (!premium) return { ok: false, error: "access_unavailable" };
-    const summary: Summary = { ok: true, subscribers: subs.length, tips_sent: 0 }, now = new Date(), region = await regions(env);
-    for (const sub of subs) { const prefs = prefsOf(sub); if (inQuietHours(prefs, now)) continue;
-      for (const job of tipJobs(tips, prefs, premium.has(sub.auth_user_id))) if (!(await deliver(env, sub, job, summary, reader(sub.auth_user_id, premium, region.get(sub.auth_user_id))))) break; }
+    const summary: Summary = { ok: true, subscribers: subs.length, tips_sent: 0 }, now = new Date(), device = await devices(env);
+    for (const sub of subs) { const prefs = prefsOf(sub), who = reader(sub.auth_user_id, premium, device.get(sub.auth_user_id)); if (inQuietHours(prefs, now, who.zone)) continue;
+      for (const job of tipJobs(tips, prefs, premium.has(sub.auth_user_id))) if (!(await deliver(env, sub, job, summary, who))) break; }
     console.log(JSON.stringify({ event: "telegram_tips_sent", ...summary })); return summary;
   }
 
@@ -280,12 +284,12 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const dropEvents = (await Promise.all([readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now).then((s) => { if (!s.ok) throw new Error(s.error); return s.events; }).catch(lost("tennis")),
       readFootballDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("football")), readUsDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("us"))])).flat();
     const summary = { ok: true, subscribers: subs.length, quiet: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
-    const tips = await newTips(env), region = await regions(env);
+    const tips = await newTips(env), region = await regions(env), device = await devices(env);
     for (const sub of subs) {
-      const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), home = alertRegion(premium.locales?.[sub.auth_user_id], region.get(sub.auth_user_id) ?? null) === HOME_COUNTRY;
-      if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
+      const prefs = prefsOf(sub), who = reader(sub.auth_user_id, premium, device.get(sub.auth_user_id)), paid = premium.has(sub.auth_user_id), home = alertRegion(premium.locales?.[sub.auth_user_id], region.get(sub.auth_user_id) ?? null) === HOME_COUNTRY;
+      if (inQuietHours(prefs, now, who.zone)) { summary.quiet += 1; continue; }
       const jobs = [...tipJobs(tips, prefs, paid), ...(paid && home ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];
-      for (const job of jobs) if (!(await deliver(env, sub, job, summary, reader(sub.auth_user_id, premium, region.get(sub.auth_user_id))))) break;
+      for (const job of jobs) if (!(await deliver(env, sub, job, summary, who))) break;
     }
     await env.DB.prepare("DELETE FROM sent WHERE sent_at < ?").bind(Date.now() - 14 * DAY_MS).run();
     console.log(JSON.stringify({ event: "telegram_alerts_dispatched", ...summary }));
@@ -297,12 +301,12 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const env = this.env; if (!env.TELEGRAM_BOT_TOKEN) return { ok: true, skipped: "token_missing" };
     const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? []; if (!subs.length) return { ok: true, subscribers: 0 };
     const premium = await premiumOf(env, subs.map((x) => x.auth_user_id)); if (!premium) return { ok: false, error: "access_unavailable" };
-    const region = await regions(env), now = new Date(), summary = { ok: true, subscribers: 0, quiet: 0, dropping_sent: 0, deactivated: 0, errors: 0 } as Summary & Record<string, any>, lists = new Map<string, DroppingOddsEvent[]>();
+    const region = await regions(env), device = await devices(env), now = new Date(), summary = { ok: true, subscribers: 0, quiet: 0, dropping_sent: 0, deactivated: 0, errors: 0 } as Summary & Record<string, any>, lists = new Map<string, DroppingOddsEvent[]>();
     for (const sub of subs) {
       const country = alertRegion(premium.locales?.[sub.auth_user_id], region.get(sub.auth_user_id) ?? null); if (country === HOME_COUNTRY || !premium.has(sub.auth_user_id)) continue;
-      summary.subscribers += 1; const prefs = prefsOf(sub); if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
+      summary.subscribers += 1; const prefs = prefsOf(sub), who = reader(sub.auth_user_id, premium, device.get(sub.auth_user_id)); if (inQuietHours(prefs, now, who.zone)) { summary.quiet += 1; continue; }
       const scope = country ?? "all"; if (!lists.has(scope)) lists.set(scope, await abroadDrops(env, country, now.getTime()));
-      await deliver(env, sub, { kind: "dropping", list: dropCandidates(lists.get(scope)!, prefs), text: dropDigest } as Job, summary, reader(sub.auth_user_id, premium, region.get(sub.auth_user_id)));
+      await deliver(env, sub, { kind: "dropping", list: dropCandidates(lists.get(scope)!, prefs), text: dropDigest } as Job, summary, who);
     }
     console.log(JSON.stringify({ event: "telegram_abroad_dispatched", ...summary })); return summary;
   }

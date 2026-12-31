@@ -6,17 +6,15 @@ export type Lang = (typeof LANGS)[number];
 export interface Reader { lang: Lang; zone: string; label?: string }
 
 const isLang = (v: unknown): v is Lang => (LANGS as readonly unknown[]).includes(v);
-/** „pl-PL” baza wpisuje sama każdemu nowemu kontu, więc to nie wybór: wtedy język kraju ostatniego wejścia, a bez niego angielski, tak jak na stronie. „en” to dawna wersja United Kingdom. */
-export function langOf(locale: unknown, lastVisit: unknown): Lang {
-  if (isLang(locale)) return locale; if (locale === "en") return "us"; return isLang(lastVisit) ? lastVisit : "us";
-}
+/** Język wybrany na stronie; kto go nie wybrał, dostaje angielski (właściciel, 31.12.2026, 20:50). „pl-PL” baza wpisuje sama każdemu nowemu kontu, więc to nie wybór, a „en” to dawna wersja United Kingdom. */
+export const langOf = (locale: unknown): Lang => (isLang(locale) ? locale : "us");
 /** Język aplikacji Telegram, gdy czat nie jest połączony z kontem. */
 export const appLang = (code: unknown): Lang => { const c = String(code ?? "").toLowerCase().split("-")[0]!; return c === "en" ? "us" : isLang(c) ? c : "us"; };
 const ZONES: Record<Lang, string> = { pl: "Europe/Warsaw", de: "Europe/Berlin", es: "Europe/Madrid", it: "Europe/Rome", pt: "Europe/Lisbon", us: "America/New_York" };
-/** Strefa z ustawień; „auto” zna tylko przeglądarka, więc wtedy strefa języka. W USA stref jest kilka, dlatego przy domyślnej piszemy „ET”. */
-export function readerOf(lang: Lang, timezone?: unknown): Reader {
-  if (typeof timezone === "string" && timezone !== "auto") try { new Intl.DateTimeFormat("en", { timeZone: timezone }); return { lang, zone: timezone }; } catch { /* nieznana strefa */ }
-  return { lang, zone: ZONES[lang], ...(lang === "us" ? { label: "ET" } : {}) };
+const known = (z: unknown): z is string => { if (typeof z !== "string" || !z || z === "auto") return false; try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; } };
+/** Strefa czasowa z ustawień strony. Bez wyboru strona zapisuje przy pierwszym logowaniu domyślną dla języka; „auto” to strefa urządzenia, którą strona podaje przy wejściu (`device`). Gdy jej nie znamy, strefa języka, w USA z dopiskiem „ET”. */
+export function readerOf(lang: Lang, timezone?: unknown, device?: unknown): Reader {
+  const zone = [timezone, device].find(known); return zone ? { lang, zone } : { lang, zone: ZONES[lang], ...(lang === "us" ? { label: "ET" } : {}) };
 }
 export const POLISH: Reader = { lang: "pl", zone: "Europe/Warsaw" };
 const LOCALES: Record<Lang, string> = { pl: "pl-PL", de: "de-DE", es: "es-ES", it: "it-IT", pt: "pt-PT", us: "en-US" };

@@ -34,16 +34,17 @@ export function normalizePrefs(input: unknown, base: AlertPrefs = DEFAULT_PREFS)
   };
 }
 
-export function warsawMinutes(now: Date): number {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Warsaw", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(now);
+export function minutesIn(zone: string, now: Date): number {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(now);
   const h = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24, m = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
   return h * 60 + m;
 }
 
-export function inQuietHours(prefs: AlertPrefs, now: Date): boolean {
+/** Ciche godziny w strefie czasowej z ustawień (właściciel, 31.12.2026, 20:50). */
+export function inQuietHours(prefs: AlertPrefs, now: Date, zone: string): boolean {
   if (!prefs.quiet.enabled) return false;
   const toMin = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
-  const t = warsawMinutes(now), a = toMin(prefs.quiet.from), b = toMin(prefs.quiet.to);
+  const t = minutesIn(zone, now), a = toMin(prefs.quiet.from), b = toMin(prefs.quiet.to);
   if (a === b) return false;
   return a < b ? t >= a && t < b : t >= a || t < b;
 }

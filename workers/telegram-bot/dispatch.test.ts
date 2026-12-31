@@ -32,14 +32,14 @@ describe("wysyłka alertów", () => {
     expect(ask).toHaveBeenCalledWith(["ma", "wygaslo"]); expect(kinds("ma").sort()).toEqual(["redakcja", "spadki"]); expect(kinds("wygaslo")).toEqual([]);
   });
   it("zaraz po publikacji: typ i na dole kurs, bez nagłówka, bukmachera i stopki", async () => {
-    expect(await bot(async () => ({ ok: true, ids: ["ma"] })).sendTips()).toMatchObject({ tips_sent: 1 }); expect(kinds("ma")).toEqual(["redakcja"]); expect(kinds("wygaslo")).toEqual([]);
+    expect(await bot(async () => ({ ok: true, ids: ["ma"], locales: { ma: "pl" }, zones: { ma: "Europe/Warsaw" } })).sendTips()).toMatchObject({ tips_sent: 1 }); expect(kinds("ma")).toEqual(["redakcja"]); expect(kinds("wygaslo")).toEqual([]);
     expect(sent[0]!.text).toMatch(/^<b>A – B<\/b>\nL · 01\.01, \d\d:\d\d\n<b>REDAKCJA wygra<\/b>\nKurs: <b>2\.10<\/b>$/);
   });
   it("ostatnie wejście spoza Polski: średni spadek u wszystkich bukmacherów, typ ten sam (30.12.2026, 23:27)", async () => {
     region = []; try { expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 0, tips_sent: 1 }); expect(await after(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); } finally { region = ["ma", "wygaslo"]; }
     expect(kinds("ma")).toEqual(["redakcja", "srednia"]); expect(kinds("wygaslo")).toEqual([]); const abroad = sent[0]!.text; sent.length = 0;
     expect(await after(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ subscribers: 0, dropping_sent: 0 }); expect(sent).toEqual([]);
-    expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); expect(abroad).toMatch(/\d (?:AM|PM) ET\n<b>REDAKCJA to win<\/b>\nOdds: <b>2\.10<\/b>$/); expect(sent.some((x) => /<b>REDAKCJA wygra<\/b>\nKurs: <b>2\.10<\/b>$/.test(x.text))).toBe(true); /* ten sam typ, każdy w swoim języku (31.12.2026) */
+    expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); expect(abroad).toMatch(/\d (?:AM|PM) ET\n<b>REDAKCJA to win<\/b>\nOdds: <b>2\.10<\/b>$/); expect(sent.some((x) => x.text === abroad)).toBe(true); /* bez wyboru języka po angielsku, z każdego kraju (31.12.2026, 20:50) */
   });
   it("kraj z ustawień decyduje, czyj to spadek, bez dopisku 18+ (30.12.2026)", async () => {
     const as = async (l: string) => { const who = async () => ({ ok: true, ids: ["ma"], locales: { ma: l } }); await run(who); await after(who); };

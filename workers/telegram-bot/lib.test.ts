@@ -12,9 +12,11 @@ describe("telegram alerts", () => {
   });
 
   it("respects quiet hours across midnight in Warsaw time", () => {
-    expect(inQuietHours(DEFAULT_PREFS, new Date("2026-12-19T23:30:00Z"))).toBe(true); // 00:30 PL
-    expect(inQuietHours(DEFAULT_PREFS, new Date("2026-12-19T11:00:00Z"))).toBe(false); // 12:00 PL
-    expect(inQuietHours(normalizePrefs({ quiet: { enabled: false } }), new Date("2026-12-19T23:30:00Z"))).toBe(false);
+    expect(inQuietHours(DEFAULT_PREFS, new Date("2026-12-19T23:30:00Z"), "Europe/Warsaw")).toBe(true); // 00:30 PL
+    expect(inQuietHours(DEFAULT_PREFS, new Date("2026-12-19T11:00:00Z"), "Europe/Warsaw")).toBe(false); // 12:00 PL
+    expect(inQuietHours(normalizePrefs({ quiet: { enabled: false } }), new Date("2026-12-19T23:30:00Z"), "Europe/Warsaw")).toBe(false);
+    // Strefa z ustawień: w Nowym Jorku o 23:30 UTC jest 18:30, a o 5:00 UTC północ (31.12.2026).
+    expect(["2026-12-19T23:30:00Z", "2026-12-20T05:00:00Z", "2026-12-20T12:59:00Z", "2026-12-20T13:00:00Z"].map((t) => inQuietHours(DEFAULT_PREFS, new Date(t), "America/New_York"))).toEqual([false, true, true, false]);
   });
 
   it("re-alerts dropping odds only when the drop grows by another 5 points", () => {

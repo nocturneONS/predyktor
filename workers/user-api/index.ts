@@ -92,6 +92,7 @@ interface ChatAdminBinding {
 // RPC do predyktor-telegram-bot (entrypoint AlertsRpc).
 interface AlertsBinding {
   setRegion?(userId: string, region: string | null, linking?: boolean): Promise<{ ok: boolean }>;
+  setZone?(userId: string, zone: string, linking?: boolean): Promise<{ ok: boolean }>;
   createLinkCode(authUserId: string, plan: string, isOwner: boolean): Promise<{ ok: boolean; url?: string; expires_at?: string; error?: string }>;
   getStatus(authUserId: string): Promise<Record<string, unknown>>;
   updatePrefs(authUserId: string, prefs: unknown, plan: string, isOwner: boolean, active?: boolean): Promise<Record<string, unknown>>;
@@ -1009,7 +1010,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         else if (url.pathname === "/alerts/telegram/link" && request.method === "POST") {
           const result = await env.ALERTS.createLinkCode(user.id, plan, isOwner);
           if (!result.ok) return errorResponse(request, env, 503, result.error ?? "alerts_link_failed", "Telegram bot is not ready");
-          await env.ALERTS.setRegion?.(user.id, regionOf(request), true);
+          await env.ALERTS.setRegion?.(user.id, regionOf(request), true); const tz = url.searchParams.get("tz"); if (tz && tz !== "auto" && validTimeZone(tz)) await env.ALERTS.setZone?.(user.id, tz, true).catch((e) => console.error("alerts_zone_failed", String(e)));
           body = result;
         } else if (url.pathname === "/alerts/telegram" && request.method === "PATCH") {
           const input = await readJson(request);
@@ -1134,6 +1135,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       // Dashboard (właściciel, 28.12.2026, 09:32): typ dnia i kalendarz wyników w strefie czasowej czytelnika. Konto Free dostaje tylko zbiorcze liczby, bez typu dnia.
       if (url.pathname === "/dashboard" && request.method === "GET") {
         const tz = url.searchParams.get("tz") ?? "Europe/Warsaw"; if (tz === "auto" || !validTimeZone(tz)) return errorResponse(request, env, 400, "invalid_time_zone", "Invalid time zone");
+        if (url.searchParams.has("tz") && env.ALERTS?.setZone) context?.waitUntil(env.ALERTS.setZone(user.id, tz).catch((e) => console.error("alerts_zone_failed", String(e))));
         // Kalendarz miesiąca (28.12.2026, 18:01): dzień → [trafione, nietrafione, zwroty], osobno redakcja i społeczność. Same liczby, więc dla każdego konta.
         const wanted = url.searchParams.get("month"); if (wanted !== null && !/^20\d\d-(0[1-9]|1[0-2])$/.test(wanted)) return errorResponse(request, env, 400, "invalid_month", "Month must be YYYY-MM");
         const calendar = async () => {
