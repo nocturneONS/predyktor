@@ -1,4 +1,4 @@
-// Sportingbet.de (31.12.2026): lista meczów sportu od razu z głównymi rynkami w JSON, ta sama platforma co bwin. robots.txt nie zamyka /cds-api/.
+// Sportingbet.de i bwin.de (31.12.2026), pisemna zgoda obu firm według właściciela: lista meczów sportu od razu z głównymi rynkami w JSON, jedna platforma. robots.txt nie zamyka /cds-api/.
 import { leagueCode, type RawMarket, type RawMatch } from "../shared/football";
 import { isLeague, type League } from "../shared/nba";
 import { TENNIS } from "../shared/tennis-book";
@@ -11,9 +11,9 @@ type Option = { name: Name; sourceName?: Name; status: string; totalsPrefix?: st
 type Market = { name: Name; attr?: string; status: string; parameters?: Array<{ key: string; value: string }>; options: Option[] };
 type Game = { name: Name; attr?: string; visibility?: string; results?: Array<{ name: Name; sourceName?: Name; totalsPrefix?: string; odds?: number; visibility?: string }> };
 export type Fixture = { id: string; name: Name; startDate: string; stage: string; isOpenForBetting?: boolean; isVirtual?: boolean; region: { name: Name }; competition: { name: Name }; participants: Array<{ name: Name; properties?: { type?: string } }>; optionMarkets?: Market[]; games?: Game[] };
-export const ORIGIN = "https://www.sportingbet.de", TAKE = 50, MAX_PAGES = 12;
+export const ORIGIN = "https://www.sportingbet.de", BWIN = "https://www.bwin.de", TAKE = 50, MAX_PAGES = 12;
 /** Identyfikator strony (jawny, ten sam dla każdego gościa) podaje wrangler; bez niego serwis odpowiada błędem 400. */
-export const headers = { accept: "application/json, text/plain, */*", referer: ORIGIN + "/de/sports", "x-bwin-browser-url": ORIGIN + "/de/sports", "x-device-type": "desktop" };
+export const headers = (origin: string) => ({ accept: "application/json, text/plain, */*", referer: origin + "/de/sports", "x-bwin-browser-url": origin + "/de/sports", "x-device-type": "desktop" });
 const SPORT: Record<Any, number> = { football: 4, tennis: 5, nba: 7, euroleague: 7, nfl: 11, nhl: 12 };
 
 /** Drużyny w kolejności z tytułu. „A - B”: gospodarz pierwszy; „A bei B”: goście pierwsi. */
@@ -70,12 +70,13 @@ export function markets(f: Fixture, kind: Any): RawMarket[] {
     return { name: unknown([p("MarketType"), p("Period"), p("TemplateId"), name, m.attr].filter(Boolean).join(" ")), outcomes: m.options.map((o) => ({ labels: [o.name.value], odds: odds(o) })) };
   });
 }
-export function sportingbet(get: Get, base: Pick<Book["football"], "provider" | "role">, env: { SPORTINGBET_ACCESS_ID?: string }): Book {
+export function sportingbet(get: Get, base: Pick<Book["football"], "provider" | "role">, env: { SPORTINGBET_ACCESS_ID?: string; BWIN_ACCESS_ID?: string }): Book {
+  const access = base.provider === "bwin_de" ? env.BWIN_ACCESS_ID : env.SPORTINGBET_ACCESS_ID;
   const load = remember(async (sport) => {
-    if (!env.SPORTINGBET_ACCESS_ID) throw new Error("sportingbet_de: brak identyfikatora strony"); const found = new Map<string, Fixture>();
+    if (!access) throw new Error(base.provider + ": brak identyfikatora strony"); const found = new Map<string, Fixture>();
     for (let i = 0; i < MAX_PAGES; i++) {
-      const q = new URLSearchParams({ "x-bwin-accessid": env.SPORTINGBET_ACCESS_ID, lang: "de", country: "DE", userCountry: "DE", state: "Latest", offerMapping: "Filtered", offerCategories: "Gridable", fixtureCategories: "Gridable,NonGridable,Other", fixtureTypes: "Standard,PairGame", sportIds: sport, isPriceBoost: "false", statisticsModes: "None", skip: String(i * TAKE), take: String(TAKE), sortBy: "Tags" });
-      const d = JSON.parse(await get("/cds-api/bettingoffer/fixtures?" + q)) as { fixtures?: Fixture[]; totalCount?: number }; if (!Array.isArray(d.fixtures)) throw new Error("sportingbet_de: nieznana odpowiedź");
+      const q = new URLSearchParams({ "x-bwin-accessid": access, lang: "de", country: "DE", userCountry: "DE", state: "Latest", offerMapping: "Filtered", offerCategories: "Gridable", fixtureCategories: "Gridable,NonGridable,Other", fixtureTypes: "Standard,PairGame", sportIds: sport, isPriceBoost: "false", statisticsModes: "None", skip: String(i * TAKE), take: String(TAKE), sortBy: "Tags" });
+      const d = JSON.parse(await get("/cds-api/bettingoffer/fixtures?" + q)) as { fixtures?: Fixture[]; totalCount?: number }; if (!Array.isArray(d.fixtures)) throw new Error(base.provider + ": nieznana odpowiedź");
       for (const f of d.fixtures) found.set(f.id, f); if (d.fixtures.length < TAKE || (i + 1) * TAKE >= Number(d.totalCount ?? 0)) break;
     }
     return found;

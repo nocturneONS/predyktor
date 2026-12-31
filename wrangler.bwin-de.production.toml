@@ -1,0 +1,26 @@
+name = "predyktor-bwin-de-ingest-prod"
+main = "workers/germany/index.ts"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
+
+# Baza: sekret NEON_DATABASE_URL (scripts/provision_germany.py), konto tylko dla tej firmy.
+[vars]
+DEPLOYMENT_ENV = "production"
+BOOK = "bwin"
+PROVIDER_DB_ROLE = "predyktor_bwin_de_ingest"
+PROVIDER_MODE = "preview"
+WRITE_ENABLED = "false"
+# Jawny identyfikator strony, wysyłany przez każdą przeglądarkę; to nie jest hasło.
+BWIN_ACCESS_ID = "NWQyNmIwMjUtZDQ3NC00NDQxLWI5YTktNjdkYjZjOTg1OWEz"
+
+[observability]
+enabled = true

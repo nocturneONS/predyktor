@@ -11,6 +11,7 @@ export type ProviderDbRole =
   | "predyktor_betway_de_ingest"
   | "predyktor_sportingbet_de_ingest"
   | "predyktor_bet365_de_ingest"
+  | "predyktor_bwin_de_ingest"
   // Hiszpania (31.12.2026).
   | "predyktor_williamhill_es_ingest"
   // USA (31.12.2026).

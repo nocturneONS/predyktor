@@ -114,6 +114,11 @@ describe("Sportingbet.de, plik właściciela z 31.12.2026", () => {
     const asked: URL[] = [], b = sportingbet.sportingbet(async (p) => { const u = new URL(p, sportingbet.ORIGIN); asked.push(u); return JSON.stringify({ totalCount: 60, fixtures: Array.from({ length: u.searchParams.get("skip") === "0" ? 50 : 10 }, (_, i) => ({ ...nhl, id: u.searchParams.get("skip") + ":" + i })) }); }, { provider: "sportingbet_de", role: "predyktor_sportingbet_de_ingest" }, { SPORTINGBET_ACCESS_ID: "x" });
     await b.us("nba").discover(); await b.us("euroleague").discover(); expect(asked.map((u) => [u.pathname, u.searchParams.get("sportIds"), u.searchParams.get("skip")])).toEqual([["/cds-api/bettingoffer/fixtures", "7", "0"], ["/cds-api/bettingoffer/fixtures", "7", "50"]]); expect((await b.us("nhl").discover()).matches).toHaveLength(60);
   });
+  it("bwin.de: ten sam odczyt, własny adres i własny identyfikator", async () => {
+    const ids: Array<string | null> = [], run = (env: object) => sportingbet.sportingbet(async (p) => { ids.push(new URL(p, sportingbet.BWIN).searchParams.get("x-bwin-accessid")); return JSON.stringify({ totalCount: 1, fixtures: [nhl] }); }, { provider: "bwin_de", role: "predyktor_bwin_de_ingest" }, env).us("nhl").discover();
+    expect((await run({ BWIN_ACCESS_ID: "b", SPORTINGBET_ACCESS_ID: "s" })).matches).toHaveLength(1); expect(ids).toEqual(["b"]); expect(sportingbet.headers(sportingbet.BWIN).referer).toBe("https://www.bwin.de/de/sports");
+    await expect(run({ SPORTINGBET_ACCESS_ID: "s" })).rejects.toThrow("bwin_de: brak identyfikatora strony");
+  });
 });
 describe("bet365 przez MoviOdds", () => {
   const q = (group_id: string, market_id: string, side: string | null, handicap: string | null, odds_dec: number, label: string | null = null, n2: string | null = null) => ({ group_id, market_id, side, handicap, odds_dec, label, n2, line: null });

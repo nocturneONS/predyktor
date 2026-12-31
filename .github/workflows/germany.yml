@@ -48,7 +48,7 @@ jobs:
           STAGE="${INPUT:-$(head -1 .github/germany-stage.txt | tr -d '[:space:]')}"
           case "$STAGE" in preview|workers|orchestrator|site) echo "STAGE=$STAGE" >> "$GITHUB_ENV";; *) exit 1;; esac
           BOOKS="${INPUT_BOOKS:-$(sed -n 2p .github/germany-stage.txt)}"; [ -n "$BOOKS" ] || exit 1
-          for b in $BOOKS; do case "$b" in winamax|betano|betway|sportingbet|bet365|williamhill|polymarket|placard|solverde) ;; *) exit 1;; esac; done
+          for b in $BOOKS; do case "$b" in winamax|betano|betway|sportingbet|bet365|williamhill|polymarket|placard|solverde|bwin) ;; *) exit 1;; esac; done
           echo "GERMAN_BOOKS=$BOOKS" >> "$GITHUB_ENV"
       - name: Install, typecheck and test
         run: |

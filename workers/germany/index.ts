@@ -12,14 +12,14 @@ import { polite, type Fetcher, type Get } from "./http";
 import { land } from "./names";
 import { GAP_US, ORIGIN as POLYMARKET, polymarket } from "./polymarket";
 import { PLACARD, playtech, SOLVERDE } from "./playtech";
-import { headers as sbHeaders, ORIGIN as SPORTINGBET, sportingbet } from "./sportingbet";
+import { BWIN, headers as sbHeaders, ORIGIN as SPORTINGBET, sportingbet } from "./sportingbet";
 import { GAP_ES, ORIGIN as WILLIAMHILL, williamhill } from "./williamhill";
 import { ORIGIN as WINAMAX, winamax } from "./winamax";
 
 export type Book = { football: FootballAdapter; us: (league: League) => NbaAdapter; tennis?: TennisAdapter };
-export type Env = ProviderDbRoleEnv & { BOOK?: string; EGRESS?: Fetcher; HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string; NEON_DATABASE_URL?: string; SPORTINGBET_ACCESS_ID?: string; MOVIODDS_API_KEY?: string };
+export type Env = ProviderDbRoleEnv & { BOOK?: string; EGRESS?: Fetcher; HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string; NEON_DATABASE_URL?: string; SPORTINGBET_ACCESS_ID?: string; BWIN_ACCESS_ID?: string; MOVIODDS_API_KEY?: string };
 type Base = { provider: string; role: ProviderDbRole };
-const BOOKS: Record<string, [string, (get: Get, base: Base, env: Env) => Book, ((env: Env) => Record<string, string>)?, number?]> = { winamax: [WINAMAX, winamax], betano: [BETANO, betano], betway: [BETWAY, betway], sportingbet: [SPORTINGBET, sportingbet, () => sbHeaders], bet365: [MOVIODDS, bet365, movi], williamhill: [WILLIAMHILL, williamhill, undefined, GAP_ES], polymarket: [POLYMARKET, polymarket, undefined, GAP_US], placard: [PLACARD, playtech(PLACARD)], solverde: [SOLVERDE, playtech(SOLVERDE)] };
+const BOOKS: Record<string, [string, (get: Get, base: Base, env: Env) => Book, ((env: Env) => Record<string, string>)?, number?]> = { winamax: [WINAMAX, winamax], betano: [BETANO, betano], betway: [BETWAY, betway], sportingbet: [SPORTINGBET, sportingbet, () => sbHeaders(SPORTINGBET)], bwin: [BWIN, sportingbet, () => sbHeaders(BWIN)], bet365: [MOVIODDS, bet365, movi], williamhill: [WILLIAMHILL, williamhill, undefined, GAP_ES], polymarket: [POLYMARKET, polymarket, undefined, GAP_US], placard: [PLACARD, playtech(PLACARD)], solverde: [SOLVERDE, playtech(SOLVERDE)] };
 let kept: { name: string; book: Book } | null = null; // jedna pamięć i jedna kolejka zapytań na instancję
 function book(env: Env): Book | null {
   const name = env.BOOK ?? ""; if (!Object.hasOwn(BOOKS, name) || !env.EGRESS) return null; if (kept?.name === name) return kept.book;
