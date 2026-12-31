@@ -2,9 +2,13 @@
 import { AGENT, robotsAllow, type Fetcher } from "../germany/http";
 type Step = { u: string; find?: string };
 const PLAN: Record<string, { lang: string; steps: Step[] }> = {
-  konfig: { lang: "en-US", steps: [{ u: "https://app.hardrock.bet/dist/bundle.3.47.15193.js", find: "this\\.domain=|domain:.https|domain:.[a-z]+\\.|segment=\"|segment:\"|channel:\"|this\\.channel=|baseApiURL:" }] },
-  strona: { lang: "en-US", steps: [{ u: "https://app.hardrock.bet/", find: "domain|segment|channel|apiUrl|baseApi" }] },
-  llms: { lang: "en-US", steps: [{ u: "https://www.hardrock.bet/llms.txt", find: "terms|odds|permitted|licen" }] } };
+  hardrock: { lang: "en-US", steps: [{ u: "https://api.hardrocksportsbook.com/robots.txt" }] },
+  kambi1: { lang: "en-US", steps: [{ u: "https://eu-offering-api.kambicdn.com/robots.txt" }] },
+  kambi2: { lang: "en-US", steps: [{ u: "https://eu-offering.kambicdn.org/robots.txt" }] },
+  bwin: { lang: "en-US", steps: [{ u: "https://sports.bwin.com/robots.txt" }] },
+  pinnacle: { lang: "en-US", steps: [{ u: "https://guest.api.arcadia.pinnacle.com/robots.txt" }] },
+  pinnaclewww: { lang: "en-US", steps: [{ u: "https://www.pinnacle.com/robots.txt" }] },
+  fanduel: { lang: "en-US", steps: [{ u: "https://sbapi.oh.sportsbook.fanduel.com/robots.txt" }] } };
 const base = (u: string) => new URL(u).hostname.split(".").slice(-2).join("."), nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BLOCK = /country blocked|not available in your (country|region|location)|captcha-delivery|_Incapsula_|request unsuccessful|you have been blocked|px-captcha|<title>[^<]*(just a moment|attention required|access denied|pardon our interruption|forbidden)/i;
 export default { async fetch(request: Request, env: { EGRESS: Fetcher; TOKEN?: string }): Promise<Response> {
