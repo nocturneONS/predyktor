@@ -28,6 +28,11 @@ describe("opinie GPT przy propozycjach typów", () => {
     expect(await runTipEditor(b.sql, { ...gpt, judgeTips: async () => ({ verdicts: {} }) }, now)).toEqual({ pending: 1, judged: 0 }); expect(JSON.parse(b.log.at(-1)!.values[0] as string)[0]).toMatchObject({ news, ai: null });
     expect(await runTipEditor(b.sql, undefined, now)).toEqual({ pending: 0, judged: 0 });
   });
+  it("wiele propozycji: porcje po 12, a błąd jednej porcji nie zabiera opinii z pozostałych", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => p({ id: "3".repeat(8) + "-3333-4333-8333-" + String(i).padStart(12, "0"), start_at: "2026-12-31T15:00:00Z" })), a = fake([[/status = 'pending' AND start_at/, many]]), sizes: number[] = [];
+    const r = await runTipEditor(a.sql, { tipNews: async () => ({}), judgeTips: async (t: any[]) => { sizes.push(t.length); if (sizes.length === 2) throw new TypeError("x"); return { verdicts: Object.fromEntries(t.map((x) => [x.id, { verdict: "publish" }])) }; } }, now);
+    expect(sizes).toEqual([12, 12, 6]); expect(r).toEqual({ pending: 30, judged: 18, error: "TypeError" });
+  });
   it("odrzucenie z powodem oddaje opinię, lista pokazuje ją przed decyzją", async () => {
     const d = (body: any) => ({ json: (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s }), error: (s: number, code: string) => new Response(JSON.stringify({ code }), { status: s }), readJson: async () => body, userId: id }), url = new URL("https://x/admin/rules/" + id + "/reject"), post = new Request(url, { method: "POST" });
     const a = fake([[/status = 'rejected'/, [{ id, status: "rejected", ai: { verdict: "reject" } }]]]);
