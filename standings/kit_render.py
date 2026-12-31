@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from standings.kit_away import away, clashes
 from standings.kits import KITS
@@ -52,11 +52,42 @@ def pattern(kind: str, n: int, box) -> np.ndarray:
     raise ValueError(kind)
 
 
+# „0” na korpusie (właściciel, 31.12.2026, 20:17): blokowa cyfra ze ściętymi rogami, własny rysunek bez fontu i bez krojów klubów. Tylko NBA i NHL.
+# Środek x i y, szerokość, wysokość, grubość kreski i obwódka w pikselach szablonu 512 × 512.
+NUMBER = {"nba": (256, 249, 80, 120, 24, 5.6), "nhl": (256, 242, 84.8, 115.2, 24.8, 5.6)}
+
+
+@lru_cache(None)
+def number(sport: str) -> tuple[np.ndarray, np.ndarray]:
+    """Udział cyfry oraz cyfry razem z obwódką w każdym pikselu, 0–1."""
+    cx, cy, w, h, t, line = NUMBER[sport]; k = 4
+    def octagon(w: float, h: float, c: float) -> list[tuple[float, float]]:
+        x0, x1, y0, y1 = cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2
+        return [(x * k, y * k) for x, y in ((x0 + c, y0), (x1 - c, y0), (x1, y0 + c), (x1, y1 - c), (x1 - c, y1), (x0 + c, y1), (x0, y1 - c), (x0, y0 + c))]
+    def ring(grow: float) -> np.ndarray:
+        im = Image.new("L", (512 * k, 512 * k), 0); d = ImageDraw.Draw(im)
+        d.polygon(octagon(w + 2 * grow, h + 2 * grow, 20.8 + grow * .6), fill=255); d.polygon(octagon(w - 2 * t - 2 * grow, h - 2 * t - 2 * grow, 7.2), fill=0)
+        return np.asarray(im.resize((512, 512), Image.Resampling.BOX), float) / 255
+    return ring(0), ring(line)
+
+
+def number_colors(c: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray | None]:
+    """Kolor cyfry i obwódki: biała cyfra, na jasnym korpusie najciemniejszy kontrast z barw drużyny. Bez obwódki, gdy żadna barwa nie odcina się od cyfry i korpusu."""
+    far = lambda a, b: float(abs(luma(a) - luma(b)) + .35 * np.abs(a - b).mean()); white, black = rgb("#ffffff"), rgb("#121212")
+    fill = white if luma(c[0]) <= 150 else max([*c[1:], black], key=lambda v: far(v, c[0]) - (100 if v is black else 0))
+    lines = [v for v in c[1:] if far(v, fill) > 45 and far(v, c[0]) > 28]
+    return fill, max(lines, key=lambda v: far(v, c[0])) if lines else None
+
+
 def draw(sport: str, kit: dict, size: int = SIZE) -> Image.Image:
     shade, alpha, zones, box = template(TEMPLATE[sport]); c = [rgb(v) for v in kit["c"]]
     body = np.broadcast_to(c[0], (512, 512, 3))
     if "p" in kit: kind, col, n = kit["p"]; k = pattern(kind, n, box)[..., None]; body = body * (1 - k) + rgb(col) * k
     col = body * zones[..., :1] + c[1] * zones[..., 1:2] + c[2] * zones[..., 2:3] + c[2] * .62 * zones[..., 3:]
+    if sport in NUMBER:  # przed cieniowaniem, więc fałdy przechodzą przez cyfrę
+        inner, outer = number(sport); fill, line = number_colors(c)
+        if line is not None: col = col * (1 - outer[..., None]) + line * outer[..., None]
+        col = col * (1 - inner[..., None]) + fill * inner[..., None]
     t, light = shade[..., None], luma(col)[..., None] / 255
     out = col * np.minimum(t, 1) ** 1.15 + np.clip(t - .8, 0, .4) * np.clip(1 - light * 1.6, 0, 1) * 95 + np.clip(t - 1, 0, 1) * (255 - col) * .55  # ciemny strój: fałdy widać dzięki rozjaśnieniu
     # Wszystkie dyscypliny w takim samym kwadracie, koszulka na środku.
