@@ -378,7 +378,7 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     // Reguły spadków: propozycje do poczekalni w panelu (nic się samo nie publikuje).
     try { console.log(JSON.stringify({ event: "drop_rules", ...await runDropRules(sql) })); }
     catch (e) { console.error(JSON.stringify({ event: "drop_rules_failed", message: e instanceof Error ? e.message : String(e) })); }
-    // Newsy o meczach i opinia Gemini przy propozycjach. Decyduje admin.
+    // Newsy o meczach i opinia GPT przy propozycjach. Decyduje admin.
     try { console.log(JSON.stringify({ event: "tip_editor", ...await runTipEditor(sql, this.env.NEWS) })); }
     catch (e) { console.error(JSON.stringify({ event: "tip_editor_failed", message: e instanceof Error ? e.message : String(e) })); }
     // Mecze z najbliższych dwóch dni dla sieci informatorów.
