@@ -15,7 +15,7 @@ describe("bukmacherzy według krajów (25.12.2026)", () => {
     expect(bad).toEqual([]); expect(seen).toBeGreaterThanOrEqual(10);
   });
   it("kraje poza Polską: lista w kodzie zgadza się z bazą (31.12.2026)", () => {
-    const sql = ["bookmaker_countries", "portugal_books", "bwin_books"].map((f) => readFileSync(`migrations/20261231_${f}.sql`, "utf8")).join("\n"), pairs = new Set([...[...sql.matchAll(/\('([a-z0-9_]+)','([a-z]{2})'\)/g)], ...[...sql.matchAll(/\('([a-z0-9_]+)', '([a-z]{2})', '[^']+', true\)/g)]].map((r) => r[1] + "|" + r[2]));
+    const sql = ["bookmaker_countries", "portugal_books", "bwin_books", "italy_books"].map((f) => readFileSync(`migrations/20261231_${f}.sql`, "utf8")).join("\n"), pairs = new Set([...[...sql.matchAll(/\('([a-z0-9_]+)','([a-z]{2})'\)/g)], ...[...sql.matchAll(/\('([a-z0-9_]+)', '([a-z]{2})', '[^']+', true\)/g)]].map((r) => r[1] + "|" + r[2]));
     expect([...pairs].sort()).toEqual(ABROAD.flatMap((c) => COUNTRY_BOOKS[c].map((p) => p + "|" + c)).sort()); expect(ABROAD.every((c) => COUNTRY_BOOKS[c].length >= 4)).toBe(true);
   });
   it("wszystkie kraje razem: każda firma raz", async () => {

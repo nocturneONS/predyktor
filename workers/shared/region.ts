@@ -2,12 +2,12 @@
 // Kraj podaje Cloudflare (request.cf), więc użytkownik nie poda go sam w nagłówku. Kraj bez naszych bukmacherów, nieznany i sieć Tor: nie wysyłamy ani jednego.
 import { COUNTRY_BOOKS, countryOf, HOME_COUNTRY, type Country } from "./bookmakers";
 /** Kraje, dla których mamy licencjonowanych bukmacherów. Nowy kraj: wpis tutaj i osobne kursy tego kraju w odpowiedziach. */
-export const BOOK_COUNTRIES: Record<string, Country> = { PL: "pl", DE: "de", ES: "es", PT: "pt" };
+export const BOOK_COUNTRIES: Record<string, Country> = { PL: "pl", DE: "de", ES: "es", PT: "pt", IT: "it" };
 export function bookRegion(request: Request): Country | null {
   const c = (request as { cf?: { country?: unknown } }).cf?.country; return typeof c === "string" && Object.hasOwn(BOOK_COUNTRIES, c) ? BOOK_COUNTRIES[c]! : null;
 }
 // Alerty na Telegramie (właściciel, 30.12.2026, 20:51): bukmacher i kurs z kraju wybranego w ustawieniach strony, bo Telegram nie zna adresu IP. Nowy kraj: wpis tutaj i jego kursy w alertach.
-const SETTING_COUNTRIES: Record<string, Country> = { pl: "pl", de: "de", es: "es", pt: "pt" };
+const SETTING_COUNTRIES: Record<string, Country> = { pl: "pl", de: "de", es: "es", pt: "pt", it: "it" };
 /** „pl-PL” baza wpisuje sama każdemu nowemu kontu, więc to nie wybór: wtedy liczy się kraj ostatniego wejścia na stronę. */
 export function alertRegion(locale: unknown, lastVisit: Country | null): Country | null {
   if (typeof locale !== "string" || !locale || locale === "pl-PL") return lastVisit; return Object.hasOwn(SETTING_COUNTRIES, locale) ? SETTING_COUNTRIES[locale]! : null;
@@ -41,7 +41,7 @@ export const textWithoutBooks = without(NAMED);
 // Zdania o kursach w sześciu językach strony. „Konkurs” i „rekurs” to nie kurs.
 const textWithoutPrices = without(/(?<!\p{L})(?:kurs(?:y|u|ów|em|ami|ie|om|ach)?|odds|quoten?|cuotas?|quot[ae]|cotaç(?:ão|ões))(?!\p{L})/iu);
 // Poza krajami z bukmacherami (właściciel, 30.12.2026, 23:09): typ ma kurs orientacyjny, Dropping odds sam procent, Market Edge samą różnicę, a Value Bets nie ma. Nigdy nie wysyłamy nazwy firmy ani jej własnego kursu.
-/** Czy wolno pokazać kurs orientacyjny. Włochy bez kursów, dopóki nie sprawdzi tego prawnik; kraj nieznany i sieć Tor też, bo mogą być Włochami. */
+/** Czy wolno pokazać kurs orientacyjny. Włochy mają od 31.12.2026 własnych bukmacherów (właściciel), ale kursu orientacyjnego bez nazwy firmy nadal nie; kraj nieznany i sieć Tor też, bo mogą być Włochami. */
 export function showsReferenceOdds(request: Request): boolean {
   const c = (request as { cf?: { country?: unknown } }).cf?.country; return typeof c === "string" && /^[A-Z]{2}$/.test(c) && c !== "XX" && c !== "IT";
 }

@@ -104,6 +104,6 @@ describe("GET /value: Value Bets i Market Edge dla każdego konta (28.12.2026)",
     expect(d.region).toBe("de"); expect(text).not.toMatch(/TajnyEdge|Spozniony|"sts"/); expect(d.differences.items[0]).toMatchObject({ provider: "betano_de", odds: 2, quotes: [{ provider: "betano_de" }] }); expect(d.late.items[0].provider).toBe("bet365_de"); expect(d.market.events).toEqual([]);
   });
   it("poza Polską, bez kraju i z sieci Tor: Market Edge bez kursów i bukmacherów, bez Value Bets, także dla admina i przy polskim języku (30.12.2026, 23:09)", async () => {
-    for (const country of ["US", "IT", "T1", "XX", null]) for (const role of ["user", "admin"]) { profile.role = role; const r = await value("premium", true, country), d = await r.json() as any; expect(r.status).toBe(200); expect(d.region).toBeNull(); expect([d.late.items, d.market]).toEqual([[], { total_count: 0, count: 0, events: [] }]); expect(d.differences.items).toEqual([{ sport: "football", event_id: "m1", event_start: soon, diff_pp: 9, home: "TajnyEdge" }]); }
+    for (const country of ["US", "FR", "T1", "XX", null]) for (const role of ["user", "admin"]) { profile.role = role; const r = await value("premium", true, country), d = await r.json() as any; expect(r.status).toBe(200); expect(d.region).toBeNull(); expect([d.late.items, d.market]).toEqual([[], { total_count: 0, count: 0, events: [] }]); expect(d.differences.items).toEqual([{ sport: "football", event_id: "m1", event_start: soon, diff_pp: 9, home: "TajnyEdge" }]); }
   });
 });

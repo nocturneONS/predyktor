@@ -3,8 +3,8 @@ import { alertRegion, averageDrop, bookRegion, dropsWithoutBooks, forRegion, min
 const from = (country?: unknown, headers = {}) => Object.assign(new Request("https://x.invalid", { headers }), country === undefined ? {} : { cf: { country } });
 describe("region bukmacherów z adresu IP (30.12.2026)", () => {
   it("decyduje kraj od Cloudflare, nie nagłówki ani język", () => {
-    expect(bookRegion(from("PL", { "accept-language": "de" }))).toBe("pl"); expect([bookRegion(from("DE", { "accept-language": "pl" })), bookRegion(from("ES")), bookRegion(from("PT"))]).toEqual(["de", "es", "pt"]);
-    for (const c of ["US", "IT", "de", "T1", "XX", "pl", "constructor", 1, null, undefined]) expect(bookRegion(from(c, { "cf-ipcountry": "PL", "accept-language": "pl", cookie: "owltips-lang=pl" }))).toBeNull();
+    expect(bookRegion(from("PL", { "accept-language": "de" }))).toBe("pl"); expect([bookRegion(from("DE", { "accept-language": "pl" })), bookRegion(from("ES")), bookRegion(from("PT")), bookRegion(from("IT"))]).toEqual(["de", "es", "pt", "it"]);
+    for (const c of ["US", "FR", "de", "T1", "XX", "pl", "constructor", 1, null, undefined]) expect(bookRegion(from(c, { "cf-ipcountry": "PL", "accept-language": "pl", cookie: "owltips-lang=pl" }))).toBeNull();
   });
   it("typ: bez bukmacherów i kursu, z kciukami, statystykami i analizą", () => {
     const at = new Date(0), t = tipWithoutBooks({ id: "1", published_at: at, player_a: "Fortuna Düsseldorf", market_key: "M", analysis: "Arsenal wygrał 4 z 5 meczów. Najwyższy kurs ma Superbet. Ryzyko: kontuzje.", odds_source: "sts", votes_up: 3, publication_snapshot: { odds: 1.9, odds_observed_at: "x", odds_source: "sts", books: [{ provider: "sts" }], statistics: { rows: [1] } }, market_odds: { best: { provider: "betclic", odds: 2.2 }, books: [{ provider: "betclic", history: [] }] } });
