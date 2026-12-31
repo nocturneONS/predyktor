@@ -92,12 +92,13 @@ interface ChatAdminBinding {
 // RPC do predyktor-telegram-bot (entrypoint AlertsRpc).
 interface AlertsBinding {
   setRegion?(userId: string, region: string | null, linking?: boolean): Promise<{ ok: boolean }>;
+  setZone?(userId: string, zone: string, linking?: boolean): Promise<{ ok: boolean }>;
   createLinkCode(authUserId: string, plan: string, isOwner: boolean): Promise<{ ok: boolean; url?: string; expires_at?: string; error?: string }>;
   getStatus(authUserId: string): Promise<Record<string, unknown>>;
   updatePrefs(authUserId: string, prefs: unknown, plan: string, isOwner: boolean, active?: boolean): Promise<Record<string, unknown>>;
   unlink(authUserId: string): Promise<{ ok: boolean }>;
   sendTest(authUserId: string): Promise<{ ok: boolean; error?: string }>;
-  forgetUser?(authUserId: string): Promise<{ ok: boolean }>;
+  forgetUser?(authUserId: string, locale?: string | null): Promise<{ ok: boolean }>;
   sendTips?(): Promise<Record<string, unknown>>;
   valueTrackRows?(sinceMs: number, limit: number): Promise<{ ok: boolean; rows: TrackRow[] }>;
 }
@@ -435,20 +436,20 @@ async function tokenKey(token: string) {
 
 // RPC dla bota Telegram: kraj z ustawień każdego konta i które z podanych kont mają teraz Premium (plan z datą końca, admin, Moderator, Redaktor). Zawieszone konta odpadają.
 export class AccessRpc extends WorkerEntrypoint<Env> {
-  async premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[]; locales?: Record<string, string> }> {
+  async premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[]; locales?: Record<string, string>; zones?: Record<string, string> }> {
     const list = [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string" && UUID_PATTERN.test(id)))];
     if (!list.length) return { ok: true, ids: [] };
     try {
       const sql = neon(this.env.NEON_DATABASE_URL!);
       const rows = await sql`
-        SELECT p.auth_user_id::text AS id, p.role, e.plan, e.valid_until, (m.auth_user_id IS NOT NULL OR ed.auth_user_id IS NOT NULL) AS staff, us.locale
+        SELECT p.auth_user_id::text AS id, p.role, e.plan, e.valid_until, (m.auth_user_id IS NOT NULL OR ed.auth_user_id IS NOT NULL) AS staff, us.locale, us.timezone
         FROM app_private.user_profiles p
         LEFT JOIN app_private.user_entitlements e ON e.auth_user_id = p.auth_user_id
         LEFT JOIN app_private.user_settings us ON us.auth_user_id = p.auth_user_id
         LEFT JOIN app_private.chat_moderators m ON m.auth_user_id = p.auth_user_id
         LEFT JOIN app_private.editors ed ON ed.auth_user_id = p.auth_user_id
         WHERE p.auth_user_id = ANY(${list}::uuid[]) AND p.status = 'active'`;
-      return { ok: true, locales: Object.fromEntries(rows.filter((r) => r.locale).map((r) => [String(r.id), String(r.locale)])), ids: rows.filter((r) => resolveTipEntitlements({ role: r.role, plan: r.plan ?? null, staff: Boolean(r.staff),
+      return { ok: true, locales: Object.fromEntries(rows.filter((r) => r.locale).map((r) => [String(r.id), String(r.locale)])), zones: Object.fromEntries(rows.filter((r) => r.timezone).map((r) => [String(r.id), String(r.timezone)])), ids: rows.filter((r) => resolveTipEntitlements({ role: r.role, plan: r.plan ?? null, staff: Boolean(r.staff),
         validUntil: r.valid_until ? new Date(r.valid_until as string).toISOString() : null }).isPremium).map((r) => String(r.id)) };
     } catch (error) { console.error("PREDYKTOR premium users failed", error); return { ok: false, ids: [] }; }
   }
@@ -1009,7 +1010,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         else if (url.pathname === "/alerts/telegram/link" && request.method === "POST") {
           const result = await env.ALERTS.createLinkCode(user.id, plan, isOwner);
           if (!result.ok) return errorResponse(request, env, 503, result.error ?? "alerts_link_failed", "Telegram bot is not ready");
-          await env.ALERTS.setRegion?.(user.id, regionOf(request), true);
+          await env.ALERTS.setRegion?.(user.id, regionOf(request), true); const tz = url.searchParams.get("tz"); if (tz && tz !== "auto" && validTimeZone(tz)) await env.ALERTS.setZone?.(user.id, tz, true).catch((e) => console.error("alerts_zone_failed", String(e)));
           body = result;
         } else if (url.pathname === "/alerts/telegram" && request.method === "PATCH") {
           const input = await readJson(request);
@@ -1134,6 +1135,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       // Dashboard (właściciel, 28.12.2026, 09:32): typ dnia i kalendarz wyników w strefie czasowej czytelnika. Konto Free dostaje tylko zbiorcze liczby, bez typu dnia.
       if (url.pathname === "/dashboard" && request.method === "GET") {
         const tz = url.searchParams.get("tz") ?? "Europe/Warsaw"; if (tz === "auto" || !validTimeZone(tz)) return errorResponse(request, env, 400, "invalid_time_zone", "Invalid time zone");
+        if (url.searchParams.has("tz") && env.ALERTS?.setZone) context?.waitUntil(env.ALERTS.setZone(user.id, tz).catch((e) => console.error("alerts_zone_failed", String(e))));
         // Kalendarz miesiąca (28.12.2026, 18:01): dzień → [trafione, nietrafione, zwroty], osobno redakcja i społeczność. Same liczby, więc dla każdego konta.
         const wanted = url.searchParams.get("month"); if (wanted !== null && !/^20\d\d-(0[1-9]|1[0-2])$/.test(wanted)) return errorResponse(request, env, 400, "invalid_month", "Month must be YYYY-MM");
         const calendar = async () => {
@@ -3409,14 +3411,14 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const expected = String(profile.display_name || profile.email || "").trim().toLowerCase();
         const given = typeof body?.confirm === "string" ? body.confirm.trim().toLowerCase() : "";
         if (!expected || given !== expected) return errorResponse(request, env, 400, "confirm_mismatch", "Type your nickname to confirm");
-        const avatar = await avatarOf(sql as any, user.id).catch(() => null);
+        const avatar = await avatarOf(sql as any, user.id).catch(() => null), locale = (await sql`SELECT locale FROM app_private.user_settings WHERE auth_user_id = ${user.id}::uuid`.catch(() => []))[0]?.locale ?? null;
         const rows = await sql`SELECT deleted, reason FROM app_private.delete_own_account(${user.id}::uuid)` as { deleted: boolean; reason: string }[];
         if (!rows[0]?.deleted) return errorResponse(request, env, 403, rows[0]?.reason || "delete_refused", "This account cannot be deleted here");
         for (const [key, value] of chatTokenCache) if (value.id === user.id) chatTokenCache.delete(key);
         if (avatar) try { await env.PUBLIC_SNAPSHOTS?.delete("avatars/" + avatar); } catch (error) { console.warn("account_delete_avatar_failed", String(error)); }
         // Ranking dla gości leży w pamięci podręcznej: po usunięciu konta pseudonim nie może w niej zostać.
         for (const period of ["all", "30d"]) try { await env.PUBLIC_SNAPSHOTS?.delete("cache/vote-ranking-" + period + ".json"); } catch (error) { console.warn("account_delete_ranking_failed", String(error)); }
-        try { await env.ALERTS?.forgetUser?.(user.id); } catch (error) { console.warn("account_delete_alerts_failed", String(error)); }
+        try { await env.ALERTS?.forgetUser?.(user.id, locale); } catch (error) { console.warn("account_delete_alerts_failed", String(error)); }
         try { await env.CHAT_ADMIN?.purgeUser(user.id); } catch (error) { console.warn("account_delete_chat_failed", String(error)); }
         const auth = await fetch(new URL("/rest/v1/rpc/delete_own_account", env.SUPABASE_URL), {
           method: "POST",
