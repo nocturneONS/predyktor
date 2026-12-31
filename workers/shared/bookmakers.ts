@@ -6,9 +6,9 @@ export const HOME_COUNTRY: Country = "pl";
 /** Firmy pokazywane w kraju: ta sama lista co czynne wiersze w public.bookmakers (pilnuje tego test). Serwer nie wyśle do kraju nazwy spoza niej. */
 export const COUNTRY_BOOKS: Record<Country, readonly string[]> = {
   pl: ["betclic", "betfan", "efortuna", "lvbet", "sts", "superbet"],
-  de: ["winamax_de", "betano_de", "betway_de", "sportingbet_de", "bet365_de"],
-  es: ["williamhill_es", "bet365_de", "betway_de", "winamax_de"],
-  pt: ["betano_de", "betclic", "placard_pt", "solverde_pt"],
+  de: ["winamax_de", "betano_de", "betway_de", "sportingbet_de", "bet365_de", "bwin_de"],
+  es: ["williamhill_es", "bet365_de", "betway_de", "winamax_de", "bwin_de"],
+  pt: ["betano_de", "betclic", "placard_pt", "solverde_pt", "bwin_de"],
 };
 export const COUNTRIES = Object.keys(COUNTRY_BOOKS) as Country[];
 export const ABROAD = COUNTRIES.filter((c) => c !== HOME_COUNTRY);
