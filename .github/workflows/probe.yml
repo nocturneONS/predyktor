@@ -1,0 +1,37 @@
+name: Country probe (read only)
+on:
+  push:
+    branches: [proba-krajow]
+    paths: [".github/probe.txt"]
+permissions:
+  contents: read
+concurrency:
+  group: country-probe
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "77e51a021d7127143e58c45b9faabe8b"
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: npm install --ignore-scripts --no-audit --no-fund && npx tsc --noEmit
+      - name: Probe one site at a time
+        run: |
+          set -uo pipefail; mkdir -p out
+          T=$(openssl rand -hex 24); echo "::add-mask::$T"
+          npx wrangler deploy --config wrangler.probe.toml
+          printf '%s' "$T" | npx wrangler secret put TOKEN --config wrangler.probe.toml
+          U=https://predyktor-kraje-podglad.psz3ola4.workers.dev; n=0
+          for _ in $(seq 1 60); do if [ "$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T" "$U/ping")" = 404 ]; then n=$((n+1)); else n=0; fi; [ "$n" -ge 5 ] && break; sleep 3; done
+          for s in $(cat .github/probe.txt); do curl -sS -m 110 -H "Authorization: Bearer $T" "$U/$s" -o "out/$s.json" || echo '{"error":"curl"}' > "out/$s.json"; done
+          node -e 'const fs=require("fs"),o={at:new Date().toISOString()};for(const f of fs.readdirSync("out")){const t=fs.readFileSync("out/"+f,"utf8");try{o[f.slice(0,-5)]=JSON.parse(t)}catch{o[f.slice(0,-5)]={error:t.slice(0,300)}}}fs.writeFileSync("all.json",JSON.stringify(o))'
+          npx wrangler r2 object put predyktor-public-snapshots/system/preview/countries.json --file all.json --content-type application/json --remote
+      - name: Remove the probe Worker
+        if: always()
+        run: npx wrangler delete --config wrangler.probe.toml --force
