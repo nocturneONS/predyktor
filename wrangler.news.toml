@@ -5,6 +5,10 @@ main = "workers/news/index.ts"
 compatibility_date = "2026-12-04"
 workers_dev = false
 
+# Płatne odczyty z X wstrzymane do otwarcia strony (właściciel, 31.12.2026, 21:55). Powrót: "0" albo usunięcie linii i wdrożenie. Klucz X_BEARER_TOKEN zostaje.
+[vars]
+X_PAUSED = "1"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "predyktor-news"

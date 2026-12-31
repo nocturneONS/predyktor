@@ -102,7 +102,8 @@ it("insiderzy na X: najpierw sprawdzenie kont, potem same konkrety; plotka odpad
   const env: any = { DB: { prepare: (q: string) => st(db, q), batch: async (l: any[]) => { const out = []; for (const x of l) out.push(await x.run()); return out; } }, AI: { generate: ai }, PUBLIC_SNAPSHOTS: { get: async () => null } };
   const clock = new (NewsClock as any)({ storage: { get: async (k: string) => structuredClone(kv.get(k)), put: async (k: string, v: any) => { kv.set(k, structuredClone(v)); }, getAlarm: async () => 1, setAlarm: async () => {} } }, env), rpc = new (NewsRpc as any)(); rpc.env = env;
   await clock.pull(); expect(calls).toHaveLength(0); expect(await clock.xStatus()).toBeNull(); // bez klucza ani jednego zapytania
-  env.X_BEARER_TOKEN = "t"; await clock.pull(); expect(calls).toHaveLength(13); expect((await clock.xStatus()).week).toHaveLength(12);
+  env.X_BEARER_TOKEN = "t"; env.X_PAUSED = "1"; await clock.pull(); expect(calls).toHaveLength(0); expect(await clock.xStatus()).toBeNull(); delete env.X_PAUSED; // pauza przy zachowanym kluczu (31.12.2026)
+  await clock.pull(); expect(calls).toHaveLength(13); expect((await clock.xStatus()).week).toHaveLength(12);
   posts = [post("1", "0", "🚨 BREAKING: Richarlison to Trabzonspor, here we go! Medical booked."), post("2", "0", "Chelsea are monitoring Jackson as talks continue."), post("3", "0", "🚨 Jackson has signed his new boots contract, done.")];
   await clock.pull(); const q = (await rpc.listQueue("pending", 50)).items; expect(calls).toHaveLength(17);
   expect(q.filter((x: any) => /Richarlison/.test(x.title)).map((x: any) => [x.source, x.trust, x.mentions[0].by, x.mentions[0].title, x.url])).toEqual([["Fabrizio Romano (X)", "single", "Fabrizio Romano", "Richarlison przechodzi do Trabzonsporu", "https://x.com/FabrizioRomano/status/1"]]);
