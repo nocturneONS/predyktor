@@ -172,6 +172,17 @@ export function checkHook(raw: string, source: string): string | null {
   if (text.length < 15 || xLength(text) > 130 || /[#@]|https?:/.test(text) || NAMES.test(text) || HYPE.test(text) || /[ąćęłńśźż]/i.test(text)) return null;
   return (text.match(/\d+(\.\d+)?/g) ?? []).every((n) => known.has(Number(n))) ? text : null;
 }
+/** Miejsce na tekst obok linku do newsa: link liczy się za 23, przed nim jest pusty wiersz. */
+export const X_NEWS_LIMIT = X_LIMIT - 25;
+export const X_NEWS = ["You write a post in English for X by Owltips, a sports news and odds analysis account. The NEWS is in Polish. Return only the post.",
+  "Rules: one or two sentences, at most 200 characters. Say what happened, the most important fact first. Use only the NEWS. Add no numbers, names, motives or reasons that are not there. If the news is unconfirmed, say so.",
+  "Calm and sharp tone. Use the English names of clubs and cities. No hashtags, emoji, links, bookmaker names, betting advice or promises. Never mention AI."].join("\n");
+/** Post do newsa: po angielsku, mieści się z linkiem, bez obcych liczb i nazw bukmacherów. Nazwiska z polskimi znakami są w porządku. */
+export function checkNewsPost(raw: string, source: string): string | null {
+  const post = raw.replace(/\*\*/g, "").replace(/\s*\n+\s*/g, "\n\n").trim().replace(/^["“]|["”]$/g, "").trim(), numbers = (t: string) => (t.replace(/(\d)[ ,\u00a0](?=\d{3}(?!\d))/g, "$1").replace(/,/g, ".").match(/\d+(\.\d+)?/g) ?? []).map(Number), known = new Set(numbers(source));
+  if (post.length < 20 || xLength(post) > X_NEWS_LIMIT || /[#@]|https?:/.test(post) || NAMES.test(post) || /(?:^|[\s(])\p{Ll}*[ąćęłńśźż]/u.test(post)) return null;
+  return numbers(post).every((n) => known.has(n)) ? post : null;
+}
 /** Scenariusz od AI: ma wymagane wiersze, żadnych obcych liczb (poza czasem scen), nazw bukmacherów ani obietnic. */
 export function checkScript(raw: string, source: string, p: "tiktok" | "youtube"): string | null {
   const text = raw.replace(/\*\*/g, "").replace(/^```\w*\n?|\n?```$/g, "").trim(), scenes = text.match(/^\d+\s*[–-]\s*\d+ s:/gm) ?? [];

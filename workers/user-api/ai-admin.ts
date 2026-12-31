@@ -6,6 +6,7 @@
 //   POST /admin/ai/cover {title, lead?, body?, category?, hint?, avoid?, quality?, mode?}  zdjęcie główne: Wikimedia Commons albo obraz AI
 //   POST /admin/ai/cover-card {title, lead?, body?, category?, hint?} albo {template, person?, club?, other?, category?}  dane i zdjęcia do grafiki z szablonu
 //                             {command, state}  zmiana grafiki opisana zwykłym zdaniem: wracają tylko pola do zmiany
+//   POST /admin/ai/x-post {title, lead?, body, unconfirmed?}                          post na X po angielsku do pisanego newsa, bez linku (dokleja go edytor)
 //   POST /admin/ai/fields {title, lead?, body, source_ids?}             tytuły, wstęp, pola dla Google, kategoria, tagi
 // AI tylko szkicuje: tekst wraca do panelu z ostrzeżeniami kontroli, publikuje admin (approve / Dodaj typ).
 import { isPlayerMarket, withPlayerMarkets } from "./player-markets";
@@ -17,6 +18,7 @@ import { SPORT_SYSTEM_PROMPT, TABLE_OF, sportFacts, tableId, teamFacts } from ".
 import { ourFact, writeAsUs } from "../shared/voice";
 import { NAMES_SYSTEM, clubRow, lengthFor, matchFact, personFacts } from "../shared/news-facts";
 import { SPORT_CATEGORY } from "../news/posts";
+import { X_NEWS, checkNewsPost } from "./social";
 import { SPORTS, loadOffers, type Sport } from "./sport-tips";
 import { findEntity, findPhotos } from "../shared/commons";
 import { CARD_SYSTEM, EDIT_SYSTEM, clubOf, editUser, englishTeam, givenCard, nextMatch, parseCard, parseEdit, personPhotos, type NextMatch } from "../shared/cover-card";
@@ -43,7 +45,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MARKET = /^[A-Z0-9_]{3,64}$/;
 const SELECTION = /^(player_a|player_b|over|under)$/;
 
-export const isAiAdminRoute = (p: string) => p === "/admin/ai/settings" || p === "/admin/ai/tip-analysis" || p === "/admin/ai/news-draft" || p === "/admin/ai/edit" || p === "/admin/ai/fields" || p === "/admin/ai/cover" || p === "/admin/ai/cover-card";
+export const isAiAdminRoute = (p: string) => p === "/admin/ai/settings" || p === "/admin/ai/tip-analysis" || p === "/admin/ai/news-draft" || p === "/admin/ai/edit" || p === "/admin/ai/fields" || p === "/admin/ai/x-post" || p === "/admin/ai/cover" || p === "/admin/ai/cover-card";
 
 async function newsFor(d: AiAdminDeps, eventId: string) {
   try {
@@ -167,6 +169,7 @@ export async function handleAiAdmin(request: Request, url: URL, sql: Sql, d: AiA
   if (p === "/admin/ai/news-draft") return newsDraft(sql, d, body);
   if (p === "/admin/ai/cover") return cover(d, body);
   if (p === "/admin/ai/cover-card") return coverCard(sql, d, body);
+  if (p === "/admin/ai/x-post") return xPost(d, body);
   if (p === "/admin/ai/edit" || p === "/admin/ai/fields") return assist(p.endsWith("/fields"), d, body);
   let input = body, rule: Rule | undefined;
   if (body.rule_id !== undefined) {
@@ -253,6 +256,18 @@ async function assist(fields: boolean, d: AiAdminDeps, body: Record<string, unkn
   if (!res.ok || !res.text) return failed(d, res);
   const out = cleanEdit(res.text); if (!out) return d.error(502, "ai_failed", "AI generation failed");
   return d.json({ text: out, warnings: checkDraft(out, prompt.source), model: res.model });
+}
+
+/** Post na X razem z newsem (właściciel, 31.12.2026, 21:09). Konto jest po angielsku; publikuje człowiek. */
+async function xPost(d: AiAdminDeps, body: Record<string, unknown>): Promise<Response> {
+  const title = text(body.title, 200), source = [title, text(body.lead, 500), text(body.body, 6000)].filter(Boolean).join("\n\n");
+  if (title.length < 5 || source.length < 60) return d.error(422, "not_enough_text", "Write at least a few sentences first");
+  for (let i = 0; i < 2; i++) {
+    const res = await d.ai!.generate({ task: "social_post", system: X_NEWS, user: "NEWS:\n" + source + (body.unconfirmed === true ? "\n\nSTATUS: unconfirmed" : ""), max_tokens: 200, temperature: 0.5 });
+    if (!res.ok || !res.text) return failed(d, res);
+    const post = checkNewsPost(res.text, source); if (post) return d.json({ text: post, model: res.model });
+  }
+  return d.error(422, "ai_rejected", "AI text did not pass the checks");
 }
 
 /** Analiza typu poza tenisem: mecz i kursy z oferty, reszta z publicznych tabel. Bez danych o obu drużynach AI nie pisze. */

@@ -102,4 +102,11 @@ describe("asystent redaktora (25.12.2026)", () => {
     expect(d.ideas).toMatchObject({ titles: ["A", "B"], category: null, tags: ["NHL"] });
     expect((await post("/admin/ai/fields", ai, { title: "T", body: "krótko" }))!.status).toBe(422);
   });
+  it("post na X do pisanego newsa: po angielsku, z miejscem na link, bez obcych liczb", async () => {
+    const news = { title: "Iga Świątek wraca do gry", lead: "Polka zagra w Melbourne 12 stycznia.", body: "To jej pierwszy mecz od 3 miesięcy. Nagroda to 1 200 000 dolarów." }, ai = (...t: string[]) => ({ generate: vi.fn(async (_: any) => ({ ok: true, text: t.length > 1 ? t.shift()! : t[0]!, model: "m" })) }), run = async (a: any, b: any = news) => { const r = (await post("/admin/ai/x-post", a, b))!; return [r.status, await r.json() as any] as const; };
+    expect(await run(ai('"Iga Świątek returns in Melbourne on 12 January, playing for $1,200,000."'))).toEqual([200, { text: "Iga Świątek returns in Melbourne on 12 January, playing for $1,200,000.", model: "m" }]);
+    const second = ai("Iga Świątek returns after 5 months away.", "Iga Świątek is back after 3 months away."); expect((await run(second))[1].text).toContain("3 months"); expect(second.generate).toHaveBeenCalledTimes(2);
+    for (const bad of ["Iga wraca do gry po przerwie, znów będzie grała.", "Iga is back #tennis and ready to play.", "x".repeat(256), "Bet on Iga at Superbet before the match."]) expect((await run(ai(bad)))[0], bad).toBe(422);
+    expect((await run(ai("x"), { title: "Test", body: "krótko" }))[0]).toBe(422);
+  });
 });
