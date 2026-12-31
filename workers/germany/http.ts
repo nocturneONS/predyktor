@@ -48,6 +48,10 @@ export function withRobots(name: string, get: Get): Get {
   let rules: Promise<string> | null = null;
   return async (path) => {
     rules ??= get("/robots.txt").catch((e) => { if (/HTTP (404|410)$/.test(String(e?.message))) return ""; rules = null; throw e; });
-    const text = await rules; if (!/^\s*</.test(text) && !robotsAllow(text, path)) throw new Error(`${name} HTTP 403 (robots.txt zamyka ${path.split("?")[0]})`); return get(path);
+    const text = await rules; if (!/^\s*</.test(text) && !robotsAllow(text, path)) throw new Error(`${name} HTTP 403 (robots.txt zamyka ${path.split("?")[0]})`);
+    const body = await get(path);
+    // Oba źródła oddają wyłącznie JSON: strona HTML w jego miejscu to blokada albo test, choćby z kodem 200.
+    if (/^\s*</.test(body)) throw new Error(`${name} HTTP 403 (strona zamiast danych: ${/<title[^>]*>([^<]*)/i.exec(body)?.[1]?.trim().slice(0, 80) || body.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160) || "bez treści"})`);
+    return body;
   };
 }

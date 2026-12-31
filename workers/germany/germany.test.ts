@@ -205,6 +205,7 @@ describe("robots.txt", () => {
   it("zakaz to odmowa, wygrywa najdłuższa reguła, inne roboty nas nie dotyczą", async () => {
     const t = "User-agent: Bot\nDisallow: /\n\nUser-agent: *\nDisallow: /service/ # x\nAllow: /service/oldfeedline/\nDisallow: /*.pdf$"; expect(["/a", "/service/x", "/service/oldfeedline/y?z=1", "/b.pdf", "/b.pdf?x"].map((p) => robotsAllow(t, p))).toEqual([true, false, true, false, true]);
     const asked: string[] = [], get = withRobots("x_es", async (p) => { asked.push(p); return p === "/robots.txt" ? t : "ok"; }); await expect(get("/service/x")).rejects.toThrow("HTTP 403 (robots.txt"); expect(await get("/a")).toBe("ok"); expect(asked).toEqual(["/robots.txt", "/a"]);
+    await expect(withRobots("x_es", async (p) => (p === "/robots.txt" ? "" : "<!DOCTYPE html><title>Acceso restringido</title>"))("/a")).rejects.toThrow("HTTP 403 (strona zamiast danych: Acceso restringido)");
     await expect(withRobots("x_es", async () => { throw new Error("x_es HTTP 403"); })("/a")).rejects.toThrow("403"); expect(await withRobots("x_es", async (p) => { if (p === "/robots.txt") throw new Error("x_es HTTP 404"); return "ok"; })("/a")).toBe("ok");
   });
 });
