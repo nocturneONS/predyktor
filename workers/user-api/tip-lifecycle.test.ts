@@ -264,14 +264,16 @@ describe("sekcje Premium (25.12.2026)", () => {
   it("wejście spoza Polski: żadnego bukmachera; najwyższy kurs bez nazwy w każdym kraju (31.12.2026, 17:23)", async () => {
     const row = { id: tipId, match_id: targetId, sport: "football", market_key: "FOOTBALL_1X2", selection_key: "home", player_a: "Arsenal", player_b: "Chelsea", analysis_text: "Arsenal jest w formie. Kurs w Superbet spadł.", published_at: future, publication_snapshot: { odds: 1.9, odds_source: "sts", books: [{ provider: "betfan", current: 2.1 }, { provider: "sts", current: 1.9 }] }, votes_up: 1, votes_down: 1 };
     const mine = { item: "edge|x", event_start: future, snapshot: { provider: "sts", odds: 2 } };
-    responder = (text) => text.includes("WITH top_voters") ? [row] : text.includes("FROM app_private.odds_votes") ? [mine] : text.includes("published_tip_history") ? [{ ...row, odds_source: "sts" }] : text.includes("community_config") ? [{ min_votes: 7 }] : [];
+    responder = (text) => text.includes("FROM app_private.user_entitlements") ? [{ plan: "premium", valid_until: null }] : text.includes("WITH top_voters") ? [row] : text.includes("FROM app_private.odds_votes") ? [mine] : text.includes("published_tip_history") ? [{ ...row, odds_source: "sts" }] : text.includes("community_config") ? [{ min_votes: 7 }] : [];
     try {
+      profile.role = "user";
       for (country of ["US", "DE", "IT", "T1", null]) for (const path of ["/tips", "/odds-votes", "/history", "/dropping-odds", "/market-moves", "/value"]) {
         const r = await call("GET", path), text = await r.text(); expect([path, r.status]).toEqual([path, /^\/(?:dropping-odds|value)$/.test(path) ? 503 : 200]); expect([path, text]).toEqual([path, expect.not.stringMatching(/"sts"|betfan|superbet/i)]);
         if (path === "/tips") expect(JSON.parse(text).tips[0]).toMatchObject({ analysis: "Arsenal jest w formie.", market_odds: null, reference_odds: 2.1 });
       }
-      country = "PL"; { const own = await (await call("GET", "/tips")).text(); expect(own).toMatch(/betfan/); expect(own).not.toContain("reference_odds"); }
-    } finally { country = "PL"; }
+      profile.role = "admin"; // admin bez ograniczeń w każdym kraju, także bez naszych bukmacherów (właściciel, 31.12.2026, 18:06)
+      for (country of ["PL", "US", null]) { const own = await (await call("GET", "/tips")).text(); expect(own).toMatch(/betfan/); expect(own).not.toContain("reference_odds"); }
+    } finally { country = "PL"; profile.role = "admin"; }
   });
   it("Premium widzi typy i głosuje", async () => {
     expect((await as("user", "premium", future, "GET", "/tips")).status).toBe(200);

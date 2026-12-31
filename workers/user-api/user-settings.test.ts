@@ -103,7 +103,11 @@ describe("GET /value: Value Bets i Market Edge dla każdego konta (28.12.2026)",
     profile.role = "admin"; Object.assign(files, own); const text = await (await value("premium", true, "DE")).text(), d = JSON.parse(text); for (const k of Object.keys(own)) delete (files as any)[k];
     expect(d.region).toBe("de"); expect(text).not.toMatch(/TajnyEdge|Spozniony|"sts"/); expect(d.differences.items[0]).toMatchObject({ provider: "betano_de", odds: 2, quotes: [{ provider: "betano_de" }] }); expect(d.late.items[0].provider).toBe("bet365_de"); expect(d.market.events).toEqual([]);
   });
-  it("poza Polską, bez kraju i z sieci Tor: Market Edge z najwyższym kursem bez bukmacherów, bez Value Bets, także dla admina i przy polskim języku (30.12.2026, 23:09)", async () => {
-    for (const country of ["US", "FR", "T1", "XX", null]) for (const role of ["user", "admin"]) { profile.role = role; const r = await value("premium", true, country), d = await r.json() as any; expect(r.status).toBe(200); expect(d.region).toBeNull(); expect([d.late.items, d.market]).toEqual([[], { total_count: 0, count: 0, events: [] }]); expect(d.differences.items).toEqual([{ sport: "football", event_id: "m1", event_start: soon, diff_pp: 9, home: "TajnyEdge", odds: expect.any(Number) }]); expect(JSON.stringify(d)).not.toMatch(/"(provider|quotes)"/); }
+  it("poza Polską, bez kraju i z sieci Tor: Market Edge z najwyższym kursem bez bukmacherów, bez Value Bets, także przy polskim języku (30.12.2026, 23:09)", async () => {
+    for (const country of ["US", "FR", "T1", "XX", null]) { const r = await value("premium", true, country), d = await r.json() as any; expect(r.status).toBe(200); expect(d.region).toBeNull(); expect([d.late.items, d.market]).toEqual([[], { total_count: 0, count: 0, events: [] }]); expect(d.differences.items).toEqual([{ sport: "football", event_id: "m1", event_start: soon, diff_pp: 9, home: "TajnyEdge", odds: expect.any(Number) }]); expect(JSON.stringify(d)).not.toMatch(/"(provider|quotes)"/); }
+  });
+  it("admin bez ograniczeń: spoza krajów z bukmacherami widzi polską ofertę (właściciel, 31.12.2026, 18:06)", async () => {
+    profile.role = "admin";
+    for (const country of ["US", "FR", "T1", null]) { const text = await (await value(null, true, country)).text(), d = JSON.parse(text); expect(d).toMatchObject({ region: "pl", compare: true }); expect(text).toContain("Spozniony"); expect(text).toContain("TajnyEdge"); }
   });
 });

@@ -195,8 +195,11 @@ function corsHeaders(request: Request, env: Env): Headers {
 
 /** Nazwy i loga bukmacherów, „Porównaj kursy” i Value Bets widzi na razie tylko admin (właściciel, 31.12.2026, 17:38). Żeby oddać je Premium, wystarczy dopisać plan tam, gdzie trafia SEES_BOOKS. */
 const SEES_BOOKS = new WeakSet<Request>();
+const ADMINS = new WeakSet<Request>();
+/** Kraj oferty. Admin nie ma ograniczeń: spoza krajów z bukmacherami widzi ofertę z Polski (właściciel, 31.12.2026, 18:06). */
+const regionOf = (request: Request): Country | null => bookRegion(request) ?? (ADMINS.has(request) ? HOME_COUNTRY : null);
 /** Kraj, którego firmy wolno pokazać z nazwy; null: żadnej. */
-const booksFor = (request: Request): Country | null => (SEES_BOOKS.has(request) ? bookRegion(request) : null);
+const booksFor = (request: Request): Country | null => (SEES_BOOKS.has(request) ? regionOf(request) : null);
 
 function json(request: Request, env: Env, body: unknown, status = 200): Response {
   const headers = corsHeaders(request, env);
@@ -858,7 +861,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       if (!user) return errorResponse(request, env, 401, "unauthorized", "Valid sign-in required");
       failureStage = "load_profile";
       const profile = await loadProfile(user, env);
-      if (profile.role === "admin") SEES_BOOKS.add(request);
+      if (profile.role === "admin") { ADMINS.add(request); SEES_BOOKS.add(request); }
       failureStage = "route";
       if (profile.status !== "active") return errorResponse(request, env, 403, "account_unavailable", "Account is not active");
       if (isAdminRoute && profile.role !== "admin" && !(EDITOR_ROUTE.test(url.pathname) && (await staffRoles(neon(env.NEON_DATABASE_URL!), user.id)).editor)) {
@@ -980,14 +983,14 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Dropping Odds data is unavailable");
         }
-        const country = bookRegion(request), snapshot = await dropsFor(env.PUBLIC_SNAPSHOTS, country);
+        const country = regionOf(request), snapshot = await dropsFor(env.PUBLIC_SNAPSHOTS, country);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Dropping Odds data is unavailable");
         const top = (e: Record<string, any>) => Number(e.drops[0]?.best_drop?.drop_pct ?? 0);
         const listed = [...snapshot.events].sort((a, b) => top(b) - top(a)), compare = booksFor(request) !== null, all = compare ? dropsWithAverage(listed) : dropsWithoutBooks(listed);
         const limit = entitlement.dailyLimits.dropping_odds;
         const events = await withTournaments(sql, limitDroppingOdds(all as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
-          region: bookRegion(request), compare, total_count: all.length, count: events.length, events });
+          region: regionOf(request), compare, total_count: all.length, count: events.length, events });
         response.headers.set("cache-control", "private, no-store");
         response.headers.set("vary", "Authorization, Origin");
         return response;
@@ -1000,11 +1003,11 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const { plan, isPremium } = await entitlementOf(sql, user.id, profile.role);
         let body: unknown;
         if (url.pathname === "/alerts/telegram" && request.method === "GET") body = { ...await env.ALERTS.getStatus(user.id), premium: isPremium,
-          region: alertRegion((await sql`SELECT locale FROM app_private.user_settings WHERE auth_user_id = ${user.id}::uuid`)[0]?.locale, bookRegion(request)) };
+          region: alertRegion((await sql`SELECT locale FROM app_private.user_settings WHERE auth_user_id = ${user.id}::uuid`)[0]?.locale, regionOf(request)) };
         else if (url.pathname === "/alerts/telegram/link" && request.method === "POST") {
           const result = await env.ALERTS.createLinkCode(user.id, plan, isOwner);
           if (!result.ok) return errorResponse(request, env, 503, result.error ?? "alerts_link_failed", "Telegram bot is not ready");
-          await env.ALERTS.setRegion?.(user.id, bookRegion(request), true);
+          await env.ALERTS.setRegion?.(user.id, regionOf(request), true);
           body = result;
         } else if (url.pathname === "/alerts/telegram" && request.method === "PATCH") {
           const input = await readJson(request);
@@ -1025,7 +1028,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       // Ruch rynku (szacunek z kursów). Zakres jak Dropping Odds: Free 3, Premium pełna lista.
       if (url.pathname === "/market-moves" && request.method === "GET") {
         const entitlement = await entitlementOf(sql, user.id, profile.role);
-        if (booksFor(request) !== HOME_COUNTRY) { const response = json(request, env, { generated_at: null, region: bookRegion(request), plan: entitlement.plan, limit: entitlement.dailyLimits.dropping_odds, method: "odds_estimate", total_count: 0, count: 0, events: [] }); response.headers.set("cache-control", "private, no-store"); return response; }
+        if (booksFor(request) !== HOME_COUNTRY) { const response = json(request, env, { generated_at: null, region: regionOf(request), plan: entitlement.plan, limit: entitlement.dailyLimits.dropping_odds, method: "odds_estimate", total_count: 0, count: 0, events: [] }); response.headers.set("cache-control", "private, no-store"); return response; }
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Market move data is unavailable");
         }
@@ -1049,7 +1052,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
         // Kraj z własnymi bukmacherami ma osobne listy; kraj bez nich różnicę i najwyższy kurs ze wszystkich firm, bez nazw. Value Bets i porównanie firm na razie tylko dla admina (właściciel, 31.12.2026, 17:38).
-        const country = bookRegion(request), differences = await edgesFor(env.PUBLIC_SNAPSHOTS, country);
+        const country = regionOf(request), differences = await edgesFor(env.PUBLIC_SNAPSHOTS, country);
         const limit = entitlement.dailyLimits.value, compare = booksFor(request) !== null, home = country === HOME_COUNTRY, late = compare ? await readLate(env.PUBLIC_SNAPSHOTS, undefined, country!) : { generated_at: null, items: [] };
         const bets = await withTournaments(sql, limitMarketValue(late.items as Record<string, any>[], limit));
         // Domyślny filtr strony to „tylko spóźniony bukmacher”, dlatego te sygnały idą pierwsze.
@@ -1069,7 +1072,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       // Kciuki przy kursach (27.12.2026): GET lista, PUT { item, vote: "up"|"down"|null }.
       if (url.pathname === "/odds-votes" && (request.method === "GET" || request.method === "PUT")) {
         if (request.method === "GET") {
-          const response = json(request, env, await Promise.all([readOddsVotes(sql as any, user.id), readMyOdds(sql as any, user.id)]).then(([votes, mine]) => ({ votes, mine: booksFor(request) === HOME_COUNTRY ? mine : booksFor(request) ? onlyBooks(mine.map((m) => mineAbroad(m, bookRegion(request)!)), bookRegion(request)!) : mineWithoutBooks(mine) })));
+          const response = json(request, env, await Promise.all([readOddsVotes(sql as any, user.id), readMyOdds(sql as any, user.id)]).then(([votes, mine]) => ({ votes, mine: booksFor(request) === HOME_COUNTRY ? mine : booksFor(request) ? onlyBooks(mine.map((m) => mineAbroad(m, regionOf(request)!)), regionOf(request)!) : mineWithoutBooks(mine) })));
           response.headers.set("cache-control", "private, no-store"); return response;
         }
         const input = await readJson(request) as Record<string, unknown> | null, section = sectionOf(input?.item), vote = input?.vote;
@@ -1079,9 +1082,9 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const bucket = env.PUBLIC_SNAPSHOTS; if (!bucket) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Odds are unavailable");
         const lists: Parameters<typeof findItem>[1] = {};
         if (section === "late" && !booksFor(request)) { /* Value Bets widzi tylko admin: zostaje głos na typ społeczności */ }
-        else if (section === "edge") lists.differences = (await edgesFor(bucket, bookRegion(request))).items as Record<string, any>[];
-        else if (section === "late") lists.late = (await readLate(bucket, undefined, bookRegion(request) ?? HOME_COUNTRY)).items as Record<string, any>[];
-        else { const found = await dropsFor(bucket, bookRegion(request)); lists.drops = found.ok ? found.events : []; }
+        else if (section === "edge") lists.differences = (await edgesFor(bucket, regionOf(request))).items as Record<string, any>[];
+        else if (section === "late") lists.late = (await readLate(bucket, undefined, regionOf(request) ?? HOME_COUNTRY)).items as Record<string, any>[];
+        else { const found = await dropsFor(bucket, regionOf(request)); lists.drops = found.ok ? found.events : []; }
         const found = findItem(input!.item as string, lists) ?? await findCommunityItem(sql as any, input!.item as string);
         if (!found) return errorResponse(request, env, 404, "item_not_found", "This bet is no longer listed");
         if (!(Date.parse(found.event_start) > Date.now())) return errorResponse(request, env, 409, "voting_closed", "Voting closes when the match starts");
@@ -1230,7 +1233,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         if (rows.length && env.PUBLIC_SNAPSHOTS) {
           try { catalogue = await readCatalogueEvents(env.PUBLIC_SNAPSHOTS); } catch (error) { console.error("PREDYKTOR tip odds catalogue failed", error); }
         }
-        const country = bookRegion(request), local = country && country !== HOME_COUNTRY && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS, undefined, country).catch(() => ({} as Record<string, any>)) : null;
+        const country = regionOf(request), local = country && country !== HOME_COUNTRY && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS, undefined, country).catch(() => ({} as Record<string, any>)) : null;
         const live = rows.some((r: any) => r.match_id) && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS).catch(() => ({} as Record<string, any>)) : {} as Record<string, any>;
         const adminSql = () => env.NEON_ADMIN_DATABASE_URL ? neon(env.NEON_ADMIN_DATABASE_URL) as any : null, missed = (error: unknown) => { console.error("added_tip_data_failed", String(error)); return {} as Record<string, Record<string, any>>; };
         const [added, foreseen] = env.PUBLIC_SNAPSHOTS ? await Promise.all([addedStats(env.PUBLIC_SNAPSHOTS as any, rows, adminSql).catch(missed), addedPredictions(env.PUBLIC_SNAPSHOTS as any, rows, adminSql).catch(missed)]) : [{}, {}] as Record<string, Record<string, any>>[];
@@ -3380,9 +3383,9 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         `;
         // plan "premium" = VIP (nazwa w interfejsie od 21.12.2026).
         // Alerty na Telegramie nie mają adresu IP, więc bot pamięta, czy ostatnie wejście na stronę było z kraju z naszymi bukmacherami.
-        if (env.ALERTS?.setRegion) context?.waitUntil(env.ALERTS.setRegion(user.id, bookRegion(request)).catch((e) => console.error("alerts_region_failed", String(e))));
+        if (env.ALERTS?.setRegion) context?.waitUntil(env.ALERTS.setRegion(user.id, regionOf(request)).catch((e) => console.error("alerts_region_failed", String(e))));
         const staff = await staffRoles(sql, user.id), { plan, until, byRole } = await entitlementOf(sql, user.id, profile.role, staff);
-        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", premium_until: until, premium_by_role: byRole, chat_mod: staff.mod, editor: staff.editor, avatar: await avatarOf(sql as any, user.id) }, settings: settings[0] ?? null });
+        return json(request, env, { user: { id: user.id, email: profile.email }, profile: { ...profile, plan, vip: plan === "premium", premium_until: until, premium_by_role: byRole, chat_mod: staff.mod || profile.role === "admin", editor: staff.editor || profile.role === "admin", avatar: await avatarOf(sql as any, user.id) }, settings: settings[0] ?? null });
       }
 
       // Awatar: PUT z plikiem zapisuje (i zastępuje poprzedni), DELETE usuwa.
