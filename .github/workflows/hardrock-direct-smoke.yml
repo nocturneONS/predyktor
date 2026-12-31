@@ -51,24 +51,40 @@ jobs:
           base="https://sports.bwin.com/en/sports/api"
           headers={"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Accept":"application/json, text/plain, */*","Referer":"https://sports.bwin.com/","Origin":"https://sports.bwin.com"}
           failures=[]
+          def request_json(label,url):
+            req=urllib.request.Request(url,headers=headers)
+            try:
+              with urllib.request.urlopen(req,timeout=20) as response:
+                raw=response.read(8*1024*1024+1)
+                ctype=response.headers.get("Content-Type","")
+                print(label,"HTTP",response.status,"CONTENT_TYPE",ctype,"BYTES",len(raw),"FINAL_URL",response.geturl())
+            except urllib.error.HTTPError as e:
+              raw=e.read(2000)
+              print(label,"HTTP",e.code,"CONTENT_TYPE",e.headers.get("Content-Type",""),"BODY_PREFIX",repr(raw[:500]))
+              raise
+            if len(raw)>8*1024*1024:
+              raise RuntimeError("response exceeds 8 MiB")
+            try:
+              return json.loads(raw.decode("utf-8-sig"))
+            except Exception as e:
+              print(label,"NON_JSON_BODY_PREFIX",repr(raw[:700]))
+              raise RuntimeError("non-JSON response: "+type(e).__name__)
           for sport_id,label in [(7,"BASKETBALL"),(11,"AMERICAN_FOOTBALL")]:
             url=f"{base}/catalog/sport/{sport_id}/regions?maxLeagueCount=3&lang=en"
             try:
-              req=urllib.request.Request(url,headers=headers)
-              with urllib.request.urlopen(req,timeout=20) as r: data=json.loads(r.read(4*1024*1024+1))
+              data=request_json(label+"_CATALOG",url)
               regions=data.get("regions",data) if isinstance(data,dict) else data
               leagues=[]
               for region in regions or []:
                 leagues.extend(region.get("leagues",[])[:5])
-              print(label,"CATALOG_HTTP",r.status,"leagues",len(leagues))
+              print(label,"LEAGUES",len(leagues))
               found=0; priced=0; samples=[]
               for league in leagues[:5]:
                 lid=league.get("id")
                 if not lid: continue
                 evurl=f"{base}/widgets/prematch-event-list?sportId={sport_id}&leagueId={lid}&count=30&lang=en"
                 try:
-                  req=urllib.request.Request(evurl,headers=headers)
-                  with urllib.request.urlopen(req,timeout=20) as er: payload=json.loads(er.read(8*1024*1024+1))
+                  payload=request_json(label+"_EVENTS_"+str(lid),evurl)
                   events=payload.get("events",payload.get("items",[])) if isinstance(payload,dict) else []
                   for ev in events:
                     found+=1
@@ -79,15 +95,14 @@ jobs:
                           if odds>1: priced+=1
                         except (TypeError,ValueError): pass
                     if len(samples)<3: samples.append({"event":(ev.get("name") or {}).get("value"),"markets":len(ev.get("markets",[]))})
-                except urllib.error.HTTPError as e:
-                  print(label,"EVENTS_HTTP",e.code,"league",lid)
+                except Exception as e:
+                  print(label,"EVENT_REQUEST_FAILED",type(e).__name__,str(e)[:160])
                 time.sleep(.35)
               print(label,"EVENTS",found,"PRICED_SELECTIONS",priced,"SAMPLES",json.dumps(samples,ensure_ascii=False))
               if found==0 or priced==0: failures.append(label+" no priced events")
-            except urllib.error.HTTPError as e:
-              print(label,"CATALOG_HTTP",e.code); failures.append(label+" catalog HTTP "+str(e.code))
             except Exception as e:
-              print(label,"ERROR",type(e).__name__,str(e)[:160]); failures.append(label+" error")
+              print(label,"CATALOG_FAILED",type(e).__name__,str(e)[:200])
+              failures.append(label+" catalog failed")
           if failures:
             print("BWIN_RESULT=FAIL",failures); sys.exit(1)
           print("BWIN_RESULT=PASS")
