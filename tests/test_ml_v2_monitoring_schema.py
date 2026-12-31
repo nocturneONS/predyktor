@@ -66,10 +66,12 @@ def test_admin_api_receives_only_daily_view_access():
 
 
 def test_daily_monitoring_is_explicitly_gated_and_checks_schema_first():
-    assert 'cron: "45 2 * * *"' in MONITORING_WORKFLOW
-    # Etap 11 (owner consent 18.12.2026): once a day only, no run after every pipeline.
-    assert "workflow_run:" not in MONITORING_WORKFLOW
-    assert "github.event_name == 'schedule'" in MONITORING_WORKFLOW
+    # Owner consent 31.12.2026, 22:31: after every main pipeline run (4 times a day), replacing once a day (18.12.2026).
+    assert "cron:" not in MONITORING_WORKFLOW
+    assert 'workflows: ["PREDYKTOR production pipeline"]' in MONITORING_WORKFLOW
+    # The pipeline's own schedule event is the ranking job only, so it must not trigger the model.
+    assert "github.event.workflow_run.event == 'workflow_dispatch'" in MONITORING_WORKFLOW
+    assert "github.event.workflow_run.conclusion == 'success'" in MONITORING_WORKFLOW
     assert "inputs.enable_writes == true" in MONITORING_WORKFLOW
     assert "PREDYKTOR_ENABLE_ML_V2_MONITORING_WRITES: \"true\"" in MONITORING_WORKFLOW
     assert "Check that the monitoring migration is installed" in MONITORING_WORKFLOW
