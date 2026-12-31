@@ -18,8 +18,8 @@ export interface Question { system: string; input: string; schema: Record<string
 export async function ask(key: string, q: Question): Promise<{ text: string | null; usage: Usage; error?: string }> {
   const word = (v: unknown) => String(v ?? "").replace(/[^\w.:-]+/g, "_").slice(0, 60);
   try {
-    const r = await fetch("https://api.openai.com/v1/responses", { method: "POST", signal: AbortSignal.timeout(90e3), headers: { authorization: "Bearer " + key.trim(), "content-type": "application/json" },
-      body: JSON.stringify({ model: GPT.model, store: false, reasoning: { effort: "medium" }, max_output_tokens: 12000, instructions: q.system, input: q.input, text: { format: { type: "json_schema", name: "tips", strict: true, schema: q.schema } } }) });
+    const r = await fetch("https://api.openai.com/v1/responses", { method: "POST", signal: AbortSignal.timeout(120e3), headers: { authorization: "Bearer " + key.trim(), "content-type": "application/json" },
+      body: JSON.stringify({ model: GPT.model, store: false, reasoning: { effort: "medium" }, max_output_tokens: 16000, instructions: q.system, input: q.input, text: { format: { type: "json_schema", name: "tips", strict: true, schema: q.schema } } }) });
     const j: any = await r.json().catch(() => null); if (!r.ok) return { text: null, usage: usageOf(null), error: r.status + ":" + word(j?.error?.code ?? j?.error?.type ?? "http") };
     const text = outputText(j); return { text, usage: usageOf(j), ...(text ? {} : { error: word(j?.incomplete_details?.reason ?? j?.status ?? "empty") }) };
   } catch (e) { return { text: null, usage: usageOf(null), error: word((e as Error)?.name ?? "error") }; }
