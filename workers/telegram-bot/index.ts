@@ -74,7 +74,7 @@ async function abroadDrops(env: Env, country: Country | null, now: number): Prom
 const regions = async (env: Env) => new Map(((await env.DB.prepare("SELECT k, v FROM bot_state WHERE k LIKE 'books:%'").all<{ k: string; v: string }>()).results ?? []).map((r) => [r.k.slice(REGION_KEY.length), savedRegion(r.v)] as const));
 
 type Summary = Record<string, number | boolean>;
-type Job = { kind: "dropping" | "tips"; list: Array<{ key: string }>; text: (items: any[], more: number, reader: Reader) => string };
+type Job = { kind: "dropping" | "tips" | "crowd"; list: Array<{ key: string }>; text: (items: any[], more: number, reader: Reader) => string };
 const reader = (id: string, access: Access | null, device: string | null | undefined): Reader => readerOf(langOf(access?.locales?.[id]), access?.zones?.[id], device);
 /** Odbiorca pojedynczej wiadomości: język i strefa z ustawień konta. */
 async function readerFor(env: Env, id: string, access?: Access | null): Promise<Reader> {
@@ -85,9 +85,10 @@ async function newTips(env: Env): Promise<NewTip[]> {
   try { const r = await env.ACCESS?.newTips?.(); return r?.ok ? r.tips : []; }
   catch (e) { console.error(JSON.stringify({ event: "telegram_new_tips_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return []; }
 }
-/** Typy redakcji idą tylko do Premium (właściciel, 28.12.2026). */
+/** Typy redakcji i społeczności, tylko Premium (właściciel, 28.12 i 31.12.2026). */
 const tipJobs = (tips: NewTip[], prefs: AlertPrefs, paid: boolean): Job[] => [
-  ...(paid && prefs.tips.enabled ? [{ kind: "tips" as const, list: tipCandidates(tips), text: tipDigest }] : []),
+  ...(paid && prefs.tips.enabled ? [{ kind: "tips" as const, list: tipCandidates(tips, false, prefs.tips.min_yes), text: tipDigest }] : []),
+  ...(paid && prefs.crowd.enabled ? [{ kind: "crowd" as const, list: tipCandidates(tips, true, prefs.crowd.min_yes), text: tipDigest }] : []),
 ];
 /** Jedna wiadomość jednego rodzaju; pomija wysłane wcześniej. false: bot zablokowany, subskrypcja wyłączona. */
 async function deliver(env: Env, sub: SubRow, { kind, list, text }: Job, summary: Summary, who: Reader): Promise<boolean> {
@@ -100,12 +101,15 @@ async function deliver(env: Env, sub: SubRow, { kind, list, text }: Job, summary
     rows.forEach((r) => already.add(r.dedupe_key));
   }
   const fresh = list.filter((c) => !already.has(c.key)); if (!fresh.length) return true;
-  const batch = fresh.slice(0, MAX_PER_DIGEST), r = await send(env, sub.chat_id!, text(batch, fresh.length - batch.length, who));
+  // Najpierw zajęcie wpisów, potem wysyłka: od 31.12.2026 bota budzi też każdy głos, a dwa wywołania naraz wysłałyby ten sam typ dwa razy.
+  const wanted = fresh.slice(0, MAX_PER_DIGEST), taken = await env.DB.batch(wanted.map((c) => env.DB.prepare("INSERT OR IGNORE INTO sent (auth_user_id, dedupe_key, kind, sent_at) VALUES (?, ?, ?, ?)").bind(sub.auth_user_id, c.key, kind, Date.now())));
+  const batch = wanted.filter((_, i) => taken[i]?.meta?.changes !== 0); if (!batch.length) return true;
+  const r = await send(env, sub.chat_id!, text(batch, fresh.length - wanted.length, who)).catch(() => ({ ok: false, status: 0 }));
   if (!r.ok) {
+    await env.DB.batch(batch.map((c) => env.DB.prepare("DELETE FROM sent WHERE auth_user_id = ? AND dedupe_key = ?").bind(sub.auth_user_id, c.key)));
     if (r.status === 403) { await env.DB.prepare("UPDATE subscriptions SET active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), sub.auth_user_id).run(); add("deactivated"); return false; }
     add("errors"); return true;
   }
-  await env.DB.batch(batch.map((c) => env.DB.prepare("INSERT OR IGNORE INTO sent (auth_user_id, dedupe_key, kind, sent_at) VALUES (?, ?, ?, ?)").bind(sub.auth_user_id, c.key, kind, Date.now())));
   add(kind + "_sent", batch.length); return true;
 }
 
@@ -253,13 +257,13 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     return { ok: r.ok, error: r.ok ? undefined : `telegram_${r.status}` };
   }
 
-  /** Wywoływane przez user-api zaraz po publikacji typu. W ciszy nocnej typ czeka na najbliższą partię kursów po jej końcu. */
+  /** Wywoływane przez user-api zaraz po publikacji typu i po głosach, od których zależy próg na TAK. W ciszy nocnej typ czeka na najbliższą partię kursów po jej końcu. */
   async sendTips() {
     const env = this.env; if (!env.TELEGRAM_BOT_TOKEN) return { ok: true, skipped: "token_missing" };
     const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
     const tips = subs.length ? await newTips(env) : []; if (!tips.length) return { ok: true, subscribers: subs.length };
     const premium = await premiumOf(env, subs.map((x) => x.auth_user_id)); if (!premium) return { ok: false, error: "access_unavailable" };
-    const summary: Summary = { ok: true, subscribers: subs.length, tips_sent: 0 }, now = new Date(), device = await devices(env);
+    const summary: Summary = { ok: true, subscribers: subs.length, tips_sent: 0, crowd_sent: 0 }, now = new Date(), device = await devices(env);
     for (const sub of subs) { const prefs = prefsOf(sub), who = reader(sub.auth_user_id, premium, device.get(sub.auth_user_id)); if (inQuietHours(prefs, now, who.zone)) continue;
       for (const job of tipJobs(tips, prefs, premium.has(sub.auth_user_id))) if (!(await deliver(env, sub, job, summary, who))) break; }
     console.log(JSON.stringify({ event: "telegram_tips_sent", ...summary })); return summary;
@@ -283,7 +287,7 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const lost = (list: string) => (e: unknown) => { console.error(JSON.stringify({ event: "telegram_drops_failed", list, message: String((e as Error)?.message ?? e).slice(0, 160) })); return [] as DroppingOddsEvent[]; };
     const dropEvents = (await Promise.all([readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now).then((s) => { if (!s.ok) throw new Error(s.error); return s.events; }).catch(lost("tennis")),
       readFootballDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("football")), readUsDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("us"))])).flat();
-    const summary = { ok: true, subscribers: subs.length, quiet: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
+    const summary = { ok: true, subscribers: subs.length, quiet: 0, dropping_sent: 0, tips_sent: 0, crowd_sent: 0, deactivated: 0, errors: 0 };
     const tips = await newTips(env), region = await regions(env), device = await devices(env);
     for (const sub of subs) {
       const prefs = prefsOf(sub), who = reader(sub.auth_user_id, premium, device.get(sub.auth_user_id)), paid = premium.has(sub.auth_user_id), home = alertRegion(premium.locales?.[sub.auth_user_id], region.get(sub.auth_user_id) ?? null) === HOME_COUNTRY;

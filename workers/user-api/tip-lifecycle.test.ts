@@ -257,7 +257,7 @@ describe("sekcje Premium (25.12.2026)", () => {
     const ask = async (plan: string | null) => { profile.role = "user"; mocks.queries.length = 0; try { responder = (text) => text.includes("FROM app_private.user_entitlements") ? (plan ? [{ plan, valid_until: future }] : []) : text.includes("WITH top_voters") ? [row] : text.includes("community_tip_history") ? [{ status: "settled", result: "won", publication_odds: 2 }] : text.includes("community_config") ? [{ min_votes: 7 }] : [];
       return await (await call("GET", "/tips")).text(); } finally { profile.role = "admin"; } };
     const text = await ask(null), d = JSON.parse(text); expect(text).not.toMatch(/Tajn/); expect(d.tips[0]).toMatchObject({ community: true, locked: true, statistics_available: false, votes_up: 11, my_vote: "up", market_odds: null, reference_odds: 1.9 }); expect(text).not.toMatch(/"sts"/);
-    expect(d.community).toEqual({ min_votes: 7, won: 1, lost: 0, void: 0, hit_rate: 1, profit_units: 1 });
+    expect(d.community).toEqual({ min_votes: 7, min_share: 80, won: 1, lost: 0, void: 0, hit_rate: 1, profit_units: 1 });
     const q = mocks.queries.find((x) => x.text.includes("WITH top_voters"))!; expect(q.text).toMatch(/OR p\.publication_snapshot->>'source'='community'/); expect(q.text).not.toContain("access_tier='free'");
     const full = await ask("premium"); expect(full).toMatch(/TajnaAnaliza/); expect(full).toMatch(/TajnaStat/); expect(JSON.parse(full).tips[0].locked).toBeUndefined();
   });
