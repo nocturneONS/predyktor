@@ -111,3 +111,11 @@ it("insiderzy na X: najpierw sprawdzenie kont, potem same konkrety; plotka odpad
   db.exec("UPDATE news_items SET fetched_at = fetched_at - 432000000"); await expireSuggestions(env.DB, Date.now()); expect((db.prepare("SELECT title FROM news_items WHERE url LIKE '%/1'").get() as any).title).toBe("Richarlison przechodzi do Trabzonsporu");
   vi.unstubAllGlobals();
 });
+
+it("ten sam trener z trzech serwisów z różnym zapisem klubu to jedna propozycja, inny trener zostaje osobno", async () => {
+  const { db, rpc } = setup(0), now = Date.now(), clock: any = new (NewsClock as any)({}, rpc.env), out = { merged: 0, kept: 0 };
+  const cols = (db.prepare("PRAGMA table_info(news_items)").all() as any[]).map((c) => c.name); for (const [name, type] of [["sport", "TEXT"], ["title_pl", "TEXT"], ["weight", "INTEGER DEFAULT 1"], ["story", "TEXT"], ["mentions", "TEXT DEFAULT '[]'"], ["soon", "TEXT"], ["score", "INTEGER DEFAULT 0"], ["chosen", "INTEGER DEFAULT 0"], ["ai", "TEXT"]]) if (!cols.includes(name)) db.exec(`ALTER TABLE news_items ADD COLUMN ${name} ${type}`);
+  const add = async (id: string, title: string, who: string, team: string) => { db.prepare("INSERT INTO news_items (id, source_id, source_name, url, title, published_at, fetched_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'new')").run(id, id, id, "https://x/" + id, title, new Date(now).toISOString(), now); await clock.place({ id, type: "coach", sport: "football", who, team, certainty: "media", by: "", weight: 2, title_pl: null }, db.prepare("SELECT * FROM news_items WHERE id = ?").get(id), [], [], out, now); };
+  await add("BBC Sport", "Farke signs new Leeds deal until 2029", "Daniel Farke", "Leeds United"); await add("Sky Sports", "Farke signs new Leeds contract", "Daniel Farke", ""); await add("Foot Mercato", "Daniel Farke prolonge à Leeds", "Daniel Farke", "Leeds"); await add("AS", "Simeone renueva con el Atlético", "Diego Simeone", "Atletico Madrid");
+  const rows = db.prepare("SELECT id, mentions FROM news_items WHERE status = 'pending' ORDER BY id").all() as any[]; expect(rows.map((r) => [r.id, JSON.parse(r.mentions).length])).toEqual([["AS", 1], ["BBC Sport", 3]]); expect(out).toEqual({ merged: 2, kept: 2 });
+});

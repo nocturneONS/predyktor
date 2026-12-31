@@ -98,6 +98,13 @@ export interface Mention { id: string; source: string; url: string; title: strin
 const GROUP: Record<string, string> = { injury: "player", withdrawal: "player", walkover: "player", suspension: "player", transfer: "transfer", coach: "coach", schedule: "event", organizer: "event" };
 /** Klucz wiadomości: dyscyplina, rodzaj i nazwisko (albo klub). Bez rozpoznanej nazwy nie łączymy. */
 export const storyKey = (s: Pick<Sorted, "sport" | "type" | "who" | "team">): string | null => { const n = fold(s.type === "coach" && s.team ? s.team : s.who || s.team).split(" ").filter(Boolean); return n.length ? [s.sport === "euroleague" ? "nba" : s.sport, GROUP[s.type] ?? "event", s.type === "coach" ? n.join(" ") : n[n.length - 1]].join("|") : null; };
+// Końcówki nazw klubów: po nich nie poznajemy człowieka („Manchester United” to nie „Leeds United”).
+const CLUB_END = new Set(["united", "city", "town", "rovers", "county", "athletic", "wanderers", "villa", "hotspur", "albion", "madrid", "milan", "club", "state"]);
+/** Ten sam trener w wiadomości, która już czeka. Klub bywa zapisany różnie („Leeds”, „Leeds United”, brak), więc sam klucz nie wystarcza (Farke, 31.12.2026). Tylko trenerzy: przy transferach to samo nazwisko bywa w innej wiadomości. */
+export function sameCoach<T extends Record<string, any>>(s: Pick<Sorted, "type" | "who" | "team">, rows: T[]): T | null {
+  const who = fold(s.who), last = who.split(" ").pop() ?? ""; if (s.type !== "coach" || last.length < 4 || CLUB_END.has(last) || (s.team && (" " + fold(s.team) + " ").includes(" " + last + " "))) return null;
+  return rows.find((r) => (" " + fold(r.title + " " + (r.title_pl ?? "")) + " ").includes(" " + last + " ")) ?? null;
+}
 export type Trust = "official" | "confirmed" | "single" | "unconfirmed";
 // Kilka tytułów jednej redakcji to jedno źródło: Walfoot należy do Voetbalkrant, a Get Football News ma osobną stronę na każdy kraj.
 const house = (source: string) => source === "Walfoot" ? "Voetbalkrant" : source.replace(/^(Get Football News) .+/, "$1");
