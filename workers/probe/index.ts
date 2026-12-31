@@ -2,8 +2,8 @@
 import { AGENT, robotsAllow, type Fetcher } from "../germany/http";
 type Step = { u: string; find?: string };
 const PLAN: Record<string, { lang: string; steps: Step[] }> = {
-  placard: { lang: "pt-PT", steps: [{ u: "https://sportswidget.placard.pt/sportsbook.26.10.2-a3e8500.0-b083a58.js", find: "socket\\.io|\\.wasm|serviceWorker|wss:|\"/api/|/graphql|EventSource|transports:|apiUrl" }, { u: "https://sportswidget.placard.pt/sports/soccer", find: "socket|competitions/|price|odds|\\.js|__" }] },
-  hardrock: { lang: "en-US", steps: [{ u: "https://app.hardrock.bet/dist/bundle.3.47.15193.js", find: "hardrocksportsbook\\.com|/graphql|wss:|sportsbook/v\\d|getEvents|geoLocation|/api/v\\d" }] } };
+  esc: { lang: "pt-PT", steps: [{ u: "https://www.estorilsolcasinos.pt/", find: "sportswidget|sportsbook|apostas|api|kambi|altenar|sbtech" }] },
+  esconline: { lang: "pt-PT", steps: [{ u: "https://www.esconline.pt/", find: "sportswidget|sportsbook|apostas|api|kambi|altenar|sbtech" }] } };
 const base = (u: string) => new URL(u).hostname.split(".").slice(-2).join("."), nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BLOCK = /country blocked|not available in your (country|region|location)|captcha-delivery|_Incapsula_|request unsuccessful|you have been blocked|px-captcha|<title>[^<]*(just a moment|attention required|access denied|pardon our interruption|forbidden)/i;
 export default { async fetch(request: Request, env: { EGRESS: Fetcher; TOKEN?: string }): Promise<Response> {
