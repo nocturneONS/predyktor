@@ -2,9 +2,9 @@
 import { AGENT, robotsAllow, type Fetcher } from "../germany/http";
 type Step = { u: string; find?: string };
 const PLAN: Record<string, { lang: string; steps: Step[] }> = {
-  widget: { lang: "en-US", steps: [{ u: "https://hardrock-hub-web.isportgenius.com.au/seo/basketball/nba/upcoming-games", find: "data-outcome-name=" }] },
-  strony: { lang: "en-US", steps: ["football/nfl/", "hockey/", "soccer/", "tennis/", "basketball/"].map((x) => ({ u: "https://www.hardrock.bet/sportsbook/" + x, find: "isportgenius" })) },
-  regulamin: { lang: "en-US", steps: [{ u: "https://www.hardrock.bet/t-cs/new-jersey/", find: "Content loading|terms-of|contentful|\\.json|fetch\\(" }] } };
+  konfig: { lang: "en-US", steps: [{ u: "https://app.hardrock.bet/dist/bundle.3.47.15193.js", find: "this\\.domain=|domain:.https|domain:.[a-z]+\\.|segment=\"|segment:\"|channel:\"|this\\.channel=|baseApiURL:" }] },
+  strona: { lang: "en-US", steps: [{ u: "https://app.hardrock.bet/", find: "domain|segment|channel|apiUrl|baseApi" }] },
+  llms: { lang: "en-US", steps: [{ u: "https://www.hardrock.bet/llms.txt", find: "terms|odds|permitted|licen" }] } };
 const base = (u: string) => new URL(u).hostname.split(".").slice(-2).join("."), nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BLOCK = /country blocked|not available in your (country|region|location)|captcha-delivery|_Incapsula_|request unsuccessful|you have been blocked|px-captcha|<title>[^<]*(just a moment|attention required|access denied|pardon our interruption|forbidden)/i;
 export default { async fetch(request: Request, env: { EGRESS: Fetcher; TOKEN?: string }): Promise<Response> {
