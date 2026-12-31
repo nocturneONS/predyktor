@@ -8,7 +8,7 @@ export type TennisMatch = { id: string; start: string; home: string; away: strin
 
 /** Turnieje jak w polskiej ofercie: ATP, WTA, Challenger, wielkoszlemowe i United Cup. Bez ITF, UTR, debli i juniorów. */
 export const isTour = (v: unknown) => { const n = norm(v); return !/(^| )(itf|utr|double|doubles|juniors?|boys|girls|legends|exhibition|simulated|virtuel|[mw](15|25|35|50|75|100)|wd|md)( |$)/.test(n) && /(^| )(atp|wta|challenger|open|wimbledon|roland garros|united cup|masters|finals|grand slam|grand chelem)( |$)/.test(n); };
-const COUNTRIES = new Set([...["fr", "en", "de"].flatMap((l) => { const d = new Intl.DisplayNames([l], { type: "region" }); return "ar au at be br bg ca cl cn hr cz dk fi fr de gb gr hu it jp kz nl no pl pt ro rs sk es se ch tw ua us be dz ge in mc".split(" ").map((c) => norm(d.of(c.toUpperCase())).replace(/ /g, "")); }), "grandebretagne", "greatbritain", "usa", "rtcheque", "republiquetcheque", "czechrepublic"]);
+const COUNTRIES = new Set([...["fr", "en", "de", "es"].flatMap((l) => { const d = new Intl.DisplayNames([l], { type: "region" }); return "ar au at be br bg ca cl cn hr cz dk fi fr de gb gr hu it jp kz nl no pl pt ro rs sk es se ch tw ua us be dz ge in mc kz".split(" ").map((c) => norm(d.of(c.toUpperCase())).replace(/ /g, "")); }), "grandebretagne", "greatbritain", "usa", "rtcheque", "republiquetcheque", "czechrepublic"]);
 /** Mecz drużynowy (Polska – Szwajcaria) i debel to nie mecz singlowy. */
 const player = (v: string) => { const n = norm(v).replace(/ /g, ""); return n.length > 2 && !/[/&+]/.test(v) && !COUNTRIES.has(n); };
 

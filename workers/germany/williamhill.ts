@@ -11,13 +11,13 @@ type Any = Kind | "tennis";
 type Selection = { name: string; fbResult?: string; selectionType?: string; line?: number | null; currentPriceNum?: number | null; currentPriceDen?: number | null; active?: boolean; displayed?: boolean; settled?: boolean; status?: string };
 type Market = { id: string; name: string; marketGroupName?: string; marketClass?: string; marketToken?: string; line?: number | null; active?: boolean; displayed?: boolean; settled?: boolean; status?: string; selections: Selection[] };
 export type Event = { id: string; name: string; startDateTime: string; competitionId?: string; isInPlay?: boolean; state?: string; settled?: boolean; markets?: Market[] };
-export type Config = { competitionFilters?: Array<{ competitions: Array<{ name: string; competition_id: string; hasMatches?: boolean }> }> };
+export type Config = { marketTypes?: Array<{ orderedMarketTypes?: Array<{ groupName: string; marketTypes?: Array<{ name: string }> }> }>; competitionFilters?: Array<{ competitions: Array<{ name: string; competition_id: string; hasMatches?: boolean }> }> };
 export type Found = { event: Event; country: string; tournament: string };
 export const ORIGIN = "https://sports.williamhill.es", GAP_ES = 2500, MAX_PAGES = 4;
 const BASE = "/data/ngs/matches-competitions/matches/es-es/", SPORT: Record<Any, string> = { football: "OB_SP9", nba: "OB_SP27", euroleague: "OB_SP27", nhl: "OB_SP26", nfl: "OB_SP1", tennis: "OB_SP24" };
 /** NBA oddaje zwycięzcę, handicap i sumę jednym pytaniem; w piłce i tenisie każdy rynek to osobne pytanie. */
-const WINNER = "Ganador del partido", GOALS = "Total de goles Más/Menos 2.5 goles", BTTS = "Ambos equipos marcarán", GAMES = "Total de juegos del partido";
-const ASK: Record<Any, string[]> = { football: [WINNER, GOALS, BTTS], tennis: [WINNER, GAMES], nba: [WINNER], euroleague: [WINNER], nhl: [WINNER], nfl: [WINNER] };
+const WINNER = "Ganador del partido", GOALS = "Total de goles Más/Menos 2.5 goles", BTTS = "Ambos equipos marcarán", GAMES = "Total de juegos del partido", WINNER_90 = "Ganador del partido - 2 goles de ventaja / Ganador del partido";
+const ASK: Record<Any, string[]> = { football: [WINNER_90, GOALS, BTTS], tennis: [WINNER, GAMES], nba: [WINNER], euroleague: [WINNER], nhl: [WINNER], nfl: [WINNER] };
 const COUNTRY: Record<string, string> = { Inglaterra: "Anglia", Escocia: "Szkocja", Alemania: "Niemcy", Italia: "Włochy", "España": "Hiszpania", Francia: "Francja", Holanda: "Holandia", "Países Bajos": "Holandia", "Bélgica": "Belgia", Portugal: "Portugalia", "Turquía": "Turcja", Grecia: "Grecja", "EE.UU.": "USA", "EE. UU.": "USA", USA: "USA", "Estados Unidos": "USA" };
 
 /** „Escocia - William Hill Scottish Premiership” → Szkocja, Scottish Premiership. */
@@ -50,29 +50,32 @@ export function markets(e: Event, kind: Any): RawMarket[] {
     if (early) return other();
     if (kind === "football") {
       if (name === WINNER && result === "ADH") return one("Wynik meczu");
-      if (name === GOALS) return sum("Liczba goli", 2.5);
+      if (name === GOALS || name === "Partido Más/Menos 2.5 goles") return sum("Liczba goli", 2.5);
       if (name === BTTS && m.selections.length === 2) return { name: "Obie drużyny strzelą", outcomes: m.selections.map((s) => ({ labels: [/^s[ií]$/i.test(s.name.trim()) ? "Tak" : /^no$/i.test(s.name.trim()) ? "Nie" : ""], odds: odds(s) })) };
     } else if (kind === "tennis") {
       if (name === WINNER && result === "AH") return one(TENNIS.winner);
       if (name === GAMES) { const x = sum(TENNIS.games); return { name: x.name, outcomes: x.outcomes.map((o) => ({ ...o, labels: [String(o.labels[0]).split(" ")[0]] })) }; }
-    } else if (kind !== "nhl") { // Hokeja jeszcze nie widzieliśmy: najpierw trzeba wiedzieć, czy zwycięzca liczy dogrywkę.
+    } else {
+      // Dwie drużyny bez remisu; w hokeju handicap i suma mają wprost „Prórroga incluida”.
       if (name === WINNER && result === "AH") return one(US[kind].winner);
-      if (m.marketClass === "STATIC_HANDICAP_2WAY" && name === "Puntos con hándicap") return { name: US[kind].handicap, outcomes: m.selections.flatMap((s) => { const h = /\s([+-]\d+(?:\.\d+)?)$/.exec(s.name.trim())?.[1], i = side(s); return h && i ? [{ labels: [`${i === "1" ? t.home : t.away} (${signed(Number(h))})`], odds: odds(s) }] : []; }) };
-      if (name === "Total de puntos") return sum(US[kind].total);
+      if (m.marketClass === "STATIC_HANDICAP_2WAY" && (kind === "nhl" ? name === "Apuestas con Puck Line (Prórroga incluida)" : name === "Puntos con hándicap" || name === "Hándicap")) return { name: US[kind].handicap, outcomes: m.selections.flatMap((s) => { const h = /\s([+-]\d+(?:\.\d+)?)$/.exec(s.name.trim())?.[1], i = side(s); return h && i ? [{ labels: [`${i === "1" ? t.home : t.away} (${signed(Number(h))})`], odds: odds(s) }] : []; }) };
+      if (kind === "nhl" ? name === "Total de goles en el partido (Prórroga incluida)" : name === "Total de puntos" || name === "Total de puntos del partido") return sum(US[kind].total);
     }
     return other();
   });
 }
 export function williamhill(get: Get, base: Pick<Book["football"], "provider" | "role">): Book {
   const load = remember(async (k) => {
-    const kind = k as Any, { mine, seen } = competitions(JSON.parse(await get(BASE + SPORT[kind] + "/configuration")) as Config, kind), found = new Map<string, Found>();
+    const kind = k as Any, config = JSON.parse(await get(BASE + SPORT[kind] + "/configuration")) as Config, { mine, seen } = competitions(config, kind), found = new Map<string, Found>();
     for (const c of mine) for (const marketType of ASK[kind]) for (let page = 0; page < MAX_PAGES; page++) {
       const q = new URLSearchParams({ competitions: c.id, marketType, state: "PM", ...(page ? { page: String(page) } : {}) }), d = JSON.parse(await get(BASE + SPORT[kind] + "?" + q)) as { events?: Event[]; hasMore?: boolean };
       if (!Array.isArray(d.events)) throw new Error("williamhill_es: nieznana odpowiedź");
       for (const e of d.events) { const old = found.get(e.id)?.event.markets ?? [], ids = new Set(old.map((m) => m.id)); found.set(e.id, { event: { ...e, markets: [...old, ...(e.markets ?? []).filter((m) => !ids.has(m.id))] }, country: c.country, tournament: c.tournament }); }
       if (!d.hasMore || !d.events.length) break;
     }
-    return { found, seen };
+    // Podgląd: jakie rynki kryją się pod nazwami z „Ganador”.
+    const types = [...new Set((config.marketTypes ?? []).flatMap((t) => t.orderedMarketTypes ?? []).filter((g) => /ganador del partido|2 goles/i.test(g.groupName)).map((g) => `rynek ${g.groupName}: ${(g.marketTypes ?? []).map((m) => m.name).join(", ")}`))];
+    return { found, seen: [...types, ...seen] };
   });
   const make = (kind: Any) => ({ ...base,
     async discover() { const { found, seen } = await load(kind); return { matches: matches(found.values()), seen: seen.slice(0, 80) }; },

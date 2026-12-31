@@ -4,7 +4,7 @@ import { readFootballBook, view } from "./test-util";
 import { nbaMatch, readNba } from "../shared/nba";
 import { readNhl } from "../shared/nhl"; import { readNfl } from "../shared/nfl";
 import { leagueCode } from "../shared/football";
-import { readTennis } from "../shared/tennis-book";
+import { readTennis, tennisMatch } from "../shared/tennis-book";
 import { collectGermany, germanBooks } from "../odds-orchestrator/germany";
 import * as bet365 from "./bet365"; import * as williamhill from "./williamhill"; import * as sportingbet from "./sportingbet"; import * as betano from "./betano"; import * as betway from "./betway"; import * as winamax from "./winamax";
 import { AGENT, polite } from "./http"; import { league } from "./names";
@@ -147,8 +147,15 @@ describe("William Hill Hiszpania, kształt z prób 31.12.2026", () => {
   });
   it("piłka: „2 goles de ventaja” nigdy nie jest wynikiem meczu", () => {
     const three: S[] = [["Leeds", "H", 78, 100], ["Empate", "D", 5, 2], ["Everton", "A", 7, 2]], e = ev("Leeds \u208b Everton", mk("Ganador del Partido - 2 goles de ventaja", {}, ["Leeds", "H", 3, 4], ["Empate", "D", 5, 2], ["Everton", "A", 16, 5]), mk("Ganador del partido", { marketToken: "|90 Minutes - 2 Up - Spain|" }, ["Leeds", "H", 3, 4], ["Empate", "D", 5, 2], ["Everton", "A", 16, 5])), m = as(e, "Inglaterra - Premier League");
-    expect(readFootballBook(williamhill.markets(e, "football"), m)).toEqual({}); e.markets!.push(mk("Ganador del partido", {}, ...three), mk("Total de goles Más/Menos 2.5 goles", {}, ["Menos de 2.5", "-", 1, 1], ["Más de 2.5", "-", 4, 5]), mk("Ambos equipos marcarán", {}, ["Sí", "-", 7, 10], ["No", "-", 21, 20]));
+    expect(readFootballBook(williamhill.markets(e, "football"), m)).toEqual({}); e.markets!.push(mk("Ganador del partido", {}, ...three), mk("Partido Más/Menos 2.5 goles", { marketGroupName: "Total de goles Más/Menos 2.5 goles" }, ["Menos de 2.5", "-", 1, 1], ["Más de 2.5", "-", 4, 5]), mk("Ambos equipos marcarán", {}, ["Sí", "-", 7, 10], ["No", "-", 21, 20]));
     expect(readFootballBook(williamhill.markets(e, "football"), m)).toEqual({ home: 1.78, draw: 3.5, away: 4.5, over25: 1.8, under25: 2, btts_yes: 1.7, btts_no: 2.05 });
+  });
+  it("NFL i NHL z podglądu 31.12.2026; mecz drużyn w tenisie odpada", () => {
+    const h = { marketClass: "STATIC_HANDICAP_2WAY" }, f = ev("Baltimore Ravens @ Cincinnati Bengals", mk("Hándicap", { ...h, line: -11.5 }, ["Cincinnati Bengals -11.5 ", "-", 10, 11, "home"], ["Baltimore Ravens +11.5 ", "-", 10, 11, "away"]), mk("Total de puntos del partido", { line: 51.5 }, ["Más de 51.5 Points", "-", 10, 11], ["Menos de 51.5 Points", "-", 10, 11]), mk("Ganador del partido", {}, ["Baltimore Ravens", "A", 21, 5], ["Cincinnati Bengals", "H", 2, 13]));
+    expect(view(readNfl(williamhill.markets(f, "nfl"), nbaMatch(as({ ...f, startDateTime: "2027-01-01T01:15:00.000+0000" }, "NFL"), now, "nfl")!).prices)).toEqual({ home: 1.154, away: 5.2, "hcp_home|-11.5": 1.909, "hcp_away|11.5": 1.909, "over|51.5": 1.909, "under|51.5": 1.909 });
+    const n = ev("Carolina Hurricanes @ Detroit Red Wings", mk("Apuestas con Puck Line (Prórroga incluida)", { ...h, line: 1.5 }, ["Detroit Red Wings +1.5 ", "-", 10, 11, "home"], ["Carolina Hurricanes -1.5 ", "-", 10, 11, "away"]), mk("Total de goles en el partido (Prórroga incluida)", { line: 6.5 }, ["Más de 6.5 goles", "-", 1, 1], ["Menos de 6.5 goles", "-", 4, 5]), mk("Ganador del partido", {}, ["Carolina Hurricanes", "A", 4, 11], ["Detroit Red Wings", "H", 21, 10]));
+    expect(view(readNhl(williamhill.markets(n, "nhl"), nbaMatch(as(n, "NHL"), now, "nhl")!).prices)).toEqual({ home: 3.1, away: 1.364, "hcp_home|1.5": 1.909, "hcp_away|-1.5": 1.909, "over|6.5": 2, "under|6.5": 1.8 });
+    expect(tennisMatch(as(ev("Croacia \u208b Kazajistán"), "United Cup"), now)).toBeNull(); expect(tennisMatch(as(ev("Dino Prizmic \u208b Alexander Shevchenko"), "United Cup - Individuales masculinos"), now)).not.toBeNull();
   });
   it("ligi i turnieje z hiszpańskich nazw", () => {
     const c = (n: string, kind: any) => williamhill.competitions({ competitionFilters: [{ competitions: [{ name: n, competition_id: "OB_TY1", hasMatches: true }] }] }, kind).mine.length;
