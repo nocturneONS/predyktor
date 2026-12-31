@@ -2,7 +2,6 @@
 // Cena to szansa od 0 do 1: kurs = 1 / cena, po której można kupić (najlepsza oferta sprzedaży), bez prowizji. Druga strona kosztuje 1 − najlepsza oferta kupna.
 import { type RawMarket, type RawMatch } from "../shared/football";
 import { type League } from "../shared/nba";
-import { TENNIS } from "../shared/tennis-book";
 import { remember, withRobots, type Get } from "./http";
 import { signed, unknown, US, type Kind } from "./names";
 import type { Book } from "./index";
@@ -22,7 +21,7 @@ export function asks(m: Market): { long: number | null; short: number | null } {
 }
 /** Ligi w Polymarket i ich nazwa u nas. */
 const LEAGUES: Record<Any, Record<string, [country: string, tournament: string]>> = {
-  football: { epl: ["Anglia", "Premier League"], lal: ["Hiszpania", "LaLiga"], bun: ["Niemcy", "Bundesliga"], sea: ["Włochy", "Serie A"], lig1: ["Francja", "Ligue 1"], fl1: ["Francja", "Ligue 1"], mls: ["USA", "MLS"] },
+  football: { epl: ["Anglia", "Premier League"], lal: ["Hiszpania", "LaLiga"], bun: ["Niemcy", "Bundesliga"], sea: ["Włochy", "Serie A"], lg1: ["Francja", "Ligue 1"], ere: ["Holandia", "Eredivisie"], ligpor: ["Portugalia", "Liga Portugal"], mls: ["USA", "MLS"] },
   nba: { nba: ["USA", "NBA"] }, nhl: { nhl: ["USA", "NHL"] }, nfl: { nfl: ["USA", "NFL"] }, euroleague: { euroleague: ["", "Euroleague"] }, tennis: { atp: ["", "ATP"], wta: ["", "WTA"] } };
 export type Found = { event: Event; country: string; tournament: string };
 /** Tytuł w ligach amerykańskich to „goście vs. gospodarze” (NBA, NFL i NHL, 31.12.2026); w piłce i tenisie pierwszy stoi gospodarz. Pełne nazwy bierzemy z listy drużyn. */
@@ -33,23 +32,37 @@ const isUs = (kind: Any) => kind === "nba" || kind === "nhl" || kind === "nfl";
 export function matches(list: Iterable<Found>, kind: Any): RawMatch[] {
   return [...list].flatMap(({ event: e, country, tournament }): RawMatch[] => { const t = teams(e, isUs(kind)), start = e.startTime ?? e.startDate; return !t || !start || e.live || e.ended || e.closed ? [] : [{ id: String(e.id), country, tournament, start, ...t }]; });
 }
+const FULL = /^(basketball|football|hockey)_team_full_game_(winner|spread|total)$/;
 export function markets(e: Event, kind: Any): RawMarket[] {
-  const t = teams(e, isUs(kind)); if (!t) return [];
-  return (e.markets ?? []).map((m): RawMarket => {
-    const p = asks(m), sides = m.marketSides ?? [], odds = (s: Side) => decimal(s.long ? p.long : p.short), type = m.sportsMarketType ?? "";
-    // Drużyna strony: jej nazwa („Spurs”) kończy nazwę gości albo gospodarzy z tytułu („SA Spurs”), ale tylko jednej z nich.
-    const side = (s: Side) => { const d = (s.description ?? "").toLowerCase(), h = !!d && t.home.toLowerCase().endsWith(d), a = !!d && t.away.toLowerCase().endsWith(d); return h === a ? "" : h ? "1" : "2"; };
-    if (/_team_full_game_winner$/.test(type) && isUs(kind) && sides.length === 2) return { name: US[kind as "nba"].winner, outcomes: sides.map((s) => ({ labels: [side(s)], odds: odds(s) })) };
-    return { name: unknown([type, m.title ?? m.question, m.line].filter((v) => v != null && v !== "").join(" | ")), outcomes: sides.map((s) => ({ labels: [`${s.long ? "long" : "short"} ${s.description ?? ""} t${s.teamId ?? "-"} q${s.quote?.value ?? "-"} b${m.bestBidQuote?.value ?? "-"} a${m.bestAskQuote?.value ?? "-"}`], odds: odds(s) })) };
-  }).sort((a, b) => Number(/full_game|match_/.test(b.name)) - Number(/full_game|match_/.test(a.name)));
+  const t = teams(e, isUs(kind)), list = e.markets ?? []; if (!t) return [];
+  // Drużyna strony: numer drużyny z rynku na zwycięzcę, a jego strony po nazwie („Spurs” kończy „SA Spurs”), gdy pasuje tylko do jednej z nich.
+  const named = (v: string | undefined) => { const d = (v ?? "").trim().toLowerCase(), fit = (x: string) => { const y = x.toLowerCase(); return !!d && (y === d || y.endsWith(" " + d) || d.endsWith(" " + y)); }, h = fit(t.home), a = fit(t.away); return h === a ? "" : h ? "1" : "2"; };
+  const ids = new Map<number, string>(); for (const m of list) if (/_full_game_winner$/.test(m.sportsMarketType ?? "")) for (const s of m.marketSides ?? []) if (s.teamId && named(s.description)) ids.set(s.teamId, named(s.description));
+  const out: RawMarket[] = [], regular: RawMarket["outcomes"] = [];
+  for (const m of list) {
+    const p = asks(m), sides = m.marketSides ?? [], odds = (s: Side) => decimal(s.long ? p.long : p.short), type = m.sportsMarketType ?? "", title = (m.title ?? m.question ?? "").trim(), yes = sides.find((s) => s.long), line = m.line ?? null;
+    const kindOf = isUs(kind) ? FULL.exec(type)?.[2] : undefined, us = US[kind as "nba"];
+    const sum = (name: string) => ({ name, ...(line === null ? {} : { line }), outcomes: sides.flatMap((s) => (line !== null && /^(over|under)$/i.test(s.description ?? "") ? [{ labels: [`${/^over$/i.test(s.description!) ? "Powyżej" : "Poniżej"} ${line}`], line, odds: odds(s) }] : [])) });
+    if (kindOf === "winner" && sides.length === 2) { out.push({ name: us.winner, outcomes: sides.map((s) => ({ labels: [named(s.description)], odds: odds(s) })) }); continue; }
+    if (kindOf === "spread") { out.push({ name: us.handicap, outcomes: sides.flatMap((s) => { const i = ids.get(s.teamId ?? 0), h = Number(s.description); return i && s.description && Number.isFinite(h) ? [{ labels: [`${i === "1" ? t.home : t.away} (${signed(h)})`], odds: odds(s) }] : []; }) }); continue; }
+    if (kindOf === "total") { out.push(sum(us.total)); continue; }
+    // Wynik po czasie gry to trzy osobne rynki tak/nie: gospodarze, remis, goście. Bierzemy cenę „tak”.
+    if ((type === "soccer_team_full_time_winner" && kind === "football") || (type === "hockey_team_regulation_winner" && kind === "nhl")) { const who = title.replace(/\s*\([^)]*\)\s*$/, ""), l = /^(tie|draw)$/i.test(who) ? "X" : named(who); if (yes && l) { regular.push({ labels: [l], odds: odds(yes) }); continue; } }
+    if (kind === "football" && type === "soccer_team_full_game_total") { out.push(sum("Liczba goli")); continue; }
+    if (kind === "football" && type === "soccer_game_btts") { out.push({ name: "Obie drużyny strzelą", outcomes: sides.map((s) => ({ labels: [/^yes$/i.test(s.description ?? "") ? "Tak" : /^no$/i.test(s.description ?? "") ? "Nie" : ""], odds: odds(s) })) }); continue; }
+    out.push({ name: unknown([type, title, line].filter((v) => v != null && v !== "").join(" | ")), outcomes: sides.map((s) => ({ labels: [`${s.long ? "long" : "short"} ${s.description ?? ""}`], odds: odds(s) })) });
+  }
+  if (regular.length === 3 && new Set(regular.map((o) => o.labels[0])).size === 3) out.unshift({ name: "Wynik meczu", outcomes: regular });
+  return out.sort((a, b) => Number(a.name.startsWith("de: ")) - Number(b.name.startsWith("de: ")));
 }
 export function polymarket(raw: Get, base: Pick<Book["football"], "provider" | "role">): Book {
   const get = withRobots("polymarket_us", raw), slugs = remember(async () => { const all: Array<{ name?: string; slug: string }> = []; for (let i = 0; i < 5; i++) { const l = (JSON.parse(await get(`/v2/leagues?limit=50&offset=${i * 50}`)) as { leagues?: typeof all }).leagues ?? []; all.push(...l); if (l.length < 50) break; } return all; });
   const load = remember(async (k) => {
     const kind = k as Any, all = await slugs("l"), found = new Map<string, Found>();
-    for (const [slug, [country, tournament]] of Object.entries(LEAGUES[kind])) { if (!all.some((l) => l.slug === slug)) continue;
+    for (const [slug, [country, tournament]] of Object.entries(LEAGUES[kind])) {
+      // Spis lig bywa niepełny (31.12.2026 bez NBA), więc pytamy wprost; ligi, której nie ma, nie liczymy jako błędu.
       for (let i = 0; i < MAX_PAGES; i++) {
-        const d = JSON.parse(await get(`/v2/leagues/${slug}/events?` + new URLSearchParams({ limit: String(LIMIT), offset: String(i * LIMIT), type: "sport" }))) as { events?: Event[] }; if (!Array.isArray(d.events)) throw new Error("polymarket_us: nieznana odpowiedź");
+        const text = await get(`/v2/leagues/${slug}/events?` + new URLSearchParams({ limit: String(LIMIT), offset: String(i * LIMIT), type: "sport" })).catch((e) => { if (/HTTP 404$/.test(String(e?.message))) return null; throw e; }); if (text === null) break; const d = JSON.parse(text) as { events?: Event[] }; if (!Array.isArray(d.events)) throw new Error("polymarket_us: nieznana odpowiedź");
         for (const event of d.events) found.set(String(event.id), { event, country, tournament }); if (d.events.length < LIMIT) break;
       } }
     return { found, seen: all.map((l) => `${l.slug} (${l.name ?? ""})`) };
@@ -66,4 +79,3 @@ export function polymarket(raw: Get, base: Pick<Book["football"], "provider" | "
     } });
   return { football: make("football"), us: (l: League) => make(l), tennis: make("tennis") };
 }
-void [TENNIS, signed];
