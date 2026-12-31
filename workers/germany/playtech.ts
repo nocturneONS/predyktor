@@ -52,16 +52,17 @@ export class Offer {
   private events = new Map<number, { parent: number; start: number; home: number; away: number; open: boolean }>(); private rows = new Map<number, { event: number; type: number; name: number; open: boolean }>(); private results = new Map<number, { market: number; name: number; line: number; odd: number }>();
   private paths = new Map<number, string[]>();
   private path(node: number): string[] { const had = this.paths.get(node); if (had) return had; const out: string[] = []; for (let n = node, i = 0; i < 12; i++) { const x = this.nodes.get(n); if (!x) break; out.unshift(this.names.get(x[1]) ?? "?"); n = x[0]; } this.paths.set(node, out); return out; }
-  add(b: Uint8Array) {
-    const t = tables(b), each = (name: string, f: (c: (k: string, i: number) => number, i: number, x: Record<string, Column>) => void) => { const x = t[name]; if (!x) return; const n = Object.values(x)[0]?.count ?? 0, c = (k: string, i: number) => x[k]?.num(i) ?? 0; for (let i = 0; i < n; i++) f(c, i, x); };
-    each("DictionaryEntry", (c, i, x) => this.names.set(c("id", i), x.value!.text(i))); each("OddMap", (c, i) => this.odds.set(c("id", i), c("dec", i) / 1000)); each("MarketType", (c, i, x) => this.types.set(c("id", i), x.market_type!.text(i)));
-    each("Structure", (c, i) => this.nodes.set(c("node_id", i), [c("parent_node_id", i), c("dictionary_id", i)])); if (t.Structure || t.DictionaryEntry) this.paths.clear();
-    each("Event", (c, i) => { const parent = c("parent_node_id", i); if (place(this.path(parent))) this.events.set(c("node_id", i), { parent, start: c("start_date", i), home: c("participant_home_dictionary_id", i), away: c("participant_away_dictionary_id", i), open: !!c("is_active", i) && !!c("is_displayed", i) }); });
-    each("EventSmall", (c, i) => { const e = this.events.get(c("node_id", i)); if (e) e.open = !!c("is_active", i) && !!c("is_displayed", i); });
-    each("Market", (c, i) => { const event = c("parent_node_id", i), type = c("market_type_id", i); if (this.events.has(event) && TYPES.has(this.types.get(type) ?? "")) this.rows.set(c("node_id", i), { event, type, name: c("dictionary_id", i), open: !!c("is_active", i) && !!c("is_displayed", i) }); });
-    each("MarketSmall", (c, i) => { const m = this.rows.get(c("node_id", i)); if (m) m.open = !!c("is_active", i) && !!c("is_displayed", i); });
-    each("Result", (c, i) => { const market = c("parent_node_id", i); if (this.rows.has(market)) this.results.set(c("node_id", i), { market, name: c("dictionary_id", i), line: c("handicap_dictionary_id", i), odd: c("odd_map_id", i) }); });
-    each("ResultSmall", (c, i) => { const r = this.results.get(c("node_id", i)); if (r) r.odd = c("odd_map_id", i); });
+  /** Kolejność danych między częściami bywa różna (31.12.2026, 13:38: opisy lig po meczach), więc każdą część czytamy w czterech przejściach: nazwy i ligi, mecze, rynki, wyniki. */
+  add(b: Uint8Array, pass?: 1 | 2 | 3 | 4) {
+    const t = tables(b), on = (n: number) => pass === undefined || pass === n, each = (name: string, f: (c: (k: string, i: number) => number, i: number, x: Record<string, Column>) => void) => { const x = t[name]; if (!x) return; const n = Object.values(x)[0]?.count ?? 0, c = (k: string, i: number) => x[k]?.num(i) ?? 0; for (let i = 0; i < n; i++) f(c, i, x); };
+    if (on(1)) { each("DictionaryEntry", (c, i, x) => this.names.set(c("id", i), x.value!.text(i))); each("OddMap", (c, i) => this.odds.set(c("id", i), c("dec", i) / 1000)); each("MarketType", (c, i, x) => this.types.set(c("id", i), x.market_type!.text(i))); }
+    if (on(1)) { each("Structure", (c, i) => this.nodes.set(c("node_id", i), [c("parent_node_id", i), c("dictionary_id", i)])); if (t.Structure || t.DictionaryEntry) this.paths.clear(); }
+    if (on(2)) { each("Event", (c, i) => { const parent = c("parent_node_id", i); if (place(this.path(parent))) this.events.set(c("node_id", i), { parent, start: c("start_date", i), home: c("participant_home_dictionary_id", i), away: c("participant_away_dictionary_id", i), open: !!c("is_active", i) && !!c("is_displayed", i) }); }); }
+    if (on(2)) { each("EventSmall", (c, i) => { const e = this.events.get(c("node_id", i)); if (e) e.open = !!c("is_active", i) && !!c("is_displayed", i); }); }
+    if (on(3)) { each("Market", (c, i) => { const event = c("parent_node_id", i), type = c("market_type_id", i); if (this.events.has(event) && TYPES.has(this.types.get(type) ?? "")) this.rows.set(c("node_id", i), { event, type, name: c("dictionary_id", i), open: !!c("is_active", i) && !!c("is_displayed", i) }); }); }
+    if (on(3)) { each("MarketSmall", (c, i) => { const m = this.rows.get(c("node_id", i)); if (m) m.open = !!c("is_active", i) && !!c("is_displayed", i); }); }
+    if (on(4)) { each("Result", (c, i) => { const market = c("parent_node_id", i); if (this.rows.has(market)) this.results.set(c("node_id", i), { market, name: c("dictionary_id", i), line: c("handicap_dictionary_id", i), odd: c("odd_map_id", i) }); }); }
+    if (on(4)) { each("ResultSmall", (c, i) => { const r = this.results.get(c("node_id", i)); if (r) r.odd = c("odd_map_id", i); }); }
   }
   list(): { found: Found[]; leagues: string[] } {
     const out = new Map<number, Found>(), byMarket = new Map<number, Found["markets"][number]>(), text = (id: number) => this.names.get(id) ?? "";
@@ -96,10 +97,14 @@ export const playtech = (origin: string) => (_get: unknown, base: Pick<Book["foo
   const bytes = politeBytes(base.provider, origin, env.EGRESS!, GAP_PT, { "accept-language": "pt-PT" }), utf = new TextDecoder();
   const load = remember(async () => {
     const rules = await bytes("/robots.txt").then((b) => utf.decode(b), (e) => { if (/HTTP (404|410)$/.test(String(e?.message))) return ""; throw e; }), read = (path: string) => { if (!/^\s*</.test(rules) && !robotsAllow(rules, path)) throw new Error(`${base.provider} HTTP 403 (robots.txt zamyka ${path})`); return bytes(path); };
-    const meta = JSON.parse(utf.decode(await read("/v2/getmeta"))) as Meta, offer = new Offer(); for (const f of files(meta)) offer.add(unlzma(await read(f))); return offer.list();
+    const meta = JSON.parse(utf.decode(await read("/v2/getmeta"))) as Meta, offer = new Offer(), parts: Uint8Array[] = []; for (const f of files(meta)) parts.push(await read(f));
+    // Trzymamy części spakowane i rozpakowujemy je w każdym przejściu, żeby nie zająć całej pamięci Workera.
+    for (const pass of [1, 2, 3, 4] as const) for (const b of parts) offer.add(unlzma(b), pass);
+    return offer.list();
   });
   const make = (kind: Any) => ({ ...base,
-    async discover() { const { found, leagues } = await load("all"); return { matches: matches(found, kind), seen: kind === "football" ? leagues.filter((l) => /^Futebol \/ (Reino Unido|Alemanha|Itália|Espanha|França|Portugal|Europa|Américas|Estados|Países|Bélgica|Turquia|Grécia)/.test(l)) : leagues.filter((l) => !l.startsWith("Futebol /")) }; },
+    async discover() { const { found, leagues } = await load("all"), mine = found.filter((e) => place(e.path)?.kind === kind), closed = mine.filter((e) => !e.open).length;
+      return { matches: matches(found, kind), seen: [`${kind}: ${mine.length} meczów, zamkniętych ${closed}, wszystkich w pliku ${found.length}`, ...(kind === "football" ? leagues.filter((l) => /^Futebol \/ (Reino Unido|Alemanha|Itália|Espanha|França|Portugal|Europa|Américas|Estados|Países|Bélgica|Turquia|Grécia)/.test(l)) : leagues.filter((l) => !l.startsWith("Futebol /")))] }; },
     async markets(list: Array<{ id: string }>) { const { found } = await load("all"), by = new Map(found.map((e) => [e.id, e])); return new Map(list.map((m): [string, RawMarket[] | Error] => { const e = by.get(m.id); return [m.id, e ? markets(e, kind) : new Error("not_in_offer")]; })); } });
   return { football: make("football"), us: (l: League) => make(l), tennis: make("tennis") };
 };
