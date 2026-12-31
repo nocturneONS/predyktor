@@ -22,5 +22,6 @@ describe("GPT przy typach", () => {
   it("odpowiedź: zły numer, werdykt i powód odpadają", () => {
     const v = parseTips(JSON.stringify({ list: [{ i: 0, d: "reject", r: "injury", p: 80, w: "Brak kapitana." }, { i: 0, d: "publish", r: "none", p: 1, w: "" }, { i: 1, d: "maybe", r: "none", p: 1, w: "" }, { i: 5, d: "publish", r: "none", p: 1, w: "" }, { i: 2, d: "check", r: "toString", p: 400, w: "x" }] }), 3);
     expect([...v.keys()]).toEqual([0, 2]); expect(v.get(0)).toMatchObject({ verdict: "reject", reason: "injury", sure: 80 }); expect(v.get(2)).toMatchObject({ reason: "other", sure: 100 }); expect(parseTips("nie json", 3).size).toBe(0);
+    expect(parseTips(JSON.stringify({ list: [{ i: 0, d: "check", r: "data", p: 50, w: "Sprawdź rolę Br\u10d4\u10dctona: Ćwikła, Müller 57,5% – łącznie" }] }), 1).get(0)!.why).toBe("Sprawdź rolę Brtona: Ćwikła, Müller 57,5% – łącznie");
   });
 });

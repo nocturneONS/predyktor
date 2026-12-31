@@ -51,7 +51,7 @@ export function postItem(text: string): { title: string; description: string | n
 }
 
 // ---------- licznik i harmonogram ----------
-export interface XState { month: string; posts: number; usd: number; day: string; by: Partial<Record<Group, number>>; next: Partial<Record<Group, number>>; since: Partial<Record<Group, number>>; kept: number; rest?: number; error?: string; checked?: number; refused?: string[]; ids?: Record<string, string>; week?: Record<string, number> }
+export interface XState { month: string; posts: number; usd: number; day: string; by: Partial<Record<Group, number>>; next: Partial<Record<Group, number>>; since: Partial<Record<Group, number>>; kept: number; rest?: number; error?: string; checked?: number; refused?: string[]; ids?: Record<string, string>; week?: Record<string, number>; last?: Partial<Record<Group, { id: string; at: number }>> }
 export function roll(s: XState | undefined, now: number): XState {
   const day = new Date(now).toISOString().slice(0, 10), month = day.slice(0, 7), base: XState = s ?? { month, posts: 0, usd: 0, day, by: {}, next: {}, since: {}, kept: 0 };
   return { ...base, ...(base.month === month ? {} : { month, posts: 0, usd: 0, kept: 0 }), ...(base.day === day ? {} : { day, by: {} }) };
@@ -60,6 +60,9 @@ export function roll(s: XState | undefined, now: number): XState {
 export const dueGroups = (s: XState, now: number): Group[] => s.posts + PAGE > MONTH_POSTS || s.usd + PAGE * PRICE.post > MONTH_CAP_USD || (s.rest ?? 0) > now ? [] : (Object.keys(DAY_POSTS) as Group[]).filter((g) => (s.next[g] ?? 0) <= now && (s.by[g] ?? 0) < DAY_POSTS[g]);
 /** Od poprzedniego odczytu z zapasem 2 minut, najwyżej 3 godziny wstecz: po przerwie nie kupujemy starych postów. */
 export const startTime = (s: XState, g: Group, now: number) => new Date(Math.max((s.since[g] ?? now - 3600e3) - 120e3, now - 3 * 3600e3)).toISOString().slice(0, 19) + "Z";
+
+/** Od ostatniego przeczytanego postu, żeby ten sam nie wracał z zapasu i nie był liczony drugi raz (31.12.2026). X przyjmuje numery z ostatnich 7 dni, więc starszy zastępuje czas. */
+export const from = (s: XState, g: Group, now: number): Record<string, string> => { const l = s.last?.[g]; return l && now - l.at < 5 * 86400e3 ? { since_id: l.id } : { start_time: startTime(s, g, now) }; };
 
 export interface Post { id: string; text: string; at: string; person: Person }
 type Json = { status: number; body: any };
@@ -80,7 +83,8 @@ export async function check(token: string, s: XState, now: number): Promise<void
 /** Nowe posty jednej grupy. Autora poznajemy po numerze konta zapisanym przy sprawdzeniu: profile w odpowiedzi są płatne osobno. */
 export async function read(token: string, s: XState, g: Group, now: number): Promise<Post[]> {
   const people = PEOPLE.filter((x) => x.group === g && !s.refused?.includes(x.id)); s.next[g] = now + EVERY[g] * 60e3; if (!people.length) return [];
-  const r = await get(token, "tweets/search/recent", { query: query(g, people), max_results: String(PAGE), start_time: startTime(s, g, now), "tweet.fields": "author_id,created_at" }); if (r.status !== 200) { refuse(s, r.status, now); return []; }
+  const r = await get(token, "tweets/search/recent", { query: query(g, people), max_results: String(PAGE), ...from(s, g, now), "tweet.fields": "author_id,created_at" }); if (r.status !== 200) { refuse(s, r.status, now); return []; }
   const list: any[] = r.body?.data ?? []; s.posts += list.length; s.usd += list.length * PRICE.post; s.by[g] = (s.by[g] ?? 0) + list.length; s.since[g] = now; delete s.error;
+  for (const t of list) { const id = String(t.id), was = s.last?.[g]?.id ?? ""; if (/^\d+$/.test(id) && (id.length > was.length || (id.length === was.length && id > was))) s.last = { ...s.last, [g]: { id, at: Date.parse(t.created_at ?? "") || now } }; }
   return list.flatMap((t) => { const person = people.find((x) => s.ids?.[x.id] === String(t.author_id)); return person ? [{ id: String(t.id), text: String(t.text ?? ""), at: String(t.created_at ?? new Date(now).toISOString()), person }] : []; });
 }
