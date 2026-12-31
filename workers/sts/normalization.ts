@@ -7,6 +7,10 @@ export const STS_ALLOWED_TENNIS_CATEGORIES = {
   "868": "WTA_125",
 } as const;
 
+/** United Cup ma w STS własną kategorię, której numeru nie znamy, więc poznajemy go po nazwie turnieju albo kategorii (właściciel, 31.12.2026, 22:14). ATP czy WTA ustala sync.ts po zawodnikach. */
+export const UNITED_CUP = "United Cup";
+export const isUnitedCup = (...names: unknown[]): boolean => names.some((n) => /\bunited cup\b/.test(normalizeName(n)));
+
 export const STS_MATCH_WINNER_MARKET_ID = "259";
 export const STS_OUTRIGHT_MARKET_ID = "1240";
 
@@ -84,10 +88,11 @@ export function classifyStsEvent(sportId: unknown, categoryId: unknown, marketId
 
 export function normalizeStsFixture(input: {
   sportId: unknown; categoryId: unknown; tournamentId: unknown; eventId: unknown;
-  event: unknown; tournament?: unknown; now?: number; horizonMs?: number; allowMissingParticipants?: boolean;
+  event: unknown; tournament?: unknown; categoryLabel?: string; now?: number; horizonMs?: number; allowMissingParticipants?: boolean;
 }): StsFixture | null {
   const categoryId = text(input.categoryId);
-  const categoryName = STS_ALLOWED_TENNIS_CATEGORIES[categoryId as keyof typeof STS_ALLOWED_TENNIS_CATEGORIES];
+  const tour = object(input.tournament), cup = isUnitedCup(first(tour.n, tour.name, tour.t), input.categoryLabel);
+  const categoryName = STS_ALLOWED_TENNIS_CATEGORIES[categoryId as keyof typeof STS_ALLOWED_TENNIS_CATEGORIES] ?? (cup ? UNITED_CUP : undefined);
   if (text(input.sportId) !== "3" || !categoryName) return null;
   const event = object(input.event);
   const id = text(input.eventId);
@@ -180,21 +185,23 @@ export function parseStsMarkets(frame: unknown, eventId: string): StsMarket[] {
 }
 
 export function parseStsIndexFrame(frame: unknown): Array<{
-  sportId: string; categoryId: string; tournamentId: string; eventId: string; event: Row; tournament: Row;
+  sportId: string; categoryId: string; categoryLabel: string; tournamentId: string; eventId: string; event: Row; tournament: Row;
 }> {
   const root = object(frame);
   const sports = object(object(root.B).S);
-  const rows: Array<{ sportId: string; categoryId: string; tournamentId: string; eventId: string; event: Row; tournament: Row }> = [];
+  const rows: Array<{ sportId: string; categoryId: string; categoryLabel: string; tournamentId: string; eventId: string; event: Row; tournament: Row }> = [];
   for (const [sportId, sportValue] of Object.entries(sports)) {
     const categories = object(object(sportValue).C);
     for (const [categoryId, categoryValue] of Object.entries(categories)) {
-      if (sportId !== "3" || !(categoryId in STS_ALLOWED_TENNIS_CATEGORIES)) continue;
+      if (sportId !== "3") continue;
+      const known = categoryId in STS_ALLOWED_TENNIS_CATEGORIES, category = object(categoryValue), categoryLabel = text(first(category.n, category.name, category.t));
       const tournaments = object(object(categoryValue).T);
       for (const [tournamentId, tournamentValue] of Object.entries(tournaments)) {
         const tournament = object(tournamentValue);
+        if (!known && !isUnitedCup(first(tournament.n, tournament.name, tournament.t), categoryLabel)) continue;
         const fixtures = object(tournament.FX);
         for (const [eventId, eventValue] of Object.entries(fixtures)) {
-          rows.push({ sportId, categoryId, tournamentId, eventId, event: object(eventValue), tournament });
+          rows.push({ sportId, categoryId, categoryLabel, tournamentId, eventId, event: object(eventValue), tournament });
         }
       }
     }

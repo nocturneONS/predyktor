@@ -26,7 +26,7 @@ interface Env {
 
 const API = "https://api.efortuna.pl";
 const SPORT_ID = "ufo:sprt:0x";
-const CATEGORIES = new Set(["atp", "wta", "wta-125-x", "atp-challenger"]);
+const CATEGORIES = new Set(["united-cup", "atp", "wta", "wta-125-x", "atp-challenger"]);
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -188,7 +188,8 @@ async function discover(env: Env, timeFilters: string[], offset = 0, limit = 10)
     for (const tournament of page.items) {
       stats.tournamentsSeen++;
       filterStats.tournaments_seen++;
-      const category = String(tournament.categorySeoName ?? "").toLowerCase();
+      // United Cup bywa osobną kategorią, więc poznajemy go także po nazwie turnieju (właściciel, 31.12.2026, 22:14).
+      const category = /united-cup/.test(String(tournament.categorySeoName ?? "") + " " + String(tournament.seoName ?? "")) ? "united-cup" : String(tournament.categorySeoName ?? "").toLowerCase();
       if (!CATEGORIES.has(category)) continue;
       stats.categories[category].tournaments_seen++;
       if (!(tournament.features ?? []).includes("MATCHES")) {

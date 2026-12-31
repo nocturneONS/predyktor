@@ -418,6 +418,7 @@ export function isAllowedTour(match: BetclicMatch): boolean {
   // Grand Slams and season-ending championships are full professional tour events.
   // Their names often do not contain ATP/WTA, so they must not depend on category inference.
   const majorEvents = [
+    /\bunited cup\b/,
     /\baustralian open\b/,
     /\broland garros\b/,
     /\bfrench open\b/,

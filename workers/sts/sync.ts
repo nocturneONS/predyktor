@@ -4,7 +4,7 @@ import { resolveOrCreateCanonicalEvent, resolveCanonicalEventByExternalId, resol
 import { withAdvisoryXactLock } from "../shared/advisory-lock";
 import { tryResolveCanonicalPlayer } from "../shared/player-identity";
 import { classifyApprovedMarket, filterApprovedMarkets, marketCatalogueOptionsForFixture, marketStoragePayload, summarizeMarketCatalogue, type MarketCatalogueOptions } from "../shared/market-catalogue";
-import { nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
+import { isUnitedCup, nameLookupCandidates, normalizeName, type StsFixture, type StsMarket } from "./normalization";
 
 type Row = Record<string, any>;
 
@@ -170,6 +170,12 @@ markets = filterApprovedMarkets(markets, fixtureOptions);
   }
   if (homePlayer && awayPlayer && homePlayer === awayPlayer) {
     throw new Error("STS fixture resolves to the same canonical player twice");
+  }
+
+  // United Cup to mecze ATP i WTA w jednym turnieju. Cykl bierzemy z rankingu zawodników; model i rozliczenie czytają go z competition_label.
+  if (isUnitedCup(fixture.categoryName) && (homePlayer || awayPlayer)) {
+    const tours = (await client.query("SELECT DISTINCT ranking_tour FROM public.tennis_players WHERE id = ANY($1::uuid[]) AND ranking_tour IN ('ATP','WTA')", [[homePlayer, awayPlayer].filter(Boolean)])).rows;
+    if (tours.length === 1) fixture = { ...fixture, categoryName: String(tours[0].ranking_tour) };
   }
 
   let resolvedEvent:
