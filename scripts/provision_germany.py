@@ -16,10 +16,10 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ALL_BOOKS = ("winamax", "betano", "betway", "sportingbet", "bet365", "williamhill", "polymarket")
-LAND = {"williamhill": "es", "polymarket": "us"}  # pozostałe: Niemcy
+ALL_BOOKS = ("winamax", "betano", "betway", "sportingbet", "bet365", "williamhill", "polymarket", "placard", "solverde")
+LAND = {"williamhill": "es", "polymarket": "us", "placard": "pt", "solverde": "pt"}  # pozostałe: Niemcy
 FORBIDDEN = "rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls"
-MIGRATIONS = {"betway_de": "20261231_germany.sql", "bet365_de": "20261231_germany_2.sql", "williamhill_es": "20261231_spain.sql", "polymarket_us": "20261231_usa.sql"}  # firma, po której poznajemy, że migracja już była
+MIGRATIONS = {"betway_de": "20261231_germany.sql", "bet365_de": "20261231_germany_2.sql", "williamhill_es": "20261231_spain.sql", "polymarket_us": "20261231_usa.sql", "solverde_pt": "20261231_portugal.sql"}  # firma, po której poznajemy, że migracja już była
 
 
 def chosen(text: str | None) -> tuple[str, ...]:
