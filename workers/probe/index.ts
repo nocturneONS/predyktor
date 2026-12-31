@@ -2,11 +2,12 @@
 import { AGENT, robotsAllow, type Fetcher } from "../germany/http";
 type Step = { u: string; find?: string };
 const PLAN: Record<string, { lang: string; steps: Step[] }> = {
-  planetwin: { lang: "it-IT", steps: [{ u: "https://www.planetwin365.it/", find: "api|termini|condizioni|contratto|quote|widget|blocked" }] },
-  betflag: { lang: "it-IT", steps: [{ u: "https://www.betflag.it/", find: "api|termini|condizioni|contratto|quote|widget|blocked" }] },
-  marathonit: { lang: "it-IT", steps: [{ u: "https://www.marathonbet.it/", find: "api|termini|condizioni|contratto|quote|widget|blocked" }] },
-  netwin: { lang: "it-IT", steps: [{ u: "https://www.netwin.it/", find: "api|termini|condizioni|contratto|quote|widget|blocked" }] },
-  snaiit: { lang: "it-IT", steps: [{ u: "https://www.snai.it/robots.txt", find: "api|termini|condizioni|contratto|quote|widget|blocked" }] } };
+  sportium: { lang: "es-ES", steps: [{ u: "https://www.sportium.es/", find: "api|condiciones|terminos|cuotas|widget|blocked|kambi|altenar|sbtech" }] },
+  versus: { lang: "es-ES", steps: [{ u: "https://www.versus.es/", find: "api|condiciones|terminos|cuotas|widget|blocked|kambi|altenar|sbtech" }] },
+  interwetten: { lang: "es-ES", steps: [{ u: "https://www.interwetten.es/", find: "api|condiciones|terminos|cuotas|widget|blocked|kambi|altenar|sbtech" }] },
+  codere: { lang: "es-ES", steps: [{ u: "https://www.codere.es/", find: "api|condiciones|terminos|cuotas|widget|blocked|kambi|altenar|sbtech" }] },
+  luckia: { lang: "es-ES", steps: [{ u: "https://www.luckia.es/", find: "api|condiciones|terminos|cuotas|widget|blocked|kambi|altenar|sbtech" }] },
+  speedybet: { lang: "es-ES", steps: [{ u: "https://www.speedybet.es/", find: "api|condiciones|terminos|cuotas|widget|blocked|kambi|altenar|sbtech" }] } };
 const base = (u: string) => new URL(u).hostname.split(".").slice(-2).join("."), nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BLOCK = /country blocked|not available in your (country|region|location)|captcha-delivery|_Incapsula_|request unsuccessful|you have been blocked|px-captcha|<title>[^<]*(just a moment|attention required|access denied|pardon our interruption|forbidden)/i;
 export default { async fetch(request: Request, env: { EGRESS: Fetcher; TOKEN?: string }): Promise<Response> {
