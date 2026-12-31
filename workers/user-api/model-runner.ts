@@ -1,6 +1,7 @@
 // Silniki predykcji po każdej partii kursów: próba na żywo, propozycje do poczekalni i trasy panelu.
 //   GET  /admin/models            egzaminy, próba na żywo i włączniki
 //   POST /admin/models/:sport {enabled}   włącz albo wyłącz propozycje dyscypliny
+import { HOME_COUNTRY, type Country } from "../shared/bookmakers";
 import { EXAMS } from "../shared/model-exams";
 import { compare, F1_DUELS, F1_PLACES, goodPicks, isModelSport, MODEL_SPORTS, modelProposal, type Candidate, type ModelProbs, type ModelSport } from "../shared/model-rule";
 import type { Proposal } from "../shared/drop-rules";
@@ -50,9 +51,9 @@ export function offerDifferences(all: Candidate[]): Difference[] {
   });
 }
 /** Błąd jednej dyscypliny nie zabiera pozostałych. */
-export async function modelDifferences(sql: Sql): Promise<Difference[]> {
+export async function modelDifferences(sql: Sql, country: Country = HOME_COUNTRY): Promise<Difference[]> {
   const lists = await Promise.all((["euroleague", "nfl", "cs2", "f1"] as const).map(async (sport) => {
-    try { const offers = await loadOffers(sql as any, sport), at = await loadProbs(sql, sport); return offerDifferences(offers.flatMap((o) => compare(o, at(o), 1))); }
+    try { const offers = await loadOffers(sql as any, sport, false, country), at = await loadProbs(sql, sport); return offerDifferences(offers.flatMap((o) => compare(o, at(o), 1))); }
     catch (e) { console.error(JSON.stringify({ event: "model_differences_failed", sport, message: e instanceof Error ? e.message : String(e) })); return []; }
   }));
   return lists.flat();

@@ -4,7 +4,9 @@
 // Wszystko inne (kody łączenia, preferencje, wysyłka) jest dostępne wyłącznie
 // przez RPC (AlertsRpc) z innych Workerów konta: user-api i odds-orchestrator.
 // Token bota jest sekretem Workera TELEGRAM_BOT_TOKEN wpisanym przez właściciela.
-import { alertRegion, dropsWithoutBooks } from "../shared/region";
+import { HOME_COUNTRY, type Country } from "../shared/bookmakers";
+import { alertRegion, dropsWithoutBooks, savedRegion } from "../shared/region";
+import { readTennisDrops } from "../shared/tennis-country";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { readDroppingOddsFromSnapshots, type DroppingOddsEvent } from "../shared/dropping-odds";
 import { readFootballDrops } from "../shared/football-drops";
@@ -65,7 +67,12 @@ async function premiumOf(env: Env, ids: string[]): Promise<(Set<string> & { loca
 }
 
 const REGION_KEY = "books:";
-const withBooks = async (env: Env) => new Set(((await env.DB.prepare("SELECT k FROM bot_state WHERE k LIKE 'books:%'").all<{ k: string }>()).results ?? []).map((r) => r.k.slice(REGION_KEY.length)));
+async function abroadDrops(env: Env, country: Country | null, now: number): Promise<DroppingOddsEvent[]> {
+  const scope = country ?? "all", lost = (list: string) => (e: unknown) => { console.error(JSON.stringify({ event: "telegram_drops_failed", scope, list, message: String((e as Error)?.message ?? e).slice(0, 160) })); return [] as DroppingOddsEvent[]; };
+  const all = (await Promise.all([readTennisDrops(env.PUBLIC_SNAPSHOTS, scope, now).then((t) => t.events).catch(lost("tennis")), readFootballDrops(env.PUBLIC_SNAPSHOTS, now, scope).catch(lost("football")), readUsDrops(env.PUBLIC_SNAPSHOTS, now, scope).catch(lost("us"))])).flat();
+  return country ? all : dropsWithoutBooks(all) as DroppingOddsEvent[];
+}
+const regions = async (env: Env) => new Map(((await env.DB.prepare("SELECT k, v FROM bot_state WHERE k LIKE 'books:%'").all<{ k: string; v: string }>()).results ?? []).map((r) => [r.k.slice(REGION_KEY.length), savedRegion(r.v)] as const));
 
 type Summary = Record<string, number | boolean>;
 type Job = { kind: "dropping" | "tips"; list: Array<{ key: string }>; text: (items: any[], more: number) => string };
@@ -248,7 +255,7 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
 
   /** Wywoływane przez odds-orchestrator po opublikowaniu nowej partii kursów. */
   async dispatch() {
-    const env = this.env;
+    const env = this.env; // Spadki odbiorców spoza Polski wysyła dispatchAbroad, bo ich kursy zbieramy po polskiej części partii (31.12.2026).
     const news = env.NEWS ? await env.NEWS.collect().catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) })) : null;
     // 22.12.2026: śledzenie skuteczności Value Bets (niezależne od subskrybentów i tokenu bota).
     const tracking = await trackValue(env.DB, env.PUBLIC_SNAPSHOTS).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) }));
@@ -264,18 +271,31 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const lost = (list: string) => (e: unknown) => { console.error(JSON.stringify({ event: "telegram_drops_failed", list, message: String((e as Error)?.message ?? e).slice(0, 160) })); return [] as DroppingOddsEvent[]; };
     const dropEvents = (await Promise.all([readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS, now).then((s) => { if (!s.ok) throw new Error(s.error); return s.events; }).catch(lost("tennis")),
       readFootballDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("football")), readUsDrops(env.PUBLIC_SNAPSHOTS, now.getTime()).catch(lost("us"))])).flat();
-    // Bez bukmacherów z kraju odbiorcy: średni spadek u wszystkich bukmacherów, tak jak na stronie (właściciel, 30.12.2026, 23:27).
-    const averageEvents = dropsWithoutBooks(dropEvents) as DroppingOddsEvent[];
     const summary = { ok: true, subscribers: subs.length, quiet: 0, dropping_sent: 0, tips_sent: 0, deactivated: 0, errors: 0 };
-    const tips = await newTips(env), region = await withBooks(env);
+    const tips = await newTips(env), region = await regions(env);
     for (const sub of subs) {
-      const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), books = alertRegion(premium.locales?.[sub.auth_user_id], region.has(sub.auth_user_id) ? "pl" : null) !== null;
+      const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), home = alertRegion(premium.locales?.[sub.auth_user_id], region.get(sub.auth_user_id) ?? null) === HOME_COUNTRY;
       if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
-      const jobs = [...tipJobs(tips, prefs, paid), ...(paid ? [{ kind: "dropping", list: dropCandidates(books ? dropEvents : averageEvents, prefs), text: dropDigest }] : [])] as Job[];
+      const jobs = [...tipJobs(tips, prefs, paid), ...(paid && home ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];
       for (const job of jobs) if (!(await deliver(env, sub, job, summary))) break;
     }
     await env.DB.prepare("DELETE FROM sent WHERE sent_at < ?").bind(Date.now() - 14 * DAY_MS).run();
     console.log(JSON.stringify({ event: "telegram_alerts_dispatched", ...summary }));
     return { ...summary, news };
+  }
+
+  /** Spadki dla odbiorców spoza Polski, po przeliczeniu porównań innych krajów: z firm ich kraju, a bez nich średni spadek u wszystkich bukmacherów (właściciel, 30.12.2026, 23:27). */
+  async dispatchAbroad() {
+    const env = this.env; if (!env.TELEGRAM_BOT_TOKEN) return { ok: true, skipped: "token_missing" };
+    const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? []; if (!subs.length) return { ok: true, subscribers: 0 };
+    const premium = await premiumOf(env, subs.map((x) => x.auth_user_id)); if (!premium) return { ok: false, error: "access_unavailable" };
+    const region = await regions(env), now = new Date(), summary = { ok: true, subscribers: 0, quiet: 0, dropping_sent: 0, deactivated: 0, errors: 0 } as Summary & Record<string, any>, lists = new Map<string, DroppingOddsEvent[]>();
+    for (const sub of subs) {
+      const country = alertRegion(premium.locales?.[sub.auth_user_id], region.get(sub.auth_user_id) ?? null); if (country === HOME_COUNTRY || !premium.has(sub.auth_user_id)) continue;
+      summary.subscribers += 1; const prefs = prefsOf(sub); if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
+      const scope = country ?? "all"; if (!lists.has(scope)) lists.set(scope, await abroadDrops(env, country, now.getTime()));
+      await deliver(env, sub, { kind: "dropping", list: dropCandidates(lists.get(scope)!, prefs), text: dropDigest } as Job, summary);
+    }
+    console.log(JSON.stringify({ event: "telegram_abroad_dispatched", ...summary })); return summary;
   }
 }

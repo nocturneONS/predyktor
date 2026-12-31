@@ -37,9 +37,9 @@ interface Env extends TelemetryEnv {
   MATCH_INTELLIGENCE_URL?: string;
   PUBLIC_SNAPSHOTS: R2Bucket;
   // Alerty Telegram (RPC do predyktor-telegram-bot). Opcjonalne: brak wiązania = brak wysyłki.
-  ALERTS?: { dispatch(): Promise<Record<string, unknown>> };
+  ALERTS?: { dispatch(): Promise<Record<string, unknown>>; dispatchAbroad(): Promise<Record<string, unknown>> };
   // Silnik typów Market-First (predyktor-user-api#PickEngineRpc): decyzje i propozycje dla admina, bez publikacji.
-  PICKS?: { run(source?: "batch" | "manual"): Promise<Record<string, unknown>> };
+  PICKS?: { run(source?: "batch" | "manual"): Promise<Record<string, unknown>>; countries(): Promise<Record<string, unknown>> };
 }
 
 const BASE_PROVIDERS: ProviderName[] = ["sts", "efortuna", "lvbet", "superbet", "betfan"];
@@ -373,6 +373,11 @@ export class OddsProviderBatchWorkflow extends WorkflowEntrypoint<Env, { source?
         try { await this.env.PUBLIC_SNAPSHOTS.put("system/germany-batch.json", JSON.stringify({ run_key: runKey, finished_at: new Date().toISOString(), seconds: Math.round((Date.now() - began) / 1000), books })); } catch (e) { console.error(JSON.stringify({ event: "germany_journal_failed", message: String(e).slice(0, 200) })); }
       });
     } catch (e) { console.error(JSON.stringify({ event: "germany_batch_failed", message: String(e).slice(0, 200) })); }
+    // Spadki, Value Bets i Market Edge innych krajów z kursów tej partii, a potem alerty dla odbiorców spoza Polski (31.12.2026).
+    const once = { retries: { limit: 0, delay: "1 second" as const }, timeout: "4 minutes" as const }, quiet = async (event: string, job: () => Promise<unknown>) => {
+      try { return JSON.stringify(await job() ?? null).slice(0, 4000); } catch (e) { console.error(JSON.stringify({ event, message: String(e).slice(0, 200) })); return null; } };
+    if (this.env.PICKS) await step.do("comparisons-abroad", once, () => quiet("abroad_comparisons_failed", () => this.env.PICKS!.countries()));
+    if (this.env.ALERTS) await step.do("telegram-abroad", once, () => quiet("telegram_abroad_failed", () => this.env.ALERTS!.dispatchAbroad()));
     return completedSummary;
   }
 }

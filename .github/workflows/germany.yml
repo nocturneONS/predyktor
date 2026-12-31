@@ -3,6 +3,7 @@ name: German bookmakers (production)
 # Bukmacherzy w Niemczech. W .github/germany-stage.txt pierwsza linia to etap, druga to firmy (pozostałych wtedy nie ruszamy):
 #   preview       Workery bez zapisu i bez bazy: tylko podgląd meczów, kursów i nazw rynków
 #   workers       migracja, konta, połączenia, Workery z zapisem i próba na dwóch meczach z każdej dyscypliny
+#   site          User API, bot Telegrama i orkiestrator (między partiami), bez zmian tokenów i kont
 #   orchestrator  nowe tokeny w Workerach i orkiestratorze oraz wdrożenie orkiestratora (między partiami)
 on:
   push:
@@ -14,7 +15,7 @@ on:
         description: "Stage"
         required: true
         type: choice
-        options: [preview, workers, orchestrator]
+        options: [preview, workers, orchestrator, site]
       books:
         description: "Books, e.g. sportingbet bet365"
         required: true
@@ -45,7 +46,7 @@ jobs:
         env: { INPUT: "${{ inputs.stage }}", INPUT_BOOKS: "${{ inputs.books }}" }
         run: |
           STAGE="${INPUT:-$(head -1 .github/germany-stage.txt | tr -d '[:space:]')}"
-          case "$STAGE" in preview|workers|orchestrator) echo "STAGE=$STAGE" >> "$GITHUB_ENV";; *) exit 1;; esac
+          case "$STAGE" in preview|workers|orchestrator|site) echo "STAGE=$STAGE" >> "$GITHUB_ENV";; *) exit 1;; esac
           BOOKS="${INPUT_BOOKS:-$(sed -n 2p .github/germany-stage.txt)}"; [ -n "$BOOKS" ] || exit 1
           for b in $BOOKS; do case "$b" in winamax|betano|betway|sportingbet|bet365|williamhill|polymarket) ;; *) exit 1;; esac; done
           echo "GERMAN_BOOKS=$BOOKS" >> "$GITHUB_ENV"
@@ -111,6 +112,17 @@ jobs:
             done
           }
           for b in $GERMAN_BOOKS; do one "$b" & done; wait
+      - name: Deploy user API, Telegram bot and orchestrator
+        if: env.STAGE == 'site'
+        run: |
+          set -euo pipefail; mkdir -p out
+          H=$((10#$(TZ=Europe/Warsaw date +%H))); M=$((10#$(TZ=Europe/Warsaw date +%M)))
+          if [ $((H % 2)) -eq 1 ] && [ "$M" -ge 18 ] && [ "$M" -le 44 ]; then echo "::error::Trwa albo zaraz ruszy partia kursów"; exit 1; fi
+          for c in telegram-bot user-api odds-orchestrator; do npx wrangler deploy --config wrangler.$c.toml; done
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-user-api.psz3ola4.workers.dev/health" -o out/user-api.json
+          curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-odds-orchestrator.psz3ola4.workers.dev/health" -o out/health.json
+          jq -e '.service == "predyktor-user-api" and .status == "ok"' out/user-api.json
+          jq -e '.service == "predyktor-odds-orchestrator" and .writes_enabled == true and .cron_enabled == true' out/health.json
       - name: Deploy orchestrator
         if: env.STAGE == 'orchestrator'
         run: |

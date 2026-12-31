@@ -1,4 +1,5 @@
-import { HOME_COUNTRY } from "../shared/bookmakers";
+import { ABROAD, HOME_COUNTRY, type Country, type Scope } from "../shared/bookmakers";
+import { homeBookRows, loadTennisBooks, readTennisDrops, refreshTennisDrops, tennisRows } from "../shared/tennis-country";
 import { matchTips, type TipRow } from "./news-tips";
 import { AVATAR_MAX_BYTES, AVATAR_PATH, avatarOf, removeAvatar, saveAvatar } from "./avatars";
 import { neon } from "@neondatabase/serverless";
@@ -37,7 +38,7 @@ import { footballSummary, type FootballRow } from "./football-admin";
 import { tennisModelSummary, type TennisModelRow } from "./tennis-model-admin";
 import { addedPredictions, addedStats, modelPrediction, tipStats } from "./tip-stats";
 import { frozenOdds, handleSportTips, isSportTipRoute, loadOffers, readLiveTipOdds, refreshLiveTipOdds } from "./sport-tips";
-import { handleRules, isRuleRoute, runDropRules } from "./rule-runner";
+import { buildTennisOffers, handleRules, isRuleRoute, runDropRules, tennisQuotes } from "./rule-runner";
 import { runTipEditor, type TipEditorBinding } from "./tip-editor";
 import { handleModels, isModelRoute, modelDifferences } from "./model-runner";
 import { runLate } from "./late-runner";
@@ -48,7 +49,7 @@ import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../s
 import { assertStagingDatabaseEndpoint, assertStagingDatabaseIdentity, getExpectedStagingBranchId, type StagingDatabaseIdentity } from "./staging-isolation";
 import { type GateEnv, isStaff, OPEN_WHEN_CLOSED, siteClosed, validPass } from "./site-gate";
 import { contact } from "./contact";
-import { alertRegion, bookRegion, dropsWithoutBooks, edgeWithoutBooks, mineWithoutBooks, referenceOdds, showsReferenceOdds, textWithoutBooks, tipWithoutBooks, withoutBooks } from "../shared/region";
+import { alertRegion, bookRegion, dropsWithoutBooks, edgeWithoutBooks, forRegion, mineWithoutBooks, onlyBooks, referenceOdds, showsReferenceOdds, textWithoutBooks, tipAbroad, tipWithoutBooks } from "../shared/region";
 import { confirm as confirmWaitlist, flush as flushWaitlist, join as joinWaitlist, leave as leaveWaitlist, report as waitlistReport, type WaitlistEnv } from "./waitlist";
 
 interface Env extends GateEnv, WaitlistEnv {
@@ -198,8 +199,7 @@ function json(request: Request, env: Env, body: unknown, status = 200): Response
   headers.set("cache-control", "private, no-store, max-age=0");
   headers.set("pragma", "no-cache");
   // Bukmacherów widać tylko w kraju, w którym ktoś jest (właściciel, 30.12.2026). Panel admina i redakcji to narzędzie zespołu, więc bez zmian.
-  const open = new URL(request.url).pathname.startsWith("/admin/") || bookRegion(request) !== null;
-  return new Response(JSON.stringify(open ? body : withoutBooks(body)), { status, headers });
+  return new Response(JSON.stringify(new URL(request.url).pathname.startsWith("/admin/") ? body : forRegion(body, bookRegion(request))), { status, headers });
 }
 
 function errorResponse(request: Request, env: Env, status: number, code: string, message: string): Response {
@@ -329,6 +329,14 @@ function isStatus(value: unknown): value is UserStatus {
   return value === "active" || value === "suspended" || value === "deleted";
 }
 
+/** Spadki dla kraju: Polska z katalogu, inny kraj ze swoich plików, a kraj bez bukmacherów z firm ze wszystkich krajów (gdy ich pliku brak, z polskich). */
+async function dropsFor(bucket: R2Bucket, country: Country | null): Promise<{ ok: true; generated_at: string | null; events: Record<string, any>[] } | { ok: false; error: string }> {
+  const tennisSport = (e: Record<string, any>) => ({ ...e, sport: "tennis" }), rest = async (scope: Scope) => [...await readFootballDrops(bucket, undefined, scope).catch(() => []), ...await readUsDrops(bucket, undefined, scope).catch(() => [])];
+  if (country !== HOME_COUNTRY) { const scope = country ?? "all", tennis = await readTennisDrops(bucket, scope); if (country || tennis.generated_at) return { ok: true, generated_at: tennis.generated_at, events: [...tennis.events.map(tennisSport), ...await rest(scope)] }; }
+  const tennis = await readDroppingOddsFromSnapshots(bucket); return tennis.ok ? { ok: true, generated_at: tennis.generated_at, events: [...tennis.events.map(tennisSport), ...await rest(HOME_COUNTRY)] } : tennis;
+}
+/** „Moje typy” w kraju z własnymi firmami: kurs zapamiętany u firmy z innego kraju znika razem z nazwą. */
+const mineAbroad = (m: Record<string, any>, country: Country) => (onlyBooks({ provider: m.provider }, country).provider ? m : mineWithoutBooks([m])[0] ?? { id: m.id, start: m.start, sport: m.sport, home: m.home, away: m.away, competition: m.competition, market: m.market, market_name: m.market_name, label: m.label, line: m.line });
 /** Powiadomienie na otwartych stronach. Jest dodatkiem: błąd nigdy nie psuje zapisu typu, głosu ani partii. */
 async function notifySite(env: Env, event: Record<string, unknown>) {
   try { await env.CHAT_ADMIN?.notify?.(event); } catch (error) { console.warn("site_notify_failed", String(error)); }
@@ -385,6 +393,20 @@ export class PickEngineRpc extends WorkerEntrypoint<Env> {
     await notifySite(this.env, { type: "odds" });
     await translateNew(this.env);
     return { ...result, differences };
+  }
+  /** Porównania dla bukmacherów innych krajów: po ich części partii (31.12.2026). Typy, reguły i propozycje zostają polskie. „all”: średnie spadki dla krajów bez bukmacherów. */
+  async countries() {
+    const b = this.env.PUBLIC_SNAPSHOTS, out: Record<string, Record<string, unknown>> = {}; if (!this.env.NEON_ADMIN_DATABASE_URL || !b) return { ok: false, error: "not_configured" };
+    const sql = neon(this.env.NEON_ADMIN_DATABASE_URL) as any, now = new Date();
+    const drops = (scope: Scope, home: () => Promise<any[]>): Record<string, () => Promise<unknown>> => ({ football_drops: () => refreshFootballDrops(sql, b, now, scope), tennis_drops: async () => refreshTennisDrops(sql, b, scope, now, await home()),
+      us_drops: async () => refreshUsDrops(sql, b, now, scope, buildF1Drops(await loadOffers(sql, "f1", true, scope === "all" ? HOME_COUNTRY : scope), now.getTime()) as any[]) });
+    const run = async (name: string, jobs: Record<string, () => Promise<unknown>>) => { const mine: Record<string, unknown> = {}; out[name] = mine; for (const [k, job] of Object.entries(jobs)) try { mine[k] = await job(); } catch (e) { mine[k] = { error: (e instanceof Error ? e.message : String(e)).slice(0, 300) }; } };
+    for (const country of ABROAD) await run(country, { edge: async () => refreshDifferences(sql, b, now, country, await modelDifferences(sql, country)), ...drops(country, async () => []), late: () => runLate(sql, b, now, country),
+      tips: async () => refreshLiveTipOdds(sql, b, now, country, buildTennisOffers(tennisRows(await loadTennisBooks(sql, country)))) });
+    await run("all", drops("all", async () => homeBookRows(await tennisQuotes(sql))));
+    console.log(JSON.stringify({ event: "country_comparisons", ...out }));
+    await notifySite(this.env, { type: "odds" });
+    return { ok: true, ...out };
   }
 }
 
@@ -809,7 +831,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
           WHERE published_at >= ${range.from}::timestamptz AND published_at < ${range.to}::timestamptz
           ORDER BY published_at DESC, id LIMIT ${limit} OFFSET ${offset}
         `;
-        const response = json(request, env, { from: range.from, to: range.to, limit, offset, tips: bookRegion(request) ? rows : rows.map((t) => ({ ...t, analysis_text: textWithoutBooks(t.analysis_text) })) });
+        const response = json(request, env, { from: range.from, to: range.to, limit, offset, tips: bookRegion(request) === HOME_COUNTRY ? rows : rows.map((t) => ({ ...t, analysis_text: textWithoutBooks(t.analysis_text) })) });
         response.headers.set("cache-control", "private, max-age=60");
         return response;
       }
@@ -950,11 +972,10 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Dropping Odds data is unavailable");
         }
-        const snapshot = await readDroppingOddsFromSnapshots(env.PUBLIC_SNAPSHOTS);
+        const country = bookRegion(request), snapshot = await dropsFor(env.PUBLIC_SNAPSHOTS, country);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Dropping Odds data is unavailable");
-        const football = await readFootballDrops(env.PUBLIC_SNAPSHOTS).catch(() => []), us = await readUsDrops(env.PUBLIC_SNAPSHOTS).catch(() => []);
-        const top = (e: { drops: Array<Record<string, any>> }) => Number(e.drops[0]?.best_drop?.drop_pct ?? 0);
-        const listed = [...snapshot.events.map((e) => ({ ...e, sport: "tennis" })), ...football, ...us].sort((a, b) => top(b) - top(a)), all = bookRegion(request) ? listed : dropsWithoutBooks(listed);
+        const top = (e: Record<string, any>) => Number(e.drops[0]?.best_drop?.drop_pct ?? 0);
+        const listed = [...snapshot.events].sort((a, b) => top(b) - top(a)), all = country ? listed : dropsWithoutBooks(listed);
         const limit = entitlement.dailyLimits.dropping_odds;
         const events = await withTournaments(sql, limitDroppingOdds(all as Record<string, any>[], limit));
         const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit,
@@ -996,7 +1017,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       // Ruch rynku (szacunek z kursów). Zakres jak Dropping Odds: Free 3, Premium pełna lista.
       if (url.pathname === "/market-moves" && request.method === "GET") {
         const entitlement = await entitlementOf(sql, user.id, profile.role);
-        if (!bookRegion(request)) { const response = json(request, env, { generated_at: null, region: null, plan: entitlement.plan, limit: entitlement.dailyLimits.dropping_odds, method: "odds_estimate", total_count: 0, count: 0, events: [] }); response.headers.set("cache-control", "private, no-store"); return response; }
+        if (bookRegion(request) !== HOME_COUNTRY) { const response = json(request, env, { generated_at: null, region: bookRegion(request), plan: entitlement.plan, limit: entitlement.dailyLimits.dropping_odds, method: "odds_estimate", total_count: 0, count: 0, events: [] }); response.headers.set("cache-control", "private, no-store"); return response; }
         if (!env.PUBLIC_SNAPSHOTS) {
           return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Market move data is unavailable");
         }
@@ -1019,15 +1040,16 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         }
         const snapshot = await readMarketValueFromSnapshots(env.PUBLIC_SNAPSHOTS);
         if (!snapshot.ok) return errorResponse(request, env, 503, snapshot.error, "Value data is unavailable");
-        const differences = await readDifferences(env.PUBLIC_SNAPSHOTS);
-        const limit = entitlement.dailyLimits.value, open = bookRegion(request) !== null, late = open ? await readLate(env.PUBLIC_SNAPSHOTS) : { generated_at: null, items: [] };
+        // Kraj z własnymi bukmacherami ma osobne listy; kraj bez nich widzi polską różnicę bez kursów i firm.
+        const country = bookRegion(request), differences = await readDifferences(env.PUBLIC_SNAPSHOTS, undefined, country ?? HOME_COUNTRY);
+        const limit = entitlement.dailyLimits.value, open = country !== null, home = country === HOME_COUNTRY, late = country ? await readLate(env.PUBLIC_SNAPSHOTS, undefined, country) : { generated_at: null, items: [] };
         const bets = await withTournaments(sql, limitMarketValue(late.items as Record<string, any>[], limit));
         // Domyślny filtr strony to „tylko spóźniony bukmacher”, dlatego te sygnały idą pierwsze.
-        const events = await withTournaments(sql, limitMarketValue((open ? snapshot.events : []) as unknown as Record<string, any>[], limit));
+        const events = await withTournaments(sql, limitMarketValue((home ? snapshot.events : []) as unknown as Record<string, any>[], limit));
         // Market Edge od 28.12.2026 (17:11) dla każdego konta.
         const items = await withTournaments(sql, limitMarketValue((open ? differences.items : differences.items.map(edgeWithoutBooks)) as Record<string, any>[], limit));
-        const response = json(request, env, { generated_at: snapshot.generated_at, plan: entitlement.plan, limit, region: bookRegion(request),
-          market: { total_count: open ? snapshot.events.length : 0, count: events.length, events }, model: MODEL_VALUE_STATUS,
+        const response = json(request, env, { generated_at: home || !country ? snapshot.generated_at : differences.generated_at, plan: entitlement.plan, limit, region: country,
+          market: { total_count: home ? snapshot.events.length : 0, count: events.length, events }, model: MODEL_VALUE_STATUS,
           differences: { ...differences, total_count: differences.items.length, items },
           // Value Bets (24.12.2026): spóźnieni bukmacherzy; differences to sekcja Market Edge.
           late: { generated_at: late.generated_at, total_count: late.items.length, items: bets } });
@@ -1039,7 +1061,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
       // Kciuki przy kursach (27.12.2026): GET lista, PUT { item, vote: "up"|"down"|null }.
       if (url.pathname === "/odds-votes" && (request.method === "GET" || request.method === "PUT")) {
         if (request.method === "GET") {
-          const response = json(request, env, await Promise.all([readOddsVotes(sql as any, user.id), readMyOdds(sql as any, user.id)]).then(([votes, mine]) => ({ votes, mine: bookRegion(request) ? mine : mineWithoutBooks(mine) })));
+          const response = json(request, env, await Promise.all([readOddsVotes(sql as any, user.id), readMyOdds(sql as any, user.id)]).then(([votes, mine]) => ({ votes, mine: bookRegion(request) === HOME_COUNTRY ? mine : bookRegion(request) ? onlyBooks(mine.map((m) => mineAbroad(m, bookRegion(request)!)), bookRegion(request)!) : mineWithoutBooks(mine) })));
           response.headers.set("cache-control", "private, no-store"); return response;
         }
         const input = await readJson(request) as Record<string, unknown> | null, section = sectionOf(input?.item), vote = input?.vote;
@@ -1049,9 +1071,9 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const bucket = env.PUBLIC_SNAPSHOTS; if (!bucket) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Odds are unavailable");
         const lists: Parameters<typeof findItem>[1] = {};
         if (section === "late" && !bookRegion(request)) { /* poza regionem Value Bets nie ma: zostaje głos na typ społeczności */ }
-        else if (section === "edge") lists.differences = (await readDifferences(bucket)).items as Record<string, any>[];
-        else if (section === "late") lists.late = (await readLate(bucket)).items as Record<string, any>[];
-        else { const tennis = await readDroppingOddsFromSnapshots(bucket); lists.drops = [...(tennis.ok ? tennis.events.map((e) => ({ ...e, sport: "tennis" })) : []), ...await readFootballDrops(bucket).catch(() => []), ...await readUsDrops(bucket).catch(() => [])] as Record<string, any>[]; }
+        else if (section === "edge") lists.differences = (await readDifferences(bucket, undefined, bookRegion(request) ?? HOME_COUNTRY)).items as Record<string, any>[];
+        else if (section === "late") lists.late = (await readLate(bucket, undefined, bookRegion(request) ?? HOME_COUNTRY)).items as Record<string, any>[];
+        else { const found = await dropsFor(bucket, bookRegion(request)); lists.drops = found.ok ? found.events : []; }
         const found = findItem(input!.item as string, lists) ?? await findCommunityItem(sql as any, input!.item as string);
         if (!found) return errorResponse(request, env, 404, "item_not_found", "This bet is no longer listed");
         if (!(Date.parse(found.event_start) > Date.now())) return errorResponse(request, env, 409, "voting_closed", "Voting closes when the match starts");
@@ -1200,6 +1222,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         if (rows.length && env.PUBLIC_SNAPSHOTS) {
           try { catalogue = await readCatalogueEvents(env.PUBLIC_SNAPSHOTS); } catch (error) { console.error("PREDYKTOR tip odds catalogue failed", error); }
         }
+        const country = bookRegion(request), local = country && country !== HOME_COUNTRY && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS, undefined, country).catch(() => ({} as Record<string, any>)) : null;
         const live = rows.some((r: any) => r.match_id) && env.PUBLIC_SNAPSHOTS ? await readLiveTipOdds(env.PUBLIC_SNAPSHOTS).catch(() => ({} as Record<string, any>)) : {} as Record<string, any>;
         const adminSql = () => env.NEON_ADMIN_DATABASE_URL ? neon(env.NEON_ADMIN_DATABASE_URL) as any : null, missed = (error: unknown) => { console.error("added_tip_data_failed", String(error)); return {} as Record<string, Record<string, any>>; };
         const [added, foreseen] = env.PUBLIC_SNAPSHOTS ? await Promise.all([addedStats(env.PUBLIC_SNAPSHOTS as any, rows, adminSql).catch(missed), addedPredictions(env.PUBLIC_SNAPSHOTS as any, rows, adminSql).catch(missed)]) : [{}, {}] as Record<string, Record<string, any>>[];
@@ -1226,11 +1249,12 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
             ...tipVoteFields(row) };
         });
         // Średnią liczymy przed ukryciem szczegółów: konto Free nie dostaje listy kursów, a kurs ma być ten sam w każdym planie.
-        const priced = !bookRegion(request) && showsReferenceOdds(request) ? tips.map((t) => ({ ...t, reference_odds: referenceOdds(t.market_odds) })) : tips;
+        const abroad = (t: any) => { const own = tipAbroad(t, t.status === "published" ? local?.[t.id] : null, country!); return entitlement.isPremium ? own : withoutDetails(own); };
+        const priced = country !== HOME_COUNTRY && showsReferenceOdds(request) ? tips.map((t) => ({ ...t, reference_odds: referenceOdds(t.market_odds) })) : tips;
         const shown = entitlement.isPremium ? priced : priced.map(withoutDetails);
         const [listed, community] = await Promise.all([localizeTips(env.AI_WRITER, url, shown as any), communityStats(sql as any)]);
         const recent = env.PUBLIC_SNAPSHOTS && listed.some((t: any) => t.publication_snapshot?.statistics?.players) ? await readRecentMinutes(env.PUBLIC_SNAPSHOTS as any).catch((error) => { console.error("recent_minutes_failed", String(error)); return null; }) : null;
-        return json(request, env, { tips: listed.map((t: any) => withWeekMinutes(t, recent)).map((t: any) => bookRegion(request) ? t : tipWithoutBooks(t)), community, entitlements: {
+        return json(request, env, { tips: listed.map((t: any) => withWeekMinutes(t, recent)).map((t: any) => country === HOME_COUNTRY ? t : country ? abroad(t) : tipWithoutBooks(t)), community, entitlements: {
           plan: entitlement.plan, statistics: entitlement.canViewStatistics,
           daily_limits: entitlement.dailyLimits,
         }});

@@ -3,6 +3,7 @@
 //  "price": ta sama linia, co najmniej 3 innych obniżyło kurs, a ten stoi albo spadł o mniej niż połowę i płaci wyraźnie więcej.
 //  "line":  co najmniej 3 innych przesunęło linię na trudniejszą, a ten został na starej i płaci co najmniej tyle samo.
 // Remis nigdy nie jest sygnałem. Dawna sekcja o tej nazwie (model kontra bukmacherzy) to teraz Market Edge (value-differences.ts).
+import { countryKey, HOME_COUNTRY, type Country } from "./bookmakers";
 export const LATE_KEY = "value/late-odds.json";
 export const LATE = { others: 3, drop_pct: 2, gap_pct: 3, max_gap_pct: 25, min_odds: 1.3, max_odds: 6, fresh_ms: 75 * 60e3 };
 const MAX_AGE_MS = 12 * 3600e3;
@@ -48,11 +49,11 @@ export function lateItem(bet: LateBet): LateItem | null {
 export const lateItems = (bets: LateBet[]): LateItem[] => bets.map(lateItem).filter((x): x is LateItem => x !== null).sort((a, b) => b.score - a.score);
 
 interface Bucket { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, options?: any): Promise<unknown> }
-export async function saveLate(bucket: Bucket, items: LateItem[], now = new Date()): Promise<void> {
-  await bucket.put(LATE_KEY, JSON.stringify({ generated_at: now.toISOString(), items }), { httpMetadata: { contentType: "application/json" } });
+export async function saveLate(bucket: Bucket, items: LateItem[], now = new Date(), country: Country = HOME_COUNTRY): Promise<void> {
+  await bucket.put(countryKey(LATE_KEY, country), JSON.stringify({ generated_at: now.toISOString(), items }), { httpMetadata: { contentType: "application/json" } });
 }
-export async function readLate(bucket: Pick<Bucket, "get">, now = Date.now()): Promise<{ generated_at: string | null; items: LateItem[] }> {
-  const o = await bucket.get(LATE_KEY); if (!o) return { generated_at: null, items: [] };
+export async function readLate(bucket: Pick<Bucket, "get">, now = Date.now(), country: Country = HOME_COUNTRY): Promise<{ generated_at: string | null; items: LateItem[] }> {
+  const o = await bucket.get(countryKey(LATE_KEY, country)); if (!o) return { generated_at: null, items: [] };
   const d = JSON.parse(await o.text()) as { generated_at: string; items: LateItem[] };
   return !Array.isArray(d.items) || now - Date.parse(d.generated_at) > MAX_AGE_MS ? { generated_at: null, items: [] } : { ...d, items: d.items.filter((i) => Date.parse(i.event_start) > now) };
 }

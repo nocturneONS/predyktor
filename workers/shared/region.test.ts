@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { alertRegion, averageDrop, bookRegion, dropsWithoutBooks, mineWithoutBooks, referenceOdds, showsReferenceOdds, textWithoutBooks, tipWithoutBooks, withoutBooks } from "./region";
+import { alertRegion, averageDrop, bookRegion, dropsWithoutBooks, forRegion, mineWithoutBooks, referenceOdds, showsReferenceOdds, textWithoutBooks, tipAbroad, tipWithoutBooks, withoutBooks } from "./region";
 const from = (country?: unknown, headers = {}) => Object.assign(new Request("https://x.invalid", { headers }), country === undefined ? {} : { cf: { country } });
 describe("region bukmacherów z adresu IP (30.12.2026)", () => {
   it("decyduje kraj od Cloudflare, nie nagłówki ani język", () => {
-    expect(bookRegion(from("PL", { "accept-language": "de" }))).toBe("pl");
-    for (const c of ["US", "DE", "T1", "XX", "pl", "constructor", 1, null, undefined]) expect(bookRegion(from(c, { "cf-ipcountry": "PL", "accept-language": "pl", cookie: "owltips-lang=pl" }))).toBeNull();
+    expect(bookRegion(from("PL", { "accept-language": "de" }))).toBe("pl"); expect([bookRegion(from("DE", { "accept-language": "pl" })), bookRegion(from("ES"))]).toEqual(["de", "es"]);
+    for (const c of ["US", "IT", "de", "T1", "XX", "pl", "constructor", 1, null, undefined]) expect(bookRegion(from(c, { "cf-ipcountry": "PL", "accept-language": "pl", cookie: "owltips-lang=pl" }))).toBeNull();
   });
   it("typ: bez bukmacherów i kursu, z kciukami, statystykami i analizą", () => {
     const at = new Date(0), t = tipWithoutBooks({ id: "1", published_at: at, player_a: "Fortuna Düsseldorf", market_key: "M", analysis: "Arsenal wygrał 4 z 5 meczów. Najwyższy kurs ma Superbet. Ryzyko: kontuzje.", odds_source: "sts", votes_up: 3, publication_snapshot: { odds: 1.9, odds_observed_at: "x", odds_source: "sts", books: [{ provider: "sts" }], statistics: { rows: [1] } }, market_odds: { best: { provider: "betclic", odds: 2.2 }, books: [{ provider: "betclic", history: [] }] } });
@@ -26,7 +26,17 @@ describe("region bukmacherów z adresu IP (30.12.2026)", () => {
     expect(mineWithoutBooks([{ id: "late|1" }, { id: "edge|1", odds: 2, provider: "sts", home: "A" }])).toEqual([{ id: "edge|1", home: "A" }]);
   });
   it("alerty: kraj z ustawień, a bez wyboru kraj ostatniego wejścia", () => {
-    expect(["pl", "pl-PL", null, "en", "us", "de", "constructor"].map((l) => [alertRegion(l, "pl"), alertRegion(l, null)])).toEqual([["pl", "pl"], ["pl", null], ["pl", null], [null, null], [null, null], [null, null], [null, null]]);
+    expect(["pl", "pl-PL", null, "en", "us", "de", "constructor"].map((l) => [alertRegion(l, "pl"), alertRegion(l, null)])).toEqual([["pl", "pl"], ["pl", null], ["pl", null], [null, null], [null, null], ["de", "de"], [null, null]]); expect(alertRegion("pl-PL", "es")).toBe("es");
+  });
+  it("inny kraj widzi tylko swoje firmy (31.12.2026)", () => {
+    const list = { items: [{ provider: "sts", odds: 2 }, { provider: "betano_de", odds: 2.1, quotes: [{ provider: "betano_de", odds: 2.1 }, { provider: "williamhill_es", odds: 2.2 }, { provider: "betclic", odds: 2.3 }] }], first_mover: { provider: "lvbet", at: 1 }, odds_source: "superbet", user: { provider: "google" } };
+    expect(forRegion(list, "de")).toEqual({ items: [{ provider: "betano_de", odds: 2.1, quotes: [{ provider: "betano_de", odds: 2.1 }] }], first_mover: null, odds_source: null, user: { provider: null } });
+    expect(JSON.stringify(forRegion(list, "es"))).not.toMatch(/sts|betano|betclic|lvbet|superbet/); expect(forRegion(list, "pl")).toBe(list); expect(JSON.stringify(forRegion(list, null))).not.toMatch(/_de|_es|sts/);
+  });
+  it("typ w Niemczech: kursy niemieckich firm, a bez nich kurs orientacyjny, nigdy polska firma", () => {
+    const t = { id: "1", status: "published", analysis: "Forma dobra. Kurs 1,9 w Superbet.", odds_source: "sts", publication_snapshot: { odds: 1.9, odds_source: "sts", books: [{ provider: "sts", current: 1.9 }] }, market_odds: { best: { provider: "sts", odds: 1.9 }, books: [] }, reference_odds: 1.85 };
+    const own = { best: { provider: "bet365_de", odds: 2 }, books: [{ provider: "bet365_de", current: 2 }] }, a = tipAbroad(t, own, "de"), b = tipAbroad(t, null, "de");
+    expect(a).toMatchObject({ market_odds: own, analysis: "Forma dobra." }); expect(a).not.toHaveProperty("reference_odds"); expect(b).toMatchObject({ market_odds: null, reference_odds: 1.85 }); expect(JSON.stringify([a, b])).not.toMatch(/sts|superbet/i);
   });
   it("teksty: nazwa bukmachera usuwa zdanie, klub zostaje", () => {
     expect(textWithoutBooks("Fortuna Düsseldorf gra u siebie.")).toBe("Fortuna Düsseldorf gra u siebie."); expect(textWithoutBooks("W Fortunie kurs spadł. Gospodarze są mocni.")).toBe("Gospodarze są mocni."); expect(textWithoutBooks("Kurs 1,65 w LV BET.")).toBeNull(); expect(textWithoutBooks(null)).toBeNull();

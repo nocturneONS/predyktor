@@ -6,14 +6,15 @@ let tennis: any = { ok: true, events: [drop] }, others: any[] = [];
 vi.mock("../shared/dropping-odds", async (load) => ({ ...await load<object>(), readDroppingOddsFromSnapshots: async () => tennis }));
 vi.mock("../shared/football-drops", async (load) => ({ ...await load<object>(), readFootballDrops: async () => others.slice(0, 1) }));
 vi.mock("../shared/us-drops", async (load) => ({ ...await load<object>(), readUsDrops: async () => others.slice(1) }));
+vi.mock("../shared/tennis-country", async (load) => ({ ...await load<object>(), readTennisDrops: async (_b: unknown, scope: string) => ({ generated_at: "x", events: scope === "de" ? [{ ...drop, drops: [{ ...drop.drops[0], best_drop: { provider: "betano_de", drop_pct: 12 } }] }] : [drop] }) }));
 vi.mock("./value-track", () => ({ trackValue: async () => ({ ok: true }), trackRows: async () => [] }));
 import { AlertsRpc } from "./index";
 
 const sub = (id: string) => ({ auth_user_id: id, chat_id: "chat-" + id, plan: "premium", is_owner: 0, active: 1, linked_at: 1,
   prefs: JSON.stringify({ quiet: { enabled: false }, move: { enabled: true }, news: { enabled: true } }) });
-let region = ["ma", "wygaslo"];
+let region = ["ma", "wygaslo"], saved = "pl";
 const DB = { batch: async () => [], prepare: (q: string) => { const st: any = { bind: () => st, run: async () => ({}), first: async () => null,
-  all: async () => ({ results: q.includes("FROM bot_state") ? region.map((id) => ({ k: "books:" + id })) : q.includes("FROM subscriptions") ? [sub("ma"), sub("wygaslo")] : [] }) }; return st; } };
+  all: async () => ({ results: q.includes("FROM bot_state") ? region.map((id) => ({ k: "books:" + id, v: saved })) : q.includes("FROM subscriptions") ? [sub("ma"), sub("wygaslo")] : [] }) }; return st; } };
 const sent: Array<{ chat: string; text: string }> = [];
 beforeEach(() => {
   sent.length = 0;
@@ -21,8 +22,8 @@ beforeEach(() => {
 });
 const tip = (id: string, community: boolean) => ({ id, community, label: (community ? "SPOLECZNOSC" : "REDAKCJA") + " wygra", market_key: "FOOTBALL_1X2", odds: 2.1, provider: "sts", tournament_name: "L", event_start: "2099-01-01T00:00:00Z", home_player: "A", away_player: "B" });
 const bot = (premiumUsers: any) => new (AlertsRpc as any)({}, { DB, TELEGRAM_BOT_TOKEN: "1:a", BOT_USERNAME: "b", WEBHOOK_URL: "https://x.invalid", ACCESS: premiumUsers && { premiumUsers, newTips: async () => ({ ok: true, tips: [tip("1", false), tip("2", true)] }) } }) as AlertsRpc;
-const run = (premiumUsers: any) => bot(premiumUsers).dispatch();
-const kinds = (who: string) => sent.filter((x) => x.chat === "chat-" + who).map((x) => /REDAKCJA/.test(x.text) ? "redakcja" : /SPOLECZNOSC/.test(x.text) ? "spolecznosc" : /Spadek kursu: <b>−10%/.test(x.text) ? "spadki" : /Spadek kursu: <b>−7%/.test(x.text) ? "srednia" : "?");
+const run = (premiumUsers: any) => bot(premiumUsers).dispatch(), after = (premiumUsers: any) => bot(premiumUsers).dispatchAbroad();
+const kinds = (who: string) => sent.filter((x) => x.chat === "chat-" + who).map((x) => /REDAKCJA/.test(x.text) ? "redakcja" : /SPOLECZNOSC/.test(x.text) ? "spolecznosc" : /Spadek kursu: <b>−10%/.test(x.text) ? "spadki" : /Spadek kursu: <b>−7%/.test(x.text) ? "srednia" : /Spadek kursu: <b>−12%/.test(x.text) ? "niemcy" : "?");
 
 describe("wysyłka alertów", () => {
   it("spadki i typy redakcji tylko do Premium, typy społeczności do nikogo (30.12.2026)", async () => {
@@ -35,13 +36,15 @@ describe("wysyłka alertów", () => {
     expect(sent[0]!.text).toMatch(/^<b>A – B<\/b>\nL · 01\.01, \d\d:\d\d\n<b>REDAKCJA wygra<\/b>$/);
   });
   it("ostatnie wejście spoza Polski: średni spadek u wszystkich bukmacherów, typ ten sam (30.12.2026, 23:27)", async () => {
-    region = []; try { expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1, tips_sent: 1 }); } finally { region = ["ma", "wygaslo"]; }
+    region = []; try { expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 0, tips_sent: 1 }); expect(await after(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); } finally { region = ["ma", "wygaslo"]; }
     expect(kinds("ma")).toEqual(["redakcja", "srednia"]); expect(kinds("wygaslo")).toEqual([]); const abroad = sent[0]!.text; sent.length = 0;
+    expect(await after(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ subscribers: 0, dropping_sent: 0 }); expect(sent).toEqual([]);
     expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); expect(sent.some((x) => x.text === abroad)).toBe(true);
   });
   it("kraj z ustawień decyduje, czyj to spadek, bez dopisku 18+ (30.12.2026)", async () => {
-    const as = (l: string) => run(async () => ({ ok: true, ids: ["ma"], locales: { ma: l } }));
-    expect(await as("us")).toMatchObject({ dropping_sent: 1, tips_sent: 1 }); expect(kinds("ma")).toEqual(["redakcja", "srednia"]); region = []; sent.length = 0;
+    const as = async (l: string) => { const who = async () => ({ ok: true, ids: ["ma"], locales: { ma: l } }); await run(who); await after(who); };
+    await as("us"); expect(kinds("ma")).toEqual(["redakcja", "srednia"]); sent.length = 0; await as("de"); expect(kinds("ma")).toEqual(["redakcja", "niemcy"]); sent.length = 0;
+    saved = "de"; await as("pl-PL"); expect(kinds("ma")).toEqual(["redakcja", "niemcy"]); saved = "pl"; region = []; sent.length = 0;
     try { await as("pl-PL"); expect(kinds("ma")).toEqual(["redakcja", "srednia"]); sent.length = 0; await as("pl"); expect(kinds("ma")).toEqual(["redakcja", "spadki"]); } finally { region = ["ma", "wygaslo"]; }
     for (const x of sent) expect(x.text).not.toMatch(/18\+|gwaranc|STS|2\.00|1\.80/i);
   });

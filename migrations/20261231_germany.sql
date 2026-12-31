@@ -72,5 +72,5 @@ BEGIN
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.football_save_odds(text, jsonb), public.nba_save_odds(text, jsonb), public.nhl_save_odds(text, jsonb), public.nfl_save_odds(text, jsonb), public.euroleague_save_odds(text, jsonb), public.tennis_book_save_odds(text, jsonb) TO %I', r);
   END LOOP;
 END $$;
-INSERT INTO public.bookmakers (provider, country, name, active) VALUES ('winamax_de', 'de', 'Winamax', false), ('betano_de', 'de', 'Betano', false), ('betway_de', 'de', 'Betway', false) ON CONFLICT (provider) DO NOTHING;
+INSERT INTO public.bookmakers (provider, country, name, active) VALUES ('winamax_de', 'de', 'Winamax', false), ('betano_de', 'de', 'Betano', false), ('betway_de', 'de', 'Betway', false) ON CONFLICT DO NOTHING;
 COMMIT;
