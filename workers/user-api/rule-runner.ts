@@ -4,6 +4,7 @@
 //   POST /admin/rules/run                                   policz teraz
 //   POST /admin/rules/:id/approve {access_tier, analysis_text?}   zatwierdź i opublikuj
 //   POST /admin/rules/:id/reject  {note?}                   odrzuć (ta sama propozycja już nie wróci)
+import { tennisQuotes } from "../shared/tennis-country";
 import { HOME_COUNTRY } from "../shared/bookmakers";
 import { evaluateOffer, evaluatePlayers, judged, MLS_DRAW, type NbaForm, type PlayerRow, type Proposal, type RuleOffer, type RuleSport } from "../shared/drop-rules";
 import { isModelSport, mergeProposals, MODEL_RULE } from "../shared/model-rule";
@@ -48,18 +49,7 @@ export function buildTennisOffers(rows: TennisRow[]): RuleOffer[] {
 }
 
 export const tennisOffers = async (sql: Sql): Promise<RuleOffer[]> => buildTennisOffers(await tennisQuotes(sql));
-/** Polskie kursy tenisa z katalogu, po jednym wierszu na kurs. */
-export async function tennisQuotes(sql: Sql): Promise<TennisRow[]> {
-  return await sql`
-    SELECT e.id::text AS event_id, e.scheduled_at AS start_at, COALESCE(e.tournament_name, e.competition_label, 'Tenis') AS league, pa.display_name AS player_a, pb.display_name AS player_b, e.player_a_id::text,
-      ep.provider, m.canonical_market_id AS market, COALESCE(o.canonical_line, m.canonical_line)::float8 AS line, o.canonical_selection_id AS selection, o.canonical_selection_value AS value, o.canonical_subject_player_id::text AS subject,
-      o.odds::float8 AS odds, COALESCE(f.first_update_odds, o.odds)::float8 AS open, o.updated_at AS checked_at
-    FROM public.tennis_events e JOIN public.tennis_players pa ON pa.id = e.player_a_id JOIN public.tennis_players pb ON pb.id = e.player_b_id
-      JOIN public.tennis_event_provider_ids ep ON ep.event_id = e.id JOIN public.tennis_event_markets m ON m.event_provider_id = ep.id JOIN public.tennis_event_outcomes o ON o.market_id = m.id
-      LEFT JOIN public.tennis_event_odds_first_update f ON f.outcome_id = o.id
-    WHERE e.scheduled_at > now() AND e.scheduled_at < now() + interval '14 days' AND e.status = 'scheduled' AND ep.last_seen_at > now() - interval '8 hours'
-      AND m.approved_market_kind IS NOT NULL AND m.canonical_market_id IS NOT NULL AND o.approved_selection AND o.canonical_selection_id IS NOT NULL AND o.odds > 1` as TennisRow[];
-}
+export { tennisQuotes };
 
 async function nbaForm(sql: Sql): Promise<NbaForm> {
   const rows = await sql`SELECT key, name, team, last_game::text, stats - 'view' AS stats FROM public.nba_form WHERE updated_at > now() - interval '4 days'`;

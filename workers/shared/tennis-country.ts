@@ -1,6 +1,6 @@
 // Tenis poza Polską (25.12.2026): łączy ten sam mecz u kilku bukmacherów jednego kraju i liczy spadki kursów.
 // Gdy mecz jest w naszym katalogu, bierze jego nazwiska i numer (turniej, szansa Owl). Polski katalog tenisa bez zmian.
-import { countryKey, HOME_COUNTRY, scoped, type Scope } from "./bookmakers";
+import { COUNTRY_BOOKS, countryKey, HOME_COUNTRY, scoped, type Scope } from "./bookmakers";
 import { otherOdds, sameCanonicalPlayer, type DroppingOddsEvent, type OtherOdds } from "./dropping-odds";
 import { fairProbs, type TennisDecision } from "./value-differences";
 
@@ -59,8 +59,24 @@ export function homeBookRows(rows: HomeTennisRow[]): BookRow[] {
 }
 type HomeTennisRow = { event_id: string; start_at: string; league: string; player_a: string; player_b: string; provider: string; market: string; line: number | null; selection: string; value: string | null; odds: number; open: number; checked_at?: string | null };
 
+/** Polskie kursy tenisa z katalogu, po jednym wierszu na kurs. */
+export async function tennisQuotes(sql: Sql): Promise<any[]> {
+  return await sql`
+    SELECT e.id::text AS event_id, e.scheduled_at AS start_at, COALESCE(e.tournament_name, e.competition_label, 'Tenis') AS league, pa.display_name AS player_a, pb.display_name AS player_b, e.player_a_id::text,
+      ep.provider, m.canonical_market_id AS market, COALESCE(o.canonical_line, m.canonical_line)::float8 AS line, o.canonical_selection_id AS selection, o.canonical_selection_value AS value, o.canonical_subject_player_id::text AS subject,
+      o.odds::float8 AS odds, COALESCE(f.first_update_odds, o.odds)::float8 AS open, o.updated_at AS checked_at
+    FROM public.tennis_events e JOIN public.tennis_players pa ON pa.id = e.player_a_id JOIN public.tennis_players pb ON pb.id = e.player_b_id
+      JOIN public.tennis_event_provider_ids ep ON ep.event_id = e.id JOIN public.tennis_event_markets m ON m.event_provider_id = ep.id JOIN public.tennis_event_outcomes o ON o.market_id = m.id
+      LEFT JOIN public.tennis_event_odds_first_update f ON f.outcome_id = o.id
+    WHERE e.scheduled_at > now() AND e.scheduled_at < now() + interval '14 days' AND e.status = 'scheduled' AND ep.last_seen_at > now() - interval '8 hours'
+      AND m.approved_market_kind IS NOT NULL AND m.canonical_market_id IS NOT NULL AND o.approved_selection AND o.canonical_selection_id IS NOT NULL AND o.odds > 1` as any[];
+}
+/** Polska firma pokazywana także za granicą (Betclic w Portugalii): jej tenis jest w polskim katalogu, a nie w tennis_book_*. */
+const fromHome = (scope: Scope) => (scope === "all" || scope === HOME_COUNTRY ? [] : COUNTRY_BOOKS[scope].filter((p) => COUNTRY_BOOKS[HOME_COUNTRY].includes(p)));
+
 export async function loadTennisBooks(sql: Sql, scope: Scope, home: BookRow[] = []): Promise<TennisGame[]> {
-  const [rows, known] = await Promise.all([
+  const lent = fromHome(scope);
+  const [rows, known, more] = await Promise.all([
     scoped(scope, async (country) => country === HOME_COUNTRY ? home as any[] : await sql`SELECT m.provider, m.provider_match_id AS id, m.start_at, m.tournament, m.home, m.away,
         (SELECT json_agg(json_build_object('pick', o.pick, 'line', o.line::float8, 'price', o.price::float8, 'open', o.open_price::float8, 'at', o.changed_at, 'checked_at', o.checked_at)) FROM public.tennis_book_odds o
           WHERE o.provider = m.provider AND o.provider_match_id = m.provider_match_id AND o.active) AS prices
@@ -68,9 +84,10 @@ export async function loadTennisBooks(sql: Sql, scope: Scope, home: BookRow[] = 
     sql`SELECT e.id::text, e.scheduled_at AS start_at, COALESCE(e.tournament_name, e.competition_label) AS tournament, pa.display_name AS home, pb.display_name AS away
       FROM public.tennis_events e JOIN public.tennis_players pa ON pa.id = e.player_a_id JOIN public.tennis_players pb ON pb.id = e.player_b_id
       WHERE e.scheduled_at > now() - interval '12 hours' AND e.scheduled_at < now() + interval '9 days' AND e.status = 'scheduled'`,
+    lent.length ? tennisQuotes(sql).then((r) => homeBookRows(r.filter((x) => lent.includes(x.provider)))) : [],
   ]);
   const iso = <T extends { start_at: unknown }>(x: T) => ({ ...x, start_at: new Date(x.start_at as string).toISOString() });
-  return buildTennisGames(rows.map((r) => iso(r as any)) as BookRow[], known.map((r) => iso(r as any)) as KnownEvent[]).filter((g) => Date.parse(g.start_at) > Date.now());
+  return buildTennisGames([...rows, ...more].map((r) => iso(r as any)) as BookRow[], known.map((r) => iso(r as any)) as KnownEvent[]).filter((g) => Date.parse(g.start_at) > Date.now());
 }
 
 type Bet = { market: string; name: string; line: number | null; selection: string };

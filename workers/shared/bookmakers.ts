@@ -1,13 +1,14 @@
 // Kraj bukmachera (25.12.2026). Tabela public.bookmakers mówi, który dostawca należy do którego kraju; kursy łączymy tylko w obrębie jednego.
 // Każde zapytanie, które zbiera kursy wielu bukmacherów, ma warunek: provider IN (SELECT provider FROM public.bookmakers WHERE country = … AND active).
 // Ta sama marka może mieć kilka krajów (właściciel, 31.12.2026): kursy pobieramy raz i pokazujemy wszędzie, gdzie marka ma licencję.
-export type Country = "pl" | "de" | "es";
+export type Country = "pl" | "de" | "es" | "pt";
 export const HOME_COUNTRY: Country = "pl";
 /** Firmy pokazywane w kraju: ta sama lista co czynne wiersze w public.bookmakers (pilnuje tego test). Serwer nie wyśle do kraju nazwy spoza niej. */
 export const COUNTRY_BOOKS: Record<Country, readonly string[]> = {
   pl: ["betclic", "betfan", "efortuna", "lvbet", "sts", "superbet"],
   de: ["winamax_de", "betano_de", "betway_de", "sportingbet_de", "bet365_de"],
   es: ["williamhill_es", "bet365_de", "betway_de", "winamax_de"],
+  pt: ["betano_de", "betclic", "placard_pt", "solverde_pt"],
 };
 export const COUNTRIES = Object.keys(COUNTRY_BOOKS) as Country[];
 export const ABROAD = COUNTRIES.filter((c) => c !== HOME_COUNTRY);

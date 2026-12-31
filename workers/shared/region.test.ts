@@ -3,7 +3,7 @@ import { alertRegion, averageDrop, bookRegion, dropsWithoutBooks, forRegion, min
 const from = (country?: unknown, headers = {}) => Object.assign(new Request("https://x.invalid", { headers }), country === undefined ? {} : { cf: { country } });
 describe("region bukmacherów z adresu IP (30.12.2026)", () => {
   it("decyduje kraj od Cloudflare, nie nagłówki ani język", () => {
-    expect(bookRegion(from("PL", { "accept-language": "de" }))).toBe("pl"); expect([bookRegion(from("DE", { "accept-language": "pl" })), bookRegion(from("ES"))]).toEqual(["de", "es"]);
+    expect(bookRegion(from("PL", { "accept-language": "de" }))).toBe("pl"); expect([bookRegion(from("DE", { "accept-language": "pl" })), bookRegion(from("ES")), bookRegion(from("PT"))]).toEqual(["de", "es", "pt"]);
     for (const c of ["US", "IT", "de", "T1", "XX", "pl", "constructor", 1, null, undefined]) expect(bookRegion(from(c, { "cf-ipcountry": "PL", "accept-language": "pl", cookie: "owltips-lang=pl" }))).toBeNull();
   });
   it("typ: bez bukmacherów i kursu, z kciukami, statystykami i analizą", () => {
