@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FEEDS } from "./feeds";
-import { restHost, afterFail, aged, byRules, due, fresh, isJunk, offTopic, mark, nextMatch, overflow, parseSort, score, storyKey, trust, type Mention, type Raw, type States } from "./network";
+import { restHost, afterFail, aged, byRules, due, fresh, isJunk, offTopic, mark, nextMatch, overflow, parseSort, sameCoach, score, storyKey, trust, type Mention, type Raw, type States } from "./network";
 
 const now = Date.parse("2026-12-30T12:00:00Z"), MIN = 60e3;
 it("zegar: najdłużej czekające pierwsze, 8 na minutę wystarcza na wszystkie kanały, po odmowie długa przerwa", () => {
@@ -31,6 +31,13 @@ const m = (source: string, c: Mention["c"], by = ""): Mention => ({ id: source, 
 it("wiarygodność: ten sam reporter to jedno źródło, a plotek nie potwierdza ich liczba", () => {
   expect([trust([m("ESPN", "media", "Shams Charania")]), trust([m("ESPN", "media", "Shams Charania"), m("Hoops Rumors", "media", "Shams Charania")]), trust([m("ESPN", "media"), m("BBC Sport", "media")]), trust([m("AS", "rumour"), m("RMC", "rumour")]), trust([m("AS", "rumour"), m("BBC", "official")])]).toEqual(["single", "single", "confirmed", "unconfirmed", "official"]);
   const s = { sport: "nba" as const, type: "injury" as const, who: "Stephen Curry", team: "Warriors" }; expect(storyKey(s)).toBe("nba|player|curry"); expect(storyKey({ ...s, sport: "euroleague", who: "Luka Dončić" })).toBe("nba|player|doncic"); expect(storyKey({ ...s, type: "coach", who: "X", team: "West Ham" })).toBe("nba|coach|west ham"); expect(storyKey({ ...s, who: "", team: "" })).toBeNull();
+});
+
+it("ten sam trener łączy się mimo różnych zapisów klubu", () => {
+  const bbc = { id: "bbc", title: "Farke signs new Leeds deal until 2029", title_pl: "Daniel Farke przedłużył kontrakt z Leeds United." }, city = { id: "city", title: "Bristol City appoint Oxford's Ramsey as head coach", title_pl: null }, rows = [city, bbc];
+  const c = (who: string, team: string, type: "coach" | "transfer" = "coach") => sameCoach({ type, who, team }, rows)?.id ?? null;
+  expect([c("Daniel Farke", ""), c("Daniel Farke", "Leeds"), c("Aaron Ramsey", "Oxford")]).toEqual(["bbc", "bbc", "city"]);
+  expect([c("Ruben Amorim", "Leeds"), c("Leeds", "Leeds United"), c("Manchester United", ""), c("", "Leeds"), c("Daniel Farke", "Leeds", "transfer")]).toEqual([null, null, null, null, null]);
 });
 
 it("kolejność: najbliższy mecz i waga, najwyżej 20 na dyscyplinę, piłka 40", () => {

@@ -5,7 +5,7 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { cleanPost, checkPublishable, publishPlan, COVER_KEY, type PostInput, CATEGORIES, TOPICS, isTopic, topicOf, type Topic } from "./posts";
 import { FEEDS, itemId, matchEvents, rightSport, NEWS_TYPE_LABEL, parseFeed, upcomingFromCatalogue, validateReview, type NewsType } from "./lib";
 import { SPORTS, type Sport } from "./feeds";
-import { fold, afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, restHost, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
+import { fold, afterFail, aged, byRules, due, fresh, nextMatch, offTopic, overflow, parseSort, PER_TICK, restHost, sameCoach, score, SORT_BATCH, SORT_SYSTEM, sortPrompt, storyKey, trust, ttlHours, type Mention, type Raw, type Soon, type Sorted, type States } from "./network";
 import { isReason, type Item } from "./editor";
 import { ask, GPT, MONTH_USD, type Usage } from "./gpt";
 import { check as xCheck, dueGroups, isDone, keepPost, MONTH_CAP_USD, PEOPLE, postItem as xItem, read as xRead, roll, type XState } from "./x";
@@ -169,7 +169,8 @@ export class NewsClock extends DurableObject<Env> {
   /** Nowa wiadomość albo kolejne źródło tej, która już czeka. */
   private async place(s: Sorted, r: Row, soon: Soon[], events: Awaited<ReturnType<typeof upcoming>>, out: Tick, now: number) {
     const db = this.env.DB, key = storyKey(s), me: Mention = { id: r.id, source: r.source_name, url: r.url, title: isX(r) ? s.title_pl ?? "Post na X" : r.title, by: s.by, at: r.published_at, c: s.certainty };
-    const old = key ? await db.prepare("SELECT * FROM news_items WHERE story = ? AND id <> ? AND fetched_at > ? AND status IN ('pending', 'used', 'published', 'rejected') ORDER BY status = 'pending' DESC, fetched_at DESC LIMIT 1").bind(key, r.id, now - 48 * 3600e3).first<Row>() : null;
+    let old = key ? await db.prepare("SELECT * FROM news_items WHERE story = ? AND id <> ? AND fetched_at > ? AND status IN ('pending', 'used', 'published', 'rejected') ORDER BY status = 'pending' DESC, fetched_at DESC LIMIT 1").bind(key, r.id, now - 48 * 3600e3).first<Row>() : null;
+    if (!old && key && s.type === "coach" && s.who) old = sameCoach(s, (await db.prepare("SELECT * FROM news_items WHERE story LIKE ? AND id <> ? AND fetched_at > ? AND status IN ('pending', 'used', 'published', 'rejected') ORDER BY status = 'pending' DESC, fetched_at DESC LIMIT 60").bind(key.split("|").slice(0, 2).join("|") + "|%", r.id, now - 48 * 3600e3).all<Row>()).results ?? []);
     if (old) {
       const had = JSON.parse(old.mentions || "[]") as Mention[];
       if (old.status === "pending") {
