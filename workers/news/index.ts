@@ -12,7 +12,7 @@ import { check as xCheck, dueGroups, isDone, keepPost, MONTH_CAP_USD, PEOPLE, po
 import { newsFor, parseTips, tipBody, type NewsRow, type TipDecision, type TipIn, type TipNews, type TipVerdict } from "./tip-editor";
 
 interface Ai { generate(i: { task: "news_sort"; system: string; user: string; max_tokens?: number; temperature?: number }): Promise<{ ok: boolean; text?: string; error?: string }> }
-export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock>; /** Opinie GPT o propozycjach typów (gpt.ts); bez klucza wyłączone. */ OPENAI_API_KEY?: string; /** Insiderzy na X (x.ts); bez klucza wyłączone. */ X_BEARER_TOKEN?: string }
+export interface Env { DB: D1Database; PUBLIC_SNAPSHOTS: R2Bucket; AI?: Ai; CLOCK?: DurableObjectNamespace<NewsClock>; /** Opinie GPT o propozycjach typów (gpt.ts); bez klucza wyłączone. */ OPENAI_API_KEY?: string; /** Insiderzy na X (x.ts); bez klucza wyłączone. */ X_BEARER_TOKEN?: string; /** „1” wstrzymuje płatne odczyty z X bez kasowania klucza (wrangler.news.toml). */ X_PAUSED?: string }
 
 // Propozycje znikają same (właściciel, 30.12.2026, 0:00: poczekalnia nie może zasypać redakcji): o zawodnikach i terminach po dobie, reszta po 2 dniach (network.ts, TTL_HOURS).
 // Odrzucone i wykorzystane zostają 10 dni, żeby ta sama wiadomość nie wróciła do kolejki. Opublikowane zostają.
@@ -123,7 +123,7 @@ export class NewsClock extends DurableObject<Env> {
       } catch (e) { out.errors.push(`${feed.id}:${String((e as Error)?.name ?? e).slice(0, 40)}`); states[feed.id] = afterFail(s, 0, now); }
     }));
     if (feeds.length) await this.ctx.storage.put("feeds", states);
-    if (this.env.X_BEARER_TOKEN) try { rows.push(...await this.insiders(this.env.X_BEARER_TOKEN, out, now)); } catch (e) { out.errors.push("x:" + String((e as Error)?.name ?? e).slice(0, 40)); }
+    if (this.env.X_BEARER_TOKEN && this.env.X_PAUSED !== "1") try { rows.push(...await this.insiders(this.env.X_BEARER_TOKEN, out, now)); } catch (e) { out.errors.push("x:" + String((e as Error)?.name ?? e).slice(0, 40)); }
     if (rows.length) out.new = (await db.batch(rows)).reduce((n, x) => n + (x.meta?.changes ?? 0), 0);
     for (let i = 0; i < (force ? 3 : 1); i++) if (!(await this.sort(out, now, force))) break;
     // Po odmowie (zły klucz, brak środków) kwadrans przerwy, żeby nie pytać co minutę.
@@ -143,7 +143,7 @@ export class NewsClock extends DurableObject<Env> {
     return rows;
   }
   /** Stan insiderów dla panelu: bez klucza null. */
-  async xStatus() { if (!this.env.X_BEARER_TOKEN) return null; const s = roll(await this.ctx.storage.get<XState>("x"), Date.now()); return { posts: s.posts, kept: s.kept, usd: Math.round(s.usd * 1000) / 1000, usd_cap: MONTH_CAP_USD, error: s.error ?? null, refused: PEOPLE.filter((x) => s.refused?.includes(x.id)).map((x) => x.name), week: PEOPLE.filter((x) => s.week?.[x.id] !== undefined).map((x) => ({ name: x.name, posts: s.week![x.id] })) }; }
+  async xStatus() { if (!this.env.X_BEARER_TOKEN || this.env.X_PAUSED === "1") return null; const s = roll(await this.ctx.storage.get<XState>("x"), Date.now()); return { posts: s.posts, kept: s.kept, usd: Math.round(s.usd * 1000) / 1000, usd_cap: MONTH_CAP_USD, error: s.error ?? null, refused: PEOPLE.filter((x) => s.refused?.includes(x.id)).map((x) => x.name), week: PEOPLE.filter((x) => s.week?.[x.id] !== undefined).map((x) => ({ name: x.name, posts: s.week![x.id] })) }; }
 
   /** Jedna porcja nieprzeczytanych nagłówków. Czekamy, aż uzbiera się 8 albo minie 6 minut: jedno zapytanie na porcję kosztuje mniej niż osobne. */
   private async sort(out: Tick, now: number, force: boolean): Promise<boolean> {
