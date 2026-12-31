@@ -1,11 +1,15 @@
 """python -m unittest standings.test_logos"""
+import json
+import tempfile
 import unittest
-from unittest import mock
+from pathlib import Path
 
 from standings import logos as l
+from standings.kits import KITS, LEAGUES
 
 
 SEEN = {
+    "de, es, it, pt": "A Coruňa|AC Florenz|AC Mailand|AS Rom|Bolonia|FC Internazionale Milano|FC Turin|Genua CFC|Génova|Inter Mailand|Inter de Milão|Juventus Turin|Lazio Rom|SSC Neapel|Nápoles|OGC Nizza|Niza|Marsella|Marselha|Racing Straßburg|Estrasburgo|OSC Lille|Le Mans UC 72|Sporting Lissabon|Atlético de Madrid|At. Madrid|Club Atletico de Madrid|Betis Sevilla|Bilbao|CD Alaves|RC Celta de Vigo|RC Deportivo A Coruna|RCD Espanyol de Barcelona|Rayo|Real Racing Club|Real Sociedad de Futbol|PSG|Man Utd|Nottm Forest|Sheff Utd",
     "B1": "Anderlecht|Antwerp|Beveren|Cercle Brugge|Cercle Brugge KSV|Charleroi|Club Brugge|Genk|Gent|KAA Gent|KRC Genk|KV Kortrijk|KV Mechelen|KVC Westerlo|Kortrijk|La Louviere|Leuven|Lommel|Lommel SK|Lommel United|Mechelen|OH Leuven|Oud-Heverlee|Oud-Heverlee Leuven|RAAL La Louviere|RSC Anderlecht|Raal La Louviere|Royal Antwerp|Royal Antwerp FC|Royal Antwerpia|Royal Charleroi|Royal Charleroi SC|Royale Union SG|Royale Union Saint-Gilloise|SK Beveren|SV Zulte Waregem|Sint Truidense VV|Sint-Truiden|Sint-Truidense VV|Sporting Charleroi|Sporting de Charleroi|St. Truiden|St.Gilloise|St.Liege|Standard Liege|Truidense|Union Saint-Gilloise|VV Sint-Truiden|Waregem|Westerlo|Zulte Waregem",
     "E0": "Coventry|Hull|Ipswich|Leeds|Man.City|Man.United|Manchester City|Manchester United|Newcastle|Nottingham|Nottingham Forest|Tottenham Hotspur",
     "E1": "Birmingham|Blackburn|Bolton|Cardiff|Charlton|Derby|Lincoln|Millwall FC|Norwich|Portsmouth FC|Preston|Q.P.R.|QPR|Queens Park Rangers|Sheffield United|Sheffield Utd|Stoke|Swansea|WBA|Watford FC|West Bromwich|West Ham|Wolverhampton|Wolverhampton Wanderers|Wrexham AFC|Wrexham FC",
@@ -20,48 +24,42 @@ SEEN = {
 
 
 class Logos(unittest.TestCase):
-    def test_infobox(self):
-        self.assertEqual(l.logo_file("{{Infobox basketball club\n| name = X\n| logo = San Antonio Spurs.svg\n}}"), "San Antonio Spurs.svg")
-        self.assertEqual(l.logo_file("{{Infobox NHL team\n| logo_image = [[File:Boston_Bruins.svg|class=skin-invert|200px]]\n}}"), "Boston Bruins.svg")
-        self.assertIsNone(l.logo_file("{{Infobox NHL team\n| image = Photo.jpg\n}}"))
-
     def test_key(self):
         self.assertEqual(l.key("Team Vitality"), l.key("Vitality")); self.assertEqual(l.key("FaZe Clan"), "faze"); self.assertNotEqual(l.key("Team Spirit Academy"), l.key("Spirit")); self.assertEqual(l.key("St. Louis Blues"), "stlouisblues")
         cc = l.countries(); self.assertEqual((cc[l.key("Vitality")], cc[l.key("NAVI Junior")], cc[l.key("Betclic")]), ("fr", "ua", "pl"))
-        for t in l.names().values(): self.assertEqual(len({l.key(n) for n in t}), len(t), "dwie drużyny mają ten sam klucz")
+        for t in KITS.values(): self.assertEqual(len({l.key(n) for n in t}), len(t), "dwie drużyny mają ten sam klucz")
 
     def test_football_names(self):
-        """Zapisy klubów u bukmacherów z grudnia 2026 trafiają w herb; skrót bez FC/AC liczy strona tak samo."""
-        from standings.build import CLUBS
-        from standings.clubs import ARTICLES
-        ix = l.football_keys(); noise = {"fc", "cf", "afc", "sc", "ac"}
-        def hit(n):
-            import re
-            k = l.key(n); short = l.key(" ".join(w for w in re.findall(r"[a-z0-9]+", l.unicodedata.normalize("NFKD", n.lower().translate(l.LETTERS)).encode("ascii", "ignore").decode().lower()) if w not in noise) or n)
-            return ix.get(k) or ix.get(short)
+        """Zapisy klubów u bukmacherów trafiają w koszulkę; strona liczy to tak samo."""
+        ix = l.football_keys(); hit = lambda n: l.club(n, ix)
         for names in SEEN.values():
             for n in names.split("|"): self.assertIsNotNone(hit(n), n)
-        for clubs in ARTICLES.values():
-            for t in clubs: self.assertEqual((hit(t), hit(CLUBS.get(t, t))), (l.key(t),) * 2, t)
+        for clubs in l.FOOTBALL_LEAGUES.values():
+            for t in clubs: self.assertEqual((hit(t), hit(l.CLUBS.get(t, t))), (l.key(t),) * 2, t)
         self.assertEqual((hit("FC Dundee"), hit("Dundee Utd."), hit("Paris FC"), hit("Man.City"), hit("Sporting Braga")), ("dundee", "dundeeunited", "parisfc", "mancity", "spbraga")); self.assertIsNone(hit("Barcelona Guayaquil"))
 
-    def test_free_flag_and_host(self):
-        def ask(**p):
-            return {"redirects": [{"from": "File:A.svg", "to": "File:B.svg"}], "pages": [{"title": "File:B.svg", "imagerepository": "shared", "imageinfo": [{"thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a.png?utm_source=x", "thumbwidth": 120, "thumbheight": 90, "descriptionurl": "d"}]},
-                    {"title": "File:C.svg", "imagerepository": "local", "imageinfo": [{"thumburl": "https://upload.wikimedia.org/wikipedia/en/thumb/c.png", "thumbwidth": 120, "thumbheight": 90, "descriptionurl": "d", "extmetadata": {"NonFree": {"value": "true"}}}]},
-                    {"title": "File:D.svg", "imagerepository": "shared", "imageinfo": [{"thumburl": "https://example.com/d.png", "thumbwidth": 1, "thumbheight": 1, "descriptionurl": "d"}]}]}
-        with mock.patch.object(l, "ask", ask): got = l.images(["A.svg", "C.svg", "D.svg"])
-        self.assertEqual({k: v["free"] for k, v in got.items()}, {"A.svg": True, "C.svg": False}); self.assertNotIn("?", got["A.svg"]["u"])
+    def test_every_team_has_a_kit(self):
+        from standings import mls
+        from standings.build import NHL
+        from standings.clubs import ARTICLES
+        from standings.colors import COLORS
+        for code, clubs in ARTICLES.items(): self.assertEqual(set(clubs), set(LEAGUES[code]), code)
+        self.assertEqual(set(LEAGUES["MLS"]), mls.EAST | mls.WEST); self.assertEqual(set(KITS["nhl"]), set((NHL["E"] | NHL["W"]).values()))
+        for s in ("nba", "nfl", "euroleague"): self.assertEqual({l.key(n) for n in KITS[s]}, {l.key(n) for n in COLORS[s]}, s)
 
-    def test_background_and_dark(self):
-        from PIL import Image, ImageDraw
-        def mark(fill, back=(0, 0, 0, 0)):
-            im = Image.new("RGBA", (40, 40), back); ImageDraw.Draw(im).ellipse((8, 8, 32, 32), fill=fill); return im
-        self.assertEqual(l.look(mark((0, 0, 0, 255))), (False, 1)); self.assertEqual(l.look(mark((220, 30, 40, 255))), (False, 0))
-        self.assertEqual(l.look(mark((220, 30, 40, 255), (255, 255, 255, 255))), (True, 0))
-        self.assertEqual(l.look(mark((255, 255, 255, 255), (0, 90, 170, 255))), (False, 0))
-        two = mark((0, 0, 0, 255)); ImageDraw.Draw(two).ellipse((15, 15, 24, 24), fill=(196, 206, 212, 255)); self.assertEqual(l.look(two), (False, 2))
-        self.assertTrue(l.whitish(mark((255, 255, 255, 255)))); self.assertFalse(l.whitish(mark((220, 30, 40, 255))))
+    def test_drawing(self):
+        from standings import kit_render as k
+        for sport, kit in (("football", {"c": ["#ffffff", "#141414", "#d4b15a"]}), ("nba", k.NEUTRAL), ("nhl", KITS["nhl"]["Boston Bruins"]), ("nfl", KITS["nfl"]["Dallas Cowboys"]), *(("football", {"c": ["#ffffff"] * 3, "p": [p, "#d2122e", 7]}) for p in "shvgdbcx")):
+            im = k.draw(sport, kit); self.assertEqual((im.size, im.mode), ((k.SIZE, k.SIZE), "RGBA")); self.assertEqual(im.getpixel((0, 0))[3], 0); self.assertEqual(im.getpixel((k.SIZE // 2, k.SIZE // 2))[3], 255)
+        r, g, b, _ = k.draw("football", {"c": ["#c8102e"] * 3}).getpixel((k.SIZE // 2, k.SIZE // 2)); self.assertTrue(r > 150 and g < 70 and b < 90)
+
+    def test_missing_teams_are_reported_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); table = lambda kind, *rows: json.dumps({"id": "x", "name": "Liga", "kind": kind, "tables": [{"rows": list(rows)}]})
+            (d / "liga.json").write_text(table("football", {"team": "Liverpool"}, {"team": "Nowy Klub"}), encoding="utf-8"); (d / "nba.json").write_text(table("nba", {"team": "Boston Celtics"}, {"team": "Seattle SuperSonics"}), encoding="utf-8")
+            (d / "atp.json").write_text(table("tennis", {"name": "Hubert Hurkacz", "cc": "POL"}), encoding="utf-8")
+            got = l.absent(d, l.football_keys(), [("E0", "Nowy Klub"), ("E0", "Man Utd"), ("XX", "Inny")], [("Jan Bez Kraju", None, "m"), ("Iga Swiatek", "POL", "w")], l.countries())
+            self.assertEqual([(m["sport"], m["name"]) for m in got], [("football", "Nowy Klub"), ("nba", "Seattle SuperSonics"), ("tennis", "Jan Bez Kraju")]); self.assertEqual(l.people(d)[0], {"huberthurkacz": ["POL", "m"]})
 
 
 if __name__ == "__main__":
