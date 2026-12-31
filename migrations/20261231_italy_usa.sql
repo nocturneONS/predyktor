@@ -1,10 +1,10 @@
--- 31.12.2026: 1xBet z Hiszpanii i Betsson z Włoch. Wymaga 20261231_germany.sql.
+-- 31.12.2026: 888 z Włoch i Polymarket US. Wymaga 20261231_germany.sql.
 -- Tylko nowe role i polityki na własne wiersze. Firmy są wyłączone (active = false), więc nie wchodzą do żadnych porównań.
 BEGIN;
 DO $$
 DECLARE tab text; p text; r text;
 BEGIN
-  FOREACH p IN ARRAY ARRAY['onexbet_es','betsson_it'] LOOP
+  FOREACH p IN ARRAY ARRAY['sport888_it','polymarket_us'] LOOP
     r := 'predyktor_' || p || '_ingest';
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN EXECUTE format('CREATE ROLE %I NOLOGIN', r); END IF;
     EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', r);
@@ -16,5 +16,5 @@ BEGIN
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.football_save_odds(text, jsonb), public.nba_save_odds(text, jsonb), public.nhl_save_odds(text, jsonb), public.nfl_save_odds(text, jsonb), public.euroleague_save_odds(text, jsonb), public.tennis_book_save_odds(text, jsonb) TO %I', r);
   END LOOP;
 END $$;
-INSERT INTO public.bookmakers (provider, country, name, active) VALUES ('onexbet_es', 'es', '1xBet', false), ('betsson_it', 'it', 'Betsson', false) ON CONFLICT (provider) DO NOTHING;
+INSERT INTO public.bookmakers (provider, country, name, active) VALUES ('sport888_it', 'it', '888sport', false), ('polymarket_us', 'us', 'Polymarket', false) ON CONFLICT (provider) DO NOTHING;
 COMMIT;

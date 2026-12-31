@@ -1,4 +1,4 @@
-name = "predyktor-betsson-it-ingest-prod"
+name = "predyktor-polymarket-us-ingest-prod"
 main = "workers/germany/index.ts"
 compatibility_date = "2026-12-05"
 compatibility_flags = ["nodejs_compat"]
@@ -15,8 +15,8 @@ remote = true
 # Baza: sekret NEON_DATABASE_URL (scripts/provision_germany.py), konto tylko dla tej firmy.
 [vars]
 DEPLOYMENT_ENV = "production"
-BOOK = "betsson"
-PROVIDER_DB_ROLE = "predyktor_betsson_it_ingest"
+BOOK = "polymarket"
+PROVIDER_DB_ROLE = "predyktor_polymarket_us_ingest"
 PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
 

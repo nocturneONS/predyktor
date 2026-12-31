@@ -13,9 +13,10 @@ export type ProviderDbRole =
   | "predyktor_bet365_de_ingest"
   // Hiszpania (31.12.2026).
   | "predyktor_williamhill_es_ingest"
-  | "predyktor_onexbet_es_ingest"
   // Włochy (31.12.2026).
-  | "predyktor_betsson_it_ingest";
+  | "predyktor_sport888_it_ingest"
+  // USA (31.12.2026).
+  | "predyktor_polymarket_us_ingest";
 
 export interface ProviderDbRoleEnv {
   DEPLOYMENT_ENV?: string;

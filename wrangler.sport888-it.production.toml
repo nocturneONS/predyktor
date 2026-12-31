@@ -1,4 +1,4 @@
-name = "predyktor-onexbet-es-ingest-prod"
+name = "predyktor-sport888-it-ingest-prod"
 main = "workers/germany/index.ts"
 compatibility_date = "2026-12-05"
 compatibility_flags = ["nodejs_compat"]
@@ -15,8 +15,8 @@ remote = true
 # Baza: sekret NEON_DATABASE_URL (scripts/provision_germany.py), konto tylko dla tej firmy.
 [vars]
 DEPLOYMENT_ENV = "production"
-BOOK = "onexbet"
-PROVIDER_DB_ROLE = "predyktor_onexbet_es_ingest"
+BOOK = "sport888"
+PROVIDER_DB_ROLE = "predyktor_sport888_it_ingest"
 PROVIDER_MODE = "write"
 WRITE_ENABLED = "true"
 
