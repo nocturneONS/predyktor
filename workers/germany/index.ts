@@ -10,7 +10,7 @@ import { betano, ORIGIN as BETANO } from "./betano";
 import { betway, ORIGIN as BETWAY } from "./betway";
 import { polite, type Fetcher, type Get } from "./http";
 import { land } from "./names";
-import { ORIGIN as POLYMARKET, polymarket } from "./polymarket";
+import { GAP_US, ORIGIN as POLYMARKET, polymarket } from "./polymarket";
 import { ORIGIN as SPORT888, sport888 } from "./sport888";
 import { headers as sbHeaders, ORIGIN as SPORTINGBET, sportingbet } from "./sportingbet";
 import { GAP_ES, ORIGIN as WILLIAMHILL, williamhill } from "./williamhill";
@@ -19,7 +19,7 @@ import { ORIGIN as WINAMAX, winamax } from "./winamax";
 export type Book = { football: FootballAdapter; us: (league: League) => NbaAdapter; tennis?: TennisAdapter };
 export type Env = ProviderDbRoleEnv & { BOOK?: string; EGRESS?: Fetcher; HYPERDRIVE?: { connectionString: string }; PROVIDER_MODE?: string; WRITE_ENABLED?: string; SYNC_TOKEN?: string; NEON_DATABASE_URL?: string; SPORTINGBET_ACCESS_ID?: string; MOVIODDS_API_KEY?: string };
 type Base = { provider: string; role: ProviderDbRole };
-const BOOKS: Record<string, [string, (get: Get, base: Base, env: Env) => Book, ((env: Env) => Record<string, string>)?, number?]> = { winamax: [WINAMAX, winamax], betano: [BETANO, betano], betway: [BETWAY, betway], sportingbet: [SPORTINGBET, sportingbet, () => sbHeaders], bet365: [MOVIODDS, bet365, movi], williamhill: [WILLIAMHILL, williamhill, undefined, GAP_ES], sport888: [SPORT888, sport888], polymarket: [POLYMARKET, polymarket] };
+const BOOKS: Record<string, [string, (get: Get, base: Base, env: Env) => Book, ((env: Env) => Record<string, string>)?, number?]> = { winamax: [WINAMAX, winamax], betano: [BETANO, betano], betway: [BETWAY, betway], sportingbet: [SPORTINGBET, sportingbet, () => sbHeaders], bet365: [MOVIODDS, bet365, movi], williamhill: [WILLIAMHILL, williamhill, undefined, GAP_ES], sport888: [SPORT888, sport888], polymarket: [POLYMARKET, polymarket, undefined, GAP_US] };
 let kept: { name: string; book: Book } | null = null; // jedna pamięć i jedna kolejka zapytań na instancję
 function book(env: Env): Book | null {
   const name = env.BOOK ?? ""; if (!Object.hasOwn(BOOKS, name) || !env.EGRESS) return null; if (kept?.name === name) return kept.book;
