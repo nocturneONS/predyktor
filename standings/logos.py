@@ -18,6 +18,7 @@ from pathlib import Path
 from football.names import LETTERS, index
 from standings.build import ARCH, CLUBS, CS2_TEAMS, FOOTBALL, rows_of, season_start
 from standings.clubs import ARTICLES
+from standings.kit_away import packed
 from standings.kits import KITS, LEAGUES
 
 FOOTBALL_LEAGUES = {c: t for c, t in LEAGUES.items() if c not in KITS}
@@ -136,7 +137,7 @@ def main(folder: str) -> None:
     except (OSError, KeyError) as e: print(f"::warning::koszulki: nie sprawdzono nowego sezonu: {e}")
     if missing: print("::warning::bez koszulki lub kraju: " + ", ".join(f"{m['name']} ({m['sport']})" for m in missing[:60]))
     print("koszulki: " + ", ".join(f"{s} {len(t)}" for s, t in teams.items()) + f"; zapisy klubów: {len(keys)}; tenisiści: {len(tennis)}; kierowcy: {len(f1)}; braki: {len(missing)}")
-    body = teams | {"footballkeys": keys, "cs2cc": cs2, "tennis": tennis, "f1": f1, "missing": missing, **({"note": note} if note else {})}
+    body = teams | {"footballkeys": keys, "cs2cc": cs2, "tennis": tennis, "f1": f1, "away": {s: {key(h): v for h, v in packed(s).items()} for s in KITS}, "missing": missing, **({"note": note} if note else {})}
     (out / "logos.json").write_text(json.dumps({"id": "logos", "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": "Owltips", "teams": body}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 

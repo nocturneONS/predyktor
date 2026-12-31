@@ -2,7 +2,7 @@
 
 Szablony w kit_templates: <dyscyplina>-shade.png to światło i fałdy białej koszulki z kanałem przezroczystości, <dyscyplina>-zones.png to strefy
 (czerwony = korpus, zielony = drugi kolor, niebieski = wykończenia, reszta = wnętrze przy szyi). Ikony neutralne (tenis, CS2, Formuła 1) są gotowymi obrazami.
-Wynik: <sport>/<klucz>.webp i default/<sport>.webp, 168 × 168 px, oraz xl/<sport>/<klucz>.webp, 384 × 384 px, do grafik newsów. Przezroczyste tło.
+Wynik: <sport>/<klucz>.webp, <sport>-away/<klucz>.webp (strój wyjazdowy, standings/kit_away.py) i default/<sport>.webp, 168 × 168 px, oraz xl/<sport>/<klucz>.webp, 384 × 384 px, do grafik newsów. Przezroczyste tło.
 Na końcu wypisuje wersję: wpisz ją jako KITS w src/platform-v3.js i uruchom node tools/build-i18n.mjs (pilnuje tego test w predyktor-www).
 """
 from __future__ import annotations
@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from standings.kit_away import away, clashes
 from standings.kits import KITS
 
 HERE = Path(__file__).parent / "kit_templates"
@@ -78,7 +79,10 @@ def main(folder: str) -> None:
     def save(im: Image.Image, name: str) -> None:
         path = out / name; path.parent.mkdir(parents=True, exist_ok=True); im.save(path, "WEBP", quality=88, method=4); keep.add(path)
     for sport, teams in KITS.items():
-        for team, kit in teams.items(): save(draw(sport, kit), f"{sport}/{key(team)}.webp"); save(draw(sport, kit, XL), f"xl/{sport}/{key(team)}.webp")
+        near = clashes(sport)
+        for team, kit in teams.items():
+            for folder_, k in (sport, kit), *([(f"{sport}-away", away(sport, team))] if near[team] else []):
+                save(draw(sport, k), f"{folder_}/{key(team)}.webp"); save(draw(sport, k, XL), f"xl/{folder_}/{key(team)}.webp")
         save(draw(sport, NEUTRAL), f"default/{sport}.webp")
     for name in ("tennis-men", "tennis-women", "cs2", "f1"): save(Image.open(HERE / f"{name}.png"), f"default/{name}.webp")
     for path in out.rglob("*.webp"):
