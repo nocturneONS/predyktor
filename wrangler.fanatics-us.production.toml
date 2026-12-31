@@ -1,0 +1,24 @@
+name = "predyktor-fanatics-us-ingest-prod"
+main = "workers/germany/index.ts"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[placement]
+region = "aws:eu-central-1"
+
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
+
+# Baza: sekret NEON_DATABASE_URL (scripts/provision_germany.py), konto tylko dla tej firmy.
+[vars]
+DEPLOYMENT_ENV = "production"
+BOOK = "fanatics"
+PROVIDER_DB_ROLE = "predyktor_fanatics_us_ingest"
+PROVIDER_MODE = "preview"
+WRITE_ENABLED = "false"
+
+[observability]
+enabled = true
