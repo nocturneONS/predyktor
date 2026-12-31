@@ -1,0 +1,175 @@
+name: Hard Rock Bet direct API smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      state:
+        description: "Hard Rock state segment (e.g. oh)"
+        required: true
+        default: "oh"
+        type: string
+      max_games:
+        description: "Maximum games per league to inspect"
+        required: true
+        default: "8"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hardrock-direct-smoke
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependency
+        run: python -m pip install --disable-pip-version-check "requests>=2.32,<3"
+      - name: Probe Hard Rock public endpoints and parse NBA/NFL prices
+        env:
+          HR_STATE: ${{ inputs.state }}
+          HR_MAX_GAMES: ${{ inputs.max_games }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, sys, time
+          from datetime import datetime, timezone
+          import requests
+
+          BASE = "https://api.hardrocksportsbook.com"
+          UA = "sports_scout/0.1 (PREDYKTOR direct-source smoke test)"
+          STATE = os.environ.get("HR_STATE", "oh").strip().lower()
+          MAX_GAMES = int(os.environ.get("HR_MAX_GAMES", "8"))
+          if len(STATE) != 2 or not STATE.isalpha() or not (1 <= MAX_GAMES <= 12):
+              raise SystemExit("Invalid state or max_games (1..12)")
+          COMP = {"nfl": "2295257447167426824", "nba": "7594438161586061565"}
+          session = requests.Session()
+          session.headers.update({"User-Agent": UA, "Accept": "application/json"})
+          def get_json(url, params=None):
+              r = session.get(url, params=params, timeout=(10, 25), allow_redirects=False)
+              print(f"HTTP {r.status_code} {r.url.split('?')[0]}")
+              if r.is_redirect:
+                  raise RuntimeError(f"Redirect refused ({r.status_code})")
+              r.raise_for_status()
+              if len(r.content) > 8 * 1024 * 1024:
+                  raise RuntimeError("Response exceeds 8 MiB safety limit")
+              try:
+                  return r.json()
+              except Exception as e:
+                  raise RuntimeError(f"Non-JSON response: {e}") from e
+
+          def extract_root_ladder(body):
+              rows = (body or {}).get("PriceAdjustmentDetailsResponse", {}).get("rootLadder")
+              if not isinstance(rows, list) or not rows:
+                  raise RuntimeError("rootLadder missing/empty")
+              out = {}
+              for row in rows:
+                  try:
+                      price = float(row["decimal"])
+                      idx = int(row["rootIndex"])
+                      if price > 1:
+                          out[idx] = price
+                  except (KeyError, TypeError, ValueError):
+                      continue
+              if len(out) < 50:
+                  raise RuntimeError(f"root ladder unexpectedly short: {len(out)}")
+              return out
+
+          ladder_body = get_json(BASE + "/sportsbook/v1/api/getRootLadder")
+          ladder = extract_root_ladder(ladder_body)
+          print(f"ROOT_LADDER entries={len(ladder)}")
+
+          totals = {}
+          failures = []
+          now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+          for league in ("nba", "nfl"):
+              count_seen = 0
+              events_with_prices = 0
+              priced_sides = 0
+              sample = []
+              for offset in range(MAX_GAMES):
+                  params = {
+                      "compIds": COMP[league], "segment": STATE, "region": "us",
+                      "language": "enus", "offset": offset, "limit": 1,
+                      "outright": "false", "inplay": "false"
+                  }
+                  body = get_json(BASE + "/java-graphql/operation/GetEvents", params=params)
+                  events = ((body.get("data") or {}).get("betSync") or {}).get("events") or {}
+                  rows = events.get("data")
+                  total_count = events.get("count")
+                  if not isinstance(rows, list) or not isinstance(total_count, int):
+                      raise RuntimeError(f"{league.upper()} response schema mismatch at offset={offset}")
+                  if not rows:
+                      break
+                  for event in rows:
+                      name = event.get("name") or "(unnamed)"
+                      if str(event.get("compId")) != COMP[league]:
+                          continue
+                      count_seen += 1
+                      sides = 0
+                      mapped_markets = 0
+                      for market in event.get("markets") or []:
+                          for selection in market.get("selection") or []:
+                              if selection.get("displayed") is not True or selection.get("suspended") is True:
+                                  continue
+                              try:
+                                  price = ladder.get(int(selection.get("rootIdx")))
+                              except (TypeError, ValueError):
+                                  price = None
+                              if price and price > 1:
+                                  sides += 1
+                          if sides:
+                              mapped_markets += 1
+                      if sides:
+                          events_with_prices += 1
+                          priced_sides += sides
+                          if len(sample) < 3:
+                              sample.append({"event": name, "priced_sides": sides, "markets_with_prices": mapped_markets})
+                  if offset + 1 >= total_count:
+                      break
+                  time.sleep(0.35)
+              totals[league] = {
+                  "events_seen": count_seen,
+                  "events_with_priced_selections": events_with_prices,
+                  "priced_sides": priced_sides,
+                  "examples": sample
+              }
+              print(f"{league.upper()} events={count_seen} events_with_prices={events_with_prices} priced_sides={priced_sides}")
+              for item in sample:
+                  print("SAMPLE " + json.dumps(item, ensure_ascii=False))
+              if count_seen == 0:
+                  failures.append(f"{league.upper()}: no events returned")
+              elif priced_sides == 0:
+                  failures.append(f"{league.upper()}: no priced selections resolved through rootLadder")
+          report = {
+              "source": "Hard Rock Bet public API (direct)",
+              "state_segment": STATE,
+              "checked_at": datetime.now(timezone.utc).isoformat(),
+              "root_ladder_entries": len(ladder),
+              "leagues": totals,
+              "failures": failures
+          }
+          with open("hardrock-smoke-report.json", "w", encoding="utf-8") as f:
+              json.dump(report, f, ensure_ascii=False, indent=2)
+          if failures:
+              print("RESULT=FAIL " + "; ".join(failures))
+              sys.exit(1)
+          print("RESULT=PASS both NBA and NFL returned priced selections directly from Hard Rock.")
+          PY
+      - name: Upload smoke-test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hardrock-direct-smoke-report
+          path: hardrock-smoke-report.json
+          if-no-files-found: warn
+          retention-days: 7
