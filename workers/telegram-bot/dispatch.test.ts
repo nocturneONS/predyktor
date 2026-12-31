@@ -38,7 +38,7 @@ describe("wysyłka alertów", () => {
   });
   it("ostatnie wejście spoza Polski: średni spadek u wszystkich bukmacherów, typ ten sam (30.12.2026, 23:27)", async () => {
     region = []; try { expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 0, tips_sent: 1 }); expect(await after(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); } finally { region = ["ma", "wygaslo"]; }
-    expect(kinds("ma")).toEqual(["redakcja", "srednia"]); expect(kinds("wygaslo")).toEqual([]); const abroad = sent[0]!.text; sent.length = 0;
+    expect(kinds("ma")).toEqual(["redakcja", "srednia"]); expect(sent[1]!.text).toMatch(/−7%<\/b>\n<s>2\.00<\/s> → <b>1\.86<\/b>$/); expect(kinds("wygaslo")).toEqual([]); const abroad = sent[0]!.text; sent.length = 0;
     expect(await after(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ subscribers: 0, dropping_sent: 0 }); expect(sent).toEqual([]);
     expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); expect(abroad).toMatch(/\d (?:AM|PM) ET\n<b>REDAKCJA to win<\/b>\nOdds: <b>2\.10<\/b>$/); expect(sent.some((x) => x.text === abroad)).toBe(true); /* bez wyboru języka po angielsku, z każdego kraju (31.12.2026, 20:50) */
   });
@@ -47,7 +47,7 @@ describe("wysyłka alertów", () => {
     await as("us"); expect(kinds("ma")).toEqual(["redakcja", "srednia"]); sent.length = 0; await as("de"); expect(kinds("ma")).toEqual(["redakcja", "niemcy"]); sent.length = 0;
     saved = "de"; await as("pl-PL"); expect(kinds("ma")).toEqual(["redakcja", "niemcy"]); saved = "pl"; region = []; sent.length = 0;
     try { await as("pl-PL"); expect(kinds("ma")).toEqual(["redakcja", "srednia"]); sent.length = 0; await as("pl"); expect(kinds("ma")).toEqual(["redakcja", "spadki"]); } finally { region = ["ma", "wygaslo"]; }
-    for (const x of sent) expect(x.text).not.toMatch(/18\+|gwaranc|STS|2\.00|1\.80/i);
+    for (const x of sent) expect(x.text).not.toMatch(/18\+|gwaranc|STS|betclic|betano/i);
   });
   it("spadki ze wszystkich dyscyplin; brak danych tenisa nie zabiera pozostałych (30.12.2026, 23:32)", async () => {
     others = ["football", "nhl", "f1"].map((sport) => ({ ...drop, sport, event_id: sport, home_player: "Mecz " + sport }));

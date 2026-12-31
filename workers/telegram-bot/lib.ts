@@ -94,11 +94,12 @@ function selectionLabel(sel: string, points: unknown, e: { home_player: unknown;
 const header = (e: { home_player: unknown; away_player: unknown; tournament_name: unknown; event_start: unknown }, r: Reader) =>
   `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(say(FOOTBALL_LEAGUES[String(e.tournament_name)] ?? e.tournament_name, r.lang))} · ${when(e.event_start, r)}`;
 
-/** Największy spadek wśród bukmacherów z kraju użytkownika: sam procent, bez bukmachera, kursów, nagłówka i stopki (właściciel, 30.12.2026, 20:55). */
+const oddsMove = (b: Record<string, any> | undefined) => { const was = Number(b?.opening_odds ?? b?.avg_open), now = Number(b?.current_odds ?? b?.avg_odds); return was > 1 && now > 1 ? `\n<s>${was.toFixed(2)}</s> → <b>${now.toFixed(2)}</b>` : ""; };
+/** Największy spadek wśród bukmacherów z kraju użytkownika: procent i pod nim stary kurs przekreślony → obecny (właściciel, 31.12.2026, 21:43), bez bukmachera, nagłówka i stopki (30.12.2026, 20:55). W kraju bez bukmacherów to średnie kursy, tak jak procent. */
 export function dropDigest(items: DropCandidate[], more: number, r: Reader = POLISH): string {
   const blocks = items.map(({ event: e, drop: d }) => {
     const marketName = MARKETS[d.market?.canonical_market_id] ?? d.market?.name ?? d.market?.kind;
-    return `${header(e, r)}\n${esc(say(marketName, r.lang))}: ${d.market?.label ? esc(sayF1(d.market.label, r.lang)) : selectionLabel(String(d.selection), d.market?.canonical_line, e, r.lang)}\n${line(r.lang, "drop")}: <b>−${Math.round(Number(d.best_drop?.drop_pct))}%</b>`;
+    return `${header(e, r)}\n${esc(say(marketName, r.lang))}: ${d.market?.label ? esc(sayF1(d.market.label, r.lang)) : selectionLabel(String(d.selection), d.market?.canonical_line, e, r.lang)}\n${line(r.lang, "drop")}: <b>−${Math.round(Number(d.best_drop?.drop_pct))}%</b>${oddsMove(d.best_drop)}`;
   });
   return `${blocks.join("\n\n")}${more > 0 ? `\n\n${line(r.lang, "more", more)}` : ""}`;
 }

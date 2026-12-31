@@ -26,9 +26,9 @@ describe("telegram alerts", () => {
     expect(dropCandidates(d(7) as any, normalizePrefs({ dropping: { min_drop: 8 } }))).toEqual([]);
   });
 
-  it("spadek: największy procent, bez bukmachera, kursów, nagłówka i stopki", () => {
+  it("spadek: największy procent, stary i obecny kurs, bez bukmachera, nagłówka i stopki", () => {
     const text = dropDigest([{ key: "k", event: ev as any, drop: { market: { canonical_market_id: "TENNIS_MATCH_TOTAL_GAMES", canonical_line: 22.5 }, selection: "over", bookmaker_count: 4, best_drop: { provider: "superbet", opening_odds: 2, current_odds: 1.56, drop_pct: 22 } } }], 2);
-    expect(text).toBe("<b>Iga &lt;Świątek&gt; – Coco Gauff</b>\nWTA Brisbane · 20.12, 16:00\nLiczba gemów: Powyżej 22,5\nSpadek kursu: <b>−22%</b>\n\n+2 więcej na stronie Owltips.");
+    expect(text).toBe("<b>Iga &lt;Świątek&gt; – Coco Gauff</b>\nWTA Brisbane · 20.12, 16:00\nLiczba gemów: Powyżej 22,5\nSpadek kursu: <b>−22%</b>\n<s>2.00</s> → <b>1.56</b>\n\n+2 więcej na stronie Owltips.");
   });
 
   it("spadki w każdej dyscyplinie: nazwy zakładów jak na stronie (30.12.2026, 23:32)", () => {
