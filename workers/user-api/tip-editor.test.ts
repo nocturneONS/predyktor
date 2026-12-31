@@ -5,7 +5,7 @@ const now = Date.parse("2026-12-30T10:00:00Z"), id = "33333333-3333-4333-8333-33
 const p = (x: Record<string, any> = {}) => ({ id, sport: "football", rules: ["Piłka 1"], league: "E0", home: "Hull City", away: "Leeds United", match_key: "E0|Hull|Leeds|2027-01-01", start_at: "2027-01-01T15:00:00Z", market_key: "FOOTBALL_1X2", selection_key: "home", line: null, label: "Hull City wygra", odds: 3.4, evidence: [{ rule: "Piłka 1", open: 4, current: 3.4, drop_pct: 15, books: ["sts", "betclic", "superbet"] }], news: null, ai: null, ai_at: null, ...x });
 function fake(answers: Array<[RegExp, any[]]>) { const log: { text: string; values: unknown[] }[] = []; const sql: any = async (s: TemplateStringsArray, ...values: unknown[]) => { const text = s.join("?"); log.push({ text, values }); return answers.find(([re]) => re.test(text))?.[1] ?? []; }; return { sql, log }; }
 const news = [{ title: "Leeds bez kapitana", url: "https://x/1" }];
-describe("opinie Gemini przy propozycjach typów", () => {
+describe("opinie GPT przy propozycjach typów", () => {
   it("szansa modelu dla tego samego zakładu", () => {
     const f = [{ home_team: "Hull", away_team: "Leeds", p_home: 0.3159, p_away: 0.42, p_over25: 0.5, p_under25: 0.5 }];
     expect(modelPct(p(), f, [])).toBe(31.6); expect(modelPct(p({ market_key: "FOOTBALL_TOTAL_GOALS", line: 3.5 }), f, [])).toBeNull();
@@ -27,6 +27,11 @@ describe("opinie Gemini przy propozycjach typów", () => {
     const b = fake([[/status = 'pending' AND start_at/, [p()]]]);
     expect(await runTipEditor(b.sql, { ...gpt, judgeTips: async () => ({ verdicts: {} }) }, now)).toEqual({ pending: 1, judged: 0 }); expect(JSON.parse(b.log.at(-1)!.values[0] as string)[0]).toMatchObject({ news, ai: null });
     expect(await runTipEditor(b.sql, undefined, now)).toEqual({ pending: 0, judged: 0 });
+  });
+  it("wiele propozycji: porcje po 12, a błąd jednej porcji nie zabiera opinii z pozostałych", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => p({ id: "3".repeat(8) + "-3333-4333-8333-" + String(i).padStart(12, "0"), start_at: "2026-12-31T15:00:00Z" })), a = fake([[/status = 'pending' AND start_at/, many]]), sizes: number[] = [];
+    const r = await runTipEditor(a.sql, { tipNews: async () => ({}), judgeTips: async (t: any[]) => { sizes.push(t.length); if (sizes.length === 2) throw new TypeError("x"); return { verdicts: Object.fromEntries(t.map((x) => [x.id, { verdict: "publish" }])) }; } }, now);
+    expect(sizes).toEqual([12, 12, 6]); expect(r).toEqual({ pending: 30, judged: 18, error: "TypeError" });
   });
   it("odrzucenie z powodem oddaje opinię, lista pokazuje ją przed decyzją", async () => {
     const d = (body: any) => ({ json: (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s }), error: (s: number, code: string) => new Response(JSON.stringify({ code }), { status: s }), readJson: async () => body, userId: id }), url = new URL("https://x/admin/rules/" + id + "/reject"), post = new Request(url, { method: "POST" });

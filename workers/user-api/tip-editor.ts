@@ -1,5 +1,5 @@
-// Gemini przy propozycjach typów (właściciel, 30.12.2026, 9:15 i 17:19). Po każdej partii kursów: newsy o meczu i opinia, widoczne w panelu przed decyzją.
-// Gemini i newsy są w Workerze predyktor-news (jeden klucz, jeden miesięczny limit). Decyduje i publikuje admin.
+// GPT przy propozycjach typów (właściciel, 30.12.2026, 9:15 i 17:19). Po każdej partii kursów: newsy o meczu i opinia, widoczne w panelu przed decyzją.
+// GPT i newsy są w Workerze predyktor-news (jeden klucz, jeden miesięczny limit). Decyduje i publikuje admin.
 import { isPlayerMarket } from "./player-markets";
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
 export interface TipEditorBinding {
@@ -8,7 +8,7 @@ export interface TipEditorBinding {
   judgeTips?(tips: unknown[], decided: unknown[]): Promise<{ verdicts: Record<string, any>; error?: string }>;
 }
 export const TIP_REASONS = ["injury", "news", "weak", "odds", "data", "duplicate", "other"] as const;
-const BATCH = 25, n = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+const BATCH = 12, CHUNKS = 12 /* do 144 propozycji naraz, w małych porcjach, żeby odpowiedź zmieściła się w czasie: GPT jest tani, a po włączeniu modeli czeka ich ponad 100 (31.12.2026) */, n = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 
 /** Szansa naszego modelu dla tego samego zakładu; null, gdy modelu nie ma. */
 export function modelPct(p: Record<string, any>, football: any[], us: any[]): number | null {
@@ -31,16 +31,18 @@ export async function runTipEditor(sql: Sql, news: TipEditorBinding | undefined,
   const rows = await sql`SELECT id::text, sport, rules, league, home, away, match_key, start_at, market_key, selection_key, line::float8 AS line, label, odds::float8 AS odds, evidence, news, ai, ai_at FROM app_private.rule_proposals WHERE status = 'pending' AND start_at > now() ORDER BY start_at LIMIT 300`;
   if (!rows.length) return { pending: 0, judged: 0 };
   const found = await news.tipNews(rows.map((p) => ({ id: p.id, sport: p.sport, home: p.home, away: p.away, label: p.label })));
-  const ask = rows.filter((p) => needsOpinion(p, found[p.id] ?? [], now)).slice(0, BATCH); let verdicts: Record<string, any> = {}, error: string | undefined;
+  const ask = rows.filter((p) => needsOpinion(p, found[p.id] ?? [], now)).slice(0, BATCH * CHUNKS); let verdicts: Record<string, any> = {}, error: string | undefined;
   if (ask.length) {
     const [football, us, past] = await Promise.all([
       sql`SELECT DISTINCT ON (home_team, away_team) home_team, away_team, p_home, p_away, p_over25, p_under25, p_btts_yes, p_btts_no FROM public.football_predictions WHERE predicted_at > now() - interval '4 days' AND settled_at IS NULL ORDER BY home_team, away_team, predicted_at DESC`,
       sql`SELECT DISTINCT ON (sport, home, away, start_at) sport, home, away, start_at, p_home FROM public.us_predictions WHERE start_at BETWEEN now() - interval '12 hours' AND now() + interval '8 days' ORDER BY sport, home, away, start_at, predicted_at DESC`,
       sql`SELECT label, home, away, sport, rules, odds::float8 AS odds, status, review_reason, result, news FROM app_private.rule_proposals WHERE status IN ('approved', 'rejected') ORDER BY reviewed_at DESC LIMIT 20`]);
-    const r = await news.judgeTips(ask.map((p) => ({ id: p.id, sport: p.sport, home: p.home, away: p.away, league: p.league, label: p.label, start_at: p.start_at, odds: p.odds, hours_to_start: (Date.parse(p.start_at) - now) / 3600e3, signals: signals(p), model_pct: isPlayerMarket(p.market_key) ? null : modelPct(p, football, us),
-      same_match: rows.filter((x) => x.id !== p.id && x.sport === p.sport && x.match_key === p.match_key).map((x) => x.label).slice(0, 4), news: found[p.id] ?? [] })),
-      past.map((x) => ({ label: x.label, match: x.home + " – " + x.away, sport: x.sport, rules: x.rules, odds: x.odds, verdict: x.status === "approved" ? "publish" : "reject", reason: x.review_reason, result: x.result, news: (x.news ?? []).map((y: any) => y.title) })));
-    verdicts = r.verdicts ?? {}; error = r.error;
+    const decided = past.map((x) => ({ label: x.label, match: x.home + " – " + x.away, sport: x.sport, rules: x.rules, odds: x.odds, verdict: x.status === "approved" ? "publish" : "reject", reason: x.review_reason, result: x.result, news: (x.news ?? []).map((y: any) => y.title) }));
+    const tips = ask.map((p) => ({ id: p.id, sport: p.sport, home: p.home, away: p.away, league: p.league, label: p.label, start_at: p.start_at, odds: p.odds, hours_to_start: (Date.parse(p.start_at) - now) / 3600e3, signals: signals(p), model_pct: isPlayerMarket(p.market_key) ? null : modelPct(p, football, us),
+      same_match: rows.filter((x) => x.id !== p.id && x.sport === p.sport && x.match_key === p.match_key).map((x) => x.label).slice(0, 4), news: found[p.id] ?? [] }));
+    // Porcje idą równolegle, a błąd jednej nie zabiera opinii z pozostałych.
+    const parts = await Promise.all(Array.from({ length: Math.ceil(tips.length / BATCH) }, (_, i) => news.judgeTips!(tips.slice(i * BATCH, (i + 1) * BATCH), decided).catch((e) => ({ verdicts: {}, error: String((e as Error)?.name ?? e).slice(0, 40) }))));
+    verdicts = Object.assign({}, ...parts.map((x) => x.verdicts ?? {})); error = parts.find((x) => x.error)?.error;
   }
   const save = rows.map((p) => ({ id: p.id, news: found[p.id] ?? [], ai: verdicts[p.id] ? { ...verdicts[p.id], seen: [...new Set([...(p.ai?.seen ?? []), ...(found[p.id] ?? []).map((x) => x.url)])].slice(-30), odds: p.odds, asked: Number(p.ai?.asked ?? 0) + 1 } : null }));
   // Decyzja podjęta w trakcie pytania zostaje: opinię dopisujemy tylko do propozycji, które dalej czekają.
@@ -49,7 +51,7 @@ export async function runTipEditor(sql: Sql, news: TipEditorBinding | undefined,
   return { pending: rows.length, judged: Object.keys(verdicts).length, ...(error ? { error } : {}) };
 }
 
-/** Zgodność z redakcją i wynik propozycji według opinii Gemini, stawka 1 po pierwszym kursie. */
+/** Zgodność z redakcją i wynik propozycji według opinii GPT, stawka 1 po pierwszym kursie. */
 export async function tipEditorStats(sql: Sql, news: TipEditorBinding | undefined) {
   const [d] = await sql`SELECT count(*) FILTER (WHERE status IN ('approved', 'rejected') AND reviewed_at IS NOT NULL)::int AS decided, count(*) FILTER (WHERE status = 'approved')::int AS approved, count(*) FILTER (WHERE status IN ('approved', 'rejected') AND ai->>'verdict' IN ('publish', 'reject'))::int AS judged,
     count(*) FILTER (WHERE (status = 'approved' AND ai->>'verdict' = 'publish') OR (status = 'rejected' AND ai->>'verdict' = 'reject'))::int AS agree FROM app_private.rule_proposals`;

@@ -10,7 +10,7 @@ describe("zapis decyzji redakcji przy newsach", () => {
   const setup = async () => {
     vi.resetModules(); const { NewsRpc } = await import("./index"); // kolumny są dopisywane raz na uruchomienie modułu
     const db = new DatabaseSync(":memory:"); db.exec(readFileSync("workers/news/schema.sql", "utf8")); const id = (n: number) => String(n).padStart(24, "0"), at = new Date(Date.now() - 3600e3).toISOString();
-    const env: any = { GEMINI_API_KEY: "k", DB: { prepare: (q: string) => st(db, q), batch: async (l: any[]) => { const o = []; for (const x of l) o.push(await x.run()); return o; } } }, rpc = new (NewsRpc as any)(null, env); rpc.env = env;
+    const env: any = { OPENAI_API_KEY: "k", DB: { prepare: (q: string) => st(db, q), batch: async (l: any[]) => { const o = []; for (const x of l) o.push(await x.run()); return o; } } }, rpc = new (NewsRpc as any)(null, env); rpc.env = env;
     for (let i = 1; i <= 6; i++) db.prepare("INSERT INTO news_items (id, source_id, source_name, url, title, description, published_at, fetched_at, status, suggested_type, sport) VALUES (?, 's', 'ESPN', ?, ?, 'x', ?, ?, 'pending', 'injury', 'nba')").run(id(i), "https://x.com/" + i, "Headline " + i, at, Date.now() - 1000 * i);
     return { db, rpc, id };
   };
@@ -27,8 +27,8 @@ describe("zapis decyzji redakcji przy newsach", () => {
   });
   it("opinia o typach: miesięczny limit kosztu i zapis zużycia", async () => {
     const { db, rpc } = await setup(), tip = { id: "a", sport: "nba", home: "Utah Jazz", away: "Miami Heat", league: "NBA", label: "Utah Jazz wygra", start_at: "2027-01-02T00:00:00Z", odds: 2, hours_to_start: 20, signals: [], model_pct: null, same_match: [] };
-    vi.stubGlobal("fetch", async () => Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ list: [{ i: 0, d: "check", r: "news", p: 60, w: "Sprawdź skład." }] }) }] } }], usageMetadata: { promptTokenCount: 4000, candidatesTokenCount: 100, thoughtsTokenCount: 400 } }));
-    expect((await rpc.judgeTips([tip], [])).verdicts.a).toMatchObject({ verdict: "check", model: "Gemini 3.8 Flash" }); const s = await rpc.editorStatus(); expect(s).toMatchObject({ on: true, usd_cap: 10 }); expect(s.usd).toBeGreaterThan(0);
-    db.exec("UPDATE news_editor_usage SET usd = 10"); expect((await rpc.judgeTips([tip], [])).error).toBe("month_limit");
+    vi.stubGlobal("fetch", async () => Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ list: [{ i: 0, d: "check", r: "news", p: 60, w: "Sprawdź skład." }] }) }] }], usage: { input_tokens: 4000, output_tokens: 500 } }));
+    expect((await rpc.judgeTips([tip], [])).verdicts.a).toMatchObject({ verdict: "check", model: "GPT-6 Luna" }); const s = await rpc.editorStatus(); expect(s).toMatchObject({ on: true, usd_cap: 5 }); expect(s.usd).toBeGreaterThan(0);
+    db.exec("UPDATE news_editor_usage SET usd = 5"); expect((await rpc.judgeTips([tip], [])).error).toBe("month_limit");
   });
 });

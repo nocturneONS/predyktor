@@ -3,7 +3,7 @@ import { namesOf, newsFor, parseTips, playerOf, tipBody, type NewsRow, type TipI
 const now = Date.parse("2026-12-30T10:00:00Z");
 const row = (title: string, x: Partial<NewsRow> = {}): NewsRow => ({ sport: "football", title, title_pl: null, description: null, source: "BBC", url: "https://x/" + title, at: new Date(now - 3600e3).toISOString(), trust: "single", fetched: now, ...x });
 const tip = (x: Partial<TipIn> = {}): TipIn => ({ id: "a", sport: "football", home: "Manchester City", away: "Leeds United", league: "Premier League", label: "Leeds United wygra", start_at: "2026-12-31T15:00:00Z", odds: 4.2, hours_to_start: 29, signals: [{ rule: "Piłka 1", open: 5, now: 4.2, drop_pct: 16, books: 4 }], model_pct: 18.2, same_match: [], ...x });
-describe("Gemini przy typach", () => {
+describe("GPT przy typach", () => {
   it("nazwy: miasto kilku klubów i zwykłe słowa nie wystarczą", () => {
     expect(namesOf("Manchester City", "football")).not.toContain("manchester"); expect(namesOf("Manchester City", "football")).toContain("man city");
     expect(namesOf("Leeds United", "football")).toContain("leeds"); expect(namesOf("West Ham United", "football")).toContain("west ham");

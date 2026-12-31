@@ -1,6 +1,6 @@
-// Gemini przy typach (właściciel, 30.12.2026, 9:15 i 17:19). Reguły widzą tylko kursy, a on także newsy z sieci informatorów.
+// GPT przy typach (właściciel, 30.12.2026, 9:15 i 17:19, 31.12, 11:47). Reguły widzą tylko kursy, a on także newsy z sieci informatorów.
 // Nie zgaduje wyniku: sprawdza, czy wiadomości i dane przemawiają przeciw typowi. Niczego nie publikuje.
-import { GEMINI, type Question } from "./gemini";
+import { GPT, type Question } from "./gpt";
 import { fold } from "./network";
 
 export const TIP_REASONS = { injury: "Kontuzja albo skład", news: "News przeciw typowi", weak: "Słaby sygnał", odds: "Zły kurs", data: "Za mało danych", duplicate: "Podobny typ już jest", other: "Inny powód" } as const;
@@ -50,7 +50,7 @@ const RULES = [
 ].join("\n");
 const cut = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const past = (d: TipDecision) => (d.verdict === "publish" ? "PUBLISH" : `REJECT(${d.reason ?? "other"})`) + (d.result ? " result:" + d.result : "") + " " + JSON.stringify({ tip: cut(d.label, 80), match: cut(d.match, 80), s: d.sport, rules: d.rules, odds: d.odds, ...(d.news.length ? { news: d.news.slice(0, 2).map((x) => cut(x, 100)) } : {}) });
-const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties) });
+const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 export function tipBody(tips: TipIn[], decided: TipDecision[]): Question {
   return { system: RULES + (decided.length ? "\n\nPast decisions:\n" + decided.slice(0, 20).map(past).join("\n") : ""),
     input: tips.map((t, i) => i + " " + JSON.stringify({ tip: cut(t.label, 100), match: cut(t.home + " – " + t.away, 100), league: cut(t.league, 40), s: t.sport, h: Math.round(t.hours_to_start), odds: t.odds, signals: t.signals, ...(t.model_pct === null ? {} : { model: t.model_pct }), ...(t.same_match.length ? { same_match: t.same_match } : {}), news: (t.news ?? []).map((x) => ({ title: cut(x.title, 140), text: cut(x.lead, 200), src: x.source, h: x.hours, c: x.trust ?? "single" })) })).join("\n"),
@@ -60,6 +60,6 @@ export interface TipVerdict { verdict: "publish" | "reject" | "check"; reason: T
 export function parseTips(text: string, n: number): Map<number, TipVerdict> {
   const out = new Map<number, TipVerdict>(); let list: any[] = []; try { list = JSON.parse(text)?.list ?? []; } catch { return out; }
   for (const x of Array.isArray(list) ? list : []) { const i = Number(x?.i); if (!Number.isInteger(i) || i < 0 || i >= n || out.has(i) || !["publish", "reject", "check"].includes(x.d)) continue;
-    out.set(i, { verdict: x.d, reason: x.d === "publish" ? null : Object.hasOwn(TIP_REASONS, String(x.r)) ? x.r : "other", sure: Math.max(0, Math.min(100, Math.round(Number(x.p) || 0))), why: cut(x.w, 180), model: GEMINI.label }); }
+    out.set(i, { verdict: x.d, reason: x.d === "publish" ? null : Object.hasOwn(TIP_REASONS, String(x.r)) ? x.r : "other", sure: Math.max(0, Math.min(100, Math.round(Number(x.p) || 0))), why: cut(x.w, 180), model: GPT.label }); }
   return out;
 }
