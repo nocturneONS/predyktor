@@ -74,7 +74,7 @@ jobs:
           set -euo pipefail
           URL="https://predyktor-superbet-ingest-prod.psz3ola4.workers.dev"
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "$URL/discover?horizon_hours=48" -o /tmp/superbet-discovery.json
-          jq -e '.service == "predyktor-superbet-ingest" and (.events | type == "array") and (.eligible_singles == (.events | length)) and (.categories | all(. == "atp" or . == "wta" or . == "wta 125" or . == "challenger"))' /tmp/superbet-discovery.json
+          jq -e '.service == "predyktor-superbet-ingest" and (.events | type == "array") and (.eligible_singles == (.events | length)) and (.categories | all(. == "atp" or . == "wta" or . == "wta 125" or . == "challenger" or . == "united cup"))' /tmp/superbet-discovery.json
           jq '{categories,tournaments,eligible_singles,rejected_events,horizon_hours}' /tmp/superbet-discovery.json
       - name: Verify football discovery
         run: |
