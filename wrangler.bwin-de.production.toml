@@ -17,8 +17,8 @@ remote = true
 DEPLOYMENT_ENV = "production"
 BOOK = "bwin"
 PROVIDER_DB_ROLE = "predyktor_bwin_de_ingest"
-PROVIDER_MODE = "preview"
-WRITE_ENABLED = "false"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
 # Jawny identyfikator strony, wysyłany przez każdą przeglądarkę; to nie jest hasło.
 BWIN_ACCESS_ID = "NWQyNmIwMjUtZDQ3NC00NDQxLWI5YTktNjdkYjZjOTg1OWEz"
 
