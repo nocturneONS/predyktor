@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {}, DurableObject: class { constructor(public ctx: any, public env: any) {} } }));
 import { PEOPLE } from "./x";
 import { expireSuggestions, NewsClock, newsFeed, NewsRpc } from "./index";
-const top = (f: any) => [...f.topics.general, ...f.topics.injury, ...f.topics.transfer, ...f.topics.coach, ...f.topics.odds];
+const top = (f: any) => [...f.topics.injury, ...f.topics.transfer, ...f.topics.coach];
 
 it("usuwa sugestie starsze niż 2 dni, zostawia świeże, opublikowane i ślad po odrzuconych", async () => {
   const db = new DatabaseSync(":memory:"); db.exec(readFileSync("workers/news/schema.sql", "utf8"));
@@ -21,6 +21,7 @@ it("usuwa sugestie starsze niż 2 dni, zostawia świeże, opublikowane i ślad p
 const st = (db: DatabaseSync, q: string, a: any[] = []): any => ({ bind: (...b: any[]) => st(db, q, b), all: async () => ({ results: db.prepare(q).all(...a) }), first: async () => db.prepare(q).get(...a) ?? null, run: async () => ({ meta: { changes: Number(db.prepare(q).run(...a).changes) } }) });
 function setup(posts: number, step = 3600e3) {
   const db = new DatabaseSync(":memory:"); db.exec(readFileSync("workers/news/schema.sql", "utf8")); const now = Date.now();
+  if (!(db.prepare("PRAGMA table_info(news_posts)").all() as any[]).some((c) => c.name === "topic")) db.exec("ALTER TABLE news_posts ADD COLUMN topic TEXT NOT NULL DEFAULT 'coach'");
   for (let i = 0; i < posts; i++) db.prepare("INSERT INTO news_posts (id, slug, title, body_md, status, publish_at, published_at, created_at, updated_at) VALUES (?, ?, 't', ?, 'published', ?, ?, ?, ?)").run("p" + i, "wpis-" + i, "slowo ".repeat(500), now - i * step, now - i * step, now, now);
   const rpc = new (NewsRpc as any)(); rpc.env = { DB: { prepare: (q: string) => st(db, q), batch: async (l: any[]) => { for (const x of l) await x.run(); } } }; return { db, rpc };
 }
@@ -30,7 +31,7 @@ it("archiwum: starsze porcjami do końca, także sprzed miesięcy i przy tej sam
   for (const step of [2 * 86400e3, 0]) {
     const { db, rpc } = setup(400, step); for (let i = 0; i < 7; i++) await rpc.countRead("wpis-" + (300 + i)); await rpc.countRead("wpis-306");
     const first = await rpc.feed(8), skip = ids([...top(first), ...first.trending]), all = [...skip, ...ids(first.latest)];
-    expect(first.trending[0].id).toBe("p306"); expect(first.trending).toHaveLength(5); expect(JSON.stringify(first)).not.toContain("slowo"); expect(first.topics.general[0].read_min).toBe(3);
+    expect(first.trending[0].id).toBe("p306"); expect(first.trending).toHaveLength(5); expect(JSON.stringify(first)).not.toContain("slowo"); expect(first.topics.coach[0].read_min).toBe(3);
     if (step) expect(ids([...top(first), ...first.latest])).toEqual(Array.from({ length: 12 }, (_, i) => "p" + i));
     for (let next = first.next, n = 0; next; n++) { expect(n).toBeLessThan(60); const d = await rpc.feed(8, next, skip); expect(top(d)).toEqual([]); all.push(...ids(d.latest)); next = d.next; }
     expect(all).toHaveLength(400); expect(new Set(all).size).toBe(400); expect((await rpc.slugs()).posts).toHaveLength(400);
@@ -60,14 +61,14 @@ it("archiwum: news znika z list, adres i mapa strony zostają; schowany szkic ni
 it("działy, kategorie i sąsiedzi artykułu: bez powtórek, języki z gotowych tłumaczeń", async () => {
   const { db, rpc } = setup(40); db.exec("CREATE TABLE translations (kind TEXT, ref TEXT, lang TEXT, fields TEXT); INSERT INTO translations VALUES ('post','p0','en','{}'),('post','p0','de',NULL)");
   await rpc.feed(8); db.exec("UPDATE news_posts SET topic = 'injury' WHERE id IN ('p1','p30'); UPDATE news_posts SET topic = 'transfer' WHERE id = 'p39'; UPDATE news_posts SET category = 'football', tags = '[]' WHERE id IN ('p5','p6','p7'); UPDATE news_posts SET tags = '[\"Iga\"]' WHERE id IN ('p0','p35')");
-  const f = await rpc.feed(8); expect([ids(f.topics.general), ids(f.topics.injury), ids(f.topics.transfer)]).toEqual([["p0", "p2", "p3", "p4"], ["p1", "p30"], ["p39"]]); expect(ids(f.latest)).toEqual(["p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12"]);
+  const f = await rpc.feed(8); expect([ids(f.topics.coach), ids(f.topics.injury), ids(f.topics.transfer)]).toEqual([["p0", "p2", "p3", "p4"], ["p1", "p30"], ["p39"]]); expect(ids(f.latest)).toEqual(["p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12"]);
   expect(ids((await rpc.listPage("football", null, 1)).items)).toEqual(["p5", "p6", "p7"]); expect(ids((await rpc.listPage(null, "injury", 1)).items)).toEqual(["p1", "p30"]);
   const two = await rpc.listPage(null, null, 2); expect([two.items[0].id, two.items.length, two.pages, two.more]).toEqual(["p15", 12, 4, true]);
   const pages = await Promise.all([1, 2, 3, 4, 5].map((n) => rpc.listPage(null, null, n))); expect(pages.map((p) => p.items.length)).toEqual([15, 12, 12, 1, 0]); expect(new Set(pages.flatMap((p) => ids(p.items))).size).toBe(40); expect(pages[3].more).toBe(false);
-  const home = await rpc.homePage(1); expect(ids(home.items)).toEqual(ids((await rpc.listPage(null, null, 1)).items).slice(0, 3)); expect(Object.keys(home.boxes)).toEqual(["injury", "transfer", "coach", "odds", "general", "tennis", "football", "basketball", "hockey", "f1", "nfl", "esport"]); expect(ids(home.boxes.football!)).toEqual(["p5", "p6", "p7"]); expect(ids(home.boxes.injury!)).toEqual(["p1", "p30"]); expect(home.boxes.general!.length).toBe(3);
+  const home = await rpc.homePage(1); expect(ids(home.items)).toEqual(ids((await rpc.listPage(null, null, 1)).items).slice(0, 3)); expect(Object.keys(home.boxes)).toEqual(["injury", "transfer", "coach", "tennis", "football", "basketball", "hockey", "f1", "nfl", "esport"]); expect(ids(home.boxes.football!)).toEqual(["p5", "p6", "p7"]); expect(ids(home.boxes.injury!)).toEqual(["p1", "p30"]);
   const later = await Promise.all([2, 3, 4, 5, 6].map((n) => rpc.homePage(n))); expect(later.map((p) => p.items.length)).toEqual([12, 12, 12, 1, 0]); expect(home.pages).toBe(5); expect(new Set([...home.items, ...later.flatMap((p) => p.items)].map((i: any) => i.id)).size).toBe(40);
-  db.exec("UPDATE news_posts SET topic = 'coach' WHERE id = 'p8'"); expect(ids((await rpc.listPage(null, "coach", 1)).items)).toEqual(["p8"]); db.exec("UPDATE news_posts SET topic = 'general' WHERE id = 'p8'"); expect((await rpc.listPage("zla", "zly", -5)).page).toBe(1);
-  const near = await rpc.around((await rpc.publicPost("wpis-0")).post); expect(ids(near.latest)).toEqual(["p1", "p2", "p3", "p4", "p5"]); expect(ids(near.related)).toEqual(["p35", "p8", "p9", "p10"]);
+  db.exec("UPDATE news_posts SET topic = 'coach' WHERE id = 'p8'"); expect(ids((await rpc.listPage(null, "coach", 1)).items).slice(0, 2)).toEqual(["p0", "p2"]); db.exec("UPDATE news_posts SET topic = 'general' WHERE id = 'p2'"); expect((await rpc.getPost("p2")).post.topic).toBeNull(); expect((await rpc.listPage("zla", "zly", -5)).page).toBe(1);
+  const near = await rpc.around((await rpc.publicPost("wpis-0")).post); expect(ids(near.latest)).toEqual(["p1", "p2", "p3", "p4", "p5"]); expect(ids(near.related)).toEqual(["p3", "p4", "p5", "p6"]); /* ta sama kategoria, także z „Najnowsze” */ expect(ids((await rpc.around((await rpc.publicPost("wpis-2")).post)).related)).toEqual(["p0", "p1", "p3", "p4"]); /* bez kategorii: ta sama dyscyplina */ expect(ids((await rpc.around((await rpc.publicPost("wpis-1")).post)).related)).toEqual(["p30"]);
   expect(await rpc.postLanguages("p0")).toEqual(["pl", "en"]); expect((await rpc.slugs()).posts[0]).toMatchObject({ slug: "wpis-0", langs: ["pl", "en"] }); expect((await rpc.getPost("p1")).post.topic).toBe("injury");
 });
 
@@ -118,4 +119,11 @@ it("ten sam trener z trzech serwisów z różnym zapisem klubu to jedna propozyc
   const add = async (id: string, title: string, who: string, team: string) => { db.prepare("INSERT INTO news_items (id, source_id, source_name, url, title, published_at, fetched_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'new')").run(id, id, id, "https://x/" + id, title, new Date(now).toISOString(), now); await clock.place({ id, type: "coach", sport: "football", who, team, certainty: "media", by: "", weight: 2, title_pl: null }, db.prepare("SELECT * FROM news_items WHERE id = ?").get(id), [], [], out, now); };
   await add("BBC Sport", "Farke signs new Leeds deal until 2029", "Daniel Farke", "Leeds United"); await add("Sky Sports", "Farke signs new Leeds contract", "Daniel Farke", ""); await add("Foot Mercato", "Daniel Farke prolonge à Leeds", "Daniel Farke", "Leeds"); await add("AS", "Simeone renueva con el Atlético", "Diego Simeone", "Atletico Madrid");
   const rows = db.prepare("SELECT id, mentions FROM news_items WHERE status = 'pending' ORDER BY id").all() as any[]; expect(rows.map((r) => [r.id, JSON.parse(r.mentions).length])).toEqual([["AS", 1], ["BBC Sport", 3]]); expect(out).toEqual({ merged: 2, kept: 2 });
+});
+
+it("terminy i decyzje lig nie idą do Redakcji, ale zostają jako news o meczu", async () => {
+  const { db, rpc } = setup(0), now = Date.now(), clock: any = new (NewsClock as any)({}, rpc.env);
+  const cols = (db.prepare("PRAGMA table_info(news_items)").all() as any[]).map((c) => c.name); for (const [name, type] of [["sport", "TEXT"], ["title_pl", "TEXT"], ["weight", "INTEGER DEFAULT 1"], ["story", "TEXT"], ["mentions", "TEXT DEFAULT '[]'"], ["soon", "TEXT"], ["score", "INTEGER DEFAULT 0"], ["chosen", "INTEGER DEFAULT 0"], ["ai", "TEXT"]]) if (!cols.includes(name)) db.exec(`ALTER TABLE news_items ADD COLUMN ${name} ${type}`);
+  for (const [id, type] of [["a", "schedule"], ["b", "organizer"], ["c", "transfer"]] as const) { db.prepare("INSERT INTO news_items (id, source_id, source_name, url, title, published_at, fetched_at, status) VALUES (?, 's', 's', ?, 'Tytuł', ?, ?, 'new')").run(id, "https://x/" + id, new Date(now).toISOString(), now); await clock.place({ id, type, sport: "football", who: "Osoba" + id, team: "", certainty: "media", by: "", weight: 2, title_pl: null }, db.prepare("SELECT * FROM news_items WHERE id = ?").get(id), [], [], { merged: 0, kept: 0 }, now); }
+  expect((db.prepare("SELECT id, status, story IS NOT NULL AS s FROM news_items ORDER BY id").all() as any[]).map((r) => r.id + r.status + r.s)).toEqual(["askip1", "bskip1", "cpending1"]);
 });

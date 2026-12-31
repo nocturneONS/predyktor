@@ -8,21 +8,23 @@ export type PostStatus = "draft" | "scheduled" | "published" | "archived";
 export const CATEGORIES = ["tennis", "football", "basketball", "hockey", "f1", "nfl", "esport"] as const;
 /** Dyscyplina sugestii z kanałów → kategoria newsa. */
 export const SPORT_CATEGORY: Record<string, string> = { tennis: "tennis", football: "football", nba: "basketball", euroleague: "basketball", nhl: "hockey", f1: "f1", nfl: "nfl", cs2: "esport" };
-/** Kategorie widoczne na stronie (właściciel, 29.12.2026, 23:40): Zawodnicy (injury), Transfery, Trenerzy, Ruchy kursów (odds), Wydarzenia (general). Wywiady usunięte. Dyscyplina (CATEGORIES) służy tylko do dopasowania typów. */
-export const TOPICS = ["general", "transfer", "coach", "odds", "injury"] as const;
+/** Kategorie widoczne na stronie (właściciel, 29.12.2026, 23:40): Zawodnicy (injury), Transfery, Trenerzy. Wywiady usunięte, a od 31.12.2026, 19:59 także Ruchy kursów (odds) i Wydarzenia (general). Dyscyplina (CATEGORIES) służy tylko do dopasowania typów. */
+export const TOPICS = ["transfer", "coach", "injury"] as const;
 export type Topic = (typeof TOPICS)[number];
+/** W bazie „general” znaczy teraz: bez kategorii. Taki news nie pokazuje jej na stronie, a szkicu bez kategorii nie da się opublikować. */
+export type StoredTopic = Topic | "general";
 /** Kafelki wiadomości na Dashboardzie (właściciel, 29.12.2026, 9:27): działy i dyscypliny. „noall” znaczy, że użytkownik usunął „Wszystkie wiadomości”; bez niego kafelek jest, także na dawnych kontach. */
 export const NEWS_TILES: readonly string[] = [...TOPICS, ...CATEGORIES, "noall"];
 export const isTopic = (v: unknown): v is Topic => TOPICS.includes(v as Topic);
 /** Rodzaj propozycji z kanałów → dział. Kontuzja, wycofanie, walkower i zawieszenie to dla typera to samo: ktoś nie zagra. */
-export const topicOf = (type: unknown): Topic => (type === "injury" || type === "withdrawal" || type === "walkover" || type === "suspension" ? "injury" : type === "transfer" ? "transfer" : type === "coach" ? "coach" : "general");
+export const topicOf = (type: unknown): StoredTopic => (type === "injury" || type === "withdrawal" || type === "walkover" || type === "suspension" ? "injury" : type === "transfer" ? "transfer" : type === "coach" ? "coach" : "general");
 export interface PostInput {
   topic?: unknown; unconfirmed?: unknown;
   title?: unknown; slug?: unknown; lead?: unknown; body_md?: unknown; seo_title?: unknown; meta_description?: unknown;
   tags?: unknown; cover_alt?: unknown; event_id?: unknown; match_label?: unknown; source_items?: unknown; ai_model?: unknown; category?: unknown; cover_credit?: unknown;
 }
 export interface PostClean {
-  topic: Topic; /** Doniesienia, nie fakt: na stronie widać „Niepotwierdzone” (właściciel, 29.12.2026). */ unconfirmed: boolean;
+  topic: StoredTopic; /** Doniesienia, nie fakt: na stronie widać „Niepotwierdzone” (właściciel, 29.12.2026). */ unconfirmed: boolean;
   category: string | null; title: string; slug: string; lead: string; body_md: string; seo_title: string; meta_description: string; tags: string[];
   cover_alt: string | null; event_id: string | null; match_label: string | null;
   source_items: { id: string; source: string; url: string; title: string }[]; ai_model: string | null; cover_credit: Credit | null;
@@ -58,7 +60,7 @@ export function cleanPost(input: PostInput): { ok: true; post: PostClean } | { o
 }
 
 /** Warunki publikacji: lead, treść, opis meta, zdjęcie z tekstem alternatywnym, źródło. */
-export function checkPublishable(p: { lead?: string | null; body_md?: string | null; meta_description?: string | null; cover_key?: string | null; cover_alt?: string | null; source_items?: unknown; category?: string | null }): string[] {
+export function checkPublishable(p: { lead?: string | null; body_md?: string | null; meta_description?: string | null; cover_key?: string | null; cover_alt?: string | null; source_items?: unknown; category?: string | null; topic?: unknown }): string[] {
   const missing: string[] = [];
   if (!p.lead || p.lead.length < 20) missing.push("lead");
   if (!p.body_md || p.body_md.replace(/\s+/g, " ").length < 200) missing.push("treść (min. 200 znaków)");
@@ -68,6 +70,7 @@ export function checkPublishable(p: { lead?: string | null; body_md?: string | n
   const src = typeof p.source_items === "string" ? JSON.parse(p.source_items || "[]") : p.source_items;
   if (!Array.isArray(src) || !src.length) missing.push("źródło");
   if (!p.category) missing.push("dyscyplina");
+  if (!isTopic(p.topic)) missing.push("kategoria");
   return missing;
 }
 

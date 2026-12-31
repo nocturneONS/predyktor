@@ -182,6 +182,8 @@ export class NewsClock extends DurableObject<Env> {
       // Odrzucona albo wykorzystana wiadomość nie wraca. Wyjątek: była plotką, a teraz jest potwierdzona.
       if (s.certainty === "rumour" || trust(had) !== "unconfirmed") { await db.prepare("UPDATE news_items SET status = 'skip' WHERE id = ?").bind(r.id).run(); out.merged++; return; }
     }
+    // Terminy i decyzje lig nie mają już kategorii (właściciel, 31.12.2026, 19:59): nie trafiają do Redakcji, ale zostają jako news o meczu dla GPT przy typach.
+    if (topicOf(s.type) === "general") { await db.prepare("UPDATE news_items SET status = 'skip', suggested_type = ?, sport = ?, title_pl = ?, weight = ?, story = ?, mentions = ? WHERE id = ?").bind(s.type, s.sport, s.title_pl, s.weight, key, JSON.stringify([me]), r.id).run(); return; }
     const match = nextMatch(s, soon, now), found = s.sport === "tennis" ? matchEvents({ title: r.title, description: r.description ?? "" }, events) : [];
     await db.prepare("UPDATE news_items SET status = 'pending', suggested_type = ?, sport = ?, title_pl = ?, weight = ?, story = ?, mentions = ?, soon = ?, score = ?, candidates = ? WHERE id = ?")
       .bind(s.type, s.sport, s.title_pl, s.weight, key, JSON.stringify([me]), match && JSON.stringify(match), score(s.weight, [me], Boolean(match || found.length)), JSON.stringify(found), r.id).run(); out.kept++;
@@ -207,11 +209,11 @@ const POSTS_DDL = [
 // Lista newsów (26.12.2026, 22:14): na pierwszej stronie duży news, dwa mniejsze i 12 jednakowych, na następnych po 12.
 export const FIRST_PAGE = 15, NEXT_PAGE = 12;
 /** Strona Wiadomości (właściciel, 29.12.2026, 9:15): 3 najnowsze, pod nimi kafelki działów i dyscyplin, w każdym 3 najnowsze. Dalsze strony zaczynają się od czwartego newsa, więc nic nie ginie. */
-export const HOME_TOP = 3, BOX_SIZE = 3, BOX_TOPICS = ["injury", "transfer", "coach", "odds", "general"] as const;
+export const HOME_TOP = 3, BOX_SIZE = 3, BOX_TOPICS = ["injury", "transfer", "coach"] as const;
 // Wiadomości (26.12.2026): działy po 4 najnowsze, najczęściej czytane z ostatnich 7 dni i reszta po kawałku.
 export const TOPIC_SIZE = 4, TRENDING = 5, TRENDING_DAYS = 7, SHOWN = TOPICS.length * TOPIC_SIZE + TRENDING;
 export type Topics = Record<Topic, Row[]>;
-const noTopics = (): Topics => ({ general: [], transfer: [], coach: [], odds: [], injury: [] });
+const noTopics = (): Topics => ({ transfer: [], coach: [], injury: [] });
 const readMinutes = (body: unknown) => Math.max(1, Math.round(String(body ?? "").split(/\s+/).filter(Boolean).length / 200));
 const itemTime = (i: Row) => Date.parse(i.reviewed_at || i.published_at || 0) || 0;
 const newestFirst = (a: Row, b: Row) => itemTime(b) - itemTime(a) || (String(a.id) < String(b.id) ? 1 : -1);
@@ -230,7 +232,7 @@ export function newsFeed(items: Row[], popular: Row[], limit: number, before: st
 const postView = (r: Row, full = true) => ({
   id: r.id, slug: r.slug, title: r.title, lead: r.lead, seo_title: r.seo_title, meta_description: r.meta_description,
   tags: JSON.parse(r.tags || "[]"), cover_key: r.cover_key, cover_alt: r.cover_alt, event_id: r.event_id, match_label: r.match_label,
-  source_items: JSON.parse(r.source_items || "[]"), status: r.status, category: r.category ?? null, topic: isTopic(r.topic) ? r.topic : "general", unconfirmed: r.unconfirmed === 1, cover_credit: r.cover_credit ? JSON.parse(r.cover_credit) : null,
+  source_items: JSON.parse(r.source_items || "[]"), status: r.status, category: r.category ?? null, topic: isTopic(r.topic) ? r.topic : null, unconfirmed: r.unconfirmed === 1, cover_credit: r.cover_credit ? JSON.parse(r.cover_credit) : null,
   publish_at: r.publish_at ? new Date(r.publish_at).toISOString() : null, published_at: r.published_at ? new Date(r.published_at).toISOString() : null,
   updated_at: new Date(r.updated_at).toISOString(), read_min: readMinutes(r.body_md), ...(full ? { body_md: r.body_md, ai_model: r.ai_model } : {}),
 });
@@ -506,12 +508,10 @@ export class NewsRpc extends WorkerEntrypoint<Env> {
     return { ok: true, items: (top ?? []).map(postItem), boxes: Object.fromEntries(keys.map((k, i) => [k, (boxes[i] ?? []).map(postItem)])) as Record<string, Row[]>, page: n, pages: await pages() };
   }
 
-  /** Pod artykułem: „Najnowsze” (5) i „Zobacz też” (4): najpierw wspólne tagi, potem ta sama kategoria. Bez powtórek. */
-  async around(post: { id: string; category?: string | null; tags?: string[] }) {
-    const [last, same] = await Promise.all([this.visibleRows(5, null, null, { not: post.id }), this.visibleRows(60, null, null, { not: post.id, category: post.category ?? null })]);
-    const shown = new Set(last.map((r) => r.id)), tags = new Set((post.tags ?? []).map((t) => t.toLowerCase()));
-    const score = (r: Row) => (JSON.parse(r.tags || "[]") as string[]).filter((t) => tags.has(t.toLowerCase())).length;
-    const related = same.filter((r) => !shown.has(r.id)).map((r, i) => ({ r, s: score(r), i })).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 4).map((x) => postItem(x.r));
+  /** Pod artykułem: „Najnowsze” (5) i cztery najnowsze z tej samej kategorii (właściciel, 31.12.2026, 19:59). News może być w obu miejscach, inaczej przy małej liczbie newsów wiersz byłby pusty. */
+  async around(post: { id: string; category?: string | null; topic?: string | null }) {
+    const [last, same] = await Promise.all([this.visibleRows(5, null, null, { not: post.id }), this.visibleRows(4, null, null, { not: post.id, ...(isTopic(post.topic) ? { topic: post.topic } : { category: post.category ?? null }) })]);
+    const related = same.map(postItem);
     return { latest: last.map(postItem), related };
   }
 
