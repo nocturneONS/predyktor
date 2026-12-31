@@ -2,13 +2,9 @@
 import { AGENT, robotsAllow, type Fetcher } from "../germany/http";
 type Step = { u: string; find?: string };
 const PLAN: Record<string, { lang: string; steps: Step[] }> = {
-  hardrock: { lang: "en-US", steps: [{ u: "https://api.hardrocksportsbook.com/robots.txt" }] },
-  kambi1: { lang: "en-US", steps: [{ u: "https://eu-offering-api.kambicdn.com/robots.txt" }] },
-  kambi2: { lang: "en-US", steps: [{ u: "https://eu-offering.kambicdn.org/robots.txt" }] },
-  bwin: { lang: "en-US", steps: [{ u: "https://sports.bwin.com/robots.txt" }] },
-  pinnacle: { lang: "en-US", steps: [{ u: "https://guest.api.arcadia.pinnacle.com/robots.txt" }] },
-  pinnaclewww: { lang: "en-US", steps: [{ u: "https://www.pinnacle.com/robots.txt" }] },
-  fanduel: { lang: "en-US", steps: [{ u: "https://sbapi.oh.sportsbook.fanduel.com/robots.txt" }] } };
+  bwinde: { lang: "de-DE", steps: [{ u: "https://www.bwin.de/de/sports", find: "accessId|cds-api|publicAccess|blocked|closed" }] },
+  bwinsports: { lang: "de-DE", steps: [{ u: "https://sports.bwin.de/robots.txt" }] },
+  bwinpt: { lang: "pt-PT", steps: [{ u: "https://www.bwin.pt/pt/sports", find: "accessId|cds-api|publicAccess|blocked|closed" }] } };
 const base = (u: string) => new URL(u).hostname.split(".").slice(-2).join("."), nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BLOCK = /country blocked|not available in your (country|region|location)|captcha-delivery|_Incapsula_|request unsuccessful|you have been blocked|px-captcha|<title>[^<]*(just a moment|attention required|access denied|pardon our interruption|forbidden)/i;
 export default { async fetch(request: Request, env: { EGRESS: Fetcher; TOKEN?: string }): Promise<Response> {
