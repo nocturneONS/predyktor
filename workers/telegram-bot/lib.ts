@@ -103,13 +103,13 @@ export function dropDigest(items: DropCandidate[], more: number): string {
   return `${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
 }
 
-export type NewTip = { id: string; community: boolean; label: string; market_key: string; tournament_name: string; event_start: string; home_player: string; away_player: string };
+export type NewTip = { id: string; community: boolean; label: string; market_key: string; tournament_name: string; event_start: string; home_player: string; away_player: string; odds?: number | null };
 export type TipCandidate = { key: string; tip: NewTip };
 /** Tylko typy redakcji (właściciel, 30.12.2026, 20:42). */
 export const tipCandidates = (tips: NewTip[]): TipCandidate[] => tips.filter((t) => !t.community).map((tip) => ({ key: "t|" + tip.id, tip }));
-/** Mecz, liga, godzina i sam typ: bez nagłówka, bukmachera, kursu i stopki (właściciel, 30.12.2026, 20:42). Kurs zależy od kraju, a redakcja wybiera typ, nie kurs. */
+/** Mecz, liga, godzina, typ i na dole najwyższy kurs z chwili publikacji, bez nazwy bukmachera (właściciel, 31.12.2026, 20:33). Bez nagłówka i stopki (30.12.2026, 20:42). */
 export function tipDigest(items: TipCandidate[], more: number): string {
-  const blocks = items.map(({ tip: t }) => `${header(t)}\n<b>${esc(t.label)}</b>`);
+  const blocks = items.map(({ tip: t }) => `${header(t)}\n<b>${esc(t.label)}</b>${Number(t.odds) > 1 ? `\nKurs: <b>${Number(t.odds).toFixed(2)}</b>` : ""}`);
   return `${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
 }
 
