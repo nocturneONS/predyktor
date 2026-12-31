@@ -8,14 +8,23 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    # Match the successful grader runner image; GitHub may still assign a different region/provider.
+    runs-on: ubuntu-26.04
     timeout-minutes: 8
     steps:
-      - name: Reproduce grader collector request exactly, then compare production client
+      - name: Record runner network and probe Hard Rock directly
         shell: python
         run: |
-          import json, urllib.request, urllib.error, sys
+          import json, urllib.request, urllib.error, sys, os, platform
           BASE = "https://api.hardrocksportsbook.com"
+          print("RUNNER", json.dumps({
+            "os": platform.platform(),
+            "image_os": os.getenv("ImageOS"),
+            "image_version": os.getenv("ImageVersion"),
+            "runner_name": os.getenv("RUNNER_NAME"),
+            "runner_arch": os.getenv("RUNNER_ARCH"),
+            "github_actions": os.getenv("GITHUB_ACTIONS")
+          }), flush=True)
           class StopRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, req, fp, code, msg, headers, newurl):
               return None
@@ -25,44 +34,38 @@ jobs:
             ("NFL", BASE + "/java-graphql/operation/GetEvents?compIds=2295257447167426824&segment=oh&region=us&language=enus&outright=false&inplay=false&limit=1&offset=0"),
             ("NBA", BASE + "/java-graphql/operation/GetEvents?compIds=7594438161586061565&segment=oh&region=us&language=enus&outright=false&inplay=false&limit=1&offset=0"),
           ]
-          clients = [
-            ("grader_collector_exact", {"User-Agent":"sports_scout/0.1 (player-prop research tool)"}),
-            ("grader_service_exact", {"User-Agent":"sports_scout/0.1 (player-prop research tool; python-requests)","Accept":"application/json"}),
-          ]
-          successes = 0
-          for client, headers in clients:
-            print("CLIENT", client, "HEADERS", json.dumps(headers), flush=True)
-            client_ok = True
-            for name, url in checks:
-              req = urllib.request.Request(url, headers=headers)
-              try:
-                with opener.open(req, timeout=25) as response:
-                  raw = response.read(8*1024*1024+1)
-                  print(name, "HTTP", response.status, "BYTES", len(raw),
-                        "CONTENT_TYPE", response.headers.get("Content-Type",""),
-                        "FINAL_URL", response.geturl(), flush=True)
-                  if len(raw) > 8*1024*1024:
-                    raise RuntimeError("response too large")
-                  body = json.loads(raw.decode("utf-8-sig"))
-                  if name == "rootLadder":
-                    rows = body.get("PriceAdjustmentDetailsResponse",{}).get("rootLadder",[])
-                    prices = sum(float(x.get("decimal",0)) > 1 for x in rows)
-                    print(name, "VALID_PRICES", prices, flush=True)
-                    if prices < 50: client_ok = False
-                  else:
-                    events = (((body.get("data") or {}).get("betSync") or {}).get("events") or {})
-                    rows = events.get("data") or []
-                    print(name, "COUNT", events.get("count"), "SAMPLE", [x.get("name") for x in rows[:3]], flush=True)
-                    if not isinstance(events.get("count"), int): client_ok = False
-              except urllib.error.HTTPError as e:
-                raw = e.read(500)
-                print(name, "HTTP", e.code, "LOCATION", e.headers.get("Location",""),
-                      "CONTENT_TYPE", e.headers.get("Content-Type",""), "BODY_PREFIX", repr(raw), flush=True)
-                client_ok = False
-              except Exception as e:
-                print(name, "ERROR", type(e).__name__, str(e)[:200], flush=True)
-                client_ok = False
-            print("CLIENT_RESULT", client, "PASS" if client_ok else "FAIL", flush=True)
-            if client_ok: successes += 1
-          print("HARDROCK_RESULT", "PASS" if successes else "FAIL", "successful_clients", successes, flush=True)
-          if not successes: sys.exit(1)
+          headers = {"User-Agent":"sports_scout/0.1 (player-prop research tool)"}
+          client_ok = True
+          for name, url in checks:
+            req = urllib.request.Request(url, headers=headers)
+            try:
+              with opener.open(req, timeout=25) as response:
+                raw = response.read(8*1024*1024+1)
+                print(name, "HTTP", response.status, "BYTES", len(raw),
+                      "CONTENT_TYPE", response.headers.get("Content-Type",""),
+                      "CF_RAY", response.headers.get("CF-Ray",""),
+                      "FINAL_URL", response.geturl(), flush=True)
+                if len(raw) > 8*1024*1024:
+                  raise RuntimeError("response too large")
+                body = json.loads(raw.decode("utf-8-sig"))
+                if name == "rootLadder":
+                  rows = body.get("PriceAdjustmentDetailsResponse",{}).get("rootLadder",[])
+                  prices = sum(float(x.get("decimal",0)) > 1 for x in rows)
+                  print(name, "VALID_PRICES", prices, flush=True)
+                  if prices < 50: client_ok = False
+                else:
+                  events = (((body.get("data") or {}).get("betSync") or {}).get("events") or {})
+                  rows = events.get("data") or []
+                  print(name, "COUNT", events.get("count"), "SAMPLE", [x.get("name") for x in rows[:3]], flush=True)
+                  if not isinstance(events.get("count"), int): client_ok = False
+            except urllib.error.HTTPError as e:
+              raw = e.read(500)
+              print(name, "HTTP", e.code, "CF_RAY", e.headers.get("CF-Ray",""),
+                    "CF_MITIGATED", e.headers.get("CF-Mitigated",""),
+                    "CONTENT_TYPE", e.headers.get("Content-Type",""), "BODY_PREFIX", repr(raw), flush=True)
+              client_ok = False
+            except Exception as e:
+              print(name, "ERROR", type(e).__name__, str(e)[:200], flush=True)
+              client_ok = False
+          print("HARDROCK_RESULT", "PASS" if client_ok else "FAIL", flush=True)
+          if not client_ok: sys.exit(1)
