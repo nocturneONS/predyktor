@@ -17,6 +17,7 @@ from pathlib import Path
 
 from football.names import LETTERS, index
 from standings.build import ARCH, CLUBS, CS2_TEAMS, FOOTBALL, rows_of, season_start
+from standings.clubs import ARTICLES
 from standings.kits import KITS, LEAGUES
 
 FOOTBALL_LEAGUES = {c: t for c, t in LEAGUES.items() if c not in KITS}
@@ -33,7 +34,7 @@ def key(name: str) -> str:
 # Zapisy bukmacherów, których nie ma w football/names.py (tam trafiają tylko te potrzebne do prognoz). Także zapisy firm niemieckich, hiszpańskich, włoskich i portugalskich (odczyt z bazy 31.12.2026).
 MORE = {t: v.split("|") for t, v in {
     "Atalanta": "a bergamo", "Inter": "inter m|FC Internazionale Milano|Inter Mailand|Inter de Milao|Internazionale", "Frosinone": "frosinone calcio", "Fiorentina": "AC Florenz|Florenz|Florencia|Florenca", "Milan": "AC Mailand|Mailand", "Roma": "AS Rom|Rom", "Lazio": "Lazio Rom", "Napoli": "Neapel|SSC Neapel|Napoles",
-    "Torino": "FC Turin|Turin FC|Turin", "Juventus": "Juventus Turin", "Bologna": "Bolonia|Bologna FC 1909|Bolonha", "Genoa": "Genua|Genua CFC|Genova", "Sassuolo": "US Sassuolo Calcio", "Udinese": "Udinese Calcio", "Venezia": "Venedig|Venecia",
+    "Torino": "FC Turin|Turin FC|Turin", "Juventus": "Juventus Turin", "Bologna": "Bolonia|Bologna FC 1909|Bolonha", "Genoa": "Genoa CFC|Genua|Genua CFC|Genova", "Sassuolo": "US Sassuolo Calcio", "Udinese": "Udinese Calcio", "Venezia": "Venedig|Venecia",
     "Real Madrid": "real m", "Ath Madrid": "At. Madrid|Atlético de Madrid|Club Atletico de Madrid", "Ath Bilbao": "Bilbao", "Betis": "Betis Sevilla|Real Betis Balompie", "Celta": "Celta de Vigo|RC Celta de Vigo", "Alaves": "CD Alaves", "La Coruna": "A Coruňa|A Coruna|Deportivo A Corunya|Deportivo de A Coruña|RC Deportivo A Coruna|RC Deportivo La Coruna",
     "Espanol": "RCD Espanyol de Barcelona", "Vallecano": "Rayo|Rayo Vallecano de Madrid", "Santander": "Real Racing Club", "Sociedad": "Real Sociedad de Futbol",
     "Marseille": "olympique marsylia|Marselha|Marsella", "Nice": "Niza|Nizza|OGC Nizza", "Lyon": "O. Lyon", "Lille": "OSC Lille", "Strasbourg": "Estrasburgo|Racing Straßburg|Strasbourg Alsace|Straßburg", "Rennes": "Stade Rennais FC 1901", "Auxerre": "Auxerre AJ", "Le Mans": "Le Mans UC 72",
@@ -45,7 +46,7 @@ def football_keys() -> dict[str, str]:
     """Klucz każdego znanego zapisu klubu (tabele, bukmacherzy) -> klucz nazwy z archiwum. Zapis pasujący do dwóch klubów wypada."""
     out: dict[str, str] = {}; clash = set()
     for code, clubs in FOOTBALL_LEAGUES.items():
-        forms = [(k, t) for k, t in index(code, clubs).items()] + [(x, t) for t in clubs for x in (t, CLUBS.get(t, t), *MORE.get(t, ()))]
+        forms = [(k, t) for k, t in index(code, clubs).items()] + [(x, t) for t in clubs for x in (t, CLUBS.get(t, t), ARTICLES.get(code, {}).get(t, t).split(" (")[0], *MORE.get(t, ()))]
         for form, t in forms:
             if out.setdefault(key(form), key(t)) != key(t): clash.add(key(form))
     return {k: v for k, v in out.items() if k not in clash}
