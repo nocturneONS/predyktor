@@ -6,8 +6,8 @@ import { readNhl } from "../shared/nhl"; import { readNfl } from "../shared/nfl"
 import { leagueCode } from "../shared/football";
 import { readTennis, tennisMatch } from "../shared/tennis-book";
 import { collectGermany, germanBooks } from "../odds-orchestrator/germany";
-import * as bet365 from "./bet365"; import * as williamhill from "./williamhill"; import * as sportingbet from "./sportingbet"; import * as betano from "./betano"; import * as betway from "./betway"; import * as winamax from "./winamax";
-import { AGENT, polite } from "./http"; import { league } from "./names";
+import * as bet365 from "./bet365"; import * as onexbet from "./onexbet"; import * as betsson from "./betsson"; import * as williamhill from "./williamhill"; import * as sportingbet from "./sportingbet"; import * as betano from "./betano"; import * as betway from "./betway"; import * as winamax from "./winamax";
+import { AGENT, polite, robotsAllow, withRobots } from "./http"; import { league } from "./names";
 import worker from "./index";
 
 type Out = [string, string, number];
@@ -166,6 +166,46 @@ describe("William Hill Hiszpania, kształt z prób 31.12.2026", () => {
   it("każda liga i rynek osobno, tylko listy, bez stron meczów", async () => {
     const asked: string[] = [], b = williamhill.williamhill(async (p) => { asked.push(p); return p.endsWith("/configuration") ? JSON.stringify({ competitionFilters: [{ competitions: [{ name: "Inglaterra - Premier League", competition_id: "OB_TY295", hasMatches: true }, { name: "Italia - Serie A", competition_id: "OB_TY321", hasMatches: true }] }] }) : JSON.stringify({ events: [], hasMore: false }); }, { provider: "williamhill_es", role: "predyktor_williamhill_es_ingest" });
     await b.football.discover(); expect(asked).toHaveLength(7); expect(asked.every((p) => p.startsWith("/data/ngs/matches-competitions/matches/es-es/OB_SP9"))).toBe(true); expect(asked.some((p) => p.includes("%2C"))).toBe(false);
+  });
+});
+describe("1xBet Hiszpania, plik właściciela z 31.12.2026", () => {
+  const E = (...x: Array<[number, number, number, number?]>) => x.map(([G, T, C, P]) => ({ G, T, C, ...(P === undefined ? {} : { P }) }));
+  const g = (O1: string, O2: string, LE: string, e: onexbet.Game["E"], ae: onexbet.Game["AE"] = [], extra = {}): onexbet.Game => ({ I: 782717563, O1, O2, LE, S: 1798833600, E: e, AE: ae, TG: "", PN: "", V: "", ...extra });
+  it("piłka: linia 2,5 także z listy dodatkowych; sumy kolejki i statystyki odpadają", () => {
+    const x = g("Leeds United", "Everton", "England. Premier League", E([1, 1, 1.775], [1, 2, 3.64], [1, 3, 4.64], [4, 9, 2.93, 3], [4, 10, 1.408, 3], [21, 180, 1.89], [21, 181, 1.86]), [{ G: 4, ME: E([4, 9, 2.05, 2.5], [4, 10, 1.77, 2.5]) }]);
+    const m = onexbet.matches([x, { ...x, O1: "Locales", O2: "Visitantes" }, { ...x, O1: "Locales (Apuestas especiales)", O2: "Visitante (Apuestas especiales)" }, { ...x, TG: "Faltas" }, { ...x, PN: "1 Mitad" }], "football"); expect(m).toHaveLength(1); expect(m[0]).toMatchObject({ country: "Anglia", tournament: "Premier League" });
+    expect(readFootballBook(onexbet.markets(x, "football"), m[0]!)).toEqual({ home: 1.775, draw: 3.64, away: 4.64, over25: 2.05, under25: 1.77, btts_yes: 1.89, btts_no: 1.86 });
+  });
+  it("NBA i tenis; hokej tylko z wynikiem 60 minut", () => {
+    const x = g("Charlotte Hornets", "San Antonio Spurs", "NBA", E([3, 7, 1.944, 8.5], [3, 8, 1.856, -8.5], [4, 9, 1.912, 206.5], [4, 10, 1.885, 206.5], [38, 401, 3.84], [38, 402, 1.26], [939, 3653, 4.36])), m = nbaMatch(onexbet.matches([x], "nba")[0]!, Date.parse("2026-12-31T09:00:00Z"))!;
+    expect(view(readNba(onexbet.markets(x, "nba"), m).prices)).toEqual({ home: 3.84, away: 1.26, "hcp_home|8.5": 1.944, "hcp_away|-8.5": 1.856, "over|206.5": 1.912, "under|206.5": 1.885 });
+    expect(view(readTennis(onexbet.markets(g("A B", "C D", "United Cup", E([1, 1, 1.5], [1, 3, 2.6], [4, 9, 1.9, 22.5], [4, 10, 1.9, 22.5])), "tennis")).prices)).toEqual({ home: 1.5, away: 2.6, "games_over|22.5": 1.9, "games_under|22.5": 1.9 });
+    expect(view(readNhl(onexbet.markets(g("Detroit Red Wings", "Carolina Hurricanes", "NHL", E([1, 1, 4.2], [1, 2, 4.6], [1, 3, 1.6], [4, 9, 1.9, 5.5], [4, 10, 1.9, 5.5])), "nhl"), { home_code: "DET", away_code: "CAR" }).prices)).toEqual({ home60: 4.2, draw60: 4.6, away60: 1.6 });
+  });
+  it("ligi z menu", () => { const d = { Value: [{ I: 1, L: [{ L: "Inglaterra. Premier League", LE: "England. Premier League", LI: 88637 }, { L: "España. Segunda División", LI: 27687 }, { L: "x", LI: 1, SC: [{ LE: "Spain. La Liga", LI: 127733 }] }] }] }; expect(onexbet.champs(d, "football").mine.map((c) => c.id)).toEqual([88637, 127733]); });
+});
+describe("Betsson Włochy, plik właściciela z 31.12.2026", () => {
+  const row = (cs: number, d: string, h: number, ...q: number[]) => ({ cs, d, h, eqs: q.map((x, i) => ({ ce: i + 1, q: x })) }), e = (IT: string, ts: string, ...scs: ReturnType<typeof row>[]): betsson.Event => ({ p: 36533, a: 6492, dsl: { IT }, ts, lv: false, sh: true, ant: false, scs });
+  it("NBA: odwrócony znak handicapu, najpierw „poniżej”, czas rzymski", () => {
+    const x = e("New Orleans Pelicans - La Lakers", "20270101 02:00:00", row(110, "T/T", 0, 545, 114), row(26, "T/T INFO1 HANDICAP", -1150, 193, 185), row(14863, "U/O (INCL. OT)", 22650, 188, 189)), m = nbaMatch(betsson.matches([{ event: x, country: "USA", tournament: "NBA" }])[0]!, Date.parse("2026-12-31T09:00:00Z"))!;
+    expect([m.start, m.home_code, m.away_code]).toEqual(["2027-01-01T01:00:00.000Z", "NOP", "LAL"]); expect(betsson.rome("20270701 20:00:00")).toBe("2027-07-01T18:00:00.000Z");
+    expect(view(readNba(betsson.markets(x, "nba"), m).prices)).toEqual({ home: 5.45, away: 1.14, "hcp_home|11.5": 1.93, "hcp_away|-11.5": 1.85, "over|226.5": 1.89, "under|226.5": 1.88 });
+  });
+  it("piłka, hokej i tenis", () => {
+    const f = e("Leeds - Everton", "20270101 21:00:00", row(3, "1X2", 0, 180, 360, 450), row(7989, "U/O", 50, 1000, 102), row(7989, "U/O", 250, 175, 203), row(18, "GG/NG", 0, 190, 185), row(15, "1X", 0, 120, 430)); expect(readFootballBook(betsson.markets(f, "football"), { home: "Leeds", away: "Everton" })).toEqual({ home: 1.8, draw: 3.6, away: 4.5, under25: 1.75, over25: 2.03, btts_yes: 1.9, btts_no: 1.85 });
+    expect(view(readNhl(betsson.markets(e("Detroit Red Wings - Carolina Hurricanes", "20261231 20:00:00", row(293, "1X2 (SOLO TR)", 0, 420, 450, 158), row(2, "TESTA A TESTA", 0, 310, 136)), "nhl"), { home_code: "DET", away_code: "CAR" }).prices)).toEqual({ home: 3.1, away: 1.36, home60: 4.2, draw60: 4.5, away60: 1.58 });
+    expect(view(readTennis(betsson.markets(e("Prizmic D. - Shevchenko A.", "20270101 03:00:00", row(20540, "T/T (ESCL. RITIRO)", 0, 153, 240)), "tennis")).prices)).toEqual({ home: 1.53, away: 2.4 });
+  });
+  it("z menu tylko ligi z meczami; jedno pytanie na ligę", async () => {
+    const t = (id: number, IT: string, ba: number) => ({ id, dsl: { IT }, ba }), menu = { sps: [{ id: 1, cts: [{ id: 1, dsl: { IT: "INGHILTERRA" }, tns: [t(1, "Premier League", 319), t(3, "League One", 319)] }, { id: 46, dsl: { IT: "TURCHIA" }, tns: [t(62, "Super Lig", 1924)] }, { id: 33, dsl: { IT: "BELGIO" }, tns: [t(-1162, " Pro League", 319)] }] }] }, asked: string[] = [];
+    const b = betsson.betsson(async (p) => { asked.push(p); return p === "/robots.txt" ? "User-agent: *\nDisallow: /admin" : JSON.stringify(p.includes("getMenu") ? menu : { avs: null }); }, { provider: "betsson_it", role: "predyktor_betsson_it_ingest" }); await b.football.discover(); await b.football.discover(); expect(asked).toHaveLength(4); expect(asked[2]).toContain("tournamentId=1&idAggregata=319");
+  });
+});
+describe("robots.txt", () => {
+  it("zakaz to odmowa, wygrywa najdłuższa reguła, inne roboty nas nie dotyczą", async () => {
+    const t = "User-agent: Bot\nDisallow: /\n\nUser-agent: *\nDisallow: /service/ # x\nAllow: /service/oldfeedline/\nDisallow: /*.pdf$"; expect(["/a", "/service/x", "/service/oldfeedline/y?z=1", "/b.pdf", "/b.pdf?x"].map((p) => robotsAllow(t, p))).toEqual([true, false, true, false, true]);
+    const asked: string[] = [], get = withRobots("x_es", async (p) => { asked.push(p); return p === "/robots.txt" ? t : "ok"; }); await expect(get("/service/x")).rejects.toThrow("HTTP 403 (robots.txt"); expect(await get("/a")).toBe("ok"); expect(asked).toEqual(["/robots.txt", "/a"]);
+    await expect(withRobots("x_es", async () => { throw new Error("x_es HTTP 403"); })("/a")).rejects.toThrow("403"); expect(await withRobots("x_es", async (p) => { if (p === "/robots.txt") throw new Error("x_es HTTP 404"); return "ok"; })("/a")).toBe("ok");
   });
 });
 describe("odmowa i zabezpieczenia", () => {

@@ -31,3 +31,23 @@ export function objectAt(text: string, from: number): any {
   }
   throw new Error("ucięty stan strony");
 }
+/** Czy robots.txt pozwala wszystkim robotom na ten adres: wygrywa najdłuższa pasująca reguła, przy remisie zgoda. */
+export function robotsAllow(text: string, path: string): boolean {
+  let mine = false, last = "", best = -1, ok = true;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*([a-z-]+)\s*:\s*([^#]*?)\s*(#.*)?$/i.exec(line); if (!m) continue; const key = m[1]!.toLowerCase(), rule = m[2]!;
+    if (key === "user-agent") { if (last !== "user-agent") mine = false; if (rule === "*") mine = true; last = key; continue; }
+    last = key; if (!mine || !rule || (key !== "allow" && key !== "disallow")) continue;
+    const end = rule.endsWith("$"), re = (end ? rule.slice(0, -1) : rule).split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+    if (new RegExp("^" + re + (end ? "$" : "")).test(path) && (rule.length > best || (rule.length === best && key === "allow"))) { best = rule.length; ok = key === "allow"; }
+  }
+  return ok;
+}
+/** Przed pierwszym pytaniem czyta robots.txt; adres zamknięty to odmowa, jak HTTP 403. */
+export function withRobots(name: string, get: Get): Get {
+  let rules: Promise<string> | null = null;
+  return async (path) => {
+    rules ??= get("/robots.txt").catch((e) => { if (/HTTP (404|410)$/.test(String(e?.message))) return ""; rules = null; throw e; });
+    const text = await rules; if (!/^\s*</.test(text) && !robotsAllow(text, path)) throw new Error(`${name} HTTP 403 (robots.txt zamyka ${path.split("?")[0]})`); return get(path);
+  };
+}
