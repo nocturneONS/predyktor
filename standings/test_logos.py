@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from standings import logos as l
+from standings import kit_away as a, logos as l
 from standings.kits import KITS, LEAGUES
 
 
@@ -60,6 +60,16 @@ class Logos(unittest.TestCase):
             (d / "atp.json").write_text(table("tennis", {"name": "Hubert Hurkacz", "cc": "POL"}), encoding="utf-8")
             got = l.absent(d, l.football_keys(), [("E0", "Nowy Klub"), ("E0", "Man Utd"), ("XX", "Inny")], [("Jan Bez Kraju", None, "m"), ("Iga Swiatek", "POL", "w")], l.countries())
             self.assertEqual([(m["sport"], m["name"]) for m in got], [("football", "Nowy Klub"), ("nba", "Seattle SuperSonics"), ("tennis", "Jan Bez Kraju")]); self.assertEqual(l.people(d)[0], {"huberthurkacz": ["POL", "m"]})
+
+    def test_away_kits(self):
+        """31.12.2026, 17:44: Cagliari i Genoa miały w meczu identyczne koszulki."""
+        for host, guest in (("Cagliari", "Genoa"), ("Genoa", "Cagliari"), ("Everton", "Chelsea"), ("Juventus", "Udinese"), ("Leeds", "Fulham"), ("Arsenal", "Liverpool")):
+            self.assertIn(guest, a.changes("football")[host])
+        self.assertNotIn("Lech Poznan", a.changes("football")["Legia"])
+        for sport, kits in KITS.items():
+            for host, guests in a.changes(sport).items():
+                for g in guests: self.assertGreater(a.differ(a.away(sport, g), kits[host]), 25, (sport, host, g))
+        names = list(KITS["football"]); v = a.packed("football")["Cagliari"]; self.assertIn("Genoa", [names[int(v[i:i + 2], 36)] for i in range(0, len(v), 2)])
 
 
 if __name__ == "__main__":
