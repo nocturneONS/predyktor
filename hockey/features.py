@@ -50,7 +50,10 @@ def odds() -> pd.DataFrame:
 
 def winners() -> pd.DataFrame:
     k = pd.read_csv(ARCHIVE / "winners-2013-2025.csv.gz"); k["day"] = pd.to_datetime(k["day"])
-    return pd.concat([odds()[["day", "home", "away", "w"]], k]).dropna().drop_duplicates(["day", "home", "away"])
+    # Plik z kursami bywa spóźniony o kilka dni, a bez zwycięzcy karnych mecz odpadał i typ zostawał bez rozliczenia (31.12.2026): dopisujemy karne z MoneyPuck.
+    p = _read("shootouts").replace({"home": FIX, "away": FIX, "winner": FIX})
+    p["day"] = pd.to_datetime(p["gameDate"].astype(str)); p["w"] = (p["winner"] == p["home"]).astype(float)
+    return pd.concat([odds()[["day", "home", "away", "w"]], k, p[["day", "home", "away", "w"]]]).dropna().drop_duplicates(["day", "home", "away"])
 
 
 def build(m: pd.DataFrame, g: pd.DataFrame, half: float = 60, carry: float = 0.8, g_half: float = 40, g_reg: float = 900, elo_k: float = 0.02,
