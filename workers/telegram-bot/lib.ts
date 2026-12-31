@@ -1,6 +1,7 @@
 // Alerty Telegram (OT-ADR-17, 6.B.6): czysta logika — preferencje, wybór
 // sygnałów dla użytkownika, klucze deduplikacji, treść wiadomości.
 import type { DroppingOddsEvent } from "../shared/dropping-odds";
+import { csLeague } from "../shared/cs2-leagues";
 import { FOOTBALL_LEAGUES } from "../user-api/sport-tips";
 import { line, number, over, POLISH, say, sayBet, sayF1, when, words, type Lang, type Reader } from "./lang";
 
@@ -91,8 +92,10 @@ function selectionLabel(sel: string, points: unknown, e: { home_player: unknown;
   if (sel === "btts_yes") return say("Tak", lang); if (sel === "btts_no") return say("Nie", lang);
   return esc(sel);
 }
+/** Turnieje CS2 mają w bazie „liga · etap” i bywają bardzo długie. */
+const leagueName = (v: unknown, lang: Lang) => (String(v ?? "").includes(" · ") ? csLeague(v) : say(FOOTBALL_LEAGUES[String(v)] ?? v, lang));
 const header = (e: { home_player: unknown; away_player: unknown; tournament_name: unknown; event_start: unknown }, r: Reader) =>
-  `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(say(FOOTBALL_LEAGUES[String(e.tournament_name)] ?? e.tournament_name, r.lang))} · ${when(e.event_start, r)}`;
+  `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(leagueName(e.tournament_name, r.lang))} · ${when(e.event_start, r)}`;
 
 const oddsMove = (b: Record<string, any> | undefined) => { const was = Number(b?.opening_odds ?? b?.avg_open), now = Number(b?.current_odds ?? b?.avg_odds); return was > 1 && now > 1 ? `\n<s>${was.toFixed(2)}</s> → <b>${now.toFixed(2)}</b>` : ""; };
 /** Największy spadek wśród bukmacherów z kraju użytkownika: procent i pod nim stary kurs przekreślony → obecny (właściciel, 31.12.2026, 21:43), bez bukmachera, nagłówka i stopki (30.12.2026, 20:55). W kraju bez bukmacherów to średnie kursy, tak jak procent. */

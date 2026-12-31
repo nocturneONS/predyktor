@@ -14,6 +14,7 @@ describe("języki bota (31.12.2026, 20:39)", () => {
     const say = (lang: (typeof LANGS)[number]) => tipDigest([tip("Ladd McConkey poniżej 4,5 przyjęcia")], 0, readerOf(lang));
     expect(say("pl")).toBe("<b>LA Chargers – Denver</b>\nNFL · 03.01, 02:00\n<b>Ladd McConkey poniżej 4,5 przyjęcia</b>\nKurs: <b>2.00</b>");
     expect(say("us")).toBe("<b>LA Chargers – Denver</b>\nNFL · 01/02, 8:00 PM ET\n<b>Ladd McConkey under 4.5 receptions</b>\nOdds: <b>2.00</b>");
+    const cs = (tournament_name: string) => tipDigest([tip("FaZe wygra", "CS2_WINNER", { tournament_name })], 0).split("\n")[1]; expect([cs("Asian Champions League · Challenger season 1 2027 Playoffs"), cs("CCT South America · Series 8 2026"), cs("Nieznany Bardzo Długi Turniej Championship · 2027")]).toEqual(["ACL · 03.01, 02:00", "CCT SA · 03.01, 02:00", "Nieznany Bardzo · 03.01, 02:00"]); // krótkie nazwy CS2 (31.12.2026, 22:02)
     for (const l of LANGS) if (l !== "pl") expect(say(l), l).not.toMatch(/poniżej|przyjęcia|Kurs:/); expect(say("de")).toContain("Quote: <b>2.00</b>");
     expect(when("2027-01-03T01:00:00Z", readerOf("us", "America/Los_Angeles"))).toBe("01/02, 5:00 PM"); expect(readerOf("de", "Zla/Strefa").zone).toBe("Europe/Berlin");
   });
