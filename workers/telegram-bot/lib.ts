@@ -2,6 +2,7 @@
 // sygnałów dla użytkownika, klucze deduplikacji, treść wiadomości.
 import type { DroppingOddsEvent } from "../shared/dropping-odds";
 import { FOOTBALL_LEAGUES } from "../user-api/sport-tips";
+import { line, number, over, POLISH, say, sayBet, sayF1, when, words, type Lang, type Reader } from "./lang";
 
 // 28.12.2026 (właściciel): alerty ma każde konto, ale spadki kursów i typy redakcji tylko Premium. Ruch kursu i wiadomości prasowe usunięte 26.12. Typy społeczności usunięte 30.12.2026 (20:42): bot ich nie wysyła nikomu. Value Bets też usunięte tego dnia (20:55). Dawne pola „move”, „news”, „community” i „value” w zapisanych ustawieniach są pomijane.
 export interface AlertPrefs {
@@ -76,31 +77,26 @@ const MARKETS: Record<string, string> = { ...Object.fromEntries(["NBA", "NFL", "
   TENNIS_MATCH_WINNER: "Zwycięzca meczu", TENNIS_MATCH_TOTAL_GAMES: "Liczba gemów", TENNIS_MATCH_TOTAL_SETS: "Liczba setów", TENNIS_MATCH_SET_SCORE: "Wynik w setach" };
 
 export const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-function when(v: unknown) {
-  const t = Date.parse(String(v ?? ""));
-  if (!Number.isFinite(t)) return "";
-  return new Intl.DateTimeFormat("pl-PL", { timeZone: "Europe/Warsaw", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(t));
-}
-function selectionLabel(sel: string, line: unknown, e: { home_player: unknown; away_player: unknown }) {
-  const v = Number(line), size = String(line == null || line === "" ? "" : Math.abs(v)).replace(".", ",");
+function selectionLabel(sel: string, points: unknown, e: { home_player: unknown; away_player: unknown }, lang: Lang) {
+  const v = Number(points), size = points == null || points === "" ? "" : number(Math.abs(v), lang), plain = size.replace(".", ",");
   if (/^hcp_(home|away)$/.test(sel)) return `${esc(sel === "hcp_home" ? e.home_player : e.away_player)} ${v > 0 ? "+" : v < 0 ? "−" : ""}${size}`;
   if (/^(player_a|home|home60)$/.test(sel)) return esc(e.home_player);
   if (/^(player_b|away|away60)$/.test(sel)) return esc(e.away_player);
-  if (/^over/.test(sel)) return `Powyżej ${size}`;
-  if (/^under/.test(sel)) return `Poniżej ${size}`;
-  if (sel === "btts_yes") return "Tak"; if (sel === "btts_no") return "Nie";
+  if (/^over/.test(sel)) return over(true, plain, lang);
+  if (/^under/.test(sel)) return over(false, plain, lang);
+  if (sel === "btts_yes") return say("Tak", lang); if (sel === "btts_no") return say("Nie", lang);
   return esc(sel);
 }
-const header = (e: { home_player: unknown; away_player: unknown; tournament_name: unknown; event_start: unknown }) =>
-  `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(FOOTBALL_LEAGUES[String(e.tournament_name)] ?? e.tournament_name)} · ${when(e.event_start)}`;
+const header = (e: { home_player: unknown; away_player: unknown; tournament_name: unknown; event_start: unknown }, r: Reader) =>
+  `<b>${esc(e.home_player)}${e.away_player ? " – " + esc(e.away_player) : ""}</b>\n${esc(say(FOOTBALL_LEAGUES[String(e.tournament_name)] ?? e.tournament_name, r.lang))} · ${when(e.event_start, r)}`;
 
 /** Największy spadek wśród bukmacherów z kraju użytkownika: sam procent, bez bukmachera, kursów, nagłówka i stopki (właściciel, 30.12.2026, 20:55). */
-export function dropDigest(items: DropCandidate[], more: number): string {
+export function dropDigest(items: DropCandidate[], more: number, r: Reader = POLISH): string {
   const blocks = items.map(({ event: e, drop: d }) => {
     const marketName = MARKETS[d.market?.canonical_market_id] ?? d.market?.name ?? d.market?.kind;
-    return `${header(e)}\n${esc(marketName)}: ${d.market?.label ? esc(d.market.label) : selectionLabel(String(d.selection), d.market?.canonical_line, e)}\nSpadek kursu: <b>−${Math.round(Number(d.best_drop?.drop_pct))}%</b>`;
+    return `${header(e, r)}\n${esc(say(marketName, r.lang))}: ${d.market?.label ? esc(sayF1(d.market.label, r.lang)) : selectionLabel(String(d.selection), d.market?.canonical_line, e, r.lang)}\n${line(r.lang, "drop")}: <b>−${Math.round(Number(d.best_drop?.drop_pct))}%</b>`;
   });
-  return `${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
+  return `${blocks.join("\n\n")}${more > 0 ? `\n\n${line(r.lang, "more", more)}` : ""}`;
 }
 
 export type NewTip = { id: string; community: boolean; label: string; market_key: string; tournament_name: string; event_start: string; home_player: string; away_player: string; odds?: number | null };
@@ -108,16 +104,14 @@ export type TipCandidate = { key: string; tip: NewTip };
 /** Tylko typy redakcji (właściciel, 30.12.2026, 20:42). */
 export const tipCandidates = (tips: NewTip[]): TipCandidate[] => tips.filter((t) => !t.community).map((tip) => ({ key: "t|" + tip.id, tip }));
 /** Mecz, liga, godzina, typ i na dole najwyższy kurs z chwili publikacji, bez nazwy bukmachera (właściciel, 31.12.2026, 20:33). Bez nagłówka i stopki (30.12.2026, 20:42). */
-export function tipDigest(items: TipCandidate[], more: number): string {
-  const blocks = items.map(({ tip: t }) => `${header(t)}\n<b>${esc(t.label)}</b>${Number(t.odds) > 1 ? `\nKurs: <b>${Number(t.odds).toFixed(2)}</b>` : ""}`);
-  return `${blocks.join("\n\n")}${more > 0 ? `\n\n+${more} więcej na stronie Owltips.` : ""}`;
+export function tipDigest(items: TipCandidate[], more: number, r: Reader = POLISH): string {
+  const blocks = items.map(({ tip: t }) => `${header(t, r)}\n<b>${esc(sayBet(t.label, t.market_key, r.lang))}</b>${Number(t.odds) > 1 ? `\n${line(r.lang, "odds")}: <b>${Number(t.odds).toFixed(2)}</b>` : ""}`);
+  return `${blocks.join("\n\n")}${more > 0 ? `\n\n${line(r.lang, "more", more)}` : ""}`;
 }
 
-export function prefsSummary(p: AlertPrefs, premium = true): string {
-  const d = p.dropping.enabled ? `włączone, spadek od ${p.dropping.min_drop}%` : "wyłączone";
-  const q = p.quiet.enabled ? `${p.quiet.from}–${p.quiet.to}` : "brak";
-  const on = (x: boolean) => (x ? "włączone" : "wyłączone"), paid = "w planie Premium";
-  return `Typy redakcji: ${premium ? on(p.tips.enabled) : paid}\nDropping Odds: ${premium ? d : paid}\nCiche godziny: ${q}`;
+export function prefsSummary(p: AlertPrefs, premium = true, lang: Lang = "pl"): string {
+  const t = words(lang), paid = t.premium;
+  return `${t.picks}: ${premium ? (p.tips.enabled ? t.on : t.off) : paid}\n${t.drops}: ${premium ? (p.dropping.enabled ? line(lang, "fromDrop", p.dropping.min_drop) : t.off) : paid}\n${t.quiet}: ${p.quiet.enabled ? `${p.quiet.from}–${p.quiet.to}` : t.none}`;
 }
 
 /** Kod parametru /start: 32 znaki base64url (Telegram dopuszcza A–Z a–z 0–9 _ -). */

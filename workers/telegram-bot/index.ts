@@ -16,6 +16,7 @@ import {
   DEFAULT_PREFS, dropCandidates, dropDigest, inQuietHours, MAX_PER_DIGEST, newLinkCode, normalizePrefs,
   prefsSummary, tipCandidates, tipDigest, webhookSecret, type AlertPrefs, type NewTip,
 } from "./lib";
+import { appLang, langOf, LANGS, line, readerOf, words, type Lang, type Reader } from "./lang";
 
 export interface Env {
   DB: D1Database;
@@ -26,7 +27,7 @@ export interface Env {
   // Informacje prasowe: pobieranie kanałów po każdej partii kursów (RPC do predyktor-news).
   NEWS?: { collect(): Promise<Record<string, unknown>> };
   // Kto ma teraz Premium (RPC do user-api). Plan z chwili połączenia nie wystarcza: Premium może wygasnąć.
-  ACCESS?: { premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[]; locales?: Record<string, string> }>; newTips?(): Promise<{ ok: boolean; tips: NewTip[] }> };
+  ACCESS?: { premiumUsers(ids: string[]): Promise<{ ok: boolean; ids: string[]; locales?: Record<string, string>; zones?: Record<string, string> }>; newTips?(): Promise<{ ok: boolean; tips: NewTip[] }> };
 }
 
 const LINK_TTL_MS = 15 * 60e3;
@@ -46,23 +47,21 @@ const send = (env: Env, chatId: string, text: string) =>
 async function ensureWebhook(env: Env): Promise<{ ok: boolean; changed?: boolean; error?: string }> {
   if (!env.TELEGRAM_BOT_TOKEN) return { ok: false, error: "token_missing" };
   const secret = await webhookSecret(env.TELEGRAM_BOT_TOKEN);
-  const marker = `${env.WEBHOOK_URL}#${secret.slice(0, 8)}`;
+  const marker = `${env.WEBHOOK_URL}#${secret.slice(0, 8)}#langs`;
   const row = await env.DB.prepare("SELECT v FROM bot_state WHERE k = 'webhook'").first<{ v: string }>();
   if (row?.v === marker) return { ok: true, changed: false };
   const r = await tg(env, "setWebhook", { url: env.WEBHOOK_URL, secret_token: secret, allowed_updates: ["message"], drop_pending_updates: true });
   if (!r.ok) return { ok: false, error: `setWebhook_${r.status}` };
-  await tg(env, "setMyCommands", { commands: [
-    { command: "status", description: "Jakie alerty dostajesz" },
-    { command: "stop", description: "Wyłącz alerty" },
-    { command: "help", description: "Pomoc" },
-  ] });
+  // Menu komend w języku aplikacji Telegram; bez kodu języka angielskie, dla wszystkich pozostałych.
+  for (const lang of LANGS) await tg(env, "setMyCommands", { commands: ["status", "stop", "help"].map((command, i) => ({ command, description: words(lang).commands[i] })), ...(lang === "us" ? {} : { language_code: lang }) });
   await env.DB.prepare("INSERT INTO bot_state (k, v) VALUES ('webhook', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(marker).run();
   return { ok: true, changed: true };
 }
 
+type Access = Set<string> & { locales?: Record<string, string>; zones?: Record<string, string> };
 /** Konta z Premium i kraje z ustawień albo null, gdy nie da się tego sprawdzić (wtedy nic nie wysyłamy). */
-async function premiumOf(env: Env, ids: string[]): Promise<(Set<string> & { locales?: Record<string, string> }) | null> {
-  try { const r = await env.ACCESS?.premiumUsers(ids); return r?.ok ? Object.assign(new Set(r.ids), { locales: r.locales ?? {} }) : null; }
+async function premiumOf(env: Env, ids: string[]): Promise<Access | null> {
+  try { const r = await env.ACCESS?.premiumUsers(ids); return r?.ok ? Object.assign(new Set(r.ids), { locales: r.locales ?? {}, zones: r.zones ?? {} }) : null; }
   catch (e) { console.error(JSON.stringify({ event: "telegram_access_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return null; }
 }
 
@@ -75,7 +74,15 @@ async function abroadDrops(env: Env, country: Country | null, now: number): Prom
 const regions = async (env: Env) => new Map(((await env.DB.prepare("SELECT k, v FROM bot_state WHERE k LIKE 'books:%'").all<{ k: string; v: string }>()).results ?? []).map((r) => [r.k.slice(REGION_KEY.length), savedRegion(r.v)] as const));
 
 type Summary = Record<string, number | boolean>;
-type Job = { kind: "dropping" | "tips"; list: Array<{ key: string }>; text: (items: any[], more: number) => string };
+type Job = { kind: "dropping" | "tips"; list: Array<{ key: string }>; text: (items: any[], more: number, reader: Reader) => string };
+const reader = (id: string, access: Access | null, region: string | null | undefined): Reader => {
+  // „pl-PL” i „Europe/Warsaw” baza wpisuje sama nowym kontom: dopóki nikt nie wybrał języka, strefa idzie za językiem.
+  const locale = access?.locales?.[id], chosen = Boolean(locale) && locale !== "pl-PL"; return readerOf(langOf(locale, region), chosen ? access?.zones?.[id] : undefined);
+};
+/** Odbiorca pojedynczej wiadomości: ustawienia konta i kraj ostatniego wejścia. */
+async function readerFor(env: Env, id: string, access?: Access | null): Promise<Reader> {
+  const [a, row] = await Promise.all([access === undefined ? premiumOf(env, [id]) : access, env.DB.prepare("SELECT v FROM bot_state WHERE k = ?").bind(REGION_KEY + id).first<{ v: string }>()]); return reader(id, a, savedRegion(row?.v));
+}
 async function newTips(env: Env): Promise<NewTip[]> {
   try { const r = await env.ACCESS?.newTips?.(); return r?.ok ? r.tips : []; }
   catch (e) { console.error(JSON.stringify({ event: "telegram_new_tips_failed", error: String((e as Error)?.message ?? e).slice(0, 160) })); return []; }
@@ -85,7 +92,7 @@ const tipJobs = (tips: NewTip[], prefs: AlertPrefs, paid: boolean): Job[] => [
   ...(paid && prefs.tips.enabled ? [{ kind: "tips" as const, list: tipCandidates(tips), text: tipDigest }] : []),
 ];
 /** Jedna wiadomość jednego rodzaju; pomija wysłane wcześniej. false: bot zablokowany, subskrypcja wyłączona. */
-async function deliver(env: Env, sub: SubRow, { kind, list, text }: Job, summary: Summary): Promise<boolean> {
+async function deliver(env: Env, sub: SubRow, { kind, list, text }: Job, summary: Summary, who: Reader): Promise<boolean> {
   if (!list.length) return true;
   const add = (k: string, n = 1) => { summary[k] = Number(summary[k] ?? 0) + n; }, keys = list.map((c) => c.key), already = new Set<string>();
   for (let i = 0; i < keys.length; i += 50) {
@@ -95,7 +102,7 @@ async function deliver(env: Env, sub: SubRow, { kind, list, text }: Job, summary
     rows.forEach((r) => already.add(r.dedupe_key));
   }
   const fresh = list.filter((c) => !already.has(c.key)); if (!fresh.length) return true;
-  const batch = fresh.slice(0, MAX_PER_DIGEST), r = await send(env, sub.chat_id!, text(batch, fresh.length - batch.length));
+  const batch = fresh.slice(0, MAX_PER_DIGEST), r = await send(env, sub.chat_id!, text(batch, fresh.length - batch.length, who));
   if (!r.ok) {
     if (r.status === 403) { await env.DB.prepare("UPDATE subscriptions SET active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), sub.auth_user_id).run(); add("deactivated"); return false; }
     add("errors"); return true;
@@ -108,8 +115,6 @@ type SubRow = { auth_user_id: string; chat_id: string | null; plan: string; is_o
 const prefsOf = (row: SubRow | null) => normalizePrefs(row ? JSON.parse(row.prefs) : DEFAULT_PREFS);
 const planOf = (p: unknown) => (p === "premium" ? "premium" : "free");
 
-const HELP = "To bot alertów Owltips.\n\nPołącz go z kontem na stronie Owltips: <b>Ustawienia → Powiadomienia na Telegramie</b>. Tam wybierzesz, jakie sygnały chcesz dostawać.\n\n/status — Twoje ustawienia\n/stop — wyłącz alerty";
-
 async function handleUpdate(env: Env, update: any): Promise<void> {
   const msg = update?.message;
   const chatId = msg?.chat?.id;
@@ -117,12 +122,12 @@ async function handleUpdate(env: Env, update: any): Promise<void> {
   if (!chatId || msg?.chat?.type !== "private" || !text.startsWith("/")) return;
   const chat = String(chatId);
   const [cmd, arg] = text.split(/\s+/, 2);
-  const now = Date.now();
+  const now = Date.now(), app = appLang(msg?.from?.language_code);
 
   if (cmd === "/start" && arg) {
     const code = await env.DB.prepare("SELECT * FROM link_codes WHERE code = ?").bind(arg).first<any>();
     if (!code || code.used_at || code.expires_at < now) {
-      await send(env, chat, "Ten link wygasł albo został już użyty. Wygeneruj nowy na stronie Owltips: Ustawienia → Powiadomienia na Telegramie.");
+      await send(env, chat, line(app, "expired"));
       return;
     }
     const existing = await env.DB.prepare("SELECT * FROM subscriptions WHERE auth_user_id = ?").bind(code.auth_user_id).first<SubRow>();
@@ -137,21 +142,22 @@ async function handleUpdate(env: Env, update: any): Promise<void> {
           active = 1, linked_at = excluded.linked_at, updated_at = excluded.updated_at`)
         .bind(code.auth_user_id, chat, planOf(code.plan), code.is_owner ? 1 : 0, JSON.stringify(prefs), now, now),
     ]);
-    await send(env, chat, `<b>Połączono z kontem Owltips.</b>\n\n${prefsSummary(prefs, planOf(code.plan) === "premium" || Boolean(code.is_owner))}\n\nUstawienia zmienisz na stronie Owltips: Ustawienia → Powiadomienia na Telegramie. /stop wyłącza alerty.`);
+    const { lang } = await readerFor(env, code.auth_user_id);
+    await send(env, chat, `<b>${line(lang, "linked")}</b>\n\n${prefsSummary(prefs, planOf(code.plan) === "premium" || Boolean(code.is_owner), lang)}\n\n${line(lang, "change")}`);
     return;
   }
   const sub = await env.DB.prepare("SELECT * FROM subscriptions WHERE chat_id = ?").bind(chat).first<SubRow>();
+  const premium = sub ? await premiumOf(env, [sub.auth_user_id]) : null, lang: Lang = sub ? (await readerFor(env, sub.auth_user_id, premium)).lang : app;
   if (cmd === "/stop") {
     if (sub) await env.DB.prepare("UPDATE subscriptions SET active = 0, updated_at = ? WHERE chat_id = ?").bind(now, chat).run();
-    await send(env, chat, "Alerty wyłączone. Włączysz je ponownie na stronie Owltips: Ustawienia → Powiadomienia na Telegramie.");
+    await send(env, chat, line(lang, "stopped"));
     return;
   }
   if (cmd === "/status" && sub) {
-    const premium = await premiumOf(env, [sub.auth_user_id]);
-    await send(env, chat, `${sub.active ? "<b>Alerty włączone.</b>" : "<b>Alerty wyłączone.</b>"}\n\n${prefsSummary(prefsOf(sub), !premium || premium.has(sub.auth_user_id))}`);
+    await send(env, chat, `<b>${line(lang, sub.active ? "alertsOn" : "alertsOff")}</b>\n\n${prefsSummary(prefsOf(sub), !premium || premium.has(sub.auth_user_id), lang)}`);
     return;
   }
-  await send(env, chat, HELP);
+  await send(env, chat, line(lang, "help"));
 }
 
 export default {
@@ -206,9 +212,9 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
   }
 
   async unlink(authUserId: string) {
-    const row = await this.env.DB.prepare("SELECT chat_id FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<{ chat_id: string | null }>();
+    const row = await this.env.DB.prepare("SELECT chat_id FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<{ chat_id: string | null }>(), { lang } = await readerFor(this.env, authUserId);
     await this.env.DB.prepare("UPDATE subscriptions SET chat_id = NULL, active = 0, updated_at = ? WHERE auth_user_id = ?").bind(Date.now(), authUserId).run(); await this.setRegion(authUserId, null);
-    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, "Konto Owltips zostało odłączone od tego czatu. Alerty nie będą już wysyłane.");
+    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, line(lang, "unlinked"));
     return { ok: true };
   }
 
@@ -220,24 +226,26 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
   }
 
   // 22.12.2026: usunięcie konta Owltips — kasuje powiązanie, kody i historię wysłanych alertów tego użytkownika.
-  async forgetUser(authUserId: string) {
+  /** `locale` podaje User API, bo ustawień usuniętego konta nie ma już w bazie. */
+  async forgetUser(authUserId: string, locale?: string | null) {
     if (typeof authUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(authUserId)) return { ok: false };
     const row = await this.env.DB.prepare("SELECT chat_id FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<{ chat_id: string | null }>();
+    const region = await this.env.DB.prepare("SELECT v FROM bot_state WHERE k = ?").bind(REGION_KEY + authUserId).first<{ v: string }>();
     await this.env.DB.batch([
       this.env.DB.prepare("DELETE FROM subscriptions WHERE auth_user_id = ?").bind(authUserId),
       this.env.DB.prepare("DELETE FROM link_codes WHERE auth_user_id = ?").bind(authUserId),
       this.env.DB.prepare("DELETE FROM sent WHERE auth_user_id = ?").bind(authUserId),
       this.env.DB.prepare("DELETE FROM bot_state WHERE k = ?").bind(REGION_KEY + authUserId),
     ]);
-    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, "Konto Owltips zostało usunięte. Alerty nie będą już wysyłane.");
+    if (row?.chat_id && this.env.TELEGRAM_BOT_TOKEN) await send(this.env, row.chat_id, line(langOf(locale, savedRegion(region?.v)), "deleted"));
     return { ok: true };
   }
 
   async sendTest(authUserId: string) {
     const row = await this.env.DB.prepare("SELECT * FROM subscriptions WHERE auth_user_id = ?").bind(authUserId).first<SubRow>();
     if (!row?.chat_id || !this.env.TELEGRAM_BOT_TOKEN) return { ok: false, error: "not_linked" };
-    const premium = await premiumOf(this.env, [authUserId]);
-    const r = await send(this.env, row.chat_id, `<b>Test alertów Owltips</b>\n\nPołączenie działa.\n\n${prefsSummary(prefsOf(row), !premium || premium.has(authUserId))}`);
+    const premium = await premiumOf(this.env, [authUserId]), { lang } = await readerFor(this.env, authUserId, premium);
+    const r = await send(this.env, row.chat_id, `<b>${line(lang, "test")}</b>\n\n${line(lang, "works")}\n\n${prefsSummary(prefsOf(row), !premium || premium.has(authUserId), lang)}`);
     return { ok: r.ok, error: r.ok ? undefined : `telegram_${r.status}` };
   }
 
@@ -247,9 +255,9 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
     const subs = (await env.DB.prepare("SELECT * FROM subscriptions WHERE active = 1 AND chat_id IS NOT NULL").all<SubRow>()).results ?? [];
     const tips = subs.length ? await newTips(env) : []; if (!tips.length) return { ok: true, subscribers: subs.length };
     const premium = await premiumOf(env, subs.map((x) => x.auth_user_id)); if (!premium) return { ok: false, error: "access_unavailable" };
-    const summary: Summary = { ok: true, subscribers: subs.length, tips_sent: 0 }, now = new Date();
+    const summary: Summary = { ok: true, subscribers: subs.length, tips_sent: 0 }, now = new Date(), region = await regions(env);
     for (const sub of subs) { const prefs = prefsOf(sub); if (inQuietHours(prefs, now)) continue;
-      for (const job of tipJobs(tips, prefs, premium.has(sub.auth_user_id))) if (!(await deliver(env, sub, job, summary))) break; }
+      for (const job of tipJobs(tips, prefs, premium.has(sub.auth_user_id))) if (!(await deliver(env, sub, job, summary, reader(sub.auth_user_id, premium, region.get(sub.auth_user_id))))) break; }
     console.log(JSON.stringify({ event: "telegram_tips_sent", ...summary })); return summary;
   }
 
@@ -277,7 +285,7 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
       const prefs = prefsOf(sub), paid = premium.has(sub.auth_user_id), home = alertRegion(premium.locales?.[sub.auth_user_id], region.get(sub.auth_user_id) ?? null) === HOME_COUNTRY;
       if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
       const jobs = [...tipJobs(tips, prefs, paid), ...(paid && home ? [{ kind: "dropping", list: dropCandidates(dropEvents, prefs), text: dropDigest }] : [])] as Job[];
-      for (const job of jobs) if (!(await deliver(env, sub, job, summary))) break;
+      for (const job of jobs) if (!(await deliver(env, sub, job, summary, reader(sub.auth_user_id, premium, region.get(sub.auth_user_id))))) break;
     }
     await env.DB.prepare("DELETE FROM sent WHERE sent_at < ?").bind(Date.now() - 14 * DAY_MS).run();
     console.log(JSON.stringify({ event: "telegram_alerts_dispatched", ...summary }));
@@ -294,7 +302,7 @@ export class AlertsRpc extends WorkerEntrypoint<Env> {
       const country = alertRegion(premium.locales?.[sub.auth_user_id], region.get(sub.auth_user_id) ?? null); if (country === HOME_COUNTRY || !premium.has(sub.auth_user_id)) continue;
       summary.subscribers += 1; const prefs = prefsOf(sub); if (inQuietHours(prefs, now)) { summary.quiet += 1; continue; }
       const scope = country ?? "all"; if (!lists.has(scope)) lists.set(scope, await abroadDrops(env, country, now.getTime()));
-      await deliver(env, sub, { kind: "dropping", list: dropCandidates(lists.get(scope)!, prefs), text: dropDigest } as Job, summary);
+      await deliver(env, sub, { kind: "dropping", list: dropCandidates(lists.get(scope)!, prefs), text: dropDigest } as Job, summary, reader(sub.auth_user_id, premium, region.get(sub.auth_user_id)));
     }
     console.log(JSON.stringify({ event: "telegram_abroad_dispatched", ...summary })); return summary;
   }

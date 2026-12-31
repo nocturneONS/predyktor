@@ -55,7 +55,7 @@ describe("DELETE /me — usunięcie konta (22.12.2026)", () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ ok: true, deleted: true });
     expect(mocks.queries.find((q) => q.text.includes("delete_own_account"))!.values).toEqual([userId]);
-    expect(alerts.forgetUser).toHaveBeenCalledWith(userId);
+    expect(alerts.forgetUser).toHaveBeenCalledWith(userId, null);
     expect(chat.purgeUser).toHaveBeenCalledWith(userId);
     const rpc = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/rest/v1/rpc/delete_own_account"))!;
     expect(rpc[1].method).toBe("POST");
