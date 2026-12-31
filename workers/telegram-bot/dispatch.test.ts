@@ -31,9 +31,9 @@ describe("wysyłka alertów", () => {
     expect(await run(ask)).toMatchObject({ ok: true, subscribers: 2, dropping_sent: 1, tips_sent: 1 });
     expect(ask).toHaveBeenCalledWith(["ma", "wygaslo"]); expect(kinds("ma").sort()).toEqual(["redakcja", "spadki"]); expect(kinds("wygaslo")).toEqual([]);
   });
-  it("zaraz po publikacji: sam typ, bez nagłówka, bukmachera, kursu i stopki", async () => {
+  it("zaraz po publikacji: typ i na dole kurs, bez nagłówka, bukmachera i stopki", async () => {
     expect(await bot(async () => ({ ok: true, ids: ["ma"] })).sendTips()).toMatchObject({ tips_sent: 1 }); expect(kinds("ma")).toEqual(["redakcja"]); expect(kinds("wygaslo")).toEqual([]);
-    expect(sent[0]!.text).toMatch(/^<b>A – B<\/b>\nL · 01\.01, \d\d:\d\d\n<b>REDAKCJA wygra<\/b>$/);
+    expect(sent[0]!.text).toMatch(/^<b>A – B<\/b>\nL · 01\.01, \d\d:\d\d\n<b>REDAKCJA wygra<\/b>\nKurs: <b>2\.10<\/b>$/);
   });
   it("ostatnie wejście spoza Polski: średni spadek u wszystkich bukmacherów, typ ten sam (30.12.2026, 23:27)", async () => {
     region = []; try { expect(await run(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 0, tips_sent: 1 }); expect(await after(async () => ({ ok: true, ids: ["ma"] }))).toMatchObject({ dropping_sent: 1 }); } finally { region = ["ma", "wygaslo"]; }

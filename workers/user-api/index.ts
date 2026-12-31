@@ -456,14 +456,16 @@ export class AccessRpc extends WorkerEntrypoint<Env> {
   async newTips(): Promise<{ ok: boolean; tips: Array<Record<string, unknown>> }> {
     try {
       const sql = neon(this.env.NEON_DATABASE_URL!);
-      return { ok: true, tips: await sql`
-        SELECT p.id::text, false AS community, p.publication_snapshot->>'selection_label' AS label, p.selection_key, p.market_key, p.line_value::float8 AS line,
+      const rows = await sql`
+        SELECT p.id::text, false AS community, jsonb_build_object('odds', p.publication_snapshot->'odds', 'books', p.publication_snapshot->'books') AS priced, p.publication_snapshot->>'selection_label' AS label, p.selection_key, p.market_key, p.line_value::float8 AS line,
           COALESCE(e.tournament_name,sm.league) AS tournament_name,
           COALESCE(e.scheduled_at,sm.start_at) AS event_start, COALESCE(pa.display_name,sm.home) AS home_player, COALESCE(pb.display_name,sm.away) AS away_player
         FROM public.published_tips p LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.tennis_players pa ON pa.id=e.player_a_id LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
         WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND p.publication_snapshot->>'source' IS DISTINCT FROM 'community' AND p.published_at > now() - interval '12 hours' AND COALESCE(e.scheduled_at,sm.start_at) > now()
           AND NOT EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL)
-        ORDER BY p.published_at DESC LIMIT 60` as Array<Record<string, unknown>> };
+        ORDER BY p.published_at DESC LIMIT 60` as Array<Record<string, any>>;
+      // Ten sam najwyższy kurs co na stronie, ale z chwili publikacji. Nazwy bukmacherów do bota nie idą.
+      return { ok: true, tips: rows.map(({ priced, ...t }) => ({ ...t, odds: referenceOdds(frozenOdds(priced ?? {}, String(t.market_key), t.line)) })) };
     } catch (error) { console.error("PREDYKTOR new tips failed", error); return { ok: false, tips: [] }; }
   }
 }

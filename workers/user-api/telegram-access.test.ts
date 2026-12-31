@@ -44,3 +44,9 @@ describe("AccessRpc.premiumUsers", () => {
     expect(await rpc.premiumUsers([id(1)])).toEqual({ ok: false, ids: [] });
   });
 });
+
+it("nowy typ dla bota: najwyższy kurs z publikacji, bez nazw bukmacherów (31.12.2026, 20:33)", async () => {
+  const rpc = new (AccessRpc as any)({}, env()) as AccessRpc, row = (n: number, priced: unknown) => ({ id: id(n), label: "Typ", market_key: "NBA_WINNER", line: null, priced });
+  mocks.respond = () => [row(1, { odds: 1.8, books: [{ provider: "sts", current: 1.8 }, { provider: "betclic", current: 1.92 }] }), row(2, { odds: 1.5, books: null }), row(3, null)];
+  const r = await rpc.newTips(); expect(r.tips.map((t) => t.odds)).toEqual([1.92, 1.5, null]); expect(JSON.stringify(r)).not.toMatch(/sts|betclic|books|priced/);
+});
