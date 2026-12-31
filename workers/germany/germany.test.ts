@@ -181,8 +181,9 @@ describe("odmowa i zabezpieczenia", () => {
     expect((await worker.fetch(new Request("https://w/football/sync", { method: "POST", headers: { authorization: "Bearer t" }, body: JSON.stringify({ matches: [ref] }) }), env)).status).toBe(503); expect(n.calls).toEqual([]);
   });
   it("partia: odmowa jednej firmy zatrzymuje tylko ją; bez tokenu firma jest pomijana", async () => {
-    const books = germanBooks("winamax=https://w.example,betano=https://b.example,betway=https://y.example", { WINAMAX_DE_SYNC_TOKEN: "w", BETANO_DE_SYNC_TOKEN: "b" }); expect(books.map((b) => b.name)).toEqual(["winamax", "betano"]); expect(germanBooks("", {})).toEqual([]);
+    const books = germanBooks("winamax=https://w.example,betano=https://b.example,betway=https://y.example", { WINAMAX_DE_SYNC_TOKEN: "w", BETANO_DE_SYNC_TOKEN: "b" }); expect(books.map((b) => b.name)).toEqual(["winamax", "betano"]); expect(germanBooks("", {})).toEqual([]); expect(germanBooks("williamhill=https://h.example", { WILLIAMHILL_ES_SYNC_TOKEN: "h" })).toHaveLength(1); expect(germanBooks("williamhill=https://h.example", { WILLIAMHILL_DE_SYNC_TOKEN: "h" })).toEqual([]);
     const step = { do: async (_n: string, a: any, b?: any) => (b ?? a)() } as any, http = () => ({ read: async (u: string) => { if (u.includes("w.example")) throw new Error("winamax_de HTTP 403"); return { events: [] }; }, write: async () => ({}) });
     const r = await collectGermany(step, books, http); expect(Object.keys(r.winamax_de!)).toEqual(["football"]); expect(Object.keys(r.betano_de!)).toHaveLength(6);
+    const es = await collectGermany(step, [{ name: "williamhill", url: "https://h.example", token: "h" }], () => ({ read: async () => ({ events: [] }), write: async () => ({ discovered: 2, read: 2, prices: 14 }) })); expect(es.williamhill_es!.football).toMatchObject({ prices: 14 });
   });
 });
