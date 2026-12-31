@@ -38,8 +38,8 @@ export type Found = { id: string; path: string[]; start: number; home: string; a
 const TYPES = new Set(["MRES", "HCTG", "BTSC", "H2HT", "HCOT", "TPOT", "FHOT", "FTPO", "HTOH", "FTGO", "MSSF"]);
 const LEAGUES: Array<[RegExp, Any, string, string]> = [
   [/^Futebol \/ Reino Unido \/ (Inglaterra - )?Premier League$/, "football", "Anglia", "Premier League"], [/^Futebol \/ Reino Unido \/ (Inglaterra - )?Championship$/, "football", "Anglia", "Championship"], [/^Futebol \/ Reino Unido \/ Escócia - Premiership$/, "football", "Szkocja", "Premiership"],
-  [/^Futebol \/ Alemanha \/ Bundesliga$/, "football", "Niemcy", "Bundesliga"], [/^Futebol \/ Itália \/ Serie A$/, "football", "Włochy", "Serie A"], [/^Futebol \/ Espanha \/ La ?Liga$/, "football", "Hiszpania", "LaLiga"], [/^Futebol \/ França \/ Ligue 1$/, "football", "Francja", "Ligue 1"],
-  [/^Futebol \/ (Europa \/ Portugal - |Portugal \/ )(Primeira Liga|Liga Portugal( Betclic)?)$/, "football", "Portugalia", "Liga Portugal"], [/^Futebol \/ (Europa \/ Países Baixos - |Países Baixos \/ )Eredivisie$/, "football", "Holandia", "Eredivisie"], [/^Futebol \/ (Europa \/ Bélgica - |Bélgica \/ )(Jupiler )?(Pro League|First Division A|Primeira Divisão A)$/, "football", "Belgia", "Pro League"],
+  [/^Futebol \/ Alemanha \/ (Alemanha - )?Bundesliga$/, "football", "Niemcy", "Bundesliga"], [/^Futebol \/ Itália \/ (Itália - )?S[eé]rie A$/, "football", "Włochy", "Serie A"], [/^Futebol \/ Espanha \/ (Espanha - )?L[aA] ?Liga$/, "football", "Hiszpania", "LaLiga"], [/^Futebol \/ França \/ (França - )?Ligue 1$/, "football", "Francja", "Ligue 1"],
+  [/^Futebol \/ (Europa \/ Portugal - |Portugal \/ )(Primeira Liga|Liga Portugal( Betclic)?)$/, "football", "Portugalia", "Liga Portugal"], [/^Futebol \/ (Europa \/ Países Baixos - |Países Baixos \/ )Eredivisie$/, "football", "Holandia", "Eredivisie"], [/^Futebol \/ (Europa \/ Bélgica - |Bélgica \/ )(Jupiler )?(Pro League|First Division A|(1ª|Primeira) Divisão A)$/, "football", "Belgia", "Pro League"],
   [/^Futebol \/ (Europa \/ Turquia - |Turquia \/ )S[üu]per Lig$/, "football", "Turcja", "Super Lig"], [/^Futebol \/ (Europa \/ Grécia - |Grécia \/ )(Superliga|Super League)$/, "football", "Grecja", "Super League"], [/^Futebol \/ (Américas|Estados Unidos da América) \/ (Estados Unidos( da América)? - |EUA - )?(MLS|Major League Soccer)$/, "football", "USA", "MLS"],
   [/^Basquetebol \/ Estados Unidos da América \/ NBA$/, "nba", "USA", "NBA"], [/^Hóquei no Gelo \/ Estados Unidos da América \/ NHL$/, "nhl", "USA", "NHL"], [/^Futebol Americano \/ Estados Unidos da América \/ NFL$/, "nfl", "USA", "NFL"], [/^Basquetebol \/ .*(Euroliga|Euro ?league)( [Mm]asculina)?$/i, "euroleague", "", "Euroleague"] ];
 export function place(path: string[]): { kind: Any; country: string; tournament: string } | null {
@@ -77,13 +77,13 @@ export function matches(list: Found[], kind: Any): RawMatch[] {
 export function markets(e: Found, kind: Any): RawMarket[] {
   return e.markets.filter((m) => m.outcomes.length).map((m): RawMarket => {
     // „{0}||1|1|” i „{1}||2|5|”: gospodarze i goście; „Empate” to remis, „Mais de” powyżej, „Menos de” poniżej.
-    const who = (o: Outcome) => (o.name.startsWith("{0}|") ? "1" : o.name.startsWith("{1}|") ? "2" : o.name.startsWith("Empate|") ? "X" : ""), price = (o: Outcome) => (e.open && m.open ? o.odds : null), line = (o: Outcome) => { const n = Number(o.line.replace(",", ".")); return o.line && Number.isFinite(n) ? n : null; };
+    const plain = (o: Outcome) => o.name.split("|")[0]!.trim(), who = (o: Outcome) => (o.name.startsWith("{0}|") ? "1" : o.name.startsWith("{1}|") ? "2" : o.name.startsWith("Empate|") ? "X" : plain(o) === e.home ? "1" : plain(o) === e.away ? "2" : ""), price = (o: Outcome) => (e.open && m.open ? o.odds : null), line = (o: Outcome) => { const n = Number(o.line.replace(",", ".")); return o.line && Number.isFinite(n) ? n : null; };
     const one = (name: string): RawMarket => ({ name, outcomes: m.outcomes.map((o) => ({ labels: [who(o)], odds: price(o) })) });
-    const sum = (name: string): RawMarket => ({ name, outcomes: m.outcomes.flatMap((o) => { const l = line(o), d = /^(Mais|Menos) de\|/.exec(o.name)?.[1]; return d && l !== null ? [{ labels: [name === TENNIS.games ? (d === "Mais" ? "Powyżej" : "Poniżej") : `${d === "Mais" ? "Powyżej" : "Poniżej"} ${l}`], line: l, odds: price(o) }] : []; }) });
+    const sum = (name: string): RawMarket => ({ name, outcomes: m.outcomes.flatMap((o) => { const l = line(o), d = /^(Mais|Menos)( de)?\|/.exec(o.name)?.[1]; return d && l !== null ? [{ labels: [name === TENNIS.games ? (d === "Mais" ? "Powyżej" : "Poniżej") : `${d === "Mais" ? "Powyżej" : "Poniżej"} ${l}`], line: l, odds: price(o) }] : []; }) });
     const spread = (name: string): RawMarket => ({ name, outcomes: m.outcomes.flatMap((o) => { const l = line(o), t = who(o); return l !== null && (t === "1" || t === "2") ? [{ labels: [`${t === "1" ? e.home : e.away} (${signed(l)})`], odds: price(o) }] : []; }) });
     const us = kind === "football" || kind === "tennis" ? null : US[kind], two = m.outcomes.length === 2;
     if (m.type === "MRES" && (kind === "football" || kind === "nhl") && m.outcomes.length === 3) return one("Wynik meczu");
-    if (kind === "football" && m.type === "HCTG" && m.name === "Total de golos") return sum("Liczba goli");
+    if (kind === "football" && m.type === "HCTG" && /^Total de golos( - Mais\/Menos)?$/.test(m.name)) return sum("Liczba goli");
     if (kind === "football" && m.type === "BTSC") return { name: "Obie drużyny strzelą", outcomes: m.outcomes.map((o) => ({ labels: [o.name.startsWith("Sim|") ? "Tak" : o.name.startsWith("Não|") ? "Nie" : ""], odds: price(o) })) };
     if (kind === "nhl" && m.type === "HCTG" && /60 min/.test(m.name)) return sum("Liczba goli w 60 minutach");
     if (us && two && m.type === "H2HT") return one(us.winner); if (us && two && (m.type === "HCOT" || m.type === "FHOT")) return spread(us.handicap); if (us && two && (m.type === "TPOT" || m.type === "FTPO")) return sum(us.total);
@@ -99,7 +99,7 @@ export const playtech = (origin: string) => (_get: unknown, base: Pick<Book["foo
     const meta = JSON.parse(utf.decode(await read("/v2/getmeta"))) as Meta, offer = new Offer(); for (const f of files(meta)) offer.add(unlzma(await read(f))); return offer.list();
   });
   const make = (kind: Any) => ({ ...base,
-    async discover() { const { found, leagues } = await load("all"); return { matches: matches(found, kind), seen: kind === "football" ? leagues.filter((l) => l.startsWith("Futebol /")) : leagues.filter((l) => !l.startsWith("Futebol /")) }; },
+    async discover() { const { found, leagues } = await load("all"); return { matches: matches(found, kind), seen: kind === "football" ? leagues.filter((l) => /^Futebol \/ (Reino Unido|Alemanha|Itália|Espanha|França|Portugal|Europa|Américas|Estados|Países|Bélgica|Turquia|Grécia)/.test(l)) : leagues.filter((l) => !l.startsWith("Futebol /")) }; },
     async markets(list: Array<{ id: string }>) { const { found } = await load("all"), by = new Map(found.map((e) => [e.id, e])); return new Map(list.map((m): [string, RawMarket[] | Error] => { const e = by.get(m.id); return [m.id, e ? markets(e, kind) : new Error("not_in_offer")]; })); } });
   return { football: make("football"), us: (l: League) => make(l), tennis: make("tennis") };
 };

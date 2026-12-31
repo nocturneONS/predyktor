@@ -19,5 +19,10 @@ describe("Placard i Solverde (31.12.2026)", () => {
     expect(place(["Futebol", "Reino Unido", "País de Gales - Premier League"])).toBeNull(); expect(place(["Futebol", "Alemanha", "Bundesliga 2"])).toBeNull(); expect(place(["eSports", "NBA2K", "Battle"])).toBeNull(); expect(place(["Ténis", "UTR Pro Tour", "Boca Raton"])).toBeNull();
     expect(place(["Futebol", "Europa", "Portugal - Primeira Liga"])).toMatchObject({ country: "Portugalia" }); expect(place(["Ténis", "United Cup", "Vencedor do Encontro"])).toBeNull(); expect(place(["Ténis", "United Cup", "Individual Feminino"])).toMatchObject({ kind: "tennis" });
   });
+  it("Solverde: inne nazwy tych samych rynków i lig", () => {
+    const g: Found = { ...game, home: "Dundee", away: "Dundee United", path: ["Futebol", "Reino Unido", "Escócia - Premiership"], markets: [mk("MRES", "Resultado final (tempo regular)", o("Dundee United||2|5|", 2.1), o("Empate||X|3|", 3.3), o("{0}||1|1|", 2.74)), mk("HCTG", "Total de golos - Mais/Menos", o("Mais|+|O|0|", 1.57, "2.5"), o("Menos|-|U|1|", 2.15, "2.5"))] };
+    expect(readFootballBook(markets(g, "football"), matches([g], "football")[0]!)).toEqual({ home: 2.74, draw: 3.3, away: 2.1, over25: 1.57, under25: 2.15 });
+    for (const [a, b, c] of [["França", "França - Ligue 1", "Francja"], ["Alemanha", "Alemanha - Bundesliga", "Niemcy"], ["Itália", "Itália - Serie A", "Włochy"], ["Espanha", "Espanha - La Liga", "Hiszpania"]]) expect(place(["Futebol", a!, b!])).toMatchObject({ country: c }); expect(place(["Futebol", "Espanha", "Espanha - La Liga 2"])).toBeNull();
+  });
   it("hokej: suma po 60 minutach to inny rynek niż z dogrywką", () => expect(markets({ ...game, markets: [mk("HCTG", "Total de golos (60 min)", o("Mais de|+|O|1|", 2, "6.5"), o("Menos de|-|U|2|", 1.65, "6.5"))] }, "nhl")[0]!.name).toBe("Liczba goli w 60 minutach"));
 });
