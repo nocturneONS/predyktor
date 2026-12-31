@@ -2,9 +2,10 @@
 import { AGENT, robotsAllow, type Fetcher } from "../germany/http";
 type Step = { u: string; find?: string };
 const PLAN: Record<string, { lang: string; steps: Step[] }> = {
-  hardrock: { lang: "en-US", steps: [{ u: "https://app.hardrock.bet/dist/bundle.3.47.15193.js", find: "operation/GetEvents|GetEvents|query GetEv|betSyncEvents|java-graphql|path:\\s?.\\/[a-z-]+\\/|sport-leagues|/sports/" }] },
-  fanatics: { lang: "en-US", steps: [{ u: "https://fanaticsmarkets.com/", find: "terms|legal" }] },
-  fanaticsapi: { lang: "en-US", steps: [{ u: "https://api.fanaticsmarkets.com/events/summary?category=sports&topic=basketball&series=nba&limit=5", find: "game_moneyline|moneyline|Moneyline" }] } };
+  fanduel: { lang: "en-US", steps: [{ u: "https://sportsbook.fanduel.com/", find: "sbapi|_ak" }] },
+  fanduelapi: { lang: "en-US", steps: [{ u: "https://sbapi.nj.sportsbook.fanduel.com/robots.txt" }] },
+  betmgm: { lang: "en-US", steps: [{ u: "https://www.nj.betmgm.com/en/sports", find: "cds-api|accessId" }] },
+  thescore: { lang: "en-US", steps: [{ u: "https://sportsbook.thescore.bet/sport/basketball/organization/united-states/competition/nba", find: "graphql|persisted" }] } };
 const base = (u: string) => new URL(u).hostname.split(".").slice(-2).join("."), nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BLOCK = /country blocked|not available in your (country|region|location)|captcha-delivery|_Incapsula_|request unsuccessful|you have been blocked|px-captcha|<title>[^<]*(just a moment|attention required|access denied|pardon our interruption|forbidden)/i;
 export default { async fetch(request: Request, env: { EGRESS: Fetcher; TOKEN?: string }): Promise<Response> {
