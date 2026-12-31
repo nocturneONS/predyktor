@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { check, DAY_POSTS, dueGroups, keepPost, MONTH_POSTS, PEOPLE, postItem, query, read, roll, startTime, type XState } from "./x";
+import { check, DAY_POSTS, dueGroups, from, keepPost, MONTH_POSTS, PEOPLE, postItem, query, read, roll, startTime, type XState } from "./x";
 const now = Date.parse("2026-12-30T10:00:00Z");
 describe("insiderzy na X", () => {
   it("zapytania mieszczą się w 512 znakach i nie płacą za odpowiedzi ani podania", () => {
@@ -41,6 +41,7 @@ describe("limity i odczyt", () => {
   it("odczyt liczy każdy zwrócony post, a odmowa zatrzymuje na 6 godzin", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "9", text: "here we go", author_id: "0", created_at: "2026-12-30T09:59:00Z" }, { id: "8", text: "obcy", author_id: "99" }] })))); const s = state(), l = await read("t", s, "romano", now);
     expect(l.map((x) => [x.id, x.person.name])).toEqual([["9", "Fabrizio Romano"]]); expect([s.posts, s.usd, s.by.romano, s.next.romano]).toEqual([2, 0.01, 2, now + 300e3]);
+    expect(from(s, "romano", now)).toEqual({ since_id: "9" }); expect(from(s, "us", now)).toHaveProperty("start_time"); expect(from(s, "romano", now + 6 * 86400e3)).toHaveProperty("start_time");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 402 }))); expect(await read("t", s, "us", now)).toEqual([]); expect(s.error).toBe("x:402"); expect(dueGroups(s, now + 5 * 3600e3)).toEqual([]);
   });
 });
