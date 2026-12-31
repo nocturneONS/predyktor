@@ -17,8 +17,8 @@ remote = true
 DEPLOYMENT_ENV = "production"
 BOOK = "placard"
 PROVIDER_DB_ROLE = "predyktor_placard_pt_ingest"
-PROVIDER_MODE = "preview"
-WRITE_ENABLED = "false"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
 
 [observability]
 enabled = true

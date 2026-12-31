@@ -17,8 +17,8 @@ remote = true
 DEPLOYMENT_ENV = "production"
 BOOK = "solverde"
 PROVIDER_DB_ROLE = "predyktor_solverde_pt_ingest"
-PROVIDER_MODE = "preview"
-WRITE_ENABLED = "false"
+PROVIDER_MODE = "write"
+WRITE_ENABLED = "true"
 
 [observability]
 enabled = true
