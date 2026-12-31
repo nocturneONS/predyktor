@@ -36,6 +36,14 @@ describe("STS tennis normalization", () => {
     expect(rows[0].categoryId).toBe("2");
   });
 
+  it("United Cup z własnej kategorii wchodzi po nazwie, debel i inne nieznane kategorie nie (31.12.2026, 22:14)", () => {
+    const FX = { f3466263: { H: { n: "Prizmic Dino" }, A: { n: "Shevchenko Alexander" }, t: "2027-01-01T02:00:00Z" }, f3466264: { H: { n: "Vekic/Prizmic" }, A: { n: "Putintseva/Shevchenko" }, t: "2027-01-01T05:00:00Z" } };
+    const rows = parseStsIndexFrame({ B: { S: { "3": { C: { "991": { T: { "1": { n: "United Cup, Grupa A", FX } } }, "992": { T: { "2": { n: "ITF Monastir", FX } } } } } } } });
+    expect(rows.map((r) => r.categoryId)).toEqual(["991", "991"]);
+    const out = rows.map((r) => normalizeStsFixture({ ...r, now: Date.parse("2026-12-31T21:00:00Z") }));
+    expect(out[0]).toMatchObject({ categoryName: "United Cup", tournamentName: "United Cup, Grupa A" }); expect(out[1]).toBeNull();
+  });
+
   it("normalizes ATP/WTA/Challenger singles with a bounded horizon", () => {
     const fixture = normalizeStsFixture({
       sportId: 3, categoryId: 70, tournamentId: 12, eventId: "f3864378",

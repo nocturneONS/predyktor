@@ -2237,7 +2237,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
               INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
               SELECT ${user.id}::uuid,'reject','tennis_ranking_identity_review',${String(reviewId)},
                      '{"status":"rejected"}'::jsonb,${typeof body.note === "string" ? body.note.slice(0,500) : null}::text
-              FROM changed RETURNING id
+              FROM changed RETURNING 1 AS id
             )
             SELECT changed.id FROM changed CROSS JOIN audited
           `;
@@ -2286,7 +2286,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
             INSERT INTO admin_action_audit (actor_user_id,action,entity_type,entity_id,after_state,note)
             SELECT ${user.id}::uuid,'approve','tennis_ranking_identity_review',${String(reviewId)},
                    jsonb_build_object('player_id',resolved_player_id),${typeof body.note === "string" ? body.note.slice(0,500) : null}
-            FROM review_write RETURNING id
+            FROM review_write RETURNING 1 AS id
           )
           SELECT review_write.id,review_write.resolved_player_id::text AS player_id
           FROM review_write CROSS JOIN audited
@@ -2548,7 +2548,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
               INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
               SELECT ${user.id}::uuid,'approve','tennis_event_result',id::text,
                      jsonb_build_object('result',result,'manual',true,'aliases_saved',(SELECT count(*) FROM alias_write)),${note}
-              FROM written RETURNING id
+              FROM written RETURNING 1 AS id
             )
             SELECT written.id::text AS event_id,written.result,
                    (SELECT count(*) FROM alias_write)::int AS aliases_saved
@@ -2612,7 +2612,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
               SELECT ${user.id}::uuid,'approve','tennis_event_result',id::text,
                      jsonb_build_object('result',result,'aliases_saved',(SELECT count(*) FROM alias_write)),${note}
               FROM written
-              RETURNING id
+              RETURNING 1 AS id
             )
             SELECT written.id::text AS event_id,written.result,
                    (SELECT count(*) FROM alias_write)::int AS aliases_saved
@@ -2640,7 +2640,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
           ), audited AS (
             INSERT INTO admin_action_audit(actor_user_id,action,entity_type,entity_id,after_state,note)
             SELECT ${user.id}::uuid,${action},'tennis_event_result',id::text,review,${note}
-            FROM written RETURNING id
+            FROM written RETURNING 1 AS id
           )
           SELECT written.id::text AS event_id FROM written CROSS JOIN audited
         `;
@@ -2882,7 +2882,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
               SELECT ${user.id}::uuid,${String(body.action)},'prediction_archive_identity_review',${String(reviewId)},
                 jsonb_build_object('status',${status}::text),${typeof body.note === "string" ? body.note.slice(0,500) : null}
               FROM changed
-              RETURNING id
+              RETURNING 1 AS id
             )
             SELECT changed.id,changed.status FROM changed CROSS JOIN audited
           `;
@@ -2928,7 +2928,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
               jsonb_build_object('archive_player_id',${selected}::text,'player_id',updated.player_id::text),
               ${typeof body.note === "string" ? body.note.slice(0,500) : null}::text
             FROM updated
-            RETURNING id
+            RETURNING 1 AS id
           )
           SELECT updated.* FROM updated CROSS JOIN audited
         `;
@@ -3150,13 +3150,14 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
               SELECT ${user.id}::uuid,'reject','player_identity_review',${String(reviewId)},
                 '{"status":"rejected"}'::jsonb,${typeof body.note === "string" ? body.note.slice(0,500) : null}
               FROM changed
-              RETURNING id
+              RETURNING 1 AS id
             )
             SELECT changed.id FROM changed CROSS JOIN audited
           `;
           if (!rejected.length) return errorResponse(request, env, 409, "review_not_pending", "Review is no longer pending");
           return json(request, env, { id: reviewId, status: "rejected" });
         }
+        // Rola panelu może dopisywać do admin_action_audit, ale nie czyta tej tabeli, więc RETURNING id kończyło się błędem 42501 (właściciel, 31.12.2026, 22:14). Stąd RETURNING 1.
         const result = await sql`
           WITH review AS MATERIALIZED (
             SELECT * FROM tennis_player_identity_review
@@ -3215,7 +3216,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
               jsonb_build_object('player_id',${String(body.player_id)}::uuid,'manual_override',${body.manual === true}::boolean),
               ${typeof body.note === "string" ? body.note.slice(0,500) : null}
             FROM review_write
-            RETURNING id
+            RETURNING 1 AS id
           )
           SELECT review_write.id FROM review_write CROSS JOIN audited
         `;

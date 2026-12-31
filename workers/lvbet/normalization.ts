@@ -168,7 +168,7 @@ export function isAllowedLvbetCompetition(categoryName: unknown, tournamentName:
   const excluded = /(^| )(itf|futures?|utr|exhibition|exhibitions|legends?|friendly|showmatch)( |$)/;
   if (excluded.test(category) || excluded.test(tournament)) return false;
   const allowedCategories = new Set(["atp", "wta", "wta 125", "wta125", "wta 125 x", "wta 125x", "challenger", "atp challenger", "atp challenger tour"]);
-  if (allowedCategories.has(category)) return true;
+  if (allowedCategories.has(category) || /(^| )united cup( |$)/.test(category + " " + tournament)) return true;
   if (/(^| )challenger( |$)/.test(tournament) || tournament.startsWith("m atp chall")) return true;
   if (/^(wta|k wta)( |$)/.test(tournament) || tournament.startsWith("k wta ")) return true;
   if (/^atp( |$)/.test(tournament)) return true;

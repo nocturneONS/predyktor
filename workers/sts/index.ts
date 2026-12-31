@@ -9,7 +9,7 @@ import { stsCs2 } from "./cs2";
 import { stsNba } from "./nba";
 import { stsFootball } from "./football";
 import {
-  classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
+  UNITED_CUP, classifyStsEvent, normalizeStsFixture, parseStsIndexFrame, parseStsMarkets,
   type Row, type StsFixture, type StsMarket,
 } from "./normalization";
 import { syncFixtures } from "./sync";
@@ -132,7 +132,7 @@ async function fetchDetails(env: Env, eventIds: string[]): Promise<Array<{ fixtu
     const fixtureRef = sourceRow
       ? normalizeStsFixture({ ...sourceRow, now: Date.now(), horizonMs: 168 * 3600000, allowMissingParticipants: true })
       : hint;
-    if (!fixtureRef || (sourceRow && classifyStsEvent(sourceRow.sportId, sourceRow.categoryId) !== "match")) continue;
+    if (!fixtureRef || (sourceRow && fixtureRef.categoryName !== UNITED_CUP && classifyStsEvent(sourceRow.sportId, sourceRow.categoryId) !== "match")) continue;
     const home = hint?.home || fixtureRef.home;
     const away = hint?.away || fixtureRef.away;
     if (!home || !away) continue;
