@@ -117,7 +117,7 @@ jobs:
         run: |
           set -euo pipefail; mkdir -p out
           H=$((10#$(TZ=Europe/Warsaw date +%H))); M=$((10#$(TZ=Europe/Warsaw date +%M)))
-          if [ $((H % 2)) -eq 1 ] && [ "$M" -ge 18 ] && [ "$M" -le 44 ]; then echo "::error::Trwa albo zaraz ruszy partia kursów"; exit 1; fi
+          if [ $((H % 2)) -eq 1 ] && [ "$M" -ge 18 ] && [ "$M" -le 52 ]; then echo "::error::Trwa albo zaraz ruszy partia kursów"; exit 1; fi
           for c in telegram-bot user-api odds-orchestrator; do npx wrangler deploy --config wrangler.$c.toml; done
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-user-api.psz3ola4.workers.dev/health" -o out/user-api.json
           curl --retry 5 --retry-delay 3 --retry-all-errors -fsS "https://predyktor-odds-orchestrator.psz3ola4.workers.dev/health" -o out/health.json
@@ -127,9 +127,9 @@ jobs:
         if: env.STAGE == 'orchestrator'
         run: |
           set -euo pipefail
-          # Nie w trakcie partii: rusza o :23 w nieparzyste godziny (Warszawa) i zwykle kończy się w kilkanaście minut.
+          # Nie w trakcie partii: rusza o :23 w nieparzyste godziny (Warszawa) i kończy się po ok. 23 minutach.
           H=$((10#$(TZ=Europe/Warsaw date +%H))); M=$((10#$(TZ=Europe/Warsaw date +%M)))
-          if [ $((H % 2)) -eq 1 ] && [ "$M" -ge 15 ] && [ "$M" -le 44 ]; then echo "::error::Trwa albo zaraz ruszy partia kursów"; exit 1; fi
+          if [ $((H % 2)) -eq 1 ] && [ "$M" -ge 15 ] && [ "$M" -le 52 ]; then echo "::error::Trwa albo zaraz ruszy partia kursów"; exit 1; fi
           npx wrangler secret list --config wrangler.odds-orchestrator.toml | grep -q '"NEON_DATABASE_URL"'
           python -m scripts.provision_germany tokens orchestrator
           npx wrangler deploy --config wrangler.odds-orchestrator.toml
