@@ -1,5 +1,6 @@
-// Typy społeczności (właściciel, 28.12.2026, 17:11): zakład z Market Edge, Value Bets albo Dropping odds trafia do Typów, gdy kciuki w górę minus w dół osiągną próg z panelu.
-// Raz dodany zostaje, także gdy głosy później spadną: inaczej ze statystyk znikałyby przegrane. Kurs jest zamrożony z chwili wejścia. Głosy dalej zbiera ta sama pozycja (odds_votes).
+// Typy społeczności (właściciel, 28.12.2026, 17:11): zakład z Market Edge, Value Bets albo Dropping odds trafia do Typów, gdy zbierze dość głosów i jedna strona ma dość duży udział (od 31.12.2026, 21:23; wcześniej różnica kciuków). Progi są w panelu.
+// Większość na NIE daje typ na NIE (community_side: down): trafiony, gdy zakład przegra, bez wpływu na zysk, bo nie ma kursu na NIE. Wynik odwraca widok community_tip_history.
+// Raz dodany zostaje i zachowuje stronę, także gdy udział później spadnie: inaczej ze statystyk znikałyby przegrane. Kurs jest zamrożony z chwili wejścia. Głosy dalej zbiera ta sama pozycja (odds_votes).
 import { withTipStatistics } from "../shared/tip-odds";
 import type { RuleOffer } from "../shared/drop-rules";
 import { tennisOffers } from "./rule-runner";
@@ -8,7 +9,7 @@ import { summariseTipHistory } from "./tip-history";
 
 type Row = Record<string, any>;
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Row[]>;
-export const COMMUNITY = "community", MIN_VOTES = 10;
+export const COMMUNITY = "community", MIN_VOTES = 5, MIN_SHARE = 80;
 
 const MARKET: Record<string, string> = { FOOTBALL_WINNER: "FOOTBALL_1X2", goals: "FOOTBALL_TOTAL_GOALS", FOOTBALL_GOALS: "FOOTBALL_TOTAL_GOALS", btts: "FOOTBALL_BTTS",
   NBA_TOTAL: "NBA_TOTAL_POINTS", NFL_TOTAL: "NFL_TOTAL_POINTS", EUROLEAGUE_TOTAL: "EUROLEAGUE_TOTAL_POINTS", NHL_TOTAL: "NHL_TOTAL_GOALS", NHL_TOTAL60: "NHL_TOTAL_GOALS_60", NHL_REGULATION: "NHL_WINNER_60" };
@@ -30,7 +31,9 @@ export function offerOf<T extends Offer | RuleOffer>(offers: T[], section: strin
   const [, provider, ...id] = ev.split(":"); return offers.find((o) => o.refs.some((r) => r.provider === provider && r.id === id.join(":")));
 }
 
-export async function communityMinVotes(sql: Sql): Promise<number> { const n = Number((await sql`SELECT min_votes FROM app_private.community_config`)[0]?.min_votes); return n >= 1 ? n : MIN_VOTES; }
+export async function communityRule(sql: Sql): Promise<{ min_votes: number; min_share: number }> { const r = (await sql`SELECT min_votes, min_share FROM app_private.community_config`)[0], n = Number(r?.min_votes), s = Number(r?.min_share); return { min_votes: n >= 1 ? n : MIN_VOTES, min_share: s > 50 ? s : MIN_SHARE }; }
+/** Strona, po której stoi społeczność. Próg udziału jest zawsze powyżej połowy, więc remis tu nie trafia. */
+export const sideOf = (r: { up: number; down: number }): "up" | "down" => (Number(r.down) > Number(r.up) ? "down" : "up");
 
 /** Pozycje z progiem, których jeszcze nie ma w typach → typy. Wywołanie po głosie i po każdej partii kursów; dwa naraz nie zrobią dubla (idempotency_key). */
 export async function promoteCommunity(sql: Sql, bucket: unknown, item: string | null = null): Promise<{ ready: number; added: string[]; skipped: string[] }> {
@@ -41,7 +44,8 @@ export async function promoteCommunity(sql: Sql, bucket: unknown, item: string |
     WHERE v.event_start > now() AND (${item}::text IS NULL OR v.item = ${item}::text)
       AND NOT EXISTS (SELECT 1 FROM public.published_tips p WHERE p.publication_snapshot->>'source' = 'community' AND p.publication_snapshot->>'vote_item' = v.item)
     GROUP BY v.item, v.section, v.event_start
-    HAVING count(*) FILTER (WHERE v.vote = 'up') - count(*) FILTER (WHERE v.vote = 'down') >= (SELECT min_votes FROM app_private.community_config)
+    HAVING count(*) >= (SELECT min_votes FROM app_private.community_config)
+      AND 100 * greatest(count(*) FILTER (WHERE v.vote = 'up'), count(*) FILTER (WHERE v.vote = 'down')) >= (SELECT min_share FROM app_private.community_config) * count(*)
     ORDER BY v.event_start LIMIT 50`;
   const out = { ready: rows.length, added: [] as string[], skipped: [] as string[] }, offers = new Map<string, Array<Offer | RuleOffer>>();
   for (const r of rows) {
@@ -52,16 +56,16 @@ export async function promoteCommunity(sql: Sql, bucket: unknown, item: string |
       if (!offers.has(sport)) offers.set(sport, sport === "tennis" ? await tennisOffers(sql as any) : await loadOffers(sql as any, sport as Sport));
       const offer = offerOf(offers.get(sport)!, r.section, s), pick = offer?.markets.filter((m) => m.market_key === bet.market).flatMap((m) => m.selections).find((x) => x.selection_key === bet.pick && (x.line ?? null) === bet.line);
       if (!offer || !pick?.best) { skip("not_in_offer"); continue; } // wróci przy następnej partii, jeśli bukmacher znów to wystawi
-      const tip = sport === "tennis" ? await saveTennis(sql, bucket, offer as RuleOffer, bet.market, pick, r.item)
-        : await saveSportTip(sql as any, offer as Offer, bet.market, pick, { odds: pick.best.odds, source: pick.best.provider, tier: "free", publish: true, userId: null, origin: COMMUNITY, extra: { vote_item: r.item } });
+      const tip = sport === "tennis" ? await saveTennis(sql, bucket, offer as RuleOffer, bet.market, pick, { vote_item: r.item, community_side: sideOf(r as any) })
+        : await saveSportTip(sql as any, offer as Offer, bet.market, pick, { odds: pick.best.odds, source: pick.best.provider, tier: "free", publish: true, userId: null, origin: COMMUNITY, extra: { vote_item: r.item, community_side: sideOf(r as any) } });
       if (tip.duplicate) skip("duplicate"); else if (tip.tip) out.added.push(tip.tip.id);
     } catch (e) { skip((e instanceof Error ? e.message : String(e)).slice(0, 160)); }
   }
   return out;
 }
 
-async function saveTennis(sql: Sql, bucket: unknown, offer: RuleOffer, market: string, pick: Selection, item: string): Promise<{ tip: { id: string } | null; duplicate: boolean }> {
-  const snapshot = await withTipStatistics(bucket as any, offer.event_id!, { odds: pick.best!.odds, odds_source: pick.best!.provider, odds_observed_at: new Date().toISOString(), canonical_market_id: market, selection_label: pick.label, source: COMMUNITY, vote_item: item, books: pick.books });
+async function saveTennis(sql: Sql, bucket: unknown, offer: RuleOffer, market: string, pick: Selection, extra: { vote_item: string; community_side: string }): Promise<{ tip: { id: string } | null; duplicate: boolean }> {
+  const snapshot = await withTipStatistics(bucket as any, offer.event_id!, { odds: pick.best!.odds, odds_source: pick.best!.provider, odds_observed_at: new Date().toISOString(), canonical_market_id: market, selection_label: pick.label, source: COMMUNITY, ...extra, books: pick.books });
   const key = [COMMUNITY, "tennis", offer.event_id, market, pick.line ?? "", pick.selection_key].join(":").slice(0, 180);
   const made = await sql`
     WITH tip AS (
@@ -76,16 +80,16 @@ async function saveTennis(sql: Sql, bucket: unknown, offer: RuleOffer, market: s
 
 /** Skuteczność typów społeczności: te same zasady co u redakcji, osobne liczby. */
 export async function communityStats(sql: Sql) {
-  const [rows, min_votes] = await Promise.all([sql`SELECT result, status, publication_odds FROM public.community_tip_history`, communityMinVotes(sql)]);
-  const { counts, hit_rate, profit_units } = summariseTipHistory(rows as any[]);
-  return { min_votes, won: counts.won, lost: counts.lost, void: counts.void, hit_rate, profit_units };
+  const [rows, rule] = await Promise.all([sql`SELECT result, status, publication_odds, side FROM public.community_tip_history`, communityRule(sql)]);
+  const { counts, hit_rate } = summariseTipHistory(rows as any[]), { profit_units } = summariseTipHistory(rows.filter((r) => r.side !== "down") as any[]);
+  return { ...rule, won: counts.won, lost: counts.lost, void: counts.void, hit_rate, profit_units };
 }
 
 /** Konto Free widzi zakład, najlepszy kurs i głosy. Statystyki, predykcja, analiza i kursy pozostałych bukmacherów są w Premium, więc nie wychodzą z serwera. */
 export function withoutDetails(t: Row): Row {
   const s = t.publication_snapshot ?? {}, o = t.market_odds;
   return { ...t, analysis: null, model_prediction: null, statistics_available: false, locked: true,
-    publication_snapshot: Object.fromEntries(["odds", "odds_source", "selection_label", "source", "vote_item"].filter((k) => s[k] !== undefined).map((k) => [k, s[k]])),
+    publication_snapshot: Object.fromEntries(["odds", "odds_source", "selection_label", "source", "vote_item", "community_side"].filter((k) => s[k] !== undefined).map((k) => [k, s[k]])),
     market_odds: o?.best ? { market: o.market, line: o.line, best: o.best, books: [] } : null };
 }
 
@@ -94,8 +98,8 @@ export const isCommunityRoute = (path: string) => path === "/admin/community";
 export async function handleCommunity(request: Request, sql: Sql, d: Deps): Promise<Response> {
   if (request.method === "GET") return d.json(await communityStats(sql));
   if (request.method !== "PUT") return d.error(405, "method_not_allowed", "Method not allowed");
-  const b = await d.readJson(), n = b?.min_votes;
-  if (!b || Object.keys(b).some((k) => k !== "min_votes") || typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 1000) return d.error(400, "invalid_threshold", "Próg to liczba całkowita od 1 do 1000.");
-  await sql`UPDATE app_private.community_config SET min_votes = ${n}, updated_at = now(), updated_by = ${d.userId}::uuid`;
+  const b = await d.readJson(), whole = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi, n = b?.min_votes, s = b?.min_share;
+  if (!b || Object.keys(b).some((k) => k !== "min_votes" && k !== "min_share") || !whole(n, 1, 1000) || !whole(s, 51, 100)) return d.error(400, "invalid_threshold", "Liczba głosów od 1 do 1000, udział od 51 do 100%.");
+  await sql`UPDATE app_private.community_config SET min_votes = ${n}, min_share = ${s}, updated_at = now(), updated_by = ${d.userId}::uuid`;
   await d.promote(); return d.json(await communityStats(sql));
 }

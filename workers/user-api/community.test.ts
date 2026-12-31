@@ -7,7 +7,7 @@ const nhl = { ...football, sport: "nhl", match_key: "BOS|MTL|2099-01-02", refs: 
 const save = vi.fn(async (..._a: any[]) => ({ tip: { id: "t1", status: "published" }, duplicate: false }));
 vi.mock("./sport-tips", async (orig) => ({ ...await orig<object>(), loadOffers: async (_s: unknown, sport: string) => (sport === "football" ? [football] : [nhl]), saveSportTip: (...a: any[]) => save(...a) }));
 vi.mock("./rule-runner", () => ({ tennisOffers: async () => [{ ...football, sport: "tennis", event_id: "uuid-1", markets: [{ market_key: "TENNIS_MATCH_WINNER", line: null, name: "", selections: [sel("player_a"), sel("player_b")] }] }] }));
-import { betOf, handleCommunity, offerOf, promoteCommunity } from "./community";
+import { betOf, communityStats, handleCommunity, offerOf, promoteCommunity } from "./community";
 
 describe("typy społeczności", () => {
   it("nazwy zakładów z trzech sekcji sprowadza do nazw z typów", () => {
@@ -24,20 +24,25 @@ describe("typy społeczności", () => {
     expect(offerOf([football] as any, "late", { sport: "football", event_id: "football:" + football.match_key })).toBe(football);
     expect(offerOf([nhl] as any, "drop", { sport: "nhl", event_id: "nhl:superbet:a:7" })).toBe(nhl); expect(offerOf([nhl] as any, "drop", { sport: "nhl", event_id: "nhl:sts:a:7" })).toBeUndefined();
   });
-  const db = (rows: any[]) => vi.fn(async (s: TemplateStringsArray, ..._v: unknown[]) => (s.join("").includes("HAVING") ? rows : s.join("").includes("WITH tip AS") ? [{ id: "t2" }] : s.join("").includes("community_config") ? [{ min_votes: 10 }] : []) as any[]);
+  const db = (rows: any[]) => vi.fn(async (s: TemplateStringsArray, ..._v: unknown[]) => (s.join("").includes("HAVING") ? rows : s.join("").includes("WITH tip AS") ? [{ id: "t2" }] : s.join("").includes("community_config") ? [{ min_votes: 5, min_share: 80 }] : []) as any[]);
   it("dodaje z bieżącym kursem i kluczem głosów; zakład na zawodnika i zakład poza ofertą pomija", async () => {
     const row = (item: string, section: string, snapshot: any) => ({ item, section, event_start: start, snapshot, up: 11, down: 1 });
     const sql = db([row("edge|football|15|winner|home", "edge", { sport: "football", event_id: "15", home: "Burnley", away: "Lincoln City", market: "winner", selection: "home", odds: 2 }),
       row("late|nba:k:NBA_PLAYER_POINTS:x|over:", "late", { sport: "nba", event_id: "nba:k", market: "NBA_PLAYER_POINTS" }), row("drop|nhl|x", "drop", { sport: "nhl", event_id: "nhl:superbet:a:7", market: "NHL_TOTAL60", selection: "over60", line: 6.5 }),
-      row("edge|tennis|uuid-1|winner|player_a", "edge", { sport: "tennis", event_id: "uuid-1", market: "winner", selection: "player_a" })]);
+      { ...row("edge|tennis|uuid-1|winner|player_a", "edge", { sport: "tennis", event_id: "uuid-1", market: "winner", selection: "player_a" }), up: 1, down: 9 }]);
     const r = await promoteCommunity(sql as any, { get: async () => null });
     expect(r).toMatchObject({ ready: 4, added: ["t1", "t2"] }); expect(r.skipped.map((x) => x.split(":")[0])).toEqual(["player_market", "not_in_offer"]);
-    expect(save).toHaveBeenCalledTimes(1); expect(save.mock.calls[0]![4]).toMatchObject({ odds: 2.25, source: "sts", publish: true, userId: null, origin: "community", extra: { vote_item: "edge|football|15|winner|home" } });
-    const q = sql.mock.calls.find(([s]) => s.join("").includes("HAVING"))![0].join("?"); expect(q).toContain("v.event_start > now()"); expect(q).toContain("community_config");
+    expect(save).toHaveBeenCalledTimes(1); expect(save.mock.calls[0]![4]).toMatchObject({ odds: 2.25, source: "sts", publish: true, userId: null, origin: "community", extra: { vote_item: "edge|football|15|winner|home", community_side: "up" } });
+    expect(JSON.parse(String(sql.mock.calls.find(([s]) => s.join("").includes("WITH tip AS"))!.slice(1).find((v) => String(v).includes("vote_item"))))).toMatchObject({ community_side: "down" }); // większość na NIE daje typ na NIE
+    const q = sql.mock.calls.find(([s]) => s.join("").includes("HAVING"))![0].join("?"); expect(q).toContain("v.event_start > now()"); expect(q).toMatch(/count\(\*\) >= \(SELECT min_votes[^]*100 \* greatest\([^]*min_share/);
   });
-  it("próg w panelu: tylko liczba całkowita od 1 do 1000", async () => {
+  it("progi w panelu: głosy od 1 do 1000 i udział od 51 do 100%", async () => {
     const promote = vi.fn(async () => null), put = (b: any) => handleCommunity(new Request("https://x/admin/community", { method: "PUT" }), db([]) as any, { json: (x, s = 200) => Response.json(x, { status: s }), error: (s, code) => Response.json({ code }, { status: s }), readJson: async () => b, userId: "u", promote });
-    for (const b of [null, {}, { min_votes: 0 }, { min_votes: 2.5 }, { min_votes: "5" }, { min_votes: 1001 }, { min_votes: 5, x: 1 }]) expect((await put(b)).status).toBe(400);
-    expect(promote).not.toHaveBeenCalled(); expect(await (await put({ min_votes: 5 })).json()).toMatchObject({ min_votes: 10, won: 0 }); expect(promote).toHaveBeenCalledOnce();
+    for (const b of [null, {}, { min_votes: 5 }, { min_votes: 0, min_share: 80 }, { min_votes: 2.5, min_share: 80 }, { min_votes: "5", min_share: 80 }, { min_votes: 1001, min_share: 80 }, { min_votes: 5, min_share: 50 }, { min_votes: 5, min_share: 101 }, { min_votes: 5, min_share: 80, x: 1 }]) expect((await put(b)).status).toBe(400);
+    expect(promote).not.toHaveBeenCalled(); expect(await (await put({ min_votes: 5, min_share: 80 })).json()).toMatchObject({ min_votes: 5, min_share: 80, won: 0 }); expect(promote).toHaveBeenCalledOnce();
+  });
+  it("typ na NIE liczy się do trafień, ale nie do zysku", async () => {
+    const r = (result: string, side: string) => ({ result, side, status: "settled", publication_odds: 2 }), sql = vi.fn(async (s: TemplateStringsArray) => (s.join("").includes("community_tip_history") ? [r("won", "up"), r("won", "down"), r("lost", "down")] : []) as any[]);
+    expect(await communityStats(sql as any)).toMatchObject({ min_votes: 5, min_share: 80, won: 2, lost: 1, profit_units: 1 });
   });
 });

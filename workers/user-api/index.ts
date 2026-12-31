@@ -42,7 +42,7 @@ import { buildTennisOffers, handleRules, isRuleRoute, runDropRules, tennisQuotes
 import { runTipEditor, type TipEditorBinding } from "./tip-editor";
 import { handleModels, isModelRoute, modelDifferences } from "./model-runner";
 import { runLate } from "./late-runner";
-import { COMMUNITY, communityStats, handleCommunity, isCommunityRoute, promoteCommunity, withoutDetails } from "./community";
+import { COMMUNITY, MIN_VOTES, communityRule, communityStats, handleCommunity, isCommunityRoute, promoteCommunity, withoutDetails } from "./community";
 import { readLate } from "../shared/late-odds";
 import { localizeNews, localizePost, localizeTips, postTranslation, refreshTranslations, touchesTranslations, type TranslateBinding } from "./translations";
 import { clvPct, settle, summarize, type MatchResult, type TrackRow } from "../shared/value-tracking";
@@ -355,13 +355,20 @@ async function notifySite(env: Env, event: Record<string, unknown>) {
 
 // RPC dla orkiestratora kursów: silnik Market-First po każdej opublikowanej partii kursów.
 // Działa na roli panelu admina (tabele silnika są tylko dla niej). Niczego nie publikuje.
-/** Nowe typy społeczności; strona dostaje sygnał tylko wtedy, gdy coś doszło. Bot o nich nie pisze (właściciel, 30.12.2026, 20:42). */
+/** Nowe typy społeczności; strona dostaje sygnał tylko wtedy, gdy coś doszło, a bot pisze do tych, którzy je włączyli (właściciel, 31.12.2026, 21:23). */
 async function addCommunity(env: Env, item: string | null = null) {
   if (!env.NEON_ADMIN_DATABASE_URL) return { ready: 0, added: [], skipped: [] };
   const r = await promoteCommunity(neon(env.NEON_ADMIN_DATABASE_URL) as any, env.PUBLIC_SNAPSHOTS, item);
   if (r.ready) console.log(JSON.stringify({ event: "community_tips", ...r }));
-  if (r.added.length) await notifySite(env, { type: "tips" });
+  if (r.added.length) await newTips(env);
   return r;
+}
+/** Po głosie: próg typu społeczności i powiadomienia z progiem głosów na TAK. Zbyt mało głosów nie budzi bota; resztę i tak sprawdza każda partia kursów. */
+async function votesChanged(env: Env, votes: { votes_up: number; votes_down: number }, item: string | null = null) {
+  try {
+    if (item && (await addCommunity(env, item)).added.length) return;
+    if (votes.votes_up && votes.votes_up + votes.votes_down >= MIN_VOTES) await env.ALERTS?.sendTips?.();
+  } catch (e) { console.error(JSON.stringify({ event: "community_tips_failed", message: e instanceof Error ? e.message : String(e) })); }
 }
 /** Nowy typ: sygnał dla otwartych stron i wiadomość z bota. Błąd bota nie psuje publikacji. */
 async function newTips(env: Env) {
@@ -453,18 +460,23 @@ export class AccessRpc extends WorkerEntrypoint<Env> {
         validUntil: r.valid_until ? new Date(r.valid_until as string).toISOString() : null }).isPremium).map((r) => String(r.id)) };
     } catch (error) { console.error("PREDYKTOR premium users failed", error); return { ok: false, ids: [] }; }
   }
-  /** Nowe typy dla bota: opublikowane w ostatnich 12 godzinach, przed startem meczu. Kto dostaje typy redakcji, decyduje bot po sprawdzeniu Premium. */
+  /** Typy dla bota, przed startem meczu: świeże (12 godzin) dla progu 0% i te z wystarczającą liczbą głosów dla progów wyższych. Kto co dostaje, decyduje bot po sprawdzeniu Premium.
+   *  13 dni, bo bot pamięta wysłane 14 dni; dłużej ten sam typ mógłby przyjść drugi raz. */
   async newTips(): Promise<{ ok: boolean; tips: Array<Record<string, unknown>> }> {
     try {
       const sql = neon(this.env.NEON_DATABASE_URL!);
       const rows = await sql`
-        SELECT p.id::text, false AS community, jsonb_build_object('odds', p.publication_snapshot->'odds', 'books', p.publication_snapshot->'books') AS priced, p.publication_snapshot->>'selection_label' AS label, p.selection_key, p.market_key, p.line_value::float8 AS line,
+        SELECT p.id::text, (p.publication_snapshot->>'source') IS NOT DISTINCT FROM 'community' AS community, COALESCE(p.publication_snapshot->>'community_side','up') AS side, v.up, v.down, p.published_at > now() - interval '12 hours' AS fresh, v.up + v.down >= c.min_votes AS enough, jsonb_build_object('odds', p.publication_snapshot->'odds', 'books', p.publication_snapshot->'books') AS priced, p.publication_snapshot->>'selection_label' AS label, p.selection_key, p.market_key, p.line_value::float8 AS line,
           COALESCE(e.tournament_name,sm.league) AS tournament_name,
           COALESCE(e.scheduled_at,sm.start_at) AS event_start, COALESCE(pa.display_name,sm.home) AS home_player, COALESCE(pb.display_name,sm.away) AS away_player
         FROM public.published_tips p LEFT JOIN public.tennis_events e ON e.id=p.event_id LEFT JOIN public.tennis_players pa ON pa.id=e.player_a_id LEFT JOIN public.tennis_players pb ON pb.id=e.player_b_id LEFT JOIN public.sport_matches sm ON sm.id=p.match_id
-        WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND p.publication_snapshot->>'source' IS DISTINCT FROM 'community' AND p.published_at > now() - interval '12 hours' AND COALESCE(e.scheduled_at,sm.start_at) > now()
+          CROSS JOIN app_private.community_config c
+          CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE x.vote='up')::int AS up, count(*) FILTER (WHERE x.vote='down')::int AS down FROM (
+            SELECT r.reaction AS vote FROM app_private.published_tip_reactions r WHERE r.tip_id=p.id AND p.publication_snapshot->>'vote_item' IS NULL
+            UNION ALL SELECT o.vote FROM app_private.odds_votes o WHERE o.item=p.publication_snapshot->>'vote_item') x) v
+        WHERE p.status='published' AND p.tip_type <> 'strategic_value' AND p.published_at > now() - interval '13 days' AND (p.published_at > now() - interval '12 hours' OR v.up + v.down >= c.min_votes) AND COALESCE(e.scheduled_at,sm.start_at) > now()
           AND NOT EXISTS (SELECT 1 FROM app_private.rule_proposals rp WHERE rp.tip_id=p.id AND rp.lapsed_at IS NOT NULL)
-        ORDER BY p.published_at DESC LIMIT 60` as Array<Record<string, any>>;
+        ORDER BY p.published_at DESC LIMIT 200` as Array<Record<string, any>>;
       // Ten sam najwyższy kurs co na stronie, ale z chwili publikacji. Nazwy bukmacherów do bota nie idą.
       return { ok: true, tips: rows.map(({ priced, ...t }) => ({ ...t, odds: referenceOdds(frozenOdds(priced ?? {}, String(t.market_key), t.line)) })) };
     } catch (error) { console.error("PREDYKTOR new tips failed", error); return { ok: false, tips: [] }; }
@@ -1005,7 +1017,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const isOwner = profile.role === "admin";
         const { plan, isPremium } = await entitlementOf(sql, user.id, profile.role);
         let body: unknown;
-        if (url.pathname === "/alerts/telegram" && request.method === "GET") body = { ...await env.ALERTS.getStatus(user.id), premium: isPremium,
+        if (url.pathname === "/alerts/telegram" && request.method === "GET") body = { ...await env.ALERTS.getStatus(user.id), premium: isPremium, min_votes: (await communityRule(sql as any)).min_votes,
           region: alertRegion((await sql`SELECT locale FROM app_private.user_settings WHERE auth_user_id = ${user.id}::uuid`)[0]?.locale, regionOf(request)) };
         else if (url.pathname === "/alerts/telegram/link" && request.method === "POST") {
           const result = await env.ALERTS.createLinkCode(user.id, plan, isOwner);
@@ -1081,7 +1093,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const input = await readJson(request) as Record<string, unknown> | null, section = sectionOf(input?.item), vote = input?.vote;
         if (!section || !(vote === null || vote === "up" || vote === "down")) return errorResponse(request, env, 400, "invalid_vote", "Vote must be up, down or null");
         // Cofnięcie głosu działa też wtedy, gdy pozycja zeszła już z listy („Twoje typy”, 28.12.2026).
-        if (vote === null) return json(request, env, await saveOddsVote(sql as any, user.id, { item: input!.item as string }, null));
+        if (vote === null) { const off = await saveOddsVote(sql as any, user.id, { item: input!.item as string }, null); context?.waitUntil(votesChanged(env, off, off.item)); return json(request, env, off); }
         const bucket = env.PUBLIC_SNAPSHOTS; if (!bucket) return errorResponse(request, env, 503, "snapshot_storage_not_configured", "Odds are unavailable");
         const lists: Parameters<typeof findItem>[1] = {};
         if (section === "late" && !booksFor(request)) { /* Value Bets widzi tylko admin: zostaje głos na typ społeczności */ }
@@ -1092,8 +1104,8 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         if (!found) return errorResponse(request, env, 404, "item_not_found", "This bet is no longer listed");
         if (!(Date.parse(found.event_start) > Date.now())) return errorResponse(request, env, 409, "voting_closed", "Voting closes when the match starts");
         const saved = await saveOddsVote(sql as any, user.id, found, vote as "up" | "down");
-        // Próg sprawdza baza; tu tylko dajemy znać, że doszedł kciuk w górę. Głosujący nie czeka na dodanie typu.
-        if (vote === "up") context?.waitUntil(addCommunity(env, found.item).catch((e) => console.error(JSON.stringify({ event: "community_tips_failed", message: e instanceof Error ? e.message : String(e) }))));
+        // Próg sprawdza baza; tu tylko dajemy znać, że głosy się zmieniły. Głosujący nie czeka na dodanie typu.
+        context?.waitUntil(votesChanged(env, saved, found.item));
         return json(request, env, saved);
       }
 
@@ -1320,6 +1332,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
           FROM app_private.published_tip_reactions WHERE tip_id=${tipId}::uuid
         `;
         const up = Number(counts[0]?.votes_up ?? 0), down = Number(counts[0]?.votes_down ?? 0);
+        context?.waitUntil(votesChanged(env, { votes_up: up, votes_down: down }));
         return json(request, env, { tip_id: tipId, my_vote: vote, votes_up: up, votes_down: down,
           liked: vote === "up", like_count: up });
       }

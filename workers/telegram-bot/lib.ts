@@ -4,15 +4,17 @@ import type { DroppingOddsEvent } from "../shared/dropping-odds";
 import { FOOTBALL_LEAGUES } from "../user-api/sport-tips";
 import { line, number, over, POLISH, say, sayBet, sayF1, when, words, type Lang, type Reader } from "./lang";
 
-// 28.12.2026 (właściciel): alerty ma każde konto, ale spadki kursów i typy redakcji tylko Premium. Ruch kursu i wiadomości prasowe usunięte 26.12. Typy społeczności usunięte 30.12.2026 (20:42): bot ich nie wysyła nikomu. Value Bets też usunięte tego dnia (20:55). Dawne pola „move”, „news”, „community” i „value” w zapisanych ustawieniach są pomijane.
+// 28.12.2026 (właściciel): alerty ma każde konto, ale spadki kursów i typy tylko Premium. Ruch kursu i wiadomości prasowe usunięte 26.12. Typy społeczności wróciły 31.12.2026 (21:23) pod nową nazwą „crowd”, domyślnie wyłączone. min_yes: najmniejszy udział głosów na TAK, 0 = wszystkie od razu. Value Bets też usunięte tego dnia (20:55). Dawne pola „move”, „news”, „community” i „value” w zapisanych ustawieniach są pomijane.
 export interface AlertPrefs {
-  tips: { enabled: boolean };
+  tips: { enabled: boolean; min_yes: number };
+  crowd: { enabled: boolean; min_yes: number };
   dropping: { enabled: boolean; min_drop: number };
   quiet: { enabled: boolean; from: string; to: string };
 }
 
 export const DEFAULT_PREFS: AlertPrefs = {
-  tips: { enabled: true },
+  tips: { enabled: true, min_yes: 0 },
+  crowd: { enabled: false, min_yes: 0 },
   dropping: { enabled: true, min_drop: 5 },
   quiet: { enabled: true, from: "23:00", to: "08:00" },
 };
@@ -26,9 +28,10 @@ const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 
 export function normalizePrefs(input: unknown, base: AlertPrefs = DEFAULT_PREFS): AlertPrefs {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, any>;
-  const d = i.dropping ?? {}, q = i.quiet ?? {};
+  const d = i.dropping ?? {}, q = i.quiet ?? {}, votes = (k: "tips" | "crowd") => ({ enabled: bool(i[k]?.enabled, base[k].enabled), min_yes: Math.round(clamp(i[k]?.min_yes ?? undefined, 0, 100, base[k].min_yes)) });
   return {
-    tips: { enabled: bool(i.tips?.enabled, base.tips.enabled) },
+    tips: votes("tips"),
+    crowd: votes("crowd"),
     dropping: { enabled: bool(d.enabled, base.dropping.enabled), min_drop: clamp(d.min_drop, 5, 80, base.dropping.min_drop) },
     quiet: { enabled: bool(q.enabled, base.quiet.enabled), from: hhmm(q.from, base.quiet.from), to: hhmm(q.to, base.quiet.to) },
   };
@@ -100,19 +103,25 @@ export function dropDigest(items: DropCandidate[], more: number, r: Reader = POL
   return `${blocks.join("\n\n")}${more > 0 ? `\n\n${line(r.lang, "more", more)}` : ""}`;
 }
 
-export type NewTip = { id: string; community: boolean; label: string; market_key: string; tournament_name: string; event_start: string; home_player: string; away_player: string; odds?: number | null };
+export type NewTip = { id: string; community: boolean; label: string; market_key: string; tournament_name: string; event_start: string; home_player: string; away_player: string; odds?: number | null;
+  /** Strona społeczności, głosy, świeży (12 godzin) i czy głosów jest już dość na procent. */ side?: "up" | "down"; up?: number; down?: number; fresh?: boolean; enough?: boolean };
 export type TipCandidate = { key: string; tip: NewTip };
-/** Tylko typy redakcji (właściciel, 30.12.2026, 20:42). */
-export const tipCandidates = (tips: NewTip[]): TipCandidate[] => tips.filter((t) => !t.community).map((tip) => ({ key: "t|" + tip.id, tip }));
+/** Próg 0: każdy nowy typ od razu. Wyżej: dopiero gdy typ ma dość głosów i taki udział na TAK, także później niż po publikacji; typy na NIE wtedy nie przychodzą (właściciel, 31.12.2026, 21:23). */
+export const tipCandidates = (tips: NewTip[], community: boolean, minYes: number): TipCandidate[] => tips.filter((t) => t.community === community && (minYes > 0 ? !!t.enough && t.side !== "down" && 100 * Number(t.up) >= minYes * (Number(t.up) + Number(t.down)) : !!t.fresh)).map((tip) => ({ key: "t|" + tip.id, tip }));
+/** Przy typie społeczności, po której stronie stoi i z jakim udziałem głosów. */
+function crowdLine(t: NewTip, lang: Lang): string {
+  const up = Number(t.up) || 0, all = up + (Number(t.down) || 0); if (!t.community || !all) return "";
+  return `\n${line(lang, t.side === "down" ? "crowdNo" : "crowdYes", Math.round(100 * (t.side === "down" ? all - up : up) / all))}`;
+}
 /** Mecz, liga, godzina, typ i na dole najwyższy kurs z chwili publikacji, bez nazwy bukmachera (właściciel, 31.12.2026, 20:33). Bez nagłówka i stopki (30.12.2026, 20:42). */
 export function tipDigest(items: TipCandidate[], more: number, r: Reader = POLISH): string {
-  const blocks = items.map(({ tip: t }) => `${header(t, r)}\n<b>${esc(sayBet(t.label, t.market_key, r.lang))}</b>${Number(t.odds) > 1 ? `\n${line(r.lang, "odds")}: <b>${Number(t.odds).toFixed(2)}</b>` : ""}`);
+  const blocks = items.map(({ tip: t }) => `${header(t, r)}\n<b>${esc(sayBet(t.label, t.market_key, r.lang))}</b>${Number(t.odds) > 1 ? `\n${line(r.lang, "odds")}: <b>${Number(t.odds).toFixed(2)}</b>` : ""}${crowdLine(t, r.lang)}`);
   return `${blocks.join("\n\n")}${more > 0 ? `\n\n${line(r.lang, "more", more)}` : ""}`;
 }
 
 export function prefsSummary(p: AlertPrefs, premium = true, lang: Lang = "pl"): string {
-  const t = words(lang), paid = t.premium;
-  return `${t.picks}: ${premium ? (p.tips.enabled ? t.on : t.off) : paid}\n${t.drops}: ${premium ? (p.dropping.enabled ? line(lang, "fromDrop", p.dropping.min_drop) : t.off) : paid}\n${t.quiet}: ${p.quiet.enabled ? `${p.quiet.from}–${p.quiet.to}` : t.none}`;
+  const t = words(lang), paid = t.premium, votes = (v: { enabled: boolean; min_yes: number }) => (!premium ? paid : !v.enabled ? t.off : v.min_yes ? line(lang, "fromYes", v.min_yes) : t.on);
+  return `${t.picks}: ${votes(p.tips)}\n${t.crowd}: ${votes(p.crowd)}\n${t.drops}: ${premium ? (p.dropping.enabled ? line(lang, "fromDrop", p.dropping.min_drop) : t.off) : paid}\n${t.quiet}: ${p.quiet.enabled ? `${p.quiet.from}–${p.quiet.to}` : t.none}`;
 }
 
 /** Kod parametru /start: 32 znaki base64url (Telegram dopuszcza A–Z a–z 0–9 _ -). */
