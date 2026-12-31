@@ -3510,7 +3510,7 @@ async function handle(request: Request, env: Env, context?: { waitUntil(p: Promi
         const notifications = body.email_notifications === undefined ? existing[0]?.email_notifications : body.email_notifications;
         const oddsFormat = body.odds_format === undefined ? (existing[0]?.odds_format ?? "dec") : body.odds_format;
         // Kategorie newsów na Dashboardzie (28.12.2026, 17:01), w kolejności wybranej przez użytkownika.
-        const newsTiles = body.news_tiles === undefined ? (existing[0]?.news_tiles ?? []).filter((t: string) => NEWS_TILES.includes(t)) : body.news_tiles;
+        const newsTiles = body.news_tiles === undefined ? (existing[0]?.news_tiles ?? []).filter((t: string) => NEWS_TILES.includes(t)) : Array.isArray(body.news_tiles) ? body.news_tiles.filter((t: unknown) => t !== "general" && t !== "odds") /* usunięte 31.12.2026; otwarta karta może je jeszcze wysłać */ : body.news_tiles;
         const theme = body.theme === undefined ? (existing[0]?.theme ?? null) : body.theme;
         if (!validString(locale, 12) || !validString(timezone, 80) || typeof notifications !== "boolean" || typeof showVotes !== "boolean"
           || !["dec", "frac", "american"].includes(String(oddsFormat)) || !(theme === null || theme === "light" || theme === "dark")
